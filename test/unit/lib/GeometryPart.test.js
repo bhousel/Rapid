@@ -329,6 +329,41 @@ describe('GeometryPart', () => {
       assert.lengthOf(flat[0], 10);   // 5 coordinate pairs -> 10 numbers
     });
 
+    it('keeps each frame\'s rings flat, with the same coordinates as its pairs', () => {
+      const part = new Rapid.GeometryPart(context);
+      const outer = [[0, 0], [0.004, 0], [0.004, 0.004], [0, 0.004], [0, 0]];
+      const hole = [[0.001, 0.001], [0.001, 0.002], [0.002, 0.002], [0.001, 0.001]];
+      part.setData({ type: 'Polygon', coordinates: [outer, hole] });
+
+      for (const frame of [part.orig, part.world, part.local]) {
+        assert.lengthOf(frame.flat, 2);
+        frame.flat.forEach((ring, i) => {
+          assert.deepEqual(ring, frame.coords[i].flat());
+        });
+      }
+      assert.deepEqual(part.orig.coords, [outer, hole]);
+      assert.deepEqual(part.orig.geojson, { type: 'Polygon', coordinates: [outer, hole] });
+      assert.strictEqual(part.world.outer, part.world.coords[0]);
+    });
+
+    it('copies the caller\'s coordinates, and doesn\'t alias them', () => {
+      const part = new Rapid.GeometryPart(context);
+      const coords = [[0, 0], [0.001, 0.001]];
+      part.setData({ type: 'LineString', coordinates: coords });
+      coords[0][0] = 1;
+      assert.deepEqual(part.orig.coords, [[0, 0], [0.001, 0.001]]);
+      assert.notStrictEqual(part.orig.coords[0], coords[0]);
+    });
+
+    it('shares its flat coordinates with a clone', () => {
+      const part = new Rapid.GeometryPart(context);
+      part.setData(square);
+      const copy = part.clone();
+      assert.strictEqual(copy.orig.flat, part.orig.flat);
+      assert.deepEqual(copy.world.flat, part.world.flat);
+      assert.deepEqual(copy.local.coords, part.local.coords);
+    });
+
     it('memoizes derived products (returns the same reference on repeated access)', () => {
       const part = new Rapid.GeometryPart(context);
       part.setData(square);

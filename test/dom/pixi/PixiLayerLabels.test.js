@@ -272,7 +272,7 @@ describe('PixiLayerLabels', () => {
       container.zIndex = roadClass + 0.5;
       return {
         id: id, type: 'LineString', label: 'Main Street', hitReach: hitReach,
-        geometry: { local: { coords: [[100, 100], [100 + length, 100]] } },
+        geometry: { local: { flat: [[100, 100, 100 + length, 100]] } },
         container: container
       };
     }
@@ -331,7 +331,7 @@ describe('PixiLayerLabels', () => {
       container.position.set(100, 100);
       return {
         id: id, type: 'Polygon', label: 'Park', style: {},
-        geometry: { local: { outer: [[0, 0], [width, 0], [width, height], [0, height], [0, 0]] } },
+        geometry: { local: { flat: [[0, 0, width, 0, width, height, 0, height, 0, 0]] } },
         container: container
       };
     }
@@ -360,7 +360,7 @@ describe('PixiLayerLabels', () => {
 
     it('does the same whichever way the ring goes around', () => {
       const polygon = polygonOf('osm-w1', 800, 700);
-      polygon.geometry.local.outer.reverse();
+      polygon.geometry.local.flat[0] = [0, 0, 0, 700, 800, 700, 800, 0, 0, 0];   // the other way around
       layer.labelPolygons([polygon]);
       const xs = paths[0].map(coord => coord[0]);
       assert.closeTo(Math.min(...xs), 112, 1e-6);

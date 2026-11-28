@@ -9,7 +9,7 @@ import { WORLD_ZOOM } from '@rapid-sdk/math';
 
 import type { AbstractPixiLayer } from './AbstractPixiLayer.ts';
 import type { BatchMeshItem } from './lib/BatchMesh.ts';
-import type { GeometryPart } from '../lib/GeometryPart.ts';
+import type { GeometryPart, GeometryPartLocalData } from '../lib/GeometryPart.ts';
 import type { LayerBatches } from './lib/LayerBatches.ts';
 import type { LineBatchMeshGlow, LineBatchMeshItem, LineBatchMeshMarkers, LineBatchMeshStyle, LineMarkerKind } from './lib/LineBatchMesh.ts';
 import type { LineStyleProps } from '../lib/Style.ts';
@@ -493,11 +493,10 @@ export class PixiFeatureLine extends AbstractPixiFeature {
     const type = this._geom?.type;
     const world = this._geom?.world;
     const local = this._geom?.local;
-    const points = local?.coords as Vec2[];
     const flat = local?.flat as number[][];
 
     // Not a LineString, or no GeometryPart data?
-    if (type !== 'LineString' || !world || !local || !points?.length || flat?.length !== 1 || !flat[0].length) {
+    if (type !== 'LineString' || !world || !local || flat?.length !== 1 || !flat[0].length) {
       this.lod = 0;
       this.visible = false;
       this._geomDirty = false;
@@ -523,7 +522,7 @@ export class PixiFeatureLine extends AbstractPixiFeature {
     // The markers along the line (oneway arrows, sided markers): sprites in the container,
     // unless the strokes' batch draws them (see `_drawBatched`).
     const showMarkers = (styleZoom >= 16) && !(inBatches && this._markersBatchable());
-    this._drawMarkerSprites(points, localScale, showMarkers);
+    this._drawMarkerSprites(local, localScale, showMarkers);
 
     // The line with a few pixels around it, used for hit area and halo.
     // It's in world-local coords (origin-relative), the container's local frame.
@@ -586,11 +585,11 @@ export class PixiFeatureLine extends AbstractPixiFeature {
    * 35 pixels along a oneway, a triangle every 30 on the right of a line with sides. They're
    * made again on every call (their places depend on the zoom), and taken away when there's
    * nothing to show.
-   * @param points - The line's points, in container-local space
+   * @param local - The line's local frame: its points are in container-local space
    * @param localScale - How many units of the line's coordinates a pixel is
    * @param showMarkers - Whether to draw the markers that the style has (not below zoom 16, and not while a batch draws them)
    */
-  protected _drawMarkerSprites(points: Vec2[], localScale: number, showMarkers: boolean): void {
+  protected _drawMarkerSprites(local: GeometryPartLocalData, localScale: number, showMarkers: boolean): void {
     const container = this.container;
     const style = this._style;
     const textureManager = this.gfx.textureManager!;
@@ -611,6 +610,7 @@ export class PixiFeatureLine extends AbstractPixiFeature {
       for (const sprite of lineMarkers.removeChildren()) {
         sprite.destroy();
       }
+      const points = local.coords as Vec2[];   // (made from the flat coordinates only for lines that have markers)
 
       // Show line markers (e.g. oneway arrows)
       if (lineMarkerTextureID) {

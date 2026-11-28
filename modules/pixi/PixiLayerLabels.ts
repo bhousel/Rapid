@@ -801,7 +801,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
 
     for (const feature of features) {
       const featureID = feature.id;
-      const localCoords = feature.geometry?.local?.coords as Vec2[] | undefined;
+      const localCoords = feature.geometry?.local?.flat?.[0];   // [x, y, x, y, …]
 
       if (stop?.()) return false;                  // (what's left stays on the queue)
       this._queue.delete(featureID);
@@ -809,12 +809,12 @@ export class PixiLayerLabels extends AbstractPixiLayer {
       this._labeled.add(featureID);
 
       if (!feature.label) continue;   // no label needed
-      if (!localCoords || localCoords.length < 2) continue;   // no points
+      if (!localCoords || localCoords.length < 4) continue;   // no points
       if (!feature.container.visible || !feature.container.renderable) continue; // not visible
 
       // Project line vertices from feature-local space to label space
       // (= global screen minus labelOffset).
-      const labelCoords: Vec2[] = new Array(localCoords.length);
+      const labelCoords: Vec2[] = new Array(localCoords.length >> 1);
       let minX = Infinity;
       let minY = Infinity;
       let maxX = -Infinity;
@@ -822,9 +822,8 @@ export class PixiLayerLabels extends AbstractPixiLayer {
       // (The line's coordinates start at its container's position in the world, and `origin`
       // puts the world on screen. The container itself may not be in the scene.)
       const position = feature.container.position;
-      for (let i = 0; i < localCoords.length; i++) {
-        const p = localCoords[i];
-        world.set(p[0] + position.x, p[1] + position.y);
+      for (let i = 0; i < labelCoords.length; i++) {
+        world.set(localCoords[i * 2] + position.x, localCoords[i * 2 + 1] + position.y);
         origin.toGlobal(world, temp);
         labelCoords[i] = [temp.x - labelOffset.x, temp.y - labelOffset.y];
         if (temp.x < minX) minX = temp.x;
@@ -865,7 +864,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
 
     for (const feature of features) {
       const featureID = feature.id;
-      const outer = feature.geometry?.local?.outer;
+      const outer = feature.geometry?.local?.flat?.[0];   // [x, y, x, y, …]
 
       if (stop?.()) return false;                  // (what's left stays on the queue)
       this._queue.delete(featureID);
@@ -873,7 +872,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
       this._labeled.add(featureID);
 
       if (!feature.label) continue;      // no label needed
-      if (!outer || outer.length < 3) continue;  // no outer ring
+      if (!outer || outer.length < 6) continue;  // no outer ring
       if (!feature.container.visible || !feature.container.renderable) continue;  // not visible
 
       // Project the outer ring from feature-local space to label space (= global screen minus labelOffset)
@@ -882,14 +881,13 @@ export class PixiLayerLabels extends AbstractPixiLayer {
       // puts the world on screen. The container itself may not be in the scene: a polygon
       // that's drawn in batches has nothing in it.)
       const position = feature.container.position;
-      const flatOuter: number[] = new Array(outer.length * 2);
+      const flatOuter: number[] = new Array(outer.length);
       let minX = Infinity;
       let minY = Infinity;
       let maxX = -Infinity;
       let maxY = -Infinity;
-      for (let i = 0; i < outer.length; i++) {
-        const p = outer[i];
-        world.set(p[0] + position.x, p[1] + position.y);
+      for (let i = 0; i < outer.length >> 1; i++) {
+        world.set(outer[i * 2] + position.x, outer[i * 2 + 1] + position.y);
         origin.toGlobal(world, temp);
         flatOuter[i * 2]     = temp.x - labelOffset.x;
         flatOuter[i * 2 + 1] = temp.y - labelOffset.y;

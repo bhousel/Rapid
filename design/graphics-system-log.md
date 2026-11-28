@@ -4046,3 +4046,26 @@ are few. Those, and fewer lookups for each item written to an index: 226 ms.
 - A check that would have caught it if slices weren't whole: `test/e2e/rendering.test.js` compares
   what the OSM layer shows without a pass to what a pass shows, and failed when a way came in a
   later slice than its nodes (they were drawn as points, and nothing drew them again).
+
+**Way shapes, flat** (Nov 28). A way's `GeometryPart` made three arrays for each coordinate (the
+copy of its location, the world coordinate, the local one), and the renderer then flattened the
+local ones again. Now a LineString's or Polygon's part keeps `orig` and `world` as flat rings
+(`[x, y, x, y, …]`), makes `local.flat` when it's first drawn, and makes pairs only for what asks
+for `coords` or `outer`. Pixi already drew from `local.flat`; labels now do too, and a line makes
+its pairs only for markers. After a glide in Seattle, 873 of 5,318 ways have local pairs (all of
+them before).
+- **Plain arrays, not `Float64Array`s.** Making 120,000 coordinates in Node (V8), as ways of 6:
+  pairs 10.4 ms, `Float64Array`s 11.8 ms, plain flat arrays 6.7 ms; as ways of 40, the flat ones
+  tie at 5 ms against 15 for pairs. A build with `Float64Array`s was no faster on the Surface, and
+  the stroke and hit-test loops would see two kinds of array.
+- **What it bought on the Surface** (same session, two runs each): heap after a glide 400 MB
+  against 404 (32,600 way coordinates, about 130 B each). The merge's shapes and the glide's long
+  ticks (34 and 35 against 36 and 37) didn't move beyond the noise. Building a way's part was only
+  10 to 15 ms of a glide's shapes: the rest of a way's 45 to 60 ms is `OsmWay.asGeoJSON` looking up
+  its nodes (15 to 27) and the `Geometry` around the part.
+- **Relations cost more than ways.** Non-multipolygon relations (routes) are built again whenever
+  a member arrives: 690 to 760 builds of about 170 relations in the glide, 57 to 73 ms, most of it
+  looking up members that aren't loaded (185,000 lookups, 30,000 found). A 1,597-member bicycle
+  route was built 22 times. Merging a tile in slices doubled the builds (384 and 54 ms with tiles
+  merged whole), because a tile's member ways now arrive in several merges.
+

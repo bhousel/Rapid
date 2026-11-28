@@ -59,8 +59,10 @@ A glide into new places on the Surface: 48 long ticks of 480, from 171 to 253. N
   packs parsed elements into transferred buffers, 230 → 22 ms ("What the worker's messages cost").
   Long ticks in the glide: about 70 of 480 at the start of the day, 19 to 20 after that.
   Tiles merge a slice at a time (`mergeAsync`), and the rebase's bookkeeping is lighter
-  ("What's left of a merge"): no more freezes over 50 ms from merges. Left: the rebase's way shapes
-  (60 ms), the pass over a batch's items after a change, a style miss's cost (presets, every
+  ("What's left of a merge"): no more freezes over 50 ms from merges. Uncommitted: shapes keep
+  their rings flat ("Way shapes, flat"): less memory, not faster. Left: rebuilding non-multipolygon
+  relations (57 to 73 ms in the glide; slicing doubled how often), `OsmWay.asGeoJSON`'s node lookups
+  (15 to 27 ms), the pass over a batch's items after a change, a style miss's cost (presets, every
   selector), and the `AnimationPacer` on a hover. `GeoJSONData` and `MarkerData` don't pass
   `adopt` on yet: thread it through when a service's loader shows up in a profile.
   `DRAW_SAME_TICK_MS` and `APP_BUDGET_MS` may one day come from the `FramePacer`; constants for now.
