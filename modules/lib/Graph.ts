@@ -948,14 +948,21 @@ export class Graph {
     const slots = lineage.slots;
     const count = lineage.changeCount + 1;
 
+    // Near means it has a slot, or a child or member has one: look from the slots, which are
+    // few (what the user edited), not from the IDs, which after a merge are thousands. (The base's
+    // parent caches are up to date: the rebase updated them first.)
+    const base = this.base;
     let isNear = false;
-    for (const entityID of entityIDs) {
-      const entity = this.base.entities.get(entityID);
-      if (slots.has(entityID) || this._childIDs(entity).some(childID => slots.has(childID))) {
-        lineage.baseChanged.set(entityID, count);
-        lineage.topologyChanged.add(entityID);
-        isNear = true;
-      }
+    const note = (entityID: EntityID): void => {
+      if (!entityIDs.has(entityID)) return;
+      lineage.baseChanged.set(entityID, count);
+      lineage.topologyChanged.add(entityID);
+      isNear = true;
+    };
+    for (const slotID of slots.keys()) {
+      note(slotID);
+      for (const parentID of base.parentWays.get(slotID) ?? []) note(parentID);
+      for (const parentID of base.parentRels.get(slotID) ?? []) note(parentID);
     }
     if (!isNear && !areasChanged) return;
 
@@ -1047,16 +1054,20 @@ export class Graph {
     const topologyChanged = this._lineage.topologyChanged;
     const stale = new Set<EntityID>();
 
+    // (No arrays made for it: a tile has thousands of entities, most of them nodes with no children.)
+    const addChild = (childID: EntityID): boolean => {
+      stale.add(childID);
+      return topologyChanged.has(childID);
+    };
     const addChildren = (entity: OsmEntity | undefined): boolean => {
       let touchesChanged = false;
-      const childIDs = [
-        ...((entity as OsmWay | undefined)?.nodes ?? []),
-        ...((entity as OsmRelation | undefined)?.members ?? []).map(member => member.id)
-      ];
-      for (const childID of childIDs) {
-        stale.add(childID);
-        if (topologyChanged.has(childID)) {
-          touchesChanged = true;
+      if (entity?.type === 'way') {
+        for (const childID of (entity as OsmWay).nodes) {
+          if (addChild(childID)) touchesChanged = true;
+        }
+      } else if (entity?.type === 'relation') {
+        for (const member of (entity as OsmRelation).members) {
+          if (addChild(member.id)) touchesChanged = true;
         }
       }
       return touchesChanged;
@@ -1072,8 +1083,11 @@ export class Graph {
     }
     const containers = this._baseContainers(arrivedIDs);
 
-    for (const entityID of stale.union(containers)) {
+    for (const entityID of stale) {
       base.entities.get(entityID)?.clearMemos();
+    }
+    for (const entityID of containers) {
+      if (!stale.has(entityID)) base.entities.get(entityID)?.clearMemos();
     }
     return containers;
   }
@@ -1100,6 +1114,22 @@ export class Graph {
    */
   protected _updateBaseCaches(previous: OsmEntity | undefined, current: OsmEntity): void {
     const base = this.base;
+
+    // (Most are new: then there's nothing to take away, and no sets to compare. A tile has thousands.)
+    if (!previous) {
+      const parents = (current.type === 'way') ? base.parentWays : (current.type === 'relation') ? base.parentRels : null;
+      if (!parents) return;
+      const childIDs = (current.type === 'way') ? (current as OsmWay).nodes : (current as OsmRelation).members.map(m => m.id);
+      for (const childID of childIDs) {
+        let parentIDs = parents.get(childID);
+        if (!parentIDs) {
+          parentIDs = new Set<EntityID>();
+          parents.set(childID, parentIDs);
+        }
+        parentIDs.add(current.id);
+      }
+      return;
+    }
 
     if (current.type === 'way') {  // update parentWays
       const prevNodes = new Set<EntityID>((previous as OsmWay | undefined)?.nodes);

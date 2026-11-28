@@ -250,20 +250,26 @@ export class SpatialSystem extends AbstractSystem {
     let change: SpatialChange | undefined;
 
     // (Items are inserted after the loop, so a repeated id would otherwise be inserted twice.)
+    // (As few lookups as there can be for each item: a merge writes tens of thousands.)
     const toInsert = new Map<BoxID, SpatialItem>();
     for (const item of utilIterable(items)) {
       if (!item) continue;
-      const existing = cache.items.get(item.id);
+      const id = item.id;
+      const existing = cache.items.get(id);
       if (existing) {
         change ??= this._changeOf(spatialID);
-        change.changedIDs.add(item.id);
+        change.changedIDs.add(id);
         this._extendBox(replaced, existing);
+        if (toInsert.get(id) === existing) {
+          toInsert.delete(id);    // repeated in this write: it isn't in the index yet
+        } else if (this._hasValidBox(existing)) {
+          cache.rbush.remove(existing);
+        }
+        cache.items.delete(id);   // (so that the new one comes last, as a new item does)
       }
-      this._removeItem(cache, item.id);
-      toInsert.delete(item.id);
-      cache.items.set(item.id, item);
+      cache.items.set(id, item);
       if (this._hasValidBox(item)) {
-        toInsert.set(item.id, item);
+        toInsert.set(id, item);
         this._extendBox(added, item);
       }
     }
