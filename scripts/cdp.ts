@@ -15,11 +15,14 @@ import { styleText } from 'node:util';
 // Snippets are function bodies: use `return` to send a value back. Rapid's context is `globalThis.rapidContext`.
 // Disconnecting leaves the browser running.
 //
-const cdpURL = 'http://127.0.0.1:9222';
+// It attaches to http://127.0.0.1:9222. To drive a browser on another device, set `RAPID_CDP_URL`
+// (as for `bun run measure` and `bun run compare`; see "Testing on Other Devices" in AGENTS.md).
+//
+const cdpURL = process.env.RAPID_CDP_URL || 'http://127.0.0.1:9222';
 const [cmd, ...args] = process.argv.slice(2);
 
 const browser = await chromium.connectOverCDP(cdpURL).catch(() => {
-  console.error(styleText('redBright', `No Chrome at ${cdpURL}. Start one with \`bun run start:chrome\`.`));
+  console.error(styleText('redBright', `No Chrome at ${cdpURL}. Start one with \`bun run start:chrome\`, or set RAPID_CDP_URL to another device's.`));
   process.exit(1);
 });
 

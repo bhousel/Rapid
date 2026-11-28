@@ -1,9 +1,20 @@
+import { networkInterfaces } from 'node:os';
 import { styleText } from 'node:util';
 import { stopListenerAsync } from './stop_listener.ts';
 
+//
+// Serves the build on http://127.0.0.1:8080, for this computer only.
+//
+// To test on another device on the same network (an old laptop, a phone), listen on every address:
+//   RAPID_HOST=0.0.0.0 bun run start
+// Then other devices can reach it too, so it serves only `dist/` and `test/`, not the rest of the repo.
+// (A page loaded from a LAN address isn't a secure context. Forward the device's own 127.0.0.1:8080
+// here instead, so the page loads as on this computer: see "Testing on Other Devices" in AGENTS.md.)
+//
 const project = '@rapideditor/rapid';
-const hostname = '127.0.0.1';
+const hostname = process.env.RAPID_HOST || '127.0.0.1';
 const port = 8080;
+const isLocalOnly = ['127.0.0.1', 'localhost', '::1'].includes(hostname);
 const matchCDN = new RegExp(`(['"\`])(https?://cdn.jsdelivr.*${project}.*/)(dist.*["'\`])`, 'gi');
 
 const CORS = {
@@ -81,6 +92,12 @@ const server = Bun.serve({
     const last = path.length - 1;
     console.log(styleText('yellowBright', `${req.method}:  ${url.pathname}`));
 
+    // Other devices can reach this server: don't serve them the rest of the repo.
+    if (!isLocalOnly && !['dist', 'test'].includes(path[1])) {
+      console.log(styleText('redBright', `403:  Forbidden → '${url.pathname}'`));
+      return new Response('Forbidden', { status: 403 });
+    }
+
     if (path[last] === '') {   // no filename, default to 'index.html'
       path[last] = 'index.html';
     }
@@ -116,5 +133,19 @@ console.log(styleText(['blue', 'bold'], `Bun v${Bun.version}`));
 console.log(styleText('cyanBright', `Serving:    dist/*, test/*`));
 console.log(styleText('cyanBright', `Listening:  ${server.url}`));
 console.log(styleText('cyanBright', `Dev Build:  http://127.0.0.1:8080/dist/index-dev.html`));
+if (!isLocalOnly) {
+  for (const address of lanAddresses()) {
+    console.log(styleText('cyanBright', `On the LAN: http://${address}:${port}/dist/index-dev.html`));
+  }
+}
 console.log(styleText(['whiteBright', 'bold'], `Ctrl-C to stop`));
 console.log('');
+
+
+// This computer's IPv4 addresses on its networks, for the banner.
+function lanAddresses(): string[] {
+  return Object.values(networkInterfaces())
+    .flat()
+    .filter(net => net && net.family === 'IPv4' && !net.internal && !net.address.startsWith('169.254.'))
+    .map(net => net!.address);
+}
