@@ -532,12 +532,14 @@ export class UiMinimap {
 
 
   /**
-   * Callback function called when the GraphicsSystem loses/restores context
-   * @param  status - one of 'contextlost' or 'contextrestored'
+   * Callback function called when the GraphicsSystem loses/restores context, or replaces Pixi
+   * @param  status - one of 'contextlost', 'contextrestored' or 'replaced'
    */
   protected _onGfxStatusChange(status: string): void {
-    if (status === 'contextrestored') {
-      this._resetAsync();
+    if (status === 'contextrestored' || status === 'replaced') {
+      // After the event has reached the other listeners: the reset takes this listener off and
+      // puts it back, and doing that while the event is sent made the listeners after it miss it.
+      Promise.resolve().then(() => this._resetAsync());
     }
   }
 

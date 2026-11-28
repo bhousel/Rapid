@@ -3810,3 +3810,60 @@ viewport box stays on the stage, in canvas pixels.
 
 `test/e2e/minimap.test.js` checks that a tile covers the middle of the minimap's canvas. The
 tests' imagery is a transparent pixel, so it looks at where the tiles are, not at the pixels.
+
+
+## 22. A weak machine: a Surface Pro 4 (Nov 27)
+
+The first numbers from hardware weaker than the M4: a Surface Pro 4 (Core m3-6Y30, Intel HD 515,
+4 GB, no fan, Windows 10, Chrome 158, ANGLE on Direct3D 11), its window 1368×785 at a pixel ratio
+of 2. The Mac drove its Chrome over the network (`RAPID_CDP_URL`, "Testing on Other Devices" in
+AGENTS.md), with one tape for both machines and the M4 at the same window size.
+
+| Surface / M4 | Redraw APP | Redraw GPU | Glide fps | Ticks > 25 ms (of 240) | Restyle done |
+|---|---|---|---|---|---|
+| Seattle | 40.4 / 7.8 | 21.2 / 3.6 | 17.4 / 57.4 | 122 / 1 | 524 / 84 ms |
+| Staten Island | 127.7 / 20.9 | 33.6 / 5.2 | 20.4 / 57.5 | 148 / 2 | 615 / 134 ms |
+| Seattle, imagery only | 2.6 / 0.5 | 5.9 / 2.3 | 59.3 / 60 | 0 / 0 | |
+| Seattle, no imagery | 51.3 / 9.8 | 21.8 / 3.8 | 12.9 / 57.3 | 151 / 1 | |
+
+- **The GPU limited panning.** Imagery alone glided at 60 frames a second. The OSM layer added 16 ms
+  of GPU a frame in Seattle, in 21 draw calls: not the number of draw calls, but what they drew.
+- **CPU work was 5 to 6 times slower** (Staten Island's `gather` 10 times). The 6 ms APP budget
+  spread a restyle over 13 frames; it held.
+
+**What the GPU spent it on.** Redraw GPU ms, Seattle / Staten Island, one session:
+
+| Antialiasing, resolution | GPU |
+|---|---|
+| on, 2 (what Rapid did) | 20.6 / 30.6 |
+| off, 2 | 9.2 / 12.3 |
+| on, 1 | 8.0 / 13.2 |
+| off, 1 (`quality=low`) | 4.7 / 7.9 |
+
+Each halved it. With antialiasing off at a ratio of 2, screenshots looked the same as with it:
+lines and the edges of areas included, since the steps it smooths are half a CSS pixel there. So
+`GraphicsSystem._quality()` turns it off at a ratio of 2 or more, and keeps it below, where the
+steps show and there are a quarter as many pixels to smooth. Measured after the change: 8.9 /
+13.0 ms. (A resolution of 1 at a ratio of 2 blurs text and icons, so it's only `quality=low` and
+what a lost context falls back to.)
+
+**The pixel ratio can change while Rapid runs**: the window moves to another display, or the
+browser zooms. Antialiasing is chosen when the WebGL context is made, so `_tick()` compares the
+ratio with the one Pixi was made for, and Pixi is replaced (`_replacePixiAsync()`, the same path as
+after a lost context) when its resolution or antialiasing should change. The scene keeps its
+classes then, so what's selected stays selected. (A `matchMedia()` listener would have done it
+without looking on every tick, but Chromium didn't send it its change in a headless test.)
+
+**A lost context hadn't been survived since the glows.** A batch of glows was destroyed with its
+batch and again with their container, and Pixi's `Mesh` throws the second time; then
+`PixiScene.reset()` kept containers from the destroyed stage. Both fixed, with an e2e test. The
+minimap's reset, done while `statuschange` was being sent, made the listeners after it miss the
+event; it waits for the event to finish now.
+
+Still open from here:
+
+- **The atlases are 8192 square on the HD 515**, three of them: 768 MB of texture if all are
+  allocated, on a machine with 4 GB shared with the GPU. It reports a `MAX_TEXTURE_SIZE` of 16384.
+  Older hardware has reported sizes it then lost its context over (meta/Rapid#1658).
+- **`preserveDrawingBuffer` and `multiView`'s copy** are the next fixed GPU costs to measure.
+- **A pass is 90 ms of CPU in Staten Island** on this machine, where glide frames now wait.

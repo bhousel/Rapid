@@ -165,9 +165,11 @@ sections 16 to 18).
 
 Where the time goes:
 
-- **The GPU's time is mostly fixed costs** (the log's section 6): clearing and resolving a 4×
-  MSAA canvas at ratio 2, and `multiView`'s copy of every frame onto the visible canvas (1.5 to
-  2 ms, there for the minimap). What Rapid draws is a few ms of it, more only in Užice.
+- **The GPU's time is mostly fixed costs** (the log's section 6): clearing the canvas, and
+  `multiView`'s copy of every frame onto the visible canvas (1.5 to 2 ms, there for the minimap).
+  What Rapid draws is a few ms of it, more only in Užice. Resolving a 4× MSAA canvas at a pixel
+  ratio of 2 was half the GPU's time on a Surface Pro 4, and antialiasing is off at that ratio
+  now ("Quality and the pixel ratio").
 - **A pass is what's expensive,** and the OSM layer rarely does one now: not for a pan, a zoom,
   a hover, an edit, a change of mode or data that arrives. The other data layers keep their
   features while the view moves inside the cull box, and do their pass for the rest.
@@ -944,6 +946,23 @@ a line whose dashes a batch can't draw. `setStroke()` works out a new width in t
 texture that repeats along the line (`PixiTextures.getDashTexture()`). It's always batched by Pixi
 (a fixed `batchMode`: a mesh that crosses 100 vertices in `'auto'` mode can crash Pixi,
 pixijs#12437).
+
+## Quality and the pixel ratio
+
+`GraphicsSystem._quality()` picks the renderer's resolution and antialiasing:
+
+- **Resolution:** the screen's pixel ratio, so the map is as sharp as the screen.
+- **Antialiasing:** only below a pixel ratio of 2. At 2 or more the steps it smooths are too
+  small to see, and it was half of what an Intel HD 515 spent on a frame (the log's section 22).
+- **After a lost WebGL context, or with `quality=low` in the url,** `highQuality` is `false`: a
+  resolution of 1 and no antialiasing, a quarter of the GPU's time on that machine, blurrier.
+
+The ratio changes when the window moves to another display or the browser zooms. `_tick()` notices,
+and Pixi is replaced (`_replacePixiAsync()`, also how a lost context is recovered from) if the
+resolution or the antialiasing should change: antialiasing is chosen when the WebGL context is
+made. The scene and the layers stay, and make their Pixi objects again; the scene keeps its
+classes, so what's selected stays selected. The minimap makes itself again on `statuschange`
+(`'replaced'` or `'contextrestored'`).
 
 ## Memory
 

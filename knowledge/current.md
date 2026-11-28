@@ -40,25 +40,16 @@ on another device (`RAPID_CDP_URL`), and the server listen on the LAN (`RAPID_HO
 only `dist/` and `test/`). Setup is in AGENTS.md, "Testing on Other Devices". It works on the Surface
 (Chrome 158, ANGLE D3D11 on the HD 515, window 1368×785 at 2x).
 
-First numbers (Nov 27, `measure --fresh`, one tape, the M4 Mac mini at the same window size and a 60 Hz
-display; Surface / M4). The Surface was on Wi-Fi and the Mac on Ethernet, so load times don't compare:
-
-| | redraw APP | redraw GPU | glide fps | ticks > 25 ms (of 240) | restyle done |
-|---|---|---|---|---|---|
-| Seattle | 40.4 / 7.8 | 21.2 / 3.6 | 17.4 / 57.4 | 122 / 1 | 524 / 84 ms, 13 / 4 frames |
-| Staten Island | 127.7 / 20.9 | 33.6 / 5.2 | 20.4 / 57.5 | 148 / 2 | 615 / 134 ms, 13 / 7 frames |
-| Seattle, imagery only | 2.6 / 0.5 | 5.9 / 2.3 | 59.3 / 60 | 0 / 0 | |
-| Seattle, no imagery | 51.3 / 9.8 | 21.8 / 3.8 | 12.9 / 57.3 | 151 / 1 | |
-
-- **The GPU is the limit for panning.** Imagery alone glides at 60. The OSM layer adds about 16 ms of
-  GPU a frame in Seattle with only 21 draw calls, so it isn't the number of draw calls; it's what they
-  draw (104k triangles, fills at 2x, MSAA from `antialias: highQuality`, `preserveDrawingBuffer`,
-  `multiView`'s copy). Next: find which. `quality=low` in the url starts without antialiasing, at one canvas pixel per
-  CSS pixel (`highQuality = false`, what a lost context falls back to).
-- **CPU work is 5–6× slower** (Staten Island's `gather` 10×). The 6 ms APP budget chunks a restyle
-  over 13 frames there; it holds, but the budgets want sweeping on this machine.
+The numbers and what came of them are in `design/graphics-system-log.md` section 22. Done on the
+branch: antialiasing off at a pixel ratio of 2 or more (half the Surface's GPU time, no visible
+change), Pixi replaced when the ratio changes, `quality=low`, and recovery from a lost context
+(broken since the glows). Next, on the Surface:
+- **A pass is 90 ms of CPU in Staten Island**, where glide frames wait now. Sweep the frame budgets.
+- **The atlases are 8192 square there** (three: 768 MB of texture, 4 GB shared with the GPU); it
+  reports `MAX_TEXTURE_SIZE` 16384. See whether smaller ones cost anything (meta/Rapid#1658).
+- **`preserveDrawingBuffer` and `multiView`'s copy**, the next fixed GPU costs.
 - Seen once on the Surface: a reload where startup stayed blank for minutes (backlog, "A startup
-  request that times out").
+  request that times out"). It was on Wi-Fi; tapes make the measurements independent of it.
 
 ## Rendering: what's next
 `pixi-8.23` (PR #10), `label-avoids` (PR #11), `linebuilder_refactor` (PR #12) and `graphics-sharpen`

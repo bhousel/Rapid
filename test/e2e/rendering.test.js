@@ -1,4 +1,4 @@
-import { test, expect, osmSceneState, startRapid, waitForIdle, waitForOsmData, TEST_MAP } from './fixtures.js';
+import { test, expect, locToPage, osmSceneState, startRapid, waitForIdle, waitForOsmData, TEST_MAP } from './fixtures.js';
 
 
 // Frame stats read Pixi's internals (its instruction lists and GPU contexts), which can change in any
@@ -1416,6 +1416,76 @@ test('starts at lower quality with `quality=low` in the url', async ({ page, con
     };
   });
   expect(quality).toEqual({ highQuality: false, resolution: 1, antialias: false });
+
+  expect(consoleErrors).toEqual([]);
+});
+
+
+// Antialiasing is off at a pixel ratio of 2 or more (`GraphicsSystem._quality()`), and Pixi is made
+// again when the ratio changes: the window moved to another display, or the browser zoomed.
+test('turns antialiasing off at a pixel ratio of 2, and makes the renderer again when the ratio changes, keeping the selection', async ({ page, consoleErrors }) => {
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+  await waitForIdle(page);
+
+  const quality = () => page.evaluate(() => {
+    const gfx = rapidContext.systems.gfx;
+    return {
+      pixelRatio: devicePixelRatio,
+      resolution: gfx.pixi.renderer.resolution,
+      antialias: gfx.pixi.renderer.gl.getContextAttributes().antialias
+    };
+  });
+  expect(await quality()).toEqual({ pixelRatio: 1, resolution: 1, antialias: true });
+
+  // Select a road
+  const road = await page.evaluate(() => {
+    const editor = rapidContext.systems.editor;
+    const graph = editor.staging.graph;
+    const way = editor.intersects().find(entity => entity.type === 'way' && entity.tags.name === 'East Bennett Street');
+    const [a, b] = way.nodes.slice(0, 2).map(nodeID => graph.entity(nodeID).loc);
+    return { id: way.id, loc: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+  });
+  const point = await locToPage(page, road.loc);
+  await page.mouse.click(point.x, point.y);
+  await expect.poll(() => page.evaluate(() => rapidContext.selectedIDs())).toEqual([road.id]);
+  await waitForIdle(page);
+
+  // The window moves to a display with twice the density
+  await page.evaluate(() => {
+    globalThis._statuses = [];
+    rapidContext.systems.gfx.on('statuschange', status => globalThis._statuses.push(status));
+  });
+  const size = page.viewportSize();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: false });
+  await page.waitForFunction(() => globalThis._statuses.includes('replaced'));
+  await waitForIdle(page);
+
+  expect(await quality()).toEqual({ pixelRatio: 2, resolution: 2, antialias: false });
+
+  // Still selected, and drawn as selected, in the new renderer
+  const after = await page.evaluate(wayID => {
+    const gfx = rapidContext.systems.gfx;
+    const feature = [...gfx.scene.layers.get('osm').features.values()].find(feature => feature.data?.id === wayID && feature.haloItems?.length);
+    return {
+      mode: rapidContext.mode.id,
+      selected: rapidContext.selectedIDs(),
+      selectClass: [...gfx.scene.getDataWithClass('select')],
+      halo: feature?.haloItems.length ?? 0,
+      triangles: gfx.lastRenderFrame.draw.triangles
+    };
+  }, road.id);
+  expect(after.mode).toBe('select');
+  expect(after.selected).toEqual([road.id]);
+  expect(after.selectClass).toEqual([road.id]);
+  expect(after.halo).toBeGreaterThan(0);
+  expect(after.triangles).toBeGreaterThan(100);
+
+  // ..and back
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: false });
+  await page.waitForFunction(() => globalThis._statuses.filter(status => status === 'replaced').length === 2);
+  expect(await quality()).toEqual({ pixelRatio: 1, resolution: 1, antialias: true });
 
   expect(consoleErrors).toEqual([]);
 });
