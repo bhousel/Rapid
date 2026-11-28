@@ -1,5 +1,8 @@
 import { coreListeners } from './core/index.worker.ts';
 import { serviceListeners } from './services/index.worker.ts';
+import { TRANSFER } from './util/transfer.ts';
+
+import type { Transferring } from './util/transfer.ts';
 
 /**
  * Rapid Web Worker entry point.
@@ -12,6 +15,7 @@ import { serviceListeners } from './services/index.worker.ts';
  *   Main → Worker:  { id: number, listenerID: string, data: unknown }   (task dispatch)
  *   Main → Worker:  { id: number, type: 'cancel' }                      (abort a running task)
  *   Worker → Main:  { id: number, result?: unknown, error?: string }    (task result)
+ *   A result can name buffers to transfer instead of copying (`TRANSFER` in `util/transfer.ts`).
  *
  * Listener functions are registered via `registerListener(listenerID, fn)`.
  * Each listener receives `(data: unknown, signal: AbortSignal)`.
@@ -85,7 +89,9 @@ self.onmessage = async (event: MessageEvent) => {
 
   try {
     const result = await listener(data, controller.signal);
-    self.postMessage({ id, result });
+    // (Buffers that the result names are transferred, not copied: see `TRANSFER`.)
+    const transfer = (result as Transferring | undefined)?.[TRANSFER] ?? [];
+    self.postMessage({ id, result }, { transfer: transfer });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     self.postMessage({ id, error: message });

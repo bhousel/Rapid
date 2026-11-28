@@ -1,8 +1,11 @@
 import { OsmJSONParser, OsmXMLParser } from '../data/parsers/index.ts';
 import { fetchEnvelope, utilFetchResponse } from '../util/fetch_response.ts';
+import { packedBuffers, packElements } from '../data/parsers/packElements.ts';
+import { TRANSFER } from '../util/transfer.ts';
 
 import type { FetchEnvelope } from '../util/fetch_response.ts';
 import type { ParserOptions, ParserResult } from '../data/parsers/types.ts';
+import type { Transferring } from '../util/transfer.ts';
 
 
 /** Options passed via listenerData */
@@ -32,13 +35,25 @@ const osmXmlParser = new OsmXMLParser();
  * @listens `osmService:fetchAndParse`
  * @param  data    Message data - expects the url, optional RequestInit, format, and additional parser options
  * @param  signal  Abort signal
+ * The elements in the result are packed (`packElements`), and their buffers transferred: the main
+ * thread rebuilds them far faster from that than from a copy of thousands of objects
+ * (`OsmService.loadFromAPI` unpacks them).
  * @return  Promise resolved with a FetchEnvelope (rejected only on abort/transport error)
  */
-export async function fetchAndParse(data: unknown, signal: AbortSignal): Promise<FetchEnvelope<ParserResult>> {
+export async function fetchAndParse(data: unknown, signal: AbortSignal): Promise<FetchEnvelope<ParserResult> & Transferring> {
   const { url, init, format, parserOptions } = data as OsmFetchOptions;
   const parser = format === 'json' ? osmJsonParser : osmXmlParser;
-  return fetchEnvelope(fetch, url, { ...init, signal },
+  const env: FetchEnvelope<ParserResult> & Transferring = await fetchEnvelope(fetch, url, { ...init, signal },
     async response => parser.parse(await utilFetchResponse(response), parserOptions));
+
+  const result = env.ok ? env.value : undefined;
+  const packing = result ? packElements(result.data) : null;
+  if (result && packing) {
+    result.data = packing.rest;
+    result.packed = packing.packed;
+    env[TRANSFER] = packedBuffers(packing.packed);
+  }
+  return env;
 }
 
 

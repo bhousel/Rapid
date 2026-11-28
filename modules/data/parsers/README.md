@@ -17,6 +17,7 @@ Neither parser depends on the browser DOM (the XML parser uses `@xmldom/xmldom`)
 |------|-------------|
 | `OsmJSONParser.ts` | Parses OSM JSON format responses |
 | `OsmXMLParser.ts` | Parses OSM XML format responses |
+| `packElements.ts` | Packs parsed elements into typed arrays and one string to send from a worker, and makes them again (`unpackElements`) |
 | `types.ts` | TypeScript type definitions for parser interfaces |
 | `index.ts` | Barrel export file |
 

@@ -25,6 +25,7 @@ Keyboard shortcut handling used to live here as `keybinding`; it is now the `Key
 | `jxon.ts` | XML ↔ JSON conversion (JXON format) |
 | `sanitize.ts` | Escape text and sanitize untrusted HTML |
 | `string.ts` | String manipulation utilities |
+| `transfer.ts` | `TRANSFER`, for a worker listener's result to name the buffers to transfer instead of copying |
 | `url.ts` | Accept only URLs with safe protocols |
 | `util.ts` | Miscellaneous utilities |
 | `index.ts` | Barrel export file |

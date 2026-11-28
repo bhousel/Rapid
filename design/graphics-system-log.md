@@ -4021,3 +4021,11 @@ of it, and sending the whole buffer to the GPU most of the rest outside the loop
 - **What's left** is a pass over the items after the first change, to merge and to note where each
   one's triangles are now: on average half of a batch's items, in every build. Smaller batches, or
   positions kept relative to the changes, would take that away.
+
+**What the worker's messages cost** (Nov 28, the Surface glide). Receiving a tile of parsed
+elements from the worker, the browser rebuilding 16,000 elements' objects, was 215 to 250 ms of
+the main thread. Now the worker packs them into typed arrays and one string, transferred
+(`network-system.md`, "What crosses the worker boundary"), and the main thread makes the objects:
+receiving went to 2 ms, and making them is 20. Long ticks in the glide 19 and 20, the longest 83 to
+100 ms (117 to 133); their time from 1.25 s to 0.73. What's left in them: the merge 0.24 s, APP 0.21,
+and 0.19 s of other work (garbage collection, promise callbacks).
