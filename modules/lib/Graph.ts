@@ -1,11 +1,12 @@
 import { compareEntities, completeFrom } from './Difference.ts';
+import { Geometry } from './Geometry.ts';
 import { utilIterable } from '../util/iterable.ts';
 import { vectorDiff, vectorEmpty, vectorForEach, vectorGet, vectorSet } from './PersistentVector.ts';
 
 import type { Context } from '../Context.ts';
 import type { DifferenceChange } from './Difference.ts';
 import type { Extent } from '@rapid-sdk/math';
-import type { Geometry } from './Geometry.ts';
+import type { GeometryPart } from './GeometryPart.ts';
 import type { Iterable, OneOrMore } from '../util/iterable.ts';
 import type { OsmEntity, OsmNode, OsmRelation, OsmWay } from '../data/types.ts';
 import type { PersistentVector, VectorOwner } from './PersistentVector.ts';
@@ -839,7 +840,8 @@ export class Graph {
     const reshapedIDs = containers.difference(newIDs);
     const rebasedIDs = newIDs.union(containers);
     this._noteBaseChange(rebasedIDs, false);   // first: it decides which answers may be memoized
-    this._lineage.baseGraph.recomputeGeometry(rebasedIDs);   // shapes on base objects are the base's
+    const gains = this._relationGains(newIDs, replaced, rebasedIDs);
+    this._lineage.baseGraph.recomputeGeometry(rebasedIDs, gains);   // shapes on base objects are the base's
 
     // A frozen graph doesn't journal its restores, so nothing would rebuild the shapes that contain
     // the restored nodes: it does that now, with the base's shapes current.
@@ -1036,6 +1038,74 @@ export class Graph {
       addParents(entityID);
     }
     return result;
+  }
+
+
+  /**
+   * Internal function, for a rebase: the base's relations (other than multipolygons) whose shape only
+   * gains parts, and the IDs of what they gain. A relation's shape is its leaf members' parts (ways,
+   * nodes and multipolygons, through member relations): when what reaches it is new to the base, the
+   * parts it has stay right. A relation is built whole if it arrived itself, or if something it reaches
+   * was replaced or changed shape (a way whose node arrived, a multipolygon whose way did), or if a
+   * relation it reaches arrived.
+   * @param arrivedIDs - IDs of the entities the rebase added to the base
+   * @param replaced - The older copies that a forced rebase replaced
+   * @param rebasedIDs - What arrived, and the base's ways and relations that contain it
+   * @return Each relation that only gains parts, with the IDs of the leaves it gains
+   */
+  protected _relationGains(arrivedIDs: Set<EntityID>, replaced: OsmEntity[], rebasedIDs: Set<EntityID>): Map<EntityID, Set<EntityID>> {
+    const base = this.base;
+    const replacedIDs = new Set<EntityID>(replaced.map(entity => entity.id));
+    const gains = new Map<EntityID, Set<EntityID>>();
+    const whole = new Set<EntityID>(arrivedIDs);   // (what arrived is built whole anyway)
+    const isLeaf = (entity: OsmEntity): boolean => entity.type !== 'relation' || (entity as OsmRelation).isMultipolygon();
+
+    // The relations that reach an ID, through relations other than multipolygons (a multipolygon's
+    // own shape changes, and it's a leaf for the relations that reach it).
+    const forEachReacher = (entityID: EntityID, fn: (relationID: EntityID) => void): void => {
+      const seen = new Set<EntityID>();
+      const stack = [entityID];
+      while (stack.length) {
+        for (const relationID of base.parentRels.get(stack.pop()!) ?? []) {
+          if (seen.has(relationID)) continue;
+          seen.add(relationID);
+          const relation = base.entities.get(relationID);
+          if (!relation || !isLeaf(relation)) {
+            fn(relationID);
+            stack.push(relationID);
+          }
+        }
+      }
+    };
+
+    for (const entityID of rebasedIDs) {
+      if (!base.parentRels.get(entityID)?.size) continue;   // (most nodes and ways)
+      const entity = base.entities.get(entityID);
+      if (!entity) continue;
+
+      if (isLeaf(entity)) {
+        if (arrivedIDs.has(entityID) && !replacedIDs.has(entityID)) {
+          forEachReacher(entityID, relationID => {
+            let gained = gains.get(relationID);
+            if (!gained) {
+              gained = new Set<EntityID>();
+              gains.set(relationID, gained);
+            }
+            gained.add(entityID);
+          });
+        } else {
+          forEachReacher(entityID, relationID => whole.add(relationID));
+        }
+      } else if (arrivedIDs.has(entityID)) {
+        forEachReacher(entityID, relationID => whole.add(relationID));
+      }
+      // (A relation that's only a container is reached from the leaves under it.)
+    }
+
+    for (const relationID of whole) {
+      gains.delete(relationID);
+    }
+    return gains;
   }
 
 
@@ -1321,8 +1391,10 @@ export class Graph {
    * so a relation is never built from a member's stale shape.
    * This needs to be called after all `_updateCaches` calls have finished.
    * @param entityIDs - IDs of the entities to recompute
+   * @param gains - For a rebase, on the base Graph: the relations whose shape only gains the parts
+   *   of what arrived, with those IDs (see `_relationGains`). They keep their parts and add those.
    */
-  public recomputeGeometry(entityIDs: Iterable<EntityID>): void {
+  public recomputeGeometry(entityIDs: Iterable<EntityID>, gains?: Map<EntityID, Set<EntityID>>): void {
     const relations = new Map<EntityID, OsmRelation>();
     for (const entityID of entityIDs) {
       const entity = this.hasEntity(entityID);
@@ -1345,6 +1417,26 @@ export class Graph {
       if (relation.isMultipolygon()) {
         this._storeGeometry(relation);
         done.add(relation.id);
+      }
+    }
+
+    // A relation that only gains parts keeps the ones it has: a long route is built again every time
+    // a tile brings some of its members, and most of its members aren't loaded, so building it
+    // whole means looking up each one. (What it gains are ways, nodes and multipolygons, all built by now.)
+    if (gains && this.isBaseGraph) {
+      for (const [relationID, gainedIDs] of gains) {
+        const relation = relations.get(relationID);
+        if (!relation?.baseGeometry || done.has(relationID)) continue;
+        const added: GeometryPart[] = [];
+        for (const gainedID of gainedIDs) {
+          const entity = this.hasEntity(gainedID);
+          if (entity) added.push(...this.geometry(entity).parts);
+        }
+        const geoms = new Geometry(this.context);
+        geoms.setParts(relation.baseGeometry.parts.concat(added));
+        relation.clearMemos();
+        relation.geoms = geoms;
+        done.add(relationID);
       }
     }
 
@@ -1393,8 +1485,15 @@ export class Graph {
       const entity = this.hasEntity(entityID);
       if (!entity || entity.type === 'node') continue;
 
-      const stored = JSON.stringify(this.geometry(entity).parts.map(part => part.world?.coords));
-      const built = JSON.stringify(entity.buildGeometry(this).parts.map(part => part.world?.coords));
+      // (A relation other than a multipolygon is the set of its members' parts: one that gained
+      // parts in a rebase has them in another order.)
+      const isSet = entity.type === 'relation' && !(entity as OsmRelation).isMultipolygon();
+      const describe = (geoms: Geometry): string => {
+        const parts = geoms.parts.map(part => JSON.stringify(part.world?.coords));
+        return (isSet ? parts.sort() : parts).join();
+      };
+      const stored = describe(this.geometry(entity));
+      const built = describe(entity.buildGeometry(this));
       if (stored !== built) {
         problems.push(`${this.id}: ${entityID} has a stale shape`);
       }

@@ -852,6 +852,69 @@ describe('Graph', () => {
 
 
   describe('rebase', () => {
+    // A route with a loaded way and members that aren't loaded, in a route master
+    function routeBase() {
+      const n1 = new Rapid.OsmNode(context, { id: 'n1', loc: [0, 0] });
+      const n2 = new Rapid.OsmNode(context, { id: 'n2', loc: [1, 0] });
+      const w1 = new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2', 'n5'] });   // n5 isn't loaded
+      const r1 = new Rapid.OsmRelation(context, { id: 'r1', tags: { type: 'route' }, members: [
+        { id: 'w1', type: 'way', role: '' }, { id: 'w2', type: 'way', role: '' }, { id: 'w99', type: 'way', role: '' }
+      ] });
+      const r2 = new Rapid.OsmRelation(context, { id: 'r2', tags: { type: 'route_master' }, members: [{ id: 'r1', type: 'relation', role: '' }] });
+      return new Rapid.Graph(context, [n1, n2, w1, r1, r2]);
+    }
+    const w2Arrives = () => [
+      new Rapid.OsmNode(context, { id: 'n3', loc: [2, 0] }),
+      new Rapid.OsmNode(context, { id: 'n4', loc: [3, 0] }),
+      new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n4'] })
+    ];
+
+    it('keeps the parts of a route whose members arrive, and adds theirs, without looking up the rest', () => {
+      const base = routeBase();
+      const r1 = base.entity('r1');
+      const r2 = base.entity('r2');
+      const w1Part = base.geometry(base.entity('w1')).parts[0];
+
+      const asked = [];
+      const hasEntity = base.hasEntity;
+      base.hasEntity = function (id) { asked.push(id); return hasEntity.call(this, id); };
+      base.rebase(w2Arrives(), [base]);
+      delete base.hasEntity;
+
+      assert.notInclude(asked, 'w99');   // not built whole
+      const w2Part = base.geometry(base.entity('w2')).parts[0];
+      for (const relation of [r1, r2]) {
+        const parts = base.geometry(relation).parts;
+        assert.lengthOf(parts, 2);
+        assert.include(parts, w1Part);
+        assert.include(parts, w2Part);
+        assert.deepEqual(base.geometry(relation).world.extent, base.geometry(base.entity('w1')).world.extent.extend(base.geometry(base.entity('w2')).world.extent));
+      }
+      assert.deepEqual(base.verify(), []);
+    });
+
+    it('builds a route whole when a way it has changes shape', () => {
+      const base = routeBase();
+      base.rebase([new Rapid.OsmNode(context, { id: 'n5', loc: [1, 1] })], [base]);
+
+      const w1Part = base.geometry(base.entity('w1')).parts[0];
+      assert.lengthOf(w1Part.world.outer, 3);
+      assert.deepEqual(base.geometry(base.entity('r1')).parts, [w1Part]);
+      assert.deepEqual(base.geometry(base.entity('r2')).parts, [w1Part]);
+      assert.deepEqual(base.verify(), []);
+    });
+
+    it('builds a route whole when a forced update replaces a way it gains', () => {
+      const base = routeBase();
+      base.rebase(w2Arrives(), [base]);
+      base.rebase([new Rapid.OsmWay(context, { id: 'w2', nodes: ['n4', 'n3'], version: 2 })], [base], true);
+
+      const parts = base.geometry(base.entity('r1')).parts;
+      assert.lengthOf(parts, 2);
+      assert.include(parts, base.geometry(base.entity('w2')).parts[0]);
+      assert.deepEqual(base.verify(), []);
+    });
+
     it('clears the memoized answers of nodes that a downloaded way passes through', () => {
       const n1 = new Rapid.OsmNode(context, { id: 'n1', loc: [0, 0] });
       const n2 = new Rapid.OsmNode(context, { id: 'n2', loc: [1, 0] });

@@ -238,6 +238,13 @@ Each answer lives with what it depends on:
     step 2), and its extent and index box are the union of theirs. Building it means gathering
     references, so the 70 routes cost about 70 box unions. Nested relations gather from their member
     relations, members first.
+  - **A rebase adds to a relation's parts when it only gains members** (Nov 28, `_relationGains`).
+    Building a route whole means looking up each member, and most aren't loaded: a 1,597-member
+    route was built 22 times in a glide. When what reaches a relation is new to the base (ways,
+    nodes, multipolygons, through member relations), the base keeps its parts and adds theirs. It's
+    built whole if it arrived itself, or if something it reaches was replaced or changed shape, or a
+    relation it reaches arrived. So its parts can be in another order than a whole build's:
+    `graph.verify()` compares them as a set.
   - A multipolygon still joins its member ways into rings, from their coordinates. Which ways go in
     which ring, in what order and direction, depends only on member and node IDs, so that ring
     structure is cached and reused while only coordinates change: a vertex drag re-reads coordinates

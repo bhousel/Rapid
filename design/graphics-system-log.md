@@ -4069,3 +4069,10 @@ them before).
   route was built 22 times. Merging a tile in slices doubled the builds (384 and 54 ms with tiles
   merged whole), because a tile's member ways now arrive in several merges.
 
+**Relations that only gain members** (Nov 28). A rebase now keeps the parts of a relation whose
+new members are new to the base, and adds theirs (`graph-geometry.md`, "A rebase adds to a
+relation's parts"). In the glide on the Surface (same session, two runs each): relations built whole
+80 and 81 against 732 and 733 (11 to 12 ms against 95 to 112), the rebase's shapes 55 to 59 ms
+against 113 to 114, and the merges 252 to 256 ms against 296 to 303. The 1,597-member route is
+built whole 4 times, when something it reaches changes shape. Long ticks in the glide 28 and 32.
+
