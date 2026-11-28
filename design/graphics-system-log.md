@@ -3958,3 +3958,25 @@ messages 0.3 s; validation 0.2 to 0.4 s; `(program)`, native work on the main th
 - **Long ticks didn't change** (72 to 98 of 480 either way, unprofiled): the work is the same, and
   while the view moves the budget is half of what recent frames cost, which settles at 15 to 25 ms
   on the Surface. Most long ticks are frames that used their budget. That's the budget sweep.
+
+**The budget sweep** (Nov 28, the Surface, the same glide, two runs or more each). The budget itself
+barely mattered: 6 ms flat while moving, a quarter of recent frames instead of half, or 3 ms, all
+gave 58 to 108 long ticks of 480, as the budget as it is did (68 to 77). Timing the long ticks said
+why: APP was half of their time (1.4 to 1.6 s of 3 to 4), and frames with a budget of 6 ran 30 to
+50 ms. The OSM layer's `continueWaiting` (now timed in its steps: `changed`, `arrived`, `redraw`,
+`make`) made 64 features in each call to `_renderChanged` and 64 more in `_makeWaiting` whatever the
+time, and drew 32 again; labels placed 25. Those floors were sized on the M4, and on the Surface
+each cost 10 to 20 ms.
+- **The floors are time now:** a millisecond of each kind of work in a frame that's out of time
+  (`frame.mayGoOn()`, `PROGRESS_MS`). Long ticks went to 20 to 34 (fewer than half), the 90th
+  percentile tick from 33 ms to 16.9, and APP's share of the long ticks from 1.4 s to 0.24.
+  The price: the map catches up after the glide in 0.6 to 0.9 s instead of at once, and while it
+  moves about twice as many features in view are waiting. The M4 doesn't change (Seattle 5.4 s,
+  Staten Island 8.2; glides 58 frames a second, one long tick).
+- **Drawing in the same tick after a longer APP** (`DRAW_SAME_TICK_MS` 12 or 16, against 8) draws
+  more frames (400 to 450 against 295) but misses more refreshes: 72 to 105 long ticks. 8 stays.
+- **What's left in the long ticks** is outside the frames: `EditSystem.merge` 0.45 s, the worker's
+  messages 0.23 s, and 0.25 s of other work (promise callbacks after the ticks, the garbage
+  collector). Inside, `_renderArrived` still overruns its chunks (10 to 14 ms for a 4 ms chunk):
+  the cost of an entity varies by tens of times, and most of it is `styleMatch` missing its cache,
+  because the key has every tag (names, addresses), and a point's tags are nearly all different.

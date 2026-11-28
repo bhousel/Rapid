@@ -27,11 +27,6 @@ const KEEP_UNSEEN_PASSES = 20;
  */
 const KEEP_HIDDEN_MOVES = 20;
 
-/**
- * `continueWaiting()` draws at least this many of the features that are waiting, on each call,
- * even in a frame that's out of time. So the work gets done however slow the frames are.
- */
-const MIN_WAITING_PER_FRAME = 32;
 
 /**
  * While the view moves, the work waiting outside it is looked at this often (ms), for what has
@@ -988,7 +983,7 @@ export class AbstractPixiLayer {
 
   /**
    * Draws again the features that `updateFeature()` put off, while the frame has time.
-   * At least a few are drawn on every call, so the work always gets done.
+   * Some are drawn on every call (`frame.mayGoOn()`), so the work always gets done.
    * @param frame - The frame being rendered
    * @param viewport - Pixi viewport to use for rendering
    * @param outside - Whether to go on to the features outside the view, once the ones in view are done
@@ -1001,10 +996,10 @@ export class AbstractPixiLayer {
     if (!inView.size && !notInView.size) return;
 
     const lastPass = this._pass - 1;
-    let count = 0;
+    const t0 = performance.now();
     for (const queue of (outside ? [inView, notInView] : [inView])) {
       for (const feature of queue) {
-        if (count >= MIN_WAITING_PER_FRAME && !frame.hasTime()) return;
+        if (!frame.mayGoOn(t0)) return;
         queue.delete(feature);   // (deleting from a Set while iterating over it is safe)
 
         // Skip what the last pass didn't see (it was culled since). If it comes back, it's still dirty.
@@ -1012,7 +1007,6 @@ export class AbstractPixiLayer {
         if (!feature.dirty) continue;
 
         this._drawFeature(feature, frame, viewport);
-        count++;
       }
     }
   }

@@ -55,8 +55,6 @@ const MAX_FREED = 64;
  */
 const SETTLE_MS = 150;
 
-/** Features that a frame places labels for whatever the time, so that placement always moves on */
-const MIN_PLACED = 25;
 
 interface LabelMeasurement {
   /** Label text, e.g. "Main Street" */
@@ -166,8 +164,8 @@ export class PixiLayerLabels extends AbstractPixiLayer {
   protected _queue: Set<FeatureID>;
   /** When the zoom and rotation will have stayed the same for long enough to place labels (`RenderFrame.time`) */
   protected _settleAt: number;
-  /** How many features this frame has placed labels for (see `MIN_PLACED`) */
-  protected _numTried: number;
+  /** When this frame began placing labels (`performance.now()`), for `frame.mayGoOn()` */
+  protected _placeSince: number;
 
   /** Pixi TextStyle for normal-weight label text */
   protected _textStyleNormal: PIXI.TextStyle;
@@ -215,7 +213,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
     this._placementWaiting = false;
     this._queue = new Set<FeatureID>();
     this._settleAt = 0;
-    this._numTried = 0;
+    this._placeSince = 0;
     this._pending = new Set<FeatureID>();
     this._placeAll = true;
     this._unplaced = new Map<FeatureID, LabelRoom>();
@@ -522,7 +520,6 @@ export class PixiLayerLabels extends AbstractPixiLayer {
       // - The rest goes by the shapes of the features around it, so it waits until the features
       //   in view have been drawn again. (A label placed before a point is drawn there would
       //   be taken away again: right in the end, but it would flash.)
-      this._numTried = 0;
       if (frame.urgent) {
         const urgentIDs: FeatureID[] = [];
         for (const featureID of changedIDs) {
@@ -531,6 +528,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
         this._placeQueued(urgentIDs, frame, true);
       }
       if (this._queue.size && frame.waitingInView === 0) {
+        this._placeSince = performance.now();
         this._placeQueued(this._queue, frame, false);
       }
     }
@@ -923,7 +921,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
   /**
    * Places labels for features on the queue: the ones in view first, and of those the points,
    * then the lines, then the polygons (so that a line's label fits around the points' labels).
-   * It stops when the frame is out of time, after a minimum (`MIN_PLACED`). What's left stays
+   * It stops when the frame is out of time, after a minimum (`frame.mayGoOn()`). What's left stays
    * on the queue for the next frame.
    * @param featureIDs - The features to place labels for, all of them on the queue
    * @param frame - The frame being rendered
@@ -958,7 +956,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
       }
     }
 
-    const stop = force ? undefined : () => (this._numTried++ >= MIN_PLACED && !frame.hasTime());
+    const stop = force ? undefined : () => !frame.mayGoOn(this._placeSince);
     for (const i of [0, 1]) {
       if (!this.labelPoints(points[i], stop)) return false;
       if (!this.labelLines(lines[i], stop)) return false;

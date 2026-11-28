@@ -214,9 +214,16 @@ test('after a zoom, draws the features again over the following frames, with the
       styleMatches++;
       return styleMatch.apply(this, args);
     };
+    // (Out of time, a frame lets work go on for a moment, which on a fast machine is enough for all
+    // of them: here it's 20 steps of work a frame.)
     const frameProto = Object.getPrototypeOf(gfx.lastRenderFrame);
     const hasTime = frameProto.hasTime;
+    const mayGoOn = frameProto.mayGoOn;
     frameProto.hasTime = () => false;
+    frameProto.mayGoOn = function() {
+      this._steps = (this._steps ?? 0) + 1;
+      return this._steps <= 20;
+    };
 
     const startID = gfx.lastRenderFrame.id;
     map.zoom(map.zoom() + 0.25);
@@ -229,6 +236,7 @@ test('after a zoom, draws the features again over the following frames, with the
     }
 
     frameProto.hasTime = hasTime;
+    frameProto.mayGoOn = mayGoOn;
     styles.styleMatch = styleMatch;
 
     const frames = gfx.renderFrames.filter(frame => frame.id > startID);

@@ -398,7 +398,8 @@ describe('PixiLayerLabels', () => {
 
     it('places the features in view first, and stops after a minimum when the frame is out of time', () => {
       queuePoints();
-      const done = layer._placeQueued(layer._queue, { viewBox: viewBox, hasTime: () => false }, false);
+      let n = 0;     // (out of time, a frame lets work go on for a moment: here, for 25 features)
+      const done = layer._placeQueued(layer._queue, { viewBox: viewBox, hasTime: () => false, mayGoOn: () => n++ < 25 }, false);
       assert.isFalse(done);
       assert.strictEqual(tried('in'), 25);
       assert.strictEqual(tried('out'), 0);
@@ -407,7 +408,7 @@ describe('PixiLayerLabels', () => {
 
     it('goes on to the features outside the view while there is time', () => {
       queuePoints();
-      const done = layer._placeQueued(layer._queue, { viewBox: viewBox, hasTime: () => true }, false);
+      const done = layer._placeQueued(layer._queue, { viewBox: viewBox, hasTime: () => true, mayGoOn: () => true }, false);
       assert.isTrue(done);
       assert.strictEqual(tried('in'), 30);
       assert.strictEqual(tried('out'), 30);
@@ -426,7 +427,7 @@ describe('PixiLayerLabels', () => {
       queuePoints();
       layer.scene.features.get('osm-in0').dirty = true;
       layer.scene.features.delete('osm-in1');
-      layer._placeQueued(layer._queue, { viewBox: viewBox, hasTime: () => true }, false);
+      layer._placeQueued(layer._queue, { viewBox: viewBox, hasTime: () => true, mayGoOn: () => true }, false);
       assert.isFalse(layer._labeled.has('osm-in0'));
       assert.isFalse(layer._labeled.has('osm-in1'));
       assert.strictEqual(layer._queue.size, 0);

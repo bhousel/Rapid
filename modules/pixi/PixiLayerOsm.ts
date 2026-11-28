@@ -134,7 +134,8 @@ const ARRIVED_LOOK = 8000;
 
 /**
  * When the layer makes features after its pass (see `_makeWaiting`), it takes this many entities
- * at a time, and checks the frame's time between them. At least one chunk is made on every call.
+ * at a time, and checks the frame's time between them. Out of time, it still makes features for a
+ * moment in every frame (`frame.mayGoOn()`, see `_waitToMake`).
  */
 const MAKE_CHUNK = 64;
 
@@ -268,8 +269,9 @@ export class PixiLayerOsm extends AbstractPixiLayer {
   protected _unmadeOutside: UnmadeIDs;
   /** The related IDs that the last pass worked out, for the vertices made after it */
   protected _lastRelated: RelatedIDs;
-  /** Features made after the pass, in the current call to `continueWaiting()` */
-  protected _madeCount: number;
+  /** The frame that last made features past its deadline, and when it began (see `_waitToMake`) */
+  protected _makeFrameID: number;
+  protected _makeSince: number;
   /** Whether features outside the view may be made now (in the scene's call to `continueWaiting()`, when there's time) */
   protected _makingOutside: boolean;
   /** Data whose classes changed since the last pass (see `classChanged`, `_renderChanged`) */
@@ -317,7 +319,8 @@ export class PixiLayerOsm extends AbstractPixiLayer {
     this._unmadeInView = this._newUnmade();
     this._unmadeOutside = this._newUnmade();
     this._lastRelated = { descendantIDs: new Set<EntityID>(), siblingIDs: new Set<EntityID>(), handleIDs: new Set<EntityID>() };
-    this._madeCount = 0;
+    this._makeFrameID = -1;
+    this._makeSince = 0;
     this._makingOutside = false;
     this._changedIDs = new Set<DataID>();
     this._seenFeatureIDs = null;
@@ -673,8 +676,15 @@ export class PixiLayerOsm extends AbstractPixiLayer {
    */
   protected _waitToMake(kind: OsmDataKind, entityID: EntityID, extent: Extent | undefined, frame: RenderFrame, needed: boolean): boolean {
     const inView = !extent || extent.intersects(frame.viewBox);
-    // After the pass, a few are made on every call even with no time left, so the work always gets done.
-    const hasTime = frame.hasTime() || (this._catchingUp && this._madeCount < MAKE_CHUNK);
+    // After the pass, some are made in every frame even with no time left, so the work always gets done.
+    let hasTime = frame.hasTime();
+    if (!hasTime && this._catchingUp) {
+      if (this._makeFrameID !== frame.id) {
+        this._makeFrameID = frame.id;
+        this._makeSince = performance.now();
+      }
+      hasTime = frame.mayGoOn(this._makeSince);
+    }
 
     let wait: boolean;
     if (!inView) {
@@ -687,8 +697,6 @@ export class PixiLayerOsm extends AbstractPixiLayer {
 
     if (wait) {
       (inView ? this._unmadeInView : this._unmadeOutside)[kind].add(entityID);
-    } else {
-      this._madeCount++;
     }
     return wait;
   }
@@ -705,23 +713,26 @@ export class PixiLayerOsm extends AbstractPixiLayer {
   public override continueWaiting(frame: RenderFrame, viewport: Viewport, outside: boolean = false): void {
     // First what the user is looking at: the data that changed (an edit), or whose classes did
     // (a hover, a selection). Unless a pass is due anyway: it sees everything.
+    let t = performance.now();
     if ((this._changedIDs.size || this._modeDirty) && this._currentBox) {
       const changedIDs = new Set<DataID>(this._changedIDs);
       this._changedIDs.clear();
       this._modeDirty = false;
       this._renderChanged(frame, viewport, changedIDs, true);
+      t = this._endStep('changed', t);
     }
 
     // ..then what arrived, while there's time
     if (this._arrivedIDs.size && this._currentBox) {
       this._renderArrived(frame, viewport);
+      t = this._endStep('arrived', t);
     }
 
     super.continueWaiting(frame, viewport, outside);
+    t = this._endStep('redraw', t);
 
     if (this._countUnmade(this._unmadeOutside) || this._countUnmade(this._unmadeInView)) {
       this._catchingUp = true;
-      this._madeCount = 0;
       this._makeWaiting(frame, viewport, false);
 
       // ..and with time to spare (or nothing else to do), the ones outside the view
@@ -731,6 +742,7 @@ export class PixiLayerOsm extends AbstractPixiLayer {
         this._makingOutside = false;
       }
       this._catchingUp = false;
+      this._endStep('make', t);
     }
 
     // Last, the tiles of another zoom: nobody sees which container a feature is in.
@@ -1056,7 +1068,6 @@ export class PixiLayerOsm extends AbstractPixiLayer {
       frame.urgent = true;              // draw them in this frame
     }
     this._catchingUp = true;            // (their features belong to the last pass: see `retainFeature`)
-    this._madeCount = 0;
     this._seenFeatureIDs = new Set<FeatureID>();
 
     // First the shapes of what changed, as in a pass. They link each way to its nodes, and what's
