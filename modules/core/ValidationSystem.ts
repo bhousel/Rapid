@@ -22,13 +22,6 @@ const RETRY = 5000;
 
 /** How far past newly loaded data to look for the user's edits (validators look a few meters around a feature) */
 const MERGE_PADDING_METERS = 10;
-
-/**
- * How long an idle task validates for before it gives the rest of its chunk back (ms). A chunk of
- * 50 entities took up to 130 ms on a Surface Pro 4 while new data loaded, all in one tick.
- */
-const SLICE_MS = 4;
-
 /** Override for adjusting issue severity */
 interface SeverityOverride {
   type: RegExp;
@@ -1015,30 +1008,33 @@ export class ValidationSystem extends AbstractSystem {
     const chunk = cache.queue.pop()!;
     const scheduler = this.context.systems.scheduler!;
 
-    let isChunkDone = true;
+    const chunksBefore = cache.queue.length + 1;
 
     return scheduler.scheduleIdleTask(() => {
         // const t0 = performance.now();
-        // Validate until the slice is used up (at least one job), and put the rest back for the next task.
-        const deadline = performance.now() + SLICE_MS;
-        for (let i = 0; i < chunk.length; i++) {
-          // A job that throws mustn't stop the rest: their issues were uncached when they were queued.
-          try {
-            chunk[i]();
-          } catch (err) {
-            console.error(err);  // eslint-disable-line no-console
+        // Validate for what's left of the tick (at least one job), and put the rest back for the next
+        // task. A whole chunk of 50 took up to 130 ms on a Surface Pro 4 while new data loaded.
+        let next: (() => void)[] | undefined = chunk;
+        while (next) {
+          for (let i = 0; i < next.length; i++) {
+            // A job that throws mustn't stop the rest: their issues were uncached when they were queued.
+            try {
+              next[i]();
+            } catch (err) {
+              console.error(err);  // eslint-disable-line no-console
+            }
+            if (i + 1 < next.length && scheduler.timeRemaining() <= 0) {
+              cache.queue.push(next.slice(i + 1));
+              return;
+            }
           }
-          if (i + 1 < chunk.length && performance.now() >= deadline) {
-            cache.queue.push(chunk.slice(i + 1));
-            isChunkDone = false;
-            break;
-          }
+          next = (scheduler.timeRemaining() > 0) ? cache.queue.pop() : undefined;
         }
         // const t1 = performance.now();
         // console.log('chunk processed in ' + (t1 - t0) + ' ms');
       })
-      .then(() => { // dispatch an event sometimes to redraw various UI things
-        if (isChunkDone && cache.queue.length % 100 === 0) {
+      .then(() => { // dispatch an event every 100 chunks or so, to redraw various UI things
+        if (Math.floor(chunksBefore / 100) !== Math.floor(cache.queue.length / 100)) {
           this.emit('validated');
         }
       })

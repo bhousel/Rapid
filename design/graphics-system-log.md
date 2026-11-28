@@ -3914,3 +3914,9 @@ loaded yet, so each run sees other data, and the numbers are rough):
     would suit labels better.
 - After all of it, the same glide: 118 to 138 long ticks of 480 (171 to 253 before), 5 to 7 s
   of them (10 to 39 s), and no stall over 400 ms seen. Most long ticks are outside long tasks now.
+
+**The validator's slices cost throughput.** At 4 ms a task and one task a tick, `measure`'s loads
+(which wait for the scheduler to empty) went from 10 to 21 s in Seattle on the M4. Validation
+uses what's left of the tick now (`scheduler.timeRemaining()`, as `requestIdleCallback`'s), across
+chunks: the M4 loads Seattle in 5.4 s and Staten Island in 8.1 (10.3 and 31.1 before any of this),
+the Surface in 23 and 33 s. Its idle tasks there: 90th percentile 7.2 ms, longest 13.6.
