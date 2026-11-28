@@ -43,9 +43,10 @@ export class OsmNode extends OsmEntity {
    * They can also accept an optional properties object.
    * @param otherOrContext - copy another data element, or pass application context
    * @param props - Properties to assign to the data element
+   * @param adopt - `true` to keep `props` as they are instead of copying them, when nothing else holds them (see `EditSystem.merge`)
    */
-  public constructor(otherOrContext: OsmNode | Context, props: Partial<OsmNodeProps> = {}) {
-    super(otherOrContext, props);
+  public constructor(otherOrContext: OsmNode | Context, props: Partial<OsmNodeProps> = {}, adopt: boolean = false) {
+    super(otherOrContext, props, adopt);
     this.props.type = 'node';
 
     if (!this.props.id) {  // no ID provided - generate one

@@ -59,6 +59,27 @@ describe('OsmEntity', () => {
       assert.deepInclude(a.props, orig);
     });
 
+    it('copies the props deeply, so that changing what it was given changes nothing', () => {
+      const when = new Date(0);
+      const orig = { id: 'r1', tags: { type: 'route' }, members: [{ id: 'w1', type: 'way', role: '' }], loc: [1, 2], when: when };
+      const a = new Rapid.OsmEntity(context, orig);
+      orig.tags.type = 'multipolygon';
+      orig.members[0].role = 'outer';
+      orig.loc[0] = 9;
+      assert.deepEqual(a.props.tags, { type: 'route' });
+      assert.deepEqual(a.props.members, [{ id: 'w1', type: 'way', role: '' }]);
+      assert.deepEqual(a.props.loc, [1, 2]);
+      assert.notStrictEqual(a.props.when, when);    // (not plain data: `structuredClone` copies it)
+      assert.strictEqual(a.props.when.getTime(), 0);
+    });
+
+    it('keeps the props it was given when it adopts them', () => {
+      const orig = { id: 'n1', loc: [1, 2], tags: { amenity: 'cafe' } };
+      const a = Rapid.createOsmEntity(context, orig, true);
+      assert.strictEqual(a.props, orig);
+      assert.notStrictEqual(Rapid.createOsmEntity(context, orig).props, orig);
+    });
+
     it('constructs an OsmEntity from another OsmEntity', () => {
       const a = new Rapid.OsmEntity(context);
       const b = new Rapid.OsmEntity(a);

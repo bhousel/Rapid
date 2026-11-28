@@ -53,9 +53,11 @@ A glide into new places on the Surface: 48 long ticks of 480, from 171 to 253. N
   new entities, labels.
 - **Frame budgets**: swept (log section 22, "The budget sweep"). The per-frame floors are a
   millisecond of work (`frame.mayGoOn()`), not counts; long ticks in the glide went from about 70 to
-  20 to 34. Uncommitted: `styleMatch`'s cache key has only the tags that matter (misses in the glide
-  1,850 → 480). Left: the merge and the worker's messages (outside the frames, most of what's left
-  in long ticks), a miss's cost (presets, every selector), and the `AnimationPacer` on a hover.
+  20 to 34, and `styleMatch`'s cache key has only the tags that matter (misses 1,850 → 480).
+  Uncommitted: the merge, 481 → 205 ms (props kept, segments in one write, validation in its own
+  task; log section 22, "What a merge costs"). Left: `BatchMesh._buildIndices` (500 ms in the
+  glide), the worker's messages (deserializing, 215 to 250 ms), a style miss's cost (presets,
+  every selector), and the `AnimationPacer` on a hover.
   `DRAW_SAME_TICK_MS` and `APP_BUDGET_MS` may one day come from the `FramePacer`; constants for now.
 - **A packer for labels** (rows of one height); the guillotine packer fragments.
 - **The minimap shown still pays the copy**: `scene.md` section 4, step 3.

@@ -157,6 +157,7 @@ export class ValidationSystem extends AbstractSystem {
     };
 
     const editor = context.systems.editor;
+    const scheduler = context.systems.scheduler!;
     const schema = context.systems.schema;
     const settings = context.systems.settings;
     const urlhash = context.systems.urlhash;
@@ -204,8 +205,16 @@ export class ValidationSystem extends AbstractSystem {
             this.validateAsync();
           })
           .on('merge', (entityIDs: EntityID[]) => {
-            this._validateBaseEntitiesAsync(entityIDs);
-            this._validateEditsNearAsync(entityIDs);
+            // In a task of its own: the merge's is long already on a slow machine (on a Surface
+            // Pro 4, gathering what's related to a tile's entities took 10 to 15 ms of it).
+            scheduler
+              .schedule(() => {
+                this._validateBaseEntitiesAsync(entityIDs);
+                this._validateEditsNearAsync(entityIDs);
+              })
+              .catch((e: Error) => {
+                if (e.name !== 'AbortError') console.error(e);  // eslint-disable-line no-console
+              });
           });
       });
   }

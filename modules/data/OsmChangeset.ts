@@ -38,9 +38,10 @@ export class OsmChangeset extends OsmEntity {
    * They can also accept an optional properties object.
    * @param otherOrContext - copy another data element, or pass application context
    * @param props - Properties to assign to the data element
+   * @param adopt - `true` to keep `props` as they are instead of copying them, when nothing else holds them (see `EditSystem.merge`)
    */
-  public constructor(otherOrContext: OsmChangeset | Context, props: Partial<OsmChangesetProps> = {}) {
-    super(otherOrContext as any, props);
+  public constructor(otherOrContext: OsmChangeset | Context, props: Partial<OsmChangesetProps> = {}, adopt: boolean = false) {
+    super(otherOrContext as any, props, adopt);
     this.props.type = 'changeset';
 
     if (!this.props.id) {  // no ID provided - generate one

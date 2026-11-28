@@ -3989,3 +3989,20 @@ matching from 436 to 273 ms. A hit costs 3 to 5 µs there; a miss in the glide, 
 (points: the presets for the icon, and every selector). The OSM layer's `arrived` step went from
 465 to 400 ms, and the map caught up 0.5 to 0.6 s after the glide (0.6 to 0.9). Long ticks didn't
 move (28 and 31): they're the merge and the worker's messages now.
+
+**What a merge costs** (Nov 28, the Surface glide: 6 merges, 16,000 entities given, 11,500 new).
+They took 481 ms, 16 to 90 ms each, and each was a long tick of its own. Making the entities was
+half of it: `structuredClone` of each one's props, 7 µs a node there, of 7.7. Then the rebase
+(way shapes, 100 ms), the spatial indexes (a bulk load per way for its segments, 125 ms), and the
+validator's listener gathering what's related, in the merge's own task (80 ms).
+- **Merged props are kept as they are** (`edit-system.md`), and other copies of OSM props are a
+  deep copy of plain data instead of `structuredClone` (a node: 1.7 µs, of 7.7). Making the
+  entities went from 240 ms to 4.
+- **Way segments go in the index in one write**, and spatial items are built as single literals.
+- **Validation of what merged waits for a task of its own.**
+- Merges went from 481 ms to 200 to 215 (the biggest from 90 to 60), long ticks in the glide from
+  28 to 31 to 24 to 28. The M4 loads Seattle in 5.3 s and Staten Island in 7.5 (5.4 and 8.2).
+- **What's left:** the rebase's way shapes (65 ms) and the indexes (100), which are the work itself.
+  Outside the merge, the worker's messages are 215 to 250 ms: deserializing 16,000 entities' props
+  (a node is an object, its `loc` and its `tags`). And in the same profiles, `BatchMesh._buildIndices`
+  was 500 ms, the biggest single cost in the glide now.

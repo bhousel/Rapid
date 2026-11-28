@@ -9,6 +9,34 @@ import type { OsmTags } from './types.ts';
 
 
 /**
+ * Deep-copies plain data, as `structuredClone` would. OSM props are plain objects and arrays of
+ * strings and numbers (`tags`, `loc`, `nodes`, `members`), and `structuredClone` cost 7 µs for a
+ * node's props on a Surface Pro 4: nearly all of making the node, and a tile has thousands.
+ * Anything that isn't a plain object or an array still goes to `structuredClone`.
+ * @param value - The value to copy
+ * @return A deep copy of it
+ */
+function clonePlain(value: unknown): unknown {
+  if (typeof value === 'function') return structuredClone(value);   // (it throws, as it would have)
+  if (typeof value !== 'object' || value === null) return value;
+  if (Array.isArray(value)) {
+    const copy = new Array(value.length);
+    for (let i = 0; i < value.length; i++) {
+      copy[i] = clonePlain(value[i]);
+    }
+    return copy;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return structuredClone(value);
+  const copy: Record<string, unknown> = {};
+  for (const k in value) {
+    copy[k] = clonePlain((value as Record<string, unknown>)[k]);
+  }
+  return copy;
+}
+
+
+/**
  * Properties for OsmEntity data elements.
  */
 export interface OsmEntityProps extends AbstractDataProps {
@@ -52,9 +80,10 @@ export class OsmEntity extends AbstractData<OsmEntityProps> {
    * They can also accept an optional properties object.
    * @param otherOrContext - copy another data element, or pass application context
    * @param props - Properties to assign to the data element
+   * @param adopt - `true` to keep `props` as they are instead of copying them, when nothing else holds them (see `EditSystem.merge`)
    */
-  public constructor(otherOrContext: OsmEntity | Context, props: Partial<OsmEntityProps> = {}) {
-    super(otherOrContext, props);
+  public constructor(otherOrContext: OsmEntity | Context, props: Partial<OsmEntityProps> = {}, adopt: boolean = false) {
+    super(otherOrContext, props, adopt);
 
     // Memos are a cache where we memoize expensive calculations.
     // They previously lived in the Graph, however we churn through Graphs
@@ -77,6 +106,16 @@ export class OsmEntity extends AbstractData<OsmEntityProps> {
     // For consistency, offer a `this.id` property.
     this.id = this.props.id || '';
   }
+
+  /**
+   * Copies props quickly: OSM props are plain data (see `clonePlain`).
+   * @param props - The props to copy
+   * @return A deep copy of them
+   */
+  protected override _cloneProps<T>(props: T): T {
+    return clonePlain(props) as T;
+  }
+
 
   /**
    * Every data element should have a destroy function that frees all the resources

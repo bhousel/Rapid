@@ -1062,6 +1062,8 @@ export class EditSystem extends AbstractSystem {
    *  Can also be called in other situations, like restoring history from
    *    storage, or loading specific entities from the OSM API.
    *  This function can accept an Array of Entities or an Array of props to construct.
+   *  The entities keep the props they're made from, without a copy (copying was most of what making
+   *  a node cost), so the caller mustn't change them afterwards: they're fresh from a parser.
    *
    *  @param toMerge - Entities (or props) to merge into base graph (ones already there are skipped)
    */
@@ -1120,7 +1122,7 @@ export class EditSystem extends AbstractSystem {
       if (entityOrProps instanceof OsmEntity) {
         entity = entityOrProps;
       } else {
-        entity = createOsmEntity(context, entityOrProps);
+        entity = createOsmEntity(context, entityOrProps, true);   // (see `merge`)
       }
       entities.push(entity);
       newIDs.add(entity.id);
@@ -1459,11 +1461,7 @@ export class EditSystem extends AbstractSystem {
     for (const entityID of toRemove) {
       this._removeWaySegments(spatialID, entityID);  // safe even if it wasn't a way
     }
-    for (const entity of toReplace) {
-      if (entity.type === 'way') {
-        this._updateWaySegments(spatialID, entity as OsmWay, snapshot);
-      }
-    }
+    this._updateWaySegments(spatialID, toReplace.filter(entity => entity.type === 'way') as OsmWay[], snapshot);
   }
 
 
@@ -3317,11 +3315,7 @@ export class EditSystem extends AbstractSystem {
 
     spatial.replaceData(spatialID, toReplace, graph);
 
-    for (const entity of toReplace) {
-      if (entity.type === 'way') {
-        this._updateWaySegments(spatialID, entity as OsmWay, graph);
-      }
-    }
+    this._updateWaySegments(spatialID, toReplace.filter(entity => entity.type === 'way') as OsmWay[], graph);
   }
 
 
@@ -3355,42 +3349,56 @@ export class EditSystem extends AbstractSystem {
 
       const [ax, ay] = projWgs84ToWorld(n0.loc);
       const [bx, by] = projWgs84ToWorld(n1.loc);
-      const extent = new Extent(
-        [Math.min(ax, bx), Math.min(ay, by)],
-        [Math.max(ax, bx), Math.max(ay, by)]
-      );
-
-      const item = Object.assign({ id: seg.id, contents: seg }, extent.bbox()) as SpatialItem;
-      items.push(item);
+      items.push({
+        id: seg.id,
+        contents: seg,
+        minX: Math.min(ax, bx),
+        minY: Math.min(ay, by),
+        maxX: Math.max(ax, bx),
+        maxY: Math.max(ay, by)
+      });
     }
     return items;
   }
 
 
   /**
-   * Add or update a way's segments in an OSM spatial cache, tracking the segment ids
+   * Add or update ways' segments in an OSM spatial cache, tracking the segment ids
    *  so they can be removed later even if the segment count changes.
+   * All of them go in with one write: a write per way cost a merge on a Surface Pro 4 tens of
+   * milliseconds, each one a bulk load of a few segments.
    * @param spatialID - the OSM spatial cache to update
-   * @param way - the way whose segments to index
+   * @param ways - the ways whose segments to index
    * @param graph - the graph holding the node positions
    */
-  protected _updateWaySegments(spatialID: SpatialID, way: OsmWay, graph: Graph): void {
+  protected _updateWaySegments(spatialID: SpatialID, ways: Iterable<OsmWay>, graph: Graph): void {
     const spatial = this.context.systems.spatial;
     if (!spatial) return;
 
     const tracker = this._segmentTracker(spatialID);
-    const prevIDs = tracker.get(way.id);
     const segSpatialID = spatialID + '-segments';
-    if (prevIDs?.length) {
-      spatial.removeItems(segSpatialID, prevIDs);
+    const toRemove: EntityID[] = [];
+    const toInsert: SpatialItem[] = [];
+    for (const way of ways) {
+      const prevIDs = tracker.get(way.id);
+      if (prevIDs?.length) {
+        toRemove.push(...prevIDs);
+      }
+
+      const items = this._segmentItems(way, graph);
+      if (items.length) {
+        toInsert.push(...items);
+        tracker.set(way.id, items.map(item => item.id));
+      } else {
+        tracker.delete(way.id);
+      }
     }
 
-    const items = this._segmentItems(way, graph);
-    if (items.length) {
-      spatial.replaceItems(segSpatialID, items);
-      tracker.set(way.id, items.map(item => item.id));
-    } else {
-      tracker.delete(way.id);
+    if (toRemove.length) {
+      spatial.removeItems(segSpatialID, toRemove);
+    }
+    if (toInsert.length) {
+      spatial.replaceItems(segSpatialID, toInsert);
     }
   }
 

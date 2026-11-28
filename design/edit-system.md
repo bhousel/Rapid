@@ -84,6 +84,11 @@ That assumption didn't hold up, and comments about it are scattered around the c
   this happens. (Since November 2026, [`graph-geometry.md`](graph-geometry.md) steps 6, 8 and 10:
   a merge rebuilds those relations' shapes, nothing is touched, and the renderer redraws what's a
   different object.)
+- **A merge keeps the props it's given** (Nov 2026). Data elements copy their props, so that
+  nothing else holds them, and `structuredClone` was most of what making a node cost (7 µs on a
+  Surface Pro 4). Props fresh from a parser have no other holder, so `merge()` makes its entities
+  with them as they are (`createOsmEntity(context, props, true)`), and its callers mustn't change
+  them afterwards. Other copies use a quick deep copy of plain data (`OsmEntity._cloneProps`).
 - **Three graphs, not one.** `base`, `stable` and `staging` each have a spatial cache, and the system
   works hard to keep the right things redrawn after edits, undo, redo and merges. (Since graph-geometry
   step 9, one base index plus small local indexes for stable and staging, searchable for any graph.)
