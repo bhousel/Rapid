@@ -672,16 +672,26 @@ export class PixiLayerLabels extends AbstractPixiLayer {
     if (!this._pendingRasters.size) return;
     if (!this.gfx?.textureManager) return;  // layer was reset
 
+    // Draw each label in a 2D canvas, as `PIXI.Text` does, and give the canvas to the atlas.
+    // (Rendering a `PIXI.Text` to a texture and reading its pixels back made the CPU wait for the
+    // GPU: 16 ms a label on an Intel HD 515, 3.5 on an M4.) Pixi's canvas comes from a pool and
+    // may be bigger than the text, and the atlas uploads its sources later, so the label is
+    // copied to a canvas of its own.
+    const resolution = 2;
     const textureManager = this.gfx.textureManager;
     for (const [textureID, { str, style }] of this._pendingRasters) {
       const textStyle = this._getTextStyle(str, style);
-      const textOptions: PIXI.CanvasTextOptions = {
-        text: str,
-        resolution: 2,
-        style: textStyle,
-        textureStyle: { scaleMode: 'nearest' }
-      };
-      textureManager.createTexture('text', textureID, new PIXI.Text(textOptions));
+      const { canvasAndContext, frame } = PIXI.CanvasTextGenerator.getCanvasAndContext({ text: str, style: textStyle, resolution: resolution });
+      const width = frame.width;
+      const height = frame.height;
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      canvas.getContext('2d')!.drawImage(canvasAndContext.canvas as HTMLCanvasElement, frame.x, frame.y, width, height, 0, 0, width, height);
+      PIXI.CanvasTextGenerator.returnCanvasAndContext(canvasAndContext);
+
+      const orig = new PIXI.Rectangle(0, 0, width / resolution, height / resolution);   // the size a sprite takes
+      textureManager.allocate('text', textureID, width, height, canvas, { orig: orig });
       this._textureIDs.set(str, textureID);
     }
     this._pendingRasters.clear();
