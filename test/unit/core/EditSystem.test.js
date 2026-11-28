@@ -272,6 +272,73 @@ describe('EditSystem', () => {
       });
     });
 
+    describe('mergeAsync', () => {
+      // A scheduler that runs each task soon, with no time left in the tick (so slices are smallest)
+      const scheduler = {
+        schedule: fn => Promise.resolve().then(fn),
+        timeRemaining: () => 0,
+        cancel: () => {}
+      };
+      let systems;
+      beforeEach(() => {
+        systems = context.systems;
+        context.systems = { ...systems, scheduler };
+      });
+      afterEach(() => {
+        context.systems = systems;
+      });
+
+      // 201 nodes, and 50 ways of 5 of them each, each sharing its last node with the next, given ways first
+      function tileData() {
+        const nodes = [];
+        const ways = [];
+        for (let i = 0; i <= 200; i++) {
+          nodes.push({ type: 'node', id: `n${i}`, visible: true, tags: {}, loc: [i * 0.0001, 0] });
+        }
+        for (let i = 0; i < 50; i++) {
+          ways.push({ type: 'way', id: `w${i}`, visible: true, tags: { highway: 'service' }, nodes: [0, 1, 2, 3, 4].map(j => `n${i * 4 + j}`) });
+        }
+        return [...ways, ...nodes];
+      }
+
+      it('merges in slices, each way with its nodes (even one that an earlier slice had)', async () => {
+        const merged = [];
+        _editor.on('merge', entityIDs => merged.push([...entityIDs]));
+        await _editor.mergeAsync(tileData());
+
+        assert.isAbove(merged.length, 1);   // in slices
+        const graph = _editor.base.graph;
+        assert.isOk(graph.hasEntity('n200'));
+        assert.isOk(graph.hasEntity('w49'));
+        for (const entityIDs of merged) {
+          for (const wayID of entityIDs.filter(id => id.startsWith('w'))) {
+            const nodeIDs = graph.entity(wayID).nodes;
+            assert.isTrue(nodeIDs.every(nodeID => entityIDs.includes(nodeID)), `${wayID} came with its nodes`);
+          }
+        }
+        assert.isAtLeast(_editor.waySegments(graph.extent(graph.entity('w0')), graph).length, 4);
+      });
+
+      it('goes on merging after nothing to merge, or a slice of what was there already', async () => {
+        await _editor.mergeAsync([]);
+        await _editor.mergeAsync(tileData());
+        await _editor.mergeAsync(tileData());   // all there already
+        assert.isTrue(Number.isFinite(_editor._mergeMsEach));
+        _editor._mergeMsEach = 0.02;
+        const more = tileData().map(d => ({ ...d, id: d.id + '0', nodes: d.nodes?.map(id => id + '0') }));
+        await _editor.mergeAsync(more);
+        assert.isOk(_editor.base.graph.hasEntity('w490'));
+      });
+
+      it('drops what\'s left when the editor is reset', async () => {
+        const merging = _editor.mergeAsync(tileData());
+        await Promise.resolve();
+        await _editor.resetAsync();
+        await merging;
+        assert.isNotOk(_editor.base.graph.hasEntity('w49'));
+      });
+    });
+
     describe('updateBase', () => {
       it('replaces entities in the base graph, where the user didn\'t change them', () => {
         const n1 = new Rapid.OsmNode(context, { id: 'n1', version: 1 });

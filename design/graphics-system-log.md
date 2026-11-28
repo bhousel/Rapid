@@ -4029,3 +4029,20 @@ the main thread. Now the worker packs them into typed arrays and one string, tra
 receiving went to 2 ms, and making them is 20. Long ticks in the glide 19 and 20, the longest 83 to
 100 ms (117 to 133); their time from 1.25 s to 0.73. What's left in them: the merge 0.24 s, APP 0.21,
 and 0.19 s of other work (garbage collection, promise callbacks).
+
+**What's left of a merge** (Nov 28, the Surface glide, timed directly). Of 245 ms: the rebase 110
+(way shapes 60, its bookkeeping 40), the spatial indexes 92 (the bulk loads 25), and 31 for making
+the entities and the rest. The bookkeeping made arrays and sets for every entity: a new way's
+parents were compared as sets with nothing, every node's children were gathered in an array, and
+whether anything was near the user's edits was asked of every entity, where it's the edits that
+are few. Those, and fewer lookups for each item written to an index: 226 ms.
+- **A tile is merged a slice at a time** (`edit-system.md`), each a whole piece of the tile, in
+  what's left of a tick. The slices add 50 ms of their own (65 of them), and the longest is 18 ms.
+  With slices of 4 to 12 ms, against a tile at once (in the same session, two runs each): long
+  ticks 30 and 36 against 29 and 33, ticks over 50 ms 1 and 2 against 3 and 5, the 99th percentile
+  33.5 ms against 50, the longest 67 to 83 against 83 to 100. Larger slices (8 to 20, 16 to 30)
+  did no better. So no more freezes from merges, at the price of a few more ticks that miss one
+  refresh. (The Surface was warmer by then: the same build had 19 to 20 long ticks earlier.)
+- A check that would have caught it if slices weren't whole: `test/e2e/rendering.test.js` compares
+  what the OSM layer shows without a pass to what a pass shows, and failed when a way came in a
+  later slice than its nodes (they were drawn as points, and nothing drew them again).

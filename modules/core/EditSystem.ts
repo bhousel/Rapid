@@ -33,6 +33,16 @@ const SESSION_LIVE_MS = 60000;
 const UPLOAD_PENDING_MS = 5 * 60 * 1000;
 /** How long (ms) startup waits for the OSM API to say whether an interrupted upload went through. */
 const UPLOAD_CHECK_MS = 10000;
+/**
+ * `mergeAsync` merges as many entities in a task as recent slices say fit in what's left of the
+ * tick, within these many milliseconds. (A tile's merge took 40 to 90 ms on a Surface Pro 4 in one
+ * task, a long tick of its own.)
+ */
+const MERGE_SLICE_MIN_MS = 4;
+const MERGE_SLICE_MAX_MS = 12;
+/** The fewest and the most entities in a slice of `mergeAsync` */
+const MERGE_SLICE_MIN = 64;
+const MERGE_SLICE_MAX = 4000;
 
 
 /**
@@ -384,6 +394,10 @@ export class EditSystem extends AbstractSystem {
   protected _backupChanges: WeakMap<Edit, BackupChanges>;
   /** Bumped when a merge changes edits that were already made, so their `BackupChanges` are computed again */
   protected _backupGeneration: number;
+  /** Bumped on a reset, so that what `mergeAsync` had left to merge is dropped */
+  protected _mergeGeneration: number;
+  /** What `mergeAsync` expects merging an entity to cost (ms), from its recent slices */
+  protected _mergeMsEach: number;
   /** Cache key used to detect when `stable` has changed and a new backup is needed */
   protected _stableKey: string | null;
   /** What the last `stablechange` event compared against, see `EmitState` */
@@ -437,6 +451,8 @@ export class EditSystem extends AbstractSystem {
     this._backupStatus = true;
     this._backupChanges = new WeakMap<Edit, BackupChanges>();
     this._backupGeneration = 0;
+    this._mergeGeneration = 0;
+    this._mergeMsEach = 0.02;
     this._stableKey = null;
     this._emittedStable = null!;
     this._stableCandidates = new Set<EntityID>();
@@ -595,6 +611,7 @@ export class EditSystem extends AbstractSystem {
     // Create a new Base Graph / Base Edit.
     const baseGraph = new Graph(this.context);
     const base = new Edit(this.context, baseGraph);
+    this._mergeGeneration++;    // (what `mergeAsync` has left was for the old base)
     this._history = [ base ];
     this._index = 0;
 
@@ -1069,6 +1086,91 @@ export class EditSystem extends AbstractSystem {
    */
   public merge(toMerge: (OsmEntity | OsmEntityProps)[]): void {
     this._mergeEntities(toMerge, false);
+  }
+
+
+  /**
+   * Merges downloaded entities into the base graph a slice at a time, in scheduler tasks, so that
+   * no one task takes long: as many as fit in what's left of a tick (see `MERGE_SLICE_MIN_MS`).
+   * Each slice is a `merge()` of its own, with its `merge` event, of whole pieces: a way with its
+   * nodes, a relation with those of its members that came along, a node on no way. (Like a tile,
+   * which has every node of its ways: a node that a way in a later slice shares is in that slice
+   * too, so that it's drawn again for its new way. Relations go last, after their members.)
+   * What's left is dropped if the editor is reset meanwhile.
+   * Without a scheduler it merges them all at once.
+   * @param toMerge - Entities (or props, which are kept as they are: see `merge`)
+   * @return Promise settled when they're merged (or dropped)
+   */
+  public mergeAsync(toMerge: (OsmEntity | OsmEntityProps)[]): Promise<void> {
+    const scheduler = this.context.systems.scheduler;
+    if (!scheduler) {
+      this.merge(toMerge);
+      return Promise.resolve();
+    }
+    if (!toMerge.length) return Promise.resolve();
+
+    // The pieces: ways with their nodes, nodes on no way, then relations with their members
+    type Datum = OsmEntity | OsmEntityProps;
+    const byID = new Map<string, Datum>();
+    for (const d of toMerge) {
+      if (d.id) byID.set(d.id, d);
+    }
+    const typeOf = (d: Datum): string | undefined => d.type ?? (d.id ? OsmEntity.type(d.id) : undefined);
+    const childIDs = (d: Datum): string[] => {
+      const type = typeOf(d);
+      const props = (d instanceof OsmEntity) ? d.props : d;
+      if (type === 'way') return (props.nodes as string[] | undefined) ?? [];
+      if (type === 'relation') return ((props.members as { id: string }[] | undefined) ?? []).map(member => member.id);
+      return [];
+    };
+    const onWay = new Set<string>();
+    const ways: Datum[][] = [];
+    const relations: Datum[][] = [];
+    const others: Datum[][] = [];
+    for (const d of toMerge) {
+      const type = typeOf(d);
+      if (type !== 'way' && type !== 'relation') continue;
+      const piece = [d];
+      for (const childID of childIDs(d)) {
+        const child = byID.get(childID);
+        if (child) piece.push(child);
+        if (type === 'way') onWay.add(childID);
+      }
+      (type === 'way' ? ways : relations).push(piece);
+    }
+    for (const d of toMerge) {
+      const type = typeOf(d);
+      if (type === 'way' || type === 'relation' || (d.id && onWay.has(d.id))) continue;
+      others.push([d]);
+    }
+    const pieces = [...others, ...ways, ...relations];
+
+    const generation = this._mergeGeneration;
+    let next = 0;
+
+    const slice = (): void => {
+      if (this._mergeGeneration !== generation) {   // reset: this was for the old base
+        next = pieces.length;
+        return;
+      }
+      const ms = Math.min(MERGE_SLICE_MAX_MS, Math.max(MERGE_SLICE_MIN_MS, scheduler.timeRemaining()));
+      const count = Math.min(MERGE_SLICE_MAX, Math.max(MERGE_SLICE_MIN, Math.round(ms / this._mergeMsEach)));
+      const entities: Datum[] = [];
+      while (next < pieces.length && entities.length < count) {
+        entities.push(...pieces[next++]);
+      }
+
+      const t0 = performance.now();
+      this.merge(entities);
+      const msEach = (performance.now() - t0) / entities.length;
+      if (msEach > 0) {   // (a slice of what's there already can take no time measurable at all)
+        this._mergeMsEach += (msEach - this._mergeMsEach) / 4;
+      }
+    };
+
+    const go = (): Promise<void> => scheduler.schedule(slice)
+      .then(() => (next < pieces.length) ? go() : undefined);
+    return go();
   }
 
 

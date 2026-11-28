@@ -55,11 +55,13 @@ A glide into new places on the Surface: 48 long ticks of 480, from 171 to 253. N
   millisecond of work (`frame.mayGoOn()`), not counts; long ticks in the glide went from about 70 to
   20 to 34, and `styleMatch`'s cache key has only the tags that matter (misses 1,850 → 480).
   The merge went from 481 to 205 ms (log section 22, "What a merge costs"), and
-  `BatchMesh._buildIndices` from 612 to 330 ("What building index buffers costs"). Uncommitted: the
-  worker packs parsed elements into transferred buffers, 230 → 22 ms ("What the worker's messages
-  cost"). Long ticks in the glide: about 70 of 480 at the start of the day, 19 to 20 now. Left: the
-  merge (240 ms, the rebase's shapes and the indexes), the pass over a batch's items after a
-  change, a style miss's cost (presets, every selector), and the `AnimationPacer` on a hover. `GeoJSONData` and `MarkerData` don't pass
+  `BatchMesh._buildIndices` from 612 to 330 ("What building index buffers costs"), and the worker
+  packs parsed elements into transferred buffers, 230 → 22 ms ("What the worker's messages cost").
+  Long ticks in the glide: about 70 of 480 at the start of the day, 19 to 20 after that.
+  Tiles merge a slice at a time (`mergeAsync`), and the rebase's bookkeeping is lighter
+  ("What's left of a merge"): no more freezes over 50 ms from merges. Left: the rebase's way shapes
+  (60 ms), the pass over a batch's items after a change, a style miss's cost (presets, every
+  selector), and the `AnimationPacer` on a hover. `GeoJSONData` and `MarkerData` don't pass
   `adopt` on yet: thread it through when a service's loader shows up in a profile.
   `DRAW_SAME_TICK_MS` and `APP_BUDGET_MS` may one day come from the `FramePacer`; constants for now.
 - **A packer for labels** (rows of one height); the guillotine packer fragments.
