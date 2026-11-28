@@ -87,7 +87,7 @@ pointer event (outside the loop) → PixiEvents → scene.hitTest() → a layer'
   shown as it was last drawn, or not at all if it's new. A frame that leaves work waiting is
   **unfinished**, and another frame follows.
 - **Chunk:** a few entities taken at a time when a layer makes or draws features that waited or
-  arrived (`MAKE_CHUNK`, `ARRIVED_CHUNK`), with a look at the deadline between chunks.
+  arrived (`MAKE_CHUNK`, `ARRIVED_CHUNK_MS`), with a look at the deadline between chunks.
 - **Draw (a feature):** a feature is drawn (again) when its `update()` runs in the APP phase. A
   feature **draws itself** when it has Pixi objects of its own in the scene, not only items in
   batches (`drawsInContainer()`).
@@ -519,8 +519,10 @@ scene through `FilterSystem.forceVisible()`.
 already, and what the new data reshaped). The OSM layer hears it itself, and passes it to
 `scene.dataArrived('osm', …)`, which asks for a frame. (`FilterSystem` hears it too, and forgets
 what was matched for those entities.) The OSM layer remembers the IDs, and on each frame sorts and
-draws them 1,000 at a time while the frame has time (`_renderArrived()`, `ARRIVED_CHUNK`). New
-entities go through `_waitToMake()` like any others.
+draws them a chunk at a time while the frame has time (`_renderArrived()`). A chunk is as many as
+the last chunks say can be drawn in 4 ms (`ARRIVED_CHUNK_MS`): about 200 on an M4, 20 to 40 on a
+Surface Pro 4, where chunks of 1,000 took 30 to 65 ms. New entities go through `_waitToMake()`
+like any others.
 
 **Everything else is in a spatial cache, and `SpatialSystem` says what changed in it.** A service
 writes a tile to its cache (`addData`, `replaceData`, `removeItems`) and asks nothing of the

@@ -1408,10 +1408,12 @@ describe('PixiLayerOsm', () => {
         }
         layer.dataArrived(ids);
 
+        // A chunk is what the last chunks say fits in 4 ms: 40 entities at 0.1 ms each
+        layer._arrivedMsEach = 0.1;
         frame.deadline = -Infinity;
         layer.continueWaiting(frame, viewport);
-        assert.strictEqual(calls.length, 1000);
-        assert.strictEqual(layer.numWaiting, 1500);
+        assert.strictEqual(calls.length, 40);
+        assert.strictEqual(layer.numWaiting, 2460);
 
         frame.deadline = Infinity;
         layer.continueWaiting(frame, viewport);

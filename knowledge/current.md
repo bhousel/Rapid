@@ -44,11 +44,13 @@ The numbers and what came of them are in `design/graphics-system-log.md` section
 branch: antialiasing off at a pixel ratio of 2 or more (half the Surface's GPU time, no visible
 change), Pixi replaced when the ratio changes, `quality=low`, and recovery from a lost context
 (broken since the glows). Done since: labels drawn in a 2D canvas (no `readPixels`), UI work on `draw` debounced, atlases at
-4096, empty atlas slabs destroyed; uncommitted: validator tasks use what's left of the tick
+4096, empty atlas slabs destroyed, validator tasks use what's left of the tick
 (`scheduler.timeRemaining()`), and `multiView` only while the minimap is shown (log section 22).
 A glide into new places on the Surface: 48 long ticks of 480, from 171 to 253. Next, on the Surface:
-- **Data arriving** (worker messages, `structuredClone`, the spatial index's bulk load, merging,
-  `locationSetsAt`) and Pixi rebuilding render groups for new features are the biggest CPU costs left.
+- **Data arriving**: `styleMatch` caches its matches and arrival chunks are sized by their cost
+  (log section 22, "What new data costs"). Left: `structuredClone` of fresh props in
+  `AbstractData`, `BatchMesh._buildIndices` rebuilding whole index buffers, `FilterSystem` matching
+  new entities, labels.
 - **Sweep the frame budgets**, and see the `AnimationPacer` slow down on a hover.
 - **A packer for labels** (rows of one height); the guillotine packer fragments.
 - **The minimap shown still pays the copy**: `scene.md` section 4, step 3.

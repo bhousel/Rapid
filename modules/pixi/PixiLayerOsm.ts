@@ -146,11 +146,17 @@ const MAKE_CHUNK = 64;
 const MAX_CHANGED = 5000;
 
 /**
- * Entities that arrived (a tile loaded, or the cull box moved over them) are sorted and looked at
- * this many at a time, with a check of the frame's time between (see `_renderArrived`). Most are
- * vertices that aren't drawn, so a chunk takes about a millisecond.
+ * Entities that arrived (a tile loaded, or the cull box moved over them) are sorted and drawn a
+ * chunk at a time, with a check of the frame's time between (see `_renderArrived`). A chunk is as
+ * many as the layer expects to draw in this many milliseconds, from what the last chunks cost:
+ * 20 µs an entity on an M4, and up to 200 on a Surface Pro 4, where chunks of 1,000 took 30 to
+ * 65 ms. (Most of what arrives is vertices that need nothing done, and aren't part of a chunk.)
  */
-const ARRIVED_CHUNK = 1000;
+const ARRIVED_CHUNK_MS = 4;
+
+/** The fewest and the most entities in a chunk of what arrived (see `ARRIVED_CHUNK_MS`) */
+const ARRIVED_CHUNK_MIN = 16;
+const ARRIVED_CHUNK_MAX = 1000;
 
 
 /** Midpoint properties */
@@ -274,6 +280,8 @@ export class PixiLayerOsm extends AbstractPixiLayer {
   protected _modeDirty: boolean;
   /** Entities that arrived since the last pass, to sort and draw when frames have time (see `dataArrived`, `_moveBox`) */
   protected _arrivedIDs: Set<EntityID>;
+  /** What drawing an entity that arrived has cost lately, in milliseconds (see `ARRIVED_CHUNK_MS`) */
+  protected _arrivedMsEach: number;
   /** Whether the zoom was high enough for vertices the last time the layer looked (see `MIN_VERTEX_ZOOM`) */
   protected _showsVertices: boolean;
   /** Whether the features were marked to be drawn again for a new zoom or rotation (see `dirtyTransform`) */
@@ -315,6 +323,7 @@ export class PixiLayerOsm extends AbstractPixiLayer {
     this._seenFeatureIDs = null;
     this._modeDirty = false;
     this._arrivedIDs = new Set<EntityID>();
+    this._arrivedMsEach = 0.02;
     this._showsVertices = false;
     this._zoomed = false;
     this._tileFloor = 0;
@@ -1158,18 +1167,22 @@ export class PixiLayerOsm extends AbstractPixiLayer {
 
     const arrivedIDs = this._arrivedIDs;
     do {
+      const chunkSize = Math.min(ARRIVED_CHUNK_MAX, Math.max(ARRIVED_CHUNK_MIN, Math.round(ARRIVED_CHUNK_MS / this._arrivedMsEach)));
       const chunk = new Set<DataID>();
       let looked = 0;
       for (const entityID of arrivedIDs) {
         arrivedIDs.delete(entityID);   // (deleting from a Set while iterating over it is safe)
         if (!this._isIdleVertex(graph.hasEntity(entityID))) {
           chunk.add(entityID);
-          if (chunk.size >= ARRIVED_CHUNK) break;
+          if (chunk.size >= chunkSize) break;
         }
         if (++looked >= ARRIVED_LOOK) break;
       }
       if (chunk.size) {
+        const t0 = performance.now();
         this._renderChanged(frame, viewport, chunk, false);
+        const msEach = (performance.now() - t0) / chunk.size;
+        this._arrivedMsEach += (msEach - this._arrivedMsEach) / 4;
       }
     } while (arrivedIDs.size && frame.hasTime());
   }

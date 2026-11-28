@@ -448,8 +448,8 @@ renderer: Pixi draws into a hidden WebGL canvas and copies the result onto each 
 
 - **A renderer per small view doesn't work with the textures as they are.** `AtlasItem.uploaded` is
   one flag, not one per renderer: whichever renderer uploads an item first marks it done, and the
-  other never gets it. And at high quality the atlas pages are 8192² (256 MB each), with the main
-  map's tiles and symbols in them. Pixi's own textures would be fine: in 8.23 a `TextureSource`
+  other never gets it. And the atlas pages are 4096² (64 MB each), with the main map's tiles and
+  symbols in them. Pixi's own textures would be fine: in 8.23 a `TextureSource`
   keeps its GPU data per renderer (`_gpuData[renderer.uid]`).
 - **The plan: the main map on a renderer of its own, without `multiView`, and one second renderer,
   with it, for every small view.** Two WebGL contexts however many small views there are (three

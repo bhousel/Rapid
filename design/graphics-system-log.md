@@ -3940,3 +3940,21 @@ the Surface in 23 and 33 s. Its idle tasks there: 90th percentile 7.2 ms, longes
 171 to 253 and 10 to 39 s. On the M4, Seattle's redraw is 1.1 ms of GPU and Staten Island's 1.7
 (3.6 and 5.2 before antialiasing went at ratio 2 and `multiView` went). (`scene.md` warns that
 timer queries misbehaved in bursts with `multiView` off; these are single frames.)
+
+**What new data costs** (Nov 28, the Surface, a CPU profile of the glide into new places, 12.5 s):
+the OSM layer making and restyling features 1.2 s, of which `styleMatch` was 1 s (80 µs a call,
+nothing cached); labels 0.8 s; `EditSystem.merge` 0.7 s (building entities, a `structuredClone`
+of each one's fresh props among it: 0.23 s); Pixi's render groups 0.8 s, mostly our
+`BatchMesh._buildIndices` building whole index buffers again as features join (0.3 s); the worker's
+messages 0.3 s; validation 0.2 to 0.4 s; `(program)`, native work on the main thread, 3.9 s.
+- **`styleMatch` caches its matches** by scope, geometry and tags (`style-system.md`): 6 µs a
+  cached call. A full restyle in Seattle went from 356 to 136 ms of matching; in the glide, 1 s to
+  0.6 s (new data has new tag sets).
+- **Chunks of what arrived are sized by what they cost.** `_renderArrived` drew 1,000 entities
+  before it looked at the time, 30 to 65 ms on the Surface (the comment said a millisecond, from
+  the M4), and a tile's first chunk was in every 80 to 150 ms frame. Now a chunk is what the last
+  ones say fits in 4 ms. The OSM layer's longest render in the glide went from 78 to 149 ms to 27 to
+  38 ms. The M4 loads Seattle in 5.9 s and Staten Island in 7.6 (5.4 and 8.1 before).
+- **Long ticks didn't change** (72 to 98 of 480 either way, unprofiled): the work is the same, and
+  while the view moves the budget is half of what recent frames cost, which settles at 15 to 25 ms
+  on the Surface. Most long ticks are frames that used their budget. That's the budget sweep.
