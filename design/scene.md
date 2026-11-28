@@ -477,6 +477,14 @@ renderer: Pixi draws into a hidden WebGL canvas and copies the result onto each 
 Checks to add: that a small view's textures aren't the main atlas's pages, and that the main
 renderer's context canvas is the `surface`.
 
+**Meanwhile (Nov 28):** `multiView` is on only while the minimap is shown. `UiMinimap.toggle()`
+calls `gfx.setMultiView()`, which makes Pixi again on a new `<canvas>` (a canvas keeps the kind of
+context it was first asked for). On a Surface Pro 4 the copy was what most long ticks of a glide
+waited for: Seattle 21 of 240 with it, 6 to 9 without; Staten Island 60, and 18 to 25
+(`graphics-system-log.md` section 22). With the minimap shown it's paid as before, which is what
+step 3's split would fix. `test/e2e/minimap.test.js` checks that the main renderer's context
+canvas is the `surface` once the minimap is hidden again.
+
 ## 5. Later
 
 - **Reordering spatial IDs.** With an explicit `zIndex` per spatial container, lifting OSM above the

@@ -388,6 +388,7 @@ export class UiMinimap {
     e?.preventDefault();
 
     const context = this.context;
+    const gfx = context.systems.gfx!;
     const $wrap = this.$wrap;
     if (!$wrap) return;   // called too early?
 
@@ -400,6 +401,8 @@ export class UiMinimap {
       .select('input')
       .property('checked', !this._isHidden);
 
+    // The renderer draws into the minimap's canvas only while it's shown (`gfx.setMultiView()`):
+    // otherwise every frame of the map would be copied for it.
     if (this._isHidden) {
       $wrap
         .transition()
@@ -408,10 +411,12 @@ export class UiMinimap {
         .on('end', () => {
           $wrap.style('display', 'none');
           this._clear();
+          gfx.setMultiView(false);
         });
 
     } else {
-      this._update();
+      gfx.setMultiView(true)
+        .then(() => this._update());
       $wrap
         .style('display', 'block')
         .style('opacity', '0')

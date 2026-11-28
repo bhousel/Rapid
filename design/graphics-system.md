@@ -165,9 +165,9 @@ sections 16 to 18).
 
 Where the time goes:
 
-- **The GPU's time is mostly fixed costs** (the log's section 6): clearing the canvas, and
-  `multiView`'s copy of every frame onto the visible canvas (1.5 to 2 ms, there for the minimap).
-  What Rapid draws is a few ms of it, more only in Užice. Resolving a 4× MSAA canvas at a pixel
+- **The GPU's time is mostly fixed costs** (the log's section 6): clearing the canvas, and while
+  the minimap is shown, `multiView`'s copy of every frame onto the visible canvas (1.5 to 2 ms on
+  the M4, and on a Surface Pro 4 what most long ticks of a glide waited for). What Rapid draws is a few ms of it, more only in Užice. Resolving a 4× MSAA canvas at a pixel
   ratio of 2 was half the GPU's time on a Surface Pro 4, and antialiasing is off at that ratio
   now ("Quality and the pixel ratio").
 - **A pass is what's expensive,** and the OSM layer rarely does one now: not for a pan, a zoom,
@@ -243,7 +243,8 @@ once per tick. A tick does this:
 
 Both phases leave performance measures (`app-N`, `draw-N`) in a DevTools recording. The minimap
 draws its own small stage (a background tile layer) into its own canvas (`UiMinimap`), with the
-same renderer, which is why the renderer has `multiView` on. Its tiles are in world coordinates
+same renderer, which is why the renderer has `multiView` on while the minimap is shown
+(`GraphicsSystem.setMultiView()`, which makes Pixi again, with a new canvas). Its tiles are in world coordinates
 too, so its stage has an `origin` of its own, placed for the minimap's viewport the way
 `GraphicsSystem` places the map's.
 
@@ -1074,7 +1075,8 @@ direction, from the log's section 15:
   from weak hardware first.
 - **A scene per view** ([`scene.md`](scene.md) section 4): `GraphicsSystem` running several
   `PixiScene`s, for the minimap and the turn restriction editor, and then the main map on a
-  renderer of its own, without `multiView`'s copy of every frame.
+  renderer of its own, without `multiView`'s copy of every frame. (Meanwhile the copy happens only
+  while the minimap is shown.)
 - **A level of detail decided by the filter** ([`filter-system.md`](filter-system.md) section 6):
   Performer's load management.
 - **Frame budgets set by the display's refresh,** and measured on other machines: 6 and 24 ms are

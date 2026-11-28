@@ -99,8 +99,8 @@ interface TransformEase {
  * - `move`            Fires after the map's transform has changed (can fire frequently)
  *                     ('move' is mostly for when you want to update some content that floats over the map)
  * - `statuschange`    Fires on status changes, receives 'contextlost' or 'contextrestored', or 'replaced'
- *                     (Pixi was replaced for a new pixel ratio: the window moved to another display, or
- *                     the browser zoomed)
+ *                     (Pixi was replaced: for a new pixel ratio, when the window moved to another display
+ *                     or the browser zoomed, or to draw into the minimap's canvas or stop, `setMultiView()`)
  */
 export class GraphicsSystem extends AbstractSystem {
   /** Whether to render at full quality (may drop to false when performance degrades) */
@@ -173,6 +173,12 @@ export class GraphicsSystem extends AbstractSystem {
   protected _antialias: boolean;
   /** The screen's pixel ratio when the current Pixi renderer was made */
   protected _pixelRatio: number;
+  /** Whether Pixi should be made to draw into other canvases too (the minimap's), see `setMultiView()` */
+  protected _multiView: boolean;
+  /** Whether the current Pixi renderer was made with `multiView` */
+  protected _pixiMultiView: boolean;
+  /** Settles when the Pixi being made by `_replacePixiAsync()` is drawing */
+  protected _replacePromise: Promise<void> | null;
   /** The remembered layers that were shown at the last 'layerchange', in `REMEMBERED_LAYER_IDS` order */
   protected _shownLayerIDs: Set<LayerID>;
   /** The remembered layers to show when settings have none saved (the layers' own defaults) */
@@ -268,6 +274,9 @@ export class GraphicsSystem extends AbstractSystem {
     this._isReplacing = false;
     this._antialias = false;
     this._pixelRatio = 1;
+    this._multiView = false;
+    this._pixiMultiView = false;
+    this._replacePromise = null;
 
     // Schedule an immediate redraw whenever this system is resumed.
     this.on('resumed', () => { this.immediateRedraw(); });
@@ -1334,6 +1343,27 @@ export class GraphicsSystem extends AbstractSystem {
 
 
   /**
+   * Says whether Pixi should draw into other canvases too: the minimap's, while it's shown.
+   * Pixi's `multiView` makes that possible by drawing every frame into a hidden canvas and copying it
+   * onto the map's. On a Surface Pro 4 that copy was what most long ticks of a glide waited for
+   * (Seattle 21 of 240 with it, 6 without), so it's on only while something needs it. Changing it
+   * makes Pixi again (`_replacePixiAsync()`), and emits `statuschange` with 'replaced'.
+   * @param multiView - `true` while something draws into a canvas of its own with this renderer
+   * @return Promise settled when Pixi draws with it
+   */
+  public setMultiView(multiView: boolean): Promise<void> {
+    this._multiView = multiView;
+
+    return (this._replacePromise ?? Promise.resolve())   // after a replacement that's under way
+      .then(() => {
+        if (!this.pixi || this._isContextLost || this._pixiMultiView === this._multiView) return;
+        return this._replacePixiAsync({ keepClasses: true })
+          .then(() => { this.emit('statuschange', 'replaced'); });
+      });
+  }
+
+
+  /**
    * Initializes the Pixi Application
    * @return  Promise resolved when this Pixi has completed initialization
    */
@@ -1376,6 +1406,7 @@ export class GraphicsSystem extends AbstractSystem {
     const quality = this._quality();
     this._antialias = quality.antialias;
     this._pixelRatio = globalThis.devicePixelRatio ?? 1;
+    this._pixiMultiView = this._multiView;
 
     const options = {
       // Pixi 8.22+ turns on its accessibility layer when Tab is pressed, and then walks the scene every
@@ -1397,7 +1428,7 @@ export class GraphicsSystem extends AbstractSystem {
         wheel: false
       },
       gcActive: true,
-      multiView: true,   // Needed for minimap
+      multiView: this._multiView,   // only while the minimap is shown, see `setMultiView()`
       powerPreference: 'high-performance' as const,
       preference: renderPreference,
       preferWebGLVersion: renderGLVersion,
@@ -1584,8 +1615,9 @@ export class GraphicsSystem extends AbstractSystem {
     this._unpauseFn ??= this.pause();   // stop rendering — _tick will return early while paused
     this.eventManager?.disable();       // stop listening for events
 
-    return Promise.resolve()
+    return this._replacePromise = Promise.resolve()
       .then(() => this._destroyPixi())
+      .then(() => this._replaceSurface())
       .then(() => this._initPixiAsync())
       .then(() => this._afterPixiInit(options.keepClasses))
       .then(() => {
@@ -1602,10 +1634,28 @@ export class GraphicsSystem extends AbstractSystem {
 
         this._isContextLost = false;
         this._isReplacing = false;
+        this._replacePromise = null;
         this.eventManager?.enable();   // resume listening
         this._unpauseFn?.();           // resume rendering — _tick will run again on the next tick
         this._unpauseFn = null;
       });
+  }
+
+
+  /**
+   * Puts a new `<canvas>` where the map's is, for a new Pixi to draw into. A canvas keeps the kind of
+   * context it was first asked for: with `multiView` Pixi draws in a hidden WebGL canvas and copies
+   * onto the map's with a 2D context, without it the map's canvas is the WebGL one.
+   * (The event manager is disabled meanwhile, and adds its listeners to the new one.)
+   */
+  protected _replaceSurface(): void {
+    const prev = this.surface;
+    const surface = document.createElement('canvas');
+    for (const attr of prev.attributes) {
+      surface.setAttribute(attr.name, attr.value);   // class, style, tabindex
+    }
+    prev.replaceWith(surface);
+    this.surface = surface;
   }
 
 

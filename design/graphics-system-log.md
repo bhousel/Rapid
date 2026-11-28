@@ -3915,8 +3915,28 @@ loaded yet, so each run sees other data, and the numbers are rough):
 - After all of it, the same glide: 118 to 138 long ticks of 480 (171 to 253 before), 5 to 7 s
   of them (10 to 39 s), and no stall over 400 ms seen. Most long ticks are outside long tasks now.
 
+**`multiView` and `preserveDrawingBuffer`** (Nov 28, the Surface, `measure --fresh`, long ticks of
+a glide of 240, Seattle / Staten Island; the GPU column barely moves, since the copy isn't in the
+timer query):
+
+| | Long ticks |
+|---|---|
+| both on (what Rapid did) | 21 / 60, and 22 / 59 at the end |
+| `preserveDrawingBuffer` off | 19 / 59 |
+| `multiView` off | 6 / 25 |
+| both off | 11 / 18 |
+
+So `multiView`'s copy was most of what the glide waited for, and `preserveDrawingBuffer` nothing
+(as on the M4). `multiView` is on only while the minimap is shown now (`gfx.setMultiView()`, a new
+Pixi on a new canvas each time). Measured after: 9 / 21, and 17 / 26 in a second run.
+
 **The validator's slices cost throughput.** At 4 ms a task and one task a tick, `measure`'s loads
 (which wait for the scheduler to empty) went from 10 to 21 s in Seattle on the M4. Validation
 uses what's left of the tick now (`scheduler.timeRemaining()`, as `requestIdleCallback`'s), across
 chunks: the M4 loads Seattle in 5.4 s and Staten Island in 8.1 (10.3 and 31.1 before any of this),
 the Surface in 23 and 33 s. Its idle tasks there: 90th percentile 7.2 ms, longest 13.6.
+
+**The glide into new places, after all of this:** 48 long ticks of 480, 2.5 s of them, where it was
+171 to 253 and 10 to 39 s. On the M4, Seattle's redraw is 1.1 ms of GPU and Staten Island's 1.7
+(3.6 and 5.2 before antialiasing went at ratio 2 and `multiView` went). (`scene.md` warns that
+timer queries misbehaved in bursts with `multiView` off; these are single frames.)
