@@ -4006,3 +4006,18 @@ validator's listener gathering what's related, in the merge's own task (80 ms).
   Outside the merge, the worker's messages are 215 to 250 ms: deserializing 16,000 entities' props
   (a node is an object, its `loc` and its `tags`). And in the same profiles, `BatchMesh._buildIndices`
   was 500 ms, the biggest single cost in the glide now.
+
+**What building index buffers costs** (Nov 28, the Surface glide). `BatchMesh._buildIndices` ran
+680 times in 280 frames, on batches of up to 205,000 indices (a level's strokes), and wrote every
+index each time: 43 million, 612 ms, up to 14 ms in a frame. Sorting all the items again was 150 ms
+of it, and sending the whole buffer to the GPU most of the rest outside the loop.
+- **Only what changed is written** (`graphics-system.md`, "Batches"): what's before the first
+  change stays, the items after it that didn't change are copied in runs from where they were,
+  and only new and changed items are written. Only from the first change on goes to the GPU.
+- **New and reordered items are merged into the drawing order,** which is by `order` and then by
+  when an item was added (as the stable sort had it).
+- 612 ms to 315 to 345, and the worst frame's share from 14 ms to 5. Long ticks in the glide 20 to
+  31 (one run of 69), the longest 117 to 133 ms (150 to 166), DRAW 3.0 ms a frame (3.5 to 4.0).
+- **What's left** is a pass over the items after the first change, to merge and to note where each
+  one's triangles are now: on average half of a batch's items, in every build. Smaller batches, or
+  positions kept relative to the changes, would take that away.

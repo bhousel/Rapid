@@ -63,6 +63,60 @@ describe('FillBatchMesh', () => {
     ]);
   });
 
+  // The index buffer is built again from what changed (see `BatchMesh._buildIndices`): after any
+  // mix of changes it has to hold what building it all again would.
+  it('builds the index buffer as building it all again would, whatever changed', () => {
+    let seed = 7;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const pick = array => array[Math.floor(random() * array.length)];
+    const shapes = [square, triangle, pentagon];
+    const live = [];   // [item, order, when it was added]
+    let added = 0;
+
+    for (let step = 0; step < 3000; step++) {
+      const r = random();
+      if (r < 0.35 || !live.length) {
+        const shape = pick(shapes);
+        const order = Math.floor(random() * 8);
+        live.push([batch.add(shape.positions, shape.indices, 0, 0, STYLE, order), order, added++]);
+      } else if (r < 0.55) {
+        const [entry] = live.splice(Math.floor(random() * live.length), 1);
+        batch.remove(entry[0]);
+      } else if (r < 0.7) {
+        const entry = pick(live);
+        entry[1] = Math.floor(random() * 8);
+        batch.setOrder(entry[0], entry[1]);
+      } else if (r < 0.85) {
+        const shape = pick(shapes);
+        batch.setFill(pick(live)[0], shape.positions, shape.indices, 0, 0);
+      } else {
+        batch.setVisible(pick(live)[0], random() < 0.5);
+      }
+
+      if (random() < 0.3) {
+        batch.flush();
+        const expected = live.slice().sort((a, b) => (a[1] - b[1]) || (a[2] - b[2]))
+          .flatMap(([item]) => Array.from(item.indices, index => index + item.first));
+        assert.deepEqual(drawn(), expected, `after step ${step}`);
+      }
+    }
+  });
+
+  it('sends the GPU the index buffer from where it changed', () => {
+    batch.add(square.positions, square.indices, 0, 0, STYLE, 1);
+    batch.add(triangle.positions, triangle.indices, 0, 0, STYLE, 2);
+    batch.flush();
+    const updates = [];
+    const update = batch._indexBuffer.update.bind(batch._indexBuffer);
+    batch._indexBuffer.update = (size, offset) => {
+      updates.push([size, offset]);
+      update(size, offset);
+    };
+    batch.add(triangle.positions, triangle.indices, 0, 0, STYLE, 3);   // drawn last
+    batch.flush();
+    assert.deepEqual(updates, [[3 * 4, 9 * 4]]);
+  });
+
   it('writes a fill that changed where it was, if it has as many corners', () => {
     const a = batch.add(square.positions, square.indices, 0, 0, STYLE);
     batch.add(triangle.positions, triangle.indices, 0, 0, STYLE);

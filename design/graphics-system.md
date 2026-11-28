@@ -708,7 +708,10 @@ say what a vertex holds, and write it.
   takes buffers half as large again; it takes smaller ones when less than a third is in use. (A
   batch whose items come and go at every zoom kept growing under a looser rule.)
 - **A hidden item stays where it is, with an opacity of 0,** which each shader must draw nothing
-  for: a byte per vertex. The index buffer is built again only when an item joins or leaves.
+  for: a byte per vertex. The index buffer is built again only when an item joins, leaves or
+  changes its order, and then only from the first change on: the items that didn't change are
+  copied from where they were in runs, and only the others are written (`_buildIndices`). The new
+  and reordered items are merged into the drawing order, not sorted with all the others again.
 - **A batch's place in the world follows the view.** Its vertices are 32-bit floats relative to
   that place. When the view is so far from it that a float could be off by 1/32 of a pixel at the
   view's zoom (`PRECISION`), the place moves to the view's center and the vertices shift
