@@ -307,9 +307,6 @@ OpenStreetMap ↔ OpenHistoricalMap bridge).
   `initAsync()` rejected with `AbortError` from `WorkerSystem.dispatch` (NetworkSystem's 30 s
   timeout), and nothing said so on screen. The next reloads started in 10 s. The Surface was on Wi-Fi
   (the Mac on Ethernet), so likely a Wi-Fi hiccup. Startup should retry, or at least show an error.
-- **Recovering from a lost WebGL context didn't finish** (seen once, on the M4): after
-  `WEBGL_lose_context.loseContext()`, `gfx.isContextLost()` was still true 20 s later, with an
-  800×600 canvas. Weak GPUs lose contexts more often than the M4 does.
 
 ## Flaky tests
 - `EditSystem` › `toBackup returns the structured object that toJSON stringifies`: builds two backups

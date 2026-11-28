@@ -1316,6 +1316,12 @@ export class GraphicsSystem extends AbstractSystem {
         break;
     }
 
+    // For testing on weak hardware, `quality=low` starts at the quality Rapid falls back to after
+    // losing its WebGL context: no antialiasing, and one canvas pixel per CSS pixel.
+    if (urlhash?.initialHashParams.get('quality') === 'low') {
+      this.highQuality = false;
+    }
+
     const options = {
       // Pixi 8.22+ turns on its accessibility layer when Tab is pressed, and then walks the scene every
       // tick. Rapid's scene has no accessible objects, and Tab is for moving between the UI's fields.

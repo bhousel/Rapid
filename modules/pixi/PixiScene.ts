@@ -206,6 +206,14 @@ export class PixiScene extends EventEmitter {
     const origin = gfx.origin;
     if (!origin) return;   // need the `origin` container to exist first
 
+    // After a lost WebGL context, the old stage was destroyed with everything in it.
+    for (const container of this._worldContainers) {
+      if (container.destroyed) this._worldContainers.delete(container);
+    }
+    for (const [groupID, container] of this.groups) {
+      if (container.destroyed) this.groups.delete(groupID);
+    }
+
     // Ensure that Group Containers have been added to the `origin`.
     // Groups are pre-established Containers that the Layers can add
     // their Features to, so that the scene can be sorted reasonably.

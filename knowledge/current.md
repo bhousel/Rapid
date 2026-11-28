@@ -53,7 +53,8 @@ display; Surface / M4). The Surface was on Wi-Fi and the Mac on Ethernet, so loa
 - **The GPU is the limit for panning.** Imagery alone glides at 60. The OSM layer adds about 16 ms of
   GPU a frame in Seattle with only 21 draw calls, so it isn't the number of draw calls; it's what they
   draw (104k triangles, fills at 2x, MSAA from `antialias: highQuality`, `preserveDrawingBuffer`,
-  `multiView`'s copy). Next: find which, e.g. with a way to start at `highQuality = false`.
+  `multiView`'s copy). Next: find which. `quality=low` in the url starts without antialiasing, at one canvas pixel per
+  CSS pixel (`highQuality = false`, what a lost context falls back to).
 - **CPU work is 5–6× slower** (Staten Island's `gather` 10×). The 6 ms APP budget chunks a restyle
   over 13 frames there; it holds, but the budgets want sweeping on this machine.
 - Seen once on the Surface: a reload where startup stayed blank for minutes (backlog, "A startup

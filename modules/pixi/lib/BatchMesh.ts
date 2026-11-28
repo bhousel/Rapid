@@ -235,6 +235,10 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
    * @param options - Pixi's options for destroying a display object
    */
   public override destroy(options?: PIXI.DestroyOptions): void {
+    // A batch of glows is destroyed with its batch, and again as a child of their container when
+    // the whole scene goes (after a lost WebGL context). Pixi's `Mesh` throws the second time.
+    if (this.destroyed) return;
+
     const geometry = this.geometry;
     this.onRender = null!;
     super.destroy(options);

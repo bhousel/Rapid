@@ -1343,3 +1343,79 @@ test('counts WebGL calls while detailed stats are on', async ({ page, consoleErr
 
   expect(consoleErrors).toEqual([]);
 });
+
+
+// A weak GPU can lose its WebGL context. Rapid then replaces Pixi, and goes on at lower quality.
+// (In Nov 2026 this had stopped working: a batch of glows was destroyed twice, and the scene kept
+// containers from the destroyed stage.)
+test('recovers from a lost WebGL context, at lower quality, and draws the features again', async ({ page, consoleErrors }) => {
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+  await waitForIdle(page);
+
+  const visibleBefore = await page.evaluate(() => {
+    let visible = 0;
+    for (const feature of rapidContext.systems.gfx.scene.layers.get('osm').features.values()) {
+      if (feature.visible) visible++;
+    }
+    return visible;
+  });
+  expect(visibleBefore).toBeGreaterThan(50);
+
+  // (It's restored 10 ms after it's lost, so wait for the event, not for `isContextLost()`.)
+  const wasLost = await page.evaluate(() => new Promise(resolve => {
+    const gfx = rapidContext.systems.gfx;
+    gfx.once('statuschange', status => resolve(status === 'contextlost'));
+    gfx.testContextLoss();
+  }));
+  expect(wasLost).toBe(true);
+  await page.waitForFunction(() => !rapidContext.systems.gfx.isContextLost());
+
+  // Draw a frame on the new renderer
+  const frameID = await page.evaluate(() => {
+    const gfx = rapidContext.systems.gfx;
+    gfx.immediateRedraw();
+    return gfx.lastRenderFrame?.id ?? -1;
+  });
+  await page.waitForFunction(frameID => rapidContext.systems.gfx.lastRenderFrame?.id > frameID, frameID);
+  await waitForIdle(page);
+
+  const after = await page.evaluate(() => {
+    const gfx = rapidContext.systems.gfx;
+    let visible = 0;
+    for (const feature of gfx.scene.layers.get('osm').features.values()) {
+      if (feature.visible) visible++;
+    }
+    return {
+      highQuality: gfx.highQuality,
+      resolution: gfx.pixi.renderer.resolution,
+      visible: visible,
+      triangles: gfx.lastRenderFrame.draw.triangles
+    };
+  });
+  expect(after.highQuality).toBe(false);
+  expect(after.resolution).toBe(1);
+  expect(after.visible).toBe(visibleBefore);
+  expect(after.triangles).toBeGreaterThan(100);
+
+  expect(consoleErrors).toEqual([]);
+});
+
+
+test('starts at lower quality with `quality=low` in the url', async ({ page, consoleErrors }) => {
+  await startRapid(page, `${TEST_MAP}&quality=low`);
+  await waitForOsmData(page);
+  await waitForIdle(page);
+
+  const quality = await page.evaluate(() => {
+    const gfx = rapidContext.systems.gfx;
+    return {
+      highQuality: gfx.highQuality,
+      resolution: gfx.pixi.renderer.resolution,
+      antialias: gfx.pixi.renderer.gl.getContextAttributes().antialias
+    };
+  });
+  expect(quality).toEqual({ highQuality: false, resolution: 1, antialias: false });
+
+  expect(consoleErrors).toEqual([]);
+});
