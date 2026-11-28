@@ -828,6 +828,33 @@ describe('StyleSystem', () => {
       assert.strictEqual(result.stroke.color, 0x998888);
     });
 
+    it('returns a copy each time, which the caller can change', () => {
+      _styles.styleMatch({ highway: 'footway' }, 'line');   // (now it's been matched before)
+      const first = _styles.styleMatch({ highway: 'footway' }, 'line');
+      first.stroke.color = 0x000000;
+      first.stroke.dash.push(99);
+      first.lineMarker = { image: 'oneway' };
+
+      const second = _styles.styleMatch({ highway: 'footway' }, 'line');
+      assert.notStrictEqual(second, first);
+      assert.strictEqual(second.stroke.color, 0x998888);
+      assert.deepEqual(second.stroke.dash, [6, 6]);
+      assert.notDeepEqual(second.lineMarker, { image: 'oneway' });
+    });
+
+    it('matches again after the style changes', () => {
+      const styles = new Rapid.StyleSystem(context);
+      styles.resetAll();
+      styles.merge(sample.styleMatchData);
+      assert.strictEqual(styles.styleMatch({ highway: 'motorway' }).stroke.color, 0xcf2081);
+
+      styles.merge({
+        assetID: 'custom-motorway',
+        scopes: [{ scope: 'osm', styles: { motorway: { stroke: { width: 8, color: 0x123456 } } } }]
+      });
+      assert.strictEqual(styles.styleMatch({ highway: 'motorway' }).stroke.color, 0x123456);
+    });
+
     describe('bridge/tunnel/embankment overrides', () => {
       it('increases casing width for bridges', () => {
         const base = _styles.styleMatch({ highway: 'motorway' });

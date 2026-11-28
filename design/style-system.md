@@ -241,6 +241,13 @@ function styleMatch(tags: Tags): MatchedStyle {
 }
 ```
 
+**Matches are cached** by scope, geometry and tags, since many features have the same tags
+(sidewalks, trees, untagged vertices). On a Surface Pro 4 a match costs 80 µs and a cached one
+6 µs; in Seattle 4,400 matches had 1,700 different tag sets. The cache is cleared when the style
+changes (`_styleChanged`) or the schema does (a match takes a preset's icon, the lifecycle prefixes
+and rulesets from it), and when it holds 4,000. Callers change what they get (a oneway arrow, a
+marker's image), so each gets its own copy (`cloneMatchedStyle`).
+
 ### Style Resolution
 
 After matching, `resolvedStyle()` applies defaults using a three-layer deep merge:

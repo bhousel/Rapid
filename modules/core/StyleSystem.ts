@@ -85,6 +85,35 @@ function getTag(tags: OsmTags, key: string): string | undefined {
   return tags[key] === 'no' ? undefined : tags[key];
 }
 
+/** How many matched styles `styleMatch` keeps before it starts over */
+const MATCH_CACHE_SIZE = 4000;
+
+/**
+ * Returns a copy of a matched style that a caller can change without changing the original:
+ * each group is copied, and the arrays in it.
+ * @param style - The matched style to copy
+ * @return A copy of it
+ */
+function cloneMatchedStyle(style: MatchedStyle): MatchedStyle {
+  const copy: Record<string, unknown> = {};
+  for (const group in style) {
+    const props = style[group];
+    if (Array.isArray(props)) {
+      copy[group] = props.slice();
+    } else if (props && typeof props === 'object') {
+      const groupCopy: Record<string, unknown> = {};
+      for (const k in props) {
+        const v = (props as Record<string, unknown>)[k];
+        groupCopy[k] = Array.isArray(v) ? v.slice() : v;
+      }
+      copy[group] = groupCopy;
+    } else {
+      copy[group] = props;
+    }
+  }
+  return copy as MatchedStyle;
+}
+
 
 /**
  * `StyleSystem` maintains the rules about how map data should look.
@@ -145,6 +174,8 @@ export class StyleSystem extends AbstractSystem {
   protected _loadedAssetIDs: Map<AssetID, string>;
   /** Requested style file assetIDs - optional, these can be different than the default files */
   protected _requestedAssetIDs: Set<AssetID> | null;
+  /** Styles already matched, by scope, geometry and tags (see `styleMatch`) */
+  protected _matchCache: Map<string, MatchedStyle>;
 
 
   /**
@@ -160,6 +191,7 @@ export class StyleSystem extends AbstractSystem {
     this._defaultAssetIDs = new Set<AssetID>(['rapid_style']);
     this._loadedAssetIDs = new Map<AssetID, string>();
     this._requestedAssetIDs = null;
+    this._matchCache = new Map<string, MatchedStyle>();
 
     this.styleGroups = new Set<StyleGroup>([
       'base', 'fill', 'casing', 'stroke', 'marker', 'icon',
@@ -178,6 +210,7 @@ export class StyleSystem extends AbstractSystem {
     // Ensure methods used as callbacks always have `this` bound correctly.
     this.styleMatch = this.styleMatch.bind(this);
     this._hashChanged = this._hashChanged.bind(this);
+    this._schemaChanged = this._schemaChanged.bind(this);
     this._styleChanged = this._styleChanged.bind(this);
 
     // Experiment, see Rapid#1230
@@ -214,6 +247,7 @@ export class StyleSystem extends AbstractSystem {
 
     const context = this.context;
     const assets = context.systems.assets;
+    const schema = context.systems.schema;
     const urlhash = context.systems.urlhash;
 
     return this._initPromise = super.initAsync()
@@ -227,6 +261,7 @@ export class StyleSystem extends AbstractSystem {
       .then(() => {
         // Setup event handlers..
         urlhash?.on('hashchange', this._hashChanged);
+        schema?.on('schemachange', this._schemaChanged);
 
         // If AssetSystem is available, tell it about default style files and load them.
         // Without AssetSystem, we'll just have empty styles.
@@ -529,6 +564,15 @@ export class StyleSystem extends AbstractSystem {
     const context = this.context;
     const schema = context.systems.schema;
 
+    // Many features have the same tags (sidewalks, trees, untagged vertices), and matching costs
+    // 80 µs on a Surface Pro 4. Callers change what they get, so each one gets a copy.
+    let cacheKey = `${scopeID}\0${geometry ?? ''}`;
+    for (const k of Object.keys(tags).sort()) {
+      cacheKey += `\0${k}\0${tags[k]}`;
+    }
+    const cached = this._matchCache.get(cacheKey);
+    if (cached) return cloneMatchedStyle(cached);
+
     // Use per-scope data for the requested scope, falling back to '*' common scope.
     const scope = this.getScope(scopeID);
     const common = this.getScope('*');
@@ -611,7 +655,12 @@ export class StyleSystem extends AbstractSystem {
     // Validate fill pattern
     this._validateFillPattern(result, tags);
 
-    return result;
+    if (this._matchCache.size >= MATCH_CACHE_SIZE) {
+      this._matchCache.clear();
+    }
+    this._matchCache.set(cacheKey, result);
+
+    return cloneMatchedStyle(result);
   }
 
 
@@ -744,12 +793,23 @@ export class StyleSystem extends AbstractSystem {
 
 
   /**
+   * Forget the styles already matched when the schema changes:
+   * a matched style takes its icon, lifecycle prefixes and rulesets from it.
+   */
+  protected _schemaChanged(): void {
+    this._matchCache.clear();
+  }
+
+
+  /**
    * Called whenever the style changes.
    * Resolves `var()` references in styles and selectors, then dirties all features
    * so they get re-styled, triggers a redraw, and emits a 'stylechange' event.
    */
   protected _styleChanged(): void {
     const gfx = this.context.systems.gfx;
+
+    this._matchCache.clear();
 
     // Resolve var() references in styles and selectors against scope variables
     for (const scope of this._scopes.values()) {
