@@ -3867,3 +3867,50 @@ Still open from here:
   Older hardware has reported sizes it then lost its context over (meta/Rapid#1658).
 - **`preserveDrawingBuffer` and `multiView`'s copy** are the next fixed GPU costs to measure.
 - **A pass is 90 ms of CPU in Staten Island** on this machine, where glide frames now wait.
+
+**Profiles on the Surface** (Nov 28, Chrome's sampling profiler over CDP, the build with
+antialiasing off). Three cases:
+
+- **A full pass in Staten Island:** 90 to 115 ms of APP, against 19 to 20 on the M4. What chases
+  memory slowed most: `entitiesInBox` 21 ms a pass against 2.5 (8×), `vertexKind`,
+  `syncFeatureClasses` and the `geometry` getters 7 to 10×. What computes slowed 3 to 4×
+  (`renderPolygons` 34 ms against 8). A full pass is rare now (a filter, the styles), so this
+  matters less than it looks.
+- **A glide over what's loaded:** a frame is 1.8 ms of APP and 0.9 of DRAW, and a frame with a new
+  cull box 34. The long ticks (39 of 240) are mostly outside any long task: the GPU and the
+  compositor, not the main thread.
+- **A glide into new places** (what a user does): 171 to 187 long ticks of 480, and in one run
+  single frames of 4.4 s and 0.9 s of APP (not caught in the profiled run). Of 14.5 s profiled:
+  the gfx tick 25% (APP 2.5 s, Pixi rebuilding render groups for new features 1.1 s), the
+  validator 16% (outdated and deprecated tags on new entities, on the main thread), OSM data
+  arriving 10% (worker messages, `structuredClone`, the spatial index's bulk load, merging),
+  rasterizing labels 5%, UI work on `draw` 3%, unattributed native time ("(program)") 18%.
+  - **A label costs 16 ms to rasterize** there (3.5 on the M4): `PixiLayerLabels` renders it
+    with WebGL and reads it back with `readPixels`, a GPU stall. Pixi's `CanvasTextGenerator`
+    draws it in a 2D canvas, which the atlas can take as it is.
+  - **`UiContributors` runs `editor.intersects()` on the whole view every second** while the
+    map draws (about 30 ms there), and the overlay list redraws on the same beat.
+  - **The frame stats' `performance.measure()`** is 0.4 ms a frame there.
+
+**What came of the profiles** (Nov 28, the Surface; a glide of 480 ticks east into places not
+loaded yet, so each run sees other data, and the numbers are rough):
+
+- **Labels** are drawn in a 2D canvas with Pixi's `CanvasTextGenerator` and given to the atlas as
+  they are: 1.0 ms a label, where `readPixels` made it 16 (the worst drain went from 66 ms to 2).
+  A label's texture is a pixel larger each way than before, the size `measureLabel()` gives.
+- **`UiContributors` and the overlay list wait until the map stops drawing** (debounced, not
+  throttled).
+- **The validator gives its chunk back after 4 ms** (`SLICE_MS`). Its idle tasks were up to 130 ms
+  (and once 2 s); now the 90th percentile is 5.7 ms, and the longest one entity (a bus route
+  relation, 21 ms).
+- **Memory was what made the multi-second stalls.** A memory dump (`memory-infra` over CDP) had
+  Chrome's GPU process at 2,040 MB and the renderer at 1,340, on a machine with 3.9 GB: Windows was
+  paging, and a profile of one glide was 34% garbage collection. The atlases were three 8192
+  textures, which ANGLE's Direct3D 11 keeps twice. At 4096 the GPU process is 620 to 850 MB.
+  - **The bin packer fragments:** in a test of labels coming and going, a slab refused a label
+    after 500 to 3,000 of them with 3 to 13% of it used, at either size. A new slab was made, and
+    an empty one was never destroyed (the code was commented out), so the text atlas grew all
+    session. Now an empty slab is destroyed, except the first. A packer for rows of one height
+    would suit labels better.
+- After all of it, the same glide: 118 to 138 long ticks of 480 (171 to 253 before), 5 to 7 s
+  of them (10 to 39 s), and no stall over 400 ms seen. Most long ticks are outside long tasks now.

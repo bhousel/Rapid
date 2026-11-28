@@ -43,11 +43,15 @@ only `dist/` and `test/`). Setup is in AGENTS.md, "Testing on Other Devices". It
 The numbers and what came of them are in `design/graphics-system-log.md` section 22. Done on the
 branch: antialiasing off at a pixel ratio of 2 or more (half the Surface's GPU time, no visible
 change), Pixi replaced when the ratio changes, `quality=low`, and recovery from a lost context
-(broken since the glows). Next, on the Surface:
-- **A pass is 90 ms of CPU in Staten Island**, where glide frames wait now. Sweep the frame budgets.
-- **The atlases are 8192 square there** (three: 768 MB of texture, 4 GB shared with the GPU); it
-  reports `MAX_TEXTURE_SIZE` 16384. See whether smaller ones cost anything (meta/Rapid#1658).
-- **`preserveDrawingBuffer` and `multiView`'s copy**, the next fixed GPU costs.
+(broken since the glows). Done since (uncommitted): labels drawn in a 2D canvas (no `readPixels`), UI work on `draw` debounced,
+the validator time-sliced, atlases at 4096, empty atlas slabs destroyed (log section 22, "What came of
+the profiles"). Next, on the Surface:
+- **Most long ticks are outside long tasks now**: the GPU and the compositor. Measure
+  `preserveDrawingBuffer` and `multiView`'s copy.
+- **Data arriving** (worker messages, `structuredClone`, the spatial index's bulk load, merging,
+  `locationSetsAt`) and Pixi rebuilding render groups for new features are the biggest CPU costs left.
+- **Sweep the frame budgets**, and see the `AnimationPacer` slow down on a hover.
+- **A packer for labels** (rows of one height); the guillotine packer fragments.
 - Seen once on the Surface: a reload where startup stayed blank for minutes (backlog, "A startup
   request that times out"). It was on Wi-Fi; tapes make the measurements independent of it.
 

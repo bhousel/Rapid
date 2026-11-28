@@ -122,8 +122,12 @@ export class PixiTextures {
     registerAtlasUploader(renderer);
 
     // Try to determine a reasonable the max texture size.
-    // We will prefer large size of 8192 to avoid texture swapping, but can settle for less.
-    const trySize = 8192;
+    // We prefer 4096, and can settle for less. A texture is allocated whole when an atlas is made,
+    // and an atlas that fills up gets another. At 8192 the three atlases were 768 MB of texture,
+    // and the GPU process of a Surface Pro 4 (Intel HD 515, ANGLE on Direct3D 11, 4 GB shared with
+    // the GPU) used 1520 MB; at 4096 it used 619. Seattle's view filled 8% of an 8192 tile atlas
+    // and 1% of the symbol atlas. (Rapid#1658: older GPUs report sizes they can't really handle.)
+    const trySize = 4096;
     let maxSize = 2048;   // a reasonable default
     let useCanvas = false;
     if (gfx.highQuality) {
