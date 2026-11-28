@@ -3980,3 +3980,12 @@ each cost 10 to 20 ms.
   collector). Inside, `_renderArrived` still overruns its chunks (10 to 14 ms for a 4 ms chunk):
   the cost of an entity varies by tens of times, and most of it is `styleMatch` missing its cache,
   because the key has every tag (names, addresses), and a point's tags are nearly all different.
+
+**`styleMatch`'s cache key** (Nov 28). The key had every tag, so most points missed (names,
+addresses). Now it has only the tags that can change the match (`style-system.md`). In Seattle,
+2,500 different tag sets make 920 keys (Staten Island: 3,800 and 570), and no feature matched
+differently. In the Surface glide, misses went from 1,850 to 480 of about 5,000 matches, and
+matching from 436 to 273 ms. A hit costs 3 to 5 µs there; a miss in the glide, 150 µs or more
+(points: the presets for the icon, and every selector). The OSM layer's `arrived` step went from
+465 to 400 ms, and the map caught up 0.5 to 0.6 s after the glide (0.6 to 0.9). Long ticks didn't
+move (28 and 31): they're the merge and the worker's messages now.

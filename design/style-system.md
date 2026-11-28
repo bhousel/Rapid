@@ -248,6 +248,18 @@ changes (`_styleChanged`) or the schema does (a match takes a preset's icon, the
 and rulesets from it), and when it holds 4,000. Callers change what they get (a oneway arrow, a
 marker's image), so each gets its own copy (`cloneMatchedStyle`).
 
+**The cache key has only the tags that can change the match** (`_getMatchKeys`), so that features
+that differ in their names, addresses or websites share one. Those are the keys the scope's
+selectors read, the keys of the presets that can pick the icon (their `tags` and `addTags`), the
+keys the structure overrides read, and any tag with a lifecycle prefix as its key, its key's prefix
+or its value. Of the `addr:*` tags, only that there is one: the presets fall back to "Address" for
+any. The 41,000 suggestion presets score on `name` and `brand` in their `addTags`, but only a
+feature with their `brand:wikidata` (or `operator:`, `network:`, `flag:wikidata`) can match one, so
+those keys count only for such a feature. The keys are worked out again when the style or the
+schema changes. In Seattle, 6,000 features have 2,500 different tag sets and 920 different keys;
+in Staten Island 19,000 have 3,800 and 570. Every feature in both matched the same with the cache
+as without it.
+
 ### Style Resolution
 
 After matching, `resolvedStyle()` applies defaults using a three-layer deep merge:

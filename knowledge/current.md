@@ -51,10 +51,12 @@ A glide into new places on the Surface: 48 long ticks of 480, from 171 to 253. N
   (log section 22, "What new data costs"). Left: `structuredClone` of fresh props in
   `AbstractData`, `BatchMesh._buildIndices` rebuilding whole index buffers, `FilterSystem` matching
   new entities, labels.
-- **Frame budgets**: swept (log section 22, "The budget sweep"). Uncommitted: the per-frame floors
-  are a millisecond of work (`frame.mayGoOn()`), not counts; long ticks in the glide went from about
-  70 to 20 to 34. Left: the merge and the worker's messages (outside the frames), `styleMatch`'s
-  cache key (every tag, so points miss), and the `AnimationPacer` on a hover.
+- **Frame budgets**: swept (log section 22, "The budget sweep"). The per-frame floors are a
+  millisecond of work (`frame.mayGoOn()`), not counts; long ticks in the glide went from about 70 to
+  20 to 34. Uncommitted: `styleMatch`'s cache key has only the tags that matter (misses in the glide
+  1,850 → 480). Left: the merge and the worker's messages (outside the frames, most of what's left
+  in long ticks), a miss's cost (presets, every selector), and the `AnimationPacer` on a hover.
+  `DRAW_SAME_TICK_MS` and `APP_BUDGET_MS` may one day come from the `FramePacer`; constants for now.
 - **A packer for labels** (rows of one height); the guillotine packer fragments.
 - **The minimap shown still pays the copy**: `scene.md` section 4, step 3.
 - Seen once on the Surface: a reload where startup stayed blank for minutes (backlog, "A startup

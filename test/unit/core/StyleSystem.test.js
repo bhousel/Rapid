@@ -842,6 +842,44 @@ describe('StyleSystem', () => {
       assert.notDeepEqual(second.lineMarker, { image: 'oneway' });
     });
 
+    it('shares a match among features that differ only in tags that nothing reads', () => {
+      const before = _styles._matchCache.size;
+      const a = _styles.styleMatch({ amenity: 'cafe', name: 'A' }, 'point');
+      const b = _styles.styleMatch({ amenity: 'cafe', name: 'B', website: 'https://example.com' }, 'point');
+      assert.strictEqual(_styles._matchCache.size, before + 1);
+      assert.deepEqual(b, a);
+    });
+
+    it('keeps apart features that differ in a lifecycle prefix, as a value or in a key', () => {
+      _styles.styleMatch({ some_random_tag: 'xyz' });
+      assert.deepEqual(_styles.styleMatch({ some_random_tag: 'proposed' }).stroke.dash, [7, 3]);
+      _styles.styleMatch({ 'other:amenity': 'cafe' });
+      assert.deepEqual(_styles.styleMatch({ 'demolished:amenity': 'cafe' }).stroke.dash, [7, 3]);
+    });
+
+    it('counts the tags that suggestion presets score on only for features that can match one', () => {
+      const styles = new Rapid.StyleSystem(context);
+      styles.resetAll();
+      styles.merge(sample.styleMatchData);
+      const generic = { props: { suggestion: false }, tags: { amenity: 'cafe' }, addTags: { amenity: 'cafe' } };
+      const brand = { props: { suggestion: true }, tags: { amenity: 'cafe', 'brand:wikidata': 'Q1' }, addTags: { amenity: 'cafe', 'brand:wikidata': 'Q1', name: 'Brand' } };
+      const schema = context.systems.schema;
+      const getScope = schema.getScope;
+      schema.getScope = () => ({
+        matchIndex: new Map([['point', { amenity: { cafe: [generic, brand] }, 'brand:wikidata': { Q1: [brand] } }]]),
+        variables: new Map()
+      });
+      try {
+        const matchKeys = styles._getMatchKeys('osm');
+        assert.isTrue(matchKeys.keys.has('amenity'));
+        assert.isFalse(matchKeys.keys.has('name'));
+        assert.deepEqual([...matchKeys.gateKeys], ['brand:wikidata']);
+        assert.deepEqual([...matchKeys.gatedKeys], ['name']);
+      } finally {
+        schema.getScope = getScope;
+      }
+    });
+
     it('matches again after the style changes', () => {
       const styles = new Rapid.StyleSystem(context);
       styles.resetAll();
