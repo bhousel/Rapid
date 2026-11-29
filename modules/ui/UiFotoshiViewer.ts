@@ -112,7 +112,7 @@ export class UiFotoshiViewer {
         if (next) photos.selectPhoto('fotoshi', next.oid);
       })
       .each(function(this: Element, step: number) {
-        select(this).call(uiIcon(step < 0 ? '#fas-chevron-left' : '#fas-chevron-right'));
+        select(this).call(uiIcon(step < 0 ? '#rapid-icon-backward' : '#rapid-icon-forward'));
       });
   }
 

@@ -105,3 +105,6 @@ interaction without contacting Fotoshi or submitting OSM edits.
 The unmodified branch reproduces three full-suite `SchemaSystem` locale failures
 (`en` versus `en-US`); its isolated schema tests pass. Keep that baseline issue
 separate from provider regression results.
+The drawing/undo browser test also fails its preset-search focus assertion on
+the unmodified branch with the same Chromium. The other 33 existing browser
+cases and the focused Fotoshi browser case pass when reconciled with reruns.

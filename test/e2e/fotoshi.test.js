@@ -23,6 +23,8 @@ test('Fotoshi uses the native viewer and wraps its gallery without taking owners
   const viewer = page.locator('.fotoshi-wrapper');
   await expect(viewer).toBeVisible();
   await expect(viewer.locator('.fotoshi-title')).toHaveText(place.name);
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('.fotoshi-gallery use')]
+    .every(icon => icon.getBBox().width > 0))).toBe(true);
   await viewer.getByRole('button', { name: 'Previous photo' }).click();
   await expect.poll(() => page.evaluate(() => rapidContext.systems.photos.currPhotoID)).toBe('fixture-photo-b');
   await viewer.getByRole('button', { name: 'Next photo' }).click();
