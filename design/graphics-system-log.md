@@ -4076,3 +4076,24 @@ relation's parts"). In the glide on the Surface (same session, two runs each): r
 against 113 to 114, and the merges 252 to 256 ms against 296 to 303. The 1,597-member route is
 built whole 4 times, when something it reaches changes shape. Long ticks in the glide 28 and 32.
 
+**What's left of a merge, again** (Nov 28, the Surface glide). Of about 260 ms in 61 merges: the
+rebase 124 (way shapes 45, finding containers and clearing memos 30, parent sets 13), the base
+index 30 and the segment index 43, the `merge` event 13, and 25 for making the entities. Four
+changes, each small:
+- **A way's shape is made from its nodes' locations**, straight into flat rings
+  (`OsmWay.buildGeometry`, `GeometryPart.setFlat`), not through `asGeoJSON`, whose GeoJSON and
+  memo nothing kept (16 to 27 ms).
+- **Segment boxes come from the way's world coordinates** when all its nodes are loaded, instead
+  of two lookups and two projections for each segment (17 → 12 ms).
+- **`isArea()` is kept on the way** until the schema's `areaGeneration` changes. It was asked 2.4
+  times for each new way, and a closed way's answer looks up each tag (about 5 µs on the Surface).
+  Not a memo: a rebase drops those whenever the way gets new parents.
+- **A rebase doesn't climb from what arrived to what arrived**: a new node's container is
+  nearly always its new way, which is visited anyway (containers 18 → 9 ms), and what arrived has
+  its memos cleared as it's visited, not looked up again.
+
+Same session, two runs each: merges 221 and 252 ms against 265 and 269 (the rebase 115 to 123
+against 138 to 141, the indexes 64 to 70 against 80 to 85). The glide's long ticks were too noisy
+to compare (24 to 65 in either build). Left: the spatial writes (about 50 ms, 19 of them RBush
+loads), the `merge` listeners (15), making entities (25).
+

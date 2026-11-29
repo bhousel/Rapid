@@ -1017,19 +1017,23 @@ export class Graph {
   /**
    * Internal function, the base's ways and relations that contain these IDs, recursively.
    * @param entityIDs - The IDs
-   * @return The IDs of what contains them (not the IDs themselves, unless they contain each other)
+   * @param skip - IDs to leave out of the result, and not to climb from: only IDs among `entityIDs`,
+   *   whose containers are found from them anyway (a rebase leaves out what arrived: most of what
+   *   contains a new node is its new way)
+   * @return The IDs of what contains them (not the IDs themselves, unless they contain each other
+   *   and aren't skipped)
    */
-  protected _baseContainers(entityIDs: Iterable<EntityID>): Set<EntityID> {
+  protected _baseContainers(entityIDs: Iterable<EntityID>, skip?: Set<EntityID>): Set<EntityID> {
     const base = this.base;
     const result = new Set<EntityID>();
     const addParents = (entityID: EntityID): void => {
       for (const wayID of base.parentWays.get(entityID) ?? []) {
-        if (result.has(wayID)) continue;
+        if (result.has(wayID) || skip?.has(wayID)) continue;
         result.add(wayID);
         addParents(wayID);   // a way's parent relations include its shape
       }
       for (const relationID of base.parentRels.get(entityID) ?? []) {
-        if (result.has(relationID)) continue;
+        if (result.has(relationID) || skip?.has(relationID)) continue;
         result.add(relationID);
         addParents(relationID);   // a relation's shape includes its member relations'
       }
@@ -1117,7 +1121,7 @@ export class Graph {
    * user moved) can differ between graphs too, so it joins the lineage's `topologyChanged` set.
    * @param arrivedIDs - IDs of the entities the rebase added to the base
    * @param replaced - The older copies that a forced rebase replaced
-   * @return The IDs of the ways and relations that contain what arrived
+   * @return The IDs of the ways and relations that contain what arrived (other than what arrived)
    */
   protected _clearStaleAnswers(arrivedIDs: Set<EntityID>, replaced: OsmEntity[]): Set<EntityID> {
     const base = this.base;
@@ -1125,8 +1129,9 @@ export class Graph {
     const stale = new Set<EntityID>();
 
     // (No arrays made for it: a tile has thousands of entities, most of them nodes with no children.)
+    // (What arrived is cleared below, as it's visited: most children of what arrives arrived too.)
     const addChild = (childID: EntityID): boolean => {
-      stale.add(childID);
+      if (!arrivedIDs.has(childID)) stale.add(childID);
       return topologyChanged.has(childID);
     };
     const addChildren = (entity: OsmEntity | undefined): boolean => {
@@ -1147,11 +1152,13 @@ export class Graph {
       addChildren(entity);
     }
     for (const entityID of arrivedIDs) {
-      if (addChildren(base.entities.get(entityID))) {
+      const entity = base.entities.get(entityID);
+      entity?.clearMemos();
+      if (addChildren(entity)) {
         topologyChanged.add(entityID);
       }
     }
-    const containers = this._baseContainers(arrivedIDs);
+    const containers = this._baseContainers(arrivedIDs, arrivedIDs);
 
     for (const entityID of stale) {
       base.entities.get(entityID)?.clearMemos();

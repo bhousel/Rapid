@@ -355,6 +355,25 @@ describe('GeometryPart', () => {
       assert.notStrictEqual(part.orig.coords[0], coords[0]);
     });
 
+    it('makes the same part from flat rings as from GeoJSON', () => {
+      const outer = [[0, 0], [0.004, 0], [0.004, 0.004], [0, 0.004], [0, 0]];
+      const hole = [[0.001, 0.001], [0.001, 0.002], [0.002, 0.002], [0.001, 0.001]];
+      for (const [type, coordinates] of [['LineString', outer], ['Polygon', [outer, hole]]]) {
+        const fromGeoJSON = new Rapid.GeometryPart(context);
+        fromGeoJSON.setData({ type: type, coordinates: coordinates });
+        const fromFlat = new Rapid.GeometryPart(context);
+        const rings = (type === 'LineString') ? [outer] : [outer, hole];
+        fromFlat.setFlat(type, rings.map(ring => ring.flat()));
+
+        assert.strictEqual(fromFlat.type, type);
+        assert.deepEqual(fromFlat.orig.geojson, fromGeoJSON.orig.geojson);
+        assert.deepEqual(fromFlat.orig.extent, fromGeoJSON.orig.extent);
+        assert.deepEqual(fromFlat.world.flat, fromGeoJSON.world.flat);
+        assert.deepEqual(fromFlat.world.extent, fromGeoJSON.world.extent);
+        assert.deepEqual(fromFlat.local.flat, fromGeoJSON.local.flat);
+      }
+    });
+
     it('shares its flat coordinates with a clone', () => {
       const part = new Rapid.GeometryPart(context);
       part.setData(square);

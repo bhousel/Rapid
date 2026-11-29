@@ -61,8 +61,10 @@ A glide into new places on the Surface: 48 long ticks of 480, from 171 to 253. N
   Tiles merge a slice at a time (`mergeAsync`), and the rebase's bookkeeping is lighter
   ("What's left of a merge"): no more freezes over 50 ms from merges. Shapes keep
   their rings flat ("Way shapes, flat"): less memory, not faster. A relation that only
-  gains members keeps its parts ("Relations that only gain members"): merges 300 → 255 ms. Left:
-  `OsmWay.asGeoJSON`'s node lookups (15 to 27 ms), the pass over a batch's items after a change, a style miss's cost (presets, every
+  gains members keeps its parts ("Relations that only gain members"): merges 300 → 255 ms.
+  Way shapes are built without GeoJSON, segment boxes from world coordinates, `isArea()` kept,
+  a lighter container walk ("What's left of a merge, again"): merges 267 → 235 ms. Left: the
+  spatial writes (50 ms), the `merge` listeners, making entities, the pass over a batch's items after a change, a style miss's cost (presets, every
   selector), and the `AnimationPacer` on a hover. `GeoJSONData` and `MarkerData` don't pass
   `adopt` on yet: thread it through when a service's loader shows up in a profile.
   `DRAW_SAME_TICK_MS` and `APP_BUDGET_MS` may one day come from the `FramePacer`; constants for now.

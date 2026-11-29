@@ -3444,6 +3444,26 @@ export class EditSystem extends AbstractSystem {
    */
   protected _segmentItems(way: OsmWay, graph: Graph): SpatialItem[] {
     const items: SpatialItem[] = [];
+
+    // The way's shape has its nodes' world coordinates already, one for each node when they're all
+    // loaded: read them there instead of looking up and projecting both ends of every segment.
+    const world = graph.geometry(way).parts[0]?.world?.flat?.[0];
+    if (world?.length === way.nodes.length * 2) {
+      for (const seg of way.segments(graph)) {
+        const i = seg.index * 2;
+        const ax = world[i], ay = world[i + 1], bx = world[i + 2], by = world[i + 3];
+        items.push({
+          id: seg.id,
+          contents: seg,
+          minX: Math.min(ax, bx),
+          minY: Math.min(ay, by),
+          maxX: Math.max(ax, bx),
+          maxY: Math.max(ay, by)
+        });
+      }
+      return items;
+    }
+
     for (const seg of way.segments(graph)) {
       const n0 = graph.hasEntity(seg.edge[0]) as OsmNode | undefined;
       const n1 = graph.hasEntity(seg.edge[1]) as OsmNode | undefined;

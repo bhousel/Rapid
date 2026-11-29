@@ -380,6 +380,30 @@ describe('EditSystem', () => {
         assert.isTrue(wayIDs.has('w2'));
       });
 
+      it('gives each segment the box of its two nodes\' world coordinates', () => {
+        const n1 = new Rapid.OsmNode(context, { id: 'n1', loc: [0, -1] });
+        const n2 = new Rapid.OsmNode(context, { id: 'n2', loc: [0.5, 1] });
+        const n3 = new Rapid.OsmNode(context, { id: 'n3', loc: [-1, 0.2] });
+        const w1 = new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2', 'n3'] });
+        const w2 = new Rapid.OsmWay(context, { id: 'w2', nodes: ['n1', 'n9', 'n3'] });   // n9 isn't loaded
+        _editor.merge([n1, n2, n3, w1, w2]);
+
+        const spatial = context.systems.spatial;
+        const world = id => Rapid.sdk.projWgs84ToWorld(_editor.base.graph.entity(id).loc);
+        const boxOf = (a, b) => ({
+          minX: Math.min(world(a)[0], world(b)[0]), minY: Math.min(world(a)[1], world(b)[1]),
+          maxX: Math.max(world(a)[0], world(b)[0]), maxY: Math.max(world(a)[1], world(b)[1])
+        });
+        const boxAt = id => {
+          const item = spatial.getCache('editor_base-segments').items.get(id);
+          return item && { minX: item.minX, minY: item.minY, maxX: item.maxX, maxY: item.maxY };
+        };
+        assert.deepEqual(boxAt('w1-0'), boxOf('n1', 'n2'));
+        assert.deepEqual(boxAt('w1-1'), boxOf('n2', 'n3'));
+        assert.isUndefined(boxAt('w2-0'));   // (an end that isn't loaded)
+        assert.isUndefined(boxAt('w2-1'));
+      });
+
       it('returns no segments outside the queried extent', () => {
         mergeCrossingWays();
         const extent = new Rapid.sdk.Extent([10, 10], [11, 11]);  // far away

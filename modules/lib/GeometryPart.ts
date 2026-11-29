@@ -638,29 +638,57 @@ export class GeometryPart {
       // A LineString's or a Polygon's go in flat arrays, one for each ring.
       const rings = (type === 'LineString') ? [coords as GeoJSON.Position[]] : coords as GeoJSON.Position[][];
       const flat: number[][] = new Array(rings.length);
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-
       for (let i = 0; i < rings.length; i++) {
         const ring = rings[i];
         const ringFlat: number[] = new Array(ring.length * 2);
         for (let j = 0; j < ring.length; j++) {
-          const x = ring[j][0];
-          const y = ring[j][1];
-          ringFlat[j * 2] = x;
-          ringFlat[j * 2 + 1] = y;
-          if (i === 0) {  // the extent is the outer ring's
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
+          ringFlat[j * 2] = ring[j][0];
+          ringFlat[j * 2 + 1] = ring[j][1];
         }
         flat[i] = ringFlat;
       }
-      this.orig = new OrigFrame(type!, flat, new Extent([minX, minY], [maxX, maxY]));
+      this._setRings(type!, flat);
     }
 
     this.update();
+  }
+
+
+  /**
+   * Sets a LineString's or a Polygon's coordinates from flat rings (`[lon, lat, lon, lat, …]`), as
+   * `setData` does from GeoJSON, without making the GeoJSON first. The part keeps the arrays: the
+   * caller makes them for it, and doesn't change them afterwards.
+   * If there is any existing data, it is first removed.
+   * @param  type - 'LineString' (one ring) or 'Polygon' (the outer ring, then any holes)
+   * @param  rings - The rings' WGS84 coordinates, flat
+   */
+  public setFlat(type: 'LineString' | 'Polygon', rings: number[][]): void {
+    this.reset();
+    if (!rings.length) return;  // do nothing
+    this._type = type;
+    this._setRings(type, rings);
+    this.update();
+  }
+
+
+  /**
+   * Internal function, stores a LineString's or a Polygon's flat rings as its original data.
+   * @param  type - 'LineString' or 'Polygon'
+   * @param  rings - The rings' WGS84 coordinates, flat
+   */
+  protected _setRings(type: SingularGeometryType, rings: number[][]): void {
+    // The extent is the outer ring's
+    const outer = rings[0] ?? [];
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < outer.length; i += 2) {
+      const x = outer[i];
+      const y = outer[i + 1];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    this.orig = new OrigFrame(type, rings, new Extent([minX, minY], [maxX, maxY]));
   }
 
 
