@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'bun:test';
+import { beforeEach, describe, expect, it, mock } from 'bun:test';
 import { FotoshiService } from '../../../modules/services/FotoshiService.ts';
 import * as Rapid from '../../../modules/headless.js';
 
@@ -17,6 +17,14 @@ describe('FotoshiService', () => {
     expect(service.getImage('photo-a').loc).toEqual([4.001, 44]);
     expect(service.getImage('photo-a').props.ca).toBe(90);
     expect(service.getPlace('feature-a').loc).toEqual([4, 44]);
+  });
+
+  it('adapts Rapid tile XYZ coordinates to the provider Z/X/Y contract', () => {
+    const fetch = mock(async () => ({ places: [] }));
+    context.systems.network = { fetch, abortMatching: mock(), isCompleted: () => false, isInflight: () => false };
+    service._tiler = { getTiles: () => ({ tiles: [{ id: '15/12/34', xyz: [12, 34, 15] }] }) };
+    service.loadTiles();
+    expect(fetch.mock.calls[0][0]).toBe(`${service.apiURL}/tiles/15/12/34`);
   });
 
   it('retains full immutable gallery data when another tile supplies a preview', () => {

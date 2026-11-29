@@ -133,7 +133,8 @@ export class FotoshiService extends AbstractSystem {
     for (const tile of tiles) {
       const requestID = `fotoshi-tile-${tile.id}`;
       if (network.isCompleted(requestID) || network.isInflight(requestID)) continue;
-      network.fetch<{ places: FotoshiSourcePlace[] }>(`${this.apiURL}/tiles/${tile.xyz.join('/')}`, { requestID })
+      const [x, y, z] = tile.xyz;
+      network.fetch<{ places: FotoshiSourcePlace[] }>(`${this.apiURL}/tiles/${z}/${x}/${y}`, { requestID })
         .then(data => data.places.forEach(place => this.cachePlace(place)))
         .catch(() => { /* NetworkSystem records failures; a moved view can retry. */ });
     }
