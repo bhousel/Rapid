@@ -27,6 +27,28 @@ describe('FotoshiService', () => {
     expect(fetch.mock.calls[0][0]).toBe(`${service.apiURL}/tiles/15/12/34`);
   });
 
+  it('bounds origin tile requests without changing the shared network concurrency', async () => {
+    const pending = [];
+    const completed = new Set();
+    const active = new Set();
+    const fetch = mock((_url, { requestID }) => new Promise(resolve => {
+      active.add(requestID);
+      pending.push(() => { active.delete(requestID); completed.add(requestID); resolve({ places: [] }); });
+    }));
+    context.systems.network = { fetch, abortMatching: mock(), isCompleted: id => completed.has(id), isInflight: id => active.has(id), maxInflight: 100 };
+    service._tiler = { getTiles: () => ({ tiles: [1, 2, 3].map(x => ({ id: `${x}/0/15`, xyz: [x, 0, 15] })) }) };
+    service.loadTiles();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    pending[0]();
+    await new Promise(resolve => setImmediate(resolve));
+    service.loadTiles();
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch.mock.calls[2][0]).toEndWith('/tiles/15/3/0');
+    expect(context.systems.network.maxInflight).toBe(100);
+    pending[1]();
+    pending[2]();
+  });
+
   it('retains full immutable gallery data when another tile supplies a preview', () => {
     const full = { ...place(), images: [place().preview, { oid: 'photo-b', loc: [4.002, 44] }] };
     service.cachePlace(full, true);

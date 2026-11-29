@@ -53,6 +53,7 @@ export class FotoshiService extends AbstractSystem {
   public apiURL: string;
   protected _tiler: Tiler;
   protected _lastv: number | null;
+  protected _tileLoads: number;
   protected _viewer: UiFotoshiViewer | null;
 
   /** @param context - Shared application context */
@@ -67,6 +68,7 @@ export class FotoshiService extends AbstractSystem {
     this._tiler.zoomRange(15);
     this._tiler.skipNullIsland(true);
     this._lastv = null;
+    this._tileLoads = 0;
     this._viewer = null;
   }
 
@@ -122,6 +124,7 @@ export class FotoshiService extends AbstractSystem {
   /** Fetch visible z15 tiles through the shared bounded request queue. */
   public loadTiles(): void {
     const context = this.context;
+    const gfx = context.systems.gfx;
     const network = context.systems.network!;
     const viewport = context.viewport;
     if (this._lastv === viewport.v) return;
@@ -131,12 +134,20 @@ export class FotoshiService extends AbstractSystem {
     const needed = new Set(tiles.map(tile => `fotoshi-tile-${tile.id}`));
     network.abortMatching(id => id.startsWith('fotoshi-tile-') && !needed.has(id));
     for (const tile of tiles) {
+      // Fotoshi's database-backed tiles need a smaller origin budget than Mapillary's CDN tiles.
+      if (this._tileLoads >= 2) break;
       const requestID = `fotoshi-tile-${tile.id}`;
       if (network.isCompleted(requestID) || network.isInflight(requestID)) continue;
       const [x, y, z] = tile.xyz;
-      network.fetch<{ places: FotoshiSourcePlace[] }>(`${this.apiURL}/tiles/${z}/${x}/${y}`, { requestID })
+      this._tileLoads++;
+      network.fetch<{ places: FotoshiSourcePlace[] }>(`${this.apiURL}/tiles/${z}/${x}/${y}`, { requestID, timeout: 15000 })
         .then(data => data.places.forEach(place => this.cachePlace(place)))
-        .catch(() => { /* NetworkSystem records failures; a moved view can retry. */ });
+        .catch(() => { /* NetworkSystem records failures until the provider is reset. */ })
+        .finally(() => {
+          this._tileLoads--;
+          this._lastv = null;
+          gfx?.deferredRedraw(this.id);
+        });
     }
   }
 

@@ -30,6 +30,9 @@ existing-value safeguards, even when their controls look different.
 Adapt the host integration rather than transplanting iD infrastructure:
 Rapid owns network scheduling, spatial indexes, photo selection, viewer
 visibility, filters, Pixi rendering, edit history and changeset sources.
+Fotoshi admits at most two tile reads at a time into that network system because
+its tiles use a database-backed origin; it does not lower the shared network
+limit or throttle other providers to Mapillary's or Fotoshi's requirements.
 Do not bring iD's SVG layer, RBush cache, viewer positioning, or provider
 switching overrides along with the port. Mapillary follows this same split.
 
