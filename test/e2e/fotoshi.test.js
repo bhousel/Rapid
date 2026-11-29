@@ -30,8 +30,7 @@ test('Fotoshi uses the native viewer and wraps its gallery without taking owners
   expect(await page.evaluate(() => rapidContext.mode.id)).toBe('browse');
   await expect.poll(() => page.evaluate(() => rapidContext.systems.gfx.scene.layers.get('fotoshi').features.size)).toBe(2);
   await page.evaluate(() => {
-    rapidContext.systems.photos.selectPhoto(null);
-    rapidContext.services.fotoshi.hideViewer();
+    rapidContext.systems.photos.hideViewer();
   });
   await waitForIdle(page);
   const point = await locToPage(page, photos[0].loc);
