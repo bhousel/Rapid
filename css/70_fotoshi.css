@@ -1,0 +1,8 @@
+.fotoshi-wrapper { display: flex; flex-direction: column; }
+.fotoshi-wrapper .fotoshi-image-wrap { flex: 1 1 auto; min-height: 0; background: #111; }
+.fotoshi-wrapper .fotoshi-image-wrap img { width: 100%; height: 100%; object-fit: contain; }
+.fotoshi-wrapper .fotoshi-body { flex: 0 0 auto; padding: 8px; background: #fff; color: #333; }
+.fotoshi-wrapper .fotoshi-source, .fotoshi-wrapper .fotoshi-attribution, .fotoshi-wrapper .fotoshi-status { font-size: 11px; overflow-wrap: anywhere; }
+.fotoshi-wrapper .fotoshi-references, .fotoshi-wrapper .fotoshi-gallery { display: flex; gap: 6px; margin-top: 6px; }
+.fotoshi-wrapper button { padding: 5px 8px; border-radius: 4px; }
+.fotoshi-wrapper .fotoshi-gallery button { width: 30px; height: 28px; }

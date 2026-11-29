@@ -1766,6 +1766,23 @@ en:
       trash-can: Trash Can
       water-valve: Water Valve
 
+  fotoshi:
+    title: Fotoshi
+    tooltip: Public Fotoshi photos and camera bearings
+    image_alt: Fotoshi photo
+    linked_feature: Linked OSM feature
+    unmapped: Fotoshi place
+    photo_id: Add photo ID to tags
+    feature_id: Add feature ID to tags
+    copy_photo_id: Copy photo ID
+    copy_feature_id: Copy feature ID
+    copied: Copied
+    existing_photo: This already has a Fotoshi photo tag. Manually choose to overwrite or expand it.
+    attach_annotation: Added a Fotoshi reference.
+    previous: Previous photo
+    next: Next photo
+    load_error: Could not load photos. Please try again.
+
   kartaview:
     title: KartaView
     tooltip: "Street-level photos from KartaView"

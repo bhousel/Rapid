@@ -1,5 +1,11 @@
 # Current Work
 
+## Fotoshi preview branch
+Native photo-provider work for [Fotoshi integration #14](https://github.com/bhousel/Rapid/issues/14).
+The [integration design](../design/fotoshi-integration.md) compares Mapillary's iD/Rapid boundaries,
+records the feature inventory and distinguishes the first preview from remaining parity work.
+No upstream PR or release is proposed before the preview review.
+
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design
 (`backlog.md`). The version is 3.0.0-pre.4 (Nov 18, `package.json` and `Context.ts`); no tag yet.

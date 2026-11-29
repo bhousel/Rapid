@@ -312,7 +312,8 @@ export class PhotoSystem extends AbstractSystem {
       'mapillary': 'Mapillary',
       'mapillary-detections': 'Mapillary Detected Objects',
       'mapillary-signs': 'Mapillary Traffic Signs',
-      'kartaview': 'KartaView'
+      'kartaview': 'KartaView',
+      'fotoshi': 'Fotoshi'
     };
 
     const results = [];
@@ -334,7 +335,7 @@ export class PhotoSystem extends AbstractSystem {
    * @readonly
    */
   public get layerIDs(): LayerID[] {
-    return ['streetside', 'mapillary', 'mapillary-detections', 'mapillary-signs', 'kartaview'];
+    return ['streetside', 'mapillary', 'mapillary-detections', 'mapillary-signs', 'kartaview', 'fotoshi'];
   }
 
   /**
@@ -343,7 +344,7 @@ export class PhotoSystem extends AbstractSystem {
    * @readonly
    */
   public get photoLayerIDs(): PhotoLayerID[] {
-    return ['streetside', 'mapillary', 'kartaview'];
+    return ['streetside', 'mapillary', 'kartaview', 'fotoshi'];
   }
 
   /**
@@ -746,19 +747,19 @@ export class PhotoSystem extends AbstractSystem {
    * @return  `true` if the date filter UI should be shown
    */
   public shouldFilterByDate(): boolean {
-    return !!this.isLayerEnabled('mapillary') || !!this.isLayerEnabled('kartaview') || !!this.isLayerEnabled('streetside');
+    return !!this.isLayerEnabled('mapillary') || !!this.isLayerEnabled('kartaview') || !!this.isLayerEnabled('streetside') || !!this.isLayerEnabled('fotoshi');
   }
-  /** Whether photo-type filtering should be shown (Mapillary, or both Streetside and KartaView are active).
+  /** Whether photo-type filtering should be shown (Mapillary, or Streetside and a flat-photo provider).
    * @return  `true` if the photo-type filter UI should be shown
    */
   public shouldFilterByPhotoType(): boolean {
-    return !!this.isLayerEnabled('mapillary') || (!!this.isLayerEnabled('streetside') && !!this.isLayerEnabled('kartaview'));
+    return !!this.isLayerEnabled('mapillary') || (!!this.isLayerEnabled('streetside') && (!!this.isLayerEnabled('kartaview') || !!this.isLayerEnabled('fotoshi')));
   }
-  /** Whether username filtering should be shown (only KartaView is active, not Mapillary or Streetside).
+  /** Whether username filtering should be shown (KartaView or Fotoshi, without Mapillary or Streetside).
    * @return  `true` if the username filter UI should be shown
    */
   public shouldFilterByUsername(): boolean {
-    return !this.isLayerEnabled('mapillary') && !!this.isLayerEnabled('kartaview') && !this.isLayerEnabled('streetside');
+    return !this.isLayerEnabled('mapillary') && (!!this.isLayerEnabled('kartaview') || !!this.isLayerEnabled('fotoshi')) && !this.isLayerEnabled('streetside');
   }
   /**
    * Whether photos of the given type are currently shown (always true when type filtering is off).

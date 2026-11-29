@@ -191,7 +191,7 @@ describe('PhotoSystem', () => {
     });
 
     it('asks every photo and detection layer for a redraw when a filter changes', () => {
-      const layerIDs = ['streetside', 'mapillary', 'mapillary-detections', 'mapillary-signs', 'kartaview'];
+      const layerIDs = ['streetside', 'mapillary', 'mapillary-detections', 'mapillary-signs', 'kartaview', 'fotoshi'];
       photos.setDateFilter('fromDate', '2018-01-01');
       assert.sameMembers(redrawn, layerIDs);
 

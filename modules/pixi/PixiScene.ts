@@ -4,6 +4,7 @@ import { PixiLayerBackgroundTiles } from './PixiLayerBackgroundTiles.ts';
 import { PixiLayerCustomData } from './PixiLayerCustomData.ts';
 import { PixiLayerDebug } from './PixiLayerDebug.ts';
 import { PixiLayerEditBlocks } from './PixiLayerEditBlocks.ts';
+import { PixiLayerFotoshiPhotos } from './PixiLayerFotoshiPhotos.ts';
 import { PixiLayerKartaPhotos } from './PixiLayerKartaPhotos.ts';
 import { PixiLayerKeepRight } from './PixiLayerKeepRight.ts';
 import { PixiLayerLabels } from './PixiLayerLabels.ts';
@@ -186,6 +187,7 @@ export class PixiScene extends EventEmitter {
 
       new PixiLayerMapillaryPhotos(this),
       new PixiLayerKartaPhotos(this),
+      new PixiLayerFotoshiPhotos(this),
       new PixiLayerStreetsidePhotos(this),
 
       new PixiLayerLabels(this),

@@ -1,0 +1,54 @@
+import { beforeEach, describe, expect, it, mock } from 'bun:test';
+import { select } from 'd3-selection';
+import { UiFotoshiViewer } from '../../../modules/ui/UiFotoshiViewer.ts';
+
+describe('Fotoshi viewer', () => {
+  let $parent, context, entity, place, viewer;
+  const image = { id: 'photo-a', props: { placeID: 'feature-a', source: { username: 'mapper', license: 'CC-BY-4.0' } } };
+  beforeEach(() => {
+    document.body.innerHTML = '<div class="photoviewer"><div class="middle-middle"><div class="photo-wrapper ms-wrapper"></div></div></div>';
+    $parent = select(document.body).select('.middle-middle');
+    entity = { tags: { name: 'Live OSM name', 'image:fotoshi': 'existing-photo' } };
+    place = { fid: 'feature-a', osm_type: 'n', osm_id: '123', name: 'Stale API name', images: [{ oid: 'photo-a' }] };
+    context = {
+      container: () => select(document.body),
+      systems: {
+        editor: { staging: { graph: { hasEntity: () => entity } }, perform: mock(), commit: mock() },
+        l10n: { t: key => key, displayName: tags => tags.name },
+        photos: { selectPhoto: mock() }
+      }
+    };
+    viewer = new UiFotoshiViewer(context, { getPlace: () => place });
+  });
+
+  it('reads linked names from the current OSM graph and recognizes legacy photo tags', () => {
+    viewer.render($parent, image);
+    expect($parent.select('.fotoshi-title').text()).toBe('Live OSM name');
+    expect($parent.select('.fotoshi-references button').text()).toBe('fotoshi.copy_photo_id');
+    expect($parent.select('.fotoshi-status').text()).toBe('fotoshi.existing_photo');
+    expect(context.systems.editor.perform).not.toHaveBeenCalled();
+    entity.tags.name = 'Local edited name';
+    viewer.render();
+    expect($parent.select('.fotoshi-title').text()).toBe('Local edited name');
+  });
+
+  it('uses a neutral linked heading while OSM data is unavailable', () => {
+    entity = undefined;
+    viewer.render($parent, image);
+    expect($parent.select('.fotoshi-title').text()).toBe('fotoshi.linked_feature');
+  });
+
+  it('hides only its own wrapper and prevents controls from bubbling to the map', () => {
+    viewer.render($parent, image);
+    viewer.show();
+    const outerClick = mock();
+    document.body.addEventListener('click', outerClick, { once: true });
+    $parent.select('.fotoshi-title').node().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(outerClick).not.toHaveBeenCalled();
+    document.body.removeEventListener('click', outerClick);
+    $parent.select('.ms-wrapper').classed('hide', false);
+    viewer.hide();
+    expect($parent.select('.fotoshi-wrapper').classed('hide')).toBe(true);
+    expect($parent.select('.ms-wrapper').classed('hide')).toBe(false);
+  });
+});
