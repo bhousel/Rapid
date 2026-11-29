@@ -187,10 +187,9 @@ export function packedBuffers(packed: PackedElements): ArrayBuffer[] {
  * Makes the parsed elements again from packed ones (see `PackedElements`): the same props a
  * parser makes, in fresh objects.
  * @param packed - The packed elements
- * @param skip - Elements to leave out, by id (e.g. those the caller has already)
  * @return The elements
  */
-export function unpackElements(packed: PackedElements, skip?: (id: string) => boolean): ParsedElement[] {
+export function unpackElements(packed: PackedElements): ParsedElement[] {
   const { stringEnds, types, ids, locs, tagEnds, tags, propEnds, propKeys, propKinds, propValues,
     nodeEnds, nodes, memberEnds, members } = packed;
   const all = packed.strings;
@@ -210,15 +209,6 @@ export function unpackElements(packed: PackedElements, skip?: (id: string) => bo
     const propEnd = propEnds[i];
     const nodeEnd = (type === 1) ? nodeEnds[way++] : 0;
     const memberEnd = (type === 2) ? memberEnds[relation++] : 0;
-
-    if (skip?.(id)) {    // (move past its parts all the same)
-      tag = tagEnd;
-      prop = propEnd;
-      if (type === 0) node++;
-      else if (type === 1) nodeRef = nodeEnd;
-      else member = memberEnd;
-      continue;
-    }
 
     const elementTags: Record<string, string> = {};
     for (; tag < tagEnd; tag++) {

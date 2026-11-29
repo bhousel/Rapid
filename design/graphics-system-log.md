@@ -4134,3 +4134,11 @@ at Užice; GPU a third of main's; no long ticks in the glide (1 to 7 on main); m
 glide 114 → 44 ms; heap 394 → 380 MB after loading. A pan frame at Užice costs more (app 5.3 ms
 against 2.2 to 3.5): frames that only move the view now draw some of what arrived (section 22,
 "The floors are time now"), and the frames a second didn't drop.
+
+**After a review** (Nov 28). `mergeAsync` learned what merging an entity costs by dividing a slice's
+time by all its entities, also those already there (a relation's member ways from earlier slices,
+what tiles share), which cost next to nothing: the estimate could fall far enough for a slice of
+4,000. It divides by the entities the slice made now. The Surface's glide: merges 236 and 271 ms in
+122 and 136 slices (271 to 358 in 60 to 70 before), the longest 13 and 25 ms (18 to 85), 51 fps.
+With 150 edits in the history first: 367 ms in 164 slices, still 51 fps (each merge does some work
+for each graph of the history, and slices multiply it).

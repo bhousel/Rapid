@@ -1111,19 +1111,19 @@ export class EditSystem extends AbstractSystem {
 
     // The pieces: ways with their nodes, nodes on no way, then relations with their members
     type Datum = OsmEntity | OsmEntityProps;
-    const byID = new Map<string, Datum>();
+    const byID = new Map<EntityID, Datum>();
     for (const d of toMerge) {
       if (d.id) byID.set(d.id, d);
     }
     const typeOf = (d: Datum): string | undefined => d.type ?? (d.id ? OsmEntity.type(d.id) : undefined);
-    const childIDs = (d: Datum): string[] => {
+    const childIDs = (d: Datum): EntityID[] => {
       const type = typeOf(d);
       const props = (d instanceof OsmEntity) ? d.props : d;
-      if (type === 'way') return (props.nodes as string[] | undefined) ?? [];
-      if (type === 'relation') return ((props.members as { id: string }[] | undefined) ?? []).map(member => member.id);
+      if (type === 'way') return (props.nodes as EntityID[] | undefined) ?? [];
+      if (type === 'relation') return ((props.members as { id: EntityID }[] | undefined) ?? []).map(member => member.id);
       return [];
     };
-    const onWay = new Set<string>();
+    const onWay = new Set<EntityID>();
     const ways: Datum[][] = [];
     const relations: Datum[][] = [];
     const others: Datum[][] = [];
@@ -1160,10 +1160,17 @@ export class EditSystem extends AbstractSystem {
         entities.push(...pieces[next++]);
       }
 
+      // What it costs is learned from the entities it made: what's there already, such as a
+      // relation's member ways from earlier slices, costs next to nothing.
+      const baseGraph = this.base.graph!;
+      let fresh = 0;
+      for (const d of entities) {
+        if (d.id && !baseGraph.hasEntity(d.id)) fresh++;
+      }
       const t0 = performance.now();
       this.merge(entities);
-      const msEach = (performance.now() - t0) / entities.length;
-      if (msEach > 0) {   // (a slice of what's there already can take no time measurable at all)
+      const msEach = (performance.now() - t0) / fresh;
+      if (fresh && msEach > 0) {   // (a slice can take no time measurable at all)
         this._mergeMsEach += (msEach - this._mergeMsEach) / 4;
       }
     };

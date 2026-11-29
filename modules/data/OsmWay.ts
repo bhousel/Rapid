@@ -487,13 +487,15 @@ export class OsmWay extends OsmEntity {
    * @return `true` if the tags suggest that the way is an area, `false` if not.
    */
   public isArea(): boolean {
+    const schema = this.context.systems.schema;   // optional
+
     if (this.tags.area === 'yes') return true;
     if (!this.isClosed() || this.tags.area === 'no') return false;
 
     // The answer is kept until what counts as an area changes: it's asked several times for each
     // way a merge brings (its shape, its style, whether it flipped), and the tags' lookups add up.
     // (Not a memo: those are dropped whenever a rebase changes the way's parents.)
-    const generation = this.context.systems.schema?.areaGeneration ?? 0;
+    const generation = schema?.areaGeneration ?? 0;
     if (this._isArea === undefined || this._isAreaGeneration !== generation) {
       this._isArea = this.tagSuggestingArea() !== null;
       this._isAreaGeneration = generation;

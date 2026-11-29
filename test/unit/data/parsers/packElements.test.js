@@ -32,13 +32,6 @@ describe('packElements', () => {
     });
   }
 
-  it('leaves out the elements the caller says to skip', () => {
-    const parsed = jsonParser.parse(jsonSample.mapJSON).data;
-    const { packed } = packElements(parsed);
-    const unpacked = unpackElements(packed, id => id === 'n1' || id === 'w1');
-    assert.deepEqual(unpacked, parsed.filter(isElement).filter(d => d.id !== 'n1' && d.id !== 'w1'));
-  });
-
   it('packs nothing when an element has a prop it can\'t pack', () => {
     const element = { type: 'node', id: 'n1', visible: true, tags: {}, loc: [0, 0], extra: { nested: true } };
     assert.isNull(packElements([element]));

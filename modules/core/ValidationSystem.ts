@@ -22,6 +22,7 @@ const RETRY = 5000;
 
 /** How far past newly loaded data to look for the user's edits (validators look a few meters around a feature) */
 const MERGE_PADDING_METERS = 10;
+
 /** Override for adjusting issue severity */
 interface SeverityOverride {
   type: RegExp;

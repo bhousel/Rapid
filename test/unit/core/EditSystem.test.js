@@ -277,7 +277,8 @@ describe('EditSystem', () => {
       const scheduler = {
         schedule: fn => Promise.resolve().then(fn),
         timeRemaining: () => 0,
-        cancel: () => {}
+        cancel: () => {},
+        debounce: () => {}
       };
       let systems;
       beforeEach(() => {
@@ -322,12 +323,102 @@ describe('EditSystem', () => {
       it('goes on merging after nothing to merge, or a slice of what was there already', async () => {
         await _editor.mergeAsync([]);
         await _editor.mergeAsync(tileData());
+        _editor._mergeMsEach = 0.5;
         await _editor.mergeAsync(tileData());   // all there already
-        assert.isTrue(Number.isFinite(_editor._mergeMsEach));
+        assert.strictEqual(_editor._mergeMsEach, 0.5);   // (what costs nothing doesn't say what merging costs)
         _editor._mergeMsEach = 0.02;
         const more = tileData().map(d => ({ ...d, id: d.id + '0', nodes: d.nodes?.map(id => id + '0') }));
         await _editor.mergeAsync(more);
         assert.isOk(_editor.base.graph.hasEntity('w490'));
+      });
+
+      it('keeps shapes, indexes and edits right when the user edits between its slices', async () => {
+        // A route of 50 ways: the first tile has its first 10 ways and the route, the second the rest
+        const data = tileData();
+        const ways = data.filter(d => d.type === 'way');
+        const route = {
+          type: 'relation', id: 'r1', visible: true, tags: { type: 'route', route: 'bus' },
+          members: ways.map(way => ({ type: 'way', id: way.id, role: '' }))
+        };
+        const firstIDs = new Set(ways.slice(0, 10).flatMap(way => [way.id, ...way.nodes]));
+        firstIDs.add('n41');   // (a node of the 11th way, a point until its way arrives)
+        _editor.merge([...data.filter(d => firstIDs.has(d.id)), route]);
+        assert.strictEqual(_editor.base.graph.entity('n41').geometry(_editor.base.graph), 'point');
+
+        // Edit the route, and move a node of its first way
+        _editor.perform(Rapid.actionChangeTags('r1', { type: 'route', route: 'bus', note: 'edited' }));
+        _editor.perform(Rapid.actionMoveNode('n2', [0.0002, 0.0001]));
+        _editor.commit({ stringID: 'edited the route' });
+
+        // After each slice, move a node of the newest way, committing every other time
+        const moved = new Map([['n2', [0.0002, 0.0001]]]);
+        let slices = 0;
+        context.systems.scheduler = {
+          ...scheduler,
+          schedule: fn => Promise.resolve().then(() => {
+            _editor._mergeMsEach = 1;   // (so each slice is the smallest)
+            fn();
+            const base = _editor.base.graph;
+            const newest = ways.findLast(way => base.hasEntity(way.id));
+            const nodeID = newest.nodes[2];
+            const loc = [base.entity(nodeID).loc[0], 0.0001 * ++slices];
+            _editor.perform(Rapid.actionMoveNode(nodeID, loc));
+            moved.set(nodeID, loc);
+            if (slices % 2) _editor.commit({ stringID: `moved ${nodeID}` });
+          })
+        };
+        await _editor.mergeAsync([...data.filter(d => !firstIDs.has(d.id)), route]);
+        assert.isAbove(slices, 2);
+
+        const worldBoxOf = (extent) => {
+          const [ax, ay] = Rapid.sdk.projWgs84ToWorld(extent.min);
+          const [bx, by] = Rapid.sdk.projWgs84ToWorld(extent.max);
+          return { minX: Math.min(ax, bx), minY: Math.min(ay, by), maxX: Math.max(ax, bx), maxY: Math.max(ay, by) };
+        };
+        const everywhere = worldBoxOf(new Rapid.sdk.Extent([-1, -1], [1, 1]));
+
+        const check = () => {
+          const base = _editor.base.graph;
+          for (const graph of [base, _editor.stable.graph, _editor.staging.graph]) {
+            const localIDs = graph === base ? undefined : graph.localEntities().keys();
+            assert.deepEqual(graph.verify(localIDs), []);
+
+            // Every way and node, and the route, are found, in this graph's version
+            const found = _editor.entitiesInBox(everywhere, graph);
+            assert.strictEqual(found.length, data.length + 1);
+            for (const entity of found) {
+              assert.strictEqual(entity, graph.entity(entity.id));
+            }
+
+            // A node shared with a way of the first tile has both as parents, and a point became a vertex
+            assert.sameMembers(graph.parentWays(graph.entity('n40')).map(way => way.id), ['w9', 'w10']);
+            assert.strictEqual(graph.entity('n41').geometry(graph), 'vertex');
+
+            // The route's shape has every way's part, and each way has its 4 segments where its nodes are
+            assert.lengthOf(graph.geometry(graph.entity('r1')).parts, 50);
+            const segments = _editor.segmentsInBox(everywhere, graph);
+            assert.lengthOf(segments, 200);
+            for (const segment of segments) {
+              const [a, b] = segment.edge.map(nodeID => graph.entity(nodeID).loc);
+              assert.deepEqual(segment.extent(graph).bbox(), new Rapid.sdk.Extent(a).extend(b).bbox());
+            }
+          }
+        };
+
+        check();
+        const staging = _editor.staging.graph;
+        assert.strictEqual(staging.entity('r1').tags.note, 'edited');
+        for (const [nodeID, loc] of moved) {
+          assert.deepEqual(staging.entity(nodeID).loc, loc, `${nodeID} is where it was moved`);
+        }
+
+        _editor.commit({ stringID: 'the last move' });
+        while (_editor.index > 0) _editor.undo();
+        check();
+        assert.deepEqual(_editor.staging.graph.entity('n2').loc, [0.0002, 0]);
+        while (_editor.getRedoEdit()) _editor.redo();
+        check();
+        assert.deepEqual(_editor.staging.graph.entity('n2').loc, [0.0002, 0.0001]);
       });
 
       it('drops what\'s left when the editor is reset', async () => {

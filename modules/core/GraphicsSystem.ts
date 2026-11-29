@@ -177,8 +177,8 @@ export class GraphicsSystem extends AbstractSystem {
   protected _multiView: boolean;
   /** Whether the current Pixi renderer was made with `multiView` */
   protected _pixiMultiView: boolean;
-  /** Settles when the Pixi being made by `_replacePixiAsync()` is drawing */
-  protected _replacePromise: Promise<void> | null;
+  /** Settles when the Pixi being made by `_replacePixiAsync()` is drawing (`true`), or failed (`false`) */
+  protected _replacePromise: Promise<boolean> | null;
   /** The remembered layers that were shown at the last 'layerchange', in `REMEMBERED_LAYER_IDS` order */
   protected _shownLayerIDs: Set<LayerID>;
   /** The remembered layers to show when settings have none saved (the layers' own defaults) */
@@ -1338,7 +1338,7 @@ export class GraphicsSystem extends AbstractSystem {
     if (quality.resolution === this.pixi.renderer.resolution && quality.antialias === this._antialias) return;
 
     this._replacePixiAsync({ keepClasses: true })
-      .then(() => this.emit('statuschange', 'replaced'));
+      .then(drawing => { if (drawing) this.emit('statuschange', 'replaced'); });
   }
 
 
@@ -1358,7 +1358,7 @@ export class GraphicsSystem extends AbstractSystem {
       .then(() => {
         if (!this.pixi || this._isContextLost || this._pixiMultiView === this._multiView) return;
         return this._replacePixiAsync({ keepClasses: true })
-          .then(() => { this.emit('statuschange', 'replaced'); });
+          .then(drawing => { if (drawing) this.emit('statuschange', 'replaced'); });
       });
   }
 
@@ -1596,26 +1596,29 @@ export class GraphicsSystem extends AbstractSystem {
     scheduler.cancel('gfx-restore-context');  // cancel any pending timeout
 
     this._replacePixiAsync({ keepClasses: false })
-      .then(() => this.emit('statuschange', 'contextrestored'));
+      .then(drawing => { if (drawing) this.emit('statuschange', 'contextrestored'); });
   }
 
 
   /**
    * Replaces the Pixi Application and everything made with it: after a lost WebGL context, or for
    * a new pixel ratio. The scene, the layers and the texture manager stay; their Pixi objects are
-   * made again. Rendering and events are paused meanwhile.
+   * made again. Rendering and events are paused meanwhile. One that's asked for while another is
+   * under way waits for it, and then makes Pixi again.
    * @param options - `keepClasses`: keep what's selected, hovered and so on (a lost context entered
    *   browse mode, so nothing is)
-   * @return Promise resolved when the new Pixi is drawing
+   * @return Promise resolved with `true` when the new Pixi is drawing, or `false` if making it failed
+   *   (then rendering stays paused: there's nothing to draw with)
    */
-  protected _replacePixiAsync(options: { keepClasses: boolean }): Promise<void> {
+  protected _replacePixiAsync(options: { keepClasses: boolean }): Promise<boolean> {
     const context = this.context;
+    const before = this._replacePromise ?? Promise.resolve(true);
 
     this._isReplacing = true;
     this._unpauseFn ??= this.pause();   // stop rendering — _tick will return early while paused
     this.eventManager?.disable();       // stop listening for events
 
-    return this._replacePromise = Promise.resolve()
+    const promise: Promise<boolean> = before
       .then(() => this._destroyPixi())
       .then(() => this._replaceSurface())
       .then(() => this._initPixiAsync())
@@ -1633,12 +1636,25 @@ export class GraphicsSystem extends AbstractSystem {
           });
 
         this._isContextLost = false;
+        return true;
+      })
+      .catch((err: Error) => {
+        console.error(err);  // eslint-disable-line no-console
+        return false;
+      })
+      .then(drawing => {
+        if (this._replacePromise !== promise) return drawing;   // another replacement follows this one
         this._isReplacing = false;
         this._replacePromise = null;
-        this.eventManager?.enable();   // resume listening
-        this._unpauseFn?.();           // resume rendering — _tick will run again on the next tick
-        this._unpauseFn = null;
+        if (drawing) {
+          this.eventManager?.enable();   // resume listening
+          this._unpauseFn?.();           // resume rendering — _tick will run again on the next tick
+          this._unpauseFn = null;
+        }
+        return drawing;
       });
+
+    return this._replacePromise = promise;
   }
 
 
