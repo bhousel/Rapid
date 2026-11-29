@@ -158,6 +158,7 @@ export class ValidationSystem extends AbstractSystem {
     };
 
     const editor = context.systems.editor;
+    const scheduler = context.systems.scheduler!;
     const schema = context.systems.schema;
     const settings = context.systems.settings;
     const urlhash = context.systems.urlhash;
@@ -205,8 +206,16 @@ export class ValidationSystem extends AbstractSystem {
             this.validateAsync();
           })
           .on('merge', (entityIDs: EntityID[]) => {
-            this._validateBaseEntitiesAsync(entityIDs);
-            this._validateEditsNearAsync(entityIDs);
+            // In a task of its own: the merge's is long already on a slow machine (on a Surface
+            // Pro 4, gathering what's related to a tile's entities took 10 to 15 ms of it).
+            scheduler
+              .schedule(() => {
+                this._validateBaseEntitiesAsync(entityIDs);
+                this._validateEditsNearAsync(entityIDs);
+              })
+              .catch((e: Error) => {
+                if (e.name !== 'AbortError') console.error(e);  // eslint-disable-line no-console
+              });
           });
       });
   }
@@ -1009,21 +1018,33 @@ export class ValidationSystem extends AbstractSystem {
     const chunk = cache.queue.pop()!;
     const scheduler = this.context.systems.scheduler!;
 
+    const chunksBefore = cache.queue.length + 1;
+
     return scheduler.scheduleIdleTask(() => {
         // const t0 = performance.now();
-        // A job that throws mustn't stop the rest: their issues were uncached when they were queued.
-        for (const job of chunk) {
-          try {
-            job();
-          } catch (err) {
-            console.error(err);  // eslint-disable-line no-console
+        // Validate for what's left of the tick (at least one job), and put the rest back for the next
+        // task. A whole chunk of 50 took up to 130 ms on a Surface Pro 4 while new data loaded.
+        let next: (() => void)[] | undefined = chunk;
+        while (next) {
+          for (let i = 0; i < next.length; i++) {
+            // A job that throws mustn't stop the rest: their issues were uncached when they were queued.
+            try {
+              next[i]();
+            } catch (err) {
+              console.error(err);  // eslint-disable-line no-console
+            }
+            if (i + 1 < next.length && scheduler.timeRemaining() <= 0) {
+              cache.queue.push(next.slice(i + 1));
+              return;
+            }
           }
+          next = (scheduler.timeRemaining() > 0) ? cache.queue.pop() : undefined;
         }
         // const t1 = performance.now();
         // console.log('chunk processed in ' + (t1 - t0) + ' ms');
       })
-      .then(() => { // dispatch an event sometimes to redraw various UI things
-        if (cache.queue.length % 100 === 0) {
+      .then(() => { // dispatch an event every 100 chunks or so, to redraw various UI things
+        if (Math.floor(chunksBefore / 100) !== Math.floor(cache.queue.length / 100)) {
           this.emit('validated');
         }
       })

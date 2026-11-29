@@ -66,9 +66,9 @@ const SETTLE_MS = 2500;         // how long after a gesture the page is watched
 const GESTURE_LIMIT_MS = 45000; // give up on a gesture after this long: a page that far behind is unusable
 
 
-const cdpURL = 'http://127.0.0.1:9222';
+const cdpURL = process.env.RAPID_CDP_URL || 'http://127.0.0.1:9222';
 const browser = await chromium.connectOverCDP(cdpURL).catch(() => {
-  console.error(styleText('redBright', `No Chrome at ${cdpURL}. Start one with \`bun run start:chrome\`.`));
+  console.error(styleText('redBright', `No Chrome at ${cdpURL}. Start one with \`bun run start:chrome\`, or set RAPID_CDP_URL to another device's.`));
   process.exit(1);
 });
 const context = browser.contexts()[0];

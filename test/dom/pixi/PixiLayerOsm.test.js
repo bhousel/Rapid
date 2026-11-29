@@ -948,12 +948,17 @@ describe('PixiLayerOsm', () => {
     const IN_VIEW = new Rapid.sdk.Extent([10, 10], [11, 11]);
     const OUTSIDE = new Rapid.sdk.Extent([80, 10], [81, 11]);
 
-    // A frame whose view is `VIEW` (the left half of its cull box), with or without time left
+    // A frame whose view is `VIEW` (the left half of its cull box), with or without time left.
+    // (Out of time, a frame lets work go on for a moment: here, for 64 features.)
     function makeFrame(hasTime, props = {}) {
       const frame = new RenderFrame(1, 17);
       frame.cullBox = new Rapid.sdk.Extent([0, 0], [100, 100]);
       frame.viewBox = VIEW;
       frame.deadline = hasTime ? Infinity : -Infinity;
+      if (!hasTime) {
+        let n = 0;
+        frame.mayGoOn = () => n++ < 64;
+      }
       return Object.assign(frame, props);
     }
 
@@ -1073,12 +1078,9 @@ describe('PixiLayerOsm', () => {
 
       it('puts an entity that still can\'t be made back with the ones waiting, after the others', () => {
         addWaiting(200);
-        const renderLines = layer.renderLines;
-        layer.renderLines = (frame, viewport, data) => {
-          layer._madeCount = 64;          // as when the features made before it used up the batch
-          renderLines(frame, viewport, data);
-        };
-        layer.continueWaiting(makeFrame(false), {});
+        const frame = makeFrame(false);
+        frame.mayGoOn = () => false;      // as when the features made before it used up the moment
+        layer.continueWaiting(frame, {});
         assert.strictEqual(made.length, 0);
         assert.strictEqual(layer.numWaitingInView, 200);
         assert.strictEqual([...layer._unmadeInView.lines][0], 'w64');   // the first batch went to the back
@@ -1408,10 +1410,12 @@ describe('PixiLayerOsm', () => {
         }
         layer.dataArrived(ids);
 
+        // A chunk is what the last chunks say fits in 4 ms: 40 entities at 0.1 ms each
+        layer._arrivedMsEach = 0.1;
         frame.deadline = -Infinity;
         layer.continueWaiting(frame, viewport);
-        assert.strictEqual(calls.length, 1000);
-        assert.strictEqual(layer.numWaiting, 1500);
+        assert.strictEqual(calls.length, 40);
+        assert.strictEqual(layer.numWaiting, 2460);
 
         frame.deadline = Infinity;
         layer.continueWaiting(frame, viewport);

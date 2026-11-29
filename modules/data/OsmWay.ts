@@ -1,4 +1,6 @@
 import { Extent, vecCross } from '@rapid-sdk/math';
+import { Geometry } from '../lib/Geometry.ts';
+import { GeometryPart } from '../lib/GeometryPart.ts';
 import { OsmEntity, OsmEntityProps } from './OsmEntity.ts';
 import { osmLanes } from '../lib/lanes.ts';
 import { utilArrayUniq } from '@rapid-sdk/util';
@@ -65,14 +67,20 @@ export interface Segment {
  */
 export class OsmWay extends OsmEntity {
 
+  /** Whether the way's tags suggest an area (see `isArea`), for `_isAreaGeneration` */
+  protected _isArea: boolean | undefined;
+  /** The schema's `areaGeneration` that `_isArea` was answered for */
+  protected _isAreaGeneration: number;
+
   /**
    * Data elements may be constructed by passing an application context or another data element.
    * They can also accept an optional properties object.
    * @param otherOrContext - copy another data element, or pass application context
    * @param props - Properties to assign to the data element
+   * @param adopt - `true` to keep `props` as they are instead of copying them, when nothing else holds them (see `EditSystem.merge`)
    */
-  public constructor(otherOrContext: OsmWay | Context, props: Partial<OsmWayProps> = {}) {
-    super(otherOrContext, props);
+  public constructor(otherOrContext: OsmWay | Context, props: Partial<OsmWayProps> = {}, adopt: boolean = false) {
+    super(otherOrContext, props, adopt);
     this.props.type = 'way';
 
     if (!this.props.id) {  // no ID provided - generate one
@@ -85,6 +93,9 @@ export class OsmWay extends OsmEntity {
     if (!(this.props as OsmWayProps).nodes) {
       (this.props as OsmWayProps).nodes = [];
     }
+
+    this._isArea = undefined;
+    this._isAreaGeneration = -1;
   }
 
   /**
@@ -135,6 +146,33 @@ export class OsmWay extends OsmEntity {
         geometry: geometry
       };
     });
+  }
+
+  /**
+   * Builds the way's geometry as it is in a Graph, without storing it: the shape `asGeoJSON`
+   * describes, made straight from its nodes' locations. (A merge builds thousands of these: the
+   * GeoJSON made on the way, and kept as a memo, was a third of a way's shape.)
+   * @param graph - the Graph that holds the topology needed
+   * @return A new Geometry
+   */
+  public override buildGeometry(graph?: Graph): Geometry {
+    if (!graph) return super.buildGeometry(graph);
+
+    const flat: number[] = [];
+    for (const nodeID of this.nodes) {
+      const loc = (graph.hasEntity(nodeID) as OsmNode | undefined)?.loc;
+      if (loc) {
+        flat.push(loc[0], loc[1]);
+      }
+    }
+
+    const geoms = new Geometry(this.context);
+    if (flat.length) {
+      const part = new GeometryPart(this.context);
+      part.setFlat((this.isArea() && this.isClosed()) ? 'Polygon' : 'LineString', [flat]);
+      geoms.setParts([part]);
+    }
+    return geoms;
   }
 
 
@@ -449,9 +487,20 @@ export class OsmWay extends OsmEntity {
    * @return `true` if the tags suggest that the way is an area, `false` if not.
    */
   public isArea(): boolean {
+    const schema = this.context.systems.schema;   // optional
+
     if (this.tags.area === 'yes') return true;
     if (!this.isClosed() || this.tags.area === 'no') return false;
-    return this.tagSuggestingArea() !== null;
+
+    // The answer is kept until what counts as an area changes: it's asked several times for each
+    // way a merge brings (its shape, its style, whether it flipped), and the tags' lookups add up.
+    // (Not a memo: those are dropped whenever a rebase changes the way's parents.)
+    const generation = schema?.areaGeneration ?? 0;
+    if (this._isArea === undefined || this._isAreaGeneration !== generation) {
+      this._isArea = this.tagSuggestingArea() !== null;
+      this._isAreaGeneration = generation;
+    }
+    return this._isArea;
   }
 
   /**

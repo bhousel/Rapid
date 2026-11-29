@@ -3810,3 +3810,335 @@ viewport box stays on the stage, in canvas pixels.
 
 `test/e2e/minimap.test.js` checks that a tile covers the middle of the minimap's canvas. The
 tests' imagery is a transparent pixel, so it looks at where the tiles are, not at the pixels.
+
+
+## 22. A weak machine: a Surface Pro 4 (Nov 27)
+
+The first numbers from hardware weaker than the M4: a Surface Pro 4 (Core m3-6Y30, Intel HD 515,
+4 GB, no fan, Windows 10, Chrome 158, ANGLE on Direct3D 11), its window 1368×785 at a pixel ratio
+of 2. The Mac drove its Chrome over the network (`RAPID_CDP_URL`, "Testing on Other Devices" in
+AGENTS.md), with one tape for both machines and the M4 at the same window size.
+
+| Surface / M4 | Redraw APP | Redraw GPU | Glide fps | Ticks > 25 ms (of 240) | Restyle done |
+|---|---|---|---|---|---|
+| Seattle | 40.4 / 7.8 | 21.2 / 3.6 | 17.4 / 57.4 | 122 / 1 | 524 / 84 ms |
+| Staten Island | 127.7 / 20.9 | 33.6 / 5.2 | 20.4 / 57.5 | 148 / 2 | 615 / 134 ms |
+| Seattle, imagery only | 2.6 / 0.5 | 5.9 / 2.3 | 59.3 / 60 | 0 / 0 | |
+| Seattle, no imagery | 51.3 / 9.8 | 21.8 / 3.8 | 12.9 / 57.3 | 151 / 1 | |
+
+- **The GPU limited panning.** Imagery alone glided at 60 frames a second. The OSM layer added 16 ms
+  of GPU a frame in Seattle, in 21 draw calls: not the number of draw calls, but what they drew.
+- **CPU work was 5 to 6 times slower** (Staten Island's `gather` 10 times). The 6 ms APP budget
+  spread a restyle over 13 frames; it held.
+
+**What the GPU spent it on.** Redraw GPU ms, Seattle / Staten Island, one session:
+
+| Antialiasing, resolution | GPU |
+|---|---|
+| on, 2 (what Rapid did) | 20.6 / 30.6 |
+| off, 2 | 9.2 / 12.3 |
+| on, 1 | 8.0 / 13.2 |
+| off, 1 (`quality=low`) | 4.7 / 7.9 |
+
+Each halved it. With antialiasing off at a ratio of 2, screenshots looked the same as with it:
+lines and the edges of areas included, since the steps it smooths are half a CSS pixel there. So
+`GraphicsSystem._quality()` turns it off at a ratio of 2 or more, and keeps it below, where the
+steps show and there are a quarter as many pixels to smooth. Measured after the change: 8.9 /
+13.0 ms. (A resolution of 1 at a ratio of 2 blurs text and icons, so it's only `quality=low` and
+what a lost context falls back to.)
+
+**The pixel ratio can change while Rapid runs**: the window moves to another display, or the
+browser zooms. Antialiasing is chosen when the WebGL context is made, so `_tick()` compares the
+ratio with the one Pixi was made for, and Pixi is replaced (`_replacePixiAsync()`, the same path as
+after a lost context) when its resolution or antialiasing should change. The scene keeps its
+classes then, so what's selected stays selected. (A `matchMedia()` listener would have done it
+without looking on every tick, but Chromium didn't send it its change in a headless test.)
+
+**A lost context hadn't been survived since the glows.** A batch of glows was destroyed with its
+batch and again with their container, and Pixi's `Mesh` throws the second time; then
+`PixiScene.reset()` kept containers from the destroyed stage. Both fixed, with an e2e test. The
+minimap's reset, done while `statuschange` was being sent, made the listeners after it miss the
+event; it waits for the event to finish now.
+
+Still open from here:
+
+- **The atlases are 8192 square on the HD 515**, three of them: 768 MB of texture if all are
+  allocated, on a machine with 4 GB shared with the GPU. It reports a `MAX_TEXTURE_SIZE` of 16384.
+  Older hardware has reported sizes it then lost its context over (meta/Rapid#1658).
+- **`preserveDrawingBuffer` and `multiView`'s copy** are the next fixed GPU costs to measure.
+- **A pass is 90 ms of CPU in Staten Island** on this machine, where glide frames now wait.
+
+**Profiles on the Surface** (Nov 28, Chrome's sampling profiler over CDP, the build with
+antialiasing off). Three cases:
+
+- **A full pass in Staten Island:** 90 to 115 ms of APP, against 19 to 20 on the M4. What chases
+  memory slowed most: `entitiesInBox` 21 ms a pass against 2.5 (8×), `vertexKind`,
+  `syncFeatureClasses` and the `geometry` getters 7 to 10×. What computes slowed 3 to 4×
+  (`renderPolygons` 34 ms against 8). A full pass is rare now (a filter, the styles), so this
+  matters less than it looks.
+- **A glide over what's loaded:** a frame is 1.8 ms of APP and 0.9 of DRAW, and a frame with a new
+  cull box 34. The long ticks (39 of 240) are mostly outside any long task: the GPU and the
+  compositor, not the main thread.
+- **A glide into new places** (what a user does): 171 to 187 long ticks of 480, and in one run
+  single frames of 4.4 s and 0.9 s of APP (not caught in the profiled run). Of 14.5 s profiled:
+  the gfx tick 25% (APP 2.5 s, Pixi rebuilding render groups for new features 1.1 s), the
+  validator 16% (outdated and deprecated tags on new entities, on the main thread), OSM data
+  arriving 10% (worker messages, `structuredClone`, the spatial index's bulk load, merging),
+  rasterizing labels 5%, UI work on `draw` 3%, unattributed native time ("(program)") 18%.
+  - **A label costs 16 ms to rasterize** there (3.5 on the M4): `PixiLayerLabels` renders it
+    with WebGL and reads it back with `readPixels`, a GPU stall. Pixi's `CanvasTextGenerator`
+    draws it in a 2D canvas, which the atlas can take as it is.
+  - **`UiContributors` runs `editor.intersects()` on the whole view every second** while the
+    map draws (about 30 ms there), and the overlay list redraws on the same beat.
+  - **The frame stats' `performance.measure()`** is 0.4 ms a frame there.
+
+**What came of the profiles** (Nov 28, the Surface; a glide of 480 ticks east into places not
+loaded yet, so each run sees other data, and the numbers are rough):
+
+- **Labels** are drawn in a 2D canvas with Pixi's `CanvasTextGenerator` and given to the atlas as
+  they are: 1.0 ms a label, where `readPixels` made it 16 (the worst drain went from 66 ms to 2).
+  A label's texture is a pixel larger each way than before, the size `measureLabel()` gives.
+- **`UiContributors` and the overlay list wait until the map stops drawing** (debounced, not
+  throttled).
+- **The validator gives its chunk back after 4 ms** (`SLICE_MS`). Its idle tasks were up to 130 ms
+  (and once 2 s); now the 90th percentile is 5.7 ms, and the longest one entity (a bus route
+  relation, 21 ms).
+- **Memory was what made the multi-second stalls.** A memory dump (`memory-infra` over CDP) had
+  Chrome's GPU process at 2,040 MB and the renderer at 1,340, on a machine with 3.9 GB: Windows was
+  paging, and a profile of one glide was 34% garbage collection. The atlases were three 8192
+  textures, which ANGLE's Direct3D 11 keeps twice. At 4096 the GPU process is 620 to 850 MB.
+  - **The bin packer fragments:** in a test of labels coming and going, a slab refused a label
+    after 500 to 3,000 of them with 3 to 13% of it used, at either size. A new slab was made, and
+    an empty one was never destroyed (the code was commented out), so the text atlas grew all
+    session. Now an empty slab is destroyed, except the first. A packer for rows of one height
+    would suit labels better.
+- After all of it, the same glide: 118 to 138 long ticks of 480 (171 to 253 before), 5 to 7 s
+  of them (10 to 39 s), and no stall over 400 ms seen. Most long ticks are outside long tasks now.
+
+**`multiView` and `preserveDrawingBuffer`** (Nov 28, the Surface, `measure --fresh`, long ticks of
+a glide of 240, Seattle / Staten Island; the GPU column barely moves, since the copy isn't in the
+timer query):
+
+| | Long ticks |
+|---|---|
+| both on (what Rapid did) | 21 / 60, and 22 / 59 at the end |
+| `preserveDrawingBuffer` off | 19 / 59 |
+| `multiView` off | 6 / 25 |
+| both off | 11 / 18 |
+
+So `multiView`'s copy was most of what the glide waited for, and `preserveDrawingBuffer` nothing
+(as on the M4). `multiView` is on only while the minimap is shown now (`gfx.setMultiView()`, a new
+Pixi on a new canvas each time). Measured after: 9 / 21, and 17 / 26 in a second run.
+
+**The validator's slices cost throughput.** At 4 ms a task and one task a tick, `measure`'s loads
+(which wait for the scheduler to empty) went from 10 to 21 s in Seattle on the M4. Validation
+uses what's left of the tick now (`scheduler.timeRemaining()`, as `requestIdleCallback`'s), across
+chunks: the M4 loads Seattle in 5.4 s and Staten Island in 8.1 (10.3 and 31.1 before any of this),
+the Surface in 23 and 33 s. Its idle tasks there: 90th percentile 7.2 ms, longest 13.6.
+
+**The glide into new places, after all of this:** 48 long ticks of 480, 2.5 s of them, where it was
+171 to 253 and 10 to 39 s. On the M4, Seattle's redraw is 1.1 ms of GPU and Staten Island's 1.7
+(3.6 and 5.2 before antialiasing went at ratio 2 and `multiView` went). (`scene.md` warns that
+timer queries misbehaved in bursts with `multiView` off; these are single frames.)
+
+**What new data costs** (Nov 28, the Surface, a CPU profile of the glide into new places, 12.5 s):
+the OSM layer making and restyling features 1.2 s, of which `styleMatch` was 1 s (80 µs a call,
+nothing cached); labels 0.8 s; `EditSystem.merge` 0.7 s (building entities, a `structuredClone`
+of each one's fresh props among it: 0.23 s); Pixi's render groups 0.8 s, mostly our
+`BatchMesh._buildIndices` building whole index buffers again as features join (0.3 s); the worker's
+messages 0.3 s; validation 0.2 to 0.4 s; `(program)`, native work on the main thread, 3.9 s.
+- **`styleMatch` caches its matches** by scope, geometry and tags (`style-system.md`): 6 µs a
+  cached call. A full restyle in Seattle went from 356 to 136 ms of matching; in the glide, 1 s to
+  0.6 s (new data has new tag sets).
+- **Chunks of what arrived are sized by what they cost.** `_renderArrived` drew 1,000 entities
+  before it looked at the time, 30 to 65 ms on the Surface (the comment said a millisecond, from
+  the M4), and a tile's first chunk was in every 80 to 150 ms frame. Now a chunk is what the last
+  ones say fits in 4 ms. The OSM layer's longest render in the glide went from 78 to 149 ms to 27 to
+  38 ms. The M4 loads Seattle in 5.9 s and Staten Island in 7.6 (5.4 and 8.1 before).
+- **Long ticks didn't change** (72 to 98 of 480 either way, unprofiled): the work is the same, and
+  while the view moves the budget is half of what recent frames cost, which settles at 15 to 25 ms
+  on the Surface. Most long ticks are frames that used their budget. That's the budget sweep.
+
+**The budget sweep** (Nov 28, the Surface, the same glide, two runs or more each). The budget itself
+barely mattered: 6 ms flat while moving, a quarter of recent frames instead of half, or 3 ms, all
+gave 58 to 108 long ticks of 480, as the budget as it is did (68 to 77). Timing the long ticks said
+why: APP was half of their time (1.4 to 1.6 s of 3 to 4), and frames with a budget of 6 ran 30 to
+50 ms. The OSM layer's `continueWaiting` (now timed in its steps: `changed`, `arrived`, `redraw`,
+`make`) made 64 features in each call to `_renderChanged` and 64 more in `_makeWaiting` whatever the
+time, and drew 32 again; labels placed 25. Those floors were sized on the M4, and on the Surface
+each cost 10 to 20 ms.
+- **The floors are time now:** a millisecond of each kind of work in a frame that's out of time
+  (`frame.mayGoOn()`, `PROGRESS_MS`). Long ticks went to 20 to 34 (fewer than half), the 90th
+  percentile tick from 33 ms to 16.9, and APP's share of the long ticks from 1.4 s to 0.24.
+  The price: the map catches up after the glide in 0.6 to 0.9 s instead of at once, and while it
+  moves about twice as many features in view are waiting. The M4 doesn't change (Seattle 5.4 s,
+  Staten Island 8.2; glides 58 frames a second, one long tick).
+- **Drawing in the same tick after a longer APP** (`DRAW_SAME_TICK_MS` 12 or 16, against 8) draws
+  more frames (400 to 450 against 295) but misses more refreshes: 72 to 105 long ticks. 8 stays.
+- **What's left in the long ticks** is outside the frames: `EditSystem.merge` 0.45 s, the worker's
+  messages 0.23 s, and 0.25 s of other work (promise callbacks after the ticks, the garbage
+  collector). Inside, `_renderArrived` still overruns its chunks (10 to 14 ms for a 4 ms chunk):
+  the cost of an entity varies by tens of times, and most of it is `styleMatch` missing its cache,
+  because the key has every tag (names, addresses), and a point's tags are nearly all different.
+
+**`styleMatch`'s cache key** (Nov 28). The key had every tag, so most points missed (names,
+addresses). Now it has only the tags that can change the match (`style-system.md`). In Seattle,
+2,500 different tag sets make 920 keys (Staten Island: 3,800 and 570), and no feature matched
+differently. In the Surface glide, misses went from 1,850 to 480 of about 5,000 matches, and
+matching from 436 to 273 ms. A hit costs 3 to 5 µs there; a miss in the glide, 150 µs or more
+(points: the presets for the icon, and every selector). The OSM layer's `arrived` step went from
+465 to 400 ms, and the map caught up 0.5 to 0.6 s after the glide (0.6 to 0.9). Long ticks didn't
+move (28 and 31): they're the merge and the worker's messages now.
+
+**What a merge costs** (Nov 28, the Surface glide: 6 merges, 16,000 entities given, 11,500 new).
+They took 481 ms, 16 to 90 ms each, and each was a long tick of its own. Making the entities was
+half of it: `structuredClone` of each one's props, 7 µs a node there, of 7.7. Then the rebase
+(way shapes, 100 ms), the spatial indexes (a bulk load per way for its segments, 125 ms), and the
+validator's listener gathering what's related, in the merge's own task (80 ms).
+- **Merged props are kept as they are** (`edit-system.md`), and other copies of OSM props are a
+  deep copy of plain data instead of `structuredClone` (a node: 1.7 µs, of 7.7). Making the
+  entities went from 240 ms to 4.
+- **Way segments go in the index in one write**, and spatial items are built as single literals.
+- **Validation of what merged waits for a task of its own.**
+- Merges went from 481 ms to 200 to 215 (the biggest from 90 to 60), long ticks in the glide from
+  28 to 31 to 24 to 28. The M4 loads Seattle in 5.3 s and Staten Island in 7.5 (5.4 and 8.2).
+- **What's left:** the rebase's way shapes (65 ms) and the indexes (100), which are the work itself.
+  Outside the merge, the worker's messages are 215 to 250 ms: deserializing 16,000 entities' props
+  (a node is an object, its `loc` and its `tags`). And in the same profiles, `BatchMesh._buildIndices`
+  was 500 ms, the biggest single cost in the glide now.
+
+**What building index buffers costs** (Nov 28, the Surface glide). `BatchMesh._buildIndices` ran
+680 times in 280 frames, on batches of up to 205,000 indices (a level's strokes), and wrote every
+index each time: 43 million, 612 ms, up to 14 ms in a frame. Sorting all the items again was 150 ms
+of it, and sending the whole buffer to the GPU most of the rest outside the loop.
+- **Only what changed is written** (`graphics-system.md`, "Batches"): what's before the first
+  change stays, the items after it that didn't change are copied in runs from where they were,
+  and only new and changed items are written. Only from the first change on goes to the GPU.
+- **New and reordered items are merged into the drawing order,** which is by `order` and then by
+  when an item was added (as the stable sort had it).
+- 612 ms to 315 to 345, and the worst frame's share from 14 ms to 5. Long ticks in the glide 20 to
+  31 (one run of 69), the longest 117 to 133 ms (150 to 166), DRAW 3.0 ms a frame (3.5 to 4.0).
+- **What's left** is a pass over the items after the first change, to merge and to note where each
+  one's triangles are now: on average half of a batch's items, in every build. Smaller batches, or
+  positions kept relative to the changes, would take that away.
+
+**What the worker's messages cost** (Nov 28, the Surface glide). Receiving a tile of parsed
+elements from the worker, the browser rebuilding 16,000 elements' objects, was 215 to 250 ms of
+the main thread. Now the worker packs them into typed arrays and one string, transferred
+(`network-system.md`, "What crosses the worker boundary"), and the main thread makes the objects:
+receiving went to 2 ms, and making them is 20. Long ticks in the glide 19 and 20, the longest 83 to
+100 ms (117 to 133); their time from 1.25 s to 0.73. What's left in them: the merge 0.24 s, APP 0.21,
+and 0.19 s of other work (garbage collection, promise callbacks).
+
+**What's left of a merge** (Nov 28, the Surface glide, timed directly). Of 245 ms: the rebase 110
+(way shapes 60, its bookkeeping 40), the spatial indexes 92 (the bulk loads 25), and 31 for making
+the entities and the rest. The bookkeeping made arrays and sets for every entity: a new way's
+parents were compared as sets with nothing, every node's children were gathered in an array, and
+whether anything was near the user's edits was asked of every entity, where it's the edits that
+are few. Those, and fewer lookups for each item written to an index: 226 ms.
+- **A tile is merged a slice at a time** (`edit-system.md`), each a whole piece of the tile, in
+  what's left of a tick. The slices add 50 ms of their own (65 of them), and the longest is 18 ms.
+  With slices of 4 to 12 ms, against a tile at once (in the same session, two runs each): long
+  ticks 30 and 36 against 29 and 33, ticks over 50 ms 1 and 2 against 3 and 5, the 99th percentile
+  33.5 ms against 50, the longest 67 to 83 against 83 to 100. Larger slices (8 to 20, 16 to 30)
+  did no better. So no more freezes from merges, at the price of a few more ticks that miss one
+  refresh. (The Surface was warmer by then: the same build had 19 to 20 long ticks earlier.)
+- A check that would have caught it if slices weren't whole: `test/e2e/rendering.test.js` compares
+  what the OSM layer shows without a pass to what a pass shows, and failed when a way came in a
+  later slice than its nodes (they were drawn as points, and nothing drew them again).
+
+**Way shapes, flat** (Nov 28). A way's `GeometryPart` made three arrays for each coordinate (the
+copy of its location, the world coordinate, the local one), and the renderer then flattened the
+local ones again. Now a LineString's or Polygon's part keeps `orig` and `world` as flat rings
+(`[x, y, x, y, …]`), makes `local.flat` when it's first drawn, and makes pairs only for what asks
+for `coords` or `outer`. Pixi already drew from `local.flat`; labels now do too, and a line makes
+its pairs only for markers. After a glide in Seattle, 873 of 5,318 ways have local pairs (all of
+them before).
+- **Plain arrays, not `Float64Array`s.** Making 120,000 coordinates in Node (V8), as ways of 6:
+  pairs 10.4 ms, `Float64Array`s 11.8 ms, plain flat arrays 6.7 ms; as ways of 40, the flat ones
+  tie at 5 ms against 15 for pairs. A build with `Float64Array`s was no faster on the Surface, and
+  the stroke and hit-test loops would see two kinds of array.
+- **What it bought on the Surface** (same session, two runs each): heap after a glide 400 MB
+  against 404 (32,600 way coordinates, about 130 B each). The merge's shapes and the glide's long
+  ticks (34 and 35 against 36 and 37) didn't move beyond the noise. Building a way's part was only
+  10 to 15 ms of a glide's shapes: the rest of a way's 45 to 60 ms is `OsmWay.asGeoJSON` looking up
+  its nodes (15 to 27) and the `Geometry` around the part.
+- **Relations cost more than ways.** Non-multipolygon relations (routes) are built again whenever
+  a member arrives: 690 to 760 builds of about 170 relations in the glide, 57 to 73 ms, most of it
+  looking up members that aren't loaded (185,000 lookups, 30,000 found). A 1,597-member bicycle
+  route was built 22 times. Merging a tile in slices doubled the builds (384 and 54 ms with tiles
+  merged whole), because a tile's member ways now arrive in several merges.
+
+**Relations that only gain members** (Nov 28). A rebase now keeps the parts of a relation whose
+new members are new to the base, and adds theirs (`graph-geometry.md`, "A rebase adds to a
+relation's parts"). In the glide on the Surface (same session, two runs each): relations built whole
+80 and 81 against 732 and 733 (11 to 12 ms against 95 to 112), the rebase's shapes 55 to 59 ms
+against 113 to 114, and the merges 252 to 256 ms against 296 to 303. The 1,597-member route is
+built whole 4 times, when something it reaches changes shape. Long ticks in the glide 28 and 32.
+
+**What's left of a merge, again** (Nov 28, the Surface glide). Of about 260 ms in 61 merges: the
+rebase 124 (way shapes 45, finding containers and clearing memos 30, parent sets 13), the base
+index 30 and the segment index 43, the `merge` event 13, and 25 for making the entities. Four
+changes, each small:
+- **A way's shape is made from its nodes' locations**, straight into flat rings
+  (`OsmWay.buildGeometry`, `GeometryPart.setFlat`), not through `asGeoJSON`, whose GeoJSON and
+  memo nothing kept (16 to 27 ms).
+- **Segment boxes come from the way's world coordinates** when all its nodes are loaded, instead
+  of two lookups and two projections for each segment (17 → 12 ms).
+- **`isArea()` is kept on the way** until the schema's `areaGeneration` changes. It was asked 2.4
+  times for each new way, and a closed way's answer looks up each tag (about 5 µs on the Surface).
+  Not a memo: a rebase drops those whenever the way gets new parents.
+- **A rebase doesn't climb from what arrived to what arrived**: a new node's container is
+  nearly always its new way, which is visited anyway (containers 18 → 9 ms), and what arrived has
+  its memos cleared as it's visited, not looked up again.
+
+Same session, two runs each: merges 221 and 252 ms against 265 and 269 (the rebase 115 to 123
+against 138 to 141, the indexes 64 to 70 against 80 to 85). The glide's long ticks were too noisy
+to compare (24 to 65 in either build). Left: the spatial writes (about 50 ms, 19 of them RBush
+loads), the `merge` listeners (15), making entities (25).
+
+
+**The branch against main** (Nov 28). Main (`6e82eef9d`) and this branch, built side by side and
+served in turn from the same server, measured in one session with the same tapes.
+
+The Surface's glide (480 ticks from Seattle, four runs of each, medians):
+
+| | main | branch |
+|---|---|---|
+| glide | 25.0 s, 19 fps | 9.6 s, 50 fps |
+| ticks over 25 / 50 ms | 292 / 91 | 48 / 8 |
+| longest tick | 2.5 s (up to 6.3) | 0.29 s |
+| long tasks' time over 50 ms | 11.6 s | 0.52 s |
+| merges / the longest | 1,730 / 970 ms | 300 / 44 ms |
+| quiet after the glide | 16 s | 6.4 s |
+| heap after loading | 371 MB | 370 MB |
+| started / first view drawn | 9.9 / 17.9 s | 10.6 / 18.2 s |
+
+The branch ends the glide with fewer entities (30,154 against 32,826): it passes tiles before
+they load, and their requests are cancelled. The last view's tiles are loaded in both. It also
+takes about a second to catch up after the glide, where main has caught up by the time it ends.
+Startup didn't change: 10 s before the UI starts and 18 s before the first view is drawn, on the
+Surface, is the next thing to look at.
+
+`measure --fresh`, one run of each on the Surface (main took 14 minutes):
+
+| | load | APP | GPU | pan APP | cull APP | glide fps / long | restyle done |
+|---|---|---|---|---|---|---|---|
+| seattle | 29.4 → 17.0 s | 35.6 → 28.1 | 21.7 → 8.2 | 7.0 → 6.8 | 49.4 → 21.3 | 13.6 / 126 → 50 / 9 | 532 → 304 |
+| bochum | 28.1 → 16.6 s | 37.8 → 20.2 | 22.3 → 7.8 | 7.1 → 6.2 | 22.8 → 12.6 | 20.5 / 149 → 55.3 / 4 | 437 → 251 |
+| staten-island | 60 s! → 27.3 s | 93.7 → 75.0 | 31.9 → 11.2 | 3.4 → 3.5 | 27.8 → 22.1 | 13.3 / 125 → 37.9 / 26 | 655 → 396 |
+| uzice | 60 s! both | (40,000 features shown against 68,000: not comparable) | | | | 1.2 / 198 → 18.1 / 187 | 11,978 → 1,932 |
+
+On the Mac (two runs of each): loads 10 → 6 s at Seattle, 31 → 8 s at Staten Island, over 60 → 16 s
+at Užice; GPU a third of main's; no long ticks in the glide (1 to 7 on main); merges in the Seattle
+glide 114 → 44 ms; heap 394 → 380 MB after loading. A pan frame at Užice costs more (app 5.3 ms
+against 2.2 to 3.5): frames that only move the view now draw some of what arrived (section 22,
+"The floors are time now"), and the frames a second didn't drop.
+
+**After a review** (Nov 28). `mergeAsync` learned what merging an entity costs by dividing a slice's
+time by all its entities, also those already there (a relation's member ways from earlier slices,
+what tiles share), which cost next to nothing: the estimate could fall far enough for a slice of
+4,000. It divides by the entities the slice made now. The Surface's glide: merges 236 and 271 ms in
+122 and 136 slices (271 to 358 in 60 to 70 before), the longest 13 and 25 ms (18 to 85), 51 fps.
+With 150 edits in the history first: 367 ms in 164 slices, still 51 fps (each merge does some work
+for each graph of the history, and slices multiply it).

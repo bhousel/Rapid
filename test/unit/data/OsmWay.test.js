@@ -762,6 +762,25 @@ describe('OsmWay', () => {
       assert.isFalse(way.isArea());
     });
 
+    it('keeps its answer until what counts as an area changes', () => {
+      const schema = context.systems.schema;
+      const scope = schema.getScope('osm');
+      const areaKeys = scope.areaKeys;
+      schema._updateAreaGeneration(false);   // (the area keys were set without telling the schema)
+      const way = new Rapid.OsmWay(context, { nodes: ['n1', 'n1'], tags: { building: 'yes' } });
+      try {
+        assert.isTrue(way.isArea());
+        scope.areaKeys = {};
+        assert.isTrue(way.isArea());   // (the schema hasn't said that anything changed)
+        schema._updateAreaGeneration(false);
+        assert.isFalse(way.isArea());
+      } finally {
+        scope.areaKeys = areaKeys;
+        schema._updateAreaGeneration(false);
+      }
+      assert.isTrue(way.isArea());
+    });
+
     it('returns false if the way is closed and has tag area=no', () => {
       const way = new Rapid.OsmWay(context, { nodes: ['n1', 'n1'], tags: { area: 'no', building: 'yes' } });
       assert.isFalse(way.isArea());
@@ -1449,6 +1468,36 @@ describe('OsmWay', () => {
     });
   });
 
+
+  describe('buildGeometry', () => {
+    // It's what `asGeoJSON` describes, made without it
+    const shapeOf = (geoms) => geoms.parts.map(part => ({ type: part.type, coords: part.orig.coords, world: part.world.flat }));
+    const viaGeoJSON = (way, graph) => {
+      const geoms = new Rapid.Geometry(context);
+      geoms.setData(way.asGeoJSON(graph));
+      return geoms;
+    };
+    const n1 = new Rapid.OsmNode(context, { id: 'n1', loc: [1, 2] });
+    const n2 = new Rapid.OsmNode(context, { id: 'n2', loc: [3, 4] });
+    const n3 = new Rapid.OsmNode(context, { id: 'n3', loc: [1, 6] });
+
+    const cases = {
+      'a line': new Rapid.OsmWay(context, { id: 'w1', tags: { highway: 'residential' }, nodes: ['n1', 'n2'] }),
+      'an area': new Rapid.OsmWay(context, { id: 'w1', tags: { building: 'yes' }, nodes: ['n1', 'n2', 'n3', 'n1'] }),
+      'a closed line': new Rapid.OsmWay(context, { id: 'w1', tags: { highway: 'residential' }, nodes: ['n1', 'n2', 'n3', 'n1'] }),
+      'a line with a node that isn\'t loaded': new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n9', 'n2'] }),
+      'a way with no loaded nodes': new Rapid.OsmWay(context, { id: 'w1', nodes: ['n8', 'n9'] })
+    };
+    for (const [name, way] of Object.entries(cases)) {
+      it(`builds the shape that asGeoJSON describes (${name})`, () => {
+        const graph = new Rapid.Graph(context, [n1, n2, n3, way]);
+        const geoms = way.buildGeometry(graph);
+        assert.deepEqual(shapeOf(geoms), shapeOf(viaGeoJSON(way, graph)));
+        assert.deepEqual(geoms.orig, viaGeoJSON(way, graph).orig);
+        assert.deepEqual(geoms.world, viaGeoJSON(way, graph).world);
+      });
+    }
+  });
 
   describe('asGeoJSON', () => {
     it('converts a line to a GeoJSON LineString feature', () => {

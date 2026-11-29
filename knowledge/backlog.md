@@ -301,6 +301,13 @@ OpenStreetMap ↔ OpenHistoricalMap bridge).
   95 s test step; not measured apart). Caching Playwright's Chromium would save only 10–15 s, and Playwright advises
   against it.
 
+## Startup and recovery on slow machines (seen on the Surface Pro 4, Nov 27)
+- **A startup request that times out leaves the page blank for good.** One reload on the Surface
+  never started: `l10n`, `imagery`, `map`, `schema`, `ui`, `validator` and others had their
+  `initAsync()` rejected with `AbortError` from `WorkerSystem.dispatch` (NetworkSystem's 30 s
+  timeout), and nothing said so on screen. The next reloads started in 10 s. The Surface was on Wi-Fi
+  (the Mac on Ethernet), so likely a Wi-Fi hiccup. Startup should retry, or at least show an error.
+
 ## Flaky tests
 - `EditSystem` › `toBackup returns the structured object that toJSON stringifies`: builds two backups
   and expects them to be identical, so it fails when the clock ticks between the two calls.

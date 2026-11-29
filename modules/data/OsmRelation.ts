@@ -57,9 +57,10 @@ export class OsmRelation extends OsmEntity {
    * They can also accept an optional properties object.
    * @param otherOrContext - copy another data element, or pass application context
    * @param props - Properties to assign to the data element
+   * @param adopt - `true` to keep `props` as they are instead of copying them, when nothing else holds them (see `EditSystem.merge`)
    */
-  public constructor(otherOrContext: OsmRelation | Context, props: Partial<OsmRelationProps> = {}) {
-    super(otherOrContext, props);
+  public constructor(otherOrContext: OsmRelation | Context, props: Partial<OsmRelationProps> = {}, adopt: boolean = false) {
+    super(otherOrContext, props, adopt);
     this.props.type = 'relation';
 
     if (!this.props.id) {  // no ID provided - generate one

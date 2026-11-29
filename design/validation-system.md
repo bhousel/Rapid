@@ -32,7 +32,9 @@ autoconnect (accepting a Rapid feature with `poweruser.autoConnect`) crashed wit
 ## How validation runs
 
 `ValidationSystem` validates the base and stable graphs, never staging, so nothing runs while the
-user drags. Entities to validate are queued in chunks of 50 and run in idle callbacks.
+user drags. Entities to validate are queued in chunks of 50 and run in idle callbacks. An idle
+task validates for what's left of the tick (`scheduler.timeRemaining()`), across chunks, and puts
+the rest back: a whole chunk took up to 130 ms on a Surface Pro 4 while new data loaded.
 - On `stablechange`, the head cache validates what the edit changed, and what's related to it
   (`ValidationCache.withAllRelatedEntities`): the entities in the same issues, the ways connected to
   it, the nodes next to a connection or to a changed node (an issue on a node can depend on the

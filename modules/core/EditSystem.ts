@@ -33,6 +33,16 @@ const SESSION_LIVE_MS = 60000;
 const UPLOAD_PENDING_MS = 5 * 60 * 1000;
 /** How long (ms) startup waits for the OSM API to say whether an interrupted upload went through. */
 const UPLOAD_CHECK_MS = 10000;
+/**
+ * `mergeAsync` merges as many entities in a task as recent slices say fit in what's left of the
+ * tick, within these many milliseconds. (A tile's merge took 40 to 90 ms on a Surface Pro 4 in one
+ * task, a long tick of its own.)
+ */
+const MERGE_SLICE_MIN_MS = 4;
+const MERGE_SLICE_MAX_MS = 12;
+/** The fewest and the most entities in a slice of `mergeAsync` */
+const MERGE_SLICE_MIN = 64;
+const MERGE_SLICE_MAX = 4000;
 
 
 /**
@@ -384,6 +394,10 @@ export class EditSystem extends AbstractSystem {
   protected _backupChanges: WeakMap<Edit, BackupChanges>;
   /** Bumped when a merge changes edits that were already made, so their `BackupChanges` are computed again */
   protected _backupGeneration: number;
+  /** Bumped on a reset, so that what `mergeAsync` had left to merge is dropped */
+  protected _mergeGeneration: number;
+  /** What `mergeAsync` expects merging an entity to cost (ms), from its recent slices */
+  protected _mergeMsEach: number;
   /** Cache key used to detect when `stable` has changed and a new backup is needed */
   protected _stableKey: string | null;
   /** What the last `stablechange` event compared against, see `EmitState` */
@@ -437,6 +451,8 @@ export class EditSystem extends AbstractSystem {
     this._backupStatus = true;
     this._backupChanges = new WeakMap<Edit, BackupChanges>();
     this._backupGeneration = 0;
+    this._mergeGeneration = 0;
+    this._mergeMsEach = 0.02;
     this._stableKey = null;
     this._emittedStable = null!;
     this._stableCandidates = new Set<EntityID>();
@@ -595,6 +611,7 @@ export class EditSystem extends AbstractSystem {
     // Create a new Base Graph / Base Edit.
     const baseGraph = new Graph(this.context);
     const base = new Edit(this.context, baseGraph);
+    this._mergeGeneration++;    // (what `mergeAsync` has left was for the old base)
     this._history = [ base ];
     this._index = 0;
 
@@ -1062,11 +1079,105 @@ export class EditSystem extends AbstractSystem {
    *  Can also be called in other situations, like restoring history from
    *    storage, or loading specific entities from the OSM API.
    *  This function can accept an Array of Entities or an Array of props to construct.
+   *  The entities keep the props they're made from, without a copy (copying was most of what making
+   *  a node cost), so the caller mustn't change them afterwards: they're fresh from a parser.
    *
    *  @param toMerge - Entities (or props) to merge into base graph (ones already there are skipped)
    */
   public merge(toMerge: (OsmEntity | OsmEntityProps)[]): void {
     this._mergeEntities(toMerge, false);
+  }
+
+
+  /**
+   * Merges downloaded entities into the base graph a slice at a time, in scheduler tasks, so that
+   * no one task takes long: as many as fit in what's left of a tick (see `MERGE_SLICE_MIN_MS`).
+   * Each slice is a `merge()` of its own, with its `merge` event, of whole pieces: a way with its
+   * nodes, a relation with those of its members that came along, a node on no way. (Like a tile,
+   * which has every node of its ways: a node that a way in a later slice shares is in that slice
+   * too, so that it's drawn again for its new way. Relations go last, after their members.)
+   * What's left is dropped if the editor is reset meanwhile.
+   * Without a scheduler it merges them all at once.
+   * @param toMerge - Entities (or props, which are kept as they are: see `merge`)
+   * @return Promise settled when they're merged (or dropped)
+   */
+  public mergeAsync(toMerge: (OsmEntity | OsmEntityProps)[]): Promise<void> {
+    const scheduler = this.context.systems.scheduler;
+    if (!scheduler) {
+      this.merge(toMerge);
+      return Promise.resolve();
+    }
+    if (!toMerge.length) return Promise.resolve();
+
+    // The pieces: ways with their nodes, nodes on no way, then relations with their members
+    type Datum = OsmEntity | OsmEntityProps;
+    const byID = new Map<EntityID, Datum>();
+    for (const d of toMerge) {
+      if (d.id) byID.set(d.id, d);
+    }
+    const typeOf = (d: Datum): string | undefined => d.type ?? (d.id ? OsmEntity.type(d.id) : undefined);
+    const childIDs = (d: Datum): EntityID[] => {
+      const type = typeOf(d);
+      const props = (d instanceof OsmEntity) ? d.props : d;
+      if (type === 'way') return (props.nodes as EntityID[] | undefined) ?? [];
+      if (type === 'relation') return ((props.members as { id: EntityID }[] | undefined) ?? []).map(member => member.id);
+      return [];
+    };
+    const onWay = new Set<EntityID>();
+    const ways: Datum[][] = [];
+    const relations: Datum[][] = [];
+    const others: Datum[][] = [];
+    for (const d of toMerge) {
+      const type = typeOf(d);
+      if (type !== 'way' && type !== 'relation') continue;
+      const piece = [d];
+      for (const childID of childIDs(d)) {
+        const child = byID.get(childID);
+        if (child) piece.push(child);
+        if (type === 'way') onWay.add(childID);
+      }
+      (type === 'way' ? ways : relations).push(piece);
+    }
+    for (const d of toMerge) {
+      const type = typeOf(d);
+      if (type === 'way' || type === 'relation' || (d.id && onWay.has(d.id))) continue;
+      others.push([d]);
+    }
+    const pieces = [...others, ...ways, ...relations];
+
+    const generation = this._mergeGeneration;
+    let next = 0;
+
+    const slice = (): void => {
+      if (this._mergeGeneration !== generation) {   // reset: this was for the old base
+        next = pieces.length;
+        return;
+      }
+      const ms = Math.min(MERGE_SLICE_MAX_MS, Math.max(MERGE_SLICE_MIN_MS, scheduler.timeRemaining()));
+      const count = Math.min(MERGE_SLICE_MAX, Math.max(MERGE_SLICE_MIN, Math.round(ms / this._mergeMsEach)));
+      const entities: Datum[] = [];
+      while (next < pieces.length && entities.length < count) {
+        entities.push(...pieces[next++]);
+      }
+
+      // What it costs is learned from the entities it made: what's there already, such as a
+      // relation's member ways from earlier slices, costs next to nothing.
+      const baseGraph = this.base.graph!;
+      let fresh = 0;
+      for (const d of entities) {
+        if (d.id && !baseGraph.hasEntity(d.id)) fresh++;
+      }
+      const t0 = performance.now();
+      this.merge(entities);
+      const msEach = (performance.now() - t0) / fresh;
+      if (fresh && msEach > 0) {   // (a slice can take no time measurable at all)
+        this._mergeMsEach += (msEach - this._mergeMsEach) / 4;
+      }
+    };
+
+    const go = (): Promise<void> => scheduler.schedule(slice)
+      .then(() => (next < pieces.length) ? go() : undefined);
+    return go();
   }
 
 
@@ -1120,7 +1231,7 @@ export class EditSystem extends AbstractSystem {
       if (entityOrProps instanceof OsmEntity) {
         entity = entityOrProps;
       } else {
-        entity = createOsmEntity(context, entityOrProps);
+        entity = createOsmEntity(context, entityOrProps, true);   // (see `merge`)
       }
       entities.push(entity);
       newIDs.add(entity.id);
@@ -1459,11 +1570,7 @@ export class EditSystem extends AbstractSystem {
     for (const entityID of toRemove) {
       this._removeWaySegments(spatialID, entityID);  // safe even if it wasn't a way
     }
-    for (const entity of toReplace) {
-      if (entity.type === 'way') {
-        this._updateWaySegments(spatialID, entity as OsmWay, snapshot);
-      }
-    }
+    this._updateWaySegments(spatialID, toReplace.filter(entity => entity.type === 'way') as OsmWay[], snapshot);
   }
 
 
@@ -3317,11 +3424,7 @@ export class EditSystem extends AbstractSystem {
 
     spatial.replaceData(spatialID, toReplace, graph);
 
-    for (const entity of toReplace) {
-      if (entity.type === 'way') {
-        this._updateWaySegments(spatialID, entity as OsmWay, graph);
-      }
-    }
+    this._updateWaySegments(spatialID, toReplace.filter(entity => entity.type === 'way') as OsmWay[], graph);
   }
 
 
@@ -3348,6 +3451,26 @@ export class EditSystem extends AbstractSystem {
    */
   protected _segmentItems(way: OsmWay, graph: Graph): SpatialItem[] {
     const items: SpatialItem[] = [];
+
+    // The way's shape has its nodes' world coordinates already, one for each node when they're all
+    // loaded: read them there instead of looking up and projecting both ends of every segment.
+    const world = graph.geometry(way).parts[0]?.world?.flat?.[0];
+    if (world?.length === way.nodes.length * 2) {
+      for (const seg of way.segments(graph)) {
+        const i = seg.index * 2;
+        const ax = world[i], ay = world[i + 1], bx = world[i + 2], by = world[i + 3];
+        items.push({
+          id: seg.id,
+          contents: seg,
+          minX: Math.min(ax, bx),
+          minY: Math.min(ay, by),
+          maxX: Math.max(ax, bx),
+          maxY: Math.max(ay, by)
+        });
+      }
+      return items;
+    }
+
     for (const seg of way.segments(graph)) {
       const n0 = graph.hasEntity(seg.edge[0]) as OsmNode | undefined;
       const n1 = graph.hasEntity(seg.edge[1]) as OsmNode | undefined;
@@ -3355,42 +3478,56 @@ export class EditSystem extends AbstractSystem {
 
       const [ax, ay] = projWgs84ToWorld(n0.loc);
       const [bx, by] = projWgs84ToWorld(n1.loc);
-      const extent = new Extent(
-        [Math.min(ax, bx), Math.min(ay, by)],
-        [Math.max(ax, bx), Math.max(ay, by)]
-      );
-
-      const item = Object.assign({ id: seg.id, contents: seg }, extent.bbox()) as SpatialItem;
-      items.push(item);
+      items.push({
+        id: seg.id,
+        contents: seg,
+        minX: Math.min(ax, bx),
+        minY: Math.min(ay, by),
+        maxX: Math.max(ax, bx),
+        maxY: Math.max(ay, by)
+      });
     }
     return items;
   }
 
 
   /**
-   * Add or update a way's segments in an OSM spatial cache, tracking the segment ids
+   * Add or update ways' segments in an OSM spatial cache, tracking the segment ids
    *  so they can be removed later even if the segment count changes.
+   * All of them go in with one write: a write per way cost a merge on a Surface Pro 4 tens of
+   * milliseconds, each one a bulk load of a few segments.
    * @param spatialID - the OSM spatial cache to update
-   * @param way - the way whose segments to index
+   * @param ways - the ways whose segments to index
    * @param graph - the graph holding the node positions
    */
-  protected _updateWaySegments(spatialID: SpatialID, way: OsmWay, graph: Graph): void {
+  protected _updateWaySegments(spatialID: SpatialID, ways: Iterable<OsmWay>, graph: Graph): void {
     const spatial = this.context.systems.spatial;
     if (!spatial) return;
 
     const tracker = this._segmentTracker(spatialID);
-    const prevIDs = tracker.get(way.id);
     const segSpatialID = spatialID + '-segments';
-    if (prevIDs?.length) {
-      spatial.removeItems(segSpatialID, prevIDs);
+    const toRemove: EntityID[] = [];
+    const toInsert: SpatialItem[] = [];
+    for (const way of ways) {
+      const prevIDs = tracker.get(way.id);
+      if (prevIDs?.length) {
+        toRemove.push(...prevIDs);
+      }
+
+      const items = this._segmentItems(way, graph);
+      if (items.length) {
+        toInsert.push(...items);
+        tracker.set(way.id, items.map(item => item.id));
+      } else {
+        tracker.delete(way.id);
+      }
     }
 
-    const items = this._segmentItems(way, graph);
-    if (items.length) {
-      spatial.replaceItems(segSpatialID, items);
-      tracker.set(way.id, items.map(item => item.id));
-    } else {
-      tracker.delete(way.id);
+    if (toRemove.length) {
+      spatial.removeItems(segSpatialID, toRemove);
+    }
+    if (toInsert.length) {
+      spatial.replaceItems(segSpatialID, toInsert);
     }
   }
 

@@ -3,6 +3,7 @@ import { JXON } from '../util/jxon.ts';
 import { OsmEntity, MarkerData } from '../data/index.ts';
 import { osmAuth } from 'osm-auth';
 import { osmServiceListeners } from './OsmService.worker.ts';
+import { unpackElements } from '../data/parsers/packElements.ts';
 import { Extent, numClamp, projWgs84ToWorld, projWorldToWgs84, Tiler, WORLD_SIZE } from '@rapid-sdk/math';
 import { utilArrayChunk, utilArrayUniq, utilQsString } from '@rapid-sdk/util';
 
@@ -617,7 +618,14 @@ export class OsmService extends AbstractSystem {
           this.deferredReloadApiStatus();    // reload status / clear warning
         }
 
-        callback?.(null, env.value);
+        // The worker packed the elements it parsed (see `packElements`)
+        const result = env.value;
+        if (result.packed) {
+          result.data = result.data.concat(unpackElements(result.packed));
+          delete result.packed;
+        }
+
+        callback?.(null, result);
       })
       .catch((err: any) => {
         if (err.name === 'AbortError') return;  // ok

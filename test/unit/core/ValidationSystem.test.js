@@ -233,6 +233,9 @@ describe('ValidationSystem', () => {
 
     it('validates the user\'s edits again when map data loads near them', async () => {
       const editor = context.systems.editor;
+      const scheduler = context.systems.scheduler;
+      // Validating what merged waits for a task of its own, queued before this one
+      const afterMergeTask = () => scheduler.schedule(() => {});
       await _validator.validateAsync();
 
       // Like `almost_junction`, a stand-in that gives up where the map isn't loaded
@@ -265,11 +268,13 @@ describe('ValidationSystem', () => {
         loaded = true;
         checkedIDs.length = 0;
         editor.merge([new Rapid.OsmNode(context, { id: 'n100', loc: [20, 20], version: '1' })]);
+        await afterMergeTask();
         await _validator._head.queuePromise;
         assert.notInclude(checkedIDs, 'w-10');
 
         // Data loads at the road's end: the road is checked again
         editor.merge([new Rapid.OsmNode(context, { id: 'n101', loc: [10.001, 10.00001], version: '1' })]);
+        await afterMergeTask();
         await _validator._head.queuePromise;
         assert.include(checkedIDs, 'w-10');
         assert.deepEqual(waitsFor(), ['w-10']);

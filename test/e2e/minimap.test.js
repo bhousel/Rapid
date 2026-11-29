@@ -28,5 +28,22 @@ test('draws the minimap\'s imagery where its canvas shows it', async ({ page, co
   });
   await expect.poll(coveringMiddle).toBeGreaterThan(0);
 
+  // The renderer draws into other canvases (with `multiView`, copying every frame) only while the
+  // minimap is shown. Hidden again, the map's canvas is the WebGL one, and the map still draws.
+  const renderer = () => page.evaluate(() => {
+    const gfx = rapidContext.systems.gfx;
+    return { multiView: gfx._pixiMultiView, ownCanvas: gfx.pixi.renderer.gl.canvas === gfx.surface };
+  });
+  expect(await renderer()).toEqual({ multiView: true, ownCanvas: false });
+
+  await page.evaluate(() => rapidContext.systems.ui.Minimap.toggle());
+  await expect.poll(renderer).toEqual({ multiView: false, ownCanvas: true });
+  const frameID = await page.evaluate(() => {
+    const gfx = rapidContext.systems.gfx;
+    gfx.immediateRedraw();
+    return gfx.lastRenderFrame.id;
+  });
+  await page.waitForFunction(frameID => rapidContext.systems.gfx.lastRenderFrame.id > frameID, frameID);
+
   expect(consoleErrors).toEqual([]);
 });

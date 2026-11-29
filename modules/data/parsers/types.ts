@@ -1,4 +1,5 @@
 import type { OsmTags } from '../types.ts';
+import type { PackedElements } from './packElements.ts';
 import type { Vec2 } from '@rapid-sdk/math';
 
 
@@ -22,6 +23,8 @@ export interface ParserResult {
   osm: Record<string, unknown>;
   /** Array of parsed data objects */
   data: ParsedData[];
+  /** The elements (nodes, ways, relations), when a worker packed them to send (see `packElements`) */
+  packed?: PackedElements;
 }
 
 

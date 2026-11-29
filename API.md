@@ -45,6 +45,9 @@ what Rapid picks automatically, so taking one of those out goes back to that.)
   _Example:_ `hashtags=%23hotosm-task-592,%23MissingMaps`
 * __`presets`__ - A comma-separated list of preset IDs. These will be the only presets the user may select.<br/>
   _Example:_ `presets=building,highway/residential,highway/unclassified`
+* __`quality=low`__ - Draw the map without antialiasing, at one canvas pixel per CSS pixel (blurrier on
+  a high-DPI screen, but less work for the GPU). For testing on weak hardware.<br/>
+  _Example:_ `quality=low`
 * __`renderer`__ - Force the renderer to use one of: `canvas`, `webgpu`, `webgl1`, or `webgl2` (the default).
   Note that the 'canvas' and 'webgpu' options are considered experimental.<br/>
   _Example:_ `renderer=webgpu`

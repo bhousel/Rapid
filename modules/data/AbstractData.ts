@@ -63,27 +63,39 @@ export class AbstractData<P extends AbstractDataProps = AbstractDataProps> {
    * They can also accept an optional properties object.
    * @param otherOrContext - copy another data element, or pass application context
    * @param props - Properties to assign to the data element
+   * @param adopt - `true` to keep `props` as they are instead of copying them, when nothing else
+   *   holds them (data just parsed, see `EditSystem.merge`). Copying is most of what making a node costs.
    */
-  public constructor(otherOrContext: AbstractData<P> | Context, props: Partial<P> = {}) {
+  public constructor(otherOrContext: AbstractData<P> | Context, props: Partial<P> = {}, adopt: boolean = false) {
     this.id = '';  // put this first so debug inspect shows it first
 
     if (otherOrContext instanceof AbstractData) {  // copy other
       const other = otherOrContext;
       this.context = other.context;
-      this.props = structuredClone(other.props) as Partial<P>;
+      this.props = this._cloneProps(other.props);
       this._geoms = other._geoms;   // shared: a recompute stores a new Geometry, it never changes this one
+
+      Object.assign(this.props, this._cloneProps(props));  // override with passed in props
 
     } else {
       const context = otherOrContext;
       this.context = context;
-      this.props = {};
+      this.props = adopt ? props : this._cloneProps(props);
       this._geoms = new Geometry(context);
     }
 
-    Object.assign(this.props, structuredClone(props));  // override with passed in props
-
     // For consistency, offer a `this.id` property.
     this.id = this.props.id || '';
+  }
+
+
+  /**
+   * Copies props, so that the data element shares nothing with whoever gave them (it's immutable).
+   * @param props - The props to copy
+   * @return A deep copy of them
+   */
+  protected _cloneProps<T>(props: T): T {
+    return structuredClone(props);
   }
 
 

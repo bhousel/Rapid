@@ -238,6 +238,13 @@ Each answer lives with what it depends on:
     step 2), and its extent and index box are the union of theirs. Building it means gathering
     references, so the 70 routes cost about 70 box unions. Nested relations gather from their member
     relations, members first.
+  - **A rebase adds to a relation's parts when it only gains members** (Nov 28, `_relationGains`).
+    Building a route whole means looking up each member, and most aren't loaded: a 1,597-member
+    route was built 22 times in a glide. When what reaches a relation is new to the base (ways,
+    nodes, multipolygons, through member relations), the base keeps its parts and adds theirs. It's
+    built whole if it arrived itself, or if something it reaches was replaced or changed shape, or a
+    relation it reaches arrived. So its parts can be in another order than a whole build's:
+    `graph.verify()` compares them as a set.
   - A multipolygon still joins its member ways into rings, from their coordinates. Which ways go in
     which ring, in what order and direction, depends only on member and node IDs, so that ring
     structure is cached and reused while only coordinates change: a vertex drag re-reads coordinates
@@ -883,7 +890,13 @@ Then, each measured on its own:
   for 50; before step 6, 0.2 MB, because only the newest shape existed). Tag edits on it keep about
   1 MB each, as before step 6 (each new way object got its own shape). A `GeometryPart` takes about
   285 B per coordinate: storing coordinates as `Float64Array`s, and only the projections that are read,
-  would cut both, and help slim nodes too.
+  would cut both, and help slim nodes too. *Partly done (Nov 28):* a LineString's or Polygon's part
+  keeps its `orig` and `world` rings flat, makes its `local` ring only when it's drawn, and makes
+  coordinate pairs only when something asks for `coords` or `outer` (most drawn shapes don't). The
+  rings are plain arrays: V8 makes a small `Float64Array` about twice as slowly as the pairs, and
+  most ways have a handful of nodes. On the Surface, after a glide in Seattle, 4 MB less heap for
+  32,600 way coordinates (about 130 B each); the merge wasn't measurably faster (see
+  `graphics-system-log.md`, "Way shapes, flat").
 - **Which graphs to validate, now that step 9 has landed:** since any graph is answered correctly, should validation
   check the graph captured when a round starts, instead of following the current stable? That graph
   would live through rebases, so step 8's rule (section 5) would need it brought up to date too, or

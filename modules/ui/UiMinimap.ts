@@ -388,6 +388,7 @@ export class UiMinimap {
     e?.preventDefault();
 
     const context = this.context;
+    const gfx = context.systems.gfx!;
     const $wrap = this.$wrap;
     if (!$wrap) return;   // called too early?
 
@@ -400,6 +401,8 @@ export class UiMinimap {
       .select('input')
       .property('checked', !this._isHidden);
 
+    // The renderer draws into the minimap's canvas only while it's shown (`gfx.setMultiView()`):
+    // otherwise every frame of the map would be copied for it.
     if (this._isHidden) {
       $wrap
         .transition()
@@ -408,10 +411,12 @@ export class UiMinimap {
         .on('end', () => {
           $wrap.style('display', 'none');
           this._clear();
+          gfx.setMultiView(false);
         });
 
     } else {
-      this._update();
+      gfx.setMultiView(true)
+        .then(() => this._update());
       $wrap
         .style('display', 'block')
         .style('opacity', '0')
@@ -532,12 +537,14 @@ export class UiMinimap {
 
 
   /**
-   * Callback function called when the GraphicsSystem loses/restores context
-   * @param  status - one of 'contextlost' or 'contextrestored'
+   * Callback function called when the GraphicsSystem loses/restores context, or replaces Pixi
+   * @param  status - one of 'contextlost', 'contextrestored' or 'replaced'
    */
   protected _onGfxStatusChange(status: string): void {
-    if (status === 'contextrestored') {
-      this._resetAsync();
+    if (status === 'contextrestored' || status === 'replaced') {
+      // After the event has reached the other listeners: the reset takes this listener off and
+      // puts it back, and doing that while the event is sent made the listeners after it miss it.
+      Promise.resolve().then(() => this._resetAsync());
     }
   }
 

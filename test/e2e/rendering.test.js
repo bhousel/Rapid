@@ -1,4 +1,4 @@
-import { test, expect, osmSceneState, startRapid, waitForIdle, waitForOsmData, TEST_MAP } from './fixtures.js';
+import { test, expect, locToPage, osmSceneState, startRapid, waitForIdle, waitForOsmData, TEST_MAP } from './fixtures.js';
 
 
 // Frame stats read Pixi's internals (its instruction lists and GPU contexts), which can change in any
@@ -214,9 +214,16 @@ test('after a zoom, draws the features again over the following frames, with the
       styleMatches++;
       return styleMatch.apply(this, args);
     };
+    // (Out of time, a frame lets work go on for a moment, which on a fast machine is enough for all
+    // of them: here it's 20 steps of work a frame.)
     const frameProto = Object.getPrototypeOf(gfx.lastRenderFrame);
     const hasTime = frameProto.hasTime;
+    const mayGoOn = frameProto.mayGoOn;
     frameProto.hasTime = () => false;
+    frameProto.mayGoOn = function() {
+      this._steps = (this._steps ?? 0) + 1;
+      return this._steps <= 20;
+    };
 
     const startID = gfx.lastRenderFrame.id;
     map.zoom(map.zoom() + 0.25);
@@ -229,6 +236,7 @@ test('after a zoom, draws the features again over the following frames, with the
     }
 
     frameProto.hasTime = hasTime;
+    frameProto.mayGoOn = mayGoOn;
     styles.styleMatch = styleMatch;
 
     const frames = gfx.renderFrames.filter(frame => frame.id > startID);
@@ -1340,6 +1348,152 @@ test('counts WebGL calls while detailed stats are on', async ({ page, consoleErr
     return gfx.detailedStats || Object.hasOwn(gfx.pixi.renderer.gl, 'drawElements');
   });
   expect(hasCounters).toBe(false);
+
+  expect(consoleErrors).toEqual([]);
+});
+
+
+// A weak GPU can lose its WebGL context. Rapid then replaces Pixi, and goes on at lower quality.
+// (In Nov 2026 this had stopped working: a batch of glows was destroyed twice, and the scene kept
+// containers from the destroyed stage.)
+test('recovers from a lost WebGL context, at lower quality, and draws the features again', async ({ page, consoleErrors }) => {
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+  await waitForIdle(page);
+
+  const visibleBefore = await page.evaluate(() => {
+    let visible = 0;
+    for (const feature of rapidContext.systems.gfx.scene.layers.get('osm').features.values()) {
+      if (feature.visible) visible++;
+    }
+    return visible;
+  });
+  expect(visibleBefore).toBeGreaterThan(50);
+
+  // (It's restored 10 ms after it's lost, so wait for the event, not for `isContextLost()`.)
+  const wasLost = await page.evaluate(() => new Promise(resolve => {
+    const gfx = rapidContext.systems.gfx;
+    gfx.once('statuschange', status => resolve(status === 'contextlost'));
+    gfx.testContextLoss();
+  }));
+  expect(wasLost).toBe(true);
+  await page.waitForFunction(() => !rapidContext.systems.gfx.isContextLost());
+
+  // Draw a frame on the new renderer
+  const frameID = await page.evaluate(() => {
+    const gfx = rapidContext.systems.gfx;
+    gfx.immediateRedraw();
+    return gfx.lastRenderFrame?.id ?? -1;
+  });
+  await page.waitForFunction(frameID => rapidContext.systems.gfx.lastRenderFrame?.id > frameID, frameID);
+  await waitForIdle(page);
+
+  const after = await page.evaluate(() => {
+    const gfx = rapidContext.systems.gfx;
+    let visible = 0;
+    for (const feature of gfx.scene.layers.get('osm').features.values()) {
+      if (feature.visible) visible++;
+    }
+    return {
+      highQuality: gfx.highQuality,
+      resolution: gfx.pixi.renderer.resolution,
+      visible: visible,
+      triangles: gfx.lastRenderFrame.draw.triangles
+    };
+  });
+  expect(after.highQuality).toBe(false);
+  expect(after.resolution).toBe(1);
+  expect(after.visible).toBe(visibleBefore);
+  expect(after.triangles).toBeGreaterThan(100);
+
+  expect(consoleErrors).toEqual([]);
+});
+
+
+test('starts at lower quality with `quality=low` in the url', async ({ page, consoleErrors }) => {
+  await startRapid(page, `${TEST_MAP}&quality=low`);
+  await waitForOsmData(page);
+  await waitForIdle(page);
+
+  const quality = await page.evaluate(() => {
+    const gfx = rapidContext.systems.gfx;
+    return {
+      highQuality: gfx.highQuality,
+      resolution: gfx.pixi.renderer.resolution,
+      antialias: gfx.pixi.renderer.gl.getContextAttributes().antialias
+    };
+  });
+  expect(quality).toEqual({ highQuality: false, resolution: 1, antialias: false });
+
+  expect(consoleErrors).toEqual([]);
+});
+
+
+// Antialiasing is off at a pixel ratio of 2 or more (`GraphicsSystem._quality()`), and Pixi is made
+// again when the ratio changes: the window moved to another display, or the browser zoomed.
+test('turns antialiasing off at a pixel ratio of 2, and makes the renderer again when the ratio changes, keeping the selection', async ({ page, consoleErrors }) => {
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+  await waitForIdle(page);
+
+  const quality = () => page.evaluate(() => {
+    const gfx = rapidContext.systems.gfx;
+    return {
+      pixelRatio: devicePixelRatio,
+      resolution: gfx.pixi.renderer.resolution,
+      antialias: gfx.pixi.renderer.gl.getContextAttributes().antialias
+    };
+  });
+  expect(await quality()).toEqual({ pixelRatio: 1, resolution: 1, antialias: true });
+
+  // Select a road
+  const road = await page.evaluate(() => {
+    const editor = rapidContext.systems.editor;
+    const graph = editor.staging.graph;
+    const way = editor.intersects().find(entity => entity.type === 'way' && entity.tags.name === 'East Bennett Street');
+    const [a, b] = way.nodes.slice(0, 2).map(nodeID => graph.entity(nodeID).loc);
+    return { id: way.id, loc: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+  });
+  const point = await locToPage(page, road.loc);
+  await page.mouse.click(point.x, point.y);
+  await expect.poll(() => page.evaluate(() => rapidContext.selectedIDs())).toEqual([road.id]);
+  await waitForIdle(page);
+
+  // The window moves to a display with twice the density
+  await page.evaluate(() => {
+    globalThis._statuses = [];
+    rapidContext.systems.gfx.on('statuschange', status => globalThis._statuses.push(status));
+  });
+  const size = page.viewportSize();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: false });
+  await page.waitForFunction(() => globalThis._statuses.includes('replaced'));
+  await waitForIdle(page);
+
+  expect(await quality()).toEqual({ pixelRatio: 2, resolution: 2, antialias: false });
+
+  // Still selected, and drawn as selected, in the new renderer
+  const after = await page.evaluate(wayID => {
+    const gfx = rapidContext.systems.gfx;
+    const feature = [...gfx.scene.layers.get('osm').features.values()].find(feature => feature.data?.id === wayID && feature.haloItems?.length);
+    return {
+      mode: rapidContext.mode.id,
+      selected: rapidContext.selectedIDs(),
+      selectClass: [...gfx.scene.getDataWithClass('select')],
+      halo: feature?.haloItems.length ?? 0,
+      triangles: gfx.lastRenderFrame.draw.triangles
+    };
+  }, road.id);
+  expect(after.mode).toBe('select');
+  expect(after.selected).toEqual([road.id]);
+  expect(after.selectClass).toEqual([road.id]);
+  expect(after.halo).toBeGreaterThan(0);
+  expect(after.triangles).toBeGreaterThan(100);
+
+  // ..and back
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: false });
+  await page.waitForFunction(() => globalThis._statuses.filter(status => status === 'replaced').length === 2);
+  expect(await quality()).toEqual({ pixelRatio: 1, resolution: 1, antialias: true });
 
   expect(consoleErrors).toEqual([]);
 });

@@ -40,10 +40,12 @@ export type * from './types.ts';
  * If passed context and properties, inspect its `id` or `type` properties.
  * @param otherOrContext - copy another data element, or pass application context
  * @param props - Properties to assign to the data element
+ * @param adopt - `true` to keep `props` as they are instead of copying them, when nothing else holds them
  */
 export function createOsmEntity(
   otherOrContext: AbstractData | Context,
-  props: Record<string, unknown> = {}
+  props: Record<string, unknown> = {},
+  adopt: boolean = false
 ): OsmEntity {
   if (otherOrContext instanceof AbstractData) {  // copy other
     const Type = otherOrContext.constructor as new (other: AbstractData, props: Record<string, unknown>) => OsmEntity;
@@ -62,15 +64,15 @@ export function createOsmEntity(
     }
 
     if (type === 'node') {
-      return new OsmNode(context, props as any);
+      return new OsmNode(context, props as any, adopt);
     } else if (type === 'way') {
-      return new OsmWay(context, props as any);
+      return new OsmWay(context, props as any, adopt);
     } else if (type === 'relation') {
-      return new OsmRelation(context, props as any);
+      return new OsmRelation(context, props as any, adopt);
     } else if (type === 'changeset') {
-      return new OsmChangeset(context, props as any);
+      return new OsmChangeset(context, props as any, adopt);
     } else {
-      return new OsmEntity(context, props as any);  // an untyped OsmEntity - avoid doing this.
+      return new OsmEntity(context, props as any, adopt);  // an untyped OsmEntity - avoid doing this.
     }
   }
 }

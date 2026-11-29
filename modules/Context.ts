@@ -21,6 +21,16 @@ import { utilIterable, type OneOrMore } from './util/iterable.ts';
 
 const MINZOOM = 15;
 
+/**
+ * Reports what went wrong merging a tile's data (`EditSystem.mergeAsync`). A merge cancelled by a
+ * reset isn't an error: the data was for the old session.
+ * @param err - The error
+ */
+function handleMergeError(err: Error): void {
+  if (err?.name === 'AbortError') return;
+  console.error(err);  // eslint-disable-line no-console
+}
+
 
 /**
  * Debug flags for enabling visual debugging overlays.
@@ -471,9 +481,10 @@ export class Context extends EventEmitter {
     const z = this.viewport.transform.zoom;
     if (z < MINZOOM) return;  // this would fire off too many API requests
 
+    // (A slice at a time: a tile's merge in one task was a long tick on slow machines.)
     osm.loadTiles((err: Error | null, results: any) => {
       if (Array.isArray(results?.data)) {
-        editor?.merge(results.data);
+        editor?.mergeAsync(results.data).catch(handleMergeError);
       }
     });
   }
@@ -490,7 +501,7 @@ export class Context extends EventEmitter {
 
     osm.loadTileAtLoc(loc, (err: Error | null, results: any) => {
       if (Array.isArray(results?.data)) {
-        editor?.merge(results.data);
+        editor?.mergeAsync(results.data).catch(handleMergeError);
       }
     });
   }

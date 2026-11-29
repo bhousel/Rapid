@@ -207,10 +207,16 @@ export class UiSectionOverlayList extends AbstractUiSection {
 
 
   /**
-   * Redraw the list sometimes after the map has moved (throttled).
+   * Redraw the list after the map has stopped drawing (debounced), not while it moves.
    */
   protected _deferredOnMapDraw(): void {
-    const scheduler = this.context.systems.scheduler;
-    scheduler?.throttle('OverlayList-mapDraw', this._onMapDraw, { ms: 1000 });
+    const scheduler = this.context.systems.scheduler;  // optional
+
+    // scheduler waits until the map has stopped drawing; without it, just redraw immediately
+    if (scheduler) {
+      scheduler.debounce('OverlayList-mapDraw', this._onMapDraw, { ms: 1000 });
+    } else {
+      this._onMapDraw();
+    }
   }
 }

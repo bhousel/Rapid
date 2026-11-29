@@ -1,6 +1,16 @@
 import { Extent } from '@rapid-sdk/math';
 
 
+/**
+ * Work that can wait still gets this many milliseconds in a frame that's out of time, at each place
+ * a layer does it (see `RenderFrame.mayGoOn`), so that it moves on however slow the frames are.
+ * (These floors were counts: 32 features to draw again, 64 to make, 25 labels. An M4 does each in
+ * a millisecond or two, but a Surface Pro 4 took 10 to 20 ms for each, and they added up to frames
+ * of 30 to 50 ms with a budget of 6.)
+ */
+export const PROGRESS_MS = 1;
+
+
 /** What a layer did for a frame, recorded by the layer and its features as they work */
 export interface LayerWork {
   /** Features made */
@@ -230,6 +240,17 @@ export class RenderFrame {
    */
   public hasTime(): boolean {
     return performance.now() + this.drawDebt < this.deadline;
+  }
+
+
+  /**
+   * Whether work that can wait may go on: while the frame has time (`hasTime()`), and otherwise
+   * for its first `PROGRESS_MS` from when it began, so that it moves on in every frame.
+   * @param since - When this piece of work began in this frame (`performance.now()`)
+   * @return `true` if the work may go on
+   */
+  public mayGoOn(since: number): boolean {
+    return performance.now() - since < PROGRESS_MS || this.hasTime();
   }
 
 

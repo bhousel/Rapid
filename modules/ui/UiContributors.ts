@@ -39,9 +39,11 @@ export class UiContributors {
     // (This is also necessary when using `d3-selection.call`)
     this.render = this.render.bind(this);
     this.deferredRender = () => {
-      // scheduler throttles the redraw; without it, just redraw immediately
+      // scheduler waits until the map has stopped drawing; without it, just redraw immediately.
+      // (Not throttled: looking through what's in view took 30 ms on a weak machine, once a second
+      // while the map moved.)
       if (scheduler) {
-        scheduler.throttle('UiContributors-render', () => this.render(), { ms: 1000 });
+        scheduler.debounce('UiContributors-render', () => this.render(), { ms: 1000 });
       } else {
         this.render();
       }

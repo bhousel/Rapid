@@ -8,6 +8,8 @@ import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
 import type { OsmTags } from '../data/types.ts';
+import type { Preset } from '../lib/Preset.ts';
+import type { PropMatcher } from '../lib/PropMatcher.ts';
 import type { StyleProps, FillStyleProps, LineStyleProps, PointStyleProps, LabelStyleProps, ViewfieldStyleProps } from '../lib/Style.ts';
 import type { StyleSelectorProps } from '../lib/StyleSelector.ts';
 import type { VariableValue, VariableProps } from '../lib/Variable.ts';
@@ -85,6 +87,58 @@ function getTag(tags: OsmTags, key: string): string | undefined {
   return tags[key] === 'no' ? undefined : tags[key];
 }
 
+/** How many matched styles `styleMatch` keeps before it starts over */
+const MATCH_CACHE_SIZE = 4000;
+
+/** The tags that `_applyStructureOverrides` and `_validateFillPattern` read */
+const STRUCTURE_KEYS = ['bridge', 'building', 'cutting', 'embankment', 'highway', 'surface', 'tracktype', 'tunnel'];
+
+/**
+ * The tags that can change what `styleMatch` returns for a scope. Its cache key has only these,
+ * so that features that differ only in their names, addresses or other details share a match.
+ */
+interface MatchKeys {
+  /** Keys that the scope's selectors, the presets (for the icon) or the overrides read */
+  keys: Set<string>;
+  /** The selectors' matchers that match keys by a pattern */
+  patterns: PropMatcher[];
+  /** Lifecycle prefixes: they matter as a key, a key's prefix, or a value (see `_hasLifecycleTag`) */
+  lifecycle: Set<string | number>;
+  /**
+   * Keys that only suggestion presets match on (`brand:wikidata`): only a feature with one of these
+   * can match a suggestion, so only then do `gatedKeys` matter
+   */
+  gateKeys: Set<string>;
+  /** Keys that suggestion presets score on, in their `addTags` (`name`, `brand`) */
+  gatedKeys: Set<string>;
+}
+
+/**
+ * Returns a copy of a matched style that a caller can change without changing the original:
+ * each group is copied, and the arrays in it.
+ * @param style - The matched style to copy
+ * @return A copy of it
+ */
+function cloneMatchedStyle(style: MatchedStyle): MatchedStyle {
+  const copy: Record<string, unknown> = {};
+  for (const group in style) {
+    const props = style[group];
+    if (Array.isArray(props)) {
+      copy[group] = props.slice();
+    } else if (props && typeof props === 'object') {
+      const groupCopy: Record<string, unknown> = {};
+      for (const k in props) {
+        const v = (props as Record<string, unknown>)[k];
+        groupCopy[k] = Array.isArray(v) ? v.slice() : v;
+      }
+      copy[group] = groupCopy;
+    } else {
+      copy[group] = props;
+    }
+  }
+  return copy as MatchedStyle;
+}
+
 
 /**
  * `StyleSystem` maintains the rules about how map data should look.
@@ -145,6 +199,10 @@ export class StyleSystem extends AbstractSystem {
   protected _loadedAssetIDs: Map<AssetID, string>;
   /** Requested style file assetIDs - optional, these can be different than the default files */
   protected _requestedAssetIDs: Set<AssetID> | null;
+  /** Styles already matched, by scope, geometry and tags (see `styleMatch`) */
+  protected _matchCache: Map<string, MatchedStyle>;
+  /** For each scope, the tags that can change what `styleMatch` returns (see `_getMatchKeys`) */
+  protected _matchKeys: Map<ScopeID, MatchKeys>;
 
 
   /**
@@ -160,6 +218,8 @@ export class StyleSystem extends AbstractSystem {
     this._defaultAssetIDs = new Set<AssetID>(['rapid_style']);
     this._loadedAssetIDs = new Map<AssetID, string>();
     this._requestedAssetIDs = null;
+    this._matchCache = new Map<string, MatchedStyle>();
+    this._matchKeys = new Map<ScopeID, MatchKeys>();
 
     this.styleGroups = new Set<StyleGroup>([
       'base', 'fill', 'casing', 'stroke', 'marker', 'icon',
@@ -178,6 +238,7 @@ export class StyleSystem extends AbstractSystem {
     // Ensure methods used as callbacks always have `this` bound correctly.
     this.styleMatch = this.styleMatch.bind(this);
     this._hashChanged = this._hashChanged.bind(this);
+    this._schemaChanged = this._schemaChanged.bind(this);
     this._styleChanged = this._styleChanged.bind(this);
 
     // Experiment, see Rapid#1230
@@ -214,6 +275,7 @@ export class StyleSystem extends AbstractSystem {
 
     const context = this.context;
     const assets = context.systems.assets;
+    const schema = context.systems.schema;
     const urlhash = context.systems.urlhash;
 
     return this._initPromise = super.initAsync()
@@ -227,6 +289,7 @@ export class StyleSystem extends AbstractSystem {
       .then(() => {
         // Setup event handlers..
         urlhash?.on('hashchange', this._hashChanged);
+        schema?.on('schemachange', this._schemaChanged);
 
         // If AssetSystem is available, tell it about default style files and load them.
         // Without AssetSystem, we'll just have empty styles.
@@ -529,6 +592,32 @@ export class StyleSystem extends AbstractSystem {
     const context = this.context;
     const schema = context.systems.schema;
 
+    // Many features have the same tags (sidewalks, trees, untagged vertices), and matching costs
+    // 80 µs on a Surface Pro 4. Callers change what they get, so each one gets a copy.
+    // The key has only the tags that can change the match: most points have names and addresses.
+    // (Of an address, only that there is one: the presets fall back to "Address" for any `addr:*`.)
+    const matchKeys = this._getMatchKeys(scopeID);
+    const lifecycle = matchKeys.lifecycle;
+    const keys = matchKeys.keys;
+    const tagKeys = Object.keys(tags).sort();
+    const gated = tagKeys.some(k => matchKeys.gateKeys.has(k));
+    let cacheKey = `${scopeID}\0${geometry ?? ''}`;
+    let hasAddress = false;
+    for (const k of tagKeys) {
+      const v = tags[k];
+      const colon = k.indexOf(':');
+      if (keys.has(k) || (gated && matchKeys.gatedKeys.has(k)) || lifecycle.has(v) || lifecycle.has(k) ||
+        (colon !== -1 && lifecycle.has(k.slice(0, colon))) || matchKeys.patterns.some(m => m.looksAt(k))
+      ) {
+        cacheKey += `\0${k}\0${v}`;
+      } else if (k.startsWith('addr:')) {
+        hasAddress = true;
+      }
+    }
+    if (hasAddress) cacheKey += '\0addr:*';
+    const cached = this._matchCache.get(cacheKey);
+    if (cached) return cloneMatchedStyle(cached);
+
     // Use per-scope data for the requested scope, falling back to '*' common scope.
     const scope = this.getScope(scopeID);
     const common = this.getScope('*');
@@ -611,7 +700,12 @@ export class StyleSystem extends AbstractSystem {
     // Validate fill pattern
     this._validateFillPattern(result, tags);
 
-    return result;
+    if (this._matchCache.size >= MATCH_CACHE_SIZE) {
+      this._matchCache.clear();
+    }
+    this._matchCache.set(cacheKey, result);
+
+    return cloneMatchedStyle(result);
   }
 
 
@@ -744,12 +838,95 @@ export class StyleSystem extends AbstractSystem {
 
 
   /**
+   * Forget the styles already matched when the schema changes:
+   * a matched style takes its icon, lifecycle prefixes and rulesets from it.
+   */
+  protected _schemaChanged(): void {
+    this._matchCache.clear();
+    this._matchKeys.clear();
+  }
+
+
+  /**
+   * Works out which tags can change what `styleMatch` returns for a scope, for its cache key:
+   * the keys the scope's selectors read, the keys of the presets that pick an icon (their tags
+   * and `addTags`), the keys the overrides read, and the lifecycle prefixes.
+   * The 41,000 suggestion presets (brands, operators) score on `name` and `brand` in their
+   * `addTags`, but only a feature with their `brand:wikidata` (or the like) can match one: those
+   * keys count only for such a feature.
+   * @param scopeID - The scope being matched
+   * @return The tags that matter
+   */
+  protected _getMatchKeys(scopeID: ScopeID): MatchKeys {
+    const cached = this._matchKeys.get(scopeID);
+    if (cached) return cached;
+
+    const context = this.context;
+    const schema = context.systems.schema;
+
+    const keys = new Set<string>(STRUCTURE_KEYS);
+    const patterns: PropMatcher[] = [];
+
+    const scope = this.getScope(scopeID);
+    const selectors = scope.selectors.size ? scope.selectors : this.getScope('*').selectors;
+    for (const selector of selectors.values()) {
+      for (const matcher of selector.tagMatchers) {
+        if (matcher.keyOp === '~') {
+          patterns.push(matcher);
+        } else {
+          for (const k of (Array.isArray(matcher.key) ? matcher.key : [matcher.key])) keys.add(k);
+        }
+      }
+    }
+
+    // `schema.matchTags()` looks up presets by key, and scores them on their `addTags` too
+    const osmScope = schema?.getScope('osm');
+    const presets = new Set<Preset>();
+    for (const keyIndex of osmScope?.matchIndex.values() ?? []) {
+      for (const [k, valueIndex] of Object.entries(keyIndex)) {
+        keys.add(k);
+        for (const indexed of Object.values(valueIndex)) {
+          for (const preset of indexed) presets.add(preset);
+        }
+      }
+    }
+    const genericKeys = new Set<string>();
+    for (const preset of presets) {
+      if (!preset.props.suggestion) {
+        for (const k of Object.keys(preset.tags)) genericKeys.add(k);
+      }
+    }
+    const gateKeys = new Set<string>();
+    const gatedKeys = new Set<string>();
+    for (const preset of presets) {
+      const extraKeys = Object.keys(preset.addTags).filter(k => !(k in preset.tags));
+      if (!extraKeys.length) continue;
+      const gates = preset.props.suggestion ? Object.keys(preset.tags).filter(k => !genericKeys.has(k)) : [];
+      if (gates.length) {
+        for (const k of gates) gateKeys.add(k);
+        for (const k of extraKeys) gatedKeys.add(k);
+      } else {
+        for (const k of extraKeys) keys.add(k);
+      }
+    }
+
+    const lifecycle = osmScope?.variables?.get('lifecycle_prefixes')?.asSet() ?? new Set<string>();
+    const result: MatchKeys = { keys, patterns, lifecycle, gateKeys, gatedKeys };
+    this._matchKeys.set(scopeID, result);
+    return result;
+  }
+
+
+  /**
    * Called whenever the style changes.
    * Resolves `var()` references in styles and selectors, then dirties all features
    * so they get re-styled, triggers a redraw, and emits a 'stylechange' event.
    */
   protected _styleChanged(): void {
     const gfx = this.context.systems.gfx;
+
+    this._matchCache.clear();
+    this._matchKeys.clear();
 
     // Resolve var() references in styles and selectors against scope variables
     for (const scope of this._scopes.values()) {

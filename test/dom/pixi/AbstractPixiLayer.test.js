@@ -315,14 +315,17 @@ describe('AbstractPixiLayer', () => {
         runPass(makeTimedFrame(false, { contentChanged: true }), features);
         assert.strictEqual(layer.numWaiting, 100);
 
+        // (Out of time, a frame lets work go on for a moment: here, for 32 features.)
         let calls = 0;
         while (layer.numWaiting && calls < 100) {
-          layer.continueWaiting(makeTimedFrame(false), viewport);
+          const frame = makeTimedFrame(false);
+          let n = 0;
+          frame.mayGoOn = () => n++ < 32;
+          layer.continueWaiting(frame, viewport);
           calls++;
         }
         assert.strictEqual(drawn.length, 100);
-        assert.isAbove(calls, 1);     // not all at once
-        assert.isBelow(calls, 10);    // 32 at a time
+        assert.strictEqual(calls, 4);     // 32 at a time
       });
 
       it('takes a feature first once the view has moved over it', () => {
@@ -529,7 +532,7 @@ describe('AbstractPixiLayer', () => {
     beforeEach(() => {
       const context = new Rapid.MockContext();
       context.viewport.transform = { x: 0, y: 0, z: 16 };    // a pixel is a world unit
-      frame = { id: 1, viewBox: new Rapid.sdk.Extent([-1e6, -1e6], [1e6, 1e6]), urgent: false, drawDebt: 0, hasTime: () => true };
+      frame = { id: 1, viewBox: new Rapid.sdk.Extent([-1e6, -1e6], [1e6, 1e6]), urgent: false, drawDebt: 0, hasTime: () => true, mayGoOn: () => true };
       spatial = new PIXI.Container();
       child = new PIXI.Container();
       spatial.addChild(child);
@@ -688,7 +691,7 @@ describe('AbstractPixiLayer', () => {
 
     const frameAt = (id, cullBox, changed = false) => ({
       id: id, cullBox: cullBox, viewBox: cullBox, held: false, urgent: false, drawDebt: 0,
-      changedFor: () => changed, hasTime: () => true
+      changedFor: () => changed, hasTime: () => true, mayGoOn: () => true
     });
 
     // A stand-in feature whose visibility the layer counts, as a real one's is

@@ -180,6 +180,7 @@ describe('GraphicsSystem', () => {
         _started: true,
         _paused: false,
         _pixiTickTime: Infinity,     // (Pixi's own scheduler doesn't get a turn here)
+        _pixelRatio: globalThis.devicePixelRatio,   // (the screen's pixel ratio hasn't changed)
         _glTimer: null,
         _drawPending: false,
         _appPending: false,

@@ -87,7 +87,7 @@ pointer event (outside the loop) → PixiEvents → scene.hitTest() → a layer'
   shown as it was last drawn, or not at all if it's new. A frame that leaves work waiting is
   **unfinished**, and another frame follows.
 - **Chunk:** a few entities taken at a time when a layer makes or draws features that waited or
-  arrived (`MAKE_CHUNK`, `ARRIVED_CHUNK`), with a look at the deadline between chunks.
+  arrived (`MAKE_CHUNK`, `ARRIVED_CHUNK_MS`), with a look at the deadline between chunks.
 - **Draw (a feature):** a feature is drawn (again) when its `update()` runs in the APP phase. A
   feature **draws itself** when it has Pixi objects of its own in the scene, not only items in
   batches (`drawsInContainer()`).
@@ -165,9 +165,11 @@ sections 16 to 18).
 
 Where the time goes:
 
-- **The GPU's time is mostly fixed costs** (the log's section 6): clearing and resolving a 4×
-  MSAA canvas at ratio 2, and `multiView`'s copy of every frame onto the visible canvas (1.5 to
-  2 ms, there for the minimap). What Rapid draws is a few ms of it, more only in Užice.
+- **The GPU's time is mostly fixed costs** (the log's section 6): clearing the canvas, and while
+  the minimap is shown, `multiView`'s copy of every frame onto the visible canvas (1.5 to 2 ms on
+  the M4, and on a Surface Pro 4 what most long ticks of a glide waited for). What Rapid draws is a few ms of it, more only in Užice. Resolving a 4× MSAA canvas at a pixel
+  ratio of 2 was half the GPU's time on a Surface Pro 4, and antialiasing is off at that ratio
+  now ("Quality and the pixel ratio").
 - **A pass is what's expensive,** and the OSM layer rarely does one now: not for a pan, a zoom,
   a hover, an edit, a change of mode or data that arrives. The other data layers keep their
   features while the view moves inside the cull box, and do their pass for the rest.
@@ -241,7 +243,8 @@ once per tick. A tick does this:
 
 Both phases leave performance measures (`app-N`, `draw-N`) in a DevTools recording. The minimap
 draws its own small stage (a background tile layer) into its own canvas (`UiMinimap`), with the
-same renderer, which is why the renderer has `multiView` on. Its tiles are in world coordinates
+same renderer, which is why the renderer has `multiView` on while the minimap is shown
+(`GraphicsSystem.setMultiView()`, which makes Pixi again, with a new canvas). Its tiles are in world coordinates
 too, so its stage has an `origin` of its own, placed for the minimap's viewport the way
 `GraphicsSystem` places the map's.
 
@@ -435,6 +438,12 @@ drawing does. So:
 - **At least half of what recent frames cost anyway,** up to 50 ms (`MAX_APP_BUDGET_MS`). Where a
   frame is expensive whatever changed in it, small steps cost more than they save.
 
+**Out of time, work still moves on, for a millisecond** (`frame.mayGoOn(since)`, `PROGRESS_MS`). In
+each frame, each kind of work that waits gets that long after the deadline: drawing features again,
+making them, placing labels. So the work gets done however slow the frames are. These floors were
+counts (32 features, 64, 25 labels), which the M4 gets through in a millisecond or two, and a Surface
+Pro 4 in 10 to 20 ms each: with a budget of 6, its frames took 30 to 50 (log section 22).
+
 The DRAW phase's share counts against it. Drawing a feature takes little time in APP, because the
 GPU work is done in DRAW, so each feature drawn adds what it's expected to cost there
 (`frame.drawDebt`: 4 µs for one drawn again, 10 µs for a new or changed one;
@@ -446,7 +455,7 @@ GPU work is done in DRAW, so each feature drawn adds what it's expected to cost 
   they ask `_waitToMake()`. Outside the view it waits until the view's are made and a frame has
   time to spare; in view it's made while the frame has time; in an urgent frame it's made at once
   only if the user needs it now (they just drew it, or it's a vertex of what they selected). The
-  layer remembers what waited, and makes it on later frames, 64 at a time (`MAKE_CHUNK`), in view
+  layer remembers what waited, and makes it on later frames, in chunks of 64 (`MAKE_CHUNK`), in view
   first.
 - **Drawing a feature again.** A layer calls `this.updateFeature(feature, frame, viewport)`, not
   `feature.update(viewport)`. A dirty feature in view is drawn while the frame has time; after
@@ -454,8 +463,7 @@ GPU work is done in DRAW, so each feature drawn adds what it's expected to cost 
   always waits. In an urgent frame, a feature in view that changed itself (its data, a class) is
   drawn whatever the time; one that only the zoom made dirty (`onlyTransformDirty`) still waits.
 - **Going on with it.** On a frame where a layer keeps its features, it calls
-  `continueWaiting()`, which draws what waited in view, at least 32 a frame
-  (`MIN_WAITING_PER_FRAME`). After every layer has rendered, the scene calls it again for what's
+  `continueWaiting()`, which draws what waited in view, while the frame has time (or may go on). After every layer has rendered, the scene calls it again for what's
   outside the view, with whatever time is left.
 - **Placing labels** ("Label placement").
 
@@ -516,8 +524,10 @@ scene through `FilterSystem.forceVisible()`.
 already, and what the new data reshaped). The OSM layer hears it itself, and passes it to
 `scene.dataArrived('osm', …)`, which asks for a frame. (`FilterSystem` hears it too, and forgets
 what was matched for those entities.) The OSM layer remembers the IDs, and on each frame sorts and
-draws them 1,000 at a time while the frame has time (`_renderArrived()`, `ARRIVED_CHUNK`). New
-entities go through `_waitToMake()` like any others.
+draws them a chunk at a time while the frame has time (`_renderArrived()`). A chunk is as many as
+the last chunks say can be drawn in 4 ms (`ARRIVED_CHUNK_MS`): about 200 on an M4, 20 to 40 on a
+Surface Pro 4, where chunks of 1,000 took 30 to 65 ms. New entities go through `_waitToMake()`
+like any others.
 
 **Everything else is in a spatial cache, and `SpatialSystem` says what changed in it.** A service
 writes a tile to its cache (`addData`, `replaceData`, `removeItems`) and asks nothing of the
@@ -647,7 +657,7 @@ tried again when something there is freed (`labelSpace.avoidFreed()`: an avoid h
 destroyed, or a label taken away; past 64 freed boxes in a frame, one box around them all).
 
 **Placement takes the queue in parts** (`_placeQueued()`): the features in view first, and of those
-the points, then the lines, then the polygons, while `frame.hasTime()`, after a minimum of 25. What's
+the points, then the lines, then the polygons, while `frame.mayGoOn()`. What's
 left waits, and the layer reports it, so another frame follows.
 
 - **The gate:** nothing in view is placed while features in view are waiting to be drawn or made
@@ -698,7 +708,10 @@ say what a vertex holds, and write it.
   takes buffers half as large again; it takes smaller ones when less than a third is in use. (A
   batch whose items come and go at every zoom kept growing under a looser rule.)
 - **A hidden item stays where it is, with an opacity of 0,** which each shader must draw nothing
-  for: a byte per vertex. The index buffer is built again only when an item joins or leaves.
+  for: a byte per vertex. The index buffer is built again only when an item joins, leaves or
+  changes its order, and then only from the first change on: the items that didn't change are
+  copied from where they were in runs, and only the others are written (`_buildIndices`). The new
+  and reordered items are merged into the drawing order, not sorted with all the others again.
 - **A batch's place in the world follows the view.** Its vertices are 32-bit floats relative to
   that place. When the view is so far from it that a float could be off by 1/32 of a pixel at the
   view's zoom (`PRECISION`), the place moves to the view's center and the vertices shift
@@ -945,6 +958,23 @@ texture that repeats along the line (`PixiTextures.getDashTexture()`). It's alwa
 (a fixed `batchMode`: a mesh that crosses 100 vertices in `'auto'` mode can crash Pixi,
 pixijs#12437).
 
+## Quality and the pixel ratio
+
+`GraphicsSystem._quality()` picks the renderer's resolution and antialiasing:
+
+- **Resolution:** the screen's pixel ratio, so the map is as sharp as the screen.
+- **Antialiasing:** only below a pixel ratio of 2. At 2 or more the steps it smooths are too
+  small to see, and it was half of what an Intel HD 515 spent on a frame (the log's section 22).
+- **After a lost WebGL context, or with `quality=low` in the url,** `highQuality` is `false`: a
+  resolution of 1 and no antialiasing, a quarter of the GPU's time on that machine, blurrier.
+
+The ratio changes when the window moves to another display or the browser zooms. `_tick()` notices,
+and Pixi is replaced (`_replacePixiAsync()`, also how a lost context is recovered from) if the
+resolution or the antialiasing should change: antialiasing is chosen when the WebGL context is
+made. The scene and the layers stay, and make their Pixi objects again; the scene keeps its
+classes, so what's selected stays selected. The minimap makes itself again on `statuschange`
+(`'replaced'` or `'contextrestored'`).
+
 ## Memory
 
 Garbage is what brings the long collections, and what's alive is what makes them long (the log's
@@ -1055,7 +1085,8 @@ direction, from the log's section 15:
   from weak hardware first.
 - **A scene per view** ([`scene.md`](scene.md) section 4): `GraphicsSystem` running several
   `PixiScene`s, for the minimap and the turn restriction editor, and then the main map on a
-  renderer of its own, without `multiView`'s copy of every frame.
+  renderer of its own, without `multiView`'s copy of every frame. (Meanwhile the copy happens only
+  while the minimap is shown.)
 - **A level of detail decided by the filter** ([`filter-system.md`](filter-system.md) section 6):
   Performer's load management.
 - **Frame budgets set by the display's refresh,** and measured on other machines: 6 and 24 ms are

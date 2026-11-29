@@ -158,6 +158,8 @@ export class SchedulerSystem extends AbstractSystem {
   protected _deltaMS: number;
   /** Target tick time in milliseconds — determines idle budget */
   protected _targetTickTime: number;
+  /** The deadline of the queue being drained (`performance.now()` time), 0 when none is, see `timeRemaining()` */
+  protected _drainDeadline: number;
 
   // Task queues (drained per-tick in priority order)
   /** Highest-priority tasks that will run before rendering this tick */
@@ -203,6 +205,7 @@ export class SchedulerSystem extends AbstractSystem {
     this._lastTimestamp = 0;
     this._deltaMS = 0;
     this._targetTickTime = DEFAULT_TARGET_TICK_TIME;
+    this._drainDeadline = 0;
 
     this._urgentQueue = [];
     this._normalQueue = [];
@@ -365,6 +368,18 @@ export class SchedulerSystem extends AbstractSystem {
    */
   public set targetTickTime(ms: number) {
     this._targetTickTime = Math.max(1, ms);
+  }
+
+
+  /**
+   * How much of the tick a queued task that's running can still use, in milliseconds, as
+   * `requestIdleCallback`'s `timeRemaining()` says. A task with a lot to do (validating the
+   * entities of a tile) does a piece, and leaves the rest for a task of its own.
+   * Outside a task, or past the deadline, it's 0; in an urgent task, `Infinity`.
+   * @return Milliseconds left
+   */
+  public timeRemaining(): number {
+    return Math.max(0, this._drainDeadline - performance.now());
   }
 
 
@@ -862,6 +877,7 @@ export class SchedulerSystem extends AbstractSystem {
    *                   (pass `Infinity` to drain unconditionally)
    */
   protected _drainQueue(queue: QueuedTask[], deadline: number): void {
+    this._drainDeadline = deadline;
     while (queue.length > 0) {
       if (deadline !== Infinity && performance.now() >= deadline) break;
       const task = queue.shift()!;
@@ -872,6 +888,7 @@ export class SchedulerSystem extends AbstractSystem {
         task.reject(e);
       }
     }
+    this._drainDeadline = 0;
   }
 
 

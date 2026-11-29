@@ -642,6 +642,56 @@ Tips:
 - **Turn what you checked into an e2e test** when it's worth keeping: a bug you found in the browser, or
   behavior only a real browser shows. A `cdp eval` snippet becomes a `page.evaluate()` almost as is.
 
+### Testing on Other Devices
+`cdp`, `measure` and `compare` can drive Chrome on another device (an old laptop, a phone), so
+Rapid runs on that device's GPU while the server and scripts stay on this computer. Set
+`RAPID_CDP_URL` to that Chrome's debugging address. The scripts make no other change.
+
+Load the page from the device's own `127.0.0.1:8080`, forwarded to this computer, rather than from
+this computer's LAN address. A page from a LAN address over plain http isn't a secure context, so
+some browser APIs are missing. The address is then also the same on every machine.
+
+**Windows** (`<mac>` is this computer's LAN address, `<device>` the device's). Start the server here
+with `RAPID_HOST=0.0.0.0 bun run start` first, so the device can reach it; it then serves only `dist/`
+and `test/`. On the device, in an administrator PowerShell:
+```powershell
+# The page: the device's 127.0.0.1:8080 is this computer's server
+netsh interface portproxy add v4tov4 listenaddress=127.0.0.1 listenport=8080 connectaddress=<mac> connectport=8080
+# Chrome only listens on the device's own 127.0.0.1, so forward a LAN port to it
+netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=9223 connectaddress=127.0.0.1 connectport=9222
+New-NetFirewallRule -DisplayName "Chrome debugging" -Direction Inbound -Protocol TCP -LocalPort 9223 -Action Allow -Profile Private
+```
+Then start Chrome from an ordinary PowerShell, not the administrator one (Chrome shouldn't run elevated).
+It installs in one of three places. Debugging needs a profile of its own:
+```powershell
+$chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+  "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+  "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe" | Where-Object { Test-Path $_ } | Select-Object -First 1
+& $chrome --remote-debugging-port=9222 --user-data-dir="$env:USERPROFILE\chrome-debug" --no-first-run `
+  --disable-backgrounding-occluded-windows --disable-renderer-backgrounding http://127.0.0.1:8080/dist/index-dev.html
+```
+Then, here: `RAPID_CDP_URL=http://<device>:9223 bun run measure seattle`. The Wi-Fi network must be
+Private on the device for the firewall rule to apply.
+
+Anyone on the network who can reach that port controls that browser. Use it only on a network you trust,
+keep the throwaway profile, and remove the forwarding when you're done:
+`netsh interface portproxy reset` and `Remove-NetFirewallRule -DisplayName "Chrome debugging"`.
+
+**Android**, over USB with USB debugging on. The server can stay on `127.0.0.1`.
+```sh
+adb reverse tcp:8080 tcp:8080                                 # the phone's 127.0.0.1:8080 is this server
+adb forward tcp:9222 localabstract:chrome_devtools_remote     # this computer's 9222 is the phone's Chrome
+```
+Open `http://127.0.0.1:8080/dist/index-dev.html` in Chrome on the phone, then use the scripts as usual,
+without `RAPID_CDP_URL`. Close the desktop debug Chrome first, since both use port 9222.
+
+**iOS** has no Chrome debugging protocol (every iOS browser is WebKit). Use Safari's Web Inspector
+from a Mac by hand; the scripts can't drive it.
+
+`measure` prints the device's GPU and window size; still note which device the numbers came from.
+On a laptop or tablet with no fan, keep runs short and let it cool between them: its clock drops
+under sustained load.
+
 ### End-to-End Tests (`test/e2e/`)
 How they work, and how to run and record them, is in [`test/e2e/README.md`](test/e2e/README.md). Rules:
 - **Import `test` and `expect` from `test/e2e/fixtures.js`**, not from `@playwright/test`. The fixture

@@ -55,8 +55,6 @@ const MAX_FREED = 64;
  */
 const SETTLE_MS = 150;
 
-/** Features that a frame places labels for whatever the time, so that placement always moves on */
-const MIN_PLACED = 25;
 
 interface LabelMeasurement {
   /** Label text, e.g. "Main Street" */
@@ -166,8 +164,8 @@ export class PixiLayerLabels extends AbstractPixiLayer {
   protected _queue: Set<FeatureID>;
   /** When the zoom and rotation will have stayed the same for long enough to place labels (`RenderFrame.time`) */
   protected _settleAt: number;
-  /** How many features this frame has placed labels for (see `MIN_PLACED`) */
-  protected _numTried: number;
+  /** When this frame began placing labels (`performance.now()`), for `frame.mayGoOn()` */
+  protected _placeSince: number;
 
   /** Pixi TextStyle for normal-weight label text */
   protected _textStyleNormal: PIXI.TextStyle;
@@ -215,7 +213,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
     this._placementWaiting = false;
     this._queue = new Set<FeatureID>();
     this._settleAt = 0;
-    this._numTried = 0;
+    this._placeSince = 0;
     this._pending = new Set<FeatureID>();
     this._placeAll = true;
     this._unplaced = new Map<FeatureID, LabelRoom>();
@@ -522,7 +520,6 @@ export class PixiLayerLabels extends AbstractPixiLayer {
       // - The rest goes by the shapes of the features around it, so it waits until the features
       //   in view have been drawn again. (A label placed before a point is drawn there would
       //   be taken away again: right in the end, but it would flash.)
-      this._numTried = 0;
       if (frame.urgent) {
         const urgentIDs: FeatureID[] = [];
         for (const featureID of changedIDs) {
@@ -531,6 +528,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
         this._placeQueued(urgentIDs, frame, true);
       }
       if (this._queue.size && frame.waitingInView === 0) {
+        this._placeSince = performance.now();
         this._placeQueued(this._queue, frame, false);
       }
     }
@@ -672,16 +670,26 @@ export class PixiLayerLabels extends AbstractPixiLayer {
     if (!this._pendingRasters.size) return;
     if (!this.gfx?.textureManager) return;  // layer was reset
 
+    // Draw each label in a 2D canvas, as `PIXI.Text` does, and give the canvas to the atlas.
+    // (Rendering a `PIXI.Text` to a texture and reading its pixels back made the CPU wait for the
+    // GPU: 16 ms a label on an Intel HD 515, 3.5 on an M4.) Pixi's canvas comes from a pool and
+    // may be bigger than the text, and the atlas uploads its sources later, so the label is
+    // copied to a canvas of its own.
+    const resolution = 2;
     const textureManager = this.gfx.textureManager;
     for (const [textureID, { str, style }] of this._pendingRasters) {
       const textStyle = this._getTextStyle(str, style);
-      const textOptions: PIXI.CanvasTextOptions = {
-        text: str,
-        resolution: 2,
-        style: textStyle,
-        textureStyle: { scaleMode: 'nearest' }
-      };
-      textureManager.createTexture('text', textureID, new PIXI.Text(textOptions));
+      const { canvasAndContext, frame } = PIXI.CanvasTextGenerator.getCanvasAndContext({ text: str, style: textStyle, resolution: resolution });
+      const width = frame.width;
+      const height = frame.height;
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      canvas.getContext('2d')!.drawImage(canvasAndContext.canvas as HTMLCanvasElement, frame.x, frame.y, width, height, 0, 0, width, height);
+      PIXI.CanvasTextGenerator.returnCanvasAndContext(canvasAndContext);
+
+      const orig = new PIXI.Rectangle(0, 0, width / resolution, height / resolution);   // the size a sprite takes
+      textureManager.allocate('text', textureID, width, height, canvas, { orig: orig });
       this._textureIDs.set(str, textureID);
     }
     this._pendingRasters.clear();
@@ -793,7 +801,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
 
     for (const feature of features) {
       const featureID = feature.id;
-      const localCoords = feature.geometry?.local?.coords as Vec2[] | undefined;
+      const localCoords = feature.geometry?.local?.flat?.[0];   // [x, y, x, y, …]
 
       if (stop?.()) return false;                  // (what's left stays on the queue)
       this._queue.delete(featureID);
@@ -801,12 +809,12 @@ export class PixiLayerLabels extends AbstractPixiLayer {
       this._labeled.add(featureID);
 
       if (!feature.label) continue;   // no label needed
-      if (!localCoords || localCoords.length < 2) continue;   // no points
+      if (!localCoords || localCoords.length < 4) continue;   // no points
       if (!feature.container.visible || !feature.container.renderable) continue; // not visible
 
       // Project line vertices from feature-local space to label space
       // (= global screen minus labelOffset).
-      const labelCoords: Vec2[] = new Array(localCoords.length);
+      const labelCoords: Vec2[] = new Array(localCoords.length >> 1);
       let minX = Infinity;
       let minY = Infinity;
       let maxX = -Infinity;
@@ -814,9 +822,8 @@ export class PixiLayerLabels extends AbstractPixiLayer {
       // (The line's coordinates start at its container's position in the world, and `origin`
       // puts the world on screen. The container itself may not be in the scene.)
       const position = feature.container.position;
-      for (let i = 0; i < localCoords.length; i++) {
-        const p = localCoords[i];
-        world.set(p[0] + position.x, p[1] + position.y);
+      for (let i = 0; i < labelCoords.length; i++) {
+        world.set(localCoords[i * 2] + position.x, localCoords[i * 2 + 1] + position.y);
         origin.toGlobal(world, temp);
         labelCoords[i] = [temp.x - labelOffset.x, temp.y - labelOffset.y];
         if (temp.x < minX) minX = temp.x;
@@ -857,7 +864,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
 
     for (const feature of features) {
       const featureID = feature.id;
-      const outer = feature.geometry?.local?.outer;
+      const outer = feature.geometry?.local?.flat?.[0];   // [x, y, x, y, …]
 
       if (stop?.()) return false;                  // (what's left stays on the queue)
       this._queue.delete(featureID);
@@ -865,7 +872,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
       this._labeled.add(featureID);
 
       if (!feature.label) continue;      // no label needed
-      if (!outer || outer.length < 3) continue;  // no outer ring
+      if (!outer || outer.length < 6) continue;  // no outer ring
       if (!feature.container.visible || !feature.container.renderable) continue;  // not visible
 
       // Project the outer ring from feature-local space to label space (= global screen minus labelOffset)
@@ -874,14 +881,13 @@ export class PixiLayerLabels extends AbstractPixiLayer {
       // puts the world on screen. The container itself may not be in the scene: a polygon
       // that's drawn in batches has nothing in it.)
       const position = feature.container.position;
-      const flatOuter: number[] = new Array(outer.length * 2);
+      const flatOuter: number[] = new Array(outer.length);
       let minX = Infinity;
       let minY = Infinity;
       let maxX = -Infinity;
       let maxY = -Infinity;
-      for (let i = 0; i < outer.length; i++) {
-        const p = outer[i];
-        world.set(p[0] + position.x, p[1] + position.y);
+      for (let i = 0; i < outer.length >> 1; i++) {
+        world.set(outer[i * 2] + position.x, outer[i * 2 + 1] + position.y);
         origin.toGlobal(world, temp);
         flatOuter[i * 2]     = temp.x - labelOffset.x;
         flatOuter[i * 2 + 1] = temp.y - labelOffset.y;
@@ -913,7 +919,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
   /**
    * Places labels for features on the queue: the ones in view first, and of those the points,
    * then the lines, then the polygons (so that a line's label fits around the points' labels).
-   * It stops when the frame is out of time, after a minimum (`MIN_PLACED`). What's left stays
+   * It stops when the frame is out of time, after a minimum (`frame.mayGoOn()`). What's left stays
    * on the queue for the next frame.
    * @param featureIDs - The features to place labels for, all of them on the queue
    * @param frame - The frame being rendered
@@ -948,7 +954,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
       }
     }
 
-    const stop = force ? undefined : () => (this._numTried++ >= MIN_PLACED && !frame.hasTime());
+    const stop = force ? undefined : () => !frame.mayGoOn(this._placeSince);
     for (const i of [0, 1]) {
       if (!this.labelPoints(points[i], stop)) return false;
       if (!this.labelLines(lines[i], stop)) return false;

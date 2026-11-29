@@ -20,6 +20,12 @@ export interface BatchMeshItem {
   indices: ArrayLike<number>;
   /** Where it's drawn among the others: one with a higher number is drawn over one with a lower */
   order: number;
+  /** When it was added to the batch: of two with the same `order`, the one added later is drawn later */
+  seq: number;
+  /** Whether it's yet to be put in its place in the drawing order (it's new, or its `order` changed) */
+  unsorted: boolean;
+  /** Where its triangles start in the index buffer as it was last built, or -1 if they have to be written again */
+  indexAt: number;
   /** Whether it's drawn */
   visible: boolean;
   /** What its vertices have in the batch's `alphaByte` when it's drawn, from 1 to 255 (a hidden one has 0 there) */
@@ -77,6 +83,12 @@ const MAX_FILL = 0.75;
 const MIN_FILL = 0.3;
 
 /**
+ * A copy of the part of an index buffer that `_buildIndices` builds again, which it copies runs of
+ * triangles back from. One for every batch: a build runs to its end before another starts.
+ */
+let _scratch = new Uint32Array(0);
+
+/**
  * A batch's vertices are 32-bit floats, relative to a place in the world near what's in it.
  * `followView()` moves that place to the view's center when it's so far from it that a float
  * could be off by this much of a pixel at the view's zoom. At zoom 16 that's 260,000 pixels
@@ -100,7 +112,8 @@ const _state = PIXI.State.for2d();
  *   (put the batch near its things, and `moveOrigin()` when the view has gone far from there):
  *   they're 32-bit floats.
  * - **Things are drawn in the order of their `order`.** The index buffer is built again when
- *   one joins, leaves or changes its order.
+ *   one joins, leaves or changes its order: from the first change on, copying what didn't change
+ *   in runs, and writing only what did (`_buildIndices`).
  * - **A hidden thing stays where it is, with a 0 in one byte of its vertices** (its opacity,
  *   in most batches), which the shader has to draw nothing for. Hiding and showing (as a pan does at the edge of what's
  *   drawn) writes a byte per vertex, and builds nothing.
@@ -123,12 +136,28 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
   public users: number;
 
   /**
-   * The things in the batch, in the order they're drawn once `_sortDirty` is `false`, and the
-   * ones that were removed since the index buffer was last built (their `batch` is `null`)
+   * The things in the batch: the first `_sortedCount` in the order they're drawn, then the ones
+   * added or reordered since (`unsorted`; a reordered one is in both parts, and its place in the
+   * first is skipped). The ones removed since are still here, with a `batch` of `null`.
    */
   protected _items: BatchMeshItem[];
-  /** How many of `_items` were removed */
-  protected _removed: number;
+  /** How many of `_items` are in the order they're drawn */
+  protected _sortedCount: number;
+  /** Whether some of `_items` were removed */
+  protected _removed: boolean;
+  /** How many indices the things' triangles have, all together */
+  protected _indexTotal: number;
+  /**
+   * The first place in the drawing order where something changed since the index buffer was
+   * built (`Infinity` if nothing did): what's before it is where it was, in the buffer too
+   */
+  protected _firstChange: number;
+  /** How many things are in the batch */
+  protected _count: number;
+  /** The `seq` of the next thing added */
+  protected _nextSeq: number;
+  /** How many indices the index buffer had when it was last built */
+  protected _builtCount: number;
   /** How many of the batch's things are visible */
   protected _numVisible: number;
   /** The vertices' floats */
@@ -149,8 +178,6 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
   protected _end: number;
   /** How many of the vertices before `_end` belong to nothing anymore */
   protected _wasted: number;
-  /** Whether `_items` needs sorting */
-  protected _sortDirty: boolean;
   /** Whether the index buffer needs building again */
   protected _indexDirty: boolean;
   /** The first vertex whose floats changed since the buffers were sent to the GPU, `Infinity` if none did */
@@ -199,7 +226,13 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
 
     this.users = 0;
     this._items = [];
-    this._removed = 0;
+    this._sortedCount = 0;
+    this._removed = false;
+    this._indexTotal = 0;
+    this._firstChange = Infinity;
+    this._count = 0;
+    this._nextSeq = 0;
+    this._builtCount = 0;
     this._numVisible = 0;
     this._floats = floats;
     this._bytes = bytes;
@@ -210,7 +243,6 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
     this._capacity = MIN_CAPACITY;
     this._end = 0;
     this._wasted = 0;
-    this._sortDirty = false;
     this._indexDirty = false;
     this._dirtyFirst = Infinity;
     this._dirtyEnd = 0;
@@ -235,6 +267,10 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
    * @param options - Pixi's options for destroying a display object
    */
   public override destroy(options?: PIXI.DestroyOptions): void {
+    // A batch of glows is destroyed with its batch, and again as a child of their container when
+    // the whole scene goes (after a lost WebGL context). Pixi's `Mesh` throws the second time.
+    if (this.destroyed) return;
+
     const geometry = this.geometry;
     this.onRender = null!;
     super.destroy(options);
@@ -244,7 +280,10 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
       item.batch = null;
     }
     this._items = [];
-    this._removed = 0;
+    this._sortedCount = 0;
+    this._removed = false;
+    this._count = 0;
+    this._indexTotal = 0;
   }
 
 
@@ -253,7 +292,7 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
    * @return The number of them
    */
   public get size(): number {
-    return this._items.length - this._removed;
+    return this._count;
   }
 
 
@@ -275,7 +314,9 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
 
     // (It leaves the list when the index buffer is next built: looking for it now would make
     // taking everything out of a large batch slow.)
-    this._removed++;
+    this._removed = true;
+    this._count--;
+    this._indexTotal -= item.indices.length;
     if (item.visible) this._numVisible--;
     this._wasted += item.count;
     item.batch = null;
@@ -292,11 +333,7 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
    */
   public drawIndex(item: BatchMeshItem): number {
     if (item.batch !== this) return -1;
-    if (this._sortDirty) {
-      this._items.sort((a, b) => a.order - b.order);   // (as `_buildIndices` will, which builds the index buffer in this order)
-      this._sortDirty = false;
-    }
-    return this._items.indexOf(item);
+    return this._sortItems().indexOf(item);
   }
 
 
@@ -308,8 +345,7 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
   public setOrder(item: BatchMeshItem, order: number): void {
     if (item.batch !== this || item.order === order) return;
     item.order = order;
-    this._sortDirty = true;
-    this._indexDirty = true;
+    this._toSort(item);
   }
 
 
@@ -430,11 +466,15 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
    * @return The thing in the batch
    */
   protected _addItem(count: number, indices: ArrayLike<number>, order: number): BatchMeshItem {
-    const item: BatchMeshItem = { batch: this, first: 0, count: 0, indices: indices, order: order, visible: true, alpha: 255 };
+    const item: BatchMeshItem = {
+      batch: this, first: 0, count: 0, indices: indices, order: order, seq: this._nextSeq++,
+      unsorted: true, indexAt: -1, visible: true, alpha: 255
+    };
     this._place(item, count);
     this._items.push(item);
+    this._count++;
+    this._indexTotal += indices.length;
     this._numVisible++;
-    this._sortDirty = true;
     this._indexDirty = true;
     return item;
   }
@@ -451,14 +491,16 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
    */
   protected _resizeItem(item: BatchMeshItem, count: number, indices: ArrayLike<number>): boolean {
     if (item.indices !== indices) {
+      this._indexTotal += indices.length - item.indices.length;
       item.indices = indices;
-      this._indexDirty = true;
+      item.indexAt = -1;
+      this._toSort(item);
     }
     if (count === item.count) return false;
 
     this._wasted += item.count;
     this._place(item, count);
-    this._indexDirty = true;
+    this._toSort(item);
     return true;
   }
 
@@ -478,6 +520,7 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
     }
     item.first = this._end;
     item.count = count;
+    item.indexAt = -1;    // its triangles' indices are of other vertices now
     this._end += count;
   }
 
@@ -490,7 +533,7 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
   protected _pack(capacity: number): void {
     const floatsPer = this._floatsPer;
     const bytesPer = this._bytesPer;
-    const byFirst = this._items.slice().sort((a, b) => a.first - b.first);
+    const byFirst = [...new Set(this._items)].sort((a, b) => a.first - b.first);   // (a reordered one is there twice)
     const isSameSize = (capacity === this._capacity);
     const floats = isSameSize ? this._floats : new Float32Array(capacity * floatsPer);
     const bytes = isSameSize ? this._bytes : new Uint8Array(capacity * bytesPer);
@@ -502,6 +545,10 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
         // (Within one array this moves towards the start, which `set` gets right.)
         floats.set(this._floats.subarray(item.first * floatsPer, (item.first + item.count) * floatsPer), end * floatsPer);
         bytes.set(this._bytes.subarray(item.first * bytesPer, (item.first + item.count) * bytesPer), end * bytesPer);
+        if (item.first !== end) {
+          item.indexAt = -1;
+          this._firstChange = 0;   // (its triangles move: the index buffer is built again from the start)
+        }
         item.first = end;
       }
       end += item.count;
@@ -542,46 +589,137 @@ export abstract class BatchMesh extends PIXI.Mesh<PIXI.Geometry, PIXI.Shader> {
 
 
   /**
+   * Has a thing put in its place in the drawing order again when the index buffer is next built:
+   * it's new, its `order` changed, or its triangles did. It goes at the end of `_items` (once).
+   * @param item - The thing
+   */
+  protected _toSort(item: BatchMeshItem): void {
+    if (!item.unsorted) {
+      item.unsorted = true;
+      this._items.push(item);
+    }
+    this._indexDirty = true;
+  }
+
+
+  /**
+   * Puts `_items` in the order they're drawn: by `order`, and of equal ones in the order they were
+   * added (`seq`). It takes out the removed ones, sorts the ones added or reordered since the last
+   * time (usually a few), and merges them in, in one pass. (Sorting them all again, as it did,
+   * cost a glide on a Surface Pro 4 150 ms.)
+   * @return The things, in drawing order
+   */
+  protected _sortItems(): BatchMeshItem[] {
+    const items = this._items;
+    const sortedCount = this._sortedCount;
+    if (sortedCount === items.length && !this._removed) return items;
+
+    const before = (a: BatchMeshItem, b: BatchMeshItem) => (a.order - b.order) || (a.seq - b.seq);
+    const added = items.slice(sortedCount).filter(item => item.batch === this).sort(before);
+    const sorted: BatchMeshItem[] = [];
+    let firstChange = Infinity;    // (where the first one is taken out or put in)
+    let j = 0;
+    for (let i = 0; i < sortedCount; i++) {
+      const item = items[i];
+      if (item.batch !== this || item.unsorted) {   // removed, or to be put in again (it's among `added`)
+        if (firstChange === Infinity) firstChange = sorted.length;
+        continue;
+      }
+      while (j < added.length && before(added[j], item) < 0) {
+        if (firstChange === Infinity) firstChange = sorted.length;
+        sorted.push(added[j++]);
+      }
+      sorted.push(item);
+    }
+    if (j < added.length && firstChange === Infinity) firstChange = sorted.length;
+    while (j < added.length) {
+      sorted.push(added[j++]);
+    }
+    for (const item of added) {
+      item.unsorted = false;
+    }
+    for (let i = sortedCount; i < items.length; i++) {
+      items[i].unsorted = false;     // (the removed ones too)
+    }
+
+    this._firstChange = Math.min(this._firstChange, firstChange);
+    this._items = sorted;
+    this._sortedCount = sorted.length;
+    this._removed = false;
+    return sorted;
+  }
+
+
+  /**
    * Builds the index buffer: every thing's triangles, in the order they're drawn. (Those of
    * the hidden ones too: the shader draws nothing for them, and showing one changes nothing here.)
+   * Only what changed is written: the triangles before the first change stay where they are
+   * (`_firstChange`), the things after it that didn't change are copied in runs from where they
+   * were (a native copy), and only the new and changed things' triangles are written one by one.
+   * Only from the first change on is sent to the GPU. (It was all written and sent on every
+   * change: in a glide on a Surface Pro 4, 43 million indices, 600 ms.)
    */
   protected _buildIndices(): void {
-    let items = this._items;
-    if (this._removed) {
-      items = this._items = items.filter(item => item.batch === this);
-      this._removed = 0;
-    }
-    if (this._sortDirty) {
-      items.sort((a, b) => a.order - b.order);   // (a stable sort: equal ones stay in the order they were added)
-      this._sortDirty = false;
-    }
+    const items = this._sortItems();
+    const built = this._builtCount;
+    const total = this._indexTotal;
 
-    let total = 0;
-    for (const item of items) {
-      total += item.indices.length;
-    }
+    // What stays where it is: the things before the first change
+    let i = Math.min(this._firstChange, items.length);
+    const last = items[i - 1];
+    const kept = last ? last.indexAt + last.indices.length : 0;
+    let k = kept;
 
-    let indices = this._indices;
-    if (indices.length < total) {
+    // The rest is copied from what was built, or written. (From a copy of it, since runs move.)
+    const old = this._indices;
+    let indices = old;
+    let source = old;
+    if (old.length < total) {
       indices = this._indices = new Uint32Array(PIXI.nextPow2(total));
+      indices.set(old.subarray(0, kept));
+    } else if (i < items.length && built > kept) {
+      if (_scratch.length < built) {
+        _scratch = new Uint32Array(PIXI.nextPow2(built));
+      }
+      _scratch.set(old.subarray(kept, built), kept);
+      source = _scratch;
     }
 
-    let k = 0;
-    for (const item of items) {
+    let runFrom = 0;
+    let runTo = 0;
+    let runAt = 0;
+    for (; i < items.length; i++) {
+      const item = items[i];
       const own = item.indices;
       const count = own.length;
-      const first = item.first;
-      for (let i = 0; i < count; i++) {
-        indices[k + i] = own[i] + first;
+      if (item.indexAt >= 0) {
+        if (item.indexAt !== runTo || runTo === runFrom) {
+          if (runTo > runFrom) indices.set(source.subarray(runFrom, runTo), runAt);
+          runFrom = item.indexAt;
+          runTo = runFrom;
+          runAt = k;
+        }
+        runTo += count;
+      } else {
+        if (runTo > runFrom) indices.set(source.subarray(runFrom, runTo), runAt);
+        runFrom = runTo = 0;
+        const first = item.first;
+        for (let n = 0; n < count; n++) {
+          indices[k + n] = own[n] + first;
+        }
       }
+      item.indexAt = k;
       k += count;
     }
+    if (runTo > runFrom) indices.set(source.subarray(runFrom, runTo), runAt);
 
     this.geometry.indexCount = total;
+    this._builtCount = total;
+    this._firstChange = Infinity;
     if (this._indexBuffer.data !== indices) {
       this._indexBuffer.data = indices;
-    } else if (total > 0) {
-      this._indexBuffer.update(total * 4, 0);
+    } else if (total > kept) {
+      this._indexBuffer.update((total - kept) * 4, kept * 4);
     }
     this._indexDirty = false;
   }

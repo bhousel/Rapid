@@ -79,9 +79,9 @@ const runs = Math.max(1, parseInt(values.runs, 10) || 9);
 const setup = values.setup ? `(async () => {\n${readFileSync(values.setup, 'utf8')}\n})()` : null;
 
 
-const cdpURL = 'http://127.0.0.1:9222';
+const cdpURL = process.env.RAPID_CDP_URL || 'http://127.0.0.1:9222';
 const browser = await chromium.connectOverCDP(cdpURL).catch(() => {
-  console.error(styleText('redBright', `No Chrome at ${cdpURL}. Start one with \`bun run start:chrome\`.`));
+  console.error(styleText('redBright', `No Chrome at ${cdpURL}. Start one with \`bun run start:chrome\`, or set RAPID_CDP_URL to another device's.`));
   process.exit(1);
 });
 

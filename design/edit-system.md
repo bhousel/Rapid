@@ -84,6 +84,19 @@ That assumption didn't hold up, and comments about it are scattered around the c
   this happens. (Since November 2026, [`graph-geometry.md`](graph-geometry.md) steps 6, 8 and 10:
   a merge rebuilds those relations' shapes, nothing is touched, and the renderer redraws what's a
   different object.)
+- **A merge keeps the props it's given** (Nov 2026). Data elements copy their props, so that
+  nothing else holds them, and `structuredClone` was most of what making a node cost (7 µs on a
+  Surface Pro 4). Props fresh from a parser have no other holder, so `merge()` makes its entities
+  with them as they are (`createOsmEntity(context, props, true)`), and its callers mustn't change
+  them afterwards. Other copies use a quick deep copy of plain data (`OsmEntity._cloneProps`).
+- **A tile is merged a slice at a time** (`mergeAsync()`, Nov 2026). A tile's merge in one task was
+  40 to 90 ms on a Surface Pro 4, a freeze of its own. `Context.loadTiles()` merges tiles over
+  several scheduler tasks, each as much as fits in what's left of a tick (4 to 12 ms), and each a
+  `merge()` of whole pieces: a way with all its nodes, a relation with its members, a node on no
+  way. A node that a way in a later slice shares is merged again with it (skipped, but in that
+  slice's `merge` event), as a tile repeats the nodes of a way from another tile, so that it's
+  drawn again for its new way. Relations go last. A reset drops what's left. `merge()` stays
+  synchronous for everything else (an entity loaded on its own, the uploader, tests).
 - **Three graphs, not one.** `base`, `stable` and `staging` each have a spatial cache, and the system
   works hard to keep the right things redrawn after edits, undo, redo and merges. (Since graph-geometry
   step 9, one base index plus small local indexes for stable and staging, searchable for any graph.)

@@ -4,6 +4,11 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## November 2026
 
+- **Rapid recovers from a lost WebGL context again** (Nov 27 2026, `remote-devices`) — it had stopped:
+  a batch of glows was destroyed with its batch and again with its container (Pixi's `Mesh` throws
+  the second time), and `PixiScene.reset()` kept containers from the destroyed stage. An e2e test
+  loses the context and checks the features are drawn again.
+
 - **Every data layer works like the OSM layer** (Nov 25 2026, PR #13, `graphics-system-log.md`
   sections 16 to 20) — the photo, detection, QA, Rapid, custom data and GeoScribble layers draw in
   batches, find their own features under the pointer, keep their features while the view moves,

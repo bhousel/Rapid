@@ -250,20 +250,26 @@ export class SpatialSystem extends AbstractSystem {
     let change: SpatialChange | undefined;
 
     // (Items are inserted after the loop, so a repeated id would otherwise be inserted twice.)
+    // (As few lookups as there can be for each item: a merge writes tens of thousands.)
     const toInsert = new Map<BoxID, SpatialItem>();
     for (const item of utilIterable(items)) {
       if (!item) continue;
-      const existing = cache.items.get(item.id);
+      const id = item.id;
+      const existing = cache.items.get(id);
       if (existing) {
         change ??= this._changeOf(spatialID);
-        change.changedIDs.add(item.id);
+        change.changedIDs.add(id);
         this._extendBox(replaced, existing);
+        if (toInsert.get(id) === existing) {
+          toInsert.delete(id);    // repeated in this write: it isn't in the index yet
+        } else if (this._hasValidBox(existing)) {
+          cache.rbush.remove(existing);
+        }
+        cache.items.delete(id);   // (so that the new one comes last, as a new item does)
       }
-      this._removeItem(cache, item.id);
-      toInsert.delete(item.id);
-      cache.items.set(item.id, item);
+      cache.items.set(id, item);
       if (this._hasValidBox(item)) {
-        toInsert.set(item.id, item);
+        toInsert.set(id, item);
         this._extendBox(added, item);
       }
     }
@@ -300,17 +306,21 @@ export class SpatialSystem extends AbstractSystem {
 
       // (A node's box is its location: asking for its geometry would build and keep one for
       // every node there is, see `OsmNode.worldCoord`.)
-      let bbox: BBox;
+      // (Each item is one literal, all of one shape: a merge makes thousands.)
       if (d instanceof OsmNode) {
         const coord = d.worldCoord();
-        bbox = coord ? { minX: coord[0], minY: coord[1], maxX: coord[0], maxY: coord[1] } : { minX: NaN, minY: NaN, maxX: NaN, maxY: NaN };
+        const x = coord ? coord[0] : NaN;
+        const y = coord ? coord[1] : NaN;
+        items.push({ id: d.id, contents: d, minX: x, minY: y, maxX: x, maxY: y });
       } else {
         const geoms = graph ? graph.geometry(d as OsmEntity) : d.geoms;
         const extent = geoms.world?.extent;
-        bbox = extent?.bbox() ?? { minX: NaN, minY: NaN, maxX: NaN, maxY: NaN };
+        if (extent) {
+          items.push({ id: d.id, contents: d, minX: extent.min[0], minY: extent.min[1], maxX: extent.max[0], maxY: extent.max[1] });
+        } else {
+          items.push({ id: d.id, contents: d, minX: NaN, minY: NaN, maxX: NaN, maxY: NaN });
+        }
       }
-      const item = Object.assign({ id: d.id, contents: d }, bbox) as SpatialItem;
-      items.push(item);
     }
 
     this.replaceItems(spatialID, items);

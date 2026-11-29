@@ -148,12 +148,14 @@ export class AtlasAllocator {
     item.texture = null;
     slab.items.delete(uid);
 
-//    // no items left, free the slab (unless it's the first slab)
-//    if (!slab.items.size && slab !== this.slabs[0]) {
-//      slab.destroy();
-//      slab.items = null;
-//      slab.binPacker = null;
-//    }
+    // No items left: destroy the slab, unless it's the first one (point batches draw from that one).
+    // The bin packer fragments, so a slab can refuse a texture while it's nearly empty, and another is
+    // made: labels coming and going made a new 4096 slab every few hundred labels. Kept, they added
+    // 64 MB of texture each (twice that in ANGLE's Direct3D 11) for the rest of the session.
+    if (!slab.items.size && slab !== this.slabs[0]) {
+      this.slabs.splice(this.slabs.indexOf(slab), 1);
+      slab.destroy();
+    }
   }
 
 
@@ -247,7 +249,6 @@ export class AtlasTextureSource extends PIXI.TextureSource<PIXI.BufferSourceOpti
       antialias: false,
       autoGarbageCollect: false,
       autoGenerateMipmaps: false,
-      dimensions: '2d',
       format: 'rgba8unorm',
       height: size,
       label: label,

@@ -225,6 +225,18 @@ export class PropMatcher {
 
 
   /**
+   * Whether this matcher looks at the given key: its value can change what `matches()` returns.
+   * @param key - A property key
+   * @return `true` if this matcher matches on that key
+   */
+  public looksAt(key: string): boolean {
+    if (this.keyOp === '~') return this._keyRegex!.test(key);
+    if (this._keySet) return this._keySet.has(key);
+    return this.key === key;
+  }
+
+
+  /**
    * The value to compare against.
    * Returns the resolved value (after var() resolution) if available, otherwise the raw value.
    * @return  Resolved or raw comparison value

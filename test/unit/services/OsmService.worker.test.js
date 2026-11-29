@@ -2,12 +2,16 @@ import { afterEach, describe, it, mock } from 'bun:test';
 import { assert } from 'chai';
 
 import * as WORKER from '../../../modules/services/OsmService.worker.ts';
+import { unpackElements } from '../../../modules/data/parsers/packElements.ts';
+import { TRANSFER } from '../../../modules/util/transfer.ts';
 import { n1 as jsonN1, n2 as jsonN2 } from '../data/parsers/OsmJSONParser.sample.js';
 import { n1 as xmlN1, n2 as xmlN2 } from '../data/parsers/OsmXMLParser.sample.js';
 
 
 describe('OsmService.worker listeners', () => {
   const signal = new AbortController().signal;
+  // What was parsed: the elements come packed (see `packElements`), the rest as they were
+  const parsedData = result => [...result.value.data, ...(result.value.packed ? unpackElements(result.value.packed) : [])];
   let originalFetch;
 
   afterEach(() => {
@@ -45,7 +49,8 @@ describe('OsmService.worker listeners', () => {
       assert.isTrue(result.ok);
       assert.isObject(result.value);
       assert.isArray(result.value.data);
-      assert.isAbove(result.value.data.length, 0, 'should parse at least one element');
+      assert.isAbove(parsedData(result).length, 0, 'should parse at least one element');
+      assert.isNotEmpty(result[TRANSFER], 'the packed elements\' buffers are transferred');
     });
 
     it('passes parser options through', async () => {
@@ -111,7 +116,8 @@ describe('OsmService.worker listeners', () => {
       assert.isTrue(result.ok);
       assert.isObject(result.value);
       assert.isArray(result.value.data);
-      assert.isAbove(result.value.data.length, 0, 'should parse at least one element');
+      assert.isAbove(parsedData(result).length, 0, 'should parse at least one element');
+      assert.isNotEmpty(result[TRANSFER], 'the packed elements\' buffers are transferred');
     });
   });
 
@@ -208,7 +214,7 @@ describe('OsmService.worker listeners', () => {
           format: 'json',
         }, signal);
         assert.isTrue(result.ok);
-        counts.push(result.value.data.length);
+        counts.push(parsedData(result).length);
       }
 
       assert.deepEqual(counts, [1, 1]);

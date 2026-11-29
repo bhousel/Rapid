@@ -828,6 +828,71 @@ describe('StyleSystem', () => {
       assert.strictEqual(result.stroke.color, 0x998888);
     });
 
+    it('returns a copy each time, which the caller can change', () => {
+      _styles.styleMatch({ highway: 'footway' }, 'line');   // (now it's been matched before)
+      const first = _styles.styleMatch({ highway: 'footway' }, 'line');
+      first.stroke.color = 0x000000;
+      first.stroke.dash.push(99);
+      first.lineMarker = { image: 'oneway' };
+
+      const second = _styles.styleMatch({ highway: 'footway' }, 'line');
+      assert.notStrictEqual(second, first);
+      assert.strictEqual(second.stroke.color, 0x998888);
+      assert.deepEqual(second.stroke.dash, [6, 6]);
+      assert.notDeepEqual(second.lineMarker, { image: 'oneway' });
+    });
+
+    it('shares a match among features that differ only in tags that nothing reads', () => {
+      const before = _styles._matchCache.size;
+      const a = _styles.styleMatch({ amenity: 'cafe', name: 'A' }, 'point');
+      const b = _styles.styleMatch({ amenity: 'cafe', name: 'B', website: 'https://example.com' }, 'point');
+      assert.strictEqual(_styles._matchCache.size, before + 1);
+      assert.deepEqual(b, a);
+    });
+
+    it('keeps apart features that differ in a lifecycle prefix, as a value or in a key', () => {
+      _styles.styleMatch({ some_random_tag: 'xyz' });
+      assert.deepEqual(_styles.styleMatch({ some_random_tag: 'proposed' }).stroke.dash, [7, 3]);
+      _styles.styleMatch({ 'other:amenity': 'cafe' });
+      assert.deepEqual(_styles.styleMatch({ 'demolished:amenity': 'cafe' }).stroke.dash, [7, 3]);
+    });
+
+    it('counts the tags that suggestion presets score on only for features that can match one', () => {
+      const styles = new Rapid.StyleSystem(context);
+      styles.resetAll();
+      styles.merge(sample.styleMatchData);
+      const generic = { props: { suggestion: false }, tags: { amenity: 'cafe' }, addTags: { amenity: 'cafe' } };
+      const brand = { props: { suggestion: true }, tags: { amenity: 'cafe', 'brand:wikidata': 'Q1' }, addTags: { amenity: 'cafe', 'brand:wikidata': 'Q1', name: 'Brand' } };
+      const schema = context.systems.schema;
+      const getScope = schema.getScope;
+      schema.getScope = () => ({
+        matchIndex: new Map([['point', { amenity: { cafe: [generic, brand] }, 'brand:wikidata': { Q1: [brand] } }]]),
+        variables: new Map()
+      });
+      try {
+        const matchKeys = styles._getMatchKeys('osm');
+        assert.isTrue(matchKeys.keys.has('amenity'));
+        assert.isFalse(matchKeys.keys.has('name'));
+        assert.deepEqual([...matchKeys.gateKeys], ['brand:wikidata']);
+        assert.deepEqual([...matchKeys.gatedKeys], ['name']);
+      } finally {
+        schema.getScope = getScope;
+      }
+    });
+
+    it('matches again after the style changes', () => {
+      const styles = new Rapid.StyleSystem(context);
+      styles.resetAll();
+      styles.merge(sample.styleMatchData);
+      assert.strictEqual(styles.styleMatch({ highway: 'motorway' }).stroke.color, 0xcf2081);
+
+      styles.merge({
+        assetID: 'custom-motorway',
+        scopes: [{ scope: 'osm', styles: { motorway: { stroke: { width: 8, color: 0x123456 } } } }]
+      });
+      assert.strictEqual(styles.styleMatch({ highway: 'motorway' }).stroke.color, 0x123456);
+    });
+
     describe('bridge/tunnel/embankment overrides', () => {
       it('increases casing width for bridges', () => {
         const base = _styles.styleMatch({ highway: 'motorway' });

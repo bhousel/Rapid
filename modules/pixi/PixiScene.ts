@@ -200,11 +200,21 @@ export class PixiScene extends EventEmitter {
   /**
    * Replace any Pixi objects and internal state.
    * Also calls each Layer's `reset' method to do the same for that layer.
+   * @param keepClasses - Keep the classes on data (what's selected, hovered…), as when Pixi is
+   *   replaced for a new pixel ratio and the mode stays
    */
-  public reset(): void {
+  public reset(keepClasses = false): void {
     const gfx = this.gfx;
     const origin = gfx.origin;
     if (!origin) return;   // need the `origin` container to exist first
+
+    // After a lost WebGL context, the old stage was destroyed with everything in it.
+    for (const container of this._worldContainers) {
+      if (container.destroyed) this._worldContainers.delete(container);
+    }
+    for (const [groupID, container] of this.groups) {
+      if (container.destroyed) this.groups.delete(groupID);
+    }
 
     // Ensure that Group Containers have been added to the `origin`.
     // Groups are pre-established Containers that the Layers can add
@@ -243,8 +253,10 @@ export class PixiScene extends EventEmitter {
       }
     });
 
-    this._dataHasClass.clear();       // maybe don't clear this (should pseudo css survive a reset?)
-    this._classHasData.clear();       // maybe don't clear this (should pseudo css survive a reset?)
+    if (!keepClasses) {
+      this._dataHasClass.clear();       // maybe don't clear this (should pseudo css survive a reset?)
+      this._classHasData.clear();       // maybe don't clear this (should pseudo css survive a reset?)
+    }
 
     // Reset/setup render layers.  (Each layer releases the spatial containers it asked for.)
     for (const layer of this.layers.values()) {

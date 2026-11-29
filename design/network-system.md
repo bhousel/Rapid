@@ -70,6 +70,12 @@ The envelope carries the real HTTP status in all cases — success, HTTP error, 
 
 All worker listeners (`network:fetchAndParse*`, `osmService:fetchAndParse`) return envelopes.  The main-thread fallback path does too, via `fetchEnvelope()` in `util/fetch_response.ts`.
 
+### What crosses the worker boundary
+
+A message from a worker is copied, and the main thread rebuilds every object in it. For a tile of OSM data that's thousands of elements, each a props object, a `loc` and `tags`: in a glide on a Surface Pro 4, 215 to 250 ms of the main thread, in tasks of their own. So `osmService:fetchAndParse` packs the elements it parsed (`packElements()` in `data/parsers/packElements.ts`): every string once, in one string, and everything else in typed arrays, which it transfers instead of copying. `OsmService.loadFromAPI` makes the elements again (`unpackElements()`), the same props a parser makes, before its callback sees them: 20 ms for that glide, where receiving the message had been 230. (Elements with a prop that isn't a string, a number, a boolean or a date go as they are.)
+
+A listener names the buffers to transfer under the `TRANSFER` symbol on its result (`util/transfer.ts`), and the worker passes them to `postMessage`. A property keyed by a symbol isn't part of the message, and the main-thread fallback ignores it.
+
 ### Outcome Tracking (`_completed`)
 
 ```typescript

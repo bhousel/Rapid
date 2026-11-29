@@ -98,7 +98,9 @@ interface TransformEase {
  * - `draw`            Fires after a frame's DRAW phase (not after an animation draw)
  * - `move`            Fires after the map's transform has changed (can fire frequently)
  *                     ('move' is mostly for when you want to update some content that floats over the map)
- * - `statuschange`    Fires on status changes, receives 'contextlost' or 'contextrestored'
+ * - `statuschange`    Fires on status changes, receives 'contextlost' or 'contextrestored', or 'replaced'
+ *                     (Pixi was replaced: for a new pixel ratio, when the window moved to another display
+ *                     or the browser zoomed, or to draw into the minimap's canvas or stop, `setMultiView()`)
  */
 export class GraphicsSystem extends AbstractSystem {
   /** Whether to render at full quality (may drop to false when performance degrades) */
@@ -165,6 +167,18 @@ export class GraphicsSystem extends AbstractSystem {
   protected _isContextLost: boolean;
   /** Callback that resumes the GraphicsSystem after a WebGL context restore */
   protected _unpauseFn: (() => void) | null;
+  /** Whether Pixi is being replaced (after a lost context, or for a new pixel ratio) */
+  protected _isReplacing: boolean;
+  /** Whether the current Pixi renderer was made with antialiasing */
+  protected _antialias: boolean;
+  /** The screen's pixel ratio when the current Pixi renderer was made */
+  protected _pixelRatio: number;
+  /** Whether Pixi should be made to draw into other canvases too (the minimap's), see `setMultiView()` */
+  protected _multiView: boolean;
+  /** Whether the current Pixi renderer was made with `multiView` */
+  protected _pixiMultiView: boolean;
+  /** Settles when the Pixi being made by `_replacePixiAsync()` is drawing (`true`), or failed (`false`) */
+  protected _replacePromise: Promise<boolean> | null;
   /** The remembered layers that were shown at the last 'layerchange', in `REMEMBERED_LAYER_IDS` order */
   protected _shownLayerIDs: Set<LayerID>;
   /** The remembered layers to show when settings have none saved (the layers' own defaults) */
@@ -257,6 +271,12 @@ export class GraphicsSystem extends AbstractSystem {
     this._handleGLContextRestored = this._handleGLContextRestored.bind(this);
     this._isContextLost = false;
     this._unpauseFn = null;
+    this._isReplacing = false;
+    this._antialias = false;
+    this._pixelRatio = 1;
+    this._multiView = false;
+    this._pixiMultiView = false;
+    this._replacePromise = null;
 
     // Schedule an immediate redraw whenever this system is resumed.
     this.on('resumed', () => { this.immediateRedraw(); });
@@ -496,6 +516,11 @@ export class GraphicsSystem extends AbstractSystem {
     if (!this._started || this._paused) return;
 
     // console.log('FPS=' + (1000 / deltaMS).toFixed(1));
+
+    if (globalThis.devicePixelRatio !== this._pixelRatio) {
+      this._pixelRatioChanged();
+      if (this._paused) return;   // Pixi is being replaced
+    }
 
     // Give Pixi's own scheduler its turn (see the constructor): it's what frees the GPU
     // resources that nothing has drawn for a while, and it checks the clock itself.
@@ -1283,6 +1308,62 @@ export class GraphicsSystem extends AbstractSystem {
 
 
   /**
+   * The resolution and antialiasing to make Pixi's renderer with, for the screen's pixel ratio now.
+   * Antialiasing is off where there are 2 or more pixels to a CSS pixel: the steps it smooths are
+   * too small to see there, and on an Intel HD 515 it was half of what the GPU spent on a frame
+   * (Surface Pro 4, Nov 2026, `design/graphics-system-log.md`).
+   * @return The renderer's `resolution` and `antialias`
+   */
+  protected _quality(): { resolution: number, antialias: boolean } {
+    const pixelRatio = globalThis.devicePixelRatio ?? 1;
+    return {
+      resolution: this.highQuality ? pixelRatio : 1,
+      antialias: this.highQuality && pixelRatio < 2
+    };
+  }
+
+
+  /**
+   * Called when the screen's pixel ratio isn't the one Pixi was made for: the window moved to a
+   * display with another density, or the browser zoomed. Replaces Pixi if its renderer should have
+   * another resolution or antialiasing now. (Antialiasing is chosen when the WebGL context is made.)
+   * `_tick()` compares the ratios. (A `matchMedia()` listener would do it without looking on every
+   * tick, but Chromium didn't send it its change in a headless test.)
+   */
+  protected _pixelRatioChanged(): void {
+    this._pixelRatio = globalThis.devicePixelRatio ?? 1;   // not again for this ratio
+    if (!this.pixi || this._isContextLost || this._isReplacing) return;
+
+    const quality = this._quality();
+    if (quality.resolution === this.pixi.renderer.resolution && quality.antialias === this._antialias) return;
+
+    this._replacePixiAsync({ keepClasses: true })
+      .then(drawing => { if (drawing) this.emit('statuschange', 'replaced'); });
+  }
+
+
+  /**
+   * Says whether Pixi should draw into other canvases too: the minimap's, while it's shown.
+   * Pixi's `multiView` makes that possible by drawing every frame into a hidden canvas and copying it
+   * onto the map's. On a Surface Pro 4 that copy was what most long ticks of a glide waited for
+   * (Seattle 21 of 240 with it, 6 without), so it's on only while something needs it. Changing it
+   * makes Pixi again (`_replacePixiAsync()`), and emits `statuschange` with 'replaced'.
+   * @param multiView - `true` while something draws into a canvas of its own with this renderer
+   * @return Promise settled when Pixi draws with it
+   */
+  public setMultiView(multiView: boolean): Promise<void> {
+    this._multiView = multiView;
+
+    return (this._replacePromise ?? Promise.resolve())   // after a replacement that's under way
+      .then(() => {
+        if (!this.pixi || this._isContextLost || this._pixiMultiView === this._multiView) return;
+        return this._replacePixiAsync({ keepClasses: true })
+          .then(drawing => { if (drawing) this.emit('statuschange', 'replaced'); });
+      });
+  }
+
+
+  /**
    * Initializes the Pixi Application
    * @return  Promise resolved when this Pixi has completed initialization
    */
@@ -1316,11 +1397,22 @@ export class GraphicsSystem extends AbstractSystem {
         break;
     }
 
+    // For testing on weak hardware, `quality=low` starts at the quality Rapid falls back to after
+    // losing its WebGL context: no antialiasing, and one canvas pixel per CSS pixel.
+    if (urlhash?.initialHashParams.get('quality') === 'low') {
+      this.highQuality = false;
+    }
+
+    const quality = this._quality();
+    this._antialias = quality.antialias;
+    this._pixelRatio = globalThis.devicePixelRatio ?? 1;
+    this._pixiMultiView = this._multiView;
+
     const options = {
       // Pixi 8.22+ turns on its accessibility layer when Tab is pressed, and then walks the scene every
       // tick. Rapid's scene has no accessible objects, and Tab is for moving between the UI's fields.
       accessibilityOptions: { activateOnTab: false },
-      antialias: this.highQuality,
+      antialias: quality.antialias,
       autoDensity: this.highQuality,
       autoStart: false,     // Avoid the ticker
       canvas: this.surface,
@@ -1336,12 +1428,12 @@ export class GraphicsSystem extends AbstractSystem {
         wheel: false
       },
       gcActive: true,
-      multiView: true,   // Needed for minimap
+      multiView: this._multiView,   // only while the minimap is shown, see `setMultiView()`
       powerPreference: 'high-performance' as const,
       preference: renderPreference,
       preferWebGLVersion: renderGLVersion,
       preserveDrawingBuffer: true,
-      resolution: this.highQuality ? window.devicePixelRatio : 1,
+      resolution: quality.resolution,
       sharedLoader: true,
       sharedTicker: false,  // Avoid the ticker
       useBackBuffer: false
@@ -1355,8 +1447,9 @@ export class GraphicsSystem extends AbstractSystem {
   /**
    * Steps to run after Pixi has completed initialization.
    * Set up scene, events, textures, stage, etc.
+   * @param keepClasses - When replacing Pixi, keep the scene's classes (what's selected, hovered…)
    */
-  protected _afterPixiInit(): void {
+  protected _afterPixiInit(keepClasses = false): void {
     if (this.stage) return;   // done already?
 
     // Watch for WebGL context loss on context canvas - Rapid#1658
@@ -1428,7 +1521,7 @@ export class GraphicsSystem extends AbstractSystem {
     if (!this.scene) {
       this.scene = new PixiScene(this);
     } else {
-      this.scene.reset();
+      this.scene.reset(keepClasses);
     }
 
     if (!this.textureManager) {
@@ -1502,10 +1595,34 @@ export class GraphicsSystem extends AbstractSystem {
 
     scheduler.cancel('gfx-restore-context');  // cancel any pending timeout
 
-    Promise.resolve()
+    this._replacePixiAsync({ keepClasses: false })
+      .then(drawing => { if (drawing) this.emit('statuschange', 'contextrestored'); });
+  }
+
+
+  /**
+   * Replaces the Pixi Application and everything made with it: after a lost WebGL context, or for
+   * a new pixel ratio. The scene, the layers and the texture manager stay; their Pixi objects are
+   * made again. Rendering and events are paused meanwhile. One that's asked for while another is
+   * under way waits for it, and then makes Pixi again.
+   * @param options - `keepClasses`: keep what's selected, hovered and so on (a lost context entered
+   *   browse mode, so nothing is)
+   * @return Promise resolved with `true` when the new Pixi is drawing, or `false` if making it failed
+   *   (then rendering stays paused: there's nothing to draw with)
+   */
+  protected _replacePixiAsync(options: { keepClasses: boolean }): Promise<boolean> {
+    const context = this.context;
+    const before = this._replacePromise ?? Promise.resolve(true);
+
+    this._isReplacing = true;
+    this._unpauseFn ??= this.pause();   // stop rendering — _tick will return early while paused
+    this.eventManager?.disable();       // stop listening for events
+
+    const promise: Promise<boolean> = before
       .then(() => this._destroyPixi())
+      .then(() => this._replaceSurface())
       .then(() => this._initPixiAsync())
-      .then(() => this._afterPixiInit())
+      .then(() => this._afterPixiInit(options.keepClasses))
       .then(() => {
         // We just replaced the texture manager, so we have to tell it about the available SVG icons.
         const $container: D3Selection = context.container();
@@ -1519,11 +1636,42 @@ export class GraphicsSystem extends AbstractSystem {
           });
 
         this._isContextLost = false;
-        this.eventManager?.enable();   // resume listening
-        this._unpauseFn!();            // resume rendering — _tick will run again on the next tick
-        this._unpauseFn = null;
-        this.emit('statuschange', 'contextrestored');
+        return true;
+      })
+      .catch((err: Error) => {
+        console.error(err);  // eslint-disable-line no-console
+        return false;
+      })
+      .then(drawing => {
+        if (this._replacePromise !== promise) return drawing;   // another replacement follows this one
+        this._isReplacing = false;
+        this._replacePromise = null;
+        if (drawing) {
+          this.eventManager?.enable();   // resume listening
+          this._unpauseFn?.();           // resume rendering — _tick will run again on the next tick
+          this._unpauseFn = null;
+        }
+        return drawing;
       });
+
+    return this._replacePromise = promise;
+  }
+
+
+  /**
+   * Puts a new `<canvas>` where the map's is, for a new Pixi to draw into. A canvas keeps the kind of
+   * context it was first asked for: with `multiView` Pixi draws in a hidden WebGL canvas and copies
+   * onto the map's with a 2D context, without it the map's canvas is the WebGL one.
+   * (The event manager is disabled meanwhile, and adds its listeners to the new one.)
+   */
+  protected _replaceSurface(): void {
+    const prev = this.surface;
+    const surface = document.createElement('canvas');
+    for (const attr of prev.attributes) {
+      surface.setAttribute(attr.name, attr.value);   // class, style, tabindex
+    }
+    prev.replaceWith(surface);
+    this.surface = surface;
   }
 
 

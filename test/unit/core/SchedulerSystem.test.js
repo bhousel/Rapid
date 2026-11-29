@@ -126,6 +126,27 @@ describe('SchedulerSystem', () => {
       });
     });
 
+    // A task with a lot to do asks how much of the tick it can still use (the validator does).
+    describe('timeRemaining', () => {
+      it('is 0 outside a task', () => {
+        assert.strictEqual(_scheduler.timeRemaining(), 0);
+      });
+
+      it('is what\'s left of the tick in an idle task, and no more than the tick', async () => {
+        let remaining;
+        await _scheduler.scheduleIdleTask(() => { remaining = _scheduler.timeRemaining(); });
+        assert.isAtLeast(remaining, 0);
+        assert.isAtMost(remaining, _scheduler.targetTickTime);
+        assert.strictEqual(_scheduler.timeRemaining(), 0);
+      });
+
+      it('is Infinity in an urgent task', async () => {
+        let remaining;
+        await _scheduler.schedule(() => { remaining = _scheduler.timeRemaining(); }, { priority: 'urgent' });
+        assert.strictEqual(remaining, Infinity);
+      });
+    });
+
     describe('scheduleIdleTask', () => {
       it('executes a task and resolves the returned promise', async () => {
         let executed = false;

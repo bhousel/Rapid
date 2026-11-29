@@ -32,6 +32,49 @@ Still to do:
   on the fork are left to look at. `esm-deps` (local) is merged.
 - **`RELEASE.md`** still describes Facebook's release flow (`deploy.yml`, facebook/Rapid links).
 
+## Active: measuring on weak hardware (`remote-devices` branch)
+For the backlog's "frame budgets are first guesses" and the untested `AnimationPacer`. The device is a
+Surface Pro 4 (Core m3-6Y30, Intel HD 515, 4 GB, 2736×1824 at 2x, no fan, Windows 10 22H2); its
+touchscreen is disabled for ghost touches. The branch lets `cdp`, `measure` and `compare` drive Chrome
+on another device (`RAPID_CDP_URL`), and the server listen on the LAN (`RAPID_HOST=0.0.0.0`, then
+only `dist/` and `test/`). Setup is in AGENTS.md, "Testing on Other Devices". It works on the Surface
+(Chrome 158, ANGLE D3D11 on the HD 515, window 1368×785 at 2x).
+
+The numbers and what came of them are in `design/graphics-system-log.md` section 22. Done on the
+branch: antialiasing off at a pixel ratio of 2 or more (half the Surface's GPU time, no visible
+change), Pixi replaced when the ratio changes, `quality=low`, and recovery from a lost context
+(broken since the glows). Done since: labels drawn in a 2D canvas (no `readPixels`), UI work on `draw` debounced, atlases at
+4096, empty atlas slabs destroyed, validator tasks use what's left of the tick
+(`scheduler.timeRemaining()`), and `multiView` only while the minimap is shown (log section 22).
+A glide into new places on the Surface: 48 long ticks of 480, from 171 to 253. Next, on the Surface:
+- **Data arriving**: `styleMatch` caches its matches and arrival chunks are sized by their cost
+  (log section 22, "What new data costs"). Left: `structuredClone` of fresh props in
+  `AbstractData`, `BatchMesh._buildIndices` rebuilding whole index buffers, `FilterSystem` matching
+  new entities, labels.
+- **Frame budgets**: swept (log section 22, "The budget sweep"). The per-frame floors are a
+  millisecond of work (`frame.mayGoOn()`), not counts; long ticks in the glide went from about 70 to
+  20 to 34, and `styleMatch`'s cache key has only the tags that matter (misses 1,850 → 480).
+  The merge went from 481 to 205 ms (log section 22, "What a merge costs"), and
+  `BatchMesh._buildIndices` from 612 to 330 ("What building index buffers costs"), and the worker
+  packs parsed elements into transferred buffers, 230 → 22 ms ("What the worker's messages cost").
+  Long ticks in the glide: about 70 of 480 at the start of the day, 19 to 20 after that.
+  Tiles merge a slice at a time (`mergeAsync`), and the rebase's bookkeeping is lighter
+  ("What's left of a merge"): no more freezes over 50 ms from merges. Shapes keep
+  their rings flat ("Way shapes, flat"): less memory, not faster. A relation that only
+  gains members keeps its parts ("Relations that only gain members"): merges 300 → 255 ms.
+  Way shapes are built without GeoJSON, segment boxes from world coordinates, `isArea()` kept,
+  a lighter container walk ("What's left of a merge, again"): merges 267 → 235 ms. Left: the
+  spatial writes (50 ms), the `merge` listeners, making entities, the pass over a batch's items after a change, a style miss's cost (presets, every
+  selector), and the `AnimationPacer` on a hover. `GeoJSONData` and `MarkerData` don't pass
+  `adopt` on yet: thread it through when a service's loader shows up in a profile.
+  `DRAW_SAME_TICK_MS` and `APP_BUDGET_MS` may one day come from the `FramePacer`; constants for now.
+  Against main, on the Surface ("The branch against main"): the glide 19 → 50 fps, long tasks'
+  time 11.6 → 0.5 s. Startup didn't change (18 s to the first view drawn): next to look at.
+- **A packer for labels** (rows of one height); the guillotine packer fragments.
+- **The minimap shown still pays the copy**: `scene.md` section 4, step 3.
+- Seen once on the Surface: a reload where startup stayed blank for minutes (backlog, "A startup
+  request that times out"). It was on Wi-Fi; tapes make the measurements independent of it.
+
 ## Rendering: what's next
 `pixi-8.23` (PR #10), `label-avoids` (PR #11), `linebuilder_refactor` (PR #12) and `graphics-sharpen`
 (PR #13, Nov 25) are merged (`completed.md`). How the renderer works is in
