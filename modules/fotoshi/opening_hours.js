@@ -1,5 +1,6 @@
 // Deliberately limited sign-text conversion, not a general opening_hours parser.
 // Consume every selected character or fail; never infer missing days or AM/PM.
+import { extraDayAliases, normalizeHoursText, normalizeScheduleLine, isHoursHeading, isAlwaysOpen, hasHoursCondition } from './opening_hours_language.js';
 const aliases = [
     ['Mo', 'monday mon lunes lun montag lundi segunda segunda-feira seg mandag'],
     ['Tu', 'tuesday tue tues dienstag di mardi mar terca terca-feira ter tirsdag martes'],
@@ -10,8 +11,11 @@ const aliases = [
     ['Su', 'sunday sun sonntag so dimanche dim domingo dom sondag']
 ];
 const days = new Map();
-for (const [day, words] of aliases) {
-    for (const word of [day.toLowerCase(), ...words.split(' ')]) days.set(word, day);
+for (const [index, [day, words]] of aliases.entries()) {
+    for (const alias of [day.toLowerCase(), ...words.split(' '), ...extraDayAliases[index].split(' ')]) {
+        const word = normalizeHoursText(alias);
+        days.set(word, days.has(word) && days.get(word) !== day ? null : day);
+    }
     const english = words.split(' ')[0];
     days.set(english + 's', day);
 }
@@ -59,19 +63,10 @@ function coveredDays(selector) {
     return covered;
 }
 
-// Normalize only explicit schedule wording, not arbitrary sign prose or exceptions.
-function normalizeScheduleLine(input) {
-    return input.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-        .replace(/ø/g, 'o').replace(/[–—−]/g, '-').replace(/\u00a0/g, ' ').trim()
-        .replace(/^ouvert(?:e|s|es)?\s+/, '').replace(/^du\s+/, '')
-        .replace(/\bde\s+(?=\d)/g, '')
-        .replace(/\b(to|bis|a|ate|au)\b/g, '-')
-        .replace(/\s+non[ -]?stop$/, '');
-}
-
 export function formatOpeningHours(input) {
     if (typeof input !== 'string' || !input.trim() || input.length > 4000) return { error: 'Select a short, complete opening-hours schedule.' };
     try {
+        if (input.split(/\r?\n/).some(line => hasHoursCondition(normalizeHoursText(line)))) throw new Error('condition');
         const normalized = input.split(/\r?\n/).map(normalizeScheduleLine).join('\n').trim();
         if (/^(?:24\s*\/\s*7|open 24 hours(?: daily)?)$/.test(normalized)) return { value: '24/7' };
         const rules = normalized.split(/[;\n]+/).map(rule => rule.trim()).filter(Boolean);
@@ -80,8 +75,7 @@ export function formatOpeningHours(input) {
         for (let index = 0; index < rules.length; index++) {
             let rule = rules[index];
             // A heading alone is harmless; never discard an unknown line.
-            if (/^(opening hours|horario|horaires|offnungszeiten)\s*:?$/.test(rule)) continue;
-            rule = rule.replace(/\b(and|und|et|e|y)\b/g, ',');
+            if (isHoursHeading(rule)) continue;
             let match = rule.match(/^(.+?)\s*:?\s+(\d.*|closed|off|ferme|fechado|geschlossen)$/);
             if (!match && index + 1 < rules.length) {
                 daySelector(rule.replace(/:$/, '')); // Only join a complete weekday line.
@@ -131,15 +125,16 @@ export function formatOpeningHoursText(input) {
     const dayStart = new RegExp(`^(?:${dayWords})(?=[\\s,.:;-]|$)`, 'i');
     let followingDay = false;
     for (let index = 0; index < lines.length; index++) {
+        const original = normalizeHoursText(lines[index]);
         const line = normalizeScheduleLine(lines[index]);
-        if (!line) continue;
         // A condition anywhere on the sign may qualify otherwise clear hours.
-        if (/\b(except|holiday|holidays|seasonal|summer|winter|appointment|feriados?|saison|feiertag|sauf|feries|vacances|rendez-vous|ete|hiver)\b/.test(line) || /^(ph|sh)\b/.test(line) || /\bon request\b/.test(line)) {
+        if (hasHoursCondition(original)) {
             return { error: 'These hours include conditions that need manual review; nothing was changed.' };
         }
-        const heading = /^(opening hours|horario|horaires|offnungszeiten)\s*:?$/.test(line);
+        const heading = isHoursHeading(original);
+        if (!line && !heading) continue;
         const startsDay = (dayStart.test(line) || /^(?:daily|every day|tous les jours|todos os dias|taglich)\b/.test(line)) && !/^we\s+(?:accept|offer|provide|are|have|do|take|deliver|speak|sell|welcome)\b/.test(line);
-        const alwaysOpen = /^(?:24\s*\/\s*7|open 24 hours(?: daily)?)$/.test(line);
+        const alwaysOpen = isAlwaysOpen(line);
         const timeLine = /^(?:\d{1,2}(?:[:.h]\d{2})?\s*(?:am|pm)?\s*[-–—−]|closed$|off$|ferme$|fechado$|geschlossen$)/.test(line);
         if (heading || startsDay || alwaysOpen || (followingDay && timeLine)) {
             if (!heading) schedule.push(lines[index]);
@@ -149,7 +144,7 @@ export function formatOpeningHoursText(input) {
             // A free-standing time range could be a lost/unsupported rule.
             const unparsedTimeRange = /(?:^|[^\d])\d{1,2}(?:[:.h]\d{2})?\s*(?:am|pm)?\s*[-–—−]\s*\d{1,2}(?:[:.h]\d{2})?/.test(line);
             const contact = /^(?:phone|shop telephone|telephone|tel|fax|contact|address)\b/.test(line);
-            if (timeLine || /^-?\s*\d{1,2}[:.h]\d{2}(?:\s*(?:am|pm))?$/.test(line) || /\b(?:closed|ferme|fechado|geschlossen|ruhetag)\b/.test(line) || (unparsedTimeRange && !contact)) return { error: 'A time range has no recognized days; nothing was changed.' };
+            if (timeLine || /^-?\s*\d{1,2}[:.h]\d{2}(?:\s*(?:am|pm))?$/.test(line) || /\b(?:off|closed|ferme|fechado|geschlossen|ruhetag)\b/.test(line) || (unparsedTimeRange && !contact)) return { error: 'A time range has no recognized days; nothing was changed.' };
             followingDay = false;
         }
     }
