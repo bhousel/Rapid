@@ -38,6 +38,13 @@ describe('Fotoshi viewer', () => {
     expect($parent.select('.fotoshi-title').text()).toBe('fotoshi.linked_feature');
   });
 
+  it('does not display an earlier photo when the requested photo is unavailable', () => {
+    viewer.render($parent, image);
+    viewer.show('missing-photo');
+    expect($parent.select('.fotoshi-wrapper').classed('hide')).toBe(true);
+    expect($parent.select('.ms-wrapper').classed('hide')).toBe(true);
+  });
+
   it('hides only its own wrapper and prevents controls from bubbling to the map', () => {
     viewer.render($parent, image);
     viewer.show();

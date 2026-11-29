@@ -1,4 +1,4 @@
-import { test, expect, startRapid, waitForIdle, TEST_MAP } from './fixtures.js';
+import { test, expect, startRapid, waitForIdle, locToPage, TEST_MAP } from './fixtures.js';
 
 test('Fotoshi uses the native viewer and wraps its gallery without taking ownership from other providers', async ({ page, consoleErrors }) => {
   const photos = [
@@ -29,6 +29,15 @@ test('Fotoshi uses the native viewer and wraps its gallery without taking owners
   await expect.poll(() => page.evaluate(() => rapidContext.systems.photos.currPhotoID)).toBe('fixture-photo-a');
   expect(await page.evaluate(() => rapidContext.mode.id)).toBe('browse');
   await expect.poll(() => page.evaluate(() => rapidContext.systems.gfx.scene.layers.get('fotoshi').features.size)).toBe(2);
+  await page.evaluate(() => {
+    rapidContext.systems.photos.selectPhoto(null);
+    rapidContext.services.fotoshi.hideViewer();
+  });
+  await waitForIdle(page);
+  const point = await locToPage(page, photos[0].loc);
+  await page.mouse.click(point.x, point.y);
+  await expect(viewer).toBeVisible();
+  expect(await page.evaluate(() => rapidContext.systems.photos.currPhotoLayerID)).toBe('fotoshi');
   await page.evaluate(() => {
     const context = rapidContext;
     context.systems.photos.selectPhoto(null);

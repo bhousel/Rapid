@@ -121,9 +121,9 @@ export class UiFotoshiViewer {
    * @param imageID - Reject stale content while another photo is loading
    */
   public show(imageID: PhotoID | null = this._image?.id ?? null): void {
-    if (!imageID || imageID !== this._image?.id) return;
     const $viewer: D3Selection = this._context.container().select('.photoviewer').classed('hide', false);
     $viewer.selectAll('.photo-wrapper').classed('hide', true);
+    if (!imageID || imageID !== this._image?.id) return;
     $viewer.select('.fotoshi-wrapper').classed('hide', false);
   }
 
