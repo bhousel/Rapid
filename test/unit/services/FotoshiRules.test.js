@@ -13,6 +13,13 @@ describe('hosted Fotoshi mapping safeguards', () => {
     expect(formatOpeningHours('Mon-Fri 9-5pm').error).toBeTruthy();
   });
 
+  it('formats the reported French sign while rejecting omitted exceptions', () => {
+    const sign = 'Ouvert du lundi au samedi\nde 6h30 à 19h30 non-stop';
+    expect(formatOpeningHours(sign).value).toBe('Mo-Sa 06:30-19:30');
+    expect(formatOpeningHoursText(sign).hours).toBe('Mo-Sa 06:30-19:30');
+    expect(formatOpeningHoursText(sign + '\nsauf jours fériés').error).toBeTruthy();
+  });
+
   it('never replaces or expands existing evidence, including legacy and empty tags', () => {
     for (const key of ['fotoshi', 'image:fotoshi', 'fotoshi:photo']) {
       expect(withFotoshiPhotoIDs({ [key]: 'old' }, ['new'])).toEqual({ [key]: 'old' });
