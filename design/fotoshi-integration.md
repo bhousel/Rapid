@@ -17,15 +17,15 @@ The preview is for review before proposing an upstream pull request.
 | Changeset credit | iD changeset machinery | `EditSystem` sources and `UiCommit` | Follow native machinery; do not add unsolicited hashtags |
 
 The similarity is a boundary, not a line-count target. Fotoshi additionally has
-place associations and mapping tools; these must remain explicitly accounted
-for rather than disappearing because Mapillary has fewer such controls.
+place associations and mapping tools. Their hosted iD appearance and behavior
+are the product reference; Mapillary is the reference for host integration methods.
 
 ## What is shared, and what is adapted
 
 Preserve the provider contract between editors: identifiers, API response
 meaning, attribution, photo eligibility, gallery order and tag-suggestion
 provenance. Mapping actions must preserve their explicit acceptance and
-existing-value safeguards, even when their controls look different.
+existing-value safeguards, and the hosted viewer's controls and layout.
 
 Adapt the host integration rather than transplanting iD infrastructure:
 Rapid owns network scheduling, spatial indexes, photo selection, viewer
@@ -33,15 +33,14 @@ visibility, filters, Pixi rendering, edit history and changeset sources.
 Fotoshi admits at most two tile reads at a time into that network system because
 its tiles use a database-backed origin; it does not lower the shared network
 limit or throttle other providers to Mapillary's or Fotoshi's requirements.
-Do not bring iD's SVG layer, RBush cache, viewer positioning, or provider
+Do not bring iD's SVG layer, RBush cache, or provider
 switching overrides along with the port. Mapillary follows this same split.
 
-Mapillary's external viewer library explains why its viewer implementation is
-largely preserved. Fotoshi has a custom viewer, so preserve its useful behavior
-without treating its iD DOM structure or stylesheet as a compatibility API.
-Use Rapid's existing viewer shell and shared controls, with provider-scoped
-content. The credential is deployment configuration, not a reason to change
-which provider data is available.
+The custom Fotoshi viewer reuses its hosted components and scoped styles inside
+Rapid's viewer shell. `UiFotoshiViewer` injects native graph, history, selection,
+localization and edit callbacks. Presentation stays recognizable across editors;
+no iD infrastructure is carried across to achieve that. The credential is
+deployment configuration, not a reason to remove tools.
 
 Review parity by behavior, not by copied files. In particular, verify that
 switching to Bing Streetside or Mapillary transfers viewer ownership, disabling
@@ -57,21 +56,23 @@ mapping tool before review; a smaller preview is not full parity.
 - `fotoshi=<photo_id>` and `ref:fotoshi=<fid>`, legacy-reference recognition, explicit edits and Undo.
 - Existing OSM source attributes from the current editor graph, including local edits.
 - Independent Fotoshi and Overture suggestions, with provenance and explicit acceptance kept separate.
-- OCR, selection, formatting and cancellation behavior when the optional mapping tools are ported.
+- OCR, selection, formatting, Undo, copy and cancellation behavior.
 - An optional integration: disabling it stops its work, and other photo providers remain usable.
 
-## Preview implementation and remaining parity
+## Preview implementation and review boundaries
 
-The first implementation establishes native service/layer/viewer ownership,
-photo filters, immutable caching, attribution, gallery navigation and reference
-actions. It must be tested before its shape becomes a precedent for more code.
+The preview includes the compact/expanded hosted viewer, attribution, filmstrip,
+reference buttons with conflict guards, shared Fotoshi/Overture review controls,
+OCR and opening-hours formatting, add/link actions, duplicate warnings, queue
+navigation and legend. Geometry coverage uses native Pixi features and native
+partial area fills. Existing/new visibility is exposed through photo sublayers.
 
-Subject geometry coverage, mapping suggestion review, adding/linking unmapped
-features, OCR and queue navigation still need native adapters. Rapid already
-has an Overture/conflation workflow; evaluate reuse there rather than copying
-an independent competing add/link system. These are parity work, not features
-implicitly removed from the integration. Do not label the preview as complete
-or open an upstream PR before the agreed inventory is reviewed.
+Provider-owned UI components live in `modules/ui/fotoshi/`; data rules and OCR
+live in `modules/fotoshi/`. The service handles fetching and associations; the
+native viewer adapter translates explicit actions into undoable editor edits.
+The OSM layer's own colors and labels remain native. Coverage is a separate
+provider layer, rather than changes to OSM base styling. No upstream PR is
+proposed until the user reviews this corrected preview.
 
 Keep using the overlay API for the full port. The general browser-photo API
 is useful for a photo-only provider, but is not a substitute for the place
@@ -79,11 +80,12 @@ association and independent-suggestion contract.
 
 ## Credential boundary
 
-Use a separately named, read-only project credential for this fork, with
+Use a separately named project credential for bounded overlay reads and OCR, with
 independent request attribution. Keep it in the hosted proxy's encrypted
 secret binding, never the browser bundle or repository. Do not reuse the
 hosted iD credential. The proxy must validate origins and bounded read paths,
-have a deadline and cache, and never become an arbitrary authenticated proxy.
+have deadlines and bounded inputs, and never become an arbitrary authenticated proxy.
+OCR retains the API's public-image checks, quotas and kill switch.
 
 The server's project-credential support and activation must be verified before
 the hosted preview is described as live. Credentials are not an authorization

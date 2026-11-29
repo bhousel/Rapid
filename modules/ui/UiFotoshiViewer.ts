@@ -1,33 +1,92 @@
+import { actionAddEntity } from '../actions/add_entity.ts';
 import { actionChangeTags } from '../actions/change_tags.ts';
-import { select, selection } from 'd3-selection';
-import { uiIcon } from './icon.ts';
+import { createHostedFotoshiUI } from './HostedFotoshiUI.js';
+import { fotoshiPhotoIDs, hasFotoshiPhotoTag, withFotoshiPhotoIDs } from '../fotoshi/photo_tags.js';
+import { fotoshiCandidateTags, fotoshiCreationGeometry, fotoshiPreset } from '../fotoshi/presets.ts';
+import { fotoshiNearbyMatch } from '../fotoshi/duplicates.ts';
+import { fotoshiSuggestedTags } from '../fotoshi/suggestions.js';
+import { fotoshiOvertureTags } from '../fotoshi/overture.js';
+import { OsmNode } from '../data/OsmNode.ts';
+import { selection } from 'd3-selection';
+import { zoomIdentity } from 'd3-zoom';
 
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
-import type { FotoshiImage, FotoshiService } from '../services/FotoshiService.ts';
+import type { FotoshiImage, FotoshiService, FotoshiSourceImage } from '../services/FotoshiService.ts';
+import type { FotoshiGalleryPhoto, FotoshiViewerBridge, FotoshiViewerPhoto, FotoshiViewerPlace, FotoshiViewerState } from './fotoshi/types.ts';
+import type { OsmEntity } from '../data/OsmEntity.ts';
+import type { OsmTags } from '../data/types.ts';
 
-/** Provider content inside Rapid's existing, resizable photo viewer. */
+/** Hosted Fotoshi presentation, with Rapid's graph, history and selection underneath. */
 export class UiFotoshiViewer {
   public $parent: D3Selection | null;
   protected _context: Context;
   protected _service: FotoshiService;
   protected _image: FotoshiImage | null;
+  protected _state: FotoshiViewerState;
+  protected _ui: ReturnType<typeof createHostedFotoshiUI>;
+  protected _adapter: FotoshiViewerBridge;
+  protected _evidence: string[] | null;
+  protected _picking: boolean;
+  protected _loadingEntity: string | null;
+  protected _drawing: { mode: { id: string; defaultTags: OsmTags }; previous: OsmTags } | null;
+  protected _duplicate: { entity: OsmEntity; dist: number; fid: string } | null;
+  protected _photoConflict: OsmEntity | null;
+  protected _upgrading: string | null;
 
   /**
-   * @param context - Shared application context
-   * @param service - Owning photo service
+   * @param context - Native application context
+   * @param service - Owning provider
    */
   public constructor(context: Context, service: FotoshiService) {
+    const editor = context.systems.editor;
+    const l10n = context.systems.l10n!;
+    const photos = context.systems.photos!;
     this.$parent = null;
     this._context = context;
     this._service = service;
     this._image = null;
+    this._state = { selectedImage: null, isViewerOpen: false, photoKeysBound: false };
+    this._evidence = null;
+    this._picking = false;
+    this._loadingEntity = null;
+    this._drawing = null;
+    this._duplicate = null;
+    this._photoConflict = null;
+    this._upgrading = null;
+    const t = (key: string, replacements = {}) => l10n.t(key.startsWith('fotoshi.') ? key.replace('fotoshi.', 'fotoshi_hosted.') : key, replacements);
+    this._ui = createHostedFotoshiUI({ t, svgIcon: this._icon, closeViewer: () => photos.hideViewer(),
+      onEdit: (callback: () => void) => editor?.on?.('stablechange', callback),
+      ocrEndpoint: service.apiURL.replace(/\/overlay$/, '/ocr') });
+    this._adapter = {
+      stepPhoto: (_ctx: Context, delta: number) => this._stepPhoto(delta),
+      stepPlace: (_ctx: Context, delta: number) => this._stepPlace(delta),
+      upgradeStageImage: () => this._upgradeImage(), refreshPlaceReferences: () => this.render(),
+      mountViewerTools: (ctx: Context, $wrap: D3Selection, $stage: D3Selection, state: FotoshiViewerState, options: { isFotoshiPreview: boolean }) =>
+        this._ui.uiFotoshiMappingViewer(ctx, $wrap, $stage, state, this._adapter, options)
+    };
+    context.on?.('modechange', () => {
+      const id = context.selectedIDs().find(id => /^[nwr]-?\d+$/.test(id));
+      const entity = id ? editor?.staging.graph.hasEntity(id) : undefined;
+      if (this._drawing && context.mode?.id !== this._drawing.mode.id) {
+        this._drawing.mode.defaultTags = this._drawing.previous;
+        this._drawing = null;
+        const fid = this._state.selectedImage?.place.fid;
+        if (fid && entity && (entity.tags['ref:fotoshi']?.split(';').includes(fid)
+          || fotoshiPhotoIDs(entity.tags).some(id => this._state.selectedImage?.place.images.some(image => image.id === id)))) {
+          this._service.rememberLocalLink(fid, entity.id);
+          this.render();
+        }
+      }
+      if (!this._picking) return;
+      if (entity) { this._picking = false; this._link(entity); }
+    });
   }
 
   /**
-   * Update provider content while keeping the same image element on OSM edits.
-   * @param $parent - Parent selection, retained after the first render
-   * @param image - Current immutable photo record
+   * Update the hosted components without rebuilding their stage or resetting open panels.
+   * @param $parent - Native viewer parent, retained for subsequent renders
+   * @param image - Current immutable photo
    */
   public render($parent: D3Selection | null = this.$parent, image: FotoshiImage | null = this._image): void {
     const context = this._context;
@@ -36,104 +95,289 @@ export class UiFotoshiViewer {
     const photos = context.systems.photos!;
     const schema = context.systems.schema;
     if (!($parent instanceof selection) || !image) return;
+    const source = this._service.getPlace(image.props.placeID);
+    if (!source) return;
     this.$parent = $parent;
+    const changedImage = this._image?.id !== image.id;
+    if (this._image?.props.placeID !== image.props.placeID) {
+      this._evidence = null; this._clearDuplicate(); this._picking = false; this._photoConflict = null;
+    }
     this._image = image;
-    const place = this._service.getPlace(image.props.placeID);
-    if (!place) return;
-
-    let $wrap: D3Selection = $parent.selectAll('.fotoshi-wrapper').data([0]);
-    const $$wrap = $wrap.enter().append('div').attr('class', 'photo-wrapper fotoshi-wrapper hide');
-    $$wrap.on('pointerdown pointerup click dblclick', (event: Event) => event.stopPropagation());
-    $$wrap.append('div').attr('class', 'fotoshi-image-wrap').append('img').attr('referrerpolicy', 'no-referrer');
-    const $$body = $$wrap.append('div').attr('class', 'fotoshi-body');
-    $$body.append('strong').attr('class', 'fotoshi-title');
-    $$body.append('div').attr('class', 'fotoshi-source');
-    $$body.append('div').attr('class', 'fotoshi-attribution');
-    $$body.append('div').attr('class', 'fotoshi-references');
-    $$body.append('div').attr('class', 'fotoshi-gallery');
-    $$body.append('div').attr('class', 'fotoshi-status').attr('role', 'status');
-    $wrap = $wrap.merge($$wrap);
-
-    const source = image.props.source;
-    const url = source.display_url;
-    $wrap.select('.fotoshi-image-wrap img')
-      .attr('src', url?.startsWith('https://') ? url : null)
-      .attr('alt', l10n.t('fotoshi.image_alt'));
-    const type = place.osm_type?.slice(0, 1);
-    const entityID = type && place.osm_id ? `${type}${place.osm_id}` : null;
+    if (this._evidence && !this._evidence.includes(image.id)) this._evidence = null;
+    const adapt = (value: FotoshiSourceImage): FotoshiGalleryPhoto => ({ ...value, id: value.oid, displayURL: value.display_url, thumbnailURL: value.thumbnail_url, fotoshiURL: value.fotoshi_url });
+    const place: FotoshiViewerPlace = { ...source, placeKey: source.fid, overtureId: source.overture_id,
+      images: (source.images ?? (source.preview ? [source.preview] : [])).map(adapt) };
+    const current: FotoshiViewerPhoto = { ...adapt(image.props.source), id: image.id, place };
+    this._state.selectedImage = current;
+    this._ui.uiFotoshiViewer(context, this._adapter, this._state, {
+      resetZoom: () => this._state.photoFrame?.call(this._state.photoZoom!.transform, zoomIdentity),
+      spinnerSVG: () => '<svg viewBox="0 0 36 36" width="36" height="36"><circle cx="18" cy="18" r="13" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="55 30"/></svg>',
+      isFotoshiPreview: true
+    });
+    const $wrap: D3Selection = context.container().select('.fotoshi-wrapper');
+    $wrap.on('pointerdown.fotoshi pointerup.fotoshi click.fotoshi dblclick.fotoshi', (event: Event) => event.stopPropagation());
+    const entityID = source.osm_type && source.osm_id ? source.osm_type.slice(0, 1) + source.osm_id : null;
     const graph = editor?.staging.graph;
     const entity = entityID ? graph?.hasEntity(entityID) : undefined;
-    const preset = entity && graph ? schema?.match(entity, graph) : null;
-    const name = entity ? (l10n.displayName(entity.tags) || preset?.name || l10n.t('fotoshi.linked_feature'))
-      : entityID ? l10n.t('fotoshi.linked_feature') : place.name ?? place.category ?? 'Fotoshi';
-    $wrap.select('.fotoshi-title').text(name);
-    $wrap.select('.fotoshi-source').text(entityID ? `OSM: ${entityID}` : l10n.t('fotoshi.unmapped'));
-
-    const attribution = [source.username ? `@${source.username}` : source.creator_name, source.captured_at?.slice(0, 10), source.license].filter(Boolean).join(' · ');
-    $wrap.select('.fotoshi-attribution').selectAll('a').data([0]).join('a')
-      .attr('href', `https://fotoshi.com/photo/${encodeURIComponent(image.id)}`)
-      .attr('target', '_blank').attr('rel', 'noopener noreferrer').text(attribution || 'Fotoshi');
-
-    const $refs: D3Selection = $wrap.select('.fotoshi-references');
-    const references = [
-      { key: 'fotoshi', value: image.id, label: 'photo_id', existing: ['fotoshi', 'fotoshi:photo', 'image:fotoshi'] },
-      { key: 'ref:fotoshi', value: place.fid, label: 'feature_id', existing: ['ref:fotoshi', 'fotoshi:feature', 'fotoshi:place'] }
-    ];
-    $refs.selectAll('button').data(references, d => d.key).join('button')
-      .attr('type', 'button')
-      .attr('title', d => `${d.key}=${d.value}`)
-      .text(d => l10n.t(`fotoshi.${entity && !d.existing.some((key: string) => key in entity.tags) ? d.label : 'copy_' + d.label}`))
-      .on('click', async (_event, d) => {
-        const current = entityID ? editor?.staging.graph.hasEntity(entityID) : undefined;
-        const existing = current && d.existing.some((key: string) => key in current.tags);
-        if (!editor || !current || existing) {
-          try {
-            await navigator.clipboard.writeText(d.value);
-            $wrap.select('.fotoshi-status').text(l10n.t('fotoshi.copied'));
-          } catch { $wrap.select('.fotoshi-status').text(`${d.key}=${d.value}`); }
-          return;
-        }
-        editor.perform(actionChangeTags(current.id, { ...current.tags, [d.key]: d.value }));
-        editor.commit({ stringID: 'fotoshi.attach_annotation' });
-      });
-    const hasPhoto = entity && ['fotoshi', 'fotoshi:photo', 'image:fotoshi'].some(key => key in entity.tags);
-    $wrap.select('.fotoshi-status').text(hasPhoto ? l10n.t('fotoshi.existing_photo') : '');
-
-    const images = place.images ?? (place.preview ? [place.preview] : []);
-    const $gallery: D3Selection = $wrap.select('.fotoshi-gallery');
-    let $buttons: D3Selection = $gallery.selectAll('button').data(images.length > 1 ? [-1, 1] : []);
-    const $$buttons = $buttons.enter().append('button').attr('type', 'button');
-    $buttons.exit().remove();
-    $buttons = $buttons.merge($$buttons);
-    $buttons.attr('title', step => l10n.t(step < 0 ? 'fotoshi.previous' : 'fotoshi.next'))
-      .on('click', (_event, step: number) => {
-        const index = images.findIndex(d => d.oid === image.id);
-        const next = images[(index + step + images.length) % images.length];
-        if (next) photos.selectPhoto('fotoshi', next.oid);
-      })
-      .each(function(this: Element, step: number) {
-        select(this).call(uiIcon(step < 0 ? '#rapid-icon-backward' : '#rapid-icon-forward'));
-      });
+    const tags = entity?.tags ?? (entityID ? {} : { ...source.tags?.secondary, ...source.tags?.primary });
+    const preset = entity && graph ? schema?.match(entity, graph) : fotoshiPreset(schema, tags, source.loc);
+    const tagString = Object.keys(preset?.props.tags ?? source.tags?.primary ?? {}).filter(key => tags[key] && key !== 'name').map(key => key + '=' + tags[key]).join(' · ');
+    this._ui.uiFotoshiMappingHeading($wrap, place, {
+      kind: entity ? 'osm' : entityID ? 'osm-unloaded' : source.overture_id ? 'overture' : 'fotoshi',
+      ref: entityID ? (entityID[0] === 'n' ? 'node' : entityID[0] === 'w' ? 'way' : 'relation') + '/' + entityID.slice(1) : '',
+      name: entity ? (l10n.displayName(entity.tags) || preset?.name) : undefined, tagString, icon: preset?.props.icon ?? 'maki-marker'
+    });
+    this._renderActions($wrap, entity, entityID);
+    this._ui.uiFotoshiAttribution($wrap.select('.fotoshi-attribution'), current);
+    const gallery = this._evidence ? place.images.filter(value => this._evidence!.includes(value.id)) : place.images;
+    this._ui.uiFotoshiFilmstrip($wrap, current, (id: string) => photos.selectPhoto('fotoshi', id), gallery);
+    $wrap.selectAll('.fotoshi-nav').classed('hide', gallery.length < 2);
+    if (changedImage) {
+      this._state.photoOcr?.cancel();
+      this._state.photoFrame?.call(this._state.photoZoom!.transform, zoomIdentity);
+      const size = [640, 1280, 2560].find(value => value >= 380 * (globalThis.devicePixelRatio || 1)) ?? 2560;
+      const url = current.displayURL?.replace(/-\d+(\.jpe?g)([?#].*)?$/i, '-' + size + '$1$2');
+      $wrap.select('.fotoshi-image').classed('fotoshi-revealed', false).attr('src', url ?? null);
+      $wrap.select('.fotoshi-image-unavailable').classed('hide', !!url);
+    }
+    const accept = (key: string, value: string, overture = false) => {
+      if (!entity || !editor) return;
+      const latest = editor.staging.graph.hasEntity(entity.id);
+      if (!latest) return;
+      const valid = overture ? fotoshiOvertureTags(place)[key] === value
+        : fotoshiSuggestedTags(place, latest).some((item: { key: string; value: string }) => item.key === key && item.value === value);
+      if (!valid || latest.tags[key] === value) return;
+      editor.perform(actionChangeTags(latest.id, { ...latest.tags, [key]: value }));
+      editor.commit({ stringID: 'fotoshi.attach_annotation', ...(overture ? { sources: { data: ['Overture'] } } : {}) });
+    };
+    const clearEvidence = () => {
+      if (!this._evidence) return;
+      this._evidence = null;
+      this._ui.uiFotoshiFilmstrip($wrap, current, (id: string) => photos.selectPhoto('fotoshi', id), place.images);
+    };
+    this._ui.uiFotoshiSuggestions($wrap.select('.fotoshi-body'), place, entity, accept,
+      (ids: string[]) => { this._evidence = ids; if (!ids.includes(image.id) && ids[0]) photos.selectPhoto('fotoshi', ids[0]); else this.render(); }, clearEvidence);
+    this._ui.uiFotoshiOverture($wrap.select('.fotoshi-body'), place, entity, (key: string, value: string) => accept(key, value, true), clearEvidence);
+    if (entityID && !entity && this._loadingEntity !== entityID) {
+      this._loadingEntity = entityID;
+      context.loadEntityAsync(entityID).then(() => {
+        if (photos.currPhotoLayerID !== 'fotoshi' || this._image?.props.placeID !== source.fid) return;
+        if (editor?.staging.graph.hasEntity(entityID) && !/^(draw-|add-)/.test(context.mode?.id ?? '')) context.enter('select', { selection: [entityID] });
+        this.render();
+      }).catch(() => {}).finally(() => { this._loadingEntity = null; });
+    }
   }
 
   /**
-   * Show only this wrapper and let PhotoSystem own provider selection.
-   * @param imageID - Reject stale content while another photo is loading
+   * Keep hosted reference safeguards and explicit mapping actions.
+   * @param $wrap - Provider wrapper
+   * @param entity - Native OSM entity
+   * @param entityID - Linked identity, even if not loaded yet
+   */
+  protected _renderActions($wrap: D3Selection, entity?: OsmEntity, entityID?: string | null): void {
+    const editor = this._context.systems.editor;
+    const l10n = this._context.systems.l10n!;
+    const schema = this._context.systems.schema;
+    const current = this._state.selectedImage;
+    if (!current) return;
+    const $actions: D3Selection = $wrap.select('.fotoshi-card-actions').classed('fotoshi-actions-row', true);
+    if (entity) {
+      $actions.selectAll('button:not(.fotoshi-id-button):not(.fotoshi-tag-action)').remove();
+      const attach = (key: string, value: string) => {
+        const latest = editor?.staging.graph.hasEntity(entity.id);
+        if (!latest || !editor || key === 'fotoshi' && hasFotoshiPhotoTag(latest.tags)) return;
+        const values = [...new Set([...(latest.tags[key] ?? '').split(';').filter(Boolean), value])];
+        editor.perform(actionChangeTags(latest.id, { ...latest.tags, [key]: values.join(';') }));
+        editor.commit({ stringID: 'fotoshi.attach_annotation' });
+      };
+      this._ui.uiFotoshiIdActions($actions, entity, current, () => attach('fotoshi', current.id), () => attach('ref:fotoshi', current.place.fid));
+    } else {
+      $actions.selectAll('*').remove();
+      if (entityID) {
+        $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-solid').text(l10n.t('fotoshi_hosted.actions.load_linked'))
+          .on('click', () => this._context.loadEntityAsync(entityID).then(() => this.render()));
+      } else {
+        const duplicate = this._duplicate;
+        if (duplicate && duplicate.fid === current.place.fid && editor?.staging.graph.hasEntity(duplicate.entity.id)) {
+          $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-solid').text(l10n.t('fotoshi_hosted.actions.link_feature'))
+            .on('click', () => { this._clearDuplicate(); this._link(duplicate.entity); });
+          $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-outline').text(l10n.t('fotoshi_hosted.actions.add_anyway'))
+            .on('click', () => { this._clearDuplicate(); this._addPlace(true); });
+          $wrap.select('.fotoshi-note').text(l10n.t('fotoshi_hosted.notes.duplicate', { label: l10n.displayName(duplicate.entity.tags), distance: Math.round(duplicate.dist) }));
+          return;
+        }
+        const geometry = fotoshiCreationGeometry(fotoshiPreset(schema, { ...current.place.tags?.secondary, ...current.place.tags?.primary }, current.place.loc));
+        $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-solid').call(this._icon('#iD-icon-' + geometry, 'fotoshi-add-icon')).on('click', () => this._addPlace())
+          .append('span').text(l10n.t('fotoshi_hosted.actions.' + (geometry === 'point' ? 'add_to_osm' : geometry === 'line' ? 'draw_line' : 'draw_area')));
+        $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-outline').text(l10n.t(this._picking ? 'fotoshi_hosted.actions.cancel' : 'fotoshi_hosted.actions.link_existing'))
+          .on('click', () => { this._picking = !this._picking; this.render(); });
+      }
+    }
+    $wrap.select('.fotoshi-note').text(this._picking ? l10n.t('fotoshi_hosted.notes.picking') : '');
+    const conflict = this._photoConflict && editor?.staging.graph.hasEntity(this._photoConflict.id);
+    if (!entity && conflict && hasFotoshiPhotoTag(conflict.tags)) {
+      this._ui.uiFotoshiPhotoReferenceWarning($actions, conflict.tags, current);
+    }
+    $wrap.select('.fotoshi-report').classed('hide', false).attr('href', 'https://fotoshi.com/photo/' + current.id + '?report=photo');
+  }
+
+  /**
+   * Create or draw locally with provider tags; native Save still owns upload.
+   * @param force - The mapper explicitly chose to bypass a duplicate hint
+   */
+  protected _addPlace(force = false): void {
+    const context = this._context;
+    const editor = context.systems.editor;
+    const schema = context.systems.schema;
+    const current = this._state.selectedImage;
+    if (!editor || !current || current.place.osm_id) return;
+    const place = current.place;
+    const tags = fotoshiCandidateTags(place);
+    const geometry = fotoshiCreationGeometry(fotoshiPreset(schema, tags, place.loc));
+    if (!force && geometry !== 'line') {
+      const duplicate = fotoshiNearbyMatch(editor, place);
+      if (duplicate) {
+        this._duplicate = { ...duplicate, fid: place.fid };
+        context.systems.gfx?.scene?.setClass('highlight', duplicate.entity.id);
+        this.render();
+        return;
+      }
+    }
+    if (geometry !== 'point') {
+      const mode = context.enter('draw-' + geometry) as unknown as { id: string; defaultTags: OsmTags };
+      this._drawing = { mode, previous: mode.defaultTags };
+      mode.defaultTags = { ...mode.defaultTags, ...tags };
+      return;
+    }
+    const node = new OsmNode(context, { loc: place.loc, tags });
+    editor.perform(actionAddEntity(node));
+    editor.commit({ stringID: 'fotoshi.attach_annotation', sources: { data: place.overture_id ? ['Overture'] : [] } });
+    this._service.rememberLocalLink(place.fid, node.id);
+    context.enter('select', { selection: [node.id] });
+    this.render();
+  }
+
+  /** Release only the duplicate hint owned by this viewer. */
+  protected _clearDuplicate(): void {
+    if (this._duplicate) this._context.systems.gfx?.scene?.unsetClass('highlight', this._duplicate.entity.id);
+    this._duplicate = null;
+  }
+
+  /**
+   * Link the mapper's native selection without replacing saved photo evidence.
+   * @param entity - Native editable selection
+   */
+  protected _link(entity: OsmEntity): void {
+    const editor = this._context.systems.editor;
+    const current = this._state.selectedImage;
+    if (!editor || !current) return;
+    if (hasFotoshiPhotoTag(entity.tags)) {
+      if (fotoshiPhotoIDs(entity.tags).some(id => current.place.images.some(image => image.id === id))) {
+        this._service.rememberLocalLink(current.place.fid, entity.id);
+        this.render();
+        return;
+      }
+      this._photoConflict = entity;
+      this.render();
+      return;
+    }
+    const tags: OsmTags = withFotoshiPhotoIDs(entity.tags, current.place.images.map(image => image.id));
+    editor.perform(actionChangeTags(entity.id, tags));
+    editor.commit({ stringID: 'fotoshi.attach_annotation' });
+    this._service.rememberLocalLink(current.place.fid, entity.id);
+    this.render();
+  }
+
+  /**
+   * Wrap inside the gallery or selected evidence subset.
+   * @param delta - Navigation direction
+   */
+  protected _stepPhoto(delta: number): void {
+    const photos = this._context.systems.photos!;
+    const images = this._state.selectedImage?.place.images.filter(value => !this._evidence || this._evidence.includes(value.id)) ?? [];
+    const index = images.findIndex(value => value.id === this._image?.id);
+    const next = images[(index + delta + images.length) % images.length];
+    if (next) photos.selectPhoto('fotoshi', next.id);
+  }
+
+  /**
+   * Navigate distinct visible places through the shared spatial index.
+   * @param delta - Navigation direction
+   */
+  protected _stepPlace(delta: number): void {
+    const l10n = this._context.systems.l10n!;
+    this._evidence = null;
+    const opened = this._service.stepPlace(delta);
+    this._context.container().select('.fotoshi-place-nav-status').text(opened ? '' : l10n.t(delta > 0 ? 'fotoshi_hosted.hud.all_caught_up' : 'fotoshi_hosted.hud.nothing_earlier'));
+  }
+
+  /** Upgrade the derivative when the photo is enlarged or magnified. */
+  protected _upgradeImage(): void {
+    const url = this._image?.props.source.display_url;
+    const id = this._image?.id;
+    const $image: D3Selection = this._context.container().select('.fotoshi-image');
+    if (!url || $image.attr('src') === url || this._upgrading === url) return;
+    this._upgrading = url;
+    const upgrade = new Image();
+    upgrade.onload = () => {
+      if (this._image?.id === id) $image.attr('src', url);
+      if (this._upgrading === url) this._upgrading = null;
+    };
+    upgrade.onerror = () => { if (this._upgrading === url) this._upgrading = null; };
+    upgrade.src = url;
+  }
+
+  /**
+   * Resolve hosted glyph names to identical native sprite symbols.
+   * @param href - Hosted identifier
+   * @param klass - Optional SVG class
+   */
+  protected _icon(href: string, klass = ''): ($selection: D3Selection) => void {
+    return ($selection: D3Selection) => {
+      const $svg: D3Selection = $selection.selectAll('svg.icon').data([0]).join('svg').attr('class', 'icon ' + klass);
+      $svg.selectAll('use').data([0]).join('use').attr('href', href.replace('#iD-', '#rapid-')).attr('xlink:href', href.replace('#iD-', '#rapid-'));
+    };
+  }
+
+  /**
+   * Apply provider chrome only while this photo owns the viewer.
+   * @param imageID - Requested photo identity
    */
   public show(imageID: PhotoID | null = this._image?.id ?? null): void {
     const $viewer: D3Selection = this._context.container().select('.photoviewer').classed('hide', false);
     $viewer.selectAll('.photo-wrapper').classed('hide', true);
     if (!imageID || imageID !== this._image?.id) return;
-    $viewer.select('.fotoshi-wrapper').classed('hide', false);
+    $viewer.classed('fotoshi-card', true).select('.fotoshi-wrapper').classed('hide', false);
+    this._state.isViewerOpen = true;
   }
 
-  /** Hide Fotoshi without changing other providers' selection or visibility. */
-  public hide(): void { this.$parent?.select('.fotoshi-wrapper').classed('hide', true); }
+  /** Release provider styling and controls when another imagery service takes over. */
+  public hide(): void {
+    this._state.isViewerOpen = false;
+    this._picking = false;
+    this._evidence = null;
+    this._clearDuplicate();
+    this._state.photoOcr?.cancel();
+    this._context.container().select('.photoviewer').classed('fotoshi-card', false).classed('fotoshi-expanded', false)
+      .select('.fotoshi-wrapper').classed('hide', true);
+  }
 
-  /** Report a failed gallery request without an unhandled rejection. */
+  /** Show a recoverable loading failure. */
   public error(): void {
-    const l10n = this._context.systems.l10n!;
-    this.$parent?.select('.fotoshi-status').text(l10n.t('fotoshi.load_error'));
+    this._context.container().select('.fotoshi-image-unavailable').classed('hide', false);
+  }
+
+  /** Native selection must not replace an explicit link-picking interaction. */
+  public get isPicking(): boolean { return this._picking; }
+
+  /**
+   * Moving to another subject cancels the previous subject's pending link action.
+   * @param placeID - Incoming subject identity
+   */
+  public prepareSelection(placeID: string): void {
+    if (this._image?.props.placeID === placeID) return;
+    this._picking = false;
+    this._photoConflict = null;
+    this._clearDuplicate();
   }
 }
-

@@ -3,7 +3,8 @@
 ## Fotoshi preview branch
 Native photo-provider work for [Fotoshi integration #14](https://github.com/bhousel/Rapid/issues/14).
 The [integration design](../design/fotoshi-integration.md) compares Mapillary's iD/Rapid boundaries,
-records the feature inventory and distinguishes the first preview from remaining parity work.
+records the feature inventory and the native host adapters. The viewer now reuses
+the hosted iD presentation and mapping tools, rather than the initial minimal UI.
 No upstream PR or release is proposed before the preview review.
 
 ## `main`

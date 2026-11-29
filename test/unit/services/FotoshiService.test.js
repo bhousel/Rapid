@@ -40,7 +40,7 @@ describe('FotoshiService', () => {
     service.loadTiles();
     expect(fetch).toHaveBeenCalledTimes(2);
     pending[0]();
-    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => { setImmediate(resolve); });
     service.loadTiles();
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(fetch.mock.calls[2][0]).toEndWith('/tiles/15/3/0');
@@ -59,12 +59,27 @@ describe('FotoshiService', () => {
     expect(service.getImage('photo-b').loc).toEqual([4.002, 44]);
   });
 
+  it('reconciles explicit local links through native Undo and Redo', () => {
+    service.cachePlace({ ...place(), images: [place().preview] }, true);
+    let linked = true;
+    context.systems.editor = { staging: { graph: { hasEntity: () => linked ? { tags: { 'ref:fotoshi': 'feature-a' } } : undefined } } };
+    service.rememberLocalLink('feature-a', 'n-1');
+    expect(service.getPlace('feature-a').osm_id).toBe('-1');
+    linked = false;
+    service._reconcileLocalLinks();
+    expect(service.getPlace('feature-a').osm_id).toBeUndefined();
+    linked = true;
+    service._reconcileLocalLinks();
+    expect(service.getPlace('feature-a').osm_id).toBe('-1');
+    expect(service.getImage('photo-a').loc).toEqual([4.001, 44]);
+  });
+
   it('does not mount or reclaim a viewer after another provider was selected', async () => {
     service.cachePlace({ ...place(), images: [place().preview] }, true);
     context.systems.photos = { currPhotoLayerID: 'streetside', currPhotoID: 'other' };
     service.startAsync = async () => {};
     let rendered = false;
-    service._viewer = { render: () => { rendered = true; } };
+    service._viewer = { prepareSelection: () => {}, render: () => { rendered = true; } };
     await service.selectImageAsync('photo-a');
     expect(rendered).toBe(false);
   });

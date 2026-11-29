@@ -7,7 +7,7 @@ describe('Fotoshi viewer', () => {
   const image = { id: 'photo-a', props: { placeID: 'feature-a', source: { username: 'mapper', license: 'CC-BY-4.0' } } };
   beforeEach(() => {
     document.body.innerHTML = '<div class="photoviewer"><div class="middle-middle"><div class="photo-wrapper ms-wrapper"></div></div></div>';
-    $parent = select(document.body).select('.middle-middle');
+    $parent = select(document.body).select('.photoviewer');
     entity = { tags: { name: 'Live OSM name', 'image:fotoshi': 'existing-photo' } };
     place = { fid: 'feature-a', osm_type: 'n', osm_id: '123', name: 'Stale API name', images: [{ oid: 'photo-a' }] };
     context = {
@@ -18,14 +18,15 @@ describe('Fotoshi viewer', () => {
         photos: { selectPhoto: mock() }
       }
     };
-    viewer = new UiFotoshiViewer(context, { getPlace: () => place });
+    context.loadEntityAsync = async () => {};
+    viewer = new UiFotoshiViewer(context, { apiURL: 'https://fotoshi-rapid-preview.pages.dev/api/fotoshi/overlay', getPlace: () => place });
   });
 
   it('reads linked names from the current OSM graph and recognizes legacy photo tags', () => {
     viewer.render($parent, image);
     expect($parent.select('.fotoshi-title').text()).toBe('Live OSM name');
-    expect($parent.select('.fotoshi-references button').text()).toBe('fotoshi.copy_photo_id');
-    expect($parent.select('.fotoshi-status').text()).toBe('fotoshi.existing_photo');
+    expect($parent.select('.fotoshi-photo-reference-warning p').text()).toBe('fotoshi_hosted.actions.photo_exists');
+    expect($parent.selectAll('.fotoshi-id-button').size()).toBe(1);
     expect(context.systems.editor.perform).not.toHaveBeenCalled();
     entity.tags.name = 'Local edited name';
     viewer.render();
@@ -35,7 +36,7 @@ describe('Fotoshi viewer', () => {
   it('uses a neutral linked heading while OSM data is unavailable', () => {
     entity = undefined;
     viewer.render($parent, image);
-    expect($parent.select('.fotoshi-title').text()).toBe('fotoshi.linked_feature');
+    expect($parent.select('.fotoshi-title').text()).toBe('fotoshi_hosted.viewer.linked_feature');
   });
 
   it('does not display an earlier photo when the requested photo is unavailable', () => {

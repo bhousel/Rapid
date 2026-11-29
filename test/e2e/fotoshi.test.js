@@ -23,14 +23,13 @@ test('Fotoshi uses the native viewer and wraps its gallery without taking owners
   const viewer = page.locator('.fotoshi-wrapper');
   await expect(viewer).toBeVisible();
   await expect(viewer.locator('.fotoshi-title')).toHaveText(place.name);
-  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('.fotoshi-gallery use')]
-    .every(icon => icon.getBBox().width > 0))).toBe(true);
-  await viewer.getByRole('button', { name: 'Previous photo' }).click();
+  await expect(viewer.locator('.fotoshi-stage')).toHaveCSS('width', '380px');
+  await viewer.getByRole('button', { name: /^Previous photo/ }).click();
   await expect.poll(() => page.evaluate(() => rapidContext.systems.photos.currPhotoID)).toBe('fixture-photo-b');
-  await viewer.getByRole('button', { name: 'Next photo' }).click();
+  await viewer.getByRole('button', { name: /^Next photo/ }).click();
   await expect.poll(() => page.evaluate(() => rapidContext.systems.photos.currPhotoID)).toBe('fixture-photo-a');
   expect(await page.evaluate(() => rapidContext.mode.id)).toBe('browse');
-  await expect.poll(() => page.evaluate(() => rapidContext.systems.gfx.scene.layers.get('fotoshi').features.size)).toBe(2);
+  await expect.poll(() => page.evaluate(() => rapidContext.systems.gfx.scene.layers.get('fotoshi').features.size)).toBe(3);
   await page.evaluate(() => {
     rapidContext.systems.photos.hideViewer();
   });
