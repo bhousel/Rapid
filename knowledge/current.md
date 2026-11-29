@@ -68,6 +68,8 @@ A glide into new places on the Surface: 48 long ticks of 480, from 171 to 253. N
   selector), and the `AnimationPacer` on a hover. `GeoJSONData` and `MarkerData` don't pass
   `adopt` on yet: thread it through when a service's loader shows up in a profile.
   `DRAW_SAME_TICK_MS` and `APP_BUDGET_MS` may one day come from the `FramePacer`; constants for now.
+  Against main, on the Surface ("The branch against main"): the glide 19 → 50 fps, long tasks'
+  time 11.6 → 0.5 s. Startup didn't change (18 s to the first view drawn): next to look at.
 - **A packer for labels** (rows of one height); the guillotine packer fragments.
 - **The minimap shown still pays the copy**: `scene.md` section 4, step 3.
 - Seen once on the Surface: a reload where startup stayed blank for minutes (backlog, "A startup

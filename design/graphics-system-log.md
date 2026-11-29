@@ -4097,3 +4097,40 @@ against 138 to 141, the indexes 64 to 70 against 80 to 85). The glide's long tic
 to compare (24 to 65 in either build). Left: the spatial writes (about 50 ms, 19 of them RBush
 loads), the `merge` listeners (15), making entities (25).
 
+
+**The branch against main** (Nov 28). Main (`6e82eef9d`) and this branch, built side by side and
+served in turn from the same server, measured in one session with the same tapes.
+
+The Surface's glide (480 ticks from Seattle, four runs of each, medians):
+
+| | main | branch |
+|---|---|---|
+| glide | 25.0 s, 19 fps | 9.6 s, 50 fps |
+| ticks over 25 / 50 ms | 292 / 91 | 48 / 8 |
+| longest tick | 2.5 s (up to 6.3) | 0.29 s |
+| long tasks' time over 50 ms | 11.6 s | 0.52 s |
+| merges / the longest | 1,730 / 970 ms | 300 / 44 ms |
+| quiet after the glide | 16 s | 6.4 s |
+| heap after loading | 371 MB | 370 MB |
+| started / first view drawn | 9.9 / 17.9 s | 10.6 / 18.2 s |
+
+The branch ends the glide with fewer entities (30,154 against 32,826): it passes tiles before
+they load, and their requests are cancelled. The last view's tiles are loaded in both. It also
+takes about a second to catch up after the glide, where main has caught up by the time it ends.
+Startup didn't change: 10 s before the UI starts and 18 s before the first view is drawn, on the
+Surface, is the next thing to look at.
+
+`measure --fresh`, one run of each on the Surface (main took 14 minutes):
+
+| | load | APP | GPU | pan APP | cull APP | glide fps / long | restyle done |
+|---|---|---|---|---|---|---|---|
+| seattle | 29.4 → 17.0 s | 35.6 → 28.1 | 21.7 → 8.2 | 7.0 → 6.8 | 49.4 → 21.3 | 13.6 / 126 → 50 / 9 | 532 → 304 |
+| bochum | 28.1 → 16.6 s | 37.8 → 20.2 | 22.3 → 7.8 | 7.1 → 6.2 | 22.8 → 12.6 | 20.5 / 149 → 55.3 / 4 | 437 → 251 |
+| staten-island | 60 s! → 27.3 s | 93.7 → 75.0 | 31.9 → 11.2 | 3.4 → 3.5 | 27.8 → 22.1 | 13.3 / 125 → 37.9 / 26 | 655 → 396 |
+| uzice | 60 s! both | (40,000 features shown against 68,000: not comparable) | | | | 1.2 / 198 → 18.1 / 187 | 11,978 → 1,932 |
+
+On the Mac (two runs of each): loads 10 → 6 s at Seattle, 31 → 8 s at Staten Island, over 60 → 16 s
+at Užice; GPU a third of main's; no long ticks in the glide (1 to 7 on main); merges in the Seattle
+glide 114 → 44 ms; heap 394 → 380 MB after loading. A pan frame at Užice costs more (app 5.3 ms
+against 2.2 to 3.5): frames that only move the view now draw some of what arrived (section 22,
+"The floors are time now"), and the frames a second didn't drop.
