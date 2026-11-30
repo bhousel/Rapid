@@ -1,6 +1,6 @@
 import { AbstractSystem } from './AbstractSystem.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
-import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong } from '../geo/geom.ts';
+import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong, geomTurnAlong } from '../geo/geom.ts';
 import { geomPathIntersections, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
 import { PropMatcher } from '../lib/PropMatcher.ts';
@@ -604,6 +604,9 @@ export class ConflationSystem extends AbstractSystem {
     const boxes = part.computeCoverage(spacing);
     const source = part.world!.outer!;
     const sourceMeters = lineLength(source) * metersPerWorld;
+    const dist = geomLineDistances(source);
+    const window = geoMetersToWorld(spacing, lat);   // the same heading window as the samples
+    const distOf = (pos: { index: number; t: number }) => dist[pos.index] + pos.t * (dist[pos.index + 1] - dist[pos.index]);
 
     // Where OSM data isn't loaded all along the line, it can't be triaged yet. The stretches the user
     // already accepted or ignored still drop out (e.g. right after a session is restored), so what's
@@ -615,7 +618,6 @@ export class ConflationSystem extends AbstractSystem {
         return { dataID: dataID, status: 'unknown', score: 0, partial: false, candidates: [] };
       }
 
-      const dist = geomLineDistances(source);
       const total = dist.at(-1)!;
       const runs: LineRun[] = [];
       for (const piece of subtractRanges([0, 1], acted)) {
@@ -674,8 +676,9 @@ export class ConflationSystem extends AbstractSystem {
     };
 
     // For each target feature that some rule says is the same at a point on the source line,
-    // finds its closest segment there.
-    const hitsAt = (coord: Vec2, heading: number): Map<EntityID, BoxHit> => {
+    // finds its closest segment there. `heading` is the line's heading at the point, `turn` how much
+    // it turns around the point (in degrees), and `local` the directions of its own segments there.
+    const hitsAt = (coord: Vec2, heading: number, turn: number, local: number[]): Map<EntityID, BoxHit> => {
       const best = new Map<EntityID, BoxHit>();
       const query = {
         minX: coord[0] - queryR, minY: coord[1] - queryR,
@@ -695,7 +698,9 @@ export class ConflationSystem extends AbstractSystem {
 
         const entityID = feature.entity.id;
         const distance = (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
-        const angle = headingDiff(heading, vecAngle(a, b));
+        const segmentAngle = vecAngle(a, b);
+        const angle = headingDiff(heading, segmentAngle);
+        const localAngle = Math.min(...local.map(dir => headingDiff(dir, segmentAngle)));
 
         for (let r = 0; r < active.length; r++) {
           const rule = active[r];
@@ -703,13 +708,19 @@ export class ConflationSystem extends AbstractSystem {
 
           // A source line shorter than `sameDist` (a stub) has no reliable heading, so it is judged
           // by distance only. Many datasets are split into short edges at every junction.
+          // Where the line turns by more than `sameAngle` within the heading's window, its heading is
+          // the direction in between the two legs, which a target turning the same corner can't be
+          // within `sameAngle` of. There the target is compared with the line's own segments instead.
+          // (A line's ends have no turn, so they keep the heading: an end is where a line meets other
+          // ways, and mustn't match the one it meets.)
           const isStub = sourceMeters < rule.sameDist;
           const sameAngle = rule.sameAngle ?? DEFAULT_MAX_ANGLE;
-          if (distance > rule.sameDist || (!isStub && angle > sameAngle)) continue;
+          const ruleAngle = (turn > sameAngle) ? localAngle : angle;
+          if (distance > rule.sameDist || (!isStub && ruleAngle > sameAngle)) continue;
 
           const prev = best.get(entityID);
           if (!prev || distance < prev.distance) {
-            best.set(entityID, { entityID: entityID, wayID: wayID, distance: distance, angle: angle });
+            best.set(entityID, { entityID: entityID, wayID: wayID, distance: distance, angle: ruleAngle });
           }
         }
       }
@@ -724,8 +735,20 @@ export class ConflationSystem extends AbstractSystem {
       return { coord: coord, status: status, entityIDs: hits.map(h => h.entityID), wayIDs: hits.map(h => h.wayID) };
     };
 
+    // How much the line turns around a distance along it, in degrees.
+    const turnAt = (d: number) => geomTurnAlong(source, dist, d, window) * 180 / Math.PI;
+
+    // The directions of the line's own segments at a position: the one it's on, or both where it's on a vertex.
+    const localAt = (pos: { index: number; t: number }): number[] => {
+      const i = pos.index;
+      const dirs = [vecAngle(source[i], source[i + 1])];
+      if (pos.t <= 0 && i > 0) dirs.push(vecAngle(source[i - 1], source[i]));
+      if (pos.t >= 1 && i + 2 < source.length) dirs.push(vecAngle(source[i + 1], source[i + 2]));
+      return dirs;
+    };
+
     for (const box of boxes) {
-      const best = hitsAt(box.coord, box.angle);
+      const best = hitsAt(box.coord, box.angle, turnAt(distOf(box)), localAt(box));
 
       // Tally the candidates, then triage the box by its best target features.
       for (const h of best.values()) {
@@ -810,10 +833,6 @@ export class ConflationSystem extends AbstractSystem {
     // changes more precisely: test points in between, halving the gap until it is under BOUNDARY_METERS.
     // Each boundary is on the already-mapped side, if there is one, so that a run that isn't mapped
     // reaches exactly to where the mapped stretch ends, and joins it there.
-    const dist = geomLineDistances(source);
-    const window = geoMetersToWorld(spacing, lat);   // the same heading window as the samples
-    const distOf = (pos: { index: number; t: number }) => dist[pos.index] + pos.t * (dist[pos.index + 1] - dist[pos.index]);
-
     const boundaries: RunBoundary[] = [];   // `boundaries[i]` is between `ranges[i]` and `ranges[i + 1]`
     for (let i = 0; i < ranges.length - 1; i++) {
       const before = ranges[i];
@@ -826,7 +845,7 @@ export class ConflationSystem extends AbstractSystem {
       while ((hi - lo) * metersPerWorld > BOUNDARY_METERS) {
         const mid = (lo + hi) / 2;
         const pos = geomPositionAlong(source, dist, mid);
-        const match = matchOf(pos.coord, hitsAt(pos.coord, geomHeadingAlong(source, dist, mid, window)));
+        const match = matchOf(pos.coord, hitsAt(pos.coord, geomHeadingAlong(source, dist, mid, window), turnAt(mid), localAt(pos)));
         if (match.status === before.status) {
           lo = mid;
           loMatch = match;

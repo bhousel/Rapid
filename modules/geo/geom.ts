@@ -186,6 +186,31 @@ export function geomHeadingAlong(coords: Vec2[], dist: number[], d: number, wind
 
 
 /**
+ * Returns how much a line turns around a distance along it: the angle between the direction from
+ * the point half a window behind to the point, and from the point to the point half a window ahead.
+ * Each half is cut short at an end of the line. At an end itself there's nothing on one side, so
+ * there's no turn to measure, and the answer is 0.
+ * @param  coords - The line (2 or more coords, not all the same point)
+ * @param  dist - The distance to each vertex, from `geomLineDistances(coords)`
+ * @param  d - The distance along the line
+ * @param  window - The length of the window, in the same units as `coords`
+ * @return The turn, in radians: 0 straight on, up to π for a hairpin
+ */
+export function geomTurnAlong(coords: Vec2[], dist: number[], d: number, window: number): number {
+  const total = dist.at(-1)!;
+  const lo = Math.max(0, d - window / 2);
+  const hi = Math.min(total, d + window / 2);
+  if (d - lo <= 0 || hi - d <= 0) return 0;
+
+  const a = geomPositionAlong(coords, dist, lo).coord;
+  const p = geomPositionAlong(coords, dist, d).coord;
+  const b = geomPositionAlong(coords, dist, hi).coord;
+  const turn = Math.abs(vecAngle(p, b) - vecAngle(a, p)) % (2 * Math.PI);
+  return turn > Math.PI ? 2 * Math.PI - turn : turn;
+}
+
+
+/**
  * Converts a distance in meters to world units (z16 pre-scaled Mercator) at a given latitude.
  * Web Mercator is conformal, so the scale is the same along x and y. It grows with latitude
  * (by `1/cos(lat)`), so the result is only valid near `atLat`. That is accurate enough for

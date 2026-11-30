@@ -288,6 +288,23 @@ about 9% of the lines are under 1 m and 2% under 10 cm. Stubs are never thrown a
 some short edges are real (a curb-ramp connector carrying tactile-paving information); one with
 nothing allowed nearby still comes out New.
 
+**Where the line turns a corner, its own segments stand in for the heading.** A heading is measured
+over a window a sample spacing long (`geomHeadingAlong`), which smooths out the noise of short
+segments. But where the line turns by more than `sameAngle` within that window (`geomTurnAlong`),
+the heading is the direction in between the two legs, and a target turning the same corner can't be
+within `sameAngle` of it: such samples came out yellow at nearly every sharp corner. There the target
+is compared with the direction of the line's own segment instead (both segments, exactly on a
+vertex). Comparing by distance alone was tried first: the matched stretch then spread up to a meter
+back into a leg that's new, past the corner, and cut its run short.
+
+**Ends keep the heading.** A line's end has no turn to measure, so the angle test applies there as
+everywhere else, and it has to: an end is where a sidewalk meets other ways, at a T or a corner.
+Measured over 4,633 lines in Albany (Nov 30 2026), judging the end samples by distance alone made
+213 more samples match a way running more than 60° across the line, and about 150 new lines came
+out partly mapped, with a stretch beside the junction. A looser limit at the ends (45° or 60°) did
+the same to 25 to 45 lines. Cutting the heading's window short at the ends, instead of shifting it
+back along the line, fixed short hooks but failed as many gradually curving ends: no net change.
+
 Distances are converted from meters to world units with `geoMetersToWorld` at the feature's latitude,
 the same conversion `computeCoverage` uses.
 
@@ -748,6 +765,8 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   to a matched run is treated as matched.
 - **No minimum line length; stubs are judged by distance only.** Short source lines are kept (some
   are real, like curb-ramp connectors), but a line shorter than `sameDist` skips the angle test.
+- **At a sharp turn, the line's own segments, not its heading; at the ends, the heading** (Nov 30
+  2026, measured on the Albany data). See "Where the line turns a corner" above.
 - **Runs are trimmed to their joins,** so an accepted run ends where it connects.
 - **Join points are the most useful part of the visual feedback** (from live testing, and again at
   the first demo, where the debug view is what made the feature click for people).

@@ -609,6 +609,32 @@ describe('ConflationSystem', () => {
       assert.include(way.nodes, 'n1-1');   // one end joins
     });
 
+    it('a sample where the line turns a sharp corner is judged by distance alone', () => {
+      // An OSM sidewalk around a corner, and a new one 1 m inside it. At the corner the new line's
+      // heading is the diagonal, 45° from both legs of the OSM sidewalk: the angle test can't pass
+      // there, though it's the same corner.
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [30, 0], [30, 30]], SIDEWALK);
+      const a = feature('a', [[0, 1], [29, 1], [29, 30]], SIDEWALK);
+      const result = conflation.getResult(ds, a);
+      const fromCorner = b => meters(Rapid.sdk.projWorldToWgs84(b.coord), loc(29, 1));
+      const corner = result.boxes.reduce((best, b) => (fromCorner(b) < fromCorner(best) ? b : best));
+      assert.isBelow(fromCorner(corner), 0.5, 'a sample at the corner');
+      assert.strictEqual(corner.status, 'matched');
+      assert.isNotOk(corner.absorbed);
+    });
+
+    it('a line that ends where it meets a way at a T keeps the angle test there', () => {
+      // A new sidewalk comes up from the south and ends 1 m short of an OSM sidewalk crossing its end.
+      // The end is where lines meet other ways, so it must not count as the same as the one it meets.
+      enable([lineRule()]);
+      osmWay(1, [[-20, 0], [20, 0]], SIDEWALK);
+      const a = feature('a', [[0, -30], [0, -1]], SIDEWALK);
+      const result = conflation.getResult(ds, a);
+      assert.strictEqual(result.boxes.at(-1).status, 'unmatched');
+      assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
+    });
+
     it('a line whose first sample alone matches has no zero-length run, and still joins there', () => {
       enable([lineRule()]);
       osmWay(1, [[-50, 0], [0, 0]], SIDEWALK);
