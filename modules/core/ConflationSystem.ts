@@ -190,6 +190,11 @@ export interface ConflationResult {
   candidates: ConflationCandidate[];
   /** Lines: one entry per coverage box, in order along the line */
   boxes?: BoxMatch[];
+  /**
+   * Lines: how far each box's search for targets reaches from its center, in world units (the largest
+   * `sameDist` of the rules whose source conditions the line meets). The debug layer draws these boxes.
+   */
+  queryRadius?: number;
   /** Lines: the stretches of the line, in order */
   runs?: LineRun[];
 }
@@ -931,6 +936,7 @@ export class ConflationSystem extends AbstractSystem {
       partial: statuses.has('matched') && statuses.size > 1,
       candidates: candidates,
       boxes: boxMatches,
+      queryRadius: queryR,
       runs: runs
     };
   }
@@ -1183,25 +1189,27 @@ function trimStart(coords: Vec2[], point: Vec2): Vec2[] {
  * @param slivers - The dropped slivers, in order along the line
  */
 function absorbSlivers(runs: LineRun[], slivers: Array<[number, number]>): void {
-  let pending = [...slivers];
-  let changed = true;
-  while (pending.length && changed) {
-    changed = false;
-    pending = pending.filter(([s0, s1]) => {
-      const before = runs.find(run => run.range[1] === s0);
-      if (before) {
-        before.range = [before.range[0], s1];
-        changed = true;
-        return false;
-      }
-      const after = runs.find(run => run.range[0] === s1);
-      if (after) {
-        after.range = [s0, after.range[1]];
-        changed = true;
-        return false;
-      }
+  // Takes a sliver into the run that touches it, if there is one.
+  const absorb = ([s0, s1]: [number, number]): boolean => {
+    const before = runs.find(run => run.range[1] === s0);
+    if (before) {
+      before.range = [before.range[0], s1];
       return true;
-    });
+    }
+    const after = runs.find(run => run.range[0] === s1);
+    if (after) {
+      after.range = [s0, after.range[1]];
+      return true;
+    }
+    return false;
+  };
+
+  // A sliver may only touch a run once its neighbor has been taken in, so go round until none is.
+  let pending = [...slivers];
+  while (pending.length) {
+    const left = pending.filter(sliver => !absorb(sliver));
+    if (left.length === pending.length) break;
+    pending = left;
   }
 }
 
