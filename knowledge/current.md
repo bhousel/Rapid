@@ -57,8 +57,10 @@ that is missing, and join it to the part that exists.*
   (see "Rapid dataset UI: live tuning" in `backlog.md`), and even column widths in the rules table.
 - **Known bugs:** six from the second bug hunt (items 6, 8, 9, 23, 24, 25), listed under "Known bugs" in
   the design doc.
-- **Open questions** (in the doc): require a data mapping or only warn; default rules that match any
-  line; lock `isID` once the user has acted on a dataset (`design/rapid-system.md`).
+- **Default rule needs the same `highway`** (Nov 30, `conflation-followups`): a stopgap until a
+  "defining key" from the presets (Open Questions in the doc).
+- **Open questions** (in the doc): require a data mapping or only warn; lock `isID` once the user has
+  acted on a dataset (`design/rapid-system.md`).
 - Stable IDs and acted ranges haven't been tried in the browser yet.
 - A real short stub next to a matching sidewalk now counts as already mapped (side effect of Step 5b).
 - More demo feedback expected as people use it; likely requests are in `backlog.md` ("Conflation: what

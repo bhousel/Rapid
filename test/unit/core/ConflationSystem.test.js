@@ -646,6 +646,26 @@ describe('ConflationSystem', () => {
       assert.strictEqual(run.endJoin.wayID, 'w2');     // the sidewalk's `highway` is the same
     });
 
+    it('the default rules only match and join lines with the same highway value', () => {
+      enable(Rapid.conflationDefaults().rules);
+      osmWay(1, [[0, 0], [100, 0]], { barrier: 'fence' });
+      osmWay(2, [[0, 20], [100, 20]], SIDEWALK);
+      osmWay(3, [[0, 40], [100, 40]], { waterway: 'stream' });
+
+      // beside the fence and the stream, a sidewalk is new; beside the sidewalk, it's already mapped
+      assert.strictEqual(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK)).status, 'unmatched');
+      assert.strictEqual(conflation.getResult(ds, feature('b', [[0, 21.5], [100, 21.5]], SIDEWALK)).status, 'matched');
+      assert.strictEqual(conflation.getResult(ds, feature('c', [[0, 41.5], [100, 41.5]], SIDEWALK)).status, 'unmatched');
+
+      // a crossing joins the sidewalk at one end, but neither the fence nor the stream
+      const x = feature('x', [[50, 0.5], [50, 19.5]], CROSSING);
+      const run = conflation.getResult(ds, x).runs[0];
+      assert.isUndefined(run.startJoin);
+      assert.strictEqual(run.endJoin.wayID, 'w2');
+      const y = feature('y', [[60, 39.5], [60, 20.5]], CROSSING);
+      assert.isUndefined(conflation.getResult(ds, y).runs[0].startJoin);
+    });
+
     it('a join that no longer fits the graph is skipped, and the line is still accepted', () => {
       setupAccept();
       enable([lineRule()]);

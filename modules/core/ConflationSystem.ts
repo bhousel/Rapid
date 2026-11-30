@@ -267,15 +267,16 @@ export function parsePieceID(id: DataID): { dataID: DataID; range: [number, numb
 
 
 /**
- * Returns new default conflation settings: disabled, with one rule per geometry type and no property
- * conditions (so a nearby target counts regardless of its tags, until the user adds conditions).
+ * Returns new default conflation settings: disabled, with one rule per geometry type. The line rule
+ * needs the same `highway` value on both sides, so a sidewalk never matches or joins a fence, a stream
+ * or a power line beside it, and a source without a `highway` (no data mapping yet) matches nothing.
  * @return Default settings
  */
 export function conflationDefaults(): ConflationSettings {
   return {
     showMatched: false,
     rules: [
-      { source: { geometry: 'line' }, target: { geometry: 'line' }, sameDist: 3, sameAngle: DEFAULT_MAX_ANGLE },
+      { source: { geometry: 'line' }, target: { geometry: 'line' }, sameKeys: ['highway'], sameDist: 3, sameAngle: DEFAULT_MAX_ANGLE },
       // { source: { geometry: 'point' }, target: { geometry: 'point' }, sameDist: 3 },
       // { source: { geometry: 'area' }, target: { geometry: 'area' }, sameDist: 0 }
     ]
