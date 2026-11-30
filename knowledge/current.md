@@ -55,11 +55,8 @@ awaits Bryan's final review). Guiding use case: *accept the part of the sidewalk
 that is missing, and join it to the part that exists.*
 - **Step 6, Conflation Settings UI, still to do:** per-side `props` editing, live counts, live tuning
   (see "Rapid dataset UI: live tuning" in `backlog.md`), and even column widths in the rules table.
-- **Known bugs:** one left from the second bug hunt (item 25), plus a rare remnant of 9, listed under
-  "Known bugs" in the design doc. Fixed on `conflation-followups`: item 6 (acted ranges ignored while
-  a line is `unknown`), item 8 (a detour trimmed to a stub), item 9 (sliver gaps between acted
-  ranges), item 23 (a join into the first nearby segment, not the closest) and item 24 (zero-length
-  runs).
+- **Known bugs:** all six from the second bug hunt are fixed on `conflation-followups` (items 6, 8, 9,
+  23, 24, 25). A rare remnant of 9 is left, under "Known bugs" in the design doc.
 - **Default rule needs the same `highway`** (Nov 30, `conflation-followups`): a stopgap until a
   "defining key" from the presets (Open Questions in the doc).
 - **Open questions** (in the doc): require a data mapping or only warn; lock `isID` once the user has

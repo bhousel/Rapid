@@ -665,6 +665,23 @@ describe('ConflationSystem', () => {
       assert.notInclude(existing.nodes, way.first());
     });
 
+    it('a join to a node that moved since it was found doesn\'t use that node', () => {
+      setupAccept();
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
+      const newRun = conflation.getResult(ds, feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK)).runs[1];   // held by the inspector
+      assert.strictEqual(newRun.startJoin?.nodeID, 'n1-1');
+
+      // The sidewalk's end node moves away, so it's no longer where the run would join it
+      editor.perform(Rapid.actionMoveNode('n1-1', loc(60, 40)));
+      editor.commit({ stringID: 'moved' });
+
+      const way = accept(newRun.datum);
+      assert.notInclude(way.nodes, 'n1-1');
+      assert.deepEqual(editor.stable.graph.entity('w1').nodes, ['n1-0', 'n1-1'], 'nothing added to the sidewalk');
+      assert.isBelow(meters(editor.stable.graph.entity(way.first()).loc, loc(60, 0)), 3);   // its end stays put
+    });
+
     it('a join whose segment was split goes into the closest segment now, not the first one nearby', () => {
       setupAccept();
       enable([lineRule()]);

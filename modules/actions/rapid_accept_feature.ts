@@ -3,7 +3,7 @@ import { actionAutofix } from './autofix.ts';
 import { GeoJSONData, OsmEntity, OsmNode, OsmRelation, OsmWay } from '../data/index.ts';
 import { geoMetersToWorld } from '../geo/geom.ts';
 import { Graph } from '../lib/Graph.ts';
-import { projWorldToWgs84, vecProject } from '@rapid-sdk/math';
+import { projWorldToWgs84, vecLength, vecProject } from '@rapid-sdk/math';
 import { validateAlmostJunction } from '../validators/almost_junction.ts';
 import { validateCrossingWays } from '../validators/crossing_ways.ts';
 
@@ -108,7 +108,7 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
      * Connects one end of the newly accepted way to an existing way.
      * Either the end reuses an existing node of that way, or the end node moves onto the way's
      * segment and is inserted there. If the graph no longer matches the join (the way or node is
-     * gone, or the segment was changed), the join is skipped and the end stays where it is.
+     * gone, the node moved, or the segment was changed), the join is skipped and the end stays where it is.
      * @param  wayID - The newly accepted way
      * @param  which - Which end of it to connect
      * @param  join  - Where to connect it
@@ -121,7 +121,9 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
       const endNodeID = (which === 'start' ? way.first() : way.last())!;
       if (way.isClosed()) return;   // don't join the ends of a ring
 
-      if (join.nodeID && target.nodes.includes(join.nodeID)) {
+      // A node that moved since the join was found is no longer where the run connects, so it's
+      // treated like a node that's gone: the run joins the segment at `coord`, if there still is one.
+      if (join.nodeID && target.nodes.includes(join.nodeID) && distanceToNode(join.nodeID, join.coord) <= ON_EDGE_METERS) {
         // The other end may have joined this same node already (both ends near one corner):
         // joining this end there too would close the way, so this end stays where it is.
         if (way.nodes.includes(join.nodeID)) return;
@@ -162,6 +164,21 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
         }
       }
       return best;
+    }
+
+
+    /**
+     * Returns how far a point is from a node, as the graph has it now.
+     * @param  nodeID - The node's id
+     * @param  coord - The point, in world coordinates
+     * @return The distance in meters, or `Infinity` if the node is missing
+     */
+    function distanceToNode(nodeID: EntityID, coord: Vec2): number {
+      const node = graph.hasEntity(nodeID) as OsmNode | undefined;
+      if (!node?.loc) return Infinity;
+      const nodeCoord = graph.geometry(node).parts[0].world?.coords as Vec2 | undefined;  // A node should have a single world coord
+      if (!nodeCoord) return Infinity;
+      return vecLength(nodeCoord, coord) / geoMetersToWorld(1, node.loc[1]);
     }
 
 
