@@ -562,6 +562,12 @@ stream doesn't join the stream (found on real data). The flip side: with `sameKe
 `['highway', 'footway']`, a crossing won't join the sidewalks at its ends either; joining them takes
 a second rule. It does for these datasets what the optional autoconnect step (a power-user setting) does
 only for exactly matching nodes and validator fixes; autoconnect still runs afterwards if enabled.
+**A junction comes first.** If a node of two or more OSM ways (on a way the rule allows) is within
+`sameDist` of the end, the end joins it, even when another way is closer: a sidewalk that ends near
+where a crossing meets a sidewalk connects there, not with a new node on the crossing beside it
+(Albany, Nov 30 2026: the crossing was 1 m from the end, the junction 2.8 m). Around Albany, 31 of
+58 line ends joined a junction, 5 of them over a closer way, by at most 1.8 m. Otherwise the end
+joins the closest way, at a node of it if one is within 1 m of the point straight across.
 
 **Plumbing.** `ConflationSystem.getJoins(ds, datum)` returns `{ start, end }` for a run's data (a
 source line has no joins of its own). `UiRapidInspector` passes that to

@@ -62,6 +62,7 @@ that is missing, and join it to the part that exists.*
 - **The angle test at corners** (Nov 30, `conflation-followups`): where a line turns by more than
   `sameAngle`, targets are compared with its own segments, not its blurred heading; ends keep the
   heading. Measured on 4,633 Albany lines (design doc, "Where the line turns a corner").
+- **A line end joins a junction in reach before a closer way** (Nov 30, `conflation-followups`).
 - **Seeing what conflation does** (Nov 30): the debug layer shows each sample's test circle (a
   heatmap), cuts and joins; the Debugging card (⌘⇧D) turns it on, with a legend. For tuning rules
   in the browser, and for showing the team and stakeholders how matching works.

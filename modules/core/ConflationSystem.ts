@@ -795,6 +795,9 @@ export class ConflationSystem extends AbstractSystem {
     // rule allows, within that rule's `sameDist` and at any angle. This is how an accepted crossing
     // connects to the sidewalks at its ends. `sameKeys` applies here too, so a sidewalk whose rule
     // says the `highway` must be the same only joins highways, never a stream it ends beside.
+    // A junction in reach (a node of two or more OSM ways, on a way a rule allows) is joined before
+    // the closest way, even when that way is closer: a line that ends near where a crossing meets a
+    // sidewalk should connect there, not with a new node on the crossing beside it.
     const endJoinMeters = Math.max(0, ...active.map(rule => rule.sameDist));
     const endJoinAt = (coord: Vec2): JoinPoint | undefined => {
       if (endJoinMeters <= 0) return undefined;
@@ -803,6 +806,8 @@ export class ConflationSystem extends AbstractSystem {
 
       let bestWayID: EntityID | undefined;
       let bestDistance = Infinity;
+      let junction: JoinPoint | undefined;
+      let junctionDistance = Infinity;
       for (const seg of editor.segmentsInBox(query, graph)) {
         const feature = featureOf(seg.wayID);
         if (feature?.geometry !== 'line') continue;
@@ -811,6 +816,18 @@ export class ConflationSystem extends AbstractSystem {
         const b = coordOf(seg.edge[1]);
         if (!a || !b) continue;
 
+        // The segment's ends that are junctions
+        for (const [nodeID, nodeCoord] of [[seg.edge[0], a], [seg.edge[1], b]] as const) {
+          const distance = vecLength(coord, nodeCoord) * metersPerWorld;
+          if (distance >= junctionDistance) continue;
+          if (!active.some((rule, i) => distance <= rule.sameDist && ruleAllows(i, feature))) continue;
+          const node = graph.hasEntity(nodeID);
+          if (!node || graph.parentWays(node).length < 2) continue;
+
+          junctionDistance = distance;
+          junction = { wayID: seg.wayID, coord: nodeCoord, nodeID: nodeID };
+        }
+
         const distance = (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
         if (distance >= bestDistance) continue;
         if (!active.some((rule, i) => distance <= rule.sameDist && ruleAllows(i, feature))) continue;
@@ -818,7 +835,7 @@ export class ConflationSystem extends AbstractSystem {
         bestDistance = distance;
         bestWayID = seg.wayID;
       }
-      return this._joinPoint(bestWayID, coord, graph, coordOf, metersPerWorld);
+      return junction ?? this._joinPoint(bestWayID, coord, graph, coordOf, metersPerWorld);
     };
 
     // Runs.

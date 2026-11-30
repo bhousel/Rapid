@@ -729,6 +729,29 @@ describe('ConflationSystem', () => {
       assert.deepEqual([nodes[i - 1], nodes[i + 1]], ['n1-2', 'n1-3'], 'on the return side, 0.1 m away, not the way out, 0.3 m away');
     });
 
+    it('a line end joins a junction of OSM ways in reach, even where another way is closer', () => {
+      // An OSM sidewalk meets a crossing at J = (0, 0). A new sidewalk heads north from (2, 1): the
+      // crossing is 1 m from its end, and J 2.2 m. Like an ODOT sidewalk in Albany.
+      enable([lineRule()]);
+      osmWay(1, [[-20, 0], [0, 0]], SIDEWALK);
+      const crossing = new Rapid.OsmWay(context, { id: 'w2', nodes: ['n1-1', 'n2-1'], tags: CROSSING });
+      editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(20, 0) }), crossing]);
+
+      const a = feature('a', [[2, 1], [2, 30]], SIDEWALK);
+      const join = conflation.getResult(ds, a).runs[0].startJoin;
+      assert.strictEqual(join?.nodeID, 'n1-1');   // J, not a new node on the crossing
+      assert.isBelow(meters(joinLoc(join), loc(0, 0)), 0.01);
+    });
+
+    it('a line end doesn\'t prefer a node in just one way, which isn\'t a junction', () => {
+      enable([lineRule()]);
+      osmWay(1, [[-20, 0], [0, 0], [20, 0]], SIDEWALK);   // a vertex at (0, 0), in this way only
+      const a = feature('a', [[2, 1], [2, 30]], SIDEWALK);
+      const join = conflation.getResult(ds, a).runs[0].startJoin;
+      assert.isUndefined(join?.nodeID);
+      assert.isBelow(meters(joinLoc(join), loc(2, 0)), 0.01);   // straight across, onto the way
+    });
+
     it('line ends only join target lines that some rule allows', () => {
       enable([lineRule()]);   // targets must be footways
       osmWay(1, [[0, 0], [100, 0]], RESIDENTIAL);
