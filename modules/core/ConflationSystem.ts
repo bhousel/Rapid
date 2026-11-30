@@ -155,7 +155,7 @@ export interface ConflationRunProps extends GeoJSONProps {
 
 /** A maximal stretch of a new line whose boxes share a status. */
 export interface LineRun {
-  /** `matched` or `unmatched` */
+  /** `matched` or `unmatched`, or `unknown` for what's left of a line the user acted on before OSM data loaded there */
   status: ConflationStatus;
   /** The stretch of the line that this run covers, as fractions of its length (see `pieceID`) */
   range: [number, number];
@@ -573,7 +573,6 @@ export class ConflationSystem extends AbstractSystem {
     const context = this.context;
     const editor = context.systems.editor!;
     const rapid = context.systems.rapid!;
-    const spatial = context.systems.spatial!;
 
     const dataID = datum.dataID;
     const graph = editor.stable.graph!;
@@ -593,8 +592,28 @@ export class ConflationSystem extends AbstractSystem {
     const source = part.world!.outer!;
     const sourceMeters = lineLength(source) * metersPerWorld;
 
+    // Where OSM data isn't loaded all along the line, it can't be triaged yet. The stretches the user
+    // already accepted or ignored still drop out (e.g. right after a session is restored), so what's
+    // left of the line is its runs, and accepting it doesn't add the accepted stretches again.
+    // Slivers are dropped as they are for a triaged line, below.
     if (boxes.some(box => !this._isLoaded(box.coord))) {
-      return { dataID: dataID, status: 'unknown', score: 0, partial: false, candidates: [] };
+      const acted = rapid.actedRanges(dataID);
+      if (!acted.length) {
+        return { dataID: dataID, status: 'unknown', score: 0, partial: false, candidates: [] };
+      }
+
+      const dist = geomLineDistances(source);
+      const total = dist.at(-1)!;
+      const runs: LineRun[] = [];
+      for (const piece of subtractRanges([0, 1], acted)) {
+        if ((piece[1] - piece[0]) * sourceMeters < spacing) continue;
+        const start = geomPositionAlong(source, dist, piece[0] * total);
+        const end = geomPositionAlong(source, dist, piece[1] * total);
+        const coords = subLine(source, start, end).map(coord => projWorldToWgs84(coord));
+        runs.push({ status: 'unknown', range: piece, coords: coords });
+      }
+      this._makeRunData(datum, runs, sourceMeters);
+      return { dataID: dataID, status: 'unknown', score: 0, partial: false, candidates: [], runs: runs };
     }
 
     // A line with no length (its points are all in one place) has no stretches to cut it into.
@@ -880,28 +899,7 @@ export class ConflationSystem extends AbstractSystem {
     const isSource = runs.length === 1 && runs[0].range[0] === 0 && runs[0].range[1] === 1 &&
       !runs[0].startJoin && !runs[0].endJoin;
     if (!isSource) {
-      const pieces: GeoJSONData<ConflationRunProps>[] = [];
-      runs.forEach(run => {
-        const [spatialID, localID] = splitDataID(pieceID(dataID, run.range, sourceMeters));
-        run.datum = new GeoJSONData<ConflationRunProps>(context, {
-          id: localID,
-          spatialID: spatialID,
-          datasetID: datum.props.datasetID,
-          serviceID: datum.props.serviceID,
-          sourceID: dataID,
-          startJoin: run.startJoin,
-          endJoin: run.endJoin,
-          geojson: {
-            type: 'Feature',
-            properties: datum.properties,
-            geometry: { type: 'LineString', coordinates: run.coords }
-          }
-        });
-        pieces.push(run.datum);
-      });
-      if (pieces.length) {
-        spatial.replaceData(splitDataID(dataID)[0] + PIECES_SUFFIX, pieces);
-      }
+      this._makeRunData(datum, runs, sourceMeters);
     }
 
     // Triage what's left for the user to act on (all of it, if they've acted on all of it).
@@ -917,6 +915,43 @@ export class ConflationSystem extends AbstractSystem {
       boxes: boxMatches,
       runs: runs
     };
+  }
+
+
+  /**
+   * Gives each run of a line its own data element (`LineRun.datum`), and puts them in the cache for
+   * pieces of the line's dataset, where they can be found by data ID like any other data.
+   * @param datum - The source line
+   * @param runs - Its runs, which get their `datum`
+   * @param sourceMeters - The source line's length, in meters (see `pieceID`)
+   */
+  protected _makeRunData(datum: GeoJSONData, runs: LineRun[], sourceMeters: number): void {
+    const context = this.context;
+    const spatial = context.systems.spatial!;
+
+    const dataID = datum.dataID;
+    const pieces: GeoJSONData<ConflationRunProps>[] = [];
+    for (const run of runs) {
+      const [spatialID, localID] = splitDataID(pieceID(dataID, run.range, sourceMeters));
+      run.datum = new GeoJSONData<ConflationRunProps>(context, {
+        id: localID,
+        spatialID: spatialID,
+        datasetID: datum.props.datasetID,
+        serviceID: datum.props.serviceID,
+        sourceID: dataID,
+        startJoin: run.startJoin,
+        endJoin: run.endJoin,
+        geojson: {
+          type: 'Feature',
+          properties: datum.properties,
+          geometry: { type: 'LineString', coordinates: run.coords }
+        }
+      });
+      pieces.push(run.datum);
+    }
+    if (pieces.length) {
+      spatial.replaceData(splitDataID(dataID)[0] + PIECES_SUFFIX, pieces);
+    }
   }
 
 

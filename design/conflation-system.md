@@ -135,6 +135,9 @@ it shows up in stable right away.
 **Unknown is not missing.** If OSM data isn't loaded yet where a feature lies (`OsmService.isDataLoaded`),
 the feature's status is `unknown`. It is drawn the way it is drawn today, and recomputed when the data
 arrives. We must never hide a feature, or show it as missing, because of a gap in what we've downloaded.
+What the user already accepted or ignored of a line still drops out, though: what's left is drawn as
+`unknown` runs, each with its own data, so Add doesn't create the accepted stretches again (bug hunt 2,
+item 6; most likely right after a session is restored, before the tiles load).
 
 ### Target features
 
@@ -327,7 +330,7 @@ avoid both problems and are easy to explain: "within 3 m and 30° is already map
 |---|---|---|---|
 | `matched` | Already mapped | every box is matched | hidden (muted if `showMatched` is on) |
 | `unmatched` | New | otherwise: some boxes are unmatched | shown as today (partial lines as their runs), offered for accept |
-| `unknown` | — | OSM data isn't loaded at one of the boxes | shown as today, and not cached |
+| `unknown` | — | OSM data isn't loaded at one of the boxes | shown as today (less what the user acted on), and not cached |
 
 **Partial lines are about geometry, not confidence.** Consecutive boxes with the same status form
 **runs**. A line with matched runs and unmatched runs is **partial**: its status is `unmatched` (there is
@@ -797,10 +800,6 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
 Found in the second bug hunt (November 4, 2026), and left for when conflation work picks up again.
 Numbers are the hunt's, so they match its notes. Line numbers are from the time of the hunt.
 
-- **6. While part of a line is `unknown` (a tile not loaded), acted ranges are ignored.** `getResult`
-  returns early with no runs, so `PixiLayerRapid` draws the whole source line over the accepted way,
-  and Add creates it again (`acceptIDs` gets both the piece and `test:a`). Likely right after restoring
-  a session. `ConflationSystem.ts:595`, `PixiLayerRapid.ts:478`. *Confirmed.*
 - **8. A run that leaves a node and comes back to it is trimmed to a stub.** `trimEnd` and `trimStart`
   cut at the nearest point anywhere on the run: with legs at x=60.2 and x=61.0 around a node at x=60.5,
   the 27 m detour becomes 0.43 m (a 2-node way). Symmetric legs (the #19 test) work.

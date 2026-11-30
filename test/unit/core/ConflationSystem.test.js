@@ -697,6 +697,48 @@ describe('ConflationSystem', () => {
       loaded = true;
       assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
     });
+
+    it('leaves out the stretches the user acted on, while OSM data is not loaded', () => {
+      ds.dictionary = new Rapid.RapidDataDictionary(context);
+      ds.dictionary.transforms = [{ order: 0, function: 'copy', source: '*', target: '*' }];
+      enable([lineRule()]);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+      acted.set('test:a', [[0, 0.6]]);   // accepted before a restart
+      context.services.osm = { isDataLoaded: () => false };
+
+      const result = conflation.getResult(ds, a);
+      assert.strictEqual(result.status, 'unknown');
+      assert.lengthOf(result.runs, 1);
+
+      // what's left is drawn as its own run, with its own data
+      const run = result.runs[0];
+      assert.strictEqual(run.status, 'unknown');
+      assert.deepEqual(run.range, [0.6, 1]);
+      assert.isBelow(meters(run.coords[0], loc(60, 1.5)), 0.01);
+      assert.isBelow(meters(run.coords.at(-1), loc(100, 1.5)), 0.01);
+      assert.strictEqual(run.datum.dataID, Rapid.pieceID('test:a', [0.6, 1]));
+      assert.strictEqual(context.systems.spatial.getData(run.datum.dataID), run.datum);
+
+      // so Add accepts that stretch, not the whole line again
+      const action = Rapid.actionRapidAcceptFeature(run.datum, conflation.getJoins(ds, run.datum));
+      editor.perform(action);
+      editor.commit({ stringID: 'accepted' });
+      const way = editor.stable.graph.entity(action.getNewID());
+      const [first, last] = [way.first(), way.last()].map(nodeID => editor.stable.graph.entity(nodeID).loc);
+      assert.isBelow(meters(first, loc(60, 1.5)), 0.01);
+      assert.isBelow(meters(last, loc(100, 1.5)), 0.01);
+    });
+
+    it('drops a sliver left over by what the user acted on, while OSM data is not loaded', () => {
+      enable([lineRule()]);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+      acted.set('test:a', [[0, 0.5], [0.51, 1]]);   // 1 m left between them
+      context.services.osm = { isDataLoaded: () => false };
+
+      const result = conflation.getResult(ds, a);
+      assert.strictEqual(result.status, 'unknown');
+      assert.deepEqual(result.runs, []);
+    });
   });
 
 
