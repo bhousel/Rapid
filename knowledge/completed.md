@@ -4,10 +4,16 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## November 2026
 
-- **Rapid recovers from a lost WebGL context again** (Nov 27 2026, `remote-devices`) — it had stopped:
-  a batch of glows was destroyed with its batch and again with its container (Pixi's `Mesh` throws
-  the second time), and `PixiScene.reset()` kept containers from the destroyed stage. An e2e test
-  loses the context and checks the features are drawn again.
+- **Rapid on weak hardware** (Nov 28 2026, PR #15, `graphics-system-log.md` section 22) — measured on
+  a Surface Pro 4 driven from the Mac (`RAPID_CDP_URL`, AGENTS.md "Testing on Other Devices"), for a
+  tester on a weak machine. A glide into new places on the Surface went from 19 to 50 frames a second,
+  and long tasks' time from 11.6 s to 0.5 s; loads got faster on both machines. What did it:
+  antialiasing off at a pixel ratio of 2 or more, labels drawn in a 2D canvas, `multiView` only with
+  the minimap shown, frame floors measured in time, a cached `styleMatch`, tiles merged a slice at a
+  time with a lighter rebase, parsed elements sent from the worker in transferred buffers, index
+  buffers rebuilt only where they changed, and validation in what's left of a tick. Also `quality=low`,
+  and recovery from a lost WebGL context again (broken since the glows; an e2e test covers it).
+  Startup didn't change (18 s to the first view on the Surface).
 
 - **Every data layer works like the OSM layer** (Nov 25 2026, PR #13, `graphics-system-log.md`
   sections 16 to 20) — the photo, detection, QA, Rapid, custom data and GeoScribble layers draw in
