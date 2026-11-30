@@ -665,6 +665,27 @@ describe('ConflationSystem', () => {
       assert.notInclude(existing.nodes, way.first());
     });
 
+    it('a join whose segment was split goes into the closest segment now, not the first one nearby', () => {
+      setupAccept();
+      enable([lineRule()]);
+      // A hairpin: out along y = 0, back along y = 0.4. Both sides are within 0.5 m of the join.
+      osmWay(1, [[0, 0], [100, 0], [100, 0.4], [0, 0.4]], SIDEWALK);
+
+      // A run held by the inspector, whose start joins the return side at (50, 0.3). The segment it
+      // recorded is gone (e.g. the other end's join split it first), so a segment is found again.
+      const geojson = { type: 'Feature', properties: SIDEWALK, geometry: { type: 'LineString', coordinates: [loc(50, 0.3), loc(50, 20)] } };
+      const run = new Rapid.GeoJSONData(context, {
+        id: 'a@0-1', spatialID: 'test.pieces', datasetID: 'test', sourceID: 'test:a', geojson: geojson,
+        startJoin: { wayID: 'w1', coord: Rapid.sdk.projWgs84ToWorld(loc(50, 0.3)), edge: ['n1-0', 'n1-3'] }
+      });
+
+      const way = accept(run);
+      const nodes = editor.stable.graph.entity('w1').nodes;
+      const i = nodes.indexOf(way.first());
+      assert.isAbove(i, -1, 'the run joins the hairpin');
+      assert.deepEqual([nodes[i - 1], nodes[i + 1]], ['n1-2', 'n1-3'], 'on the return side, 0.1 m away, not the way out, 0.3 m away');
+    });
+
     it('line ends only join target lines that some rule allows', () => {
       enable([lineRule()]);   // targets must be footways
       osmWay(1, [[0, 0], [100, 0]], RESIDENTIAL);

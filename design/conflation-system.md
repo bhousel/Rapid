@@ -526,7 +526,8 @@ The selection and inspector code didn't need to change.
   created is dropped).
 - Otherwise, the end node moves to `coord` and is inserted into the OSM way's segment (`edge`), using
   `actionAddMidpoint`. If that segment no longer exists, for example because the run's other end was
-  just inserted into the same segment, the segment that `coord` lies on now is used instead.
+  just inserted into the same segment, the segment that `coord` lies on now is used instead: the
+  closest one within 0.5 m, since a way that doubles back can have more than one that close.
 - A join that no longer fits the graph (the way was deleted, or `coord` isn't on it anymore, even on a
   segment that still exists but moved) is skipped, and the line is still accepted.
 - If both ends would join the same node (a narrow detour by a corner), only the first does: the way
@@ -811,8 +812,5 @@ Numbers are the hunt's, so they match its notes. Line numbers are from the time 
   gap before, and 1 after. That one is a sliver at the line's end, next to a stretch already acted on:
   the status boundary moved after the accept. Nothing is drawn for it, but the line never counts as
   acted on, so it's gathered and triaged again on each pass.
-- **23. The second join of a detour can go into the wrong segment:** `edgeAt` takes the first segment
-  within 0.5 m, not the closest (0.44 m off on a thin ring; 2 of 2,007 fuzzed accepts).
-  `rapid_accept_feature.ts:152`. *Confirmed.*
 - **25. A join to an existing node doesn't check where the node is now** (the first hunt's item 20
   covered segments only); hard to reach from the UI. `rapid_accept_feature.ts:124`. *Confirmed.*

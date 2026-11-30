@@ -144,19 +144,24 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
 
 
     /**
-     * Finds the segment of a way that a point lies on.
+     * Finds the segment of a way that a point lies on: the closest one, since a way that doubles back
+     * (a thin ring, a hairpin) can have more than one within `ON_EDGE_METERS`.
      * @param  way - The way to search
      * @param  coord - The point, in world coordinates
      * @return The segment's node ids, or `undefined` if `coord` isn't on the way (within `ON_EDGE_METERS`)
      */
     function edgeAt(way: OsmWay, coord: Vec2): [EntityID, EntityID] | undefined {
+      let best: [EntityID, EntityID] | undefined;
+      let bestDistance = ON_EDGE_METERS;
       for (let i = 0; i < way.nodes.length - 1; i++) {
         const edge: [EntityID, EntityID] = [way.nodes[i], way.nodes[i + 1]];
-        if (distanceToEdge(edge, coord) <= ON_EDGE_METERS) {
-          return edge;
+        const distance = distanceToEdge(edge, coord);
+        if (distance <= bestDistance) {
+          best = edge;
+          bestDistance = distance;
         }
       }
-      return undefined;
+      return best;
     }
 
 
