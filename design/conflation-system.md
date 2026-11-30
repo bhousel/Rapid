@@ -804,10 +804,12 @@ Numbers are the hunt's, so they match its notes. Line numbers are from the time 
   cut at the nearest point anywhere on the run: with legs at x=60.2 and x=61.0 around a node at x=60.5,
   the 27 m detour becomes 0.43 m (a 2-node way). Symmetric legs (the #19 test) work.
   `ConflationSystem.ts:1076`. *Confirmed.*
-- **9. Acting on every run can leave sliver gaps, so the line never counts as acted on.** Slivers
-  shorter than the sample spacing are dropped, and `isAcceptedOrIgnored` needs one range over [0, 1]:
-  e.g. accept `@0-0.7216`, and the next run becomes `@0.7519-1`. 165 of 600 fuzzed lines, only with
-  "show already mapped" on. `ConflationSystem.ts:833`, `RapidSystem.ts:686`. *Confirmed.*
+- **9, what's left of it. A sliver that touches no run is still a gap.** A run now takes the dropped
+  slivers next to it into its range (`absorbSlivers`), so acting on every run covers the line: in a
+  fuzz of 600 lines that accepts runs in random order (already-mapped ones too), 282 were left with a
+  gap before, and 1 after. That one is a sliver at the line's end, next to a stretch already acted on:
+  the status boundary moved after the accept. Nothing is drawn for it, but the line never counts as
+  acted on, so it's gathered and triaged again on each pass.
 - **23. The second join of a detour can go into the wrong segment:** `edgeAt` takes the first segment
   within 0.5 m, not the closest (0.44 m off on a thin ring; 2 of 2,007 fuzzed accepts).
   `rapid_accept_feature.ts:152`. *Confirmed.*

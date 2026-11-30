@@ -968,6 +968,47 @@ describe('ConflationSystem', () => {
       acted.set('test:a', [[0, 0.99]]);   // leaves 1 m
       assert.lengthOf(conflation.getResult(ds, a).runs, 0);
     });
+
+    it('the run after a dropped sliver takes it into its range, so acting on every run covers the line', () => {
+      enable([lineRule()]);
+      ds.conflation.showMatched = true;
+      osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK);
+      const [matchedRun, newRun] = conflation.getResult(ds, a).runs;
+      const boundary = matchedRun.range[1];
+
+      // The user acted on the already-mapped stretch, but its range came out 1 m short of where it
+      // matches now (the hunt saw `@0-0.7216` followed by `@0.7519-1`).
+      const cut = boundary - 1 / 150;
+      acted.set('test:a', [[0, cut]]);
+      conflation.invalidate();
+
+      const runs = conflation.getResult(ds, a).runs;
+      assert.lengthOf(runs, 1);
+      assert.strictEqual(runs[0].status, 'unmatched');
+      assert.deepEqual(runs[0].range, [cut, 1]);           // it reaches back over the sliver...
+      assert.deepEqual(runs[0].coords, newRun.coords);     // ...but is drawn (and accepted) as before
+      assert.strictEqual(runs[0].datum.dataID, Rapid.pieceID('test:a', [cut, 1], 150));
+    });
+
+    it('the run before a dropped sliver takes it into its range, if they touch', () => {
+      enable([lineRule()]);
+      ds.conflation.showMatched = true;
+      osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK);
+      const [matchedRun] = conflation.getResult(ds, a).runs;
+      const boundary = matchedRun.range[1];
+
+      const cut = boundary + 1 / 150;   // the user acted on all but the first meter of the new stretch
+      acted.set('test:a', [[cut, 1]]);
+      conflation.invalidate();
+
+      const runs = conflation.getResult(ds, a).runs;
+      assert.lengthOf(runs, 1);
+      assert.strictEqual(runs[0].status, 'matched');
+      assert.deepEqual(runs[0].range, [0, cut]);
+      assert.deepEqual(runs[0].coords, matchedRun.coords);
+    });
   });
 
 

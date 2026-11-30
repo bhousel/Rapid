@@ -157,7 +157,10 @@ export interface ConflationRunProps extends GeoJSONProps {
 export interface LineRun {
   /** `matched` or `unmatched`, or `unknown` for what's left of a line the user acted on before OSM data loaded there */
   status: ConflationStatus;
-  /** The stretch of the line that this run covers, as fractions of its length (see `pieceID`) */
+  /**
+   * The stretch of the line that this run covers, as fractions of its length (see `pieceID`).
+   * It can reach a little past `coords`, over a sliver too short to be a run of its own.
+   */
   range: [number, number];
   /** WGS84 sub-line of the original geometry */
   coords: Vec2[];
@@ -840,6 +843,7 @@ export class ConflationSystem extends AbstractSystem {
     const acted = rapid.actedRanges(dataID);
 
     const runs: LineRun[] = [];
+    const slivers: Array<[number, number]> = [];
     ranges.forEach((range, i) => {
       const prev = ranges[i - 1];
       const next = ranges[i + 1];
@@ -850,7 +854,10 @@ export class ConflationSystem extends AbstractSystem {
       for (const piece of subtractRanges(whole, acted)) {
         const isStart = piece[0] === whole[0];
         const isEnd = piece[1] === whole[1];
-        if (!(isStart && isEnd) && (piece[1] - piece[0]) * total * metersPerWorld < spacing) continue;
+        if (!(isStart && isEnd) && (piece[1] - piece[0]) * total * metersPerWorld < spacing) {
+          slivers.push(piece);
+          continue;
+        }
 
         const pieceStart = isStart ? start : geomPositionAlong(source, dist, piece[0] * total);
         const pieceEnd = isEnd ? end : geomPositionAlong(source, dist, piece[1] * total);
@@ -888,6 +895,11 @@ export class ConflationSystem extends AbstractSystem {
         runs.push(run);
       }
     });
+
+    // A dropped sliver is never offered, so acting on every run would leave it as a gap between the
+    // acted ranges, and the line would never count as acted on (`RapidSystem.isAcceptedOrIgnored`).
+    // So the run next to it takes it into its range, and acting on that run covers it too.
+    absorbSlivers(runs, slivers);
 
     // Each run gets its own data element, so it can be drawn, selected, accepted and ignored on its own,
     // unless it's the source line itself (the whole line, with no joins to trim it to).
@@ -1135,6 +1147,39 @@ function trimStart(coords: Vec2[], point: Vec2): Vec2[] {
     trimmed.unshift(closest.point);
   }
   return (trimmed.length >= 2 && lineLength(trimmed) > 0) ? trimmed : coords;
+}
+
+
+/**
+ * Extends the ranges of runs over the slivers next to them, so that acting on the runs covers the
+ * slivers too. A sliver goes to the run before it if they touch, or else to the run after it.
+ * Consecutive slivers go along with the first one. Only ranges change, not coordinates: a sliver is
+ * shorter than the sample spacing, and drawing it would overlap what was already accepted.
+ * A sliver that touches no run (between two acted ranges) is left as it is.
+ * @param runs - The runs, in order along the line (their ranges are changed)
+ * @param slivers - The dropped slivers, in order along the line
+ */
+function absorbSlivers(runs: LineRun[], slivers: Array<[number, number]>): void {
+  let pending = [...slivers];
+  let changed = true;
+  while (pending.length && changed) {
+    changed = false;
+    pending = pending.filter(([s0, s1]) => {
+      const before = runs.find(run => run.range[1] === s0);
+      if (before) {
+        before.range = [before.range[0], s1];
+        changed = true;
+        return false;
+      }
+      const after = runs.find(run => run.range[0] === s1);
+      if (after) {
+        after.range = [s0, after.range[1]];
+        changed = true;
+        return false;
+      }
+      return true;
+    });
+  }
 }
 
 
