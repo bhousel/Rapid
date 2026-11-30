@@ -609,6 +609,27 @@ describe('ConflationSystem', () => {
       assert.include(way.nodes, 'n1-1');   // one end joins
     });
 
+    it('a detour that leaves a node and comes back to it is trimmed at its own ends, not to a stub', () => {
+      setupAccept();
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [60.5, 0], [200, 0]], SIDEWALK);
+      // Legs at x = 60.2 and x = 61, either side of node n1-1: the first leg is nearer to the node,
+      // so the end of the run (on the second leg) must not be cut back to it.
+      const a = feature('a', [[0, 1.5], [60.2, 1.5], [60.2, 15], [61, 15], [61, 1.5], [150, 1.5]], SIDEWALK);
+      const detour = conflation.getResult(ds, a).runs.find(run => run.status === 'unmatched');
+      assert.strictEqual(detour.startJoin?.nodeID, 'n1-1');
+      assert.strictEqual(detour.endJoin?.nodeID, 'n1-1');
+
+      // Both legs are kept: it goes up one and down the other.
+      const length = detour.coords.slice(1).reduce((sum, c, i) => sum + meters(detour.coords[i], c), 0);
+      assert.isAbove(length, 25);
+      assert.isBelow(meters(detour.coords[0], loc(60.2, 1.5)), 1.5);
+      assert.isBelow(meters(detour.coords.at(-1), loc(61, 1.5)), 1.5);
+
+      const way = accept(detour.datum);
+      assert.isAbove(way.nodes.length, 3);
+    });
+
     it('a join whose segment moved since it was found doesn\'t add a node there', () => {
       setupAccept();
       enable([lineRule()]);

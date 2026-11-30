@@ -423,9 +423,12 @@ If an existing node of that way is within 1 m of it, the run joins at that node 
 added. In practice, a run joins an existing node where the OSM way ends, and joins mid-segment
 where the new line leaves an OSM way and comes back to it.
 
-**Runs are trimmed to their joins.** After its joins are found, each end of a run is cut at the point
-on the run nearest its `JoinPoint`. Without this, the run could reach past where it connects: the
-extension into the matched stretch, or a join that snapped to a node up to 1 m back, leaves extra
+**Runs are trimmed to their joins.** After its joins are found, each end of a run is cut near its
+`JoinPoint`: walking in from that end, where the run stops getting closer to the join. (Not the
+point nearest the join anywhere on the run: a detour that leaves a node and comes back to it passes
+the node twice, and was once cut down to a stub on its way out.) Without this, the run could reach
+past where it connects: the extension into the matched stretch, or a join that snapped to a node up
+to 1 m back, leaves extra
 geometry beyond the connection. Found on real data at a street corner: the new sidewalk's run went
 ~2 m around the corner past the corner node it joined, which would have added a hook on accept.
 In the straight, partly mapped case the trim changes almost nothing. Trimming only ever shortens a
@@ -800,10 +803,6 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
 Found in the second bug hunt (November 4, 2026), and left for when conflation work picks up again.
 Numbers are the hunt's, so they match its notes. Line numbers are from the time of the hunt.
 
-- **8. A run that leaves a node and comes back to it is trimmed to a stub.** `trimEnd` and `trimStart`
-  cut at the nearest point anywhere on the run: with legs at x=60.2 and x=61.0 around a node at x=60.5,
-  the 27 m detour becomes 0.43 m (a 2-node way). Symmetric legs (the #19 test) work.
-  `ConflationSystem.ts:1076`. *Confirmed.*
 - **9, what's left of it. A sliver that touches no run is still a gap.** A run now takes the dropped
   slivers next to it into its range (`absorbSlivers`), so acting on every run covers the line: in a
   fuzz of 600 lines that accepts runs in random order (already-mapped ones too), 282 were left with a

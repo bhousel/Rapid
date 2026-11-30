@@ -1115,38 +1115,55 @@ function subLine(source: Vec2[], from: { index: number; t: number }, to: { index
 
 
 /**
- * Cuts a line so it ends at the point on it nearest to `point`.
+ * Finds where to cut a line so it ends near `point`: walking back from the line's end, the first place
+ * where the line stops getting closer to `point`. That's not always the point on the line nearest to
+ * it: a run that leaves a node and comes back to it passes the node twice, and its end must be cut on
+ * its way back, not on its way out.
+ * @param coords - The line, in world coordinates
+ * @param point - The point to cut near
+ * @return The index of the end of the segment to cut in, and the point to cut at
+ */
+function cutFromEnd(coords: Vec2[], point: Vec2): { index: number; point: Vec2 } | undefined {
+  for (let i = coords.length - 1; i > 0; i--) {
+    const closest = vecProject(point, [coords[i - 1], coords[i]]);
+    if (!closest) continue;   // a segment with no length
+    // Still getting closer at the segment's start, so the cut is further back.
+    if (i > 1 && vecEqual(closest.point, coords[i - 1], 1e-12)) continue;
+    return { index: i, point: closest.point };
+  }
+  return undefined;
+}
+
+
+/**
+ * Cuts a line so it ends at `point`, projected onto its last stretch (see `cutFromEnd`).
  * Leaves the line as it is if cutting would leave nothing of it.
  * @param coords - The line, in world coordinates
- * @param point - The point to cut at (projected onto the line)
+ * @param point - The point to cut at
  * @return The trimmed line, in world coordinates
  */
 function trimEnd(coords: Vec2[], point: Vec2): Vec2[] {
-  const closest = vecProject(point, coords);
-  if (!closest) return coords;
-  const trimmed = coords.slice(0, closest.index);   // the points before the closest segment's end
-  if (!vecEqual(trimmed.at(-1)!, closest.point, 1e-9)) {
-    trimmed.push(closest.point);
+  const cut = cutFromEnd(coords, point);
+  if (!cut) return coords;
+  const trimmed = coords.slice(0, cut.index);   // the points before the cut segment's end
+  if (!vecEqual(trimmed.at(-1)!, cut.point, 1e-9)) {
+    trimmed.push(cut.point);
   }
   return (trimmed.length >= 2 && lineLength(trimmed) > 0) ? trimmed : coords;
 }
 
 
 /**
- * Cuts a line so it starts at the point on it nearest to `point`.
+ * Cuts a line so it starts at `point`, projected onto its first stretch (see `cutFromEnd`).
  * Leaves the line as it is if cutting would leave nothing of it.
  * @param coords - The line, in world coordinates
- * @param point - The point to cut at (projected onto the line)
+ * @param point - The point to cut at
  * @return The trimmed line, in world coordinates
  */
 function trimStart(coords: Vec2[], point: Vec2): Vec2[] {
-  const closest = vecProject(point, coords);
-  if (!closest) return coords;
-  const trimmed = coords.slice(closest.index);   // the points after the closest segment's start
-  if (!vecEqual(trimmed[0], closest.point, 1e-9)) {
-    trimmed.unshift(closest.point);
-  }
-  return (trimmed.length >= 2 && lineLength(trimmed) > 0) ? trimmed : coords;
+  const reversed = [...coords].reverse();
+  const trimmed = trimEnd(reversed, point);
+  return trimmed === reversed ? coords : trimmed.reverse();
 }
 
 
