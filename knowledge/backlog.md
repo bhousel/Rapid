@@ -256,6 +256,13 @@ entity, would let the graph memos (and the lineage's set) go. Not measured.
 Browser"). Still to do: one command that also starts the server, and maybe a project skill for the
 `run` skill to find.
 
+## A `DebugSystem`, maybe
+Debug flags live on `Context` (`getDebug`/`setDebug`), which is an odd owner (Bryan, Nov 30: not
+yet, but we may end up there). A system could own the flags, tell listeners when one changes (the
+Debugging card and the layers poll the flags today), and say which views go together (the card
+allows one at a time). Of the flags, only `tile`, `label` and `conflation` draw anything;
+`imagery`, `target` and `downloaded` are left from iD and nothing reads them.
+
 ## Stable IDs for external data: follow-ups
 Done (Oct 22): `${datasetID}:${isID value ?? content hash}:${partIndex}` for features, `${dataID}@${start}-${end}`
 for pieces of lines, and acted ranges. See "Feature IDs" in `design/rapid-system.md`. Still to do:

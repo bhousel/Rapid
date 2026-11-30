@@ -608,14 +608,18 @@ Later kinds of matching, beyond line to line (Steps 8 and later):
 
 `PixiLayerDebug`'s Microsoft-buildings check is gone; the polygon matcher (Step 8) replaces it. The
 debug layer now shows how conflation sees each enabled dataset that has conflation on: a small dot at
-every coverage box, colored by status (green matched, red unmatched, gray unknown), with the box it
-searches for OSM features around it (a translucent square of the same color, reaching the largest
-`sameDist`: the result's `queryRadius`); a magenta square at every cut, where a run ends somewhere
-other than its line's ends (a change of status, a trim to a join, or a stretch the user acted on);
-and a larger blue dot at every join point. The query boxes are sprites (`getDebugBBox`, like the
-labels layer's debug boxes), not features. The dots draw in a new `debug-over` scene
-group, above the basemap, so lines don't hide them. The layer is off by default. Turn it on from the
-console with `rapidContext.systems.gfx.scene.enableLayers('debug')`.
+every coverage box, colored by status (green matched, red unmatched, gray unknown), with the circle
+within which it tests OSM features around it (translucent, same color; its radius is the largest
+`sameDist`, the result's `queryRadius`, so with one rule it's exactly the test); a magenta square at
+every cut, where a run ends somewhere other than its line's ends (a change of status, a trim to a
+join, or a stretch the user acted on); and a larger blue dot at every join point. The circles overlap
+like a heatmap. They're sprites of a 100 px filled circle (`filled-circle` in
+`PixiTextures`) scaled to size, not features. The dots draw in a new `debug-over` scene group, above
+the basemap, so lines don't hide them.
+
+The layer is on while the `conflation` debug flag is (`context.setDebug('conflation')`). The
+Debugging card (`UiDebuggingCard`, ⌘⇧D, or "Show Debugging Panel" in the Map Data pane) turns on one
+debug view at a time, conflation or label placement, and shows a legend for it.
 
 ## Prior art: JOSM's Conflation plugin
 

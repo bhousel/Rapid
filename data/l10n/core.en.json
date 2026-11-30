@@ -959,6 +959,30 @@
         "scheduler": "Scheduler",
         "show_details": "Show GPU Details",
         "hide_details": "Hide GPU Details"
+      },
+      "debugging": {
+        "title": "Debugging",
+        "views": {
+          "none": "Off",
+          "conflation": "Conflation",
+          "label": "Label placement"
+        },
+        "legend": {
+          "conflation": {
+            "matched": "A sample that matches an OSM feature (already mapped)",
+            "unmatched": "A sample with no match (new)",
+            "unknown": "A sample where OSM data isn't loaded yet",
+            "distance": "How far each sample looks for a match",
+            "cut": "A cut, where a line is split into stretches",
+            "join": "A join, where a stretch connects to an OSM way"
+          },
+          "label": {
+            "ok": "Room for a label",
+            "collision": "Taken by another label, or by something labels avoid",
+            "short": "Too short for the label",
+            "bendy": "Bends too much for the label"
+          }
+        }
       }
     },
     "geometry": {
@@ -1167,6 +1191,10 @@
       "rendering_panel": {
         "title": "Show Rendering Panel",
         "tooltip": "Show how long the map takes to draw."
+      },
+      "debugging_panel": {
+        "title": "Show Debugging Panel",
+        "tooltip": "Show what the map works out behind the scenes, such as how conflation matches data."
       },
       "style_options": "Style Options",
       "autohidden": "These features have been automatically hidden because too many would be shown on the screen.  You can zoom in to edit them.",
@@ -3646,6 +3674,10 @@
         "toggle_rendering_card": {
           "label": "Toggle rendering panel",
           "key": "F"
+        },
+        "toggle_debugging_card": {
+          "label": "Toggle debugging panel",
+          "key": "D"
         }
       }
     },

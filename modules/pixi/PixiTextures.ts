@@ -884,18 +884,12 @@ export class PixiTextures {
       .fill({ color: 0xffffff, alpha: 0.6 })
       .stroke({ color: 0xffffff, width: 1 });
 
-    const lowresEll = new PIXI.Graphics()
-      .poly([-5,-5, 5,-5, 5,5, 1,5, 1,1, -5,1, -5,-5])
-      .fill({ color: 0xffffff, alpha: 0.6 })
-      .stroke({ color: 0xffffff, width: 1 });
-
     const lowresCircle = new PIXI.Graphics()
       .circle(0, 0, 5)
       .fill({ color: 0xffffff, alpha: 0.6 })
       .stroke({ color: 0xffffff, width: 1 });
 
     this.createTexture('symbol', 'lowres-square', lowresSquare);
-    this.createTexture('symbol', 'lowres-ell', lowresEll);
     this.createTexture('symbol', 'lowres-circle', lowresCircle);
 
     //
@@ -906,17 +900,29 @@ export class PixiTextures {
       .rect(-5, -5, 10, 10)
       .stroke({ color: 0xffffff, width: 1 });
 
-    const lowresUnfilledEll = new PIXI.Graphics()
-      .poly([-5,-5, 5,-5, 5,5, 1,5, 1,1, -5,1, -5,-5])
-      .stroke({ color: 0xffffff, width: 1 });
-
     const lowresUnfilledCircle = new PIXI.Graphics()
       .circle(0, 0, 5)
       .stroke({ color: 0xffffff, width: 1 });
 
     this.createTexture('symbol', 'lowres-unfilled-square', lowresUnfilledSquare);
-    this.createTexture('symbol', 'lowres-unfilled-ell', lowresUnfilledEll);
     this.createTexture('symbol', 'lowres-unfilled-circle', lowresUnfilledCircle);
+
+    //
+    // Filled shapes
+    // A plain opaque fill and no outline, so a sprite's `tint` and `alpha` say how it looks.
+    // The debug layer scales these to show areas (e.g. how far conflation searches), often large,
+    // so they're 100x100: scaled down they stay smooth, where a 10x10 one scaled up is jagged.
+    //
+    const filledSquare = new PIXI.Graphics()
+      .rect(-50, -50, 100, 100)
+      .fill({ color: 0xffffff, alpha: 1 });
+
+    const filledCircle = new PIXI.Graphics()
+      .circle(0, 0, 50)
+      .fill({ color: 0xffffff, alpha: 1 });
+
+    this.createTexture('symbol', 'filled-square', filledSquare);
+    this.createTexture('symbol', 'filled-circle', filledCircle);
   }
 
 }

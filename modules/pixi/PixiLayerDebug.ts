@@ -1,7 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { AbstractPixiLayer } from './AbstractPixiLayer.ts';
 import { GeometryPart } from '../lib/GeometryPart.ts';
-import { getDebugBBox } from './helpers.ts';
 import { PixiFeaturePoint } from './PixiFeaturePoint.ts';
 import { projWorldToWgs84, vecEqual } from '@rapid-sdk/math';
 
@@ -15,20 +14,26 @@ import type { Vec2, Viewport } from '@rapid-sdk/math';
 
 
 /** Marker colors for each conflation status */
-const STATUS_COLORS: Record<ConflationStatus, number> = {
+export const STATUS_COLORS: Record<ConflationStatus, number> = {
   matched:   0x00cc44,   // green
   unmatched: 0xff3333,   // red
   unknown:   0x999999    // gray
 };
 
 /** Marker color for join points */
-const JOIN_COLOR = 0x3399ff;   // blue
+export const JOIN_COLOR = 0x3399ff;   // blue
 
 /** Marker color for cuts, where a run ends somewhere other than its line's ends */
-const CUT_COLOR = 0xff33ff;    // magenta
+export const CUT_COLOR = 0xff33ff;    // magenta
 
-/** How opaque a query box is. Boxes overlap (they're a sample spacing apart), so this is low. */
-const BOX_ALPHA = 0.12;
+/** How opaque a sample's dot is, so the line under it shows through */
+const SAMPLE_ALPHA = 0.5;
+
+/** How opaque a sample's circle is. Circles overlap (they're a sample spacing apart), like a heatmap. */
+export const CIRCLE_ALPHA = 0.3;
+
+/** The texture that circles are drawn with: a 100 px filled circle, scaled to size (see `PixiTextures`) */
+const CIRCLE_TEXTURE = 'filled-circle';
 
 /** The kinds of marker this layer draws */
 type MarkerKind = ConflationStatus | 'join' | 'cut';
@@ -36,11 +41,11 @@ type MarkerKind = ConflationStatus | 'join' | 'cut';
 
 /**
  * This class renders debug map data.
- * The debug layer is disabled by default.
+ * It's on while the `conflation` debug flag is (`context.setDebug('conflation')`, or the Debugging card).
  *
  * It currently shows how conflation sees each Rapid dataset that has conflation turned on:
- * - a dot at each coverage box, colored by its status (green matched, red unmatched, gray unknown),
- *   and the box around it that the box searches for OSM features (a translucent square, same color)
+ * - a dot at each sample along a line, colored by its status (green matched, red unmatched,
+ *   gray unknown), and around it the circle within which it tests OSM features (same color, translucent)
  * - a magenta square at each cut, where a run ends somewhere other than its line's ends
  * - a larger blue dot where each run would join an existing OSM way
  *
@@ -51,11 +56,11 @@ export class PixiLayerDebug extends AbstractPixiLayer {
   /** What each marker was last drawn as (its kind and location). When this changes, the marker is rebuilt. */
   protected _drawnAs: WeakMap<AbstractPixiFeature, string>;
 
-  /** The query boxes' sprites, by id, with what each was drawn as */
-  protected _boxSprites: Map<string, { sprite: PIXI.Sprite, drawnAs: string }>;
+  /** The samples' circles, by id, with what each was drawn as */
+  protected _circles: Map<string, { sprite: PIXI.Sprite, drawnAs: string }>;
 
-  /** The container for the query boxes' sprites, under the markers in the `debug-over` group */
-  protected _boxContainer: PIXI.Container | null;
+  /** The container for the samples' circles, under the markers in the `debug-over` group */
+  protected _circleContainer: PIXI.Container | null;
 
 
   /**
@@ -65,29 +70,28 @@ export class PixiLayerDebug extends AbstractPixiLayer {
     super(scene);
     this.id = 'debug';
     this._drawnAs = new WeakMap<AbstractPixiFeature, string>();
-    this._boxSprites = new Map<string, { sprite: PIXI.Sprite, drawnAs: string }>();
-    this._boxContainer = null;
-    this.enabled = false;
+    this._circles = new Map<string, { sprite: PIXI.Sprite, drawnAs: string }>();
+    this._circleContainer = null;
   }
 
 
   /**
-   * Whether the user has chosen to see this layer.
+   * Whether this layer is on: the `conflation` debug flag is the one place that says so, so the
+   * Debugging card, the console and `scene.enableLayers('debug')` all agree.
    * @return `true` if the layer is enabled
    */
   public override get enabled(): boolean {
-    return super.enabled;
+    return this.context.getDebug('conflation');
   }
 
   /**
-   * Enables or disables this layer. The query boxes are sprites of this layer's own, not features,
-   * so they're removed here when the layer is turned off.
+   * Turns this layer on or off, by setting the `conflation` debug flag.
    * @param val - `true` to enable the layer, `false` to disable it
    */
   public override set enabled(val: boolean) {
-    const wasEnabled = super.enabled;
-    super.enabled = val;
-    if (wasEnabled && !val) this._destroyBoxes();
+    if (val === this.enabled) return;  // no change
+    this.context.setDebug('conflation', val);
+    this.dirtyLayer();
   }
 
 
@@ -96,7 +100,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
    */
   public reset(): void {
     super.reset();
-    this._destroyBoxes();
+    this._destroyCircles();
 
     // Items in this layer don't actually need to be interactive
     for (const groupID of ['debug-under', 'debug-over']) {
@@ -112,7 +116,11 @@ export class PixiLayerDebug extends AbstractPixiLayer {
    * @param viewport - Pixi viewport to use for rendering
    */
   public render(frame: RenderFrame, viewport: Viewport): void {
-    if (!this.enabled) return;
+    // (The circles are sprites of this layer's own, not features, so they go away here when it's off.)
+    if (!this.enabled) {
+      if (this._circles.size) this._destroyCircles();
+      return;
+    }
 
     const context = this.context;
     const conflation = context.systems.conflation;   // optional
@@ -121,7 +129,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
     if (!conflation || !rapid) return;
 
-    const seenBoxes = new Set<string>();
+    const seenCircles = new Set<string>();
 
     for (const ds of rapid.datasets.values()) {
       if (!rapid.enabledDatasetIDs.has(ds.id) || !conflation.isEnabled(ds)) continue;
@@ -134,7 +142,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
         const prefix = `${this.layerID}-${ds.id}-${d.id}`;
         const r = result.queryRadius;
         result.boxes?.forEach((box, i) => {
-          if (r) this._renderBox(`${prefix}-query${i}`, box.coord, r, box.status, seenBoxes);
+          if (r) this._renderCircle(`${prefix}-circle${i}`, box.coord, r, box.status, seenCircles);
           this._renderMarker(`${prefix}-box${i}`, projWorldToWgs84(box.coord), box.status, frame, viewport);
         });
 
@@ -149,11 +157,11 @@ export class PixiLayerDebug extends AbstractPixiLayer {
       }
     }
 
-    // Boxes for features no longer in view (or whose results changed) go away.
-    for (const [boxID, { sprite }] of this._boxSprites) {
-      if (!seenBoxes.has(boxID)) {
+    // Circles for features no longer in view (or whose results changed) go away.
+    for (const [circleID, { sprite }] of this._circles) {
+      if (!seenCircles.has(circleID)) {
         sprite.destroy();
-        this._boxSprites.delete(boxID);    // (deleting from a Map while iterating over it is safe)
+        this._circles.delete(circleID);    // (deleting from a Map while iterating over it is safe)
       }
     }
   }
@@ -188,59 +196,68 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
 
   /**
-   * Draws the box that one coverage box searches for OSM features, as a translucent square.
-   * @param boxID - Unique id for the box
-   * @param coord - The box's center, in world coordinates
-   * @param radius - How far it reaches from its center, in world units
-   * @param status - The box's status, for its color
-   * @param seen - The boxes drawn in this render, which this one is added to
+   * Draws the circle within which one sample tests OSM features: a target counts if it's within
+   * `sameDist` of the sample, and this is the largest `sameDist` of the rules (the result's `queryRadius`).
+   * @param circleID - Unique id for the circle
+   * @param coord - The sample, in world coordinates
+   * @param radius - The circle's radius, in world units
+   * @param status - The sample's status, for its color
+   * @param seen - The circles drawn in this render, which this one is added to
    */
-  protected _renderBox(boxID: string, coord: Vec2, radius: number, status: ConflationStatus, seen: Set<string>): void {
-    seen.add(boxID);
+  protected _renderCircle(circleID: string, coord: Vec2, radius: number, status: ConflationStatus, seen: Set<string>): void {
+    seen.add(circleID);
 
     const drawnAs = `${status}@${coord[0]},${coord[1]}/${radius}`;
-    const existing = this._boxSprites.get(boxID);
+    const existing = this._circles.get(circleID);
     if (existing?.drawnAs === drawnAs) return;
     existing?.sprite.destroy();
 
-    const x = coord[0] - radius;
-    const y = coord[1] - radius;
-    const sprite = getDebugBBox(x, y, 2 * radius, 2 * radius, STATUS_COLORS[status], BOX_ALPHA, boxID);
-    this._getBoxContainer().addChild(sprite);
-    this._boxSprites.set(boxID, { sprite: sprite, drawnAs: drawnAs });
+    const texture = this.gfx.textureManager?.getTexture('symbol', CIRCLE_TEXTURE) ?? PIXI.Texture.WHITE;
+    const sprite = new PIXI.Sprite({ texture: texture });
+    sprite.label = circleID;
+    sprite.eventMode = 'none';
+    sprite.anchor.set(0.5, 0.5);
+    sprite.position.set(coord[0], coord[1]);
+    sprite.width = 2 * radius;    // (the texture is 100 px across, see `PixiTextures`)
+    sprite.height = 2 * radius;
+    sprite.tint = STATUS_COLORS[status];
+    sprite.alpha = CIRCLE_ALPHA;
+
+    this._getCircleContainer().addChild(sprite);
+    this._circles.set(circleID, { sprite: sprite, drawnAs: drawnAs });
   }
 
 
   /**
-   * Returns the container for the query boxes' sprites, making it if needed (a reset of the scene
+   * Returns the container for the samples' circles, making it if needed (a reset of the scene
    * may have destroyed it). It's in the `debug-over` group, under the markers.
    * @return The container
    */
-  protected _getBoxContainer(): PIXI.Container {
-    if (this._boxContainer && !this._boxContainer.destroyed) return this._boxContainer;
+  protected _getCircleContainer(): PIXI.Container {
+    if (this._circleContainer && !this._circleContainer.destroyed) return this._circleContainer;
 
     const container = new PIXI.Container();
-    container.label = 'debug-query-boxes';
+    container.label = 'debug-circles';
     container.eventMode = 'none';
     container.zIndex = -1;    // under the markers
     this.scene.groups.get('debug-over')!.addChild(container);
-    this._boxContainer = container;
+    this._circleContainer = container;
     return container;
   }
 
 
   /**
-   * Destroys the query boxes' sprites and their container.
+   * Destroys the samples' circles and their container.
    */
-  protected _destroyBoxes(): void {
-    for (const { sprite } of this._boxSprites.values()) {
+  protected _destroyCircles(): void {
+    for (const { sprite } of this._circles.values()) {
       sprite.destroy();
     }
-    this._boxSprites.clear();
-    if (this._boxContainer && !this._boxContainer.destroyed) {
-      this._boxContainer.destroy();
+    this._circles.clear();
+    if (this._circleContainer && !this._circleContainer.destroyed) {
+      this._circleContainer.destroy();
     }
-    this._boxContainer = null;
+    this._circleContainer = null;
   }
 
 
@@ -269,13 +286,13 @@ export class PixiLayerDebug extends AbstractPixiLayer {
       part.setData({ type: 'Point', coordinates: loc });
       feature.geometry = part;
 
-      let marker: { color: number, image: string };
+      let marker: { color: number, image: string, opacity: number };
       if (kind === 'join') {
-        marker = { color: JOIN_COLOR, image: 'mediumCircle' };
+        marker = { color: JOIN_COLOR, image: 'mediumCircle', opacity: 1 };
       } else if (kind === 'cut') {
-        marker = { color: CUT_COLOR, image: 'largeSquare' };
+        marker = { color: CUT_COLOR, image: 'largeSquare', opacity: 1 };
       } else {
-        marker = { color: STATUS_COLORS[kind], image: 'smallCircle' };
+        marker = { color: STATUS_COLORS[kind], image: 'smallCircle', opacity: SAMPLE_ALPHA };
       }
       feature.style = { marker: marker } as Partial<StyleProps>;
     }

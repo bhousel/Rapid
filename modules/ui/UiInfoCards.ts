@@ -1,5 +1,6 @@
 import { selection } from 'd3-selection';
 import { UiBackgroundCard } from './cards/UiBackgroundCard.ts';
+import { UiDebuggingCard } from './cards/UiDebuggingCard.ts';
 import { UiHistoryCard } from './cards/UiHistoryCard.ts';
 import { UiLocationCard } from './cards/UiLocationCard.ts';
 import { UiMeasurementCard } from './cards/UiMeasurementCard.ts';
@@ -21,6 +22,7 @@ export class UiInfoCards {
 
   // Child components
   public BackgroundCard: UiBackgroundCard;
+  public DebuggingCard: UiDebuggingCard;
   public HistoryCard: UiHistoryCard;
   public LocationCard: UiLocationCard;
   public MeasurementCard: UiMeasurementCard;
@@ -45,6 +47,7 @@ export class UiInfoCards {
 
     // Create child components
     this.BackgroundCard = new UiBackgroundCard(context);
+    this.DebuggingCard = new UiDebuggingCard(context);
     this.HistoryCard = new UiHistoryCard(context);
     this.LocationCard = new UiLocationCard(context);
     this.MeasurementCard = new UiMeasurementCard(context);
@@ -56,7 +59,8 @@ export class UiInfoCards {
       this.HistoryCard,
       this.LocationCard,
       this.MeasurementCard,
-      this.RenderingCard
+      this.RenderingCard,
+      this.DebuggingCard
     ];
 
     // D3 selections

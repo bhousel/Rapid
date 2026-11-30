@@ -46,6 +46,8 @@ export interface DebugFlags {
   target: boolean;
   /** Show downloaded data from OSM */
   downloaded: boolean;
+  /** Show how conflation sees the Rapid datasets: samples, cuts and joins (the `debug` layer) */
+  conflation: boolean;
   /** Additional debug flags can be added dynamically */
   [key: string]: boolean;
 }
@@ -262,7 +264,8 @@ export class Context extends EventEmitter {
       label: false,       // label placement
       imagery: false,     // imagery bounding polygons
       target: false,      // touch targets
-      downloaded: false   // downloaded data from osm
+      downloaded: false,  // downloaded data from osm
+      conflation: false   // how conflation sees the Rapid datasets
     };
 
     // Container (a d3 selection)

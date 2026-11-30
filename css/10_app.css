@@ -4458,6 +4458,56 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
   background: #ff5555;
 }
 
+/* Debugging card: a radio button for each debug view, then a legend for the one that's on */
+.card-content-debugging .debugging-views label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.card-content-debugging .debugging-views li span:not(.localized-text),
+.card-content-debugging .debugging-legend li span:not(.localized-text) {
+  margin: 0;
+  white-space: normal;
+}
+.card-content-debugging .debugging-legend {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+}
+.card-content-debugging .debugging-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.card-content-debugging .debugging-swatch {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+}
+.card-content-debugging .debugging-swatch-dot {    /* a marker, like the map's small circles */
+  width: 10px;
+  height: 10px;
+  margin: 0 3px;
+  border-radius: 50%;
+  border: 1px solid #444;
+}
+.card-content-debugging .debugging-swatch-circle { /* a translucent disc */
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+.card-content-debugging .debugging-swatch-square { /* a marker, like the map's squares */
+  width: 12px;
+  height: 12px;
+  margin: 0 2px;
+  border: 2px solid #444;
+}
+.card-content-debugging .debugging-swatch-box {    /* a translucent box */
+  width: 16px;
+  height: 12px;
+}
+
 
 /* Map Footer
 ------------------------------------------------------- */
