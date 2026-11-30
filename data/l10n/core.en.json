@@ -971,6 +971,7 @@
           "conflation": {
             "matched": "A sample that matches an OSM feature (already mapped)",
             "unmatched": "A sample with no match (new)",
+            "absorbed": "A sample with no match, in a stretch too short to count as new",
             "unknown": "A sample where OSM data isn't loaded yet",
             "distance": "How far each sample looks for a match",
             "cut": "A cut, where a line is split into stretches",

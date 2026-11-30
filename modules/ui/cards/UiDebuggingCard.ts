@@ -1,7 +1,7 @@
 import { selection } from 'd3-selection';
 
 import { AbstractUiCard } from './AbstractUiCard.ts';
-import { CIRCLE_ALPHA, CUT_COLOR, JOIN_COLOR, STATUS_COLORS } from '../../pixi/PixiLayerDebug.ts';
+import { ABSORBED_COLOR, CIRCLE_ALPHA, CUT_COLOR, JOIN_COLOR, STATUS_COLORS } from '../../pixi/PixiLayerDebug.ts';
 import { uiIcon } from '../icon.ts';
 import { utilCmd } from '../../util/cmd.ts';
 
@@ -28,6 +28,7 @@ const LEGENDS: Record<DebugView, LegendItem[]> = {
   conflation: [   // (see `PixiLayerDebug`)
     { id: 'matched',   shape: 'dot',    color: STATUS_COLORS.matched },
     { id: 'unmatched', shape: 'dot',    color: STATUS_COLORS.unmatched },
+    { id: 'absorbed',  shape: 'dot',    color: ABSORBED_COLOR },
     { id: 'unknown',   shape: 'dot',    color: STATUS_COLORS.unknown },
     { id: 'distance',  shape: 'circle', color: STATUS_COLORS.matched, alpha: CIRCLE_ALPHA },
     { id: 'cut',       shape: 'square', color: CUT_COLOR },

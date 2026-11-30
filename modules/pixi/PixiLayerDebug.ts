@@ -20,6 +20,9 @@ export const STATUS_COLORS: Record<ConflationStatus, number> = {
   unknown:   0x999999    // gray
 };
 
+/** Color for a sample that didn't match, but counts as already mapped (`BoxMatch.absorbed`) */
+export const ABSORBED_COLOR = 0xffcc00;   // yellow
+
 /** Marker color for join points */
 export const JOIN_COLOR = 0x3399ff;   // blue
 
@@ -36,7 +39,7 @@ export const CIRCLE_ALPHA = 0.3;
 const CIRCLE_TEXTURE = 'filled-circle';
 
 /** The kinds of marker this layer draws */
-type MarkerKind = ConflationStatus | 'join' | 'cut';
+type MarkerKind = ConflationStatus | 'join' | 'cut' | 'absorbed';
 
 
 /**
@@ -46,6 +49,8 @@ type MarkerKind = ConflationStatus | 'join' | 'cut';
  * It currently shows how conflation sees each Rapid dataset that has conflation turned on:
  * - a dot at each sample along a line, colored by its status (green matched, red unmatched,
  *   gray unknown), and around it the circle within which it tests OSM features (same color, translucent)
+ * - yellow instead, for a sample that didn't match but counts as already mapped: it's in a stretch
+ *   too short to be new, beside an already-mapped one (`BoxMatch.absorbed`)
  * - a magenta square at each cut, where a run ends somewhere other than its line's ends
  * - a larger blue dot where each run would join an existing OSM way
  *
@@ -142,8 +147,9 @@ export class PixiLayerDebug extends AbstractPixiLayer {
         const prefix = `${this.layerID}-${ds.id}-${d.id}`;
         const r = result.queryRadius;
         result.boxes?.forEach((box, i) => {
-          if (r) this._renderCircle(`${prefix}-circle${i}`, box.coord, r, box.status, seenCircles);
-          this._renderMarker(`${prefix}-box${i}`, projWorldToWgs84(box.coord), box.status, frame, viewport);
+          const kind: MarkerKind = box.absorbed ? 'absorbed' : box.status;
+          if (r) this._renderCircle(`${prefix}-circle${i}`, box.coord, r, kind, seenCircles);
+          this._renderMarker(`${prefix}-box${i}`, projWorldToWgs84(box.coord), kind, frame, viewport);
         });
 
         this._cutsOf(d, result).forEach((loc, i) => {
@@ -204,7 +210,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
    * @param status - The sample's status, for its color
    * @param seen - The circles drawn in this render, which this one is added to
    */
-  protected _renderCircle(circleID: string, coord: Vec2, radius: number, status: ConflationStatus, seen: Set<string>): void {
+  protected _renderCircle(circleID: string, coord: Vec2, radius: number, status: ConflationStatus | 'absorbed', seen: Set<string>): void {
     seen.add(circleID);
 
     const drawnAs = `${status}@${coord[0]},${coord[1]}/${radius}`;
@@ -220,7 +226,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
     sprite.position.set(coord[0], coord[1]);
     sprite.width = 2 * radius;    // (the texture is 100 px across, see `PixiTextures`)
     sprite.height = 2 * radius;
-    sprite.tint = STATUS_COLORS[status];
+    sprite.tint = (status === 'absorbed') ? ABSORBED_COLOR : STATUS_COLORS[status];
     sprite.alpha = CIRCLE_ALPHA;
 
     this._getCircleContainer().addChild(sprite);
@@ -265,7 +271,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
    * Draws one debug marker.
    * @param featureID - Unique id for the marker
    * @param loc - Where to draw it (WGS84)
-   * @param kind - A conflation status, `'join'` or `'cut'`
+   * @param kind - A conflation status, `'absorbed'` (a sample, see `BoxMatch.absorbed`), `'join'` or `'cut'`
    * @param frame - The frame being rendered
    * @param viewport - Pixi viewport to use for rendering
    */
@@ -291,6 +297,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
         marker = { color: JOIN_COLOR, image: 'mediumCircle', opacity: 1 };
       } else if (kind === 'cut') {
         marker = { color: CUT_COLOR, image: 'largeSquare', opacity: 1 };
+      } else if (kind === 'absorbed') {
+        marker = { color: ABSORBED_COLOR, image: 'smallCircle', opacity: SAMPLE_ALPHA };
       } else {
         marker = { color: STATUS_COLORS[kind], image: 'smallCircle', opacity: SAMPLE_ALPHA };
       }

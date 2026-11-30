@@ -118,6 +118,11 @@ export interface BoxMatch {
   entityIDs: EntityID[];
   /** For each of `entityIDs`, the OSM way whose segment matched (the way that a run can join) */
   wayIDs: EntityID[];
+  /**
+   * Set on a box that didn't match on its own, but counts as already mapped: it's in a stretch too
+   * short to be a run of its own, beside an already-mapped one (see `_lineRanges`).
+   */
+  absorbed?: boolean;
 }
 
 /** Where the end of a run should connect to an existing OSM way. */
@@ -795,6 +800,11 @@ export class ConflationSystem extends AbstractSystem {
 
     // Runs.
     const ranges = this._lineRanges(boxMatches, boxes, source, metersPerWorld, spacing);
+    for (const range of ranges) {
+      for (let i = range.start; i <= range.end; i++) {
+        if (boxMatches[i].status !== range.status) boxMatches[i].absorbed = true;
+      }
+    }
 
     // Samples are a spacing apart, so where the status changes between two of them, find where it
     // changes more precisely: test points in between, halving the gap until it is under BOUNDARY_METERS.

@@ -608,7 +608,8 @@ Later kinds of matching, beyond line to line (Steps 8 and later):
 
 `PixiLayerDebug`'s Microsoft-buildings check is gone; the polygon matcher (Step 8) replaces it. The
 debug layer now shows how conflation sees each enabled dataset that has conflation on: a small dot at
-every coverage box, colored by status (green matched, red unmatched, gray unknown), with the circle
+every coverage box, colored by status (green matched, red unmatched, gray unknown, and yellow for a
+box that didn't match but is absorbed into a matched run, `BoxMatch.absorbed`), with the circle
 within which it tests OSM features around it (translucent, same color; its radius is the largest
 `sameDist`, the result's `queryRadius`, so with one rule it's exactly the test); a magenta square at
 every cut, where a run ends somewhere other than its line's ends (a change of status, a trim to a
@@ -797,8 +798,6 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   `sameKeys` or `target.props`.
 - **Merging short edges.** Network data split at every node loses context when matched edge by edge.
   Matching chains of consecutive edges with the same tags might be more robust.
-- **Debug dots for absorbed boxes.** The overlay shows each box's raw status, so a box absorbed into
-  a matched run still shows yellow or red. Color it like its run, or mark it distinctly?
 - **The default rule's `sameKeys: ['highway']` is a stopgap.** With no tag conditions, a line was
   matched against, and its ends joined, fences, streams, power lines and boundaries (found in the
   November 2026 bug hunt), so the default now needs the same `highway` (Resolved Decisions). What
