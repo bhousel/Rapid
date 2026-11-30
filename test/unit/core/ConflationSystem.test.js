@@ -609,6 +609,23 @@ describe('ConflationSystem', () => {
       assert.include(way.nodes, 'n1-1');   // one end joins
     });
 
+    it('a line whose first sample alone matches has no zero-length run, and still joins there', () => {
+      enable([lineRule()]);
+      osmWay(1, [[-50, 0], [0, 0]], SIDEWALK);
+      // Only the line's first point is within 3 m of the OSM sidewalk, and only just (in world
+      // coordinates), so the boundary between the matched and new stretches is found right at the start.
+      const a = feature('a', [[0, 2.989], [150, 2.989]], SIDEWALK);
+      const runs = conflation.getResult(ds, a).runs;
+
+      for (const run of runs) {
+        assert.isAbove(run.range[1], run.range[0]);
+        assert.isOk(Rapid.parsePieceID(run.datum.dataID), run.datum.dataID);
+      }
+      const newRun = runs.find(run => run.status === 'unmatched');
+      assert.strictEqual(newRun.range[0], 0);
+      assert.strictEqual(newRun.startJoin?.nodeID, 'n1-1');   // where the OSM sidewalk ends
+    });
+
     it('a detour that leaves a node and comes back to it is trimmed at its own ends, not to a stub', () => {
       setupAccept();
       enable([lineRule()]);

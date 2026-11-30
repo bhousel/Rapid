@@ -854,7 +854,13 @@ export class ConflationSystem extends AbstractSystem {
       for (const piece of subtractRanges(whole, acted)) {
         const isStart = piece[0] === whole[0];
         const isEnd = piece[1] === whole[1];
-        if (!(isStart && isEnd) && (piece[1] - piece[0]) * total * metersPerWorld < spacing) {
+        const pieceMeters = (piece[1] - piece[0]) * total * metersPerWorld;
+        // A stretch shorter than the boundaries' precision is a sliver too, even a whole one: e.g. where
+        // only a line's first sample matches, the boundary can land right on it, for a run of no length,
+        // whose piece ID can't be parsed back (bug hunt 2, item 24). The line itself always stays.
+        const isLine = piece[0] === 0 && piece[1] === 1;
+        const isTiny = !isLine && pieceMeters < BOUNDARY_METERS;
+        if (isTiny || (!(isStart && isEnd) && pieceMeters < spacing)) {
           slivers.push(piece);
           continue;
         }

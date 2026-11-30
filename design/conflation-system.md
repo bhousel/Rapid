@@ -405,8 +405,10 @@ See "Feature IDs" in [`rapid-system.md`](rapid-system.md) for how the line's own
 line that the user accepted or ignored. They are cut out of every run, matched ones included, so a
 stretch the user accepted doesn't come back as "already mapped" when it matches the new way. A run
 that was cut doesn't join anything where it was cut, and a sliver left over that is shorter than the
-sample spacing is dropped. A line acted on in full has no runs at all. The result's status is
-triaged from the runs that are left.
+sample spacing is dropped. So is any run shorter than `BOUNDARY_METERS` (unless it's the whole line):
+its piece ID would round to a range of no length. A run next to a dropped sliver takes it into its
+range, so acting on the run covers it too. A line acted on in full has no runs at all. The result's
+status is triaged from the runs that are left.
 
 **Cutting runs out of a line.** A run is cut from the original geometry, not rebuilt from box centers.
 `CoverageBox` carries the segment `index` and parameter `t` of its center, so the start and end of a
@@ -812,7 +814,5 @@ Numbers are the hunt's, so they match its notes. Line numbers are from the time 
 - **23. The second join of a detour can go into the wrong segment:** `edgeAt` takes the first segment
   within 0.5 m, not the closest (0.44 m off on a thin ring; 2 of 2,007 fuzzed accepts).
   `rapid_accept_feature.ts:152`. *Confirmed.*
-- **24. A single matched sample at a line end makes a zero-length run `@0-0`,** which doesn't parse
-  back. A sibling of the first hunt's item 17. `ConflationSystem.ts:801`. *Confirmed.*
 - **25. A join to an existing node doesn't check where the node is now** (the first hunt's item 20
   covered segments only); hard to reach from the UI. `rapid_accept_feature.ts:124`. *Confirmed.*
