@@ -428,6 +428,70 @@ describe('EditSystem', () => {
         await merging;
         assert.isNotOk(_editor.base.graph.hasEntity('w49'));
       });
+
+      // The tile that the test data is on: lon 0 to 0.02, around lat 0, in world coordinates.
+      function tile(id = 'tile-a', minLon = -0.001, maxLon = 0.021) {
+        const min = Rapid.sdk.projWgs84ToWorld([minLon, 0.01]);    // (y grows southwards)
+        const max = Rapid.sdk.projWgs84ToWorld([maxLon, -0.01]);
+        return { id: id, worldExtent: new Rapid.sdk.Extent(min, max) };
+      }
+      const world = (lon, lat = 0) => Rapid.sdk.projWgs84ToWorld([lon, lat]);
+
+      it('the data of a tile is merged there once every slice of it is, not before', async () => {
+        const here = [world(0.0001), world(0.02)];
+        assert.isFalse(_editor.isDataMergedAt(here), 'nothing merged yet');
+
+        let slices = 0;
+        const wasMergedThen = [];
+        _editor.on('merge', () => {
+          slices++;
+          wasMergedThen.push(_editor.isDataMergedAt(here));
+        });
+        const merging = _editor.mergeAsync(tileData(), tile());
+        assert.isFalse(_editor.isDataMergedAt(here), 'just started');
+
+        await merging;
+        assert.isAbove(slices, 1);
+        assert.notInclude(wasMergedThen, true, 'not while its slices were arriving');
+        assert.isTrue(_editor.isDataMergedAt(here));
+      });
+
+      it('a tile with nothing on it is merged at once', async () => {
+        await _editor.mergeAsync([], tile());
+        assert.isTrue(_editor.isDataMergedAt([world(0.01)]));
+      });
+
+      it('entities merged without a tile say nothing about where the data is merged', async () => {
+        await _editor.mergeAsync(tileData());
+        assert.isFalse(_editor.isDataMergedAt([world(0.01)]));
+      });
+
+      it('the data is merged at some places only if it is at every one of them', async () => {
+        await _editor.mergeAsync([], tile('tile-a', -0.001, 0.021));
+        assert.isTrue(_editor.isDataMergedAt([world(0.001), world(0.02)]));
+        assert.isFalse(_editor.isDataMergedAt([world(0.001), world(0.03)]), 'one place is off the tile');
+        assert.isFalse(_editor.isDataMergedAt([world(0.5)]), 'nowhere near it');
+        assert.isTrue(_editor.isDataMergedAt([]), 'no places at all');
+
+        // The next tile over: places on both are merged, each on its own tile.
+        await _editor.mergeAsync([], tile('tile-b', 0.021, 0.043));
+        assert.isTrue(_editor.isDataMergedAt([world(0.001), world(0.03)]));
+      });
+
+      it('a tile is not recorded when the editor is reset before its merge is done', async () => {
+        const merging = _editor.mergeAsync(tileData(), tile());
+        await Promise.resolve();
+        await _editor.resetAsync();
+        await merging;
+        assert.isFalse(_editor.isDataMergedAt([world(0.01)]));
+      });
+
+      it('a reset forgets which tiles were merged', async () => {
+        await _editor.mergeAsync(tileData(), tile());
+        assert.isTrue(_editor.isDataMergedAt([world(0.01)]));
+        await _editor.resetAsync();
+        assert.isFalse(_editor.isDataMergedAt([world(0.01)]));
+      });
     });
 
     describe('updateBase', () => {

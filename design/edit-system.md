@@ -49,6 +49,10 @@ that an edit has to record more than changes to the OSM graph, and records where
   checkpoints and transactions (see the class JSDoc for the API).
 - The OSM spatial indexes: `editor_base`, and the local indexes `editor_stable` and `editor_staging`,
   kept in step with the graphs, and searches of them for any graph (`entitiesInBox`, `segmentsInBox`).
+- Where downloaded data has been merged: the `editor_base-tiles` cache, one tile for each whose
+  entities are all in the base graph, and `isDataMergedAt(coords)`. A tile's request completes
+  well before that (see `mergeAsync` below), so "the request is complete" (`OsmService.isDataLoaded`)
+  isn't "the data is here".
   See [`graph-geometry.md`](graph-geometry.md) section 7.
 - Bringing graphs up to date after a merge or a schema change (`graph.syncWithBase()`): stable and
   staging at once, a graph from the history when it becomes current.

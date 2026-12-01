@@ -368,10 +368,10 @@ the order people are likely to ask:
 ## Conflation / buffers follow-ups (beyond Step 3)
 - **`OsmService.isDataLoaded` is true before a tile's data is in the editor** (found Dec 1 while
   profiling conflation): it goes by the request, and the data is parsed and then merged a slice at a
-  time after that. Conflation asks `isDataMerged` now. The validators and operations that ask
-  `isDataLoaded` to decide whether something is missing (`disconnected_way`, `almost_junction`,
-  `impossible_oneway`, the "not all loaded" checks) see a tile as loaded while its entities are still
-  arriving, and may want `isDataMerged` too.
+  time after that. Conflation asks `EditSystem.isDataMergedAt` now (the `editor_base-tiles` spatial
+  cache). The validators and operations that ask `isDataLoaded` to decide whether something is
+  missing (`disconnected_way`, `almost_junction`, `impossible_oneway`, the "not all loaded" checks)
+  see a tile as loaded while its entities are still arriving, and may want it too.
 - **`lineToPoly` is gone** (Nov 22): `geomStrokeOutline()` in `modules/geo/stroke.ts` gives the rings at a distance from a line, for halos and labels. It doesn't clean up where an outline crosses itself, so it isn't a buffer polygon yet; that was step 5 of `design/graphics-system-log.md` section 15 (try Clipper2 first), and conflation's buffers want the same answer.
 - **Precise buffer polygons** — only if a consumer needs the actual buffer polygon rather than coverage boxes + a distance/overlap predicate. Likely unnecessary given the two-phase query.
 

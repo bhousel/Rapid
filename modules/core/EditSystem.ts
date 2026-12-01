@@ -16,7 +16,7 @@ import type { EditProps, EditSources, LegacyEditSelection } from '../lib/Edit.ts
 import type { OsmEntityProps, OsmNode, OsmTags, OsmWay, Segment } from '../data/types.ts';
 import type { ParsedElement } from '../data/parsers/types.ts';
 import type { SpatialItem } from './SpatialSystem.ts';
-import type { TransformProps, Vec2 } from '@rapid-sdk/math';
+import type { Tile, TransformProps, Vec2 } from '@rapid-sdk/math';
 
 
 /** How often (ms) the active tab refreshes its session's liveness heartbeat while open. */
@@ -43,6 +43,8 @@ const MERGE_SLICE_MAX_MS = 12;
 /** The fewest and the most entities in a slice of `mergeAsync` */
 const MERGE_SLICE_MIN = 64;
 const MERGE_SLICE_MAX = 4000;
+/** The spatial cache of the tiles whose downloaded data has been merged (see `mergeAsync`, `isDataMergedAt`) */
+const MERGED_TILES = 'editor_base-tiles';
 
 
 /**
@@ -1098,16 +1100,35 @@ export class EditSystem extends AbstractSystem {
    * too, so that it's drawn again for its new way. Relations go last, after their members.)
    * What's left is dropped if the editor is reset meanwhile.
    * Without a scheduler it merges them all at once.
+   *
+   * When everything a tile brought has been merged, the tile is recorded in the `editor_base-tiles`
+   * spatial cache (also a tile that brought nothing). That's what `isDataMergedAt` answers from:
+   * until then, the tile's data is downloaded and not here yet.
    * @param toMerge - Entities (or props, which are kept as they are: see `merge`)
+   * @param tile - The tile that the entities are the data of, if they came as one
    * @return Promise settled when they're merged (or dropped)
    */
-  public mergeAsync(toMerge: (OsmEntity | OsmEntityProps)[]): Promise<void> {
-    const scheduler = this.context.systems.scheduler;
+  public mergeAsync(toMerge: (OsmEntity | OsmEntityProps)[], tile?: Tile): Promise<void> {
+    const context = this.context;
+    const scheduler = context.systems.scheduler;
+    const spatial = context.systems.spatial!;
+
+    const generation = this._mergeGeneration;
+    const done = (): void => {
+      if (tile && this._mergeGeneration === generation) {   // (not if a reset dropped what was left)
+        spatial.replaceTiles(MERGED_TILES, tile);
+      }
+    };
+
     if (!scheduler) {
       this.merge(toMerge);
+      done();
       return Promise.resolve();
     }
-    if (!toMerge.length) return Promise.resolve();
+    if (!toMerge.length) {
+      done();
+      return Promise.resolve();
+    }
 
     // The pieces: ways with their nodes, nodes on no way, then relations with their members
     type Datum = OsmEntity | OsmEntityProps;
@@ -1145,7 +1166,6 @@ export class EditSystem extends AbstractSystem {
     }
     const pieces = [...others, ...ways, ...relations];
 
-    const generation = this._mergeGeneration;
     let next = 0;
 
     const slice = (): void => {
@@ -1177,7 +1197,49 @@ export class EditSystem extends AbstractSystem {
 
     const go = (): Promise<void> => scheduler.schedule(slice)
       .then(() => (next < pieces.length) ? go() : undefined);
-    return go();
+    return go().then(done);
+  }
+
+
+  /**
+   * How many tiles of downloaded data have been merged (see `mergeAsync`). While this number is
+   * the same, so is every answer of `isDataMergedAt`.
+   * @return The number of tiles
+   * @readonly
+   */
+  public get mergedTileCount(): number {
+    const spatial = this.context.systems.spatial!;
+    return spatial.getCache(MERGED_TILES).items.size;
+  }
+
+
+  /**
+   * Whether the downloaded data at every one of some places has been merged into the base graph:
+   * each place is on a tile that `mergeAsync` has finished with.
+   * A tile's data arrives a while before that (its request completes, then it's parsed, then
+   * merged a slice at a time), so code that decides something from what's missing, such as
+   * "nothing is mapped here", should ask this, and not whether the request is complete.
+   * @param coords - The places, in world coordinates
+   * @return `true` if the data is merged at all of them (and if there are none)
+   */
+  public isDataMergedAt(coords: Vec2[]): boolean {
+    const spatial = this.context.systems.spatial!;
+    if (!coords.length) return true;
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [x, y] of coords) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+    const tiles = spatial.getItemsAtBox(MERGED_TILES, { minX: minX, minY: minY, maxX: maxX, maxY: maxY });
+    if (!tiles.length) return false;
+
+    return coords.every(([x, y]) => tiles.some(tile => x >= tile.minX && x <= tile.maxX && y >= tile.minY && y <= tile.maxY));
   }
 
 

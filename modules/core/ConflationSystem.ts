@@ -20,6 +20,7 @@ import type { OsmTags } from '../data/types.ts';
 import type { Preset } from '../lib/Preset.ts';
 import type { PropMatcherProps } from '../lib/PropMatcher.ts';
 import type { RapidDataset } from '../lib/RapidDataset.ts';
+import type { SpatialChange } from './SpatialSystem.ts';
 import type { Vec2 } from '@rapid-sdk/math';
 
 
@@ -134,6 +135,8 @@ interface CachedResult {
   cells: number[] | null;
   /** The ranges of the feature that the user had accepted or ignored (see `RapidSystem.actedRanges`) */
   acted: Array<[number, number]>;
+  /** How many tiles of OSM data had been merged (see `EditSystem.mergedTileCount`): what an `unknown` result waits for */
+  tiles: number;
 }
 
 /**
@@ -525,6 +528,7 @@ export class ConflationSystem extends AbstractSystem {
     const context = this.context;
     const editor = context.systems.editor!;
     const schema = context.systems.schema;   // optional
+    const spatial = context.systems.spatial!;
 
     return this._initPromise = super.initAsync()
       .then(() => editor.initAsync())
@@ -532,6 +536,12 @@ export class ConflationSystem extends AbstractSystem {
         editor
           .on('stablechange', (difference: Difference) => this._stableChanged(difference))
           .on('merge', (entityIDs: Iterable<EntityID>) => this._merged(entityIDs));
+
+        // A tile whose data has all been merged (see `EditSystem.mergeAsync`) may have brought
+        // nothing that makes a result stale, and still the lines on it can be told apart now.
+        spatial.on('datachange', (changes: Map<SpatialID, SpatialChange>) => {
+          if (changes.has('editor_base-tiles')) this.emit('conflationchange');
+        });
 
         // A schema change can change what counts as an area, and so which OSM ways are lines to match.
         // It can also change which preset a feature matches, which is what `samePreset` compares.
@@ -587,6 +597,7 @@ export class ConflationSystem extends AbstractSystem {
     if (!this.isEnabled(ds)) return undefined;
 
     const context = this.context;
+    const editor = context.systems.editor!;
     const rapid = context.systems.rapid!;
     const spatial = context.systems.spatial!;
 
@@ -605,17 +616,16 @@ export class ConflationSystem extends AbstractSystem {
 
     const asOf = this._changeCount;
     const result = this._compute(ds, datum);
-    if (result?.status !== 'unknown') {   // don't cache 'unknown', it should change when OSM data arrives
-      cache.set(dataID, {
-        datum: datum,
-        result: result ?? null,
-        asOf: asOf,
-        cells: result ? this._cellsOf(ds, datum) : [],
-        acted: result ? rapid.actedRanges(dataID) : []
-      });
-    } else {
-      cache.delete(dataID);
-    }
+    // (An `unknown` result is kept too: it holds until another tile of OSM data is merged.)
+    const isKnown = !!result && result.status !== 'unknown';
+    cache.set(dataID, {
+      datum: datum,
+      result: result ?? null,
+      asOf: asOf,
+      cells: isKnown ? this._cellsOf(ds, datum) : [],
+      acted: result ? rapid.actedRanges(dataID) : [],
+      tiles: editor.mergedTileCount
+    });
 
     // The pieces that the line was drawn as before, and isn't now, go.
     const oldIDs = (cached?.result?.runs ?? []).map(run => run.datum?.id).filter(Boolean) as string[];
@@ -633,17 +643,22 @@ export class ConflationSystem extends AbstractSystem {
   /**
    * Whether a cached result no longer holds: the OSM data changed near the feature after it was
    * computed, or the user has accepted or ignored more (or less) of the feature since.
+   * An `unknown` result doesn't look at the OSM data: it waits for the data to be there, so it
+   * holds until another tile is merged (any tile: then it's asked again whether it's all there).
    * @param cached - The cached result
    * @param dataID - The feature's data ID
    * @return `true` if it should be computed again
    */
   protected _isStale(cached: CachedResult, dataID: DataID): boolean {
     const context = this.context;
+    const editor = context.systems.editor!;
     const rapid = context.systems.rapid!;
 
     if (!cached.result) return false;   // no rule covers the feature: nothing it depends on
 
-    if (!cached.cells) {
+    if (cached.result.status === 'unknown') {
+      if (editor.mergedTileCount !== cached.tiles) return true;
+    } else if (!cached.cells) {
       if (this._changeCount > cached.asOf) return true;
     } else {
       for (const cell of cached.cells) {
@@ -1002,17 +1017,20 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Whether OSM data is loaded at a world coordinate, and in the editor: a tile's data is merged a
-   * while after its request completes, and until then nothing there can be called new
-   * (see `OsmService.isDataMerged`).
+   * Whether OSM data is loaded at every one of some places, and in the editor: a tile's data is
+   * merged a while after its request completes, and until then nothing there can be called new
+   * (see `EditSystem.isDataMergedAt`).
    * Without an OSM service (tests, or a build without one), whatever is in the graph is all there is.
-   * @param coord - World coordinate
-   * @return `true` if loaded
+   * @param coords - World coordinates
+   * @return `true` if loaded at all of them
    */
-  protected _isLoaded(coord: Vec2): boolean {
-    const osm = this.context.services.osm;
+  protected _isLoaded(coords: Vec2[]): boolean {
+    const context = this.context;
+    const editor = context.systems.editor!;
+    const osm = context.services.osm;
+
     if (!osm) return true;
-    return osm.isDataMerged(projWorldToWgs84(coord));
+    return editor.isDataMergedAt(coords);
   }
 
 
@@ -1073,7 +1091,7 @@ export class ConflationSystem extends AbstractSystem {
     // already accepted or ignored still drop out (e.g. right after a session is restored), so what's
     // left of the line is its runs, and accepting it doesn't add the accepted stretches again.
     // Slivers are dropped as they are for a triaged line, below.
-    if (boxes.some(box => !this._isLoaded(box.coord))) {
+    if (!this._isLoaded(boxes.map(box => box.coord))) {
       const acted = rapid.actedRanges(dataID);
       if (!acted.length) {
         return { dataID: dataID, status: 'unknown', score: 0, partial: false, candidates: [] };

@@ -111,11 +111,11 @@ that is missing, and join it to the part that exists.*
 - **Only the results near a change are worked out again** (Dec 1, `conflation-followups`): changes
   are noted on a grid of 27 m cells, all along each way that changed or arrived, and a result is
   stale if a cell it depends on changed since (design doc, "Caching and invalidation"). And a line
-  isn't matched until its tiles' data is merged into the editor, not only downloaded
-  (`OsmService.isDataMerged`). After: an edit at zoom 16.6 costs the Surface 12 ms of matching
+  isn't matched until its tiles' data is merged into the editor, not only downloaded: the editor
+  records each tile in the spatial system when its merge is done (`editor_base-tiles`,
+  `EditSystem.isDataMergedAt`). After: an edit at zoom 16.6 costs the Surface 4 ms of matching
   (was 283), an accept works 5 results out again (was 1,100), and a line is matched once while
-  its area loads. Left: lines where OSM isn't loaded are looked at again on every pass, and a
-  tile's lines are all matched in the frame it arrives.
+  its area loads. Left: a tile's lines are all matched in the frame it arrives.
 - **Seeing what conflation does** (Nov 30, redrawn Dec 1): the debug layer shows a line across each
   sample as far as it looks, a circle at each line end that looks for a join, cuts and joins; the
   Debugging card (⌘⇧D) turns it on, with a legend. Nothing is drawn for what the user accepted or

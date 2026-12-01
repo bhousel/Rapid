@@ -80,6 +80,21 @@ describe('ConflationSystem', () => {
     ds.conflation = { showMatched: false, rules: rules };
   }
 
+  // Says that there is an OSM service to download from. Then OSM data counts as loaded only where
+  // a tile of it has been merged into the editor (see `tileMerged`): nowhere, to begin with.
+  function withOsmService() {
+    context.services.osm = {};
+  }
+
+  // Says that a tile of OSM data covering some [x, y] positions has been downloaded and merged.
+  let tileCount = 0;
+  function tileMerged(points) {
+    const coords = points.map(p => Rapid.sdk.projWgs84ToWorld(loc(...p)));
+    const min = [Math.min(...coords.map(c => c[0])), Math.min(...coords.map(c => c[1]))];
+    const max = [Math.max(...coords.map(c => c[0])), Math.max(...coords.map(c => c[1]))];
+    return editor.mergeAsync([], { id: `tile-${tileCount++}`, worldExtent: new Rapid.sdk.Extent(min, max) });
+  }
+
 
   beforeEach(() => {
     context = new Rapid.MockContext();
@@ -1363,17 +1378,52 @@ describe('ConflationSystem', () => {
 
 
   describe('unknown', () => {
-    it('reports unknown, and does not cache it, where OSM data is not loaded', () => {
+    it('reports unknown where OSM data is not loaded, and looks again when a tile of it is merged', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
 
-      let loaded = false;
-      context.services.osm = { isDataMerged: () => loaded };
+      withOsmService();
+      const unknown = conflation.getResult(ds, a);
+      assert.strictEqual(unknown.status, 'unknown');
+      assert.strictEqual(conflation.getResult(ds, a), unknown, 'kept until a tile is merged');
+
+      tileMerged([[-10, 2000], [110, 2020]]);   // another tile, somewhere else
+      const still = conflation.getResult(ds, a);
+      assert.strictEqual(still.status, 'unknown');
+      assert.notStrictEqual(still, unknown, 'asked again');
+
+      tileMerged([[-10, -10], [110, 10]]);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+    });
+
+    it('a line across two tiles is unknown until the data of both is merged', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+
+      withOsmService();
+      tileMerged([[-10, -10], [50, 10]]);
       assert.strictEqual(conflation.getResult(ds, a).status, 'unknown');
 
-      loaded = true;
+      tileMerged([[50, -10], [110, 10]]);
       assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+    });
+
+    it('says that results may have changed when a tile with nothing on it is merged', async () => {
+      // Nothing arrives that could make a result stale, and still the lines there are new now.
+      enable([lineRule()]);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+      withOsmService();
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unknown');
+
+      const onChange = mock(() => {});
+      conflation.on('conflationchange', onChange);
+      tileMerged([[-10, -10], [110, 10]]);
+      await Bun.sleep(1);   // (the spatial system reports what changed once the task that wrote it is done)
+
+      assert.isAbove(onChange.mock.calls.length, 0);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched');
     });
 
     it('leaves out the stretches the user acted on, while OSM data is not loaded', () => {
@@ -1382,7 +1432,7 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
       acted.set('test:a', [[0, 0.6]]);   // accepted before a restart
-      context.services.osm = { isDataMerged: () => false };
+      withOsmService();
 
       const result = conflation.getResult(ds, a);
       assert.strictEqual(result.status, 'unknown');
@@ -1411,7 +1461,7 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
       acted.set('test:a', [[0, 0.5], [0.51, 1]]);   // 1 m left between them
-      context.services.osm = { isDataMerged: () => false };
+      withOsmService();
 
       const result = conflation.getResult(ds, a);
       assert.strictEqual(result.status, 'unknown');

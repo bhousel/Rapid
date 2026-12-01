@@ -177,14 +177,6 @@ export class OsmService extends AbstractSystem {
   protected _apiroot: string;
   /** Cache for tile loading state */
   protected _tileCache: TileCache;
-  /**
-   * The tiles that were asked for and whose data isn't in the editor yet: on its way, being
-   * parsed, or being merged (see `isDataMerged`).
-   * A tile whose request was aborted stays here, since nothing is called back for it. That's
-   * harmless: an aborted request isn't completed, so the tile isn't loaded either, and when it's
-   * asked for again it leaves when that request is done.
-   */
-  protected _tilesMerging: Set<string>;
   /** Cache for note loading state */
   protected _noteCache: NoteCache;
   /** Cache for user data */
@@ -238,7 +230,6 @@ export class OsmService extends AbstractSystem {
     this.preferJSON = true;
 
     this._tileCache = {} as TileCache;
-    this._tilesMerging = new Set<string>();
     this._noteCache = {} as NoteCache;
     this._userCache = {} as UserCache;
     this._changeset = {};
@@ -378,7 +369,6 @@ export class OsmService extends AbstractSystem {
     }
 
     this._tileCache = { lastv: null };
-    this._tilesMerging.clear();
     this._noteCache = { lastv: null, toLoad: new Set<string>(), closed: {} };
     this._userCache = { toLoad: new Set<string>(), user: {} };
     this._changeset = {};
@@ -1774,7 +1764,7 @@ export class OsmService extends AbstractSystem {
       const isBlocked = corners.every(loc => locations.isBlockedAt(loc));
       if (isBlocked) {
         network.markCompleted(requestID);  // don't try again (blocked region)
-        callback?.(null, { data: [] });
+        callback?.(null, { data: [], tile: tile });   // (a tile with nothing on it, as far as anyone will know)
         return;
       }
     }
@@ -1789,18 +1779,8 @@ export class OsmService extends AbstractSystem {
         gfx?.requestFrame();
       }
 
-      // The caller says when it's done with the data, by returning a promise: merging a tile into
-      // the editor takes several tasks (`EditSystem.mergeAsync`). Until then the tile's data is
-      // loaded, and not merged (see `isDataMerged`).
-      // Whatever happens, the tile stops being "merging": if the callback throws, and if its
-      // promise rejects (which is the caller's to report, so it's ignored here).
-      let handled: unknown;
-      try {
-        handled = callback?.(err, Object.assign({}, results, { tile: tile }));
-      } finally {
-        Promise.resolve(handled)
-          .finally(() => this._tilesMerging.delete(tileID))
-          .catch(() => { /* ignore */ });
+      if (callback) {
+        callback(err, Object.assign({}, results, { tile: tile }));
       }
     };
 
@@ -1809,7 +1789,6 @@ export class OsmService extends AbstractSystem {
     const json = (this.preferJSON ? '.json' : '');
     const path = `/api/0.6/map${json}?bbox=` + tile.wgs84Extent.toParam();
 
-    this._tilesMerging.add(tileID);
     this.loadFromAPI(path, done, options, requestID);
   }
 
@@ -1857,6 +1836,9 @@ export class OsmService extends AbstractSystem {
 
   /**
    * Is OSM data loaded at the given [lon,lat] coordinate?
+   * This goes by the request: it's `true` once the tile's request has completed, which is before
+   * its data has been parsed and merged into the editor. Code that decides something from what's
+   * missing there should ask `EditSystem.isDataMergedAt`.
    * @param   loc - the search location (WGS84 [lon,lat])
    * @return  `true` if data exists there, `false` if not
    */
@@ -1868,27 +1850,6 @@ export class OsmService extends AbstractSystem {
     const requestID = `${prefix}-${tile.id}`;
 
     return network.isCompleted(requestID);
-  }
-
-
-  /**
-   * Is the OSM data at the given [lon,lat] coordinate in the editor?
-   * Like `isDataLoaded`, but not until what the tile's request brought has been merged: that
-   * happens a while after the request completes (parsing, then `EditSystem.mergeAsync`, a slice at
-   * a time), and meanwhile the tile counts as loaded with little or none of its data there.
-   * For code that decides something from what's missing, such as "nothing is mapped here".
-   * (It goes by the promise that the callback given to `loadTile` returns, if it returns one.)
-   * @param   loc - the search location (WGS84 [lon,lat])
-   * @return  `true` if the data there has been merged, `false` if not
-   */
-  public isDataMerged(loc: Vec2): boolean {
-    const network = this.context.systems.network!;
-
-    const tile = this.getTileAtLoc(loc);
-    const prefix = `osm-data-tile`;
-    const requestID = `${prefix}-${tile.id}`;
-
-    return network.isCompleted(requestID) && !this._tilesMerging.has(tile.id);
   }
 
 

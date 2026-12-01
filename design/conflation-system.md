@@ -133,13 +133,16 @@ conflation won't churn while the user is dragging a node. Accepting a feature is
 it shows up in stable right away.
 
 **Unknown is not missing.** If OSM data isn't in the editor yet where a feature lies
-(`OsmService.isDataMerged`), the feature's status is `unknown`. It is drawn the way it is drawn
+(`EditSystem.isDataMergedAt`, asked once for all of a line's samples), the feature's status is `unknown`. It is drawn the way it is drawn
 today, and recomputed when the data arrives. We must never hide a feature, or show it as missing,
 because of a gap in what we've downloaded. "In the editor" is later than "downloaded": a tile's
 request completes, then its data is parsed, then merged a slice at a time over several frames
 (`EditSystem.mergeAsync`). Until Dec 1 2026 a line counted as loaded from the first of those, was
 matched against a tile with little or none of its data there, came out new, and was matched again
-as each slice arrived (and shown as new meanwhile).
+as each slice arrived (and shown as new meanwhile). Now the editor records a tile in the
+`editor_base-tiles` spatial cache when the last slice of it is merged, and that's what's asked.
+(For a day it was a set of "tiles still merging" in `OsmService`, fed by a promise that the
+tile's callback returned. Recording what's done, where the data goes, needs neither.)
 What the user already accepted or ignored of a line still drops out, though: what's left is drawn as
 `unknown` runs, each with its own data, so Add doesn't create the accepted stretches again (bug hunt 2,
 item 6; most likely right after a session is restored, before the tiles load).
@@ -728,6 +731,11 @@ Conflation has to work no matter what the dataset already went through:
   - **Where it falls back to flushing everything:** a change to more than 2,000 entities (a restored
     session, a long undo). And a line that passes through more than 256 cells (several km) is stale
     after any change, rather than listing them.
+  - **An `unknown` result is kept until another tile is merged** (`EditSystem.mergedTileCount`
+    is other than it was). It doesn't look at the OSM data, so no change to that makes it stale:
+    it's waiting for the data to be there, and any tile may be the one. `ConflationSystem` emits
+    `conflationchange` when a tile is recorded (the spatial system's `datachange` for
+    `editor_base-tiles`), also for a tile that brought nothing: the lines on it are new now.
   - **A line's pieces** (`LineRun.datum`, in the dataset's `.pieces` cache) are replaced when its
     result is computed again, and the ones it no longer has are removed then.
   - **Checked against the old way** in the unit tests (a seeded run of random edits, arrivals,
@@ -778,19 +786,20 @@ invalidation"). The same measurements after that, without the profiler:
 
 | | M4 before | M4 after | Surface before | Surface after |
 |---|---|---|---|---|
-| an edit that changes no OSM data, zoom 16.6: matching | 107 ms | 7 ms | 283 ms | 12 ms |
+| an edit that changes no OSM data, zoom 16.6: matching | 107 ms | 3 ms | 283 ms | 4 ms |
 | the same, longest task | 128 ms | under 50 ms | 320 ms | under 50 ms |
-| the same, zoom 18: matching | 33 ms | 0.5 ms | 54 ms | 0.7 ms |
+| the same, zoom 18: matching | 33 ms | 0.3 ms | 54 ms | 0.9 ms |
 | accepting a line, zoom 16.6: cached results worked out again | about 2,300 | 8 | about 1,100 | 5 |
-| the same: matching | 107 ms | 9 ms | 283 ms | 17 ms |
+| the same: matching | 107 ms | 7 ms | 283 ms | 10 ms |
 | panning to a part of town that isn't loaded, zoom 16.5: times each line is matched | 3.0 | 1.01 | 5.5 | 1.01 |
-| the same: matching | 405 ms | 147 ms | 1,567 ms | 425 ms |
+| the same: matching | 405 ms | 132 ms | 1,567 ms | 405 ms |
 | the same: longest task | 252 ms | 174 ms | 949 ms | 270 ms |
 
-- The few milliseconds left after an edit that changes nothing are the lines in the layer's margin
-  where OSM data isn't loaded: they aren't cached, and each is looked at again on every pass. While
-  an area loads on the Surface that's 15,000 looks and 0.2 s. Caching them needs something to say
-  when a tile has finished merging.
+- The few milliseconds left after an edit that changes nothing are the checks themselves: is this
+  result stale, for each of a few thousand lines.
+- A pass costs more the more OSM data is loaded: 52 ms for the 1,553 lines right after a reload,
+  64 ms for the same lines once three more views' worth of data was in the index (the search for
+  each sample is in a bigger tree).
 - The first pass after a tile arrives still matches every line on it at once (the longest tasks
   above, shared with validation and drawing). Spreading that over frames, or doing it in idle time,
   is the next thing to try if it shows.

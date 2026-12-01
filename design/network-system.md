@@ -21,7 +21,7 @@ Every service in Rapid independently managed its own fetch lifecycle.  This led 
 4. **Deduplication** — same-key requests return the existing promise rather than firing a duplicate
 5. **Centralized abort** — `abortAll()`, `abort(key)`, and viewport-based cleanup in one place
 6. **Backpressure awareness** — global concurrency cap prevents fetch storms
-7. **Outcome tracking** — `isCompleted` / `getStatus` / `markCompleted` / `forget` let services manage tile-load state without a spatial index for tiles
+7. **Outcome tracking** — `isCompleted` / `getStatus` / `markCompleted` / `forget` let services manage tile-request state (asked for, settled, to be retried) without a spatial index for tiles. That's the request, not the data: a tile's request settles before its data has been parsed, merged, or otherwise put to use. Code that needs to know the data is *there* records that where the data goes, in `SpatialSystem` (see "A settled request isn't loaded data" below).
 
 ## Non-Goals
 
@@ -99,6 +99,8 @@ Status sentinels:
 | `clearAll()` / `clearMatching(pred)` | Bulk-clear (called by `resetAsync`) |
 
 **Aborted requests are never recorded** — this is the invariant that makes "pan away, pan back reloads the tile" work.
+
+**A settled request isn't loaded data.** `isCompleted(id)` says the request is over, and services use it to not ask twice. It says nothing about what happened to the response afterwards. OSM tiles are the case that showed it (Dec 2026): a tile's data is merged into the editor a slice at a time over several frames after its request settles (`EditSystem.mergeAsync`), and conflation, asking `OsmService.isDataLoaded` (which is `isCompleted`), matched lines against tiles that were still arriving. So the editor records each tile in `SpatialSystem` when its merge is done (the `editor_base-tiles` cache), and `EditSystem.isDataMergedAt(coords)` answers from that. Nothing is recorded for a request that's aborted or fails, so there's nothing to clean up. A service whose data takes time to be usable after it arrives should do the same: a tiles cache of its own in `SpatialSystem`, written when the work is done.
 
 ### Public API
 
@@ -265,7 +267,7 @@ loadTiles(): void {
 Key differences from pre-migration code:
 - No `AbortController` or `inflight Map` in the service
 - No `.finally()` cleanup needed
-- Tile-load state tracked in `network.isCompleted()` instead of a spatial tile index
+- Tile-request state tracked in `network.isCompleted()` instead of a spatial tile index (whether a tile's data has been put to use is another question, see "A settled request isn't loaded data")
 - Retry policy expressed via `network.forget()` (explicit opt-in), not silent
 
 **OsmService** uses `fetchEnvelope` (not `fetch`) because it needs to branch on HTTP status codes for auth retry and rate-limit handling:
