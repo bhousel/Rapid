@@ -404,6 +404,55 @@ describe('OsmService', () => {
         assert.isTrue(_osm.isDataMerged(here), 'merged');
       });
 
+      it('a tile is not left merging for good when the callback throws', async () => {
+        fetchMock.route(/map\.json/, sample.mapJSON, { delay: 1 });
+        const here = [-74.0444216, 40.6694299];
+
+        // A callback that throws on the data is called again with the error (`loadFromAPI`), and
+        // the tile is forgotten, to be tried again. (Throwing only for the data: thrown for the
+        // error too, it would be nobody's to catch.)
+        _osm.loadTiles((err) => {
+          if (!err) throw new Error('the callback threw');
+        });
+        await Bun.sleep(5);
+        assert.isFalse(_osm.isDataLoaded(here), 'forgotten');
+        assert.isFalse(_osm.isDataMerged(here));
+
+        context.viewport.transform.v++;  // touch viewport
+        _osm.loadTiles(() => Promise.resolve());   // try again
+        await Bun.sleep(5);
+        assert.isTrue(_osm.isDataMerged(here), 'loaded and merged the second time');
+      });
+
+      it('a tile is not left merging for good when the callback\'s promise rejects', async () => {
+        fetchMock.route(/map\.json/, sample.mapJSON, { delay: 1 });
+        _osm.loadTiles(() => Promise.reject(new Error('the merge failed')));   // (the caller's to report)
+
+        await Bun.sleep(5);
+        assert.isTrue(_osm.isDataMerged([-74.0444216, 40.6694299]));
+      });
+
+      it('a tile whose request was aborted is not merged, and is when it is loaded later', async () => {
+        fetchMock.route(/map\.json/, sample.mapJSON, { delay: 1 });
+        const here = [-74.0444216, 40.6694299];
+        const v = context.viewport;
+        const there = v.transform.translation;
+
+        _osm.loadTiles(() => Promise.resolve());
+        v.transform.translation = [55262042.434589595, 33248879.510193843];   // far away: the first request is aborted
+        v.transform.v++;
+        _osm.loadTiles(() => Promise.resolve());
+        await Bun.sleep(5);
+        assert.isFalse(_osm.isDataLoaded(here), 'the aborted tile is not loaded');
+        assert.isFalse(_osm.isDataMerged(here), 'nor merged');
+
+        v.transform.translation = there;   // back again
+        v.transform.v++;
+        _osm.loadTiles(() => Promise.resolve());
+        await Bun.sleep(5);
+        assert.isTrue(_osm.isDataMerged(here), 'loaded and merged the second time');
+      });
+
       it('the data counts as merged at once for a callback that returns nothing, or with no callback', async () => {
         fetchMock.route(/map\.json/, sample.mapJSON, { delay: 1 });
         _osm.loadTiles(() => {});

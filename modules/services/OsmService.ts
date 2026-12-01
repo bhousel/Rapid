@@ -179,7 +179,10 @@ export class OsmService extends AbstractSystem {
   protected _tileCache: TileCache;
   /**
    * The tiles that were asked for and whose data isn't in the editor yet: on its way, being
-   * parsed, or being merged (see `isDataMerged`)
+   * parsed, or being merged (see `isDataMerged`).
+   * A tile whose request was aborted stays here, since nothing is called back for it. That's
+   * harmless: an aborted request isn't completed, so the tile isn't loaded either, and when it's
+   * asked for again it leaves when that request is done.
    */
   protected _tilesMerging: Set<string>;
   /** Cache for note loading state */
@@ -1789,10 +1792,16 @@ export class OsmService extends AbstractSystem {
       // The caller says when it's done with the data, by returning a promise: merging a tile into
       // the editor takes several tasks (`EditSystem.mergeAsync`). Until then the tile's data is
       // loaded, and not merged (see `isDataMerged`).
-      const handled: unknown = callback?.(err, Object.assign({}, results, { tile: tile }));
-      Promise.resolve(handled)
-        .catch(() => { /* the caller's to report */ })
-        .then(() => this._tilesMerging.delete(tileID));
+      // Whatever happens, the tile stops being "merging": if the callback throws, and if its
+      // promise rejects (which is the caller's to report, so it's ignored here).
+      let handled: unknown;
+      try {
+        handled = callback?.(err, Object.assign({}, results, { tile: tile }));
+      } finally {
+        Promise.resolve(handled)
+          .finally(() => this._tilesMerging.delete(tileID))
+          .catch(() => { /* ignore */ });
+      }
     };
 
     // Only the entities: the response also has its `bounds`, which isn't an entity.
