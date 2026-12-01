@@ -30,7 +30,6 @@ function uiFotoshiTagAction(button, item, { entity, accept, status }) {
             }
         });
     button.call(svgIcon(icons[state]));
-    button.select('use').attr('href', icons[state]).attr('xlink:href', icons[state]);
 }
 
 function renderCards(list, items, options) {

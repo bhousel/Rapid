@@ -87,6 +87,19 @@ hosted iD credential. The proxy must validate origins and bounded read paths,
 have deadlines and bounded inputs, and never become an arbitrary authenticated proxy.
 OCR retains the API's public-image checks, quotas and kill switch.
 
+The preview uses its own `RapidOverlayApiToken`, exposed only to Pages Functions
+as encrypted `FOTOSHI_RAPID_OVERLAY_TOKEN`; browser requests never receive it.
+The API attributes requests to `rapid-bhousel`, separately from hosted iD.
+Read paths, methods and query parameters are bounded, OCR inputs are limited,
+and upstream calls have deadlines. OCR quota identities are daily HMACs of the
+Cloudflare client IP/network, rather than exposing raw IPs upstream.
+
+The proxy is intentionally public. Origin checks prevent arbitrary browser
+origins from using it, but are not authentication: a scripted client can supply
+an Origin header. Edge rate limiting of public overlay reads is an additional
+operational control to consider before expanding beyond the preview; storing
+the key in a browser bundle or requiring contributor login is not a substitute.
+
 The server's project-credential support and activation must be verified before
 the hosted preview is described as live. Credentials are not an authorization
 to submit edits: the editor retains its native OSM OAuth and upload controls.

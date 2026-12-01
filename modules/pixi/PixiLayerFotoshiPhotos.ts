@@ -188,7 +188,7 @@ export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
         this.retainFeature(glow, frame);
       }
       if (feature.needsStyle) {
-        const color = current ? 0x57f21e : 0xff6e00;
+        const color = current ? 0x57f21e : 0xffd400;
         const style: Partial<MatchedStyle> = {
           marker: { image: current ? 'rapid-fotoshi-camera-selected' : 'rapid-fotoshi-camera', size: 20, color: 0xffffff, opacity: 1 },
           viewfield: { image: 'viewfield', color, opacity: current ? 0.18 : 0.35, scale: 1,
