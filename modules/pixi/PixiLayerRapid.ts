@@ -692,6 +692,40 @@ export class PixiLayerRapid extends AbstractPixiLayer {
       }
 
       this.retainFeature(feature, frame);
+
+      // What the run's joins cut off its ends isn't added with it, so it's drawn like an already-mapped
+      // stretch, when the dataset shows those: all of the line can be seen then. It belongs to the run
+      // (it's in its range), so it selects the run.
+      if (!showMatched) continue;
+      const cutOffs = [run.cutOffStart, run.cutOffEnd];
+      for (let j = 0; j < cutOffs.length; j++) {
+        const coords = cutOffs[j];
+        if (!coords) continue;
+
+        const cutOffID = `${featureID}-cutoff${j}`;
+        let cutOff = this.features.get(cutOffID) as PixiFeatureLine | undefined;
+        if (!cutOff) {
+          cutOff = new PixiFeatureLine(this, cutOffID);
+        }
+
+        if (this._drawnFrom.get(cutOff) !== run) {
+          this._drawnFrom.set(cutOff, run);
+          const part = new GeometryPart(context);
+          part.setData({ type: 'LineString', coordinates: coords });
+          cutOff.geometry = part;
+          cutOff.data = run.datum ?? d;
+          cutOff.dirty = true;
+        }
+
+        this.syncFeatureClasses(cutOff);
+
+        if (cutOff.dirty) {
+          cutOff.style = this._lineStyle(colorNum, 'matched');
+          this.updateFeature(cutOff, frame, viewport, parentContainer);
+        }
+
+        this.retainFeature(cutOff, frame);
+      }
     }
   }
 

@@ -67,11 +67,15 @@ that is missing, and join it to the part that exists.*
   Accepting 350 new lines one after another, 95% now arrive whole (42% before). What's left is in the
   design doc's Open Questions ("Accepting line after line: what's left"). The stress test that measured
   it isn't in the repo yet.
-- **Joins and absorbing, from the same stress test** (Nov 30, `conflation-followups`, not committed
-  yet): a short new stretch is measured between its boundaries, not its samples; the two joins of a
-  line can't use up the line between them (13 of 350 accepts had added nothing); a way's end within
-  1 m counts like a junction; a line of a few centimeters at an existing node is that node. "Ends
-  only join what's ahead" was measured and not done (design doc, "Accepting and joining").
+- **Joins and absorbing, from the same stress test** (Nov 30, `conflation-followups`): a short new
+  stretch is measured between its boundaries, not its samples; the two joins of a line can't use up
+  the line between them (13 of 350 accepts had added nothing); a way's end within 1 m counts like a
+  junction. "Ends only join what's ahead" was measured and not done (design doc, "Accepting and
+  joining").
+- **A hub connector is its junction, and what a join cuts off is shown** (Dec 1,
+  `conflation-followups`): a short line that passes one junction with both ends in reach of it is
+  already mapped (ODOT `6000_1`). A run carries the stretches its joins cut off; with "show already
+  mapped" on they're drawn, so all of every line is visible, and the debug view marks the cut.
 - **Seeing what conflation does** (Nov 30): the debug layer shows each sample's test circle (a
   heatmap), cuts and joins; the Debugging card (⌘⇧D) turns it on, with a legend. For tuning rules
   in the browser, and for showing the team and stakeholders how matching works.

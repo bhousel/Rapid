@@ -175,8 +175,9 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
   /**
    * Returns where a line is cut into runs: each end of a run whose range starts or ends inside the
-   * line, where the status changes or a stretch the user accepted or ignored was cut out. Never at
-   * an end of the line itself, even where a run is trimmed to its join there.
+   * line, where the status changes or a stretch the user accepted or ignored was cut out. And where a
+   * join cuts a stretch off the end of a run (the run is trimmed to end where it joins), since that
+   * stretch isn't added with the run. Never at an end of the line itself.
    * @param result - The line's conflation result
    * @return The cuts, in WGS84
    */
@@ -185,8 +186,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
     for (const run of result.runs ?? []) {
       const start = run.coords[0];
       const end = run.coords.at(-1);
-      if (start && run.range[0] > 0) cuts.push(start);
-      if (end && run.range[1] < 1) cuts.push(end);
+      if (start && (run.range[0] > 0 || run.cutOffStart)) cuts.push(start);
+      if (end && (run.range[1] < 1 || run.cutOffEnd)) cuts.push(end);
     }
     return cuts;
   }

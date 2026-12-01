@@ -124,8 +124,9 @@ export interface BoxMatch {
   /** For each of `entityIDs`, the OSM way whose segment matched (the way that a run can join) */
   wayIDs: EntityID[];
   /**
-   * Set on a box that didn't match on its own, but counts as already mapped: it's in a stretch too
-   * short to be a run of its own, beside an already-mapped one (see `_lineRanges`).
+   * Set on a box that didn't match on its own, but isn't offered as new either: it's in a stretch too
+   * short to be a run of its own, beside an already-mapped one (see `_lineRanges`), or in a stretch
+   * that a join cuts off the end of a run (see `LineRun.cutOffStart`).
    */
   absorbed?: boolean;
 }
@@ -178,6 +179,14 @@ export interface LineRun {
   startJoin?: JoinPoint;
   /** Set when the end of this run meets an already-mapped stretch, or an allowed target line */
   endJoin?: JoinPoint;
+  /**
+   * The stretch that `startJoin` cuts off the start of this run (WGS84), if it's more than a few
+   * centimeters: the run is trimmed to end where it joins. It's in the run's `range`, so acting on
+   * the run settles it, but not in `coords`: it isn't added when the run is accepted.
+   */
+  cutOffStart?: Vec2[];
+  /** The stretch that `endJoin` cuts off the end of this run (see `cutOffStart`) */
+  cutOffEnd?: Vec2[];
   /**
    * A data element for just this stretch, so it can be drawn, selected, accepted and ignored on its own.
    * Its data ID is `pieceID(dataID, range)`. Every run has one, unless it is the source line itself
@@ -874,23 +883,32 @@ export class ConflationSystem extends AbstractSystem {
       boxMatches.push(matchOf(box.coord, best));
     }
 
-    // A line shorter than the snapping distance, with one existing node within that distance of both its
-    // ends, is that node: accepting it would add a second node in the same place, and a way of no real
-    // length between them.
-    if (sourceMeters < JOIN_SNAP_METERS && boxMatches.every(match => match.status === 'unmatched')) {
+    // A line whose two ends would join one existing node, with nothing of the line left between the
+    // joins, adds nothing there. Either it passes the node, with both ends in reach of it: a short
+    // connector where this dataset draws out a corner that OSM has as one junction. Or all of it is
+    // within snapping distance of the node: a segment of a few centimeters where lines meet. Both are
+    // that node, already mapped. (A line with just one end at the node leaves from it, and is new:
+    // it keeps that end's join, see the runs below.)
+    if (source.length >= 2 && boxMatches.every(match => match.status === 'unmatched')) {
       const startJoin = endJoinAt(source[0]);
       const endJoin = endJoinAt(source.at(-1)!);
-      const startMeters = startJoin ? vecLength(startJoin.coord, source[0]) * metersPerWorld : Infinity;
-      const endMeters = endJoin ? vecLength(endJoin.coord, source.at(-1)!) * metersPerWorld : Infinity;
-      if (startJoin?.nodeID && startJoin.nodeID === endJoin?.nodeID && Math.max(startMeters, endMeters) <= JOIN_SNAP_METERS) {
-        const wayID = startJoin.wayID;
-        const entityID = featureOf(wayID)?.entity.id ?? wayID;
-        for (const match of boxMatches) {
-          match.status = 'matched';
-          match.entityIDs = [entityID];
-          match.wayIDs = [wayID];
+      if (startJoin?.nodeID && startJoin.nodeID === endJoin?.nodeID) {
+        const from = lineLength(source) - cutDistance([...source].reverse(), startJoin.coord);
+        const to = cutDistance(source, endJoin.coord);
+        const startMeters = vecLength(startJoin.coord, source[0]) * metersPerWorld;
+        const endMeters = vecLength(endJoin.coord, source.at(-1)!) * metersPerWorld;
+        const isAtStart = startMeters <= JOIN_SNAP_METERS;
+        const isAtEnd = endMeters <= JOIN_SNAP_METERS;
+        if ((to - from) * metersPerWorld < BOUNDARY_METERS && isAtStart === isAtEnd) {
+          const wayID = startJoin.wayID;
+          const entityID = featureOf(wayID)?.entity.id ?? wayID;
+          for (const match of boxMatches) {
+            match.status = 'matched';
+            match.entityIDs = [entityID];
+            match.wayIDs = [wayID];
+          }
+          tallies.set(entityID, { count: boxMatches.length, distance: (startMeters + endMeters) / 2 * boxMatches.length, angle: 0, wayIDs: new Set<EntityID>([wayID]) });
         }
-        tallies.set(entityID, { count: boxMatches.length, distance: startMeters + endMeters, angle: 0, wayIDs: new Set<EntityID>([wayID]) });
       }
     }
 
@@ -990,6 +1008,16 @@ export class ConflationSystem extends AbstractSystem {
     const fracOf = (pos: { index: number; t: number }) => (total > 0 ? distOf(pos) / total : 0);
     const acted = rapid.actedRanges(dataID);
 
+    // Marks the samples in a stretch that a join cuts off (between two distances along the line).
+    const markCutOff = (from: number, to: number): void => {
+      boxes.forEach((box, i) => {
+        const d = distOf(box);
+        if (d >= from && d <= to && boxMatches[i].status === 'unmatched') {
+          boxMatches[i].absorbed = true;
+        }
+      });
+    };
+
     const runs: LineRun[] = [];
     const slivers: Array<[number, number]> = [];
     ranges.forEach((range, i) => {
@@ -1054,11 +1082,26 @@ export class ConflationSystem extends AbstractSystem {
         // Trim the run to its joins: it ends at the point on the source line nearest each join.
         // The extension above, or a join that snapped to a nearby node, can otherwise leave the run
         // reaching past where it connects (e.g. around a corner), which would add a hook on accept.
+        // What a join cuts off stays in the run's range, and is kept to be drawn: it's the part of the
+        // line that won't be added. Its samples aren't offered as new, whatever they matched.
         if (run.endJoin) {
-          coords = trimEnd(coords, run.endJoin.coord);
+          const kept = trimEnd(coords, run.endJoin.coord);
+          const cutOff = cutOffOf(coords, kept);
+          if (cutOff && lineLength(cutOff) * metersPerWorld >= BOUNDARY_METERS) {
+            run.cutOffEnd = toWgs84(cutOff);
+            markCutOff(distOf(pieceStart) + lineLength(kept) + endEpsilon, distOf(pieceEnd) + endEpsilon);
+          }
+          coords = kept;
         }
         if (run.startJoin) {
-          coords = trimStart(coords, run.startJoin.coord);
+          const reversed = [...coords].reverse();
+          const kept = trimStart(coords, run.startJoin.coord);
+          const cutOff = cutOffOf(reversed, [...kept].reverse());
+          if (kept !== coords && cutOff && lineLength(cutOff) * metersPerWorld >= BOUNDARY_METERS) {
+            run.cutOffStart = toWgs84(cutOff.reverse());
+            markCutOff(distOf(pieceStart) - endEpsilon, distOf(pieceStart) + lineLength(cutOff) - endEpsilon);
+          }
+          coords = kept;
         }
         run.coords = toWgs84(coords);
         runs.push(run);
@@ -1301,6 +1344,21 @@ function cutFromEnd(coords: Vec2[], point: Vec2): { index: number; point: Vec2 }
     return { index: i, point: closest.point };
   }
   return undefined;
+}
+
+
+/**
+ * Returns the stretch that trimming a line's end cut off.
+ * @param coords - The line before it was trimmed
+ * @param kept - The line after (from `trimEnd`)
+ * @return The stretch from where `kept` ends to where `coords` ends, or `undefined` if nothing was cut off
+ */
+function cutOffOf(coords: Vec2[], kept: Vec2[]): Vec2[] | undefined {
+  if (kept === coords || !kept.length) return undefined;
+  const last = kept.at(-1)!;
+  const rest = coords.slice(kept.length - 1);
+  if (!rest.length) return undefined;
+  return vecEqual(rest[0], last, 1e-12) ? rest : [last, ...rest];
 }
 
 

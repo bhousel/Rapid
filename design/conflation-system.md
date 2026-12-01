@@ -339,7 +339,7 @@ the join rules under "Accepting and joining" and the measured absorbing (Nov 30 
 | | Whole, and accepting adds a way | Accepting adds nothing | Part eaten | Vanished, 1 m and up | Vanished, under 1 m | Lines that touch share a node |
 |---|---|---|---|---|---|---|
 | before | 318 | 13 | 10 | 7 | 2 | 246 of 268 (92%) |
-| after | 318 | 0 | 12 | 5 | 15 | 267 of 272 (98%) |
+| after | 318 | 0 | 12 | 4 | 15 | 267 of 272 (98%) |
 
 The 15 under a meter are mostly the dataset's segments of a few centimeters where lines meet, now
 "already mapped" at the node that's there (before, most were offered, and accepting them added
@@ -577,6 +577,9 @@ When conflation is on for a dataset:
   selected, accepted and ignored on its own. That includes an already-mapped run (when `showMatched`
   is on): until November 3, 2026 it was bound to the whole line, so Add put in the whole line on top of
   what was mapped and accepted, and Ignore hid the line's new stretches too.
+- With `showMatched` on, what a run's joins cut off its ends is drawn too, styled like an
+  already-mapped stretch and bound to the run's data (see "What a join cuts off"). So every part of
+  a line can be seen then, whatever was accepted around it.
 - Already-mapped points and areas are hidden the same way, once their matchers exist (Step 8).
 
 The layer remembers, for each Pixi feature, which result (or run) it was last drawn from, and rebuilds
@@ -634,14 +637,35 @@ nearer of the segment's two nodes: on a short segment both can be).
 another line ends continues it. Without this, a piece accepted next to a loose end joined the
 junction 2 m further on instead, and left the loose end beside the new way.
 **The two joins can't use up the line between them** (Nov 30 2026). A short line can have one node
-in reach of both its ends: a 4.7 m connector that passes 0.65 m from a corner's junction (ODOT
-`6000_1`), or a 1.2 m piece whose far end sits on the end node of the way just accepted, the only
-way in reach of its near end too (`16975_1`). Joined at both ends to that node, the first was
-accepted as a loop and the second as nothing. So where the two joins would leave nothing of the
-line between them (under 10 cm), the end farther from what it joins gives up its join.
-**A line shorter than the snapping distance (1 m), with one existing node within that distance of
-both its ends, is that node**: it's already mapped. This dataset has segments of a few centimeters
-where lines meet, and once a way ends there, accepting one would add a second node in the same place.
+in reach of both its ends. Joined at both ends to that node, it was accepted as a loop, or as
+nothing at all (13 of 350 accepts in Albany). Where the two joins would leave nothing of the line
+between them (under 10 cm), there are three cases:
+- *The line passes the node, with neither end within snapping distance (1 m) of it*: a 4.7 m
+  connector that passes 0.65 m from a corner's junction, 1.9 m and 2.8 m from its ends (ODOT
+  `6000_1`). Where OSM has a corner as one node, this dataset draws it out as a small hub of
+  connectors. The connector **is that node, already mapped** (Dec 1 2026; for a day it kept the
+  nearer end's join, and was accepted as a spur with a dog-leg in it).
+- *All of the line is within snapping distance of the node*: this dataset has segments of a few
+  centimeters where lines meet. Also that node, already mapped: accepting one would add a second
+  node in the same place.
+- *One end is at the node and the other isn't*: a 1.2 m piece whose far end sits on the end node of
+  the way just accepted, which is the only way in reach of its near end too (`16975_1`). The line
+  leaves from the node, so it's new, and the end that's farther from the node gives up its join.
+A longer line that leaves the node's reach and comes back to it is a loop: its joins leave most of
+it between them, and it keeps both.
+
+**What a join cuts off** (Dec 1 2026). A run is trimmed to end where it joins, so the stretch past
+that point isn't added: usually the last meter of a line that runs over a way before it stops, but
+it can be most of a short line (2.9 m of `6000_1`, once a way ends at its start). That stretch used
+to be nowhere: in the run's range, so that acting on the run settles it, but not drawn, even with
+`showMatched` on, and with no cut shown in the debug view. Which part of a short line could be seen
+then changed with each accept nearby, for no visible reason. Now a run carries what its joins cut
+off (`LineRun.cutOffStart`, `cutOffEnd`, when it's 10 cm or more): `PixiLayerRapid` draws those
+stretches like already-mapped ones when `showMatched` is on, the debug view puts a cut where each
+begins, and their samples are yellow, not red (`BoxMatch.absorbed`). With `showMatched` on, all of
+every line is drawn at all times. The range is unchanged, so piece IDs and acted ranges are too.
+(Making the cut-off stretch a run of its own was considered: accepting the new run would then leave
+it behind, to be matched again later, and a long one could come back as new.)
 
 *Considered, not done: ends that only join what's ahead of them* (Nov 30 2026). It reads well (an
 end shouldn't reach back along its own line), and it fixes both cases above. But against OSM data
@@ -715,11 +739,13 @@ Later kinds of matching, beyond line to line (Steps 8 and later):
 `PixiLayerDebug`'s Microsoft-buildings check is gone; the polygon matcher (Step 8) replaces it. The
 debug layer now shows how conflation sees each enabled dataset that has conflation on: a small dot at
 every coverage box, colored by status (green matched, red unmatched, gray unknown, and yellow for a
-box that didn't match but is absorbed into a matched run, `BoxMatch.absorbed`), with the circle
+box that didn't match but isn't offered as new: absorbed into a matched run, or in a stretch that a
+join cuts off, `BoxMatch.absorbed`), with the circle
 within which it tests OSM features around it (translucent, same color; its radius is the largest
 `sameDist`, the result's `queryRadius`, so with one rule it's exactly the test); a magenta square at
-every cut, where the line is divided into runs (a change of status, or a stretch the user acted on;
-never at the line's own ends, even where a run is trimmed to its join there); and a larger blue dot at every join point. The circles overlap
+every cut, where the line is divided into runs (a change of status, a stretch the user acted on, or
+where a join cuts a stretch off the end of a run; never at the line's own ends); and a larger blue
+dot at every join point. The circles overlap
 like a heatmap. They're sprites of a 100 px filled circle (`filled-circle` in
 `PixiTextures`) scaled to size, not features. The dots draw in a new `debug-over` scene group, above
 the basemap, so lines don't hide them.
@@ -842,7 +868,9 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
 - Joins, from accepting lines one after another in Albany: an end joins the end of a way it touches
   before a junction further on; a short line with one junction in reach of both ends joins it once;
   a line whose far end is the nearest thing to its near end joins at the far end only; a line of a
-  few centimeters at an existing node is that node.
+  few centimeters at an existing node is that node; a short connector that passes a junction with
+  both ends in reach of it is that junction, and a longer loop there is not; what a join cuts off
+  is kept on the run, with its samples marked.
 
 ## Resolved Decisions (from review)
 
@@ -910,18 +938,16 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   curb-ramp connector off the side of a sidewalk has a heading, and is new). Left: the ones under a
   meter, which could be told apart by tags with `sameKeys` or `target.props`.
 - **Accepting line after line: what's left.** Of 350 lines accepted in turn (see "Measured by
-  accepting lines one after another"), 17 of a meter or more still arrive eaten or gone. None leaves
+  accepting lines one after another"), 16 of a meter or more still arrive eaten or gone. None leaves
   a hole (the lines around each are connected), so this is about geometry that's lost or simplified:
   - *The other dataset* (10): a crossing's end beside a sidewalk just accepted, or the reverse.
     The "defining key" question above.
-  - *A join moved the neighbor's end* (6). An accepted line's end can be pulled up to `sameDist`
+  - *A join moved the neighbor's end* (5). An accepted line's end can be pulled up to `sameDist`
     onto a node or a junction, and trimmed back along itself to get there (ends moved 1.2 to 4.7 m).
     The stretched way then lies over the first meters of the next piece, which match it, rightly,
     and under 3 m of what's left is absorbed. Idea: pull an end less far when a piece of the same
     dataset begins there.
   - *One 3.6 m piece at a right angle* to the way it touches, matched at its middle sample.
-  - A hub connector (ODOT `6000_1`) is in the second group or accepted as a spur, depending on the
-    order. It could be called already mapped instead: all of it is within reach of one junction.
   - Considered, not done: never matching a line against ways accepted from its own dataset in this
     session. It would cover the second group, but only until the session ends (tomorrow the same ways
     are plain OSM data), and where a join has bridged the gap that a stub fills, the stub would stay

@@ -884,26 +884,51 @@ describe('ConflationSystem', () => {
       assert.strictEqual(join?.nodeID, 'n3-1');
     });
 
-    it('a short line with one junction in reach of both its ends joins it once, not as a loop', () => {
+    it('a short connector that passes a junction, with both ends in reach of it, is that junction', () => {
       // Like ODOT sidewalk `6000_1` in Albany (4.7 m): where OSM has a corner as one junction node J,
       // this dataset has a short connector that passes 0.65 m from J, 1.9 m and 2.8 m from its ends.
-      setupAccept();
+      // Both ends would join J, with nothing of the line left between the joins.
       enable([lineRule()]);
       osmWay(1, [[-14.42, 14.24], [1.18, 1.45]], SIDEWALK);
       const crossing = new Rapid.OsmWay(context, { id: 'w2', nodes: ['n1-1', 'n2-1'], tags: CROSSING });
       editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(14.45, 3.89) }), crossing]);
 
       const a = feature('a', [[0, 0], [0.55, 0.24], [1.87, 1.12], [3.6, 2.91]], SIDEWALK);
-      const run = conflation.getResult(ds, a).runs[0];
+      const result = conflation.getResult(ds, a);
+      assert.strictEqual(result.status, 'matched');
+      assert.deepEqual(result.runs.map(r => r.status), ['matched']);
+      assert.strictEqual(result.score, 1);
+
+      // A longer line that leaves the junction's reach and comes back is a loop, and new.
+      const loop = feature('l', [[0, 0], [0, -20], [3.6, -20], [3.6, 2.91]], SIDEWALK);
+      const run = conflation.getResult(ds, loop).runs[0];
       assert.strictEqual(run.status, 'unmatched');
-      assert.strictEqual(run.startJoin?.nodeID, 'n1-1');   // the nearer end keeps its join
-      assert.isUndefined(run.endJoin);
+      assert.strictEqual(run.startJoin?.nodeID, 'n1-1');
+      assert.strictEqual(run.endJoin?.nodeID, 'n1-1');
+    });
+
+    it('what a join cuts off the end of a run is kept, to be drawn, and its samples aren\'t new', () => {
+      // A new crossing runs over an OSM sidewalk and stops 1.5 m past it. Its end joins the sidewalk
+      // there, so that last 1.5 m isn't added. The run's range still covers it.
+      setupAccept();
+      enable([lineRule()]);
+      osmWay(1, [[-20, 0], [20, 0]], SIDEWALK);
+
+      const x = feature('x', [[0, -20], [0, 1.5]], CROSSING);
+      const result = conflation.getResult(ds, x);
+      const run = result.runs[0];
+      assert.deepEqual(run.range, [0, 1]);
+      assert.strictEqual(run.endJoin?.wayID, 'w1');
+      assert.isBelow(meters(run.coords.at(-1), loc(0, 0)), 0.01);       // trimmed to the sidewalk
+      assert.isBelow(meters(run.cutOffEnd[0], loc(0, 0)), 0.01);        // and this is the rest
+      assert.isBelow(meters(run.cutOffEnd.at(-1), loc(0, 1.5)), 0.01);
+      assert.isUndefined(run.cutOffStart);
+      assert.isTrue(result.boxes.at(-1).absorbed);
+      assert.notInclude(result.boxes.slice(0, -1).map(b => !!b.absorbed), true);
 
       const way = accept(run.datum);
-      assert.strictEqual(way.nodes[0], 'n1-1');
-      assert.strictEqual(new Set(way.nodes).size, way.nodes.length, 'no node twice');
       const last = editor.stable.graph.entity(way.nodes.at(-1));
-      assert.isBelow(meters(last.loc, loc(3.6, 2.91)), 0.01);   // it still reaches its own far end
+      assert.isBelow(meters(last.loc, loc(0, 0)), 0.01);
     });
 
     it('a line whose far end is the nearest thing to its near end joins at the far end only', () => {
@@ -925,7 +950,7 @@ describe('ConflationSystem', () => {
       assert.strictEqual(way.nodes[1], 'n1-0');
     });
 
-    it('a line shorter than the snapping distance, at an existing node, is that node', () => {
+    it('a line of a few centimeters at an existing node is that node', () => {
       // This dataset has segments a few centimeters long where lines meet. Once a way ends there,
       // accepting one would add a second node in the same place.
       enable([lineRule()]);
