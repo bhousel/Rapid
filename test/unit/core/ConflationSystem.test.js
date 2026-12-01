@@ -413,9 +413,8 @@ describe('ConflationSystem', () => {
 
       const run = result.runs[0];
       assert.strictEqual(run.endJoin.nodeID, way.nodes[0]);   // snapped to J, where the OSM sidewalk starts
-      // The run ends at the turn, where the mapped stretch begins, and doesn't reach along beside it.
-      assert.isBelow(meters(run.coords.at(-1), loc(...along(-1, 1))), 0.2);
-      assert.isAbove(meters(run.coords.at(-1), loc(...along(0, 1))), 0.5);
+      // The run ends beside J, where the mapped stretch begins, and doesn't reach along beside it.
+      assert.isBelow(meters(run.coords.at(-1), loc(...along(0, 1))), 0.2);
     });
 
     it('a short connector that meets a sidewalk at a right angle isn\'t that sidewalk', () => {
@@ -456,16 +455,16 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [20, 0]], SIDEWALK);
 
-      // The new sidewalk goes on 5.5 m past the end of the OSM one. Only its last two samples are past
+      // The new sidewalk goes on 4.5 m past the end of the OSM one. Only its last two samples are past
       // that end, 2.8 m apart, but the stretch they stand for is 4.5 m of sidewalk that OSM doesn't have.
-      const result = conflation.getResult(ds, feature('a', [[0, 1], [25.5, 1]], SIDEWALK));
+      const result = conflation.getResult(ds, feature('a', [[0, 1], [24.5, 1]], SIDEWALK));
       assert.deepEqual(result.runs.map(r => r.status), ['matched', 'unmatched']);
       const newRun = result.runs[1];
       assert.closeTo(meters(newRun.coords[0], newRun.coords.at(-1)), 4.5, 0.3);
       assert.strictEqual(newRun.startJoin?.wayID, 'w1');
       assert.notInclude(result.boxes.map(b => !!b.absorbed), true);
 
-      // One sample past the end can stand for much less: here 0.5 m, which isn't worth a piece.
+      // One sample past the end can stand for much less: here 1.5 m, which isn't worth a piece.
       const short = conflation.getResult(ds, feature('b', [[0, 1], [21.5, 1]], SIDEWALK));
       assert.deepEqual(short.runs.map(r => r.status), ['matched']);
       assert.isTrue(short.boxes.at(-1).absorbed);
@@ -845,6 +844,57 @@ describe('ConflationSystem', () => {
       const result = conflation.getResult(ds, a);
       assert.deepEqual(result.runs.map(r => r.status), ['matched']);
       assert.notInclude(result.boxes.map(b => b.status), 'unmatched');
+    });
+
+    it('a way that\'s only ahead of a line\'s end isn\'t beside it, even a corner in the middle of the way', () => {
+      // Like ODOT sidewalk `12021_1` in Albany: it ends 1.5 m short of a corner of an OSM footway, which
+      // goes straight on from there, and turns off to the side. The corner is a node in the middle of
+      // the way, not one of its ends. All of that way is ahead of the line, and none is beside it.
+      // (Tested all around, the line's last 1.5 m were within 3 m of the corner, and already mapped.)
+      enable([lineRule()]);
+      const w1 = osmWay(1, [[0, -25], [0, 0], [10, 6]], SIDEWALK);
+      const a = feature('a', [[0.2, 58], [0.2, 1.5]], SIDEWALK);
+      const result = conflation.getResult(ds, a);
+      assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
+      assert.deepEqual(result.runs[0].range, [0, 1]);
+      assert.notInclude(result.boxes.map(b => b.status), 'matched');
+      assert.strictEqual(result.runs[0].endJoin?.nodeID, w1.nodes[1]);   // its end joins the corner
+      assert.isUndefined(result.runs[0].cutOffEnd);
+    });
+
+    it('a mapped stretch begins beside where the way does, not where the line comes within reach of it', () => {
+      // An OSM sidewalk begins at x = 0. A new one runs along it, 1 m to the side, from 20 m before.
+      // It's new up to x = 0, and joins the way's first node.
+      enable([lineRule()]);
+      const w1 = osmWay(1, [[0, 0], [40, 0]], SIDEWALK);
+      const result = conflation.getResult(ds, feature('a', [[-20, 1], [40, 1]], SIDEWALK));
+      assert.deepEqual(result.runs.map(r => r.status), ['unmatched', 'matched']);
+      assert.isBelow(meters(result.runs[0].coords.at(-1), loc(0, 1)), 0.2);
+      assert.strictEqual(result.runs[0].endJoin?.nodeID, w1.nodes[0]);
+    });
+
+    it('says which way each sample looked, and which ends of the line looked for a join', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [40, 0]], SIDEWALK);
+
+      // A straight line heading east: every sample looks across it, to the north and south.
+      const straight = conflation.getResult(ds, feature('a', [[-20, 1], [40, 1]], SIDEWALK));
+      for (const box of straight.boxes) {
+        assert.lengthOf(box.headings, 1);
+        assert.closeTo(Math.abs(Math.sin(box.headings[0])), 0, 1e-6);   // east or west, in world coordinates
+      }
+      // Its start is new, and looked for a join. Its end is already mapped.
+      assert.lengthOf(straight.joinSearches, 1);
+      assert.isBelow(meters(Rapid.sdk.projWorldToWgs84(straight.joinSearches[0]), loc(-20, 1)), 0.001);
+
+      // At a sharp turn, the sample at the corner looks across both legs too.
+      const bent = conflation.getResult(ds, feature('b', [[60, 21], [89, 21], [89, 50]], SIDEWALK));
+      assert.isAbove(Math.max(...bent.boxes.map(box => box.headings.length)), 1);
+      assert.lengthOf(bent.joinSearches, 2);
+
+      // A stub has no heading, so it looks all around.
+      const stub = conflation.getResult(ds, feature('s', [[50, 0.3], [50, 0.31]], SIDEWALK));
+      assert.isTrue(stub.boxes.every(box => box.headings.length === 0));
     });
 
     it('a line end joins a junction of OSM ways in reach, even where another way is closer', () => {

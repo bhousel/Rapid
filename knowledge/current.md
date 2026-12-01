@@ -66,7 +66,8 @@ that is missing, and join it to the part that exists.*
 - **A way doesn't reach past its own end, and stubs are under 1 m** (Nov 30, `conflation-followups`).
   Accepting 350 new lines one after another, 95% now arrive whole (42% before). What's left is in the
   design doc's Open Questions ("Accepting line after line: what's left"). The stress test that measured
-  it is `bun run accept-chain` (Dec 1): run it before and after any change to matching or joining.
+  it is `bun run accept-chain` (Dec 1): run it before and after any change to matching or joining
+  (`--out` the first run, `--lines-from` it in the second, so both accept the same lines).
 - **Joins and absorbing, from the same stress test** (Nov 30, `conflation-followups`): a short new
   stretch is measured between its boundaries, not its samples; the two joins of a line can't use up
   the line between them (13 of 350 accepts had added nothing); a way's end within 1 m counts like a
@@ -76,8 +77,14 @@ that is missing, and join it to the part that exists.*
   `conflation-followups`): a short line that passes one junction with both ends in reach of it is
   already mapped (ODOT `6000_1`). A run carries the stretches its joins cut off; with "show already
   mapped" on they're drawn, so all of every line is visible, and the debug view marks the cut.
-- **Seeing what conflation does** (Nov 30): the debug layer shows each sample's test circle (a
-  heatmap), cuts and joins; the Debugging card (⌘⇧D) turns it on, with a legend. For tuning rules
+- **A target is the same where it's beside the line** (Dec 1, `conflation-followups`): each sample
+  looks across the line (a perpendicular, `sameDist` to each side), not all around it. A circle
+  reached ahead of a line's end, so a way the line was about to meet cut its last meters off as
+  already mapped (Marion Street, Albany). Accept chain, same 349 lines: whole 318 → 325, eaten
+  12 → 7 (design doc, "beside the line").
+- **Seeing what conflation does** (Nov 30, redrawn Dec 1): the debug layer shows a line across each
+  sample as far as it looks, a circle at each line end that looks for a join, cuts and joins; the
+  Debugging card (⌘⇧D) turns it on, with a legend. For tuning rules
   in the browser, and for showing the team and stakeholders how matching works.
 - **Open questions** (in the doc): require a data mapping or only warn; lock `isID` once the user has
   acted on a dataset (`design/rapid-system.md`).

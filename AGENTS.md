@@ -628,7 +628,8 @@ what the developer is seeing when they report a problem.
 6. After changing how conflation matches or joins lines, `bun run accept-chain --map <zoom/lat/lon>`
    accepts a few hundred new lines one after another in that Chrome, as a user does, and counts what
    that did to the lines still waiting and to the ways it made (the header of `scripts/accept_chain.ts`
-   says what each number means). Run it before and after, with the same `--map`. The tab needs the
+   says what each number means). Run it before with `--out before.json`, and after with the same
+   `--map` and `--lines-from before.json`, so both runs accept the same lines. The tab needs the
    datasets on with conflation on, and no edits. It takes `--tape` too.
 
 Tips:

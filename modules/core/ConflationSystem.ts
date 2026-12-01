@@ -63,7 +63,10 @@ export interface ConflationRule {
   target: ConflationSide;
   /** Property keys whose values must be present and equal on both source and target */
   sameKeys?: string[];
-  /** "Same": the target is within this distance of the source, in meters (0 means touching or inside) */
+  /**
+   * "Same": the target is within this distance of the source, in meters (0 means touching or inside).
+   * For a line, it's to the side: the target is beside the line, this close (see `_conflateLine`).
+   */
   sameDist: number;
   /** "Same", lines only: the heading difference is at most this, in degrees (default 30) */
   sameAngle?: number;
@@ -123,6 +126,13 @@ export interface BoxMatch {
   entityIDs: EntityID[];
   /** For each of `entityIDs`, the OSM way whose segment matched (the way that a run can join) */
   wayIDs: EntityID[];
+  /**
+   * The directions of the line that this box was tested across, in radians: a target is looked for
+   * to each side, perpendicular to each. Usually one, the line's heading here. Where the line turns
+   * sharply, the directions of its own segments there too. None for a stub (a line too short to have
+   * a heading), which is tested all around. The debug layer draws these.
+   */
+  headings: number[];
   /**
    * Set on a box that didn't match on its own, but isn't offered as new either: it's in a stretch too
    * short to be a run of its own, beside an already-mapped one (see `_lineRanges`), or in a stretch
@@ -210,10 +220,16 @@ export interface ConflationResult {
   /** Lines: one entry per coverage box, in order along the line */
   boxes?: BoxMatch[];
   /**
-   * Lines: how far each box's search for targets reaches from its center, in world units (the largest
-   * `sameDist` of the rules whose source conditions the line meets). The debug layer draws these boxes.
+   * Lines: how far each box looks for targets, to each side of the line, in world units (the largest
+   * `sameDist` of the rules whose source conditions the line meets). An end of the line looks this
+   * far for something to join, all around. The debug layer draws both.
    */
   queryRadius?: number;
+  /**
+   * Lines: the ends of the line where something to join was looked for, in world coordinates.
+   * The debug layer draws a circle at each.
+   */
+  joinSearches?: Vec2[];
   /** Lines: the stretches of the line, in order */
   runs?: LineRun[];
 }
@@ -582,9 +598,13 @@ export class ConflationSystem extends AbstractSystem {
    * (`OsmWay.asFeature`), so an untagged multipolygon edge counts as its relation.
    *
    * The source is sampled at points along its length, and each sample (coverage box) is triaged on
-   * its own: *matched* if some rule says a target feature is the same there (within `sameDist` and
-   * `sameAngle`, and all the rule's conditions hold), and *unmatched* otherwise. Consecutive boxes
-   * with the same status form runs.
+   * its own: *matched* if some rule says a target feature is the same there (beside the line within
+   * `sameDist`, heading the same way within `sameAngle`, and all the rule's conditions hold), and
+   * *unmatched* otherwise. Consecutive boxes with the same status form runs.
+   *
+   * "Beside" is measured across the line: along the perpendicular through the sample, to where the
+   * target crosses it. A target that's only ahead of the line's end, or behind its start, is near
+   * the line but not beside it. That's something for the end to join, not a stretch that's mapped.
    * @param datum - The source feature
    * @param rules - The rules whose source geometry is 'line'
    * @param sourceTags - The source feature's tags, after the data mapping
@@ -657,6 +677,7 @@ export class ConflationSystem extends AbstractSystem {
     const allowed = new Map<string, boolean>();                // by `${ruleIndex}:${entityID}`
     const tallies = new Map<EntityID, FeatureTally>();         // by feature entityID
     const boxMatches: BoxMatch[] = [];
+    const joinSearches: Vec2[] = [];                           // the ends of the line that looked for a join
 
     const coordOf = (nodeID: EntityID): Vec2 | undefined => {
       let coord = nodeCoords.get(nodeID);
@@ -674,6 +695,9 @@ export class ConflationSystem extends AbstractSystem {
     // `sameDist` is a tolerance to the side of a way. A way doesn't reach past its own end: if it did,
     // whatever begins where a way ends, as every piece of a network does, would have its first meters
     // "already mapped" (and a short piece all of it), by the piece before it.
+    // (Looking across the line, in `hitsAt`, leaves out most of what's past an end. This is for what
+    // it doesn't: a line that meets the end of a way at a slant still crosses the way's last
+    // segment there, and a line that begins on a way's end node touches it.)
     // - A point as far to the side as past the end still counts as beside the way, so a line offset
     //   from a way joins its end on a diagonal, not with a jog to the side. That also shares out the
     //   outside of a corner where two ways meet: every point there is beside one of them.
@@ -730,6 +754,10 @@ export class ConflationSystem extends AbstractSystem {
 
     // For each target feature that some rule says is the same at a position on the source line,
     // finds its closest segment there. `heading` is the line's heading at the position.
+    // A target is the same where it's beside the line: it crosses the perpendicular to the line
+    // through the position, within `sameDist`. (Not: anywhere within `sameDist` of the position.
+    // That reaches ahead of a line's end too, where a way that the line is about to meet would
+    // count as the line itself, and the last `sameDist` of the line as already mapped.)
     const hitsAt = (pos: LinePosition, heading: number): Map<EntityID, BoxHit> => {
       const coord = pos.coord;
       const d = distOf(pos);
@@ -763,10 +791,12 @@ export class ConflationSystem extends AbstractSystem {
         if (isPast) continue;
 
         const entityID = feature.entity.id;
-        const distance = (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
         const segmentAngle = vecAngle(a, b);
         const angle = headingDiff(heading, segmentAngle);
         const localAngle = Math.min(...local.map(dir => headingDiff(dir, segmentAngle)));
+        const beside = distanceBeside(coord, heading, a, b) * metersPerWorld;
+        let besideLocal: number | undefined;   // across the line's own segments, worked out if a rule needs it
+        let around: number | undefined;        // in any direction, worked out if a rule needs it
 
         for (let r = 0; r < active.length; r++) {
           const rule = active[r];
@@ -781,9 +811,20 @@ export class ConflationSystem extends AbstractSystem {
           // within `sameAngle` of. There the target is compared with the line's own segments instead.
           // (A line's ends have no turn, so they keep the heading: an end is where a line meets other
           // ways, and mustn't match the one it meets.)
-          const isStub = sourceMeters < Math.min(rule.sameDist, STUB_METERS);
+          // The distance follows the same directions: across the heading, across the line's own
+          // segments too at a sharp turn, and all around for a stub.
+          const isStub = isStubFor(rule);
           const sameAngle = rule.sameAngle ?? DEFAULT_MAX_ANGLE;
-          const ruleAngle = (turn > sameAngle) ? localAngle : angle;
+          const isTurn = turn > sameAngle;
+          const ruleAngle = isTurn ? localAngle : angle;
+          let distance = beside;
+          if (isStub) {
+            around ??= (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
+            distance = around;
+          } else if (isTurn) {
+            besideLocal ??= Math.min(...local.map(dir => distanceBeside(coord, dir, a, b))) * metersPerWorld;
+            distance = Math.min(beside, besideLocal);
+          }
           if (distance > rule.sameDist || (!isStub && ruleAngle > sameAngle)) continue;
 
           const prev = best.get(entityID);
@@ -795,12 +836,29 @@ export class ConflationSystem extends AbstractSystem {
       return best;
     };
 
-    // Triages a point by its best target features.
-    const matchOf = (coord: Vec2, best: Map<EntityID, BoxHit>): BoxMatch => {
+    // Triages a position on the line by its best target features there.
+    const matchOf = (pos: LinePosition, heading: number, best: Map<EntityID, BoxHit>): BoxMatch => {
       const hits = [...best.values()];
       const status: ConflationStatus = hits.length ? 'matched' : 'unmatched';
       hits.sort((a, b) => a.distance - b.distance);
-      return { coord: coord, status: status, entityIDs: hits.map(h => h.entityID), wayIDs: hits.map(h => h.wayID) };
+      return {
+        coord: pos.coord,
+        status: status,
+        entityIDs: hits.map(h => h.entityID),
+        wayIDs: hits.map(h => h.wayID),
+        headings: headingsAt(pos, heading)
+      };
+    };
+
+    // Whether the line is a stub for a rule: too short to have a heading (see `hitsAt`).
+    const isStubFor = (rule: ConflationRule): boolean => sourceMeters < Math.min(rule.sameDist, STUB_METERS);
+
+    // The directions that a position on the line is tested across (see `BoxMatch.headings`).
+    const headingsAt = (pos: LinePosition, heading: number): number[] => {
+      if (active.every(isStubFor)) return [];
+      const turn = turnAt(distOf(pos));
+      const isTurn = active.some(rule => turn > (rule.sameAngle ?? DEFAULT_MAX_ANGLE));
+      return isTurn ? [heading, ...localAt(pos)] : [heading];
     };
 
     // How much the line turns around a distance along it, in degrees.
@@ -880,7 +938,7 @@ export class ConflationSystem extends AbstractSystem {
         tally.wayIDs.add(h.wayID);
         tallies.set(h.entityID, tally);
       }
-      boxMatches.push(matchOf(box.coord, best));
+      boxMatches.push(matchOf(box, box.angle, best));
     }
 
     // A line whose two ends would join one existing node, with nothing of the line left between the
@@ -908,6 +966,7 @@ export class ConflationSystem extends AbstractSystem {
             match.wayIDs = [wayID];
           }
           tallies.set(entityID, { count: boxMatches.length, distance: (startMeters + endMeters) / 2 * boxMatches.length, angle: 0, wayIDs: new Set<EntityID>([wayID]) });
+          joinSearches.push(source[0], source.at(-1)!);   // what its two ends found is why it's already mapped
         }
       }
     }
@@ -960,7 +1019,8 @@ export class ConflationSystem extends AbstractSystem {
       while ((hi - lo) * metersPerWorld > BOUNDARY_METERS) {
         const mid = (lo + hi) / 2;
         const pos = geomPositionAlong(source, dist, mid);
-        const match = matchOf(pos.coord, hitsAt(pos, geomHeadingAlong(source, dist, mid, window)));
+        const heading = geomHeadingAlong(source, dist, mid, window);
+        const match = matchOf(pos, heading, hitsAt(pos, heading));
         if (match.status === beforeStatus) {
           lo = mid;
           loMatch = match;
@@ -1057,11 +1117,13 @@ export class ConflationSystem extends AbstractSystem {
           run.startJoin = this._joinPoint(lineWayOf(boundaries[i - 1].match), positionOf(source, start), graph, coordOf, metersPerWorld);
         } else if (isStart && !prev) {
           run.startJoin = endJoinAt(source[0]);
+          joinSearches.push(source[0]);
         }
         if (isEnd && next?.status === 'matched') {
           run.endJoin = this._joinPoint(lineWayOf(boundaries[i].match), positionOf(source, end), graph, coordOf, metersPerWorld);
         } else if (isEnd && !next) {
           run.endJoin = endJoinAt(source.at(-1)!);
+          joinSearches.push(source.at(-1)!);
         }
 
         // The two joins can't use up the line between them: e.g. a short line with one junction in reach
@@ -1138,6 +1200,7 @@ export class ConflationSystem extends AbstractSystem {
       candidates: candidates,
       boxes: boxMatches,
       queryRadius: queryR,
+      joinSearches: joinSearches,
       runs: runs
     };
   }
@@ -1274,6 +1337,32 @@ export class ConflationSystem extends AbstractSystem {
     return join;
   }
 
+}
+
+
+/**
+ * Returns how far to the side of a line a segment is: the distance from a point on the line to where
+ * the segment crosses the perpendicular to the line through that point.
+ * @param coord - The point on the line
+ * @param heading - The line's direction there, in radians
+ * @param a - One end of the segment
+ * @param b - The other end of the segment
+ * @return The distance, in the units of the coordinates, or `Infinity` if the segment doesn't cross the perpendicular
+ */
+function distanceBeside(coord: Vec2, heading: number, a: Vec2, b: Vec2): number {
+  const nx = -Math.sin(heading);   // the perpendicular's direction
+  const ny = Math.cos(heading);
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const denom = nx * dy - ny * dx;
+  if (Math.abs(denom) < 1e-15) return Infinity;   // the segment runs along the perpendicular, or has no length
+
+  // `coord + s * n = a + t * (b - a)`: `t` is how far along the segment, `s` how far along the perpendicular
+  const wx = a[0] - coord[0];
+  const wy = a[1] - coord[1];
+  const t = (ny * wx - nx * wy) / denom;
+  if (t < -1e-9 || t > 1 + 1e-9) return Infinity;   // (a hair past an end counts, so a crossing at a node isn't lost between two segments)
+  return Math.abs((wx * dy - wy * dx) / denom);
 }
 
 

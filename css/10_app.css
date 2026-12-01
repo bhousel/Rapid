@@ -4497,6 +4497,10 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
   height: 16px;
   border-radius: 50%;
 }
+.card-content-debugging .debugging-swatch-line {   /* a translucent line */
+  width: 16px;
+  height: 3px;
+}
 .card-content-debugging .debugging-swatch-square { /* a marker, like the map's squares */
   width: 12px;
   height: 12px;

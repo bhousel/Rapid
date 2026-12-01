@@ -2,7 +2,7 @@ import * as PIXI from 'pixi.js';
 import { AbstractPixiLayer } from './AbstractPixiLayer.ts';
 import { GeometryPart } from '../lib/GeometryPart.ts';
 import { PixiFeaturePoint } from './PixiFeaturePoint.ts';
-import { projWorldToWgs84 } from '@rapid-sdk/math';
+import { projWorldToWgs84, WORLD_ZOOM } from '@rapid-sdk/math';
 
 import type { AbstractData } from '../data/AbstractData.ts';
 import type { AbstractPixiFeature } from './AbstractPixiFeature.ts';
@@ -32,11 +32,29 @@ export const CUT_COLOR = 0xff33ff;    // magenta
 /** How opaque a sample's dot is, so the line under it shows through */
 const SAMPLE_ALPHA = 0.5;
 
-/** How opaque a sample's circle is. Circles overlap (they're a sample spacing apart), like a heatmap. */
-export const CIRCLE_ALPHA = 0.3;
+/** How opaque the line across a sample is */
+export const ACROSS_ALPHA = 0.6;
 
-/** The texture that circles are drawn with: a 100 px filled circle, scaled to size (see `PixiTextures`) */
+/** How wide the line across a sample is, in pixels */
+const ACROSS_WIDTH = 3;
+
+/** How opaque a circle is. Circles overlap where lines meet: each of their ends looks for a join there. */
+export const CIRCLE_ALPHA = 0.25;
+
+/** The textures that shapes are drawn with: a 100 px filled circle and square, scaled to size (see `PixiTextures`) */
 const CIRCLE_TEXTURE = 'filled-circle';
+const SQUARE_TEXTURE = 'filled-square';
+
+/** A shape that this layer draws with a sprite of its own */
+interface DebugShape {
+  texture: string;    // the texture's id
+  coord: Vec2;        // its center, in world coordinates
+  width: number;      // in world units
+  height: number;     // in world units
+  rotation: number;   // in radians
+  color: number;
+  alpha: number;
+}
 
 /** The kinds of marker this layer draws */
 type MarkerKind = ConflationStatus | 'join' | 'cut' | 'absorbed';
@@ -48,9 +66,11 @@ type MarkerKind = ConflationStatus | 'join' | 'cut' | 'absorbed';
  *
  * It currently shows how conflation sees each Rapid dataset that has conflation turned on:
  * - a dot at each sample along a line, colored by its status (green matched, red unmatched,
- *   gray unknown), and around it the circle within which it tests OSM features (same color, translucent)
+ *   gray unknown), and across it a line as far as it looks for OSM features to each side (same
+ *   color). A line too short to have a heading looks all around: a circle.
  * - yellow instead, for a sample that didn't match but counts as already mapped: it's in a stretch
  *   too short to be new, beside an already-mapped one (`BoxMatch.absorbed`)
+ * - a blue circle at each end of a line that looked for something to join, as far as it looked
  * - a magenta square at each cut, where a run ends somewhere other than its line's ends
  * - a larger blue dot where each run would join an existing OSM way
  *
@@ -61,11 +81,11 @@ export class PixiLayerDebug extends AbstractPixiLayer {
   /** What each marker was last drawn as (its kind and location). When this changes, the marker is rebuilt. */
   protected _drawnAs: WeakMap<AbstractPixiFeature, string>;
 
-  /** The samples' circles, by id, with what each was drawn as */
-  protected _circles: Map<string, { sprite: PIXI.Sprite, drawnAs: string }>;
+  /** The lines and circles that show where conflation looks, by id, with what each was drawn as */
+  protected _shapes: Map<string, { sprite: PIXI.Sprite, drawnAs: string }>;
 
-  /** The container for the samples' circles, under the markers in the `debug-over` group */
-  protected _circleContainer: PIXI.Container | null;
+  /** The container for the shapes, under the markers in the `debug-over` group */
+  protected _shapeContainer: PIXI.Container | null;
 
 
   /**
@@ -75,8 +95,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
     super(scene);
     this.id = 'debug';
     this._drawnAs = new WeakMap<AbstractPixiFeature, string>();
-    this._circles = new Map<string, { sprite: PIXI.Sprite, drawnAs: string }>();
-    this._circleContainer = null;
+    this._shapes = new Map<string, { sprite: PIXI.Sprite, drawnAs: string }>();
+    this._shapeContainer = null;
   }
 
 
@@ -105,7 +125,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
    */
   public reset(): void {
     super.reset();
-    this._destroyCircles();
+    this._destroyShapes();
 
     // Items in this layer don't actually need to be interactive
     for (const groupID of ['debug-under', 'debug-over']) {
@@ -121,9 +141,9 @@ export class PixiLayerDebug extends AbstractPixiLayer {
    * @param viewport - Pixi viewport to use for rendering
    */
   public render(frame: RenderFrame, viewport: Viewport): void {
-    // (The circles are sprites of this layer's own, not features, so they go away here when it's off.)
+    // (The shapes are sprites of this layer's own, not features, so they go away here when it's off.)
     if (!this.enabled) {
-      if (this._circles.size) this._destroyCircles();
+      if (this._shapes.size) this._destroyShapes();
       return;
     }
 
@@ -134,7 +154,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
     if (!conflation || !rapid) return;
 
-    const seenCircles = new Set<string>();
+    const seenShapes = new Set<string>();
+    const pixel = 2 ** (WORLD_ZOOM - viewport.transform.zoom);   // a pixel, in world units
 
     for (const ds of rapid.datasets.values()) {
       if (!rapid.enabledDatasetIDs.has(ds.id) || !conflation.isEnabled(ds)) continue;
@@ -148,9 +169,35 @@ export class PixiLayerDebug extends AbstractPixiLayer {
         const r = result.queryRadius;
         result.boxes?.forEach((box, i) => {
           const kind: MarkerKind = box.absorbed ? 'absorbed' : box.status;
-          if (r) this._renderCircle(`${prefix}-circle${i}`, box.coord, r, kind, seenCircles);
+          const color = (kind === 'absorbed') ? ABSORBED_COLOR : STATUS_COLORS[box.status];
+          if (r) {
+            // Where the sample looks for OSM features: to each side, across the line..
+            box.headings.forEach((heading, j) => {
+              this._renderShape(`${prefix}-across${i}-${j}`, {
+                texture: SQUARE_TEXTURE, coord: box.coord, width: 2 * r, height: ACROSS_WIDTH * pixel,
+                rotation: heading + Math.PI / 2, color: color, alpha: ACROSS_ALPHA
+              }, seenShapes);
+            });
+            // ..or all around, for a line too short to have a heading.
+            if (!box.headings.length) {
+              this._renderShape(`${prefix}-around${i}`, {
+                texture: CIRCLE_TEXTURE, coord: box.coord, width: 2 * r, height: 2 * r,
+                rotation: 0, color: color, alpha: CIRCLE_ALPHA
+              }, seenShapes);
+            }
+          }
           this._renderMarker(`${prefix}-box${i}`, projWorldToWgs84(box.coord), kind, frame, viewport);
         });
+
+        // Where an end of the line looks for something to join: all around.
+        if (r) {
+          result.joinSearches?.forEach((coord, i) => {
+            this._renderShape(`${prefix}-search${i}`, {
+              texture: CIRCLE_TEXTURE, coord: coord, width: 2 * r, height: 2 * r,
+              rotation: 0, color: JOIN_COLOR, alpha: CIRCLE_ALPHA
+            }, seenShapes);
+          });
+        }
 
         this._cutsOf(result).forEach((loc, i) => {
           this._renderMarker(`${prefix}-cut${i}`, loc, 'cut', frame, viewport);
@@ -163,11 +210,11 @@ export class PixiLayerDebug extends AbstractPixiLayer {
       }
     }
 
-    // Circles for features no longer in view (or whose results changed) go away.
-    for (const [circleID, { sprite }] of this._circles) {
-      if (!seenCircles.has(circleID)) {
+    // Shapes for features no longer in view (or whose results changed) go away.
+    for (const [shapeID, { sprite }] of this._shapes) {
+      if (!seenShapes.has(shapeID)) {
         sprite.destroy();
-        this._circles.delete(circleID);    // (deleting from a Map while iterating over it is safe)
+        this._shapes.delete(shapeID);    // (deleting from a Map while iterating over it is safe)
       }
     }
   }
@@ -194,68 +241,78 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
 
   /**
-   * Draws the circle within which one sample tests OSM features: a target counts if it's within
-   * `sameDist` of the sample, and this is the largest `sameDist` of the rules (the result's `queryRadius`).
-   * @param circleID - Unique id for the circle
-   * @param coord - The sample, in world coordinates
-   * @param radius - The circle's radius, in world units
-   * @param status - The sample's status, for its color
-   * @param seen - The circles drawn in this render, which this one is added to
+   * Draws one of the shapes that show where conflation looks: the line across a sample (a target
+   * counts if it crosses that line within `sameDist` of the sample, and the line reaches the largest
+   * `sameDist` of the rules, the result's `queryRadius`, to each side), or the circle around a stub's
+   * sample or around a line's end that looks for something to join.
+   * A shape keeps its sprite while it's in view. What changes about it (a line's width in world
+   * units, at each zoom) is set on that sprite.
+   * @param shapeID - Unique id for the shape
+   * @param shape - What to draw, and where
+   * @param seen - The shapes drawn in this render, which this one is added to
    */
-  protected _renderCircle(circleID: string, coord: Vec2, radius: number, status: ConflationStatus | 'absorbed', seen: Set<string>): void {
-    seen.add(circleID);
+  protected _renderShape(shapeID: string, shape: DebugShape, seen: Set<string>): void {
+    seen.add(shapeID);
 
-    const drawnAs = `${status}@${coord[0]},${coord[1]}/${radius}`;
-    const existing = this._circles.get(circleID);
+    const { texture, coord, width, height, rotation, color, alpha } = shape;
+    const drawnAs = `${texture}@${coord[0]},${coord[1]}/${width}x${height}/${rotation}/${color}/${alpha}`;
+    let existing = this._shapes.get(shapeID);
     if (existing?.drawnAs === drawnAs) return;
-    existing?.sprite.destroy();
 
-    const texture = this.gfx.textureManager?.getTexture('symbol', CIRCLE_TEXTURE) ?? PIXI.Texture.WHITE;
-    const sprite = new PIXI.Sprite({ texture: texture });
-    sprite.label = circleID;
-    sprite.eventMode = 'none';
-    sprite.anchor.set(0.5, 0.5);
+    if (existing && existing.sprite.label !== texture) {   // a different shape now
+      existing.sprite.destroy();
+      existing = undefined;
+    }
+
+    let sprite = existing?.sprite;
+    if (!sprite) {
+      sprite = new PIXI.Sprite({ texture: this.gfx.textureManager?.getTexture('symbol', texture) ?? PIXI.Texture.WHITE });
+      sprite.label = texture;
+      sprite.eventMode = 'none';
+      sprite.anchor.set(0.5, 0.5);
+      this._getShapeContainer().addChild(sprite);
+    }
     sprite.position.set(coord[0], coord[1]);
-    sprite.width = 2 * radius;    // (the texture is 100 px across, see `PixiTextures`)
-    sprite.height = 2 * radius;
-    sprite.tint = (status === 'absorbed') ? ABSORBED_COLOR : STATUS_COLORS[status];
-    sprite.alpha = CIRCLE_ALPHA;
+    sprite.width = width;      // (the textures are 100 px across, see `PixiTextures`)
+    sprite.height = height;
+    sprite.rotation = rotation;
+    sprite.tint = color;
+    sprite.alpha = alpha;
 
-    this._getCircleContainer().addChild(sprite);
-    this._circles.set(circleID, { sprite: sprite, drawnAs: drawnAs });
+    this._shapes.set(shapeID, { sprite: sprite, drawnAs: drawnAs });
   }
 
 
   /**
-   * Returns the container for the samples' circles, making it if needed (a reset of the scene
+   * Returns the container for the shapes, making it if needed (a reset of the scene
    * may have destroyed it). It's in the `debug-over` group, under the markers.
    * @return The container
    */
-  protected _getCircleContainer(): PIXI.Container {
-    if (this._circleContainer && !this._circleContainer.destroyed) return this._circleContainer;
+  protected _getShapeContainer(): PIXI.Container {
+    if (this._shapeContainer && !this._shapeContainer.destroyed) return this._shapeContainer;
 
     const container = new PIXI.Container();
-    container.label = 'debug-circles';
+    container.label = 'debug-shapes';
     container.eventMode = 'none';
     container.zIndex = -1;    // under the markers
     this.scene.groups.get('debug-over')!.addChild(container);
-    this._circleContainer = container;
+    this._shapeContainer = container;
     return container;
   }
 
 
   /**
-   * Destroys the samples' circles and their container.
+   * Destroys the shapes and their container.
    */
-  protected _destroyCircles(): void {
-    for (const { sprite } of this._circles.values()) {
+  protected _destroyShapes(): void {
+    for (const { sprite } of this._shapes.values()) {
       sprite.destroy();
     }
-    this._circles.clear();
-    if (this._circleContainer && !this._circleContainer.destroyed) {
-      this._circleContainer.destroy();
+    this._shapes.clear();
+    if (this._shapeContainer && !this._shapeContainer.destroyed) {
+      this._shapeContainer.destroy();
     }
-    this._circleContainer = null;
+    this._shapeContainer = null;
   }
 
 

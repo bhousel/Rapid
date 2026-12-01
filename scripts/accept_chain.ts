@@ -1,6 +1,6 @@
 import { chromium } from '@playwright/test';
 import { useTape } from './tape.ts';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs, styleText } from 'node:util';
 
 //
@@ -15,6 +15,7 @@ import { parseArgs, styleText } from 'node:util';
 //   bun run accept-chain --order walk                  Only one order: `walk` or `shuffled` (default both)
 //   bun run accept-chain --list                        Also list the lines behind each number
 //   bun run accept-chain --out chain.json              Also save everything as JSON
+//   bun run accept-chain --lines-from chain.json       Accept the lines that a run saved with --out, not the nearest ones
 //   bun run accept-chain --fresh                       Reload the tab first
 //   bun run accept-chain --tape ../albany.tape.json    Keep the OSM API's answers in a file, and answer from it
 //
@@ -22,7 +23,15 @@ import { parseArgs, styleText } from 'node:util';
 // left against it. A network is made of lines that begin where another ends, so every accept is a
 // chance to eat part of a neighbor, hide it, or join it in the wrong place. One line looks fine on
 // its own; the damage only shows a few accepts later. Run this before and after a change to how
-// lines are matched or joined, with the same `--map` and `--lines`, and compare the tables.
+// lines are matched or joined, and compare the tables:
+//
+//   bun run accept-chain --map 17.5/44.62544/-123.09912 --out before.json
+//   (change the code, `bun run build:js`, reload the tab)
+//   bun run accept-chain --map 17.5/44.62544/-123.09912 --lines-from before.json
+//
+// `--lines-from` matters: which lines are entirely new depends on the build, and on how much the
+// tab has loaded. Without it the second run can accept other lines, in another order, and the two
+// tables can't be compared.
 //
 // The tab needs the datasets turned on, with conflation on for them (the script doesn't set that
 // up: it tests the rules the tab has), and no edits of its own: the test's accepts are undone at
@@ -43,6 +52,7 @@ import { parseArgs, styleText } from 'node:util';
 //    Then it accepts what's offered, with its joins, exactly as the inspector does.
 // 4. Looks at the ways that were made:
 //    - added nothing:  an accept that made no way at all
+//    - gone:           a way that an accept made, and a later accept removed
 //    - loops:          a way with a node in it twice, from a line that isn't closed
 //    - touching pairs: two lines that touch end to end in the source data, both accepted. Their
 //                      ways should share a node there. `near` is connected within 12 m some other
@@ -52,7 +62,7 @@ import { parseArgs, styleText } from 'node:util';
 //                      a hole in what the user accepted.
 // 5. Undoes every accept. (They stay in the tab's redo stack until the next edit, or a reload.)
 //
-// The numbers to watch: `added nothing`, `loops`, `apart` and `gap` should be 0. `whole` should
+// The numbers to watch: `added nothing`, `gone`, `loops`, `apart` and `gap` should be 0. `whole` should
 // go up and `eaten` and `vanished` down, but look at `--list` before trusting either direction:
 // hiding a line can be right (it's a junction that OSM has as one node), and offering one can be wrong.
 //
@@ -67,6 +77,7 @@ const { values } = parseArgs({
     order: { type: 'string' },
     list:  { type: 'boolean', default: false },
     out:   { type: 'string' },
+    'lines-from': { type: 'string' },
     fresh: { type: 'boolean', default: false },
     tape:  { type: 'string' }
   }
@@ -87,6 +98,19 @@ if (values.order && values.order !== 'walk' && values.order !== 'shuffled') {
 const orders: Order[] = values.order ? [values.order as Order] : ['walk', 'shuffled'];
 const numLines = Math.max(1, parseInt(values.lines, 10) || 350);
 
+// The lines of an earlier run, by name, in the order it took them
+let linesFrom: string[] | null = null;
+if (values['lines-from']) {
+  try {
+    linesFrom = JSON.parse(readFileSync(values['lines-from'], 'utf8')).lineNames;
+  } catch {
+    linesFrom = null;
+  }
+  if (!Array.isArray(linesFrom) || !linesFrom.length) {
+    fail(`Can't read the lines of ${values['lines-from']}: it should be a file that --out saved.`);
+  }
+}
+
 
 const cdpURL = process.env.RAPID_CDP_URL || 'http://127.0.0.1:9222';
 const browser = await chromium.connectOverCDP(cdpURL).catch(() =>
@@ -103,7 +127,7 @@ await page.waitForFunction(() => (globalThis as any).rapidContext?.systems?.edit
 
 
 // Runs in the page. It's sent there as source, so it can't use anything from this file.
-async function acceptChain(args: { loc: [number, number] | null, zoom: number, numLines: number, orders: Order[] }) {
+async function acceptChain(args: { loc: [number, number] | null, zoom: number, numLines: number, lineNames: string[] | null, orders: Order[] }) {
   const Rapid = (globalThis as any).Rapid;
   const context = (globalThis as any).rapidContext;
   const conflation = context.systems.conflation;
@@ -191,7 +215,16 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
     }
   }
   pool.sort((a, b) => a.fromCenter - b.fromCenter);
-  const lines = pool.slice(0, args.numLines);
+
+  // The nearest ones, or the ones an earlier run took (those of them that are entirely new here too).
+  let lines = pool.slice(0, args.numLines);
+  let leftOut: string[] = [];
+  if (args.lineNames) {
+    const byName = new Map(pool.map(line => [line.name, line]));
+    lines = args.lineNames.map(name => byName.get(name)).filter((line): line is Line => !!line);
+    leftOut = args.lineNames.filter(name => !byName.has(name));
+  }
+  if (!lines.length) return { error: 'None of those lines is loaded and entirely new in this tab.' };
   const touches = (a: Line, b: Line) => a.ends.some(p => b.ends.some(q => sdk.vecEqual(p, q, SNAP)));
 
   // 2. The two orders.
@@ -234,6 +267,7 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
       vanished: [] as string[],        // 1 m and up
       vanishedShort: [] as string[],   // under 1 m
       addedNothing: [] as string[],
+      gone: [] as string[],
       loops: [] as string[],
       pairs: 0,
       sameNode: 0,
@@ -300,6 +334,14 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
           line.wayIDs.push(way.id);
           if (!line.isClosed && new Set(way.nodes).size < way.nodes.length) {
             out.loops.push(`${describe(line)}: ${line.joins}`);
+          }
+
+          // Did it remove a way that an earlier accept made?
+          for (const [wayID, owner] of made) {
+            if (editor.staging.graph.hasEntity(wayID)) continue;
+            out.gone.push(`${describe(owner)}: its way ${wayID} was removed by accepting ${describe(line)} (${line.joins})`);
+            made.delete(wayID);    // (deleting from a Map while iterating over it is safe)
+            owner.wayIDs = owner.wayIDs.filter(id => id !== wayID);
           }
         }
       }
@@ -401,6 +443,8 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
     datasets: datasets.map((ds: any) => ds.id),
     loaded: numLoaded,
     entirelyNew: pool.length,
+    lineNames: lines.map(line => line.name),
+    leftOut: leftOut,
     meters: Math.round(lines.reduce((sum, line) => sum + line.meters, 0)),
     rounds: args.orders.map(run)
   };
@@ -413,6 +457,7 @@ try {
     loc: values.map ? [lon, lat] as [number, number] : null,
     zoom: zoom,
     numLines: numLines,
+    lineNames: linesFrom,
     orders: orders
   });
 } finally {
@@ -429,10 +474,15 @@ if (result.error !== undefined) {
 } else {
   const rounds = result.rounds;
   console.log(`Around ${result.center.join(', ')}: ${result.loaded} lines loaded (${result.datasets.join(', ')}), ${result.entirelyNew} entirely new.`);
-  console.log(`Accepting the nearest ${rounds[0].lines} (${result.meters.toLocaleString('en')} m), one after another:\n`);
+  const which = values['lines-from'] ? `${rounds[0].lines} lines of ${values['lines-from']}` : `nearest ${rounds[0].lines}`;
+  console.log(`Accepting the ${which} (${result.meters.toLocaleString('en')} m), one after another:`);
+  if (result.leftOut.length) {
+    console.log(styleText('yellow', `${result.leftOut.length} more of that file's lines aren't loaded, or aren't entirely new in this tab, and were left out. See --list.`));
+  }
+  console.log('');
 
   const cols: [string, number][] = [
-    ['order', 9], ['whole', 6], ['eaten', 6], ['vanished', 9], ['under 1 m', 10], ['added nothing', 14], ['loops', 6],
+    ['order', 9], ['whole', 6], ['eaten', 6], ['vanished', 9], ['under 1 m', 10], ['added nothing', 14], ['gone', 5], ['loops', 6],
     ['pairs', 6], ['same node', 10], ['near', 5], ['apart', 6], ['bridged', 8], ['gap', 4]
   ];
   const row = (vals: (string | number)[]) =>
@@ -440,22 +490,26 @@ if (result.error !== undefined) {
   console.log(styleText('bold', row(cols.map(c => c[0]))));
   for (const r of rounds) {
     console.log(row([
-      r.order, r.whole, r.eaten.length, r.vanished.length, r.vanishedShort.length, r.addedNothing.length, r.loops.length,
+      r.order, r.whole, r.eaten.length, r.vanished.length, r.vanishedShort.length, r.addedNothing.length, r.gone.length, r.loops.length,
       r.pairs, r.sameNode, r.near.length, r.apart.length, r.bridged, r.gaps.length
     ]));
   }
 
-  const numBad = rounds.reduce((sum, r) => sum + r.addedNothing.length + r.loops.length + r.apart.length + r.gaps.length, 0);
+  const numBad = rounds.reduce((sum, r) => sum + r.addedNothing.length + r.gone.length + r.loops.length + r.apart.length + r.gaps.length, 0);
   if (numBad) {
-    console.log(styleText('redBright', '\n`added nothing`, `loops`, `apart` and `gap` should all be 0. See --list.'));
+    console.log(styleText('redBright', '\n`added nothing`, `gone`, `loops`, `apart` and `gap` should all be 0. See --list.'));
   }
 
   if (values.list) {
+    if (result.leftOut.length) {
+      console.log(styleText('bold', '\nleft out'));
+      for (const name of result.leftOut) console.log(`    ${name}`);
+    }
     for (const r of rounds) {
       console.log(styleText('bold', `\n${r.order}`));
       const lists: [string, string[]][] = [
         ['eaten', r.eaten], ['vanished', r.vanished], ['vanished, under 1 m', r.vanishedShort], ['added nothing', r.addedNothing],
-        ['loops', r.loops], ['near', r.near], ['apart', r.apart], ['gap', r.gaps]
+        ['gone', r.gone], ['loops', r.loops], ['near', r.near], ['apart', r.apart], ['gap', r.gaps]
       ];
       for (const [title, items] of lists) {
         if (!items.length) continue;

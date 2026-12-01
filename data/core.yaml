@@ -767,8 +767,9 @@ en:
           unmatched: A sample with no match (new)
           absorbed: A sample with no match, in a stretch too short to count as new, or cut off by a join
           unknown: "A sample where OSM data isn't loaded yet"
-          distance: How far each sample looks for a match
+          across: How far each sample looks for a match, to each side of the line (a line under 1 m looks all around)
           cut: A cut, where a line is split into stretches
+          search: How far the end of a line looks for an OSM way to join
           join: A join, where a stretch connects to an OSM way
         label:
           ok: Room for a label

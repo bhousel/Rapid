@@ -263,14 +263,14 @@ are checked per rule (cached per target feature).
 | Third-party | Phase 1: query boxes vs. | Phase 2: kept per box or feature |
 |---|---|---|
 | **Point** | data index | OSM nodes within the limits (`vecLength`), and OSM areas that contain the point (`geomPointInPolygon`) |
-| **LineString** | `segments` index, **one query per box** | for each OSM way, its closest segment to the box center (point-to-segment distance via `vecProject`) and that segment's heading difference from the box's `angle`. Opposite directions count as the same heading. |
+| **LineString** | `segments` index, **one query per box** | for each OSM way, the closest segment that crosses the perpendicular to the line through the box center (the distance along that perpendicular, see "beside the line" below) and that segment's heading difference from the box's `angle`. Opposite directions count as the same heading. |
 | **Polygon** | data index (extent grown by `sameDist`) | OSM areas that intersect the polygon (`geomPolygonIntersectsPolygon`) |
 
 Each candidate pair (new feature, OSM entity) gets these **measures**:
 
 | Measure | Lines | Polygons | Points |
 |---|---|---|---|
-| `distance` (m) | mean distance from matched box centers to the OSM way | distance between centroids | distance to node, or 0 if inside the area |
+| `distance` (m) | mean distance from matched box centers to the OSM way, across the line | distance between centroids | distance to node, or 0 if inside the area |
 | `angle` (°) | mean heading difference over matched boxes | n/a | n/a |
 | `overlap` (0–1) | share of the new line's length whose boxes match this OSM way | intersection area ÷ smaller area | n/a |
 | `intersects` | the two geometries cross | the two areas intersect | inside the area |
@@ -280,9 +280,50 @@ Each candidate pair (new feature, OSM entity) gets these **measures**:
 every sidewalk that meets it. Without the angle test, the end of every sidewalk would look matched.
 Each `CoverageBox` already carries its `angle` for this reason.
 
+**A target is the same where it's beside the line, not anywhere near it** (Dec 1 2026). The distance
+to a target is measured across the line: along the perpendicular through the sample, to where the
+target crosses it (`distanceBeside`). A target that doesn't cross that perpendicular within
+`sameDist` isn't there, however close its nearest point is.
+
+It used to be the distance to the target's nearest point, in any direction: a circle of `sameDist`
+around each sample. A circle also reaches ahead of the line's end and behind its start, so a way
+that a line was about to meet, heading the same way, counted as the line itself, and the last
+`sameDist` of the line as already mapped. Found at Marion Street in Albany: ODOT sidewalk `12021_1`
+ends 1.5 m short of a corner in the middle of an OSM footway that goes straight on from there. Its
+last sample matched, and the line was cut 1.45 m before its end, where a 3 m circle first touched
+the corner. ("A way doesn't reach past its own end", below, had fixed this for a way's first and
+last node. This is the general rule.) With the same join, to the corner node, the line is now new
+to its end, with no cut. Where a line really is partly mapped, the cut is now beside where the OSM
+way begins or ends, next to the join, not up to `sameDist` back along the line.
+
+- At a sharp turn (more than `sameAngle`, see below) the sample also looks across the line's own
+  segments there, since the perpendicular to the in-between heading points out of the corner.
+- A stub has no heading to look across, so it still looks all around.
+- A target at an angle to the line is a little further off this way than its nearest point is
+  (by 1 / cos of the angle: 15% at 30°).
+- More short tails are offered: a line that runs on a few meters past the end of what's mapped
+  was sometimes hidden only because a circle still reached back to it (`10636_1`, 3.3 m).
+- It costs the same: the work is the index query around each sample, which both need.
+
+Measured on the lines around central Albany (ODOT sidewalks and crossings): 9 of 427 change, each
+gaining 0.3 to 5.8 m that's new. Two lose their cut altogether, on six the cut moves 0.3 to 1.5 m
+toward where the OSM way ends. And by accepting 349 lines one after another (`bun run accept-chain`,
+the same lines in the same order before and after):
+
+| | Whole | Part eaten | Vanished, 1 m and up | Vanished, under 1 m | Lines that touch share a node |
+|---|---|---|---|---|---|
+| walking the network, before | 318 | 12 | 4 | 15 | 267 of 272 |
+| after | 325 | 7 | 2 | 15 | 272 of 276 |
+| shuffled, before | 317 | 12 | 9 | 11 | 258 of 265 |
+| after | 324 | 7 | 7 | 11 | 262 of 270 |
+
+No accept adds nothing or a loop, and no line leaves a hole, before or after. (More pairs are
+counted after because more lines are accepted at all.)
+
 **Except for stubs.** A source line under 1 m long (`STUB_METERS`, or a rule's `sameDist` if that's
 smaller) is judged by distance only for that rule (and its other conditions, like `sameKeys`, still
-apply). Its heading is unreliable: a 1 cm line has a meaningless one. It used to be any line under
+apply), and that distance is to the target's nearest point, in any direction. Its heading is
+unreliable: a 1 cm line has a meaningless one. It used to be any line under
 `sameDist` (3 m), but a 2 m connector has a heading, and judged by distance alone it vanished as soon
 as the sidewalk it meets at a right angle was accepted. Network datasets like OSW split lines into an edge at every
 junction, curb ramp and crossing node, so stubs are common: in the agency sidewalk data we tested,
@@ -320,6 +361,12 @@ Found by accepting the pieces of an ODOT sidewalk around a cul-de-sac in Albany 
 (Nov 30 2026): each piece just accepted is an OSM way that ends where the next piece begins. A first
 version of the rule applied only at dead ends, to leave corners alone; then a piece vanished after
 its neighbor was snapped onto a junction. The corner case never needed the exception.
+
+Since samples look across the line (above, Dec 1 2026), most of what's past a way's end isn't found
+in the first place. The rule stays for what still is: a line that meets the end of a way at a slant
+crosses the way's last segment there, and a line that begins on a way's end node touches it. (With
+the "further past than to the side" part turned off, the accept chain's numbers were the same on
+two sets of 350 lines, so that part may be removable. The "only touches" part is needed.)
 
 **Measured by accepting lines one after another** (Nov 30 2026: the 350 new lines nearest that
 cul-de-sac, sidewalks and crossings, each accepted as the inspector does, walking along the network).
@@ -737,18 +784,27 @@ Later kinds of matching, beyond line to line (Steps 8 and later):
 ## Debug overlay (replaces the prototype)
 
 `PixiLayerDebug`'s Microsoft-buildings check is gone; the polygon matcher (Step 8) replaces it. The
-debug layer now shows how conflation sees each enabled dataset that has conflation on: a small dot at
-every coverage box, colored by status (green matched, red unmatched, gray unknown, and yellow for a
-box that didn't match but isn't offered as new: absorbed into a matched run, or in a stretch that a
-join cuts off, `BoxMatch.absorbed`), with the circle
-within which it tests OSM features around it (translucent, same color; its radius is the largest
-`sameDist`, the result's `queryRadius`, so with one rule it's exactly the test); a magenta square at
-every cut, where the line is divided into runs (a change of status, a stretch the user acted on, or
-where a join cuts a stretch off the end of a run; never at the line's own ends); and a larger blue
-dot at every join point. The circles overlap
-like a heatmap. They're sprites of a 100 px filled circle (`filled-circle` in
-`PixiTextures`) scaled to size, not features. The dots draw in a new `debug-over` scene group, above
-the basemap, so lines don't hide them.
+debug layer now shows how conflation sees each enabled dataset that has conflation on:
+- a small dot at every coverage box, colored by status (green matched, red unmatched, gray unknown,
+  and yellow for a box that didn't match but isn't offered as new: absorbed into a matched run, or
+  in a stretch that a join cuts off, `BoxMatch.absorbed`);
+- across each box, a line in the same color, as far as it looks for OSM features to each side (the
+  largest `sameDist`, the result's `queryRadius`, so with one rule it's exactly the test). Its
+  direction comes from `BoxMatch.headings`: one line at most samples, more at a sharp turn, and a
+  circle for a stub, which looks all around;
+- a translucent blue circle at each end of a line that looked for something to join
+  (`ConflationResult.joinSearches`), as far as it looked, and a larger blue dot at every join it found;
+- a magenta square at every cut, where the line is divided into runs (a change of status, a stretch
+  the user acted on, or where a join cuts a stretch off the end of a run; never at the line's own ends).
+
+So the picture is the two questions the matcher asks: "what's beside the line here?" all along it,
+and "what can this end connect to?" at its ends. (Until Dec 1 2026 every sample had a circle, which
+was what the test did then, and hid the map under a dense line.)
+
+The lines and circles are sprites of a 100 px filled square and circle (`filled-square` and
+`filled-circle` in `PixiTextures`) scaled to size, not features. A line across a sample is 3 pixels
+wide at every zoom. The dots draw in a new `debug-over` scene group, above the basemap, so lines
+don't hide them.
 
 The layer is on while the `conflation` debug flag is (`context.setDebug('conflation')`). The
 Debugging card (`UiDebuggingCard`, ⌘⇧D, or "Show Debugging Panel" in the Map Data pane) turns on one
@@ -872,7 +928,10 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   accepts made (ways with nothing in them, loops, whether lines that touch share a node, and whether
   a line that left no way leaves a hole). Then it undoes everything. Unit tests can't find these:
   one line looks fine on its own, and the damage shows a few accepts later. Run it before and after
-  any change to matching or joining, with the same `--map`; the tables above came from
+  any change to matching or joining, with the same `--map`, saving the first run with `--out` and
+  giving it to the second with `--lines-from`, so both accept the same lines in the same order
+  (which lines are entirely new depends on the build, and on how much the tab has loaded). It also
+  counts a way that a later accept removes (`gone`). The tables above came from
   `--map 17.5/44.62544/-123.09912` with the ODOT sidewalk and crossing datasets on. No dataset or
   result goes in the repo.
 - Joins, from accepting lines one after another in Albany: an end joins the end of a way it touches
@@ -948,8 +1007,11 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   curb-ramp connector off the side of a sidewalk has a heading, and is new). Left: the ones under a
   meter, which could be told apart by tags with `sameKeys` or `target.props`.
 - **Accepting line after line: what's left.** Of 350 lines accepted in turn (see "Measured by
-  accepting lines one after another"), 16 of a meter or more still arrive eaten or gone. None leaves
-  a hole (the lines around each are connected), so this is about geometry that's lost or simplified:
+  accepting lines one after another"), 16 of a meter or more still arrived eaten or gone on Nov 30,
+  and 9 do since samples look across the line (Dec 1: 5 of them the other dataset, 4 a piece of
+  the same dataset; the 3.6 m piece is whole now). None leaves
+  a hole (the lines around each are connected), so this is about geometry that's lost or simplified.
+  The groups, as counted on Nov 30:
   - *The other dataset* (10): a crossing's end beside a sidewalk just accepted, or the reverse.
     The "defining key" question above.
   - *A join moved the neighbor's end* (5). An accepted line's end can be pulled up to `sameDist`
