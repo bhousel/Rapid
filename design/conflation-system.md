@@ -698,7 +698,11 @@ Conflation has to work no matter what the dataset already went through:
   (one slot per sample spacing). Compiled property matchers are cached per rule side, and dropped by
   `invalidate()`, so a rule edited in place is picked up.
 - **`stablechange` and `merge`** from `EditSystem` flush results whose coverage overlaps the extent
-  that changed. A first version can simply flush everything and rely on lazy recomputation.
+  that changed. A first version can simply flush everything and rely on lazy recomputation. **That
+  first version is what's built, and it's the main cost** (see "What matching costs" below).
+- **What kind of thing a source feature is** (`_kinds`, for `samePreset`) is kept when an edit or
+  arriving data flushes the results: it depends on the feature, the data mapping and the schema, not
+  on OSM data. `invalidate()` drops it (a rule or mapping change, a schema change).
 - **A rule change** flushes that dataset's results, and its pieces (cached under the spatial ID of its
   data, `spatialID`, which is usually its ID).
 - **A schema change** (`schemachange`) flushes everything: whether an OSM way is a line to match or
@@ -708,6 +712,56 @@ Conflation has to work no matter what the dataset already went through:
   visible features. If `scheduler` is present, features just outside the viewport can be computed in
   idle time.
 - The system emits **`conflationchange`** after flushing, so the drawing code can update.
+
+### What matching costs
+
+Profiled Dec 1 2026 on an M4 MacBook (Chrome's CPU profiler, 100 µs samples), Albany, the two ODOT
+datasets, the default rule with `samePreset`. Nothing has been measured on weak hardware yet. The
+times in the tables are with the profiler on, which adds to them (a pass that takes 96 ms without
+it takes about 120 ms with it).
+
+**The cost is how often everything is matched again, more than the matching.** `stablechange` and
+`merge` flush every result, and the next draw matches every line in view again:
+
+| | lines in view | matched again in | of that frame |
+|---|---|---|---|
+| any finished edit, zoom 16.6 | 1,553 | 83 ms (170 ms before the changes below) | about 85% |
+| any finished edit, zoom 18 | 140 | 15 ms (24 ms) | about 75% |
+| any finished edit, zoom 19.5 | 3 | 2 ms | |
+
+- "Any edit" means any: an accept, an ignore, a moved node, an undo. Drawing the Rapid layer again
+  afterwards is the small part (the rest of the frame is about 15 ms at zoom 16.6).
+- **Arriving OSM data does the same, a tile at a time.** Panning once to a part of town that wasn't
+  loaded, at zoom 16.5, fired `merge` 35 to 50 times in 4 seconds, and each of the 800 to 1,200
+  lines in view was matched about 6 times.
+- A line where OSM data isn't loaded (`unknown`) isn't cached, so it's looked at again on every
+  pass. That's cheap now (it stops at the first sample that isn't loaded), and at zoom 14 there are
+  14,500 of them in view.
+
+So the next step is the one this section always named: flush only the results near what changed
+(the lines whose extent, grown by their query distance, meets the extent of the edit or of the
+entities that arrived), and their pieces with them.
+
+**Inside one pass** (zoom 16.6, 1,553 lines, 18,500 samples). Without the profiler a pass went
+from 96 ms to 56 ms, and at zoom 18 (140 lines) from 10 ms to 6 ms, with the same results for all
+2,370 lines. Where it goes, with the profiler:
+
+| where | before | after | what changed |
+|---|---|---|---|
+| the source's kind (`matchTags`, mostly finding the presets for a place) | 27 ms | 0 | worked out when a target first needs it, and kept per feature across flushes. Before, every line paid it on every pass, lines with no OSM data loaded included |
+| the segment query, one per sample (`segmentsInBox`, RBush) | 28 ms | 19 ms | |
+| the rest of the test at each sample (`hitsAt`, `isPastEndOf`) | 40 ms | 21 ms | targets that no rule allows (the street beside a sidewalk) are skipped before any geometry, and a way's coordinates are gathered once per line, not once per sample |
+| is OSM data loaded here, one tile lookup per sample (`_isLoaded`) | 8 ms | 7 ms | |
+| everything else (boundaries, runs, joins, pieces) | 17 ms | 11 ms | |
+
+What's left is mostly the index: a third of a pass is the RBush search for each sample. Asking
+once for a line's whole extent and testing its samples against that answer would replace thousands
+of searches with one, where a line is short next to its neighborhood. Not tried.
+
+**Seen on the way:** which of two ways is named at a shared node (a hub connector's way, or the
+way of a join on a junction node) depends on the order the data loaded in. The results mean the
+same; 80 to 90 of 2,370 lines differ this way between two loads of one build. And while OSM data
+arrives, validation (`cacheIssues`) costs about as much as conflation did.
 
 ### API sketch
 

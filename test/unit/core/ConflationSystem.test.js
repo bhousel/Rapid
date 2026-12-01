@@ -353,6 +353,41 @@ describe('ConflationSystem', () => {
       assert.strictEqual(run.endJoin.wayID, 'w2');
     });
 
+    it('remembers the source\'s kind when OSM data changes, and works it out again when the rules or the schema do', () => {
+      const schema = context.systems.schema;
+      let lookups = 0;
+      const matchTags = schema.matchTags.bind(schema);
+      schema.matchTags = (...args) => { lookups++; return matchTags(...args); };
+
+      enable([sameKind()]);
+      osmWay(1, [[-20, 0], [30, 0], [70, 0], [120, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+      const first = lookups;
+      assert.isAbove(first, 0);
+
+      // More OSM data arrives: the result is worked out again, the kind isn't.
+      // (The way's own preset is remembered on the way, so only the source's lookups are counted.)
+      osmWay(2, [[0, 50], [100, 50]], PATH);   // (the editor's `merge` flushes the results)
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+      assert.strictEqual(lookups, first);
+
+      conflation.invalidate();
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+      assert.isAbove(lookups, first);
+    });
+
+    it('does not work out the kind of a line with nothing near it', () => {
+      const schema = context.systems.schema;
+      let lookups = 0;
+      const matchTags = schema.matchTags.bind(schema);
+      schema.matchTags = (...args) => { lookups++; return matchTags(...args); };
+
+      enable([sameKind()]);
+      assert.strictEqual(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK)).status, 'unmatched');
+      assert.strictEqual(lookups, 0);
+    });
+
     it('the default line rule needs the same kind', () => {
       const rule = Rapid.conflationDefaults().rules.find(r => r.source.geometry === 'line');
       assert.isTrue(rule.samePreset);

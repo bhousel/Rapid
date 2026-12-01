@@ -384,6 +384,12 @@ export class ConflationSystem extends AbstractSystem {
   protected _results: Map<DatasetID, Map<DataID, { datum: AbstractData, result: ConflationResult | null }>>;
   /** Compiled property matchers, per rule side */
   protected _matchers: WeakMap<ConflationSide, PropMatcher[]>;
+  /**
+   * What kind of thing each source feature is (see `_sourceKind`), for the features that were asked.
+   * It depends on the feature, its dataset's data mapping and the schema, and not on OSM data, so it
+   * is kept when an edit flushes the results.
+   */
+  protected _kinds: WeakMap<AbstractData, Nullable<Preset>>;
 
 
   /**
@@ -397,6 +403,7 @@ export class ConflationSystem extends AbstractSystem {
 
     this._results = new Map<DatasetID, Map<DataID, { datum: AbstractData, result: ConflationResult | null }>>();
     this._matchers = new WeakMap<ConflationSide, PropMatcher[]>();
+    this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
   }
 
 
@@ -415,8 +422,8 @@ export class ConflationSystem extends AbstractSystem {
       .then(() => editor.initAsync())
       .then(() => {
         editor
-          .on('stablechange', () => this.invalidate())
-          .on('merge', () => this.invalidate());
+          .on('stablechange', () => this._flush())
+          .on('merge', () => this._flush());
 
         // A schema change can change what counts as an area, and so which OSM ways are lines to match.
         // It can also change which preset a feature matches, which is what `samePreset` compares.
@@ -445,6 +452,7 @@ export class ConflationSystem extends AbstractSystem {
     this._results.clear();
     spatial.clearMatching(spatialID => spatialID.endsWith(PIECES_SUFFIX));
     this._matchers = new WeakMap<ConflationSide, PropMatcher[]>();
+    this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     return Promise.resolve();
   }
 
@@ -507,10 +515,23 @@ export class ConflationSystem extends AbstractSystem {
 
   /**
    * Flushes cached results so they are recomputed on next access, and emits `conflationchange`.
-   * Call this after changing a dataset's rules (including editing a rule in place).
+   * Call this after changing a dataset's rules (including editing a rule in place) or its data mapping.
    * @param datasetID - Flush only this dataset's results (default: all datasets)
    */
   public invalidate(datasetID?: DatasetID): void {
+    // A data mapping may have changed, or the schema: what kind of thing each feature is goes too.
+    this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
+    this._flush(datasetID);
+  }
+
+
+  /**
+   * Flushes cached results, and emits `conflationchange`. This is what a change to the OSM data
+   * needs (an edit, or data arriving): the results depend on it, and what was worked out from the
+   * datasets alone (`_kinds`) doesn't.
+   * @param datasetID - Flush only this dataset's results (default: all datasets)
+   */
+  protected _flush(datasetID?: DatasetID): void {
     const context = this.context;
     const rapid = context.systems.rapid!;
     const spatial = context.systems.spatial!;
@@ -548,9 +569,8 @@ export class ConflationSystem extends AbstractSystem {
     if (!rules.length) return undefined;
 
     const tags = ds.dictionary ? ds.dictionary.applyTransforms(datum.properties) : datum.properties;
-    const kind = rules.some(rule => rule.samePreset) ? this._sourceKind(tags, geometry, part.orig.extent.center()) : undefined;
     if (geometry === 'line') {
-      return this._conflateLine(datum, rules, tags, kind, part);
+      return this._conflateLine(datum, rules, tags, part);
     }
     return undefined;   // points and areas: not yet
   }
@@ -611,16 +631,22 @@ export class ConflationSystem extends AbstractSystem {
    * (This is the one place that says what a source feature is, in the target's terms. A dataset
    * with a schema of its own could answer here with the target presets that its own preset stands
    * for. See "What kind of thing a feature is" in `design/conflation-system.md`.)
+   *
+   * The answer is remembered for the feature (`_kinds`): finding a preset for a place is slow next
+   * to the rest of matching a line, and the answer doesn't change when the OSM data does.
+   * @param datum - The source feature
    * @param sourceTags - The source feature's tags, after the data mapping
    * @param geometry - The source feature's geometry
    * @param loc - Where the source feature is, as `[lon, lat]` (some presets are only for some places)
    * @return The preset; `null` if the tags don't say what the feature is (see `Preset.isGeneric`);
    *   `undefined` if there is no schema to ask, so kinds can't be compared at all
    */
-  protected _sourceKind(sourceTags: Record<string, unknown>, geometry: ConflationGeometry, loc: Vec2): Nullable<Preset> {
+  protected _sourceKind(datum: AbstractData, sourceTags: Record<string, unknown>, geometry: ConflationGeometry, loc: Vec2): Nullable<Preset> {
     const context = this.context;
     const schema = context.systems.schema;   // optional
     if (!schema) return undefined;
+
+    if (this._kinds.has(datum)) return this._kinds.get(datum);
 
     const tags: OsmTags = {};
     for (const [k, v] of Object.entries(sourceTags)) {
@@ -628,7 +654,9 @@ export class ConflationSystem extends AbstractSystem {
       tags[k] = String(v);
     }
     const preset = schema.matchTags(tags, geometry, loc);
-    return (preset && !preset.isGeneric()) ? preset : null;
+    const kind = (preset && !preset.isGeneric()) ? preset : null;
+    this._kinds.set(datum, kind);
+    return kind;
   }
 
 
@@ -684,7 +712,6 @@ export class ConflationSystem extends AbstractSystem {
    * @param datum - The source feature
    * @param rules - The rules whose source geometry is 'line'
    * @param sourceTags - The source feature's tags, after the data mapping
-   * @param sourceKind - What kind of thing the source feature is (see `_sourceKind`)
    * @param part - The source feature's geometry
    * @return The result
    */
@@ -692,7 +719,6 @@ export class ConflationSystem extends AbstractSystem {
     datum: GeoJSONData,
     rules: ConflationRule[],
     sourceTags: Record<string, unknown>,
-    sourceKind: Nullable<Preset>,
     part: GeometryPart
   ): ConflationResult {
     const context = this.context;
@@ -754,6 +780,10 @@ export class ConflationSystem extends AbstractSystem {
     const features = new Map<EntityID, OsmFeature | null>();   // by wayID; `null` if the way is missing
     const joinable = new Map<string, boolean>();               // by `${ruleIndex}:${entityID}`
     const sameKind = new Map<EntityID, boolean>();             // by feature entityID
+    const allowedBySome = new Map<EntityID, boolean>();        // by feature entityID
+    const wayCoords = new Map<EntityID, Vec2[] | null>();      // by wayID; `null` if a node of the way is missing
+    let sourceKind: Nullable<Preset>;                          // what kind of thing the line is (see `_sourceKind`)..
+    let hasSourceKind = false;                                 // ..worked out when a target first needs it
     const tallies = new Map<EntityID, FeatureTally>();         // by feature entityID
     const boxMatches: BoxMatch[] = [];
     const joinSearches: Vec2[] = [];                           // the ends of the line that looked for a join
@@ -784,18 +814,22 @@ export class ConflationSystem extends AbstractSystem {
     // - A line that begins or ends on the way's end node only touches it there (`atLineEnd`). A point
     //   in the middle of a line that's on such a node is still beside the way: the line runs along it.
     const isPastEndOf = (wayID: EntityID, coord: Vec2, atLineEnd: boolean): boolean => {
-      const way = graph.hasEntity(wayID) as OsmWay | undefined;
-      if (!way || way.isClosed() || way.nodes.length < 2) return false;
-      const coords = way.nodes.map(nodeID => coordOf(nodeID));
-      if (coords.some(c => !c)) return false;
+      let coords = wayCoords.get(wayID);
+      if (coords === undefined) {
+        const way = graph.hasEntity(wayID) as OsmWay | undefined;
+        const found = (way && !way.isClosed() && way.nodes.length >= 2) ? way.nodes.map(nodeID => coordOf(nodeID)) : [];
+        coords = (found.length && found.every(c => c)) ? found as Vec2[] : null;
+        wayCoords.set(wayID, coords);
+      }
+      if (!coords) return false;
 
-      const closest = vecProject(coord, coords as Vec2[]);
+      const closest = vecProject(coord, coords);
       if (!closest) return false;
       const n = coords.length;
       // (Within a millimeter: world coordinates are large, so a point on the node projects a hair off it.)
       const isAt = (c: Vec2) => vecLength(closest.point, c) * metersPerWorld < 0.001;
-      const [a, b] = (closest.index === 1 && isAt(coords[0]!)) ? [coords[0]!, coords[1]!]
-        : (closest.index === n - 1 && isAt(coords[n - 1]!)) ? [coords[n - 1]!, coords[n - 2]!]
+      const [a, b] = (closest.index === 1 && isAt(coords[0])) ? [coords[0], coords[1]]
+        : (closest.index === n - 1 && isAt(coords[n - 1])) ? [coords[n - 1], coords[n - 2]]
         : [undefined, undefined];
       if (!a || !b) return false;
 
@@ -841,8 +875,23 @@ export class ConflationSystem extends AbstractSystem {
       const entityID = feature.entity.id;
       let ok = sameKind.get(entityID);
       if (ok === undefined) {
+        if (!hasSourceKind) {
+          sourceKind = this._sourceKind(datum, sourceTags, 'line', part.orig!.extent.center());
+          hasSourceKind = true;
+        }
         ok = this._isSameKind(sourceKind, feature, graph);
         sameKind.set(entityID, ok);
+      }
+      return ok;
+    };
+
+    // Whether any rule allows this target to be the same thing as the line (cached).
+    const someRuleAllows = (feature: OsmFeature): boolean => {
+      const entityID = feature.entity.id;
+      let ok = allowedBySome.get(entityID);
+      if (ok === undefined) {
+        ok = active.some((rule, r) => ruleAllows(r, feature));
+        allowedBySome.set(entityID, ok);
       }
       return ok;
     };
@@ -874,6 +923,10 @@ export class ConflationSystem extends AbstractSystem {
 
         const feature = featureOf(wayID);
         if (!feature) continue;
+
+        // Most of what's near a line is something that no rule allows, like the street beside a
+        // sidewalk. That's known from its tags, before any geometry.
+        if (!someRuleAllows(feature)) continue;
 
         const a = coordOf(seg.edge[0]);
         const b = coordOf(seg.edge[1]);
