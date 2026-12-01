@@ -159,6 +159,12 @@ export interface BoxMatch {
    * that a join cuts off the end of a run (see `LineRun.cutOffStart`).
    */
   absorbed?: boolean;
+  /**
+   * Set on a box in a stretch that the user already accepted or ignored, or in a sliver left
+   * beside one that's too short to offer. No run covers it, so there's nothing left to decide
+   * there, and the debug layer leaves it out.
+   */
+  acted?: boolean;
 }
 
 /** Where the end of a run should connect to an existing OSM way. */
@@ -1340,6 +1346,17 @@ export class ConflationSystem extends AbstractSystem {
     // acted ranges, and the line would never count as acted on (`RapidSystem.isAcceptedOrIgnored`).
     // So the run next to it takes it into its range, and acting on that run covers it too.
     absorbSlivers(runs, slivers);
+
+    // Once the user has accepted or ignored part of a line, what's left to act on is its runs.
+    // The samples outside them are in the stretches acted on, or in a sliver beside one that was
+    // too short to offer. (A sample right where a run begins or ends still belongs to the run.)
+    if (acted.length) {
+      boxes.forEach((box, i) => {
+        const at = fracOf(box);
+        const isInRun = runs.some(run => at >= run.range[0] && at <= run.range[1]);
+        if (!isInRun) boxMatches[i].acted = true;
+      });
+    }
 
     // Each run gets its own data element, so it can be drawn, selected, accepted and ignored on its own,
     // unless it's the source line itself (the whole line, with no joins to trim it to).

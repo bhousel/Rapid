@@ -948,6 +948,12 @@ debug layer now shows how conflation sees each enabled dataset that has conflati
 - a magenta square at every cut, where the line is divided into runs (a change of status, a stretch
   the user acted on, or where a join cuts a stretch off the end of a run; never at the line's own ends).
 
+**It shows what's left to decide.** A feature that the user accepted or ignored has nothing drawn
+for it, and a line that they acted on part of has nothing drawn along that part: its samples are
+marked `BoxMatch.acted` (the ones that no remaining run covers, which takes in a sliver left beside
+an acted stretch). Before Dec 1 2026 an accepted line kept its samples, now green because they
+matched the way that the accept had just made.
+
 So the picture is the two questions the matcher asks: "what's beside the line here?" all along it,
 and "what can this end connect to?" at its ends. (Until Dec 1 2026 every sample had a circle, which
 was what the test did then, and hid the map under a dense line.)

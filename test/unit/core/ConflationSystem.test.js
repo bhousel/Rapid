@@ -1596,6 +1596,44 @@ describe('ConflationSystem', () => {
       assert.isBelow(meters(runs[0].coords.at(-1), loc(50, 0)), 0.01);
     });
 
+    it('marks the samples in a stretch the user acted on, and not the ones in the runs that are left', () => {
+      enable([lineRule()]);
+      const a = feature('a', [[0, 0], [100, 0]], SIDEWALK);
+      const before = conflation.getResult(ds, a);
+      assert.isFalse(before.boxes.some(box => box.acted));
+
+      acted.set('test:a', [[0.5, 1]]);
+      conflation.invalidate();
+
+      const after = conflation.getResult(ds, a);
+      for (const box of after.boxes) {
+        const x = meters(loc(0, 0), Rapid.sdk.projWorldToWgs84(box.coord));
+        // (the sample at 50 m is where the run that's left ends, so it stays)
+        assert.strictEqual(!!box.acted, x > 50.01, `sample at ${x.toFixed(1)} m`);
+      }
+    });
+
+    it('marks every sample of a line acted on in full', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK);
+      acted.set('test:a', [[0, 1]]);
+
+      const boxes = conflation.getResult(ds, a).boxes;
+      assert.isAbove(boxes.length, 10);
+      assert.isTrue(boxes.every(box => box.acted));
+    });
+
+    it('marks the samples in a sliver left beside a stretch the user acted on', () => {
+      enable([lineRule()]);   // sameDist 3, so samples are 3 m apart
+      const a = feature('a', [[0, 0], [100, 0]], SIDEWALK);
+      acted.set('test:a', [[0, 0.98]]);   // the last 2 m are too short to offer
+
+      const result = conflation.getResult(ds, a);
+      assert.lengthOf(result.runs, 0);
+      assert.isTrue(result.boxes.every(box => box.acted));
+    });
+
     it('a line acted on in full has no runs, matched or not', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [60, 0]], SIDEWALK);

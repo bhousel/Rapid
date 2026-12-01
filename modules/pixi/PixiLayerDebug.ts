@@ -74,6 +74,9 @@ type MarkerKind = ConflationStatus | 'join' | 'cut' | 'absorbed';
  * - a magenta square at each cut, where a run ends somewhere other than its line's ends
  * - a larger blue dot where each run would join an existing OSM way
  *
+ * It shows what's left to decide: nothing for a feature that the user accepted or ignored, nor for
+ * the stretch of a line that they did (`BoxMatch.acted`).
+ *
  * This is useful when tuning a dataset's matching rules.
  */
 export class PixiLayerDebug extends AbstractPixiLayer {
@@ -162,12 +165,16 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
       for (const item of spatial.getVisibleItems(ds.spatialID)) {
         const d = item.contents as AbstractData;
+        if (rapid.isAcceptedOrIgnored(d.dataID)) continue;   // nothing left to decide
+
         const result = conflation.getResult(ds, d);
         if (!result) continue;
 
         const prefix = `${this.layerID}-${ds.id}-${d.id}`;
         const r = result.queryRadius;
         result.boxes?.forEach((box, i) => {
+          if (box.acted) return;   // in a stretch that the user accepted or ignored: no run covers it
+
           const kind: MarkerKind = box.absorbed ? 'absorbed' : box.status;
           const color = (kind === 'absorbed') ? ABSORBED_COLOR : STATUS_COLORS[box.status];
           if (r) {

@@ -105,7 +105,8 @@ that is missing, and join it to the part that exists.*
   of its own, with Overture Places as the test (design doc, "What kind of thing a feature is").
 - **Seeing what conflation does** (Nov 30, redrawn Dec 1): the debug layer shows a line across each
   sample as far as it looks, a circle at each line end that looks for a join, cuts and joins; the
-  Debugging card (⌘⇧D) turns it on, with a legend. For tuning rules
+  Debugging card (⌘⇧D) turns it on, with a legend. Nothing is drawn for what the user accepted or
+  ignored. For tuning rules
   in the browser, and for showing the team and stakeholders how matching works.
 - **Open questions** (in the doc): require a data mapping or only warn; lock `isID` once the user has
   acted on a dataset (`design/rapid-system.md`).
