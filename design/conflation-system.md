@@ -716,9 +716,9 @@ Conflation has to work no matter what the dataset already went through:
 ### What matching costs
 
 Profiled Dec 1 2026 on an M4 MacBook (Chrome's CPU profiler, 100 µs samples), Albany, the two ODOT
-datasets, the default rule with `samePreset`. Nothing has been measured on weak hardware yet. The
-times in the tables are with the profiler on, which adds to them (a pass that takes 96 ms without
-it takes about 120 ms with it).
+datasets, the default rule with `samePreset`. The times in the first two tables are with the
+profiler on, which adds to them (a pass that takes 96 ms without it takes about 120 ms with it).
+The third table compares it with a Microsoft Surface (Intel HD Graphics 515, 4 cores), without the profiler.
 
 **The cost is how often everything is matched again, more than the matching.** `stablechange` and
 `merge` flush every result, and the next draw matches every line in view again:
@@ -757,6 +757,26 @@ from 96 ms to 56 ms, and at zoom 18 (140 lines) from 10 ms to 6 ms, with the sam
 What's left is mostly the index: a third of a pass is the RBush search for each sample. Asking
 once for a line's whole extent and testing its samples against that answer would replace thousands
 of searches with one, where a line is short next to its neighborhood. Not tried.
+
+**On weak hardware** (Dec 1 2026, after the changes above, no profiler). The Surface's window is
+smaller, so it has fewer lines in view at the same zoom. An edit matches the lines the layer draws,
+which is the view and a margin around it: about twice the lines in view.
+
+| after any edit | M4: lines matched | M4: matching | M4: longest task | Surface: lines matched | Surface: matching | Surface: longest task |
+|---|---|---|---|---|---|---|
+| zoom 16.6 | 2,919 | 107 ms | 128 ms | 1,951 | 283 ms | 320 ms |
+| zoom 18 | 282 | 33 ms | under 50 ms | 162 | 54 ms | 66 ms |
+| zoom 19.5 | 16 | 4 ms | under 50 ms | 6 | 11 ms | under 50 ms |
+
+- **The Surface is 4 to 5 times slower at the same work** (17 µs a sample against 3 µs in a plain
+  pass), and its time goes to the same places: a third to the index search, on both machines. So
+  nothing here is special to weak hardware; there's less room.
+- **At the zooms where lines are accepted (19 and up) an edit costs nothing to speak of on either.**
+  At zoom 18 it's a few dropped frames on the Surface. At zoom 16 to 17 every edit stops the Surface
+  for a third of a second.
+- **Panning to a part of town that isn't loaded**, zoom 16.5, on the Surface: 68 `merge` events in
+  7 seconds, 4,995 lines matched for 431 in view, 0.3 s of matching (1.3 s and 9,653 on another
+  pan), in long tasks of up to half a second that it shares with validation.
 
 **Seen on the way:** which of two ways is named at a shared node (a hub connector's way, or the
 way of a join on a junction node) depends on the order the data loaded in. The results mean the

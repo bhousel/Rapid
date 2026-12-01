@@ -107,8 +107,10 @@ that is missing, and join it to the part that exists.*
   every arriving OSM tile flushes every result, and the lines in view are all matched again (83 ms
   at zoom 16.6 with 1,553 lines, 15 ms at zoom 18; about 6 times per line while a new area loads).
   A pass is quicker than it was (96 → 56 ms, same results): the source's kind is kept across
-  flushes, and targets no rule allows are skipped before the geometry. Next: flush only what's
-  near the change, and measure on the Surface (design doc, "What matching costs").
+  flushes, and targets no rule allows are skipped before the geometry. The Surface is 4 to 5
+  times slower at the same work, in the same places: an edit at zoom 16.6 stops it for 0.3 s,
+  at zoom 18 for 54 ms, at 19.5 for 11 ms. Next: flush only what's near the change (design doc,
+  "What matching costs").
 - **Seeing what conflation does** (Nov 30, redrawn Dec 1): the debug layer shows a line across each
   sample as far as it looks, a circle at each line end that looks for a join, cuts and joins; the
   Debugging card (⌘⇧D) turns it on, with a legend. Nothing is drawn for what the user accepted or

@@ -679,6 +679,18 @@ $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
 Then, here: `RAPID_CDP_URL=http://<device>:9223 bun run measure seattle`. The Wi-Fi network must be
 Private on the device for the firewall rule to apply.
 
+If the page doesn't load on the device ("This site can't be reached", `ERR_CONNECTION_RESET`), the
+8080 rule usually points at an address this computer no longer has: the rules outlive a session, and
+a LAN address doesn't. On the device:
+```powershell
+netsh interface portproxy show v4tov4      # the 8080 row must connect to this computer's address now
+Test-NetConnection <mac> -Port 8080        # can the device reach the server at all?
+Get-Service iphlpsvc                       # the forwarding needs this service running
+```
+Adding a rule again replaces it. This computer's address is `ipconfig getifaddr en0` (or `en1`: use
+the one on the device's network). If `curl http://<device>:9223/json/version` answers from here, the
+debugging side is fine and only the page's rule is wrong.
+
 Anyone on the network who can reach that port controls that browser. Use it only on a network you trust,
 keep the throwaway profile, and remove the forwarding when you're done:
 `netsh interface portproxy reset` and `Remove-NetFirewallRule -DisplayName "Chrome debugging"`.
