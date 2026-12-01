@@ -88,6 +88,12 @@ that is missing, and join it to the part that exists.*
   to be about as near as the point straight across. And two joins on one segment of a way, with the
   line beside it, don't both stand: that was accepted as a second way along the segment (design doc,
   "Accepting and joining"; the accept chain counts these as `doubled`).
+- **A sample looks straight across the segment it's on** (Dec 1, `conflation-followups`), and where
+  the line is bendy (its segments' directions differ by more than `sameAngle` within 1.5 m) a target
+  may be twice `sameAngle` off. No more direction averaged over a window, which made a line that
+  ends in a short hook look across a diagonal. Measured against four other variants (design doc,
+  "A sample looks across the segment it's on"). Open: a line around the outside of a mapped corner,
+  more than 1.5 m out, gets a new piece at the corner (Open Questions).
 - **Seeing what conflation does** (Nov 30, redrawn Dec 1): the debug layer shows a line across each
   sample as far as it looks, a circle at each line end that looks for a join, cuts and joins; the
   Debugging card (⌘⇧D) turns it on, with a legend. For tuning rules

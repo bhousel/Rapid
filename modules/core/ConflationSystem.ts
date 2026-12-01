@@ -1,6 +1,6 @@
 import { AbstractSystem } from './AbstractSystem.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
-import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong, geomTurnAlong } from '../geo/geom.ts';
+import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong } from '../geo/geom.ts';
 import { geomPathIntersections, projWorldToWgs84, vecAngle, vecDot, vecEqual, vecInterp, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
 import { PropMatcher } from '../lib/PropMatcher.ts';
@@ -19,6 +19,11 @@ import type { Vec2 } from '@rapid-sdk/math';
 
 /** Default max heading difference (degrees) between a source line and a target line. */
 const DEFAULT_MAX_ANGLE = 30;
+/**
+ * Where a source line is bendy (its direction changes by more than `sameAngle` around a sample), the
+ * direction at the sample says less, and a target may differ from it by this many times `sameAngle`.
+ */
+const BENDY_ANGLE_FACTOR = 2;
 /** Lines are sampled at least this far apart (meters), so a `sameDist` of 0 still gives a usable spacing. */
 const MIN_SAMPLE_METERS = 1;
 /**
@@ -128,9 +133,9 @@ export interface BoxMatch {
   wayIDs: EntityID[];
   /**
    * The directions of the line that this box was tested across, in radians: a target is looked for
-   * to each side, perpendicular to each. Usually one, the line's heading here. Where the line turns
-   * sharply, the directions of its own segments there too. None for a stub (a line too short to have
-   * a heading), which is tested all around. The debug layer draws these.
+   * to each side, perpendicular to each. Usually one, the direction of the segment that the box is
+   * on. Both segments' where it's on a vertex. None for a stub (a line too short to have a
+   * direction), which is tested all around. The debug layer draws these.
    */
   headings: number[];
   /**
@@ -602,9 +607,11 @@ export class ConflationSystem extends AbstractSystem {
    * `sameDist`, heading the same way within `sameAngle`, and all the rule's conditions hold), and
    * *unmatched* otherwise. Consecutive boxes with the same status form runs.
    *
-   * "Beside" is measured across the line: along the perpendicular through the sample, to where the
-   * target crosses it. A target that's only ahead of the line's end, or behind its start, is near
-   * the line but not beside it. That's something for the end to join, not a stretch that's mapped.
+   * "Beside" is measured across the line: along the perpendicular to the segment that the sample is
+   * on, to where the target crosses it. A target that's only ahead of the line's end, or behind its
+   * start, is near the line but not beside it. That's something for the end to join, not a stretch
+   * that's mapped. "Heading the same way" compares the target with that same segment, more loosely
+   * where the line is bendy.
    * @param datum - The source feature
    * @param rules - The rules whose source geometry is 'line'
    * @param sourceTags - The source feature's tags, after the data mapping
@@ -639,7 +646,7 @@ export class ConflationSystem extends AbstractSystem {
     const source = part.world!.outer!;
     const sourceMeters = lineLength(source) * metersPerWorld;
     const dist = geomLineDistances(source);
-    const window = geoMetersToWorld(spacing, lat);   // the same heading window as the samples
+    const window = geoMetersToWorld(spacing, lat);   // the stretch of the line that says how bendy it is, and which way an end is heading
     const distOf = (pos: { index: number; t: number }) => dist[pos.index] + pos.t * (dist[pos.index + 1] - dist[pos.index]);
     const endEpsilon = geoMetersToWorld(BOUNDARY_METERS, lat);   // this close to an end of the line is at it
 
@@ -753,16 +760,18 @@ export class ConflationSystem extends AbstractSystem {
     };
 
     // For each target feature that some rule says is the same at a position on the source line,
-    // finds its closest segment there. `heading` is the line's heading at the position.
+    // finds its closest segment there.
     // A target is the same where it's beside the line: it crosses the perpendicular to the line
     // through the position, within `sameDist`. (Not: anywhere within `sameDist` of the position.
     // That reaches ahead of a line's end too, where a way that the line is about to meet would
     // count as the line itself, and the last `sameDist` of the line as already mapped.)
-    const hitsAt = (pos: LinePosition, heading: number): Map<EntityID, BoxHit> => {
+    // The line's direction at the position is that of the segment it's on (of both segments, on a
+    // vertex): what's drawn there, not an average over a stretch of the line.
+    const hitsAt = (pos: LinePosition): Map<EntityID, BoxHit> => {
       const coord = pos.coord;
       const d = distOf(pos);
-      const turn = turnAt(d);        // how much the line turns around the position, in degrees
-      const local = localAt(pos);    // the directions of its own segments there
+      const local = localAt(pos);    // the directions of the line's own segments there
+      const bend = bendAt(d);        // how much the line's direction changes around the position, in degrees
       const atLineEnd = d <= endEpsilon || d >= dist.at(-1)! - endEpsilon;
       const best = new Map<EntityID, BoxHit>();
       const query = {
@@ -792,44 +801,36 @@ export class ConflationSystem extends AbstractSystem {
 
         const entityID = feature.entity.id;
         const segmentAngle = vecAngle(a, b);
-        const angle = headingDiff(heading, segmentAngle);
-        const localAngle = Math.min(...local.map(dir => headingDiff(dir, segmentAngle)));
-        const beside = distanceBeside(coord, heading, a, b) * metersPerWorld;
-        let besideLocal: number | undefined;   // across the line's own segments, worked out if a rule needs it
+        const angle = Math.min(...local.map(dir => headingDiff(dir, segmentAngle)));
+        const beside = Math.min(...local.map(dir => distanceBeside(coord, dir, a, b))) * metersPerWorld;
         let around: number | undefined;        // in any direction, worked out if a rule needs it
 
         for (let r = 0; r < active.length; r++) {
           const rule = active[r];
           if (!ruleAllows(r, feature)) continue;
 
-          // A stub (a source line under `STUB_METERS`) has no reliable heading, so it is judged by
-          // distance only. Many datasets are split into short edges at every junction. A longer
-          // short line keeps the angle test: a 2 m connector that meets a sidewalk at a right angle
-          // isn't that sidewalk.
-          // Where the line turns by more than `sameAngle` within the heading's window, its heading is
-          // the direction in between the two legs, which a target turning the same corner can't be
-          // within `sameAngle` of. There the target is compared with the line's own segments instead.
-          // (A line's ends have no turn, so they keep the heading: an end is where a line meets other
-          // ways, and mustn't match the one it meets.)
-          // The distance follows the same directions: across the heading, across the line's own
-          // segments too at a sharp turn, and all around for a stub.
+          // A stub (a source line under `STUB_METERS`) has no direction worth comparing, so it is
+          // judged by distance only, in any direction. Many datasets are split into short edges at
+          // every junction. A longer short line keeps the angle test: a 2 m connector that meets a
+          // sidewalk at a right angle isn't that sidewalk.
+          // Where the line is bendy, the one segment a position is on says less about which way the
+          // line is going: at a corner, in a curve drawn with a few long segments, or on a segment of
+          // a few centimeters that points somewhere else. A target that follows the same bend can't
+          // be within `sameAngle` of it. So the limit is wider there, and the distance, across the
+          // line, is what's left to tell them apart.
           const isStub = isStubFor(rule);
           const sameAngle = rule.sameAngle ?? DEFAULT_MAX_ANGLE;
-          const isTurn = turn > sameAngle;
-          const ruleAngle = isTurn ? localAngle : angle;
+          const maxAngle = (bend > sameAngle) ? Math.min(90, BENDY_ANGLE_FACTOR * sameAngle) : sameAngle;
           let distance = beside;
           if (isStub) {
             around ??= (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
             distance = around;
-          } else if (isTurn) {
-            besideLocal ??= Math.min(...local.map(dir => distanceBeside(coord, dir, a, b))) * metersPerWorld;
-            distance = Math.min(beside, besideLocal);
           }
-          if (distance > rule.sameDist || (!isStub && ruleAngle > sameAngle)) continue;
+          if (distance > rule.sameDist || (!isStub && angle > maxAngle)) continue;
 
           const prev = best.get(entityID);
           if (!prev || distance < prev.distance) {
-            best.set(entityID, { entityID: entityID, wayID: wayID, distance: distance, angle: ruleAngle });
+            best.set(entityID, { entityID: entityID, wayID: wayID, distance: distance, angle: angle });
           }
         }
       }
@@ -837,7 +838,7 @@ export class ConflationSystem extends AbstractSystem {
     };
 
     // Triages a position on the line by its best target features there.
-    const matchOf = (pos: LinePosition, heading: number, best: Map<EntityID, BoxHit>): BoxMatch => {
+    const matchOf = (pos: LinePosition, best: Map<EntityID, BoxHit>): BoxMatch => {
       const hits = [...best.values()];
       const status: ConflationStatus = hits.length ? 'matched' : 'unmatched';
       hits.sort((a, b) => a.distance - b.distance);
@@ -846,31 +847,41 @@ export class ConflationSystem extends AbstractSystem {
         status: status,
         entityIDs: hits.map(h => h.entityID),
         wayIDs: hits.map(h => h.wayID),
-        headings: headingsAt(pos, heading)
+        headings: active.every(isStubFor) ? [] : localAt(pos)
       };
     };
 
-    // Whether the line is a stub for a rule: too short to have a heading (see `hitsAt`).
+    // Whether the line is a stub for a rule: too short to have a direction (see `hitsAt`).
     const isStubFor = (rule: ConflationRule): boolean => sourceMeters < Math.min(rule.sameDist, STUB_METERS);
 
-    // The directions that a position on the line is tested across (see `BoxMatch.headings`).
-    const headingsAt = (pos: LinePosition, heading: number): number[] => {
-      if (active.every(isStubFor)) return [];
-      const turn = turnAt(distOf(pos));
-      const isTurn = active.some(rule => turn > (rule.sameAngle ?? DEFAULT_MAX_ANGLE));
-      return isTurn ? [heading, ...localAt(pos)] : [heading];
+    // How bendy the line is around a distance along it: the most that the directions of two of its
+    // segments differ, among the segments within half a window either side, in degrees (0–90).
+    const bendAt = (d: number): number => {
+      const lo = d - window / 2;
+      const hi = d + window / 2;
+      const dirs: number[] = [];
+      for (let i = 0; i + 1 < source.length; i++) {
+        if (dist[i + 1] > dist[i] && dist[i] < hi && dist[i + 1] > lo) dirs.push(vecAngle(source[i], source[i + 1]));
+      }
+      let bend = 0;
+      for (let i = 0; i < dirs.length; i++) {
+        for (let j = i + 1; j < dirs.length; j++) {
+          bend = Math.max(bend, headingDiff(dirs[i], dirs[j]));
+        }
+      }
+      return bend;
     };
 
-    // How much the line turns around a distance along it, in degrees.
-    const turnAt = (d: number) => geomTurnAlong(source, dist, d, window) * 180 / Math.PI;
-
-    // The directions of the line's own segments at a position: the one it's on, or both where it's on a vertex.
+    // The directions of the line's own segments at a position: the one it's on, or both where it's on
+    // a vertex (within the precision that boundaries are found to).
     const localAt = (pos: { index: number; t: number }): number[] => {
       const i = pos.index;
-      const dirs = [vecAngle(source[i], source[i + 1])];
-      if (pos.t <= 0 && i > 0) dirs.push(vecAngle(source[i - 1], source[i]));
-      if (pos.t >= 1 && i + 2 < source.length) dirs.push(vecAngle(source[i + 1], source[i + 2]));
-      return dirs;
+      const length = dist[i + 1] - dist[i];
+      const segments = [i];
+      if (pos.t * length <= endEpsilon && i > 0) segments.push(i - 1);
+      if ((1 - pos.t) * length <= endEpsilon && i + 2 < source.length) segments.push(i + 1);
+      const dirs = segments.filter(k => dist[k + 1] > dist[k]).map(k => vecAngle(source[k], source[k + 1]));   // (a segment with no length has no direction)
+      return dirs.length ? dirs : [vecAngle(source[i], source[i + 1])];
     };
 
     // A line end that isn't next to an already-mapped stretch can still join a target line that some
@@ -986,7 +997,7 @@ export class ConflationSystem extends AbstractSystem {
     };
 
     for (const box of boxes) {
-      const best = hitsAt(box, box.angle);
+      const best = hitsAt(box);
 
       // Tally the candidates, then triage the box by its best target features.
       for (const h of best.values()) {
@@ -997,7 +1008,7 @@ export class ConflationSystem extends AbstractSystem {
         tally.wayIDs.add(h.wayID);
         tallies.set(h.entityID, tally);
       }
-      boxMatches.push(matchOf(box, box.angle, best));
+      boxMatches.push(matchOf(box, best));
     }
 
     // A line whose two ends would join one existing node, with nothing of the line left between the
@@ -1089,8 +1100,7 @@ export class ConflationSystem extends AbstractSystem {
       while ((hi - lo) * metersPerWorld > BOUNDARY_METERS) {
         const mid = (lo + hi) / 2;
         const pos = geomPositionAlong(source, dist, mid);
-        const heading = geomHeadingAlong(source, dist, mid, window);
-        const match = matchOf(pos, heading, hitsAt(pos, heading));
+        const match = matchOf(pos, hitsAt(pos));
         if (match.status === beforeStatus) {
           lo = mid;
           loMatch = match;

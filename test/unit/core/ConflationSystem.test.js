@@ -637,10 +637,9 @@ describe('ConflationSystem', () => {
       assert.include(way.nodes, 'n1-1');   // one end joins
     });
 
-    it('a sample where the line turns a sharp corner is judged by distance alone', () => {
-      // An OSM sidewalk around a corner, and a new one 1 m inside it. At the corner the new line's
-      // heading is the diagonal, 45° from both legs of the OSM sidewalk: the angle test can't pass
-      // there, though it's the same corner.
+    it('a sample where the line turns a sharp corner matches a way that turns the same corner', () => {
+      // An OSM sidewalk around a corner, and a new one 1 m inside it. The sample on the new line's
+      // corner looks across both of its legs, and finds the OSM sidewalk's.
       enable([lineRule()]);
       osmWay(1, [[0, 0], [30, 0], [30, 30]], SIDEWALK);
       const a = feature('a', [[0, 1], [29, 1], [29, 30]], SIDEWALK);
@@ -650,6 +649,54 @@ describe('ConflationSystem', () => {
       assert.isBelow(fromCorner(corner), 0.5, 'a sample at the corner');
       assert.strictEqual(corner.status, 'matched');
       assert.isNotOk(corner.absorbed);
+    });
+
+    it('a line that ends in a short hook looks across the hook at its tip, not across a diagonal', () => {
+      // Like ODOT sidewalks `7350_1` and `9455_1` in Albany: the line runs beside one OSM sidewalk, then
+      // turns the corner and ends 1.7 m on, beside the sidewalk of the cross street. (Its direction at
+      // the tip was once measured over the last 3 m, around the corner: a diagonal, 37° off the hook.
+      // Its last sample looked across that, and failed the angle test.)
+      enable([lineRule()]);
+      osmWay(1, [[-60, 0], [0, 0]], SIDEWALK);
+      const w2 = new Rapid.OsmWay(context, { id: 'w2', nodes: ['n1-1', 'n2-1'], tags: SIDEWALK });
+      editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(0, -30) }), w2]);
+
+      const result = conflation.getResult(ds, feature('a', [[-60, 1], [1, 1], [1, -0.7]], SIDEWALK));
+      const tip = result.boxes.at(-1);
+      assert.strictEqual(tip.status, 'matched');
+      assert.isNotOk(tip.absorbed);
+      assert.include(tip.wayIDs, 'w2');
+      assert.lengthOf(tip.headings, 1);
+      assert.closeTo(Math.abs(Math.cos(tip.headings[0])), 0, 1e-6);   // north or south: along the hook
+      assert.deepEqual(result.runs.map(r => r.status), ['matched']);
+    });
+
+    it('where a line is bendy, a target may be further off the direction of the segment a sample is on', () => {
+      // Like ODOT sidewalk `4634_1` in Albany: the line comes into a straight OSM sidewalk at 35°, over
+      // its first 3.3 m, then runs beside it. The sample at 2.9 m is still on that first segment, 35°
+      // off the sidewalk, but the line bends right there, and the segment isn't where it's going.
+      // (With one limit everywhere, its first 3.3 m were offered as a new piece of a mapped sidewalk.)
+      enable([lineRule()]);
+      osmWay(1, [[0, -10], [0, 60]], SIDEWALK);
+      const a = conflation.getResult(ds, feature('a', [[-2.89, 0], [-1, 2.7], [-1, 60]], SIDEWALK));
+      assert.deepEqual(a.runs.map(r => r.status), ['matched']);
+      assert.strictEqual(a.boxes[1].status, 'matched');
+      assert.isNotOk(a.boxes[1].absorbed);
+
+      // The same segment, on a line that doesn't bend, is 35° off, and new. (A parallel 5 m off keeps
+      // the rest of this line from matching anything.)
+      const b = conflation.getResult(ds, feature('b', [[-2.89, 0], [-1, 2.7], [0.89, 5.4], [6, 12.7]], SIDEWALK));
+      assert.strictEqual(b.boxes[1].status, 'unmatched');
+    });
+
+    it('a bendy line still doesn\'t match a way that runs across it', () => {
+      // The line turns by 40° at (0, 0). An OSM footway passes 1 m from that corner, 70° off both legs.
+      // The wider limit where the line bends is 60°, not anything at all.
+      enable([lineRule()]);
+      osmWay(1, [[3.92, -8.4], [-2.92, 10.4]], SIDEWALK);
+      const result = conflation.getResult(ds, feature('a', [[-30, 0], [0, 0], [23, 19.3]], SIDEWALK));
+      assert.notInclude(result.boxes.map(b => b.status), 'matched');
+      assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
     });
 
     it('a line that ends where it meets a way at a T keeps the angle test there', () => {

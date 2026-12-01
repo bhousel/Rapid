@@ -249,11 +249,8 @@ reaches out to the largest `sameDist`, so every rule's targets are found.
 including both ends, however many vertices the line has. (An earlier version sampled each segment
 separately, with a sample at every vertex, so curves drawn with many short segments were sampled two
 or three times as densely as straight stretches, and counted for more in the measures.) Each sample's
-heading is measured over a window about one spacing long, centered on it (`geomHeadingAlong`), not
-taken from the one segment it sits on. That ignores the noise of short segments on a curve, which
-used to fail the angle test and leave false samples at corners. Right at a sharp turn, the
-heading is in between the two directions, so a boundary there lands a little before the vertex
-(about 0.4 m for a 90° turn at 3 m spacing).
+direction is that of the segment it's on (both segments', on a vertex): see "A sample looks across
+the segment it's on" below.
 The query has two phases: a quick bounding-box search over the RBush index (`SpatialSystem`), then
 a precise test in `ConflationSystem` (a plain filter), using `vec*` and `geom*` helpers from
 `@rapid-sdk/math`. Each segment's distance and angle are computed once, then checked against every
@@ -263,7 +260,7 @@ are checked per rule (cached per target feature).
 | Third-party | Phase 1: query boxes vs. | Phase 2: kept per box or feature |
 |---|---|---|
 | **Point** | data index | OSM nodes within the limits (`vecLength`), and OSM areas that contain the point (`geomPointInPolygon`) |
-| **LineString** | `segments` index, **one query per box** | for each OSM way, the closest segment that crosses the perpendicular to the line through the box center (the distance along that perpendicular, see "beside the line" below) and that segment's heading difference from the box's `angle`. Opposite directions count as the same heading. |
+| **LineString** | `segments` index, **one query per box** | for each OSM way, the closest segment that crosses the perpendicular to the line through the box center (the distance along that perpendicular, see "beside the line" below) and that segment's heading difference from the segment of the line that the box is on. Opposite directions count as the same heading. |
 | **Polygon** | data index (extent grown by `sameDist`) | OSM areas that intersect the polygon (`geomPolygonIntersectsPolygon`) |
 
 Each candidate pair (new feature, OSM entity) gets these **measures**:
@@ -296,8 +293,8 @@ last node. This is the general rule.) With the same join, to the corner node, th
 to its end, with no cut. Where a line really is partly mapped, the cut is now beside where the OSM
 way begins or ends, next to the join, not up to `sameDist` back along the line.
 
-- At a sharp turn (more than `sameAngle`, see below) the sample also looks across the line's own
-  segments there, since the perpendicular to the in-between heading points out of the corner.
+- "The line" at a sample is the segment it's on (see "A sample looks across the segment it's on",
+  below). On a vertex it looks across both segments.
 - A stub has no heading to look across, so it still looks all around.
 - A target at an angle to the line is a little further off this way than its nearest point is
   (by 1 / cos of the angle: 15% at 30°).
@@ -331,14 +328,59 @@ about 9% of the lines are under 1 m and 2% under 10 cm. Stubs are never thrown a
 some short edges are real (a curb-ramp connector carrying tactile-paving information); one with
 nothing allowed nearby still comes out New.
 
-**Where the line turns a corner, its own segments stand in for the heading.** A heading is measured
-over a window a sample spacing long (`geomHeadingAlong`), which smooths out the noise of short
-segments. But where the line turns by more than `sameAngle` within that window (`geomTurnAlong`),
-the heading is the direction in between the two legs, and a target turning the same corner can't be
-within `sameAngle` of it: such samples came out yellow at nearly every sharp corner. There the target
-is compared with the direction of the line's own segment instead (both segments, exactly on a
-vertex). Comparing by distance alone was tried first: the matched stretch then spread up to a meter
-back into a leg that's new, past the corner, and cut its run short.
+**A sample looks across the segment it's on, and where the line is bendy the angle counts for
+less** (Dec 1 2026). The line's direction at a sample is the direction of the segment the sample is
+on: what's drawn there. The sample looks to each side, perpendicular to that segment, and a target
+it finds is compared with that segment's direction. On a vertex (within 10 cm) it's both segments.
+
+One segment can say little about where the line is going: at a corner, in a curve drawn with a few
+long segments, or on a 38 cm segment at a right angle where the line begins. A target that follows
+the same bend can't be within `sameAngle` of it. So where the line is **bendy**, a target may be
+`BENDY_ANGLE_FACTOR` (2) times `sameAngle` off: 60° for the default. Bendy means that the directions
+of two of the line's segments differ by more than `sameAngle`, among the segments within half a
+sample spacing either side of the sample (`bendAt`). The distance, across the line, is what's left
+to tell a target apart there, and it's a strict test: a way that crosses the line, or meets it
+head-on, doesn't cross the perpendicular within `sameDist` at all.
+
+This replaced a direction measured over a window (`geomHeadingAlong`: from 1.5 m behind the sample
+to 1.5 m ahead), which smoothed out odd segments, with three patches on it: at a sharp turn the
+in-between direction matched nothing, so the line's own segments stood in; at a line's end the
+window was shifted inward, so a line ending in a short hook looked across a diagonal from its tip
+and failed (ODOT `7350_1`, `9455_1`: yellow ends); and a turn inside that shifted window had to be
+found separately. A sample could pass only because its averaged direction happened to fit, and the
+debug view drew lines across the map at angles that weren't the line's. (Bryan: look straight
+across, always, and expect the angle to be unreliable where the line bends, as label placement
+skips the parts of a line that are too bendy.)
+
+Measured on 2,370 lines around Albany (27,315 samples), and by accepting 349 lines one after another:
+
+| | Line ends with a hook that match (of 219) | Samples that don't match, but are absorbed | Accept chain: whole, walking / shuffled |
+|---|---|---|---|
+| direction over a window, as it was | 113 | 325 | 325 / 323 |
+| ..with the turn in a shifted window found | 146 | 295 | 326 / 325 |
+| own segment, one limit everywhere | 130 | 336 | 326 / 325 |
+| own segment, no angle test where bendy | 182 | 264 | 325 / 322 |
+| **own segment, twice the angle where bendy** | 179 | 269 | 325 / 324 |
+
+- *One limit everywhere* gave 3 mapped lines a new piece of 3.4 to 3.9 m: `11995_1` begins with a
+  38 cm segment at a right angle to the rest; `4634_1` begins with 3.3 m at 32° to the 69 m that
+  follow, where the OSM sidewalk curves into the same corner; `2495_1` is a gentle curve of six
+  segments beside an OSM footway drawn as two, 32° off at one sample.
+- *No angle test where bendy* matched hooked ends to crossings that arrive at the same corner: 3 more
+  lines lost 0.5 to 2.3 m in the shuffled chain. (An older measurement, with distances in any
+  direction: judging end samples by distance alone made about 150 new lines come out partly mapped.)
+- *Twice the angle* keeps most of that. Against the window, as patched (17 lines differ): three
+  false new pieces of 3.5 m on mapped lines are gone, and three short lines (1.2 to 4.8 m) in corner
+  hubs are already mapped. `2495_1` has its 3.8 m piece (32° is over the limit, and that curve is
+  too gentle to be bendy). And two sidewalks with a hooked end now match a *crossing* there:
+  `5995_1`'s first 2.9 m run 2 m beside a crossing, 26° off it, so its new run begins at the corner
+  and joins the crossing, where it used to join the sidewalk's corner vertex; `5618_1` loses 1 to
+  2 m to a crossing accepted before it, in the chain. Both are the "other dataset" question below
+  (a sidewalk and a crossing have the same `highway`), which the window had hidden by chance.
+
+**An end is where a line meets other ways, and the angle test has to hold there**, at a T or a
+corner: a line's last sample mustn't match the way it runs into. Looking across the line takes care
+of most of that (a way met head-on isn't beside the line), and the limit, wider or not, of the rest.
 
 **A way doesn't reach past its own end.** `sameDist` is a tolerance to the *side* of a way. The
 distance to a way used to be to its nearest point, its end included, so every way reached `sameDist`
@@ -394,14 +436,6 @@ nothing). In both builds every line that left no way is bridged: the lines at it
 connected to each other within a few meters, so no accepted sidewalk has a hole in it.
 
 What's left is in Open Questions ("Accepting line after line: what's left").
-
-**Ends keep the heading.** A line's end has no turn to measure, so the angle test applies there as
-everywhere else, and it has to: an end is where a sidewalk meets other ways, at a T or a corner.
-Measured over 4,633 lines in Albany (Nov 30 2026), judging the end samples by distance alone made
-213 more samples match a way running more than 60° across the line, and about 150 new lines came
-out partly mapped, with a stretch beside the junction. A looser limit at the ends (45° or 60°) did
-the same to 25 to 45 lines. Cutting the heading's window short at the ends, instead of shifting it
-back along the line, fixed short hooks but failed as many gradually curving ends: no net change.
 
 Distances are converted from meters to world units with `geoMetersToWorld` at the feature's latitude,
 the same conversion `computeCoverage` uses.
@@ -822,8 +856,8 @@ debug layer now shows how conflation sees each enabled dataset that has conflati
   in a stretch that a join cuts off, `BoxMatch.absorbed`);
 - across each box, a line in the same color, as far as it looks for OSM features to each side (the
   largest `sameDist`, the result's `queryRadius`, so with one rule it's exactly the test). Its
-  direction comes from `BoxMatch.headings`: one line at most samples, more at a sharp turn, and a
-  circle for a stub, which looks all around;
+  direction comes from `BoxMatch.headings`: straight across the segment the sample is on, across
+  both segments for a sample on a vertex, and a circle for a stub, which looks all around;
 - a translucent blue circle at each end of a line that looked for something to join
   (`ConflationResult.joinSearches`), as far as it looked, and a larger blue dot at every join it found;
 - a magenta square at every cut, where the line is divided into runs (a change of status, a stretch
@@ -992,8 +1026,9 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   are real, like curb-ramp connectors), but a line under 1 m skips the angle test (Nov 30 2026: it
   was any line under `sameDist`).
 - **A way doesn't reach past its own end** (Nov 30 2026): `sameDist` is to the side. See above.
-- **At a sharp turn, the line's own segments, not its heading; at the ends, the heading** (Nov 30
-  2026, measured on the Albany data). See "Where the line turns a corner" above.
+- **A sample looks straight across the segment it's on, with twice the angle where the line is
+  bendy** (Dec 1 2026, measured on the Albany data; before that a direction averaged over 3 m, with
+  the line's own segments at a sharp turn). See "A sample looks across the segment it's on" above.
 - **Runs are trimmed to their joins,** so an accepted run ends where it connects.
 - **Join points are the most useful part of the visual feedback** (from live testing, and again at
   the first demo, where the debug view is what made the feature click for people).
@@ -1060,6 +1095,13 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
     are plain OSM data), and where a join has bridged the gap that a stub fills, the stub would stay
     new and be accepted as a spur along the bridge.
   - To measure a change against these: `bun run accept-chain` (below, under Testing).
+- **A line around the outside of a mapped corner.** A sample looks straight across its own segment,
+  so on a line that wraps a corner further out than the OSM way does, the samples within that offset
+  of the corner look past the OSM corner on both legs, and find nothing. The gap is twice the offset:
+  absorbed up to 1.5 m out, and a new piece of 3 to 6 m at the corner beyond that (measured with a
+  synthetic corner; the same since Dec 1, when samples began to look across the line and not all
+  around). It hasn't shown in Albany, where lines end at corners. If it does: a gap at a bend, with
+  mapped stretches on both sides of it, could be absorbed up to twice `sameDist`.
 - **Merging short edges.** Network data split at every node loses context when matched edge by edge.
   Matching chains of consecutive edges with the same tags might be more robust.
 - **The default rule's `sameKeys: ['highway']` is a stopgap.** With no tag conditions, a line was
