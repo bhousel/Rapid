@@ -673,16 +673,35 @@ stream doesn't join the stream (found on real data). The flip side: with `sameKe
 `['highway', 'footway']`, a crossing won't join the sidewalks at its ends either; joining them takes
 a second rule. It does for these datasets what the optional autoconnect step (a power-user setting) does
 only for exactly matching nodes and validator fixes; autoconnect still runs afterwards if enabled.
-**A junction comes first.** If a node of two or more OSM ways (on a way the rule allows) is within
-`sameDist` of the end, the end joins it, even when another way is closer: a sidewalk that ends near
-where a crossing meets a sidewalk connects there, not with a new node on the crossing beside it
-(Albany, Nov 30 2026: the crossing was 1 m from the end, the junction 2.8 m). Around Albany, 31 of
-58 line ends joined a junction, 5 of them over a closer way, by at most 1.8 m. Otherwise the end
-joins the closest way, at a node of it if one is within 1 m of the point straight across (the
-nearer of the segment's two nodes: on a short segment both can be).
-**The end of a way, within 1 m, counts like a junction** (Nov 30 2026): a line that ends where
-another line ends continues it. Without this, a piece accepted next to a loose end joined the
-junction 2 m further on instead, and left the loose end beside the new way.
+**An existing node comes first, and the best one is the one the end is heading for** (Dec 1 2026).
+Of the nodes within `sameDist` of the end (on ways the rule allows), the end joins the nearest,
+where a node counts as further away the more it's off the direction the line leaves in: straight
+ahead it's the distance itself, straight to the side twice that, straight behind three times
+(`joinCost`). Three kinds of place, then:
+- *A junction* (a node of two or more OSM ways), or *the end of a way within 1 m*: where ways meet.
+  If that's the best node, the end joins it, even when another way is closer. A sidewalk that ends
+  near where a crossing meets a sidewalk connects there, not with a new node on the crossing beside
+  it (Albany, Nov 30 2026: the crossing was 1 m from the end, the junction 2.8 m). And a line that
+  ends where another line ends continues it, not the junction 2 m further on.
+- *Any other node* is only a vertex of one way. If it's the best node, the end joins it when it's
+  about as near as the point straight across on the closest way (within 1 m, by the same measure).
+  Otherwise the end joins a junction in reach, if there is one, or else that point straight across.
+- *The point straight across*, when there's no node worth it: a new node on the closest way.
+
+Until Dec 1 the nearest junction won outright. ODOT sidewalk `6011_1` showed what's wrong with that:
+it arrives heading west and ends 1.2 m short of the corner vertex of an OSM sidewalk, which turns
+there to the kerb, 2.6 m from the line's end and 41° off its heading. The kerb is a junction (two
+crossings start there), so the line joined it, on a diagonal past the corner. Now it joins the
+corner vertex. (Bryan: pick the best existing node by closeness and heading, and make a new one
+only if there's none.)
+
+The vertex rule is the one place this isn't simply "any node before a new one". Without it, 5 of
+110 joins around Albany moved an end sideways to a vertex when the end was already on the way: by
+2.5 m for an end that was 1 cm from it (`3318_1`).
+
+Measured over the line ends around Albany that looked for a join (about 1,900, of which 105 found
+one): 5 chose another node (3 a vertex ahead before a junction to the side, 2 a vertex up to 1 m
+further than the point straight across).
 **The two joins can't use up the line between them** (Nov 30 2026). A short line can have one node
 in reach of both its ends. Joined at both ends to that node, it was accepted as a loop, or as
 nothing at all (13 of 350 accepts in Albany). Where the two joins would leave nothing of the line
@@ -700,6 +719,19 @@ between them (under 10 cm), there are three cases:
   leaves from the node, so it's new, and the end that's farther from the node gives up its join.
 A longer line that leaves the node's reach and comes back to it is a loop: its joins leave most of
 it between them, and it keeps both.
+
+**Nor can the two joins be on one segment of a way, with the line beside it** (Dec 1 2026,
+`segmentBetween`). A short line can have both its ends in reach of one segment of an OSM way, each
+joining one of the segment's two nodes, or a new node between them. If the line is within
+`sameDist` of that segment all along, it stands for the stretch between its joins: accepted with
+both, it's a second way between two nodes that are already connected. (ODOT `12262_1`, 3.3 m: a
+diagonal beside 2.6 m of OSM sidewalk between two junctions, at 40° to it, so it doesn't match.
+It was accepted as a copy of that segment. This was there before the join choice changed, and
+choosing by heading made it more common: each end of a connector in a hub now reaches for the
+junction ahead of it, where both used to choose the same nearest one.) The same three cases apply:
+with both ends at their nodes, or neither, and both joins at nodes, the line **is that segment,
+already mapped**; otherwise it's new, and the end farther from what it joins gives up its join.
+A line that goes somewhere else between the same two nodes keeps both.
 
 **What a join cuts off** (Dec 1 2026). A run is trimmed to end where it joins, so the stretch past
 that point isn't added: usually the last meter of a line that runs over a way before it stops, but
@@ -931,10 +963,13 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   any change to matching or joining, with the same `--map`, saving the first run with `--out` and
   giving it to the second with `--lines-from`, so both accept the same lines in the same order
   (which lines are entirely new depends on the build, and on how much the tab has loaded). It also
-  counts a way that a later accept removes (`gone`). The tables above came from
+  counts a way that a later accept removes (`gone`), and a way made along a segment that another
+  way already has (`doubled`). The tables above came from
   `--map 17.5/44.62544/-123.09912` with the ODOT sidewalk and crossing datasets on. No dataset or
   result goes in the repo.
-- Joins, from accepting lines one after another in Albany: an end joins the end of a way it touches
+- Joins, from accepting lines one after another in Albany: an end joins the node it's heading for
+  before a junction off to the side, and isn't bent to a vertex when it's on the way already; a line
+  whose ends would join the two nodes of one segment is that segment; an end joins the end of a way it touches
   before a junction further on; a short line with one junction in reach of both ends joins it once;
   a line whose far end is the nearest thing to its near end joins at the far end only; a line of a
   few centimeters at an existing node is that node; a short connector that passes a junction with

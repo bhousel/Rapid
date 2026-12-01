@@ -877,21 +877,44 @@ export class ConflationSystem extends AbstractSystem {
     // rule allows, within that rule's `sameDist` and at any angle. This is how an accepted crossing
     // connects to the sidewalks at its ends. `sameKeys` applies here too, so a sidewalk whose rule
     // says the `highway` must be the same only joins highways, never a stream it ends beside.
-    // A junction in reach (a node of two or more OSM ways, on a way a rule allows) is joined before
-    // the closest way, even when that way is closer: a line that ends near where a crossing meets a
-    // sidewalk should connect there, not with a new node on the crossing beside it.
-    // The end of a way, within snapping distance, counts like a junction: a line that ends where
-    // another line ends continues it, even with a junction a little further on.
+    //
+    // An existing node in reach is joined before a new one is made:
+    // - Of the nodes in reach, the best is the nearest, where a node counts as further away the more
+    //   it's off the way the end is heading (`joinCost`). So a node just ahead of the end is chosen
+    //   before a junction that's further off to the side.
+    // - A junction (a node of two or more OSM ways), or the end of a way within snapping distance, is
+    //   where ways meet. If that's the best node, it's joined, even when a way is closer: a line that
+    //   ends near where a crossing meets a sidewalk should connect there, not with a new node on the
+    //   crossing beside it. And a line that ends where another line ends continues it.
+    // - Any other node is only a vertex of one way. It's joined if it's about as near as the point
+    //   straight across on the closest way (within snapping distance, by the same measure): the end
+    //   isn't bent a few meters to the side to reach a vertex that says nothing about where ways meet.
+    //   Otherwise the end joins a junction in reach, if there is one, or else that point straight across.
     const endJoinMeters = Math.max(0, ...active.map(rule => rule.sameDist));
-    const endJoinAt = (coord: Vec2): JoinPoint | undefined => {
+    const endJoinAt = (which: 'start' | 'end'): JoinPoint | undefined => {
       if (endJoinMeters <= 0) return undefined;
+      const coord = (which === 'start') ? source[0] : source.at(-1)!;
       const r = geoMetersToWorld(endJoinMeters, lat);
       const query = { minX: coord[0] - r, minY: coord[1] - r, maxX: coord[0] + r, maxY: coord[1] + r };
 
+      // How far away a point is, for this end to join it: its distance in meters, counted for more
+      // the further it is off the direction that the line leaves in. Straight ahead it's the distance
+      // itself, straight to the side twice that, and straight behind three times.
+      const heading = geomHeadingAlong(source, dist, (which === 'start') ? 0 : dist.at(-1)!, window);
+      const outward = (which === 'start') ? heading + Math.PI : heading;
+      const joinCost = (point: Vec2): number => {
+        const meters = vecLength(coord, point) * metersPerWorld;
+        if (meters < 0.001) return 0;   // on the end itself: no direction to compare
+        let off = Math.abs(vecAngle(coord, point) - outward) % (2 * Math.PI);
+        if (off > Math.PI) off = 2 * Math.PI - off;
+        return meters * (1 + off / (Math.PI / 2));
+      };
+
+      interface NodeChoice { join: JoinPoint; cost: number; isMeeting: boolean; }
+      let bestNode: NodeChoice | undefined;      // of every node in reach
+      let bestMeeting: NodeChoice | undefined;   // of the nodes where ways meet
       let bestWayID: EntityID | undefined;
       let bestDistance = Infinity;
-      let junction: JoinPoint | undefined;
-      let junctionDistance = Infinity;
       for (const seg of editor.segmentsInBox(query, graph)) {
         const feature = featureOf(seg.wayID);
         if (feature?.geometry !== 'line') continue;
@@ -900,20 +923,22 @@ export class ConflationSystem extends AbstractSystem {
         const b = coordOf(seg.edge[1]);
         if (!a || !b) continue;
 
-        // The segment's ends that are junctions
+        // The segment's nodes
         for (const [nodeID, nodeCoord] of [[seg.edge[0], a], [seg.edge[1], b]] as const) {
           const distance = vecLength(coord, nodeCoord) * metersPerWorld;
-          if (distance >= junctionDistance) continue;
           if (!active.some((rule, i) => distance <= rule.sameDist && ruleAllows(i, feature))) continue;
+          const cost = joinCost(nodeCoord);
+          if (bestNode && bestMeeting && cost >= bestNode.cost && cost >= bestMeeting.cost) continue;
           const node = graph.hasEntity(nodeID);
           if (!node) continue;
           const way = graph.hasEntity(seg.wayID) as OsmWay | undefined;
           const isWayEnd = !!way && !way.isClosed() && (way.first() === nodeID || way.last() === nodeID);
           const isJunction = graph.parentWays(node).length >= 2;
-          if (!isJunction && !(isWayEnd && distance <= JOIN_SNAP_METERS)) continue;
+          const isMeeting = isJunction || (isWayEnd && distance <= JOIN_SNAP_METERS);
 
-          junctionDistance = distance;
-          junction = { wayID: seg.wayID, coord: nodeCoord, nodeID: nodeID };
+          const choice: NodeChoice = { join: { wayID: seg.wayID, coord: nodeCoord, nodeID: nodeID }, cost: cost, isMeeting: isMeeting };
+          if (!bestNode || cost < bestNode.cost || (cost === bestNode.cost && isMeeting && !bestNode.isMeeting)) bestNode = choice;
+          if (isMeeting && (!bestMeeting || cost < bestMeeting.cost)) bestMeeting = choice;
         }
 
         const distance = (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
@@ -923,7 +948,41 @@ export class ConflationSystem extends AbstractSystem {
         bestDistance = distance;
         bestWayID = seg.wayID;
       }
-      return junction ?? this._joinPoint(bestWayID, coord, graph, coordOf, metersPerWorld);
+
+      const across = this._joinPoint(bestWayID, coord, graph, coordOf, metersPerWorld);
+      if (!bestNode) return across;
+      if (bestNode.isMeeting || !across) return bestNode.join;
+      if (bestNode.cost - joinCost(across.coord) <= JOIN_SNAP_METERS) return bestNode.join;
+      return bestMeeting?.join ?? across;
+    };
+
+    // The OSM way that already runs between a line's two joins, if both are on one segment of it (each
+    // at one of the segment's two nodes, or a new node between them), and the line is within reach of
+    // that segment all along. A line like that stands for the stretch of the way between its joins:
+    // accepted with both, it would be a second way between two nodes that are already connected.
+    const segmentBetween = (coords: Vec2[], startJoin: JoinPoint, endJoin: JoinPoint): EntityID | undefined => {
+      const startIDs = startJoin.nodeID ? [startJoin.nodeID] : (startJoin.edge ?? []);   // the node it's at, or the two it's between
+      const endIDs = endJoin.nodeID ? [endJoin.nodeID] : (endJoin.edge ?? []);
+      if (!startIDs.length || !endIDs.length) return undefined;
+      if (startJoin.nodeID && startJoin.nodeID === endJoin.nodeID) return undefined;      // one node isn't a segment
+
+      let wayID: EntityID | undefined;
+      if (startJoin.nodeID && endJoin.nodeID) {            // two nodes: next to each other in some way
+        const startID = startJoin.nodeID;
+        const endID = endJoin.nodeID;
+        const startNode = graph.hasEntity(startID);
+        wayID = startNode && graph.parentWays(startNode).find(w => w.isAdjacent(startID, endID) && featureOf(w.id)?.geometry === 'line')?.id;
+      } else if (startJoin.nodeID || endJoin.nodeID) {     // a node, and a new node on a segment that ends at it
+        const [atNode, onEdge] = startJoin.nodeID ? [startJoin, endJoin] : [endJoin, startJoin];
+        if (onEdge.edge!.includes(atNode.nodeID!)) wayID = onEdge.wayID;
+      } else if (startIDs.every(nodeID => endIDs.includes(nodeID))) {   // two new nodes on the same segment
+        wayID = startJoin.wayID;
+      }
+      if (!wayID) return undefined;
+
+      const segment = [startJoin.coord, endJoin.coord];
+      const isInReach = coords.every(c => (vecProject(c, segment)?.distance ?? Infinity) * metersPerWorld <= endJoinMeters);
+      return isInReach ? wayID : undefined;
     };
 
     for (const box of boxes) {
@@ -947,18 +1006,29 @@ export class ConflationSystem extends AbstractSystem {
     // within snapping distance of the node: a segment of a few centimeters where lines meet. Both are
     // that node, already mapped. (A line with just one end at the node leaves from it, and is new:
     // it keeps that end's join, see the runs below.)
+    // The same goes for a line whose ends would join the two nodes of one segment of an OSM way,
+    // within reach of that segment all along (`segmentBetween`): it's that segment, already mapped,
+    // unless just one of its ends is at its node.
     if (source.length >= 2 && boxMatches.every(match => match.status === 'unmatched')) {
-      const startJoin = endJoinAt(source[0]);
-      const endJoin = endJoinAt(source.at(-1)!);
-      if (startJoin?.nodeID && startJoin.nodeID === endJoin?.nodeID) {
-        const from = lineLength(source) - cutDistance([...source].reverse(), startJoin.coord);
-        const to = cutDistance(source, endJoin.coord);
+      const startJoin = endJoinAt('start');
+      const endJoin = endJoinAt('end');
+      if (startJoin?.nodeID && endJoin?.nodeID) {
         const startMeters = vecLength(startJoin.coord, source[0]) * metersPerWorld;
         const endMeters = vecLength(endJoin.coord, source.at(-1)!) * metersPerWorld;
         const isAtStart = startMeters <= JOIN_SNAP_METERS;
         const isAtEnd = endMeters <= JOIN_SNAP_METERS;
-        if ((to - from) * metersPerWorld < BOUNDARY_METERS && isAtStart === isAtEnd) {
-          const wayID = startJoin.wayID;
+
+        let mappedAs: EntityID | undefined;   // the way that the line is already mapped as
+        if (startJoin.nodeID === endJoin.nodeID) {
+          const from = lineLength(source) - cutDistance([...source].reverse(), startJoin.coord);
+          const to = cutDistance(source, endJoin.coord);
+          if ((to - from) * metersPerWorld < BOUNDARY_METERS) mappedAs = startJoin.wayID;
+        } else {
+          mappedAs = segmentBetween(source, startJoin, endJoin);
+        }
+
+        if (mappedAs && isAtStart === isAtEnd) {
+          const wayID = mappedAs;
           const entityID = featureOf(wayID)?.entity.id ?? wayID;
           for (const match of boxMatches) {
             match.status = 'matched';
@@ -1116,23 +1186,26 @@ export class ConflationSystem extends AbstractSystem {
         if (isStart && prev?.status === 'matched') {
           run.startJoin = this._joinPoint(lineWayOf(boundaries[i - 1].match), positionOf(source, start), graph, coordOf, metersPerWorld);
         } else if (isStart && !prev) {
-          run.startJoin = endJoinAt(source[0]);
+          run.startJoin = endJoinAt('start');
           joinSearches.push(source[0]);
         }
         if (isEnd && next?.status === 'matched') {
           run.endJoin = this._joinPoint(lineWayOf(boundaries[i].match), positionOf(source, end), graph, coordOf, metersPerWorld);
         } else if (isEnd && !next) {
-          run.endJoin = endJoinAt(source.at(-1)!);
+          run.endJoin = endJoinAt('end');
           joinSearches.push(source.at(-1)!);
         }
 
         // The two joins can't use up the line between them: e.g. a short line with one junction in reach
         // of both its ends, or a line whose far end is the nearest thing to its near end. Accepting that
         // would add a loop, or nothing at all. The end farther from what it joins gives up its join.
+        // So does a whole line whose ends both join one segment of a way, within reach of it all along
+        // (`segmentBetween`): with both joins it would be a second way along that segment.
         if (run.startJoin && run.endJoin) {
           const from = lineLength(coords) - cutDistance([...coords].reverse(), run.startJoin.coord);
           const to = cutDistance(coords, run.endJoin.coord);
-          if ((to - from) * metersPerWorld < BOUNDARY_METERS) {
+          const isWholeLine = isStart && isEnd && !prev && !next;
+          if ((to - from) * metersPerWorld < BOUNDARY_METERS || (isWholeLine && segmentBetween(coords, run.startJoin, run.endJoin))) {
             if (vecLength(coords[0], run.startJoin.coord) > vecLength(coords.at(-1)!, run.endJoin.coord)) {
               delete run.startJoin;
             } else {

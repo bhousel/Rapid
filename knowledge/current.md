@@ -82,6 +82,12 @@ that is missing, and join it to the part that exists.*
   reached ahead of a line's end, so a way the line was about to meet cut its last meters off as
   already mapped (Marion Street, Albany). Accept chain, same 349 lines: whole 318 → 325, eaten
   12 → 7 (design doc, "beside the line").
+- **A line end joins the node it's heading for** (Dec 1, `conflation-followups`): of the nodes in
+  reach, the nearest, counted further the more it's off the end's heading. A junction no longer wins
+  outright (ODOT `6011_1` joined a kerb past the corner vertex it ends at). A plain vertex still has
+  to be about as near as the point straight across. And two joins on one segment of a way, with the
+  line beside it, don't both stand: that was accepted as a second way along the segment (design doc,
+  "Accepting and joining"; the accept chain counts these as `doubled`).
 - **Seeing what conflation does** (Nov 30, redrawn Dec 1): the debug layer shows a line across each
   sample as far as it looks, a circle at each line end that looks for a join, cuts and joins; the
   Debugging card (⌘⇧D) turns it on, with a legend. For tuning rules

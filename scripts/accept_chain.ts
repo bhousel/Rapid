@@ -53,6 +53,8 @@ import { parseArgs, styleText } from 'node:util';
 // 4. Looks at the ways that were made:
 //    - added nothing:  an accept that made no way at all
 //    - gone:           a way that an accept made, and a later accept removed
+//    - doubled:        a way with two nodes in a row that another way also has in a row: a second
+//                      way along the same segment
 //    - loops:          a way with a node in it twice, from a line that isn't closed
 //    - touching pairs: two lines that touch end to end in the source data, both accepted. Their
 //                      ways should share a node there. `near` is connected within 12 m some other
@@ -62,7 +64,7 @@ import { parseArgs, styleText } from 'node:util';
 //                      a hole in what the user accepted.
 // 5. Undoes every accept. (They stay in the tab's redo stack until the next edit, or a reload.)
 //
-// The numbers to watch: `added nothing`, `gone`, `loops`, `apart` and `gap` should be 0. `whole` should
+// The numbers to watch: `added nothing`, `gone`, `doubled`, `loops`, `apart` and `gap` should be 0. `whole` should
 // go up and `eaten` and `vanished` down, but look at `--list` before trusting either direction:
 // hiding a line can be right (it's a junction that OSM has as one node), and offering one can be wrong.
 //
@@ -268,6 +270,7 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
       vanishedShort: [] as string[],   // under 1 m
       addedNothing: [] as string[],
       gone: [] as string[],
+      doubled: [] as string[],
       loops: [] as string[],
       pairs: 0,
       sameNode: 0,
@@ -334,6 +337,14 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
           line.wayIDs.push(way.id);
           if (!line.isClosed && new Set(way.nodes).size < way.nodes.length) {
             out.loops.push(`${describe(line)}: ${line.joins}`);
+          }
+          const after = editor.staging.graph;
+          for (let i = 1; i < way.nodes.length; i++) {
+            const other = after.parentWays(after.entity(way.nodes[i]))
+              .find((w: any) => w.id !== way.id && w.isAdjacent(way.nodes[i - 1], way.nodes[i]));
+            if (!other) continue;
+            out.doubled.push(`${describe(line)}: ${way.nodes[i - 1]} to ${way.nodes[i]} is in ${made.get(other.id)?.name ?? other.id} too (${line.joins})`);
+            break;
           }
 
           // Did it remove a way that an earlier accept made?
@@ -482,7 +493,7 @@ if (result.error !== undefined) {
   console.log('');
 
   const cols: [string, number][] = [
-    ['order', 9], ['whole', 6], ['eaten', 6], ['vanished', 9], ['under 1 m', 10], ['added nothing', 14], ['gone', 5], ['loops', 6],
+    ['order', 9], ['whole', 6], ['eaten', 6], ['vanished', 9], ['under 1 m', 10], ['added nothing', 14], ['gone', 5], ['doubled', 8], ['loops', 6],
     ['pairs', 6], ['same node', 10], ['near', 5], ['apart', 6], ['bridged', 8], ['gap', 4]
   ];
   const row = (vals: (string | number)[]) =>
@@ -490,14 +501,14 @@ if (result.error !== undefined) {
   console.log(styleText('bold', row(cols.map(c => c[0]))));
   for (const r of rounds) {
     console.log(row([
-      r.order, r.whole, r.eaten.length, r.vanished.length, r.vanishedShort.length, r.addedNothing.length, r.gone.length, r.loops.length,
+      r.order, r.whole, r.eaten.length, r.vanished.length, r.vanishedShort.length, r.addedNothing.length, r.gone.length, r.doubled.length, r.loops.length,
       r.pairs, r.sameNode, r.near.length, r.apart.length, r.bridged, r.gaps.length
     ]));
   }
 
-  const numBad = rounds.reduce((sum, r) => sum + r.addedNothing.length + r.gone.length + r.loops.length + r.apart.length + r.gaps.length, 0);
+  const numBad = rounds.reduce((sum, r) => sum + r.addedNothing.length + r.gone.length + r.doubled.length + r.loops.length + r.apart.length + r.gaps.length, 0);
   if (numBad) {
-    console.log(styleText('redBright', '\n`added nothing`, `gone`, `loops`, `apart` and `gap` should all be 0. See --list.'));
+    console.log(styleText('redBright', '\n`added nothing`, `gone`, `doubled`, `loops`, `apart` and `gap` should all be 0. See --list.'));
   }
 
   if (values.list) {
@@ -509,7 +520,7 @@ if (result.error !== undefined) {
       console.log(styleText('bold', `\n${r.order}`));
       const lists: [string, string[]][] = [
         ['eaten', r.eaten], ['vanished', r.vanished], ['vanished, under 1 m', r.vanishedShort], ['added nothing', r.addedNothing],
-        ['gone', r.gone], ['loops', r.loops], ['near', r.near], ['apart', r.apart], ['gap', r.gaps]
+        ['gone', r.gone], ['doubled', r.doubled], ['loops', r.loops], ['near', r.near], ['apart', r.apart], ['gap', r.gaps]
       ];
       for (const [title, items] of lists) {
         if (!items.length) continue;

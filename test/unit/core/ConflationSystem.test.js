@@ -920,6 +920,39 @@ describe('ConflationSystem', () => {
       assert.isBelow(meters(joinLoc(join), loc(2, 0)), 0.01);   // straight across, onto the way
     });
 
+    it('a line end joins the node it is heading for, before a junction further off to the side', () => {
+      // Like ODOT sidewalk `6011_1` in Albany. An OSM sidewalk comes down to a corner vertex V, then
+      // turns to the kerb K, where two crossings start. A new sidewalk arrives heading west and ends
+      // 1.2 m short of V. K is a junction, in reach too, but further, and off to the side.
+      enable([lineRule()]);
+      const w1 = osmWay(1, [[-1, 30], [-1, 0.7], [-2.2, -1.3]], SIDEWALK);   // V = (-1, 0.7), K = (-2.2, -1.3)
+      const crossing = new Rapid.OsmWay(context, { id: 'w2', nodes: ['n1-2', 'n2-1'], tags: CROSSING });
+      editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(-10, -2.5) }), crossing]);
+
+      const a = feature('a', [[60, 0], [0, 0]], SIDEWALK);
+      const join = conflation.getResult(ds, a).runs[0].endJoin;
+      assert.strictEqual(join?.nodeID, w1.nodes[1]);   // V
+
+      // Without V, the kerb is the place to join.
+      const b = feature('b', [[60, -3], [0, -3]], SIDEWALK);   // 2.8 m from K, and more than 3 m from V
+      assert.strictEqual(conflation.getResult(ds, b).runs[0].endJoin?.nodeID, w1.nodes[2]);   // K
+    });
+
+    it('a line end isn\'t bent to the side to reach a vertex, when it ends on the way already', () => {
+      // The line ends 10 cm from an OSM sidewalk, which has a vertex 2 m along. That vertex is in
+      // reach, and it's an existing node, but joining it would pull the end 2 m sideways.
+      enable([lineRule()]);
+      osmWay(1, [[-20, 0], [2, 0], [20, 0]], SIDEWALK);
+      const a = feature('a', [[0, 30], [0, 0.1]], SIDEWALK);
+      const join = conflation.getResult(ds, a).runs[0].endJoin;
+      assert.isUndefined(join?.nodeID);
+      assert.isBelow(meters(joinLoc(join), loc(0, 0)), 0.01);
+
+      // A vertex that's about as near as the way itself is used, not a new node beside it.
+      const b = feature('b', [[1.5, 30], [1.5, 0.1]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, b).runs[0].endJoin?.nodeID, 'n1-1');
+    });
+
     it('a line end joins the end of a way it touches, before a junction further on', () => {
       // An accepted piece `w3` ends at (2, 1), where the next piece begins. J = (0, 0), a junction of
       // other ways, is 2.2 m away. Joining J would leave `w3` with a loose end beside the new way.
@@ -955,6 +988,48 @@ describe('ConflationSystem', () => {
       assert.strictEqual(run.status, 'unmatched');
       assert.strictEqual(run.startJoin?.nodeID, 'n1-1');
       assert.strictEqual(run.endJoin?.nodeID, 'n1-1');
+    });
+
+    it('a short line whose ends would join the two nodes of one segment is that segment', () => {
+      // Like ODOT sidewalk `12262_1` in Albany (3.3 m): a diagonal beside 2.6 m of OSM sidewalk between
+      // two junctions, at too much of an angle to match it. Each end is in reach of the junction ahead
+      // of it. Accepted with both joins, it was a second way between the same two nodes.
+      enable([lineRule()]);
+      osmWay(1, [[-30, 0], [0, 0], [2.6, 0], [30, 0]], SIDEWALK);
+      for (const [id, nodeID, to] of [['w2', 'n1-1', [0, -20]], ['w3', 'n1-2', [2.6, 20]]]) {   // a crossing at each node
+        const far = new Rapid.OsmNode(context, { id: `${id}-far`, loc: loc(...to) });
+        editor.merge([far, new Rapid.OsmWay(context, { id: id, nodes: [nodeID, far.id], tags: CROSSING })]);
+      }
+
+      const a = conflation.getResult(ds, feature('a', [[-0.4, -1.1], [2.2, 1.0]], SIDEWALK));
+      assert.strictEqual(a.status, 'matched');
+      assert.deepEqual(a.runs.map(r => r.status), ['matched']);
+      assert.strictEqual(a.candidates[0]?.entityID, 'w1');
+
+      // With one end at its node, the line leaves from there, and is new: it keeps that join only.
+      const b = conflation.getResult(ds, feature('b', [[0.1, -0.3], [2.2, 1.6]], SIDEWALK));
+      assert.deepEqual(b.runs.map(r => r.status), ['unmatched']);
+      assert.strictEqual(b.runs[0].startJoin?.nodeID, 'n1-1');
+      assert.isUndefined(b.runs[0].endJoin);
+
+      // A longer line between the same two nodes goes somewhere else in between, and is new with both joins.
+      const c = conflation.getResult(ds, feature('c', [[-0.4, -1.1], [-8, -9], [2.2, 1.0]], SIDEWALK));
+      assert.deepEqual(c.runs.map(r => r.status), ['unmatched']);
+      assert.strictEqual(c.runs[0].startJoin?.nodeID, 'n1-1');
+      assert.strictEqual(c.runs[0].endJoin?.nodeID, 'n1-2');
+    });
+
+    it('a short line that ends on a way\'s end node, with its other end in reach of that way\'s first segment, joins the node only', () => {
+      // Like ODOT sidewalk `7985_1` in Albany (2.7 m): its end is on the end node of a way just accepted,
+      // and its start is 2.5 m from that way's first segment. Joined there too, with a new node a meter
+      // along, it was accepted as a second way along that meter.
+      enable([lineRule()]);
+      const w1 = osmWay(1, [[0.4, -2.7], [3.7, -0.7], [30, 15]], SIDEWALK);
+      const a = conflation.getResult(ds, feature('a', [[0, 0], [0.4, -2.7]], SIDEWALK));
+      assert.deepEqual(a.runs.map(r => r.status), ['unmatched']);
+      assert.strictEqual(a.runs[0].endJoin?.nodeID, w1.nodes[0]);
+      assert.isUndefined(a.runs[0].startJoin);
+      assert.isBelow(meters(a.runs[0].coords[0], loc(0, 0)), 0.01);   // and it isn't trimmed to that join either
     });
 
     it('what a join cuts off the end of a run is kept, to be drawn, and its samples aren\'t new', () => {
