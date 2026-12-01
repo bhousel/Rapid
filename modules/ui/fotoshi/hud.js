@@ -69,8 +69,8 @@ function swatch(kind, wireframe) {
             // Keep the cone and capture dot visually centered on the same
             // line as the HUD and legend labels; the larger radius makes the
             // bearing easier to read without changing the map marker.
-            '<path d="M13,11 L9,4.1 A8,8 0 0 1 17,4.1 Z" fill="' + pinYellow + '" fill-opacity="0.24" stroke="' + pinYellow + '" stroke-width="1.5" stroke-linejoin="round"/>' +
-            '<circle cx="13" cy="11" r="3.4" fill="' + markOrange + '" stroke="#FFFFFF" stroke-width="1.4"/></svg>';
+            '<path d="M13,11 L9,4.1 A8,8 0 0 1 17,4.1 Z" fill="' + pinYellow + '" fill-opacity="0.5" stroke="' + pinYellow + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+            '<circle cx="13" cy="11" r="3.4" fill="#FFB52B" stroke="#FFFFFF" stroke-width="1.4"/></svg>';
     }
     if (kind === 'osm') {
         // A mapped point keeps iD's own marker with its preset icon: the
