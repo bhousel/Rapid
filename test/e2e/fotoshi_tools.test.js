@@ -34,6 +34,20 @@ test('hosted Fotoshi review and OCR controls retain their layout, actions and Un
   await expect(viewer).toBeVisible();
   await expect(viewer.locator('.fotoshi-title')).toHaveText('Live OSM fixture');
   await expect(viewer.locator('.fotoshi-stage')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  await page.evaluate(() => {
+    const context = rapidContext, editor = context.systems.editor;
+    const nodes = [[-85.632,41.949],[-85.6318,41.949],[-85.6318,41.9492],[-85.632,41.9492]].map(loc => new Rapid.OsmNode(context, {loc}));
+    const building = new Rapid.OsmWay(context, { nodes: [...nodes.map(node => node.id), nodes[0].id], tags: { building: 'yes' } });
+    editor.perform(graph => {
+      for (const node of nodes) graph = graph.replace(node);
+      return graph.replace(building).commit();
+    });
+    editor.commit({stringID: 'fotoshi.attach_annotation'});
+    context.enter('select', {selection: [building.id]});
+  });
+  await expect(viewer).toBeVisible();
+  await expect(viewer.locator('.fotoshi-title')).toHaveText('Live OSM fixture');
+  expect(await page.evaluate(() => rapidContext.systems.photos.currPhotoID)).toBe('fixture-photo-a');
   await waitForIdle(page);
   expect(await page.evaluate(() => {
     const features = rapidContext.systems.gfx.scene.layers.get('fotoshi').features;
@@ -95,6 +109,18 @@ test('hosted Fotoshi review and OCR controls retain their layout, actions and Un
   expect(expanded.y + expanded.height).toBeLessThanOrEqual(page.viewportSize().height - 20);
   await viewer.locator('.fotoshi-minimize').click();
   expect(Math.abs((await viewer.boundingBox()).height - height)).toBeLessThanOrEqual(1);
+  await viewer.locator('.fotoshi-close').click();
+  await expect(viewer).toBeHidden();
+  await page.evaluate(() => rapidContext.behaviors.hover.emit('hoverchange', {target: {layerID: 'fotoshi', data: {id: 'fixture-photo-a'}}}));
+  await waitForIdle(page);
+  await expect(viewer).toBeHidden();
+  expect(await page.evaluate(() => {
+    const context = rapidContext;
+    return { photo: context.systems.photos.currPhotoID,
+      marker: context.systems.gfx.scene.layers.get('fotoshi').features.get('fotoshi-photo-fixture-photo-a')?.style?.marker?.image };
+  })).toEqual({photo: null, marker: 'rapid-fotoshi-camera'});
+  await page.evaluate(() => rapidContext.systems.photos.selectPhoto('fotoshi', 'fixture-photo-a'));
+  await expect(viewer).toBeVisible();
   await page.evaluate(() => {
     const context = rapidContext, service = context.services.mapillary;
     service.startAsync = async () => {};

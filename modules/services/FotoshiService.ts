@@ -136,7 +136,7 @@ export class FotoshiService extends AbstractSystem {
           if (photos.currPhotoLayerID === this.id && photos.currPhotoID && this.getImage(photos.currPhotoID)?.props.placeID === fid) return;
           const imageID = place.preview?.oid ?? place.images?.[0]?.oid;
           if (imageID) photos.selectPhoto(this.id, imageID);
-        } else if (photos.currPhotoLayerID === this.id) photos.hideViewer();
+        }
       });
     });
   }

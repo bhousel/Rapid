@@ -187,10 +187,11 @@ export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
         this.updateFeature(glow, frame, viewport, current ? selected : ordinary);
         this.retainFeature(glow, frame);
       }
-      if (feature.needsStyle) {
+      const cameraMarker = current ? 'rapid-fotoshi-camera-selected' : 'rapid-fotoshi-camera';
+      if (feature.needsStyle || feature.style?.marker?.image !== cameraMarker) {
         const color = current ? 0x57f21e : 0xffd400;
         const style: Partial<MatchedStyle> = {
-          marker: { image: current ? 'rapid-fotoshi-camera-selected' : 'rapid-fotoshi-camera', size: 20, color: 0xffffff, opacity: 1 },
+          marker: { image: cameraMarker, size: 20, color: 0xffffff, opacity: 1 },
           viewfield: { image: 'viewfield', color, opacity: current ? 0.18 : 0.5, scale: 1,
             angles: props.source.location_source === 'place' || props.ca === null ? [] : [props.ca] }
         };
