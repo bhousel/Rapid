@@ -1,7 +1,7 @@
 import { AbstractSystem } from './AbstractSystem.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
 import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong, geomTurnAlong } from '../geo/geom.ts';
-import { geomPathIntersections, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
+import { geomPathIntersections, projWorldToWgs84, vecAngle, vecDot, vecEqual, vecInterp, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
 import { PropMatcher } from '../lib/PropMatcher.ts';
 
@@ -21,6 +21,11 @@ import type { Vec2 } from '@rapid-sdk/math';
 const DEFAULT_MAX_ANGLE = 30;
 /** Lines are sampled at least this far apart (meters), so a `sameDist` of 0 still gives a usable spacing. */
 const MIN_SAMPLE_METERS = 1;
+/**
+ * A source line shorter than this (meters) is a stub: it has no heading worth comparing, so it's
+ * judged by distance alone. (Shorter than a rule's `sameDist`, if that's smaller still.)
+ */
+const STUB_METERS = 1;
 /** An end of a run snaps to an existing OSM node if it is within this distance (meters). */
 const JOIN_SNAP_METERS = 1;
 /** Where the status changes along a line, the boundary between runs is found to within this distance (meters). */
@@ -607,6 +612,7 @@ export class ConflationSystem extends AbstractSystem {
     const dist = geomLineDistances(source);
     const window = geoMetersToWorld(spacing, lat);   // the same heading window as the samples
     const distOf = (pos: { index: number; t: number }) => dist[pos.index] + pos.t * (dist[pos.index + 1] - dist[pos.index]);
+    const endEpsilon = geoMetersToWorld(BOUNDARY_METERS, lat);   // this close to an end of the line is at it
 
     // Where OSM data isn't loaded all along the line, it can't be triaged yet. The stretches the user
     // already accepted or ignored still drop out (e.g. right after a session is restored), so what's
@@ -654,6 +660,44 @@ export class ConflationSystem extends AbstractSystem {
       return coord;
     };
 
+    // Whether a point is past the end of a way, not beside it: the way's nearest point to it is its
+    // first or last node, and the point is further past that node than it is off to the side.
+    // `sameDist` is a tolerance to the side of a way. A way doesn't reach past its own end: if it did,
+    // whatever begins where a way ends, as every piece of a network does, would have its first meters
+    // "already mapped" (and a short piece all of it), by the piece before it.
+    // - A point as far to the side as past the end still counts as beside the way, so a line offset
+    //   from a way joins its end on a diagonal, not with a jog to the side. That also shares out the
+    //   outside of a corner where two ways meet: every point there is beside one of them.
+    // - Where another way goes straight on from the end node, the point is beside that way instead.
+    // - A line that begins or ends on the way's end node only touches it there (`atLineEnd`). A point
+    //   in the middle of a line that's on such a node is still beside the way: the line runs along it.
+    const isPastEndOf = (wayID: EntityID, coord: Vec2, atLineEnd: boolean): boolean => {
+      const way = graph.hasEntity(wayID) as OsmWay | undefined;
+      if (!way || way.isClosed() || way.nodes.length < 2) return false;
+      const coords = way.nodes.map(nodeID => coordOf(nodeID));
+      if (coords.some(c => !c)) return false;
+
+      const closest = vecProject(coord, coords as Vec2[]);
+      if (!closest) return false;
+      const n = coords.length;
+      // (Within a millimeter: world coordinates are large, so a point on the node projects a hair off it.)
+      const isAt = (c: Vec2) => vecLength(closest.point, c) * metersPerWorld < 0.001;
+      const [a, b] = (closest.index === 1 && isAt(coords[0]!)) ? [coords[0]!, coords[1]!]
+        : (closest.index === n - 1 && isAt(coords[n - 1]!)) ? [coords[n - 1]!, coords[n - 2]!]
+        : [undefined, undefined];
+      if (!a || !b) return false;
+
+      // How far past the end node the point is, along the way's last segment, and how far to the side
+      const ab = vecSubtract(a, b);
+      const abLength = Math.sqrt(vecDot(ab, ab));
+      const ap = vecSubtract(coord, a);
+      const pastMeters = vecDot(ap, ab) / abLength * metersPerWorld;
+      const sideMeters = Math.abs(ap[0] * ab[1] - ap[1] * ab[0]) / abLength * metersPerWorld;
+      if (pastMeters > sideMeters) return true;
+
+      return atLineEnd && vecLength(coord, a) * metersPerWorld <= BOUNDARY_METERS;
+    };
+
     const featureOf = (wayID: EntityID): OsmFeature | null => {
       let feature = features.get(wayID);
       if (feature === undefined) {
@@ -675,16 +719,21 @@ export class ConflationSystem extends AbstractSystem {
       return ok;
     };
 
-    // For each target feature that some rule says is the same at a point on the source line,
-    // finds its closest segment there. `heading` is the line's heading at the point, `turn` how much
-    // it turns around the point (in degrees), and `local` the directions of its own segments there.
-    const hitsAt = (coord: Vec2, heading: number, turn: number, local: number[]): Map<EntityID, BoxHit> => {
+    // For each target feature that some rule says is the same at a position on the source line,
+    // finds its closest segment there. `heading` is the line's heading at the position.
+    const hitsAt = (pos: LinePosition, heading: number): Map<EntityID, BoxHit> => {
+      const coord = pos.coord;
+      const d = distOf(pos);
+      const turn = turnAt(d);        // how much the line turns around the position, in degrees
+      const local = localAt(pos);    // the directions of its own segments there
+      const atLineEnd = d <= endEpsilon || d >= dist.at(-1)! - endEpsilon;
       const best = new Map<EntityID, BoxHit>();
       const query = {
         minX: coord[0] - queryR, minY: coord[1] - queryR,
         maxX: coord[0] + queryR, maxY: coord[1] + queryR
       };
       const segments = active.length ? editor.segmentsInBox(query, graph) : [];
+      const pastEnd = new Map<EntityID, boolean>();   // by wayID, for this position
 
       for (const seg of segments) {
         const wayID = seg.wayID;
@@ -696,6 +745,14 @@ export class ConflationSystem extends AbstractSystem {
         const b = coordOf(seg.edge[1]);
         if (!a || !b) continue;
 
+        // A way doesn't reach past its own end (see `isPastEndOf`).
+        let isPast = pastEnd.get(wayID);
+        if (isPast === undefined) {
+          isPast = isPastEndOf(wayID, coord, atLineEnd);
+          pastEnd.set(wayID, isPast);
+        }
+        if (isPast) continue;
+
         const entityID = feature.entity.id;
         const distance = (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
         const segmentAngle = vecAngle(a, b);
@@ -706,14 +763,16 @@ export class ConflationSystem extends AbstractSystem {
           const rule = active[r];
           if (!ruleAllows(r, feature)) continue;
 
-          // A source line shorter than `sameDist` (a stub) has no reliable heading, so it is judged
-          // by distance only. Many datasets are split into short edges at every junction.
+          // A stub (a source line under `STUB_METERS`) has no reliable heading, so it is judged by
+          // distance only. Many datasets are split into short edges at every junction. A longer
+          // short line keeps the angle test: a 2 m connector that meets a sidewalk at a right angle
+          // isn't that sidewalk.
           // Where the line turns by more than `sameAngle` within the heading's window, its heading is
           // the direction in between the two legs, which a target turning the same corner can't be
           // within `sameAngle` of. There the target is compared with the line's own segments instead.
           // (A line's ends have no turn, so they keep the heading: an end is where a line meets other
           // ways, and mustn't match the one it meets.)
-          const isStub = sourceMeters < rule.sameDist;
+          const isStub = sourceMeters < Math.min(rule.sameDist, STUB_METERS);
           const sameAngle = rule.sameAngle ?? DEFAULT_MAX_ANGLE;
           const ruleAngle = (turn > sameAngle) ? localAngle : angle;
           if (distance > rule.sameDist || (!isStub && ruleAngle > sameAngle)) continue;
@@ -748,7 +807,7 @@ export class ConflationSystem extends AbstractSystem {
     };
 
     for (const box of boxes) {
-      const best = hitsAt(box.coord, box.angle, turnAt(distOf(box)), localAt(box));
+      const best = hitsAt(box, box.angle);
 
       // Tally the candidates, then triage the box by its best target features.
       for (const h of best.values()) {
@@ -862,7 +921,7 @@ export class ConflationSystem extends AbstractSystem {
       while ((hi - lo) * metersPerWorld > BOUNDARY_METERS) {
         const mid = (lo + hi) / 2;
         const pos = geomPositionAlong(source, dist, mid);
-        const match = matchOf(pos.coord, hitsAt(pos.coord, geomHeadingAlong(source, dist, mid, window), turnAt(mid), localAt(pos)));
+        const match = matchOf(pos.coord, hitsAt(pos, geomHeadingAlong(source, dist, mid, window)));
         if (match.status === before.status) {
           lo = mid;
           loMatch = match;
@@ -1105,13 +1164,16 @@ export class ConflationSystem extends AbstractSystem {
 
     const join: JoinPoint = { wayID: wayID, coord: closest.point };
 
-    // `closest.index` is the index of the end of the closest segment.
+    // `closest.index` is the index of the end of the closest segment. Of its two nodes, the nearer one
+    // within snapping distance (on a short segment, both can be).
+    let snapMeters = JOIN_SNAP_METERS;
     for (const i of [closest.index - 1, closest.index]) {
       const nodeCoord = points[i];
-      if (nodeCoord && vecLength(nodeCoord, closest.point) * metersPerWorld <= JOIN_SNAP_METERS) {
+      const meters = nodeCoord ? vecLength(nodeCoord, closest.point) * metersPerWorld : Infinity;
+      if (meters <= snapMeters) {
+        snapMeters = meters;
         join.nodeID = nodeIDs[i];
         join.coord = nodeCoord;
-        break;
       }
     }
     if (!join.nodeID) {   // no node close enough, so a new one goes on this segment

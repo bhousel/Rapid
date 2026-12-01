@@ -2,7 +2,7 @@ import * as PIXI from 'pixi.js';
 import { AbstractPixiLayer } from './AbstractPixiLayer.ts';
 import { GeometryPart } from '../lib/GeometryPart.ts';
 import { PixiFeaturePoint } from './PixiFeaturePoint.ts';
-import { projWorldToWgs84, vecEqual } from '@rapid-sdk/math';
+import { projWorldToWgs84 } from '@rapid-sdk/math';
 
 import type { AbstractData } from '../data/AbstractData.ts';
 import type { AbstractPixiFeature } from './AbstractPixiFeature.ts';
@@ -152,7 +152,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
           this._renderMarker(`${prefix}-box${i}`, projWorldToWgs84(box.coord), kind, frame, viewport);
         });
 
-        this._cutsOf(d, result).forEach((loc, i) => {
+        this._cutsOf(result).forEach((loc, i) => {
           this._renderMarker(`${prefix}-cut${i}`, loc, 'cut', frame, viewport);
         });
 
@@ -174,28 +174,19 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
 
   /**
-   * Returns where a line is cut into runs: each end of a run that isn't an end of the line itself.
-   * That's where the status changes, where a run is trimmed to its join, and where a stretch the
-   * user accepted or ignored was cut out.
-   * @param d - The source line
-   * @param result - Its conflation result
+   * Returns where a line is cut into runs: each end of a run whose range starts or ends inside the
+   * line, where the status changes or a stretch the user accepted or ignored was cut out. Never at
+   * an end of the line itself, even where a run is trimmed to its join there.
+   * @param result - The line's conflation result
    * @return The cuts, in WGS84
    */
-  protected _cutsOf(d: AbstractData, result: ConflationResult): Vec2[] {
-    const runs = result.runs ?? [];
-    if (!runs.length) return [];
-
-    const coords = d.geoms.parts[0]?.orig?.coords as Vec2[] | undefined;
-    const first = coords?.[0];
-    const last = coords?.at(-1);
-    const isLineEnd = (loc: Vec2) => (!!first && vecEqual(loc, first, 1e-9)) || (!!last && vecEqual(loc, last, 1e-9));
-
+  protected _cutsOf(result: ConflationResult): Vec2[] {
     const cuts: Vec2[] = [];
-    for (const run of runs) {
+    for (const run of result.runs ?? []) {
       const start = run.coords[0];
       const end = run.coords.at(-1);
-      if (start && !isLineEnd(start)) cuts.push(start);
-      if (end && !isLineEnd(end)) cuts.push(end);
+      if (start && run.range[0] > 0) cuts.push(start);
+      if (end && run.range[1] < 1) cuts.push(end);
     }
     return cuts;
   }

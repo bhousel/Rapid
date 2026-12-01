@@ -280,9 +280,11 @@ Each candidate pair (new feature, OSM entity) gets these **measures**:
 every sidewalk that meets it. Without the angle test, the end of every sidewalk would look matched.
 Each `CoverageBox` already carries its `angle` for this reason.
 
-**Except for stubs.** A source line shorter than a rule's `sameDist` is judged by distance only for
-that rule (and its other conditions, like `sameKeys`, still apply). Its heading is unreliable: a
-1 cm line has a meaningless one. Network datasets like OSW split lines into an edge at every
+**Except for stubs.** A source line under 1 m long (`STUB_METERS`, or a rule's `sameDist` if that's
+smaller) is judged by distance only for that rule (and its other conditions, like `sameKeys`, still
+apply). Its heading is unreliable: a 1 cm line has a meaningless one. It used to be any line under
+`sameDist` (3 m), but a 2 m connector has a heading, and judged by distance alone it vanished as soon
+as the sidewalk it meets at a right angle was accepted. Network datasets like OSW split lines into an edge at every
 junction, curb ramp and crossing node, so stubs are common: in the agency sidewalk data we tested,
 about 9% of the lines are under 1 m and 2% under 10 cm. Stubs are never thrown away by length, since
 some short edges are real (a curb-ramp connector carrying tactile-paving information); one with
@@ -296,6 +298,40 @@ within `sameAngle` of it: such samples came out yellow at nearly every sharp cor
 is compared with the direction of the line's own segment instead (both segments, exactly on a
 vertex). Comparing by distance alone was tried first: the matched stretch then spread up to a meter
 back into a leg that's new, past the corner, and cut its run short.
+
+**A way doesn't reach past its own end.** `sameDist` is a tolerance to the *side* of a way. The
+distance to a way used to be to its nearest point, its end included, so every way reached `sameDist`
+past its end in all directions. But a network is made of pieces that begin where another ends: so
+the first 3 m of whatever follows a way were "already mapped" by it, and since a stretch under 3 m
+that's left over is absorbed, a short piece was all of it. Now a way counts for a sample only where
+the sample is beside it (`isPastEndOf`): not where the way's nearest point is its first or last node
+and the sample is further past that node than it is off to the side.
+- A sample as far to the side as past the end still counts, so a line offset from a way joins its end
+  on a diagonal, not with a jog to the side. That also shares out the outside of a corner where two
+  ways meet: every point there is beside one of them. And where another way goes straight on from
+  the end node, the sample is beside that way instead.
+- A line that begins or ends right on the way's end node (within 10 cm) only touches it: its end
+  sample doesn't count. A sample in the middle of a line that lands on such a node does: the line
+  runs along the way (an OSM sidewalk split in two, with a line lying on it).
+- "On the node" is compared within a millimeter: world coordinates are large enough that a point on
+  a node projects a hair off it.
+
+Found by accepting the pieces of an ODOT sidewalk around a cul-de-sac in Albany one after another
+(Nov 30 2026): each piece just accepted is an OSM way that ends where the next piece begins. A first
+version of the rule applied only at dead ends, to leave corners alone; then a piece vanished after
+its neighbor was snapped onto a junction. The corner case never needed the exception.
+
+**Measured by accepting lines one after another** (Nov 30 2026: the 350 new lines nearest that
+cul-de-sac, sidewalks and crossings, each accepted as the inspector does, walking along the network).
+What earlier accepts had done to each line by the time its turn came:
+
+| | Arrive whole | Part eaten | Vanished | Vanished, of those under 3 m |
+|---|---|---|---|---|
+| before | 147 of 347 (42%) | 125 | 75 | 36 of 52 |
+| a way doesn't reach past its end | 324 of 349 (93%) | 9 | 16 | 10 of 52 |
+| and stubs are under 1 m, not under `sameDist` | 331 of 350 (95%) | 10 | 9 | 3 of 53 |
+
+What's left is in Open Questions ("Accepting line after line: what's left").
 
 **Ends keep the heading.** A line's end has no turn to measure, so the angle test applies there as
 everywhere else, and it has to: an end is where a sidewalk meets other ways, at a T or a corner.
@@ -567,7 +603,8 @@ only for exactly matching nodes and validator fixes; autoconnect still runs afte
 where a crossing meets a sidewalk connects there, not with a new node on the crossing beside it
 (Albany, Nov 30 2026: the crossing was 1 m from the end, the junction 2.8 m). Around Albany, 31 of
 58 line ends joined a junction, 5 of them over a closer way, by at most 1.8 m. Otherwise the end
-joins the closest way, at a node of it if one is within 1 m of the point straight across.
+joins the closest way, at a node of it if one is within 1 m of the point straight across (the
+nearer of the segment's two nodes: on a short segment both can be).
 
 **Plumbing.** `ConflationSystem.getJoins(ds, datum)` returns `{ start, end }` for a run's data (a
 source line has no joins of its own). `UiRapidInspector` passes that to
@@ -635,8 +672,8 @@ every coverage box, colored by status (green matched, red unmatched, gray unknow
 box that didn't match but is absorbed into a matched run, `BoxMatch.absorbed`), with the circle
 within which it tests OSM features around it (translucent, same color; its radius is the largest
 `sameDist`, the result's `queryRadius`, so with one rule it's exactly the test); a magenta square at
-every cut, where a run ends somewhere other than its line's ends (a change of status, a trim to a
-join, or a stretch the user acted on); and a larger blue dot at every join point. The circles overlap
+every cut, where the line is divided into runs (a change of status, or a stretch the user acted on;
+never at the line's own ends, even where a run is trimmed to its join there); and a larger blue dot at every join point. The circles overlap
 like a heatmap. They're sprites of a 100 px filled circle (`filled-circle` in
 `PixiTextures`) scaled to size, not features. The dots draw in a new `debug-over` scene group, above
 the basemap, so lines don't hide them.
@@ -770,7 +807,9 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
 - **Minimum run length.** A run that isn't matched, is shorter than the sample spacing, and sits next
   to a matched run is treated as matched.
 - **No minimum line length; stubs are judged by distance only.** Short source lines are kept (some
-  are real, like curb-ramp connectors), but a line shorter than `sameDist` skips the angle test.
+  are real, like curb-ramp connectors), but a line under 1 m skips the angle test (Nov 30 2026: it
+  was any line under `sameDist`).
+- **A way doesn't reach past its own end** (Nov 30 2026): `sameDist` is to the side. See above.
 - **At a sharp turn, the line's own segments, not its heading; at the ends, the heading** (Nov 30
   2026, measured on the Albany data). See "Where the line turns a corner" above.
 - **Runs are trimmed to their joins,** so an accepted run ends where it connects.
@@ -816,11 +855,25 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
 - **Polygon threshold.** Is intersection ÷ smaller area the right overlap measure for buildings?
 - **Data mapping: require or warn?** Should conflation refuse to run without a data mapping, or run
   and show a warning in the settings UI?
-- **Stubs next to a matching line.** Because stubs are judged by distance only, a real stub that sits
-  within `sameDist` of an allowed target (e.g. a 2 m curb-ramp connector running from an OSM sidewalk
-  to the curb, tagged like a sidewalk) counts as already mapped. Options: skip the angle test only
-  where the heading is truly meaningless (well under 1 m), or tell such stubs apart by tags with
-  `sameKeys` or `target.props`.
+- **Stubs next to a matching line.** Stubs are judged by distance only, so one within `sameDist` of an
+  allowed target counts as already mapped. Since Nov 30 2026 that's only lines under 1 m (a 2 m
+  curb-ramp connector off the side of a sidewalk has a heading, and is new). Left: the ones under a
+  meter, which could be told apart by tags with `sameKeys` or `target.props`.
+- **Accepting line after line: what's left.** Of 350 lines accepted in turn (see "Measured by
+  accepting lines one after another"), 19 still arrive eaten or gone, in three groups:
+  - *A join moved the neighbor's end* (about 6). An accepted line's end can be pulled up to `sameDist`
+    onto a node or a junction. The stretched way then lies over the first meters of the next piece,
+    which match it, rightly. But what's left of a short piece (under the sample spacing) is then
+    absorbed, and the piece is gone: e.g. 1.9 m of a 4.7 m piece covered, 2.8 m dropped. Ideas: absorb
+    a short unmatched stretch only into a matched one much longer than it (it's meant for a bad sample
+    at the end of a long match); or pull an end less far when a piece of the same dataset begins there.
+  - *The other dataset* (about 10): a crossing's end beside a sidewalk just accepted, or the reverse.
+    The "defining key" question above.
+  - *Stubs under a meter at a right angle* (2).
+  - Considered, not done: never matching a line against ways accepted from its own dataset in this
+    session. It would cover the first group, but only until the session ends (tomorrow the same ways
+    are plain OSM data), and where a join has bridged the gap that a stub fills, the stub would stay
+    new and be accepted as a spur along the bridge.
 - **Merging short edges.** Network data split at every node loses context when matched edge by edge.
   Matching chains of consecutive edges with the same tags might be more robust.
 - **The default rule's `sameKeys: ['highway']` is a stopgap.** With no tag conditions, a line was
@@ -832,6 +885,13 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   something else. OSM has no fixed list of these. The presets come closest: if a single `k=v` tag
   matches a preset, `k` is a defining key. So the list would be owned by `SchemaSystem` and change
   with the presets, and `sameKeys` would need a way to say "the defining key, whatever it is".
+  Matching and joining would then need conditions of their own: a sidewalk should match only a
+  sidewalk, but still join any footway at its ends. Test cases from Albany (Nov 30 2026): of 20
+  short matched stretches at line ends, 11 matched a different kind of way (7 sidewalk ends beside
+  a crossing, e.g. ODOT `sdot_Pedestrian_Sidewalks_12041_1`; 4 crossing ends beside a sidewalk), and
+  7 were real overlaps of a sidewalk with a sidewalk. The edits come out right either way (the
+  cut's join lands on the junction or the crossing's own end), but the cut-off stretch is wrongly
+  "already mapped", and absorbing short matched stretches instead would break the real overlaps.
 - **Which graph.** Stable is used. Is there a case where conflation must reflect edits still in
   progress (staging)? Since graph-geometry step 9, searching staging instead is a one-argument change.
 

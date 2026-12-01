@@ -418,7 +418,17 @@ describe('ConflationSystem', () => {
       assert.isAbove(meters(run.coords.at(-1), loc(...along(0, 1))), 0.5);
     });
 
-    it('a stub shorter than sameDist is judged by distance only, since its heading means nothing', () => {
+    it('a short connector that meets a sidewalk at a right angle isn\'t that sidewalk', () => {
+      // 2 m long: short, but long enough to have a heading. (Judged by distance alone, as lines under
+      // `sameDist` once were, it vanished as soon as the sidewalk it connects to was accepted.)
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
+      const connector = conflation.getResult(ds, feature('c', [[50, 0], [50, 2]], SIDEWALK));
+      assert.strictEqual(connector.status, 'unmatched');
+      assert.deepEqual(connector.runs.map(r => r.status), ['unmatched']);
+    });
+
+    it('a stub, under a meter long, is judged by distance only, since its heading means nothing', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
 
@@ -727,6 +737,95 @@ describe('ConflationSystem', () => {
       const i = nodes.indexOf(way.first());
       assert.isAbove(i, -1, 'the run joins the hairpin');
       assert.deepEqual([nodes[i - 1], nodes[i + 1]], ['n1-2', 'n1-3'], 'on the return side, 0.1 m away, not the way out, 0.3 m away');
+    });
+
+    it('a way that dead-ends near a line isn\'t beside it, so a line that continues it isn\'t cut', () => {
+      // Like accepting the pieces of an ODOT sidewalk one after another in Albany: the piece just
+      // accepted is an OSM way now, ending where the next piece begins. The next piece's first meters
+      // are within 3 m of that end, but the way doesn't go on beside them.
+      enable([lineRule()]);
+      const w1 = osmWay(1, [[-30, 0], [0, 0]], SIDEWALK);
+      const a = feature('a', [[0, 0], [9.5, 0]], SIDEWALK);
+      const result = conflation.getResult(ds, a);
+      assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
+      assert.deepEqual(result.runs[0].range, [0, 1]);
+      assert.strictEqual(result.runs[0].startJoin?.nodeID, w1.nodes.at(-1));   // joined where it ends
+    });
+
+    it('a short line that only touches the end of a way isn\'t beside it, so it doesn\'t disappear', () => {
+      // Like ODOT sidewalk `15586_1` in Albany, 4.7 m long, after the piece before it was accepted: its
+      // first sample is on that way's end node, 0 m away. If that counted, the 2.35 m left over would be
+      // too short to be new, and the whole line would come out already mapped.
+      enable([lineRule()]);
+      const w1 = osmWay(1, [[-30, 0], [0, 0]], SIDEWALK);
+      const a = feature('a', [[0, 0], [4.7, 0]], SIDEWALK);
+      const result = conflation.getResult(ds, a);
+      assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
+      assert.deepEqual(result.runs[0].range, [0, 1]);
+      assert.isBelow(meters(result.runs[0].coords[0], loc(0, 0)), 0.001);   // starts where the line does
+      assert.strictEqual(result.runs[0].startJoin?.nodeID, w1.nodes.at(-1));
+    });
+
+    it('…also with real coordinates, where a point on the end node projects a hair off it', () => {
+      // ODOT `16979_1` in Albany, accepted (an OSM way now), and `15586_1`, which begins at its end.
+      // World coordinates are large, so the point on the node doesn't project exactly onto it.
+      enable([lineRule()]);
+      const wayLocs = [[-123.0988773, 44.6252385], [-123.098867, 44.6252421], [-123.0988571, 44.6252463],
+        [-123.0988478, 44.6252511], [-123.098839, 44.6252564], [-123.0988309, 44.6252622],
+        [-123.0988234, 44.6252684], [-123.0988182, 44.6252737]];
+      const nodes = wayLocs.map((l, i) => new Rapid.OsmNode(context, { id: `n9-${i}`, loc: l }));
+      editor.merge([...nodes, new Rapid.OsmWay(context, { id: 'w9', nodes: nodes.map(n => n.id), tags: SIDEWALK })]);
+
+      const lineLocs = [[-123.0988182, 44.6252737], [-123.0988167, 44.6252751], [-123.0988121, 44.6252798],
+        [-123.0988078, 44.6252846], [-123.098804, 44.6252896], [-123.0988006, 44.6252948],
+        [-123.0987976, 44.6253001], [-123.098795, 44.6253055], [-123.0987929, 44.625311], [-123.0987928, 44.6253112]];
+      const geojson = { type: 'Feature', id: 'b', properties: SIDEWALK, geometry: { type: 'LineString', coordinates: lineLocs } };
+      const b = new Rapid.GeoJSONData(context, { id: 'b', spatialID: 'test', datasetID: 'test', geojson: geojson });
+
+      const result = conflation.getResult(ds, b);
+      assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
+      assert.strictEqual(result.runs[0].startJoin?.nodeID, 'n9-7');
+    });
+
+    it('a way that ends at a junction doesn\'t reach past its end either, so the piece after it stays', () => {
+      // Like ODOT `16976_1` in Albany (3.2 m): the piece before it was accepted and snapped onto an OSM
+      // junction node, so its way doesn't end at a dead end. This piece goes straight on from there.
+      enable([lineRule()]);
+      osmWay(1, [[-30, 0], [0, 0]], SIDEWALK);
+      const w2 = new Rapid.OsmWay(context, { id: 'w2', nodes: ['n1-1', 'n2-1'], tags: SIDEWALK });   // off to the side
+      editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(0, -30) }), w2]);
+
+      const a = feature('a', [[0.4, 0.2], [3.6, 0.2]], SIDEWALK);
+      const result = conflation.getResult(ds, a);
+      assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
+      assert.deepEqual(result.runs[0].range, [0, 1]);
+      assert.strictEqual(result.runs[0].startJoin?.nodeID, 'n1-1');   // it joins the junction
+    });
+
+    it('a line lying along a sidewalk that is split into two ways matches across the split', () => {
+      // One sample lands right on the node the two ways share. It's in the middle of the line, which
+      // runs along both ways, so it's beside them, not past their ends.
+      enable([lineRule()]);
+      osmWay(1, [[-30, 0], [0, 0]], SIDEWALK);
+      const w2 = new Rapid.OsmWay(context, { id: 'w2', nodes: ['n1-1', 'n2-1'], tags: SIDEWALK });
+      editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(30, 0) }), w2]);
+
+      const a = feature('a', [[-20, 0], [20, 0]], SIDEWALK);
+      const result = conflation.getResult(ds, a);
+      assert.deepEqual(result.runs.map(r => r.status), ['matched']);
+      assert.isTrue(result.boxes.every(b => b.status === 'matched'));
+    });
+
+    it('where two OSM ways meet at a corner, a line around the outside of it still matches', () => {
+      // Each way ends at the corner, but the corner node is shared, so the sidewalk goes on around it.
+      enable([lineRule()]);
+      osmWay(1, [[-30, 0], [0, 0]], SIDEWALK);
+      const w2 = new Rapid.OsmWay(context, { id: 'w2', nodes: ['n1-1', 'n2-1'], tags: SIDEWALK });
+      editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(0, 30) }), w2]);
+      const a = feature('a', [[-30, -1], [1, -1], [1, 30]], SIDEWALK);
+      const result = conflation.getResult(ds, a);
+      assert.deepEqual(result.runs.map(r => r.status), ['matched']);
+      assert.notInclude(result.boxes.map(b => b.status), 'unmatched');
     });
 
     it('a line end joins a junction of OSM ways in reach, even where another way is closer', () => {
