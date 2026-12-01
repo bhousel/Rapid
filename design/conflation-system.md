@@ -331,6 +331,21 @@ What earlier accepts had done to each line by the time its turn came:
 | a way doesn't reach past its end | 324 of 349 (93%) | 9 | 16 | 10 of 52 |
 | and stubs are under 1 m, not under `sameDist` | 331 of 350 (95%) | 10 | 9 | 3 of 53 |
 
+That table counts a line as whole if all of it was still offered. Accepting it is another matter:
+13 of those 331 made nothing at all (both ends joined the same node), and others left nodes in the
+same place that weren't shared. So the test now also accepts each line and looks at the ways. With
+the join rules under "Accepting and joining" and the measured absorbing (Nov 30 2026, same 350 lines):
+
+| | Whole, and accepting adds a way | Accepting adds nothing | Part eaten | Vanished, 1 m and up | Vanished, under 1 m | Lines that touch share a node |
+|---|---|---|---|---|---|---|
+| before | 318 | 13 | 10 | 7 | 2 | 246 of 268 (92%) |
+| after | 318 | 0 | 12 | 5 | 15 | 267 of 272 (98%) |
+
+The 15 under a meter are mostly the dataset's segments of a few centimeters where lines meet, now
+"already mapped" at the node that's there (before, most were offered, and accepting them added
+nothing). In both builds every line that left no way is bridged: the lines at its two ends are
+connected to each other within a few meters, so no accepted sidewalk has a hole in it.
+
 What's left is in Open Questions ("Accepting line after line: what's left").
 
 **Ends keep the heading.** A line's end has no turn to measure, so the angle test applies there as
@@ -392,7 +407,17 @@ already-mapped feature.
 
 **Short runs are absorbed.** A run that isn't matched, is shorter than the sample spacing, and sits next to a
 matched run is treated as matched. These are almost always misalignment at the ends of a match,
-such as a new sidewalk that overshoots the OSM one by a meter or two.
+such as a new sidewalk that overshoots the OSM one by a meter or two. And a gap that short is closed
+by the join of whatever continues from there.
+
+The run is measured between its boundaries (found to 10 cm, see below), not between its samples.
+Until Nov 30 2026 it was the distance between the first and last sample that didn't match, so one
+sample counted as 0 m and two as their spacing, whatever they stood for: a 20 cm tail and 4.7 m of
+sidewalk past the end of an OSM way were both absorbed. Around Albany (1,840 lines, before any
+accept), the stretches left over at the ends of matches come in two groups with nothing in between:
+23 under 2 m, which stay absorbed, and 7 of 3 to 5 m, which are now offered. Tried first, and
+dropped: absorbing a stretch only into a matched one several times its length. A ratio counted in
+samples un-hides the 20 cm tails of short lines before it shows a 4.7 m stretch beside a long match.
 
 ### Match records
 
@@ -605,6 +630,27 @@ where a crossing meets a sidewalk connects there, not with a new node on the cro
 58 line ends joined a junction, 5 of them over a closer way, by at most 1.8 m. Otherwise the end
 joins the closest way, at a node of it if one is within 1 m of the point straight across (the
 nearer of the segment's two nodes: on a short segment both can be).
+**The end of a way, within 1 m, counts like a junction** (Nov 30 2026): a line that ends where
+another line ends continues it. Without this, a piece accepted next to a loose end joined the
+junction 2 m further on instead, and left the loose end beside the new way.
+**The two joins can't use up the line between them** (Nov 30 2026). A short line can have one node
+in reach of both its ends: a 4.7 m connector that passes 0.65 m from a corner's junction (ODOT
+`6000_1`), or a 1.2 m piece whose far end sits on the end node of the way just accepted, the only
+way in reach of its near end too (`16975_1`). Joined at both ends to that node, the first was
+accepted as a loop and the second as nothing. So where the two joins would leave nothing of the
+line between them (under 10 cm), the end farther from what it joins gives up its join.
+**A line shorter than the snapping distance (1 m), with one existing node within that distance of
+both its ends, is that node**: it's already mapped. This dataset has segments of a few centimeters
+where lines meet, and once a way ends there, accepting one would add a second node in the same place.
+
+*Considered, not done: ends that only join what's ahead of them* (Nov 30 2026). It reads well (an
+end shouldn't reach back along its own line), and it fixes both cases above. But against OSM data
+the target is behind the end as often as not, and rightly: where OSM has a corner as one node and
+the dataset has a small hub of connectors a meter or two away, a line arriving at the hub runs over
+or beside the OSM junction just before it ends, and joining there (and trimming the last meter) is
+what connects it. Around Albany, 21 of 76 end joins were to something more than 1 m away and
+behind the end (16 by a looser test, more behind than beside); the ones looked at were all of that
+kind. In accept chains it made no difference either way.
 
 **Plumbing.** `ConflationSystem.getJoins(ds, datum)` returns `{ start, end }` for a run's data (a
 source line has no joins of its own). `UiRapidInspector` passes that to
@@ -793,6 +839,10 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
 - Real-data cases, rebuilt synthetically: a run whose join snapped to a node behind a corner is
   trimmed to end beside that node; a 1 cm stub at a junction is already mapped (distance only), and
   a stub with nothing nearby is still new.
+- Joins, from accepting lines one after another in Albany: an end joins the end of a way it touches
+  before a junction further on; a short line with one junction in reach of both ends joins it once;
+  a line whose far end is the nearest thing to its near end joins at the far end only; a line of a
+  few centimeters at an existing node is that node.
 
 ## Resolved Decisions (from review)
 
@@ -805,7 +855,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
 - **Lines come first.** Points and polygons follow the same pipeline later.
 - **Triage uses limits per box, not thresholds on a score** (decided during Step 3, see [Scoring](#scoring)).
 - **Minimum run length.** A run that isn't matched, is shorter than the sample spacing, and sits next
-  to a matched run is treated as matched.
+  to a matched run is treated as matched. Measured between its boundaries since Nov 30 2026.
 - **No minimum line length; stubs are judged by distance only.** Short source lines are kept (some
   are real, like curb-ramp connectors), but a line under 1 m skips the angle test (Nov 30 2026: it
   was any line under `sameDist`).
@@ -860,20 +910,23 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   curb-ramp connector off the side of a sidewalk has a heading, and is new). Left: the ones under a
   meter, which could be told apart by tags with `sameKeys` or `target.props`.
 - **Accepting line after line: what's left.** Of 350 lines accepted in turn (see "Measured by
-  accepting lines one after another"), 19 still arrive eaten or gone, in three groups:
-  - *A join moved the neighbor's end* (about 6). An accepted line's end can be pulled up to `sameDist`
-    onto a node or a junction. The stretched way then lies over the first meters of the next piece,
-    which match it, rightly. But what's left of a short piece (under the sample spacing) is then
-    absorbed, and the piece is gone: e.g. 1.9 m of a 4.7 m piece covered, 2.8 m dropped. Ideas: absorb
-    a short unmatched stretch only into a matched one much longer than it (it's meant for a bad sample
-    at the end of a long match); or pull an end less far when a piece of the same dataset begins there.
-  - *The other dataset* (about 10): a crossing's end beside a sidewalk just accepted, or the reverse.
+  accepting lines one after another"), 17 of a meter or more still arrive eaten or gone. None leaves
+  a hole (the lines around each are connected), so this is about geometry that's lost or simplified:
+  - *The other dataset* (10): a crossing's end beside a sidewalk just accepted, or the reverse.
     The "defining key" question above.
-  - *Stubs under a meter at a right angle* (2).
+  - *A join moved the neighbor's end* (6). An accepted line's end can be pulled up to `sameDist`
+    onto a node or a junction, and trimmed back along itself to get there (ends moved 1.2 to 4.7 m).
+    The stretched way then lies over the first meters of the next piece, which match it, rightly,
+    and under 3 m of what's left is absorbed. Idea: pull an end less far when a piece of the same
+    dataset begins there.
+  - *One 3.6 m piece at a right angle* to the way it touches, matched at its middle sample.
+  - A hub connector (ODOT `6000_1`) is in the second group or accepted as a spur, depending on the
+    order. It could be called already mapped instead: all of it is within reach of one junction.
   - Considered, not done: never matching a line against ways accepted from its own dataset in this
-    session. It would cover the first group, but only until the session ends (tomorrow the same ways
+    session. It would cover the second group, but only until the session ends (tomorrow the same ways
     are plain OSM data), and where a join has bridged the gap that a stub fills, the stub would stay
     new and be accepted as a spur along the bridge.
+  - The stress test that measures this isn't in the repo yet.
 - **Merging short edges.** Network data split at every node loses context when matched edge by edge.
   Matching chains of consecutive edges with the same tags might be more robust.
 - **The default rule's `sameKeys: ['highway']` is a stopgap.** With no tag conditions, a line was

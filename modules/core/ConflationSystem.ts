@@ -7,7 +7,7 @@ import { PropMatcher } from '../lib/PropMatcher.ts';
 
 import type { AbstractData } from '../data/AbstractData.ts';
 import type { Context } from '../Context.ts';
-import type { CoverageBox, LinePosition } from '../geo/geom.ts';
+import type { LinePosition } from '../geo/geom.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { GeometryPart } from '../lib/GeometryPart.ts';
 import type { Graph } from '../lib/Graph.ts';
@@ -806,6 +806,59 @@ export class ConflationSystem extends AbstractSystem {
       return dirs;
     };
 
+    // A line end that isn't next to an already-mapped stretch can still join a target line that some
+    // rule allows, within that rule's `sameDist` and at any angle. This is how an accepted crossing
+    // connects to the sidewalks at its ends. `sameKeys` applies here too, so a sidewalk whose rule
+    // says the `highway` must be the same only joins highways, never a stream it ends beside.
+    // A junction in reach (a node of two or more OSM ways, on a way a rule allows) is joined before
+    // the closest way, even when that way is closer: a line that ends near where a crossing meets a
+    // sidewalk should connect there, not with a new node on the crossing beside it.
+    // The end of a way, within snapping distance, counts like a junction: a line that ends where
+    // another line ends continues it, even with a junction a little further on.
+    const endJoinMeters = Math.max(0, ...active.map(rule => rule.sameDist));
+    const endJoinAt = (coord: Vec2): JoinPoint | undefined => {
+      if (endJoinMeters <= 0) return undefined;
+      const r = geoMetersToWorld(endJoinMeters, lat);
+      const query = { minX: coord[0] - r, minY: coord[1] - r, maxX: coord[0] + r, maxY: coord[1] + r };
+
+      let bestWayID: EntityID | undefined;
+      let bestDistance = Infinity;
+      let junction: JoinPoint | undefined;
+      let junctionDistance = Infinity;
+      for (const seg of editor.segmentsInBox(query, graph)) {
+        const feature = featureOf(seg.wayID);
+        if (feature?.geometry !== 'line') continue;
+
+        const a = coordOf(seg.edge[0]);
+        const b = coordOf(seg.edge[1]);
+        if (!a || !b) continue;
+
+        // The segment's ends that are junctions
+        for (const [nodeID, nodeCoord] of [[seg.edge[0], a], [seg.edge[1], b]] as const) {
+          const distance = vecLength(coord, nodeCoord) * metersPerWorld;
+          if (distance >= junctionDistance) continue;
+          if (!active.some((rule, i) => distance <= rule.sameDist && ruleAllows(i, feature))) continue;
+          const node = graph.hasEntity(nodeID);
+          if (!node) continue;
+          const way = graph.hasEntity(seg.wayID) as OsmWay | undefined;
+          const isWayEnd = !!way && !way.isClosed() && (way.first() === nodeID || way.last() === nodeID);
+          const isJunction = graph.parentWays(node).length >= 2;
+          if (!isJunction && !(isWayEnd && distance <= JOIN_SNAP_METERS)) continue;
+
+          junctionDistance = distance;
+          junction = { wayID: seg.wayID, coord: nodeCoord, nodeID: nodeID };
+        }
+
+        const distance = (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
+        if (distance >= bestDistance) continue;
+        if (!active.some((rule, i) => distance <= rule.sameDist && ruleAllows(i, feature))) continue;
+
+        bestDistance = distance;
+        bestWayID = seg.wayID;
+      }
+      return junction ?? this._joinPoint(bestWayID, coord, graph, coordOf, metersPerWorld);
+    };
+
     for (const box of boxes) {
       const best = hitsAt(box, box.angle);
 
@@ -819,6 +872,26 @@ export class ConflationSystem extends AbstractSystem {
         tallies.set(h.entityID, tally);
       }
       boxMatches.push(matchOf(box.coord, best));
+    }
+
+    // A line shorter than the snapping distance, with one existing node within that distance of both its
+    // ends, is that node: accepting it would add a second node in the same place, and a way of no real
+    // length between them.
+    if (sourceMeters < JOIN_SNAP_METERS && boxMatches.every(match => match.status === 'unmatched')) {
+      const startJoin = endJoinAt(source[0]);
+      const endJoin = endJoinAt(source.at(-1)!);
+      const startMeters = startJoin ? vecLength(startJoin.coord, source[0]) * metersPerWorld : Infinity;
+      const endMeters = endJoin ? vecLength(endJoin.coord, source.at(-1)!) * metersPerWorld : Infinity;
+      if (startJoin?.nodeID && startJoin.nodeID === endJoin?.nodeID && Math.max(startMeters, endMeters) <= JOIN_SNAP_METERS) {
+        const wayID = startJoin.wayID;
+        const entityID = featureOf(wayID)?.entity.id ?? wayID;
+        for (const match of boxMatches) {
+          match.status = 'matched';
+          match.entityIDs = [entityID];
+          match.wayIDs = [wayID];
+        }
+        tallies.set(entityID, { count: boxMatches.length, distance: startMeters + endMeters, angle: 0, wayIDs: new Set<EntityID>([wayID]) });
+      }
     }
 
     // Score: the share of boxes that are already mapped.
@@ -850,79 +923,27 @@ export class ConflationSystem extends AbstractSystem {
     }
     candidates.sort((a, b) => b.score - a.score);
 
-    // A line end that isn't next to an already-mapped stretch can still join a target line that some
-    // rule allows, within that rule's `sameDist` and at any angle. This is how an accepted crossing
-    // connects to the sidewalks at its ends. `sameKeys` applies here too, so a sidewalk whose rule
-    // says the `highway` must be the same only joins highways, never a stream it ends beside.
-    // A junction in reach (a node of two or more OSM ways, on a way a rule allows) is joined before
-    // the closest way, even when that way is closer: a line that ends near where a crossing meets a
-    // sidewalk should connect there, not with a new node on the crossing beside it.
-    const endJoinMeters = Math.max(0, ...active.map(rule => rule.sameDist));
-    const endJoinAt = (coord: Vec2): JoinPoint | undefined => {
-      if (endJoinMeters <= 0) return undefined;
-      const r = geoMetersToWorld(endJoinMeters, lat);
-      const query = { minX: coord[0] - r, minY: coord[1] - r, maxX: coord[0] + r, maxY: coord[1] + r };
-
-      let bestWayID: EntityID | undefined;
-      let bestDistance = Infinity;
-      let junction: JoinPoint | undefined;
-      let junctionDistance = Infinity;
-      for (const seg of editor.segmentsInBox(query, graph)) {
-        const feature = featureOf(seg.wayID);
-        if (feature?.geometry !== 'line') continue;
-
-        const a = coordOf(seg.edge[0]);
-        const b = coordOf(seg.edge[1]);
-        if (!a || !b) continue;
-
-        // The segment's ends that are junctions
-        for (const [nodeID, nodeCoord] of [[seg.edge[0], a], [seg.edge[1], b]] as const) {
-          const distance = vecLength(coord, nodeCoord) * metersPerWorld;
-          if (distance >= junctionDistance) continue;
-          if (!active.some((rule, i) => distance <= rule.sameDist && ruleAllows(i, feature))) continue;
-          const node = graph.hasEntity(nodeID);
-          if (!node || graph.parentWays(node).length < 2) continue;
-
-          junctionDistance = distance;
-          junction = { wayID: seg.wayID, coord: nodeCoord, nodeID: nodeID };
-        }
-
-        const distance = (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
-        if (distance >= bestDistance) continue;
-        if (!active.some((rule, i) => distance <= rule.sameDist && ruleAllows(i, feature))) continue;
-
-        bestDistance = distance;
-        bestWayID = seg.wayID;
-      }
-      return junction ?? this._joinPoint(bestWayID, coord, graph, coordOf, metersPerWorld);
-    };
-
-    // Runs.
-    const ranges = this._lineRanges(boxMatches, boxes, source, metersPerWorld, spacing);
-    for (const range of ranges) {
-      for (let i = range.start; i <= range.end; i++) {
-        if (boxMatches[i].status !== range.status) boxMatches[i].absorbed = true;
-      }
-    }
-
     // Samples are a spacing apart, so where the status changes between two of them, find where it
     // changes more precisely: test points in between, halving the gap until it is under BOUNDARY_METERS.
     // Each boundary is on the already-mapped side, if there is one, so that a run that isn't mapped
     // reaches exactly to where the mapped stretch ends, and joins it there.
-    const boundaries: RunBoundary[] = [];   // `boundaries[i]` is between `ranges[i]` and `ranges[i + 1]`
-    for (let i = 0; i < ranges.length - 1; i++) {
-      const before = ranges[i];
-      const after = ranges[i + 1];
-      let lo = distOf(boxes[before.end]);
-      let hi = distOf(boxes[after.start]);
-      let loMatch = boxMatches[before.end];
-      let hiMatch = boxMatches[after.start];
+    const found = new Map<number, RunBoundary>();   // by the index of the sample before the boundary
+    const boundaryAfter = (i: number): RunBoundary => {
+      let boundary = found.get(i);
+      if (boundary) return boundary;
+
+      const beforeStatus = boxMatches[i].status;
+      const afterStatus = boxMatches[i + 1].status;
+      let lo = distOf(boxes[i]);
+      let hi = distOf(boxes[i + 1]);
+      let loMatch = boxMatches[i];
+      let hiMatch = boxMatches[i + 1];
 
       while ((hi - lo) * metersPerWorld > BOUNDARY_METERS) {
         const mid = (lo + hi) / 2;
         const pos = geomPositionAlong(source, dist, mid);
         const match = matchOf(pos.coord, hitsAt(pos, geomHeadingAlong(source, dist, mid, window)));
-        if (match.status === before.status) {
+        if (match.status === beforeStatus) {
           lo = mid;
           loMatch = match;
         } else {
@@ -931,14 +952,32 @@ export class ConflationSystem extends AbstractSystem {
         }
       }
 
-      if (before.status === 'matched') {
-        boundaries.push({ pos: geomPositionAlong(source, dist, lo), match: loMatch });
-      } else if (after.status === 'matched') {
-        boundaries.push({ pos: geomPositionAlong(source, dist, hi), match: hiMatch });
+      if (beforeStatus === 'matched') {
+        boundary = { pos: geomPositionAlong(source, dist, lo), match: loMatch };
+      } else if (afterStatus === 'matched') {
+        boundary = { pos: geomPositionAlong(source, dist, hi), match: hiMatch };
       } else {
-        boundaries.push({ pos: geomPositionAlong(source, dist, (lo + hi) / 2) });
+        boundary = { pos: geomPositionAlong(source, dist, (lo + hi) / 2) };
+      }
+      found.set(i, boundary);
+      return boundary;
+    };
+
+    // Runs. A stretch is measured between its boundaries, not between its samples: one sample that
+    // didn't match can stand for a few centimeters at the end of the line, or for several meters.
+    const total = dist.at(-1)!;
+    const lengthOf = (range: BoxRange): number => {
+      const start = (range.start > 0) ? distOf(boundaryAfter(range.start - 1).pos) : 0;
+      const end = (range.end < boxes.length - 1) ? distOf(boundaryAfter(range.end).pos) : total;
+      return (end - start) * metersPerWorld;
+    };
+    const ranges = this._lineRanges(boxMatches, lengthOf, spacing);
+    for (const range of ranges) {
+      for (let i = range.start; i <= range.end; i++) {
+        if (boxMatches[i].status !== range.status) boxMatches[i].absorbed = true;
       }
     }
+    const boundaries = ranges.slice(0, -1).map(range => boundaryAfter(range.end));   // `boundaries[i]` is between `ranges[i]` and `ranges[i + 1]`
 
     const toWgs84 = (coords: Vec2[]) => coords.map(coord => projWorldToWgs84(coord));
     const lineWayOf = (match: BoxMatch | undefined): EntityID | undefined =>
@@ -948,7 +987,6 @@ export class ConflationSystem extends AbstractSystem {
     // so they drop out even when the line matches again afterward (it now matches what was accepted).
     // A run cut this way doesn't join anything where it was cut, and a sliver left over shorter than
     // the sample spacing is dropped, like the short runs in `_lineRanges`.
-    const total = dist.at(-1)!;
     const fracOf = (pos: { index: number; t: number }) => (total > 0 ? distOf(pos) / total : 0);
     const acted = rapid.actedRanges(dataID);
 
@@ -996,6 +1034,21 @@ export class ConflationSystem extends AbstractSystem {
           run.endJoin = this._joinPoint(lineWayOf(boundaries[i].match), positionOf(source, end), graph, coordOf, metersPerWorld);
         } else if (isEnd && !next) {
           run.endJoin = endJoinAt(source.at(-1)!);
+        }
+
+        // The two joins can't use up the line between them: e.g. a short line with one junction in reach
+        // of both its ends, or a line whose far end is the nearest thing to its near end. Accepting that
+        // would add a loop, or nothing at all. The end farther from what it joins gives up its join.
+        if (run.startJoin && run.endJoin) {
+          const from = lineLength(coords) - cutDistance([...coords].reverse(), run.startJoin.coord);
+          const to = cutDistance(coords, run.endJoin.coord);
+          if ((to - from) * metersPerWorld < BOUNDARY_METERS) {
+            if (vecLength(coords[0], run.startJoin.coord) > vecLength(coords.at(-1)!, run.endJoin.coord)) {
+              delete run.startJoin;
+            } else {
+              delete run.endJoin;
+            }
+          }
         }
 
         // Trim the run to its joins: it ends at the point on the source line nearest each join.
@@ -1086,20 +1139,17 @@ export class ConflationSystem extends AbstractSystem {
 
   /**
    * Groups consecutive boxes with the same status into ranges.
-   * A run shorter than `minLength` that isn't already mapped, next to an already-mapped run,
-   * is treated as already mapped. These are usually misalignment noise at the ends of a match.
+   * A stretch shorter than `minLength` that isn't already mapped, next to an already-mapped one,
+   * is treated as already mapped. These are usually misalignment noise at the ends of a match,
+   * and a gap that short is closed by the join of whatever continues from it.
    * @param boxMatches - Triage for each box
-   * @param boxes - The coverage boxes
-   * @param source - The new line, in world coordinates
-   * @param metersPerWorld - Meters per world unit at this latitude
-   * @param minLength - Minimum run length, in meters
+   * @param lengthOf - Returns the length of a range's stretch of the line, in meters
+   * @param minLength - Minimum length of a stretch that isn't already mapped, in meters
    * @return The ranges, in order
    */
   protected _lineRanges(
     boxMatches: BoxMatch[],
-    boxes: CoverageBox[],
-    source: Vec2[],
-    metersPerWorld: number,
+    lengthOf: (range: BoxRange) => number,
     minLength: number
   ): BoxRange[] {
     const group = (statusOf: (i: number) => ConflationStatus): BoxRange[] => {
@@ -1126,8 +1176,7 @@ export class ConflationSystem extends AbstractSystem {
       const hasMatchedNeighbor = ranges[r - 1]?.status === 'matched' || ranges[r + 1]?.status === 'matched';
       if (!hasMatchedNeighbor) continue;
 
-      const length = lineLength(subLine(source, boxes[range.start], boxes[range.end])) * metersPerWorld;
-      if (length < minLength) {
+      if (lengthOf(range) < minLength) {
         for (let i = range.start; i <= range.end; i++) absorbed.add(i);
       }
     }
@@ -1252,6 +1301,19 @@ function cutFromEnd(coords: Vec2[], point: Vec2): { index: number; point: Vec2 }
     return { index: i, point: closest.point };
   }
   return undefined;
+}
+
+
+/**
+ * Returns how far along a line `cutFromEnd` would cut it.
+ * @param coords - The line, in world coordinates
+ * @param point - The point to cut near
+ * @return The distance from the line's start to the cut, in world units (the line's length if it can't be cut)
+ */
+function cutDistance(coords: Vec2[], point: Vec2): number {
+  const cut = cutFromEnd(coords, point);
+  if (!cut) return lineLength(coords);
+  return lineLength([...coords.slice(0, cut.index), cut.point]);
 }
 
 
