@@ -103,14 +103,19 @@ that is missing, and join it to the part that exists.*
   nothing in Albany**: the stricter reading (a sidewalk isn't a crossing) was measured first, and
   offered 172 stretches along crossings that OSM has. Where it's heading is a dataset with a schema
   of its own, with Overture Places as the test (design doc, "What kind of thing a feature is").
-- **What matching costs** (Dec 1, `conflation-followups`, profiled on the M4 only): every edit and
-  every arriving OSM tile flushes every result, and the lines in view are all matched again (83 ms
-  at zoom 16.6 with 1,553 lines, 15 ms at zoom 18; about 6 times per line while a new area loads).
-  A pass is quicker than it was (96 → 56 ms, same results): the source's kind is kept across
-  flushes, and targets no rule allows are skipped before the geometry. The Surface is 4 to 5
-  times slower at the same work, in the same places: an edit at zoom 16.6 stops it for 0.3 s,
-  at zoom 18 for 54 ms, at 19.5 for 11 ms. Next: flush only what's near the change (design doc,
-  "What matching costs").
+- **What matching costs** (Dec 1, `conflation-followups`, profiled on the M4 and a Surface, which
+  is 4 to 5 times slower at the same work): every edit and every arriving OSM tile flushed every
+  result, and the lines in view were all matched again. An edit at zoom 16.6 stopped the Surface
+  for 0.3 s, and panning to an unloaded area matched each line 5 times. A pass is also quicker
+  than it was (96 → 56 ms, same results). Numbers: design doc, "What matching costs".
+- **Only the results near a change are worked out again** (Dec 1, `conflation-followups`): changes
+  are noted on a grid of 27 m cells, all along each way that changed or arrived, and a result is
+  stale if a cell it depends on changed since (design doc, "Caching and invalidation"). And a line
+  isn't matched until its tiles' data is merged into the editor, not only downloaded
+  (`OsmService.isDataMerged`). After: an edit at zoom 16.6 costs the Surface 12 ms of matching
+  (was 283), an accept works 5 results out again (was 1,100), and a line is matched once while
+  its area loads. Left: lines where OSM isn't loaded are looked at again on every pass, and a
+  tile's lines are all matched in the frame it arrives.
 - **Seeing what conflation does** (Nov 30, redrawn Dec 1): the debug layer shows a line across each
   sample as far as it looks, a circle at each line end that looks for a join, cuts and joins; the
   Debugging card (⌘⇧D) turns it on, with a legend. Nothing is drawn for what the user accepted or

@@ -485,9 +485,10 @@ export class Context extends EventEmitter {
     if (z < MINZOOM) return;  // this would fire off too many API requests
 
     // (A slice at a time: a tile's merge in one task was a long tick on slow machines.)
+    // (The promise is returned, so the service knows when the tile's data is in the editor.)
     osm.loadTiles((err: Error | null, results: any) => {
       if (Array.isArray(results?.data)) {
-        editor?.mergeAsync(results.data).catch(handleMergeError);
+        return editor?.mergeAsync(results.data).catch(handleMergeError);
       }
     });
   }
@@ -504,7 +505,7 @@ export class Context extends EventEmitter {
 
     osm.loadTileAtLoc(loc, (err: Error | null, results: any) => {
       if (Array.isArray(results?.data)) {
-        editor?.mergeAsync(results.data).catch(handleMergeError);
+        return editor?.mergeAsync(results.data).catch(handleMergeError);
       }
     });
   }

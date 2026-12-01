@@ -132,9 +132,14 @@ plus stable's local index of what the user changed. Stable changes only when the
 conflation won't churn while the user is dragging a node. Accepting a feature is a finished edit, so
 it shows up in stable right away.
 
-**Unknown is not missing.** If OSM data isn't loaded yet where a feature lies (`OsmService.isDataLoaded`),
-the feature's status is `unknown`. It is drawn the way it is drawn today, and recomputed when the data
-arrives. We must never hide a feature, or show it as missing, because of a gap in what we've downloaded.
+**Unknown is not missing.** If OSM data isn't in the editor yet where a feature lies
+(`OsmService.isDataMerged`), the feature's status is `unknown`. It is drawn the way it is drawn
+today, and recomputed when the data arrives. We must never hide a feature, or show it as missing,
+because of a gap in what we've downloaded. "In the editor" is later than "downloaded": a tile's
+request completes, then its data is parsed, then merged a slice at a time over several frames
+(`EditSystem.mergeAsync`). Until Dec 1 2026 a line counted as loaded from the first of those, was
+matched against a tile with little or none of its data there, came out new, and was matched again
+as each slice arrived (and shown as new meanwhile).
 What the user already accepted or ignored of a line still drops out, though: what's left is drawn as
 `unknown` runs, each with its own data, so Add doesn't create the accepted stretches again (bug hunt 2,
 item 6; most likely right after a session is restored, before the tiles load).
@@ -697,12 +702,41 @@ Conflation has to work no matter what the dataset already went through:
   feature (a new object with the same ID) is computed again. Coverage is cached on each `GeometryPart`
   (one slot per sample spacing). Compiled property matchers are cached per rule side, and dropped by
   `invalidate()`, so a rule edited in place is picked up.
-- **`stablechange` and `merge`** from `EditSystem` flush results whose coverage overlaps the extent
-  that changed. A first version can simply flush everything and rely on lazy recomputation. **That
-  first version is what's built, and it's the main cost** (see "What matching costs" below).
+- **`stablechange` and `merge`** from `EditSystem` make the results near the change stale, and no
+  others (Dec 1 2026; before, they flushed everything, which was the main cost: see "What matching
+  costs" below). How:
+  - **Changes are noted on a grid** (`_cellChanges`): cells of 16 world units, about 27 m at 45°.
+    Each cell remembers the count of the last change in it (`_changeCount` goes up by one for each
+    edit, and each arrival that brings something).
+  - **A change is noted all along each way it touches**, cell by cell (`_noteChange`): the way as it
+    is now and as it was before. Along all of it, because what looks at any part of a way may
+    depend on the rest (where it ends, whether it's closed). For an edit, the ways come from the
+    `Difference`: what changed, the ways through a node that moved (with their nodes where they
+    were), the members of a multipolygon that changed. For arriving data, the ways that arrived.
+  - **A result remembers the cells it depends on** (`CachedResult.cells`): the ones its line passes
+    through or within reach of, where reach is the largest `sameDist` of its dataset's rules and a
+    meter more. And the change count when it was computed.
+  - **It's stale if one of its cells changed since**, which is checked when it's next asked for
+    (`_isStale`). Nothing is visited when a change happens, so a change costs the same however many
+    results are cached.
+  - **What the user accepted or ignored of a line** is part of its result too, and an ignore
+    changes no OSM data. So a result also remembers the line's acted ranges, and is stale when they
+    differ from `RapidSystem.actedRanges` now.
+  - **A way that arrives again makes nothing stale.** A tile brings every entity on it, and a
+    street that runs through four tiles arrives four times. Each way's shape is remembered as a
+    number (`_arrived`), and a way that arrives with the shape it had is passed over.
+  - **Where it falls back to flushing everything:** a change to more than 2,000 entities (a restored
+    session, a long undo). And a line that passes through more than 256 cells (several km) is stale
+    after any change, rather than listing them.
+  - **A line's pieces** (`LineRun.datum`, in the dataset's `.pieces` cache) are replaced when its
+    result is computed again, and the ones it no longer has are removed then.
+  - **Checked against the old way** in the unit tests (a seeded run of random edits, arrivals,
+    undos and ignores: after each, every line's result must equal one computed from scratch), and
+    in the browser on Albany: 59 accepts, ignores and undos and 137 arrivals, 1.5 million
+    comparisons, no difference but the order-of-loading tie noted under "What matching costs".
 - **What kind of thing a source feature is** (`_kinds`, for `samePreset`) is kept when an edit or
-  arriving data flushes the results: it depends on the feature, the data mapping and the schema, not
-  on OSM data. `invalidate()` drops it (a rule or mapping change, a schema change).
+  arriving data makes results stale: it depends on the feature, the data mapping and the schema,
+  not on OSM data. `invalidate()` drops it (a rule or mapping change, a schema change).
 - **A rule change** flushes that dataset's results, and its pieces (cached under the spatial ID of its
   data, `spatialID`, which is usually its ID).
 - **A schema change** (`schemachange`) flushes everything: whether an OSM way is a line to match or
@@ -711,7 +745,8 @@ Conflation has to work no matter what the dataset already went through:
 - **Compute lazily:** `getResult(ds, datum)` computes when first asked. The drawing code asks only for
   visible features. If `scheduler` is present, features just outside the viewport can be computed in
   idle time.
-- The system emits **`conflationchange`** after flushing, so the drawing code can update.
+- The system emits **`conflationchange`** when results are flushed or may have become stale, so the
+  drawing code can ask again.
 
 ### What matching costs
 
@@ -738,9 +773,28 @@ The third table compares it with a Microsoft Surface (Intel HD Graphics 515, 4 c
   pass. That's cheap now (it stops at the first sample that isn't loaded), and at zoom 14 there are
   14,500 of them in view.
 
-So the next step is the one this section always named: flush only the results near what changed
-(the lines whose extent, grown by their query distance, meets the extent of the edit or of the
-entities that arrived), and their pieces with them.
+So the results near a change are now the only ones worked out again (see "Caching and
+invalidation"). The same measurements after that, without the profiler:
+
+| | M4 before | M4 after | Surface before | Surface after |
+|---|---|---|---|---|
+| an edit that changes no OSM data, zoom 16.6: matching | 107 ms | 7 ms | 283 ms | 12 ms |
+| the same, longest task | 128 ms | under 50 ms | 320 ms | under 50 ms |
+| the same, zoom 18: matching | 33 ms | 0.5 ms | 54 ms | 0.7 ms |
+| accepting a line, zoom 16.6: cached results worked out again | about 2,300 | 8 | about 1,100 | 5 |
+| the same: matching | 107 ms | 9 ms | 283 ms | 17 ms |
+| panning to a part of town that isn't loaded, zoom 16.5: times each line is matched | 3.0 | 1.01 | 5.5 | 1.01 |
+| the same: matching | 405 ms | 147 ms | 1,567 ms | 425 ms |
+| the same: longest task | 252 ms | 174 ms | 949 ms | 270 ms |
+
+- The few milliseconds left after an edit that changes nothing are the lines in the layer's margin
+  where OSM data isn't loaded: they aren't cached, and each is looked at again on every pass. While
+  an area loads on the Surface that's 15,000 looks and 0.2 s. Caching them needs something to say
+  when a tile has finished merging.
+- The first pass after a tile arrives still matches every line on it at once (the longest tasks
+  above, shared with validation and drawing). Spreading that over frames, or doing it in idle time,
+  is the next thing to try if it shows.
+- "Before" for an accept is the same as for any edit: everything the layer draws.
 
 **Inside one pass** (zoom 16.6, 1,553 lines, 18,500 samples). Without the profiler a pass went
 from 96 ms to 56 ms, and at zoom 18 (140 lines) from 10 ms to 6 ms, with the same results for all
@@ -1118,8 +1172,9 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
    editing each side's `props`, live counts, and live tuning.
 7. ~~**Review queue.**~~ Dropped after the first demo (see Resolved Decisions).
 8. **Points and polygons.** Matchers for the other geometry types.
-9. **Pre-scored input, and measuring.** Use external scores. Profile a city-sized dataset, then decide
-   on incremental invalidation, idle precompute, and moving work to a worker.
+9. **Pre-scored input, and measuring.** Use external scores. Profiled on Albany, Dec 1 2026 ("What
+   matching costs"): the results near a change are the only ones computed again ✅. Still to decide,
+   if it shows: idle precompute, and moving work to a worker.
 
 ## Testing
 

@@ -1369,7 +1369,7 @@ describe('ConflationSystem', () => {
       const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
 
       let loaded = false;
-      context.services.osm = { isDataLoaded: () => loaded };
+      context.services.osm = { isDataMerged: () => loaded };
       assert.strictEqual(conflation.getResult(ds, a).status, 'unknown');
 
       loaded = true;
@@ -1382,7 +1382,7 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
       acted.set('test:a', [[0, 0.6]]);   // accepted before a restart
-      context.services.osm = { isDataLoaded: () => false };
+      context.services.osm = { isDataMerged: () => false };
 
       const result = conflation.getResult(ds, a);
       assert.strictEqual(result.status, 'unknown');
@@ -1411,11 +1411,330 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
       acted.set('test:a', [[0, 0.5], [0.51, 1]]);   // 1 m left between them
-      context.services.osm = { isDataLoaded: () => false };
+      context.services.osm = { isDataMerged: () => false };
 
       const result = conflation.getResult(ds, a);
       assert.strictEqual(result.status, 'unknown');
       assert.deepEqual(result.runs, []);
+    });
+  });
+
+
+  describe('what a change makes stale', () => {
+    // Only the results near a change to the OSM data are worked out again. A result that's
+    // returned as the same object wasn't.
+
+    // Everything about a result that a user would see, as text.
+    function signature(result) {
+      if (!result) return 'none';
+      const join = (j) => (j ? `${j.nodeID ?? 'new'}@${j.wayID}@${j.coord.map(v => v.toFixed(6))}` : '-');
+      return [
+        result.status, result.partial,
+        (result.boxes ?? []).map(b => b.status[0] + (b.absorbed ? 'a' : '') + (b.acted ? 'x' : '') + b.entityIDs.join(',')).join('|'),
+        (result.runs ?? []).map(r => `${r.status[0]}${r.range.map(v => v.toFixed(6))}:${join(r.startJoin)}:${join(r.endJoin)}:${r.datum?.id ?? ''}`).join(' ')
+      ].join(' ; ');
+    }
+
+    it('data arriving far from a line leaves its result alone, and data arriving beside it does not', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK);
+      const before = conflation.getResult(ds, a);
+      assert.isTrue(before.partial);
+
+      osmWay(2, [[0, 2000], [150, 2000]], SIDEWALK);   // 2 km away
+      assert.strictEqual(conflation.getResult(ds, a), before);
+
+      osmWay(3, [[60, 0], [150, 0]], SIDEWALK);        // the rest of the sidewalk
+      const after = conflation.getResult(ds, a);
+      assert.notStrictEqual(after, before);
+      assert.strictEqual(after.status, 'matched');
+      assert.isFalse(after.partial);
+    });
+
+    it('a way that arrives again, as it was, leaves the results beside it alone', () => {
+      // A tile brings every entity on it, including the ways that the tile before it brought.
+      enable([lineRule()]);
+      const way = osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK);
+      const before = conflation.getResult(ds, a);
+
+      // The next tile: the same way again, with something new that's 2 km away.
+      let merged = [];
+      editor.on('merge', entityIDs => merged = [...entityIDs]);
+      const n1 = new Rapid.OsmNode(context, { id: 'n9-0', loc: loc(0, 2000) });
+      const n2 = new Rapid.OsmNode(context, { id: 'n9-1', loc: loc(60, 2000) });
+      editor.merge([way, n1, n2, new Rapid.OsmWay(context, { id: 'w9', nodes: [n1.id, n2.id], tags: SIDEWALK })]);
+      assert.includeMembers(merged, ['w1', 'w9']);
+      assert.strictEqual(conflation.getResult(ds, a), before);
+    });
+
+    it('an edit far from a line leaves its result alone, and an edit beside it does not', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
+      osmWay(2, [[0, 2000], [150, 2000]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK);
+      const before = conflation.getResult(ds, a);
+
+      editor.perform(Rapid.actionChangeTags('w2', PATH));
+      editor.commit({ stringID: 'far away' });
+      assert.strictEqual(conflation.getResult(ds, a), before);
+
+      editor.perform(Rapid.actionChangeTags('w1', PATH));   // no longer a footway
+      editor.commit({ stringID: 'beside it' });
+      const after = conflation.getResult(ds, a);
+      assert.notStrictEqual(after, before);
+      assert.strictEqual(after.status, 'unmatched');
+      assert.isFalse(after.partial);
+
+      editor.undo();
+      assert.isTrue(conflation.getResult(ds, a).partial);
+    });
+
+    it('a way that moves away from a line is noted where it was', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+
+      // Both of its nodes go 1 km north: nothing of the way is near the line any more.
+      editor.perform(Rapid.actionMoveNode('n1-0', loc(0, 1000)), Rapid.actionMoveNode('n1-1', loc(100, 1000)));
+      editor.commit({ stringID: 'moved' });
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched');
+    });
+
+    it('a way that moves next to a line is noted where it is', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, 1000], [100, 1000]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched');
+
+      editor.perform(Rapid.actionMoveNode('n1-0', loc(0, 0)), Rapid.actionMoveNode('n1-1', loc(100, 0)));
+      editor.commit({ stringID: 'moved' });
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+    });
+
+    it('a change to the far end of a way is noted all along it', () => {
+      // The line is beside the middle of a long way. One node of the way, 600 m off, moves: the
+      // segment that passes the line swings away from it.
+      enable([lineRule()]);
+      osmWay(1, [[-600, 0], [600, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [50, 1.5]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+
+      editor.perform(Rapid.actionMoveNode('n1-1', loc(600, 300)));
+      editor.commit({ stringID: 'moved the far end' });
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched');
+    });
+
+    it('a deleted way is noted where it was', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+
+      editor.perform(Rapid.actionDeleteWay('w1'));
+      editor.commit({ stringID: 'deleted' });
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched');
+    });
+
+    it('a long way that is deleted is noted between its nodes, not only at them', () => {
+      enable([lineRule()]);
+      osmWay(1, [[-600, 0], [600, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [50, 1.5]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+
+      editor.perform(Rapid.actionDeleteWay('w1'));
+      editor.commit({ stringID: 'deleted' });
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched');
+    });
+
+    it('a long way that is added is noted between its nodes, not only at them', () => {
+      enable([lineRule()]);
+      const a = feature('a', [[0, 1.5], [50, 1.5]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched');
+
+      const n1 = new Rapid.OsmNode(context, { id: 'n-new-1', loc: loc(-600, 0) });
+      const n2 = new Rapid.OsmNode(context, { id: 'n-new-2', loc: loc(600, 0) });
+      const w = new Rapid.OsmWay(context, { id: 'w-new', nodes: [n1.id, n2.id], tags: SIDEWALK });
+      editor.perform(Rapid.actionAddEntity(n1), Rapid.actionAddEntity(n2), Rapid.actionAddEntity(w));
+      editor.commit({ stringID: 'added' });
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+    });
+
+    it('a way whose far end moves is noted where it is now', () => {
+      // The other way round from the test above: the segment swings towards the line.
+      enable([lineRule()]);
+      osmWay(1, [[-600, 0], [600, 300]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [50, 1.5]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched');
+
+      editor.perform(Rapid.actionMoveNode('n1-1', loc(600, 0)));
+      editor.commit({ stringID: 'moved the far end' });
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+    });
+
+    it('a change across the edge of a cell of the change grid still reaches a line within sameDist', () => {
+      // Changes are noted on a grid of cells 16 world units across. Find where one row of cells
+      // ends and the next begins, and put the line 0.5 m on one side and the way 1 m on the other.
+      const rowOf = (y) => Math.floor(Rapid.sdk.projWgs84ToWorld(loc(20, y))[1] / 16);
+      let edge = 0;
+      while (rowOf(edge) === rowOf(edge + 0.1)) edge += 0.1;
+      edge += 0.05;
+      assert.notStrictEqual(rowOf(edge - 0.5), rowOf(edge + 1), 'the line and the way are in different rows');
+
+      enable([lineRule()]);
+      const a = feature('a', [[0, edge - 0.5], [40, edge - 0.5]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched');
+
+      osmWay(1, [[0, edge + 1], [40, edge + 1]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+    });
+
+    it('accepting or ignoring part of a line makes its result stale, with no change to the OSM data', () => {
+      enable([lineRule()]);
+      const a = feature('a', [[0, 0], [100, 0]], SIDEWALK);
+      const before = conflation.getResult(ds, a);
+      assert.strictEqual(conflation.getResult(ds, a), before);
+
+      acted.set('test:a', [[0.5, 1]]);
+      const after = conflation.getResult(ds, a);
+      assert.notStrictEqual(after, before);
+      assert.deepEqual(after.runs.map(r => r.range), [[0, 0.5]]);
+
+      acted.delete('test:a');   // undone
+      assert.isUndefined(conflation.getResult(ds, a).runs[0].datum);   // the whole line again
+    });
+
+    it('the pieces a line was drawn as go when it is worked out again', () => {
+      const spatial = context.systems.spatial;
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK);
+      const pieceIDs = conflation.getResult(ds, a).runs.map(r => r.datum.id);
+      assert.lengthOf(pieceIDs, 2);
+      for (const id of pieceIDs) assert.isTrue(spatial.hasItem('test.pieces', id));
+
+      osmWay(3, [[60, 0], [150, 0]], SIDEWALK);   // the rest of it is mapped now
+      const after = conflation.getResult(ds, a);
+      const afterIDs = after.runs.map(r => r.datum?.id).filter(Boolean);
+      for (const id of pieceIDs) {
+        assert.strictEqual(spatial.hasItem('test.pieces', id), afterIDs.includes(id), id);
+      }
+    });
+
+    it('a line too long to follow cell by cell is stale after any change', () => {
+      enable([lineRule()]);
+      const a = feature('a', [[0, 0], [9000, 9000]], SIDEWALK);   // 12 km on a diagonal
+      const before = conflation.getResult(ds, a);
+      assert.strictEqual(conflation.getResult(ds, a), before);
+
+      osmWay(2, [[0, 20000], [150, 20000]], SIDEWALK);   // nowhere near it
+      const after = conflation.getResult(ds, a);
+      assert.notStrictEqual(after, before);
+      assert.strictEqual(signature(after), signature(before));
+    });
+
+    // A small neighborhood, a few dozen random changes, and after each a comparison of every
+    // line's result (some cached, some worked out again) with a fresh one.
+    [1, 2, 3, 4, 5, 6].forEach(seed => {
+      it(`whatever changes, every result is what working it out from scratch gives (seed ${seed})`, () => {
+        let state = seed * 2654435761 >>> 0;
+        const random = () => {   // mulberry32
+          state = (state + 0x6D2B79F5) >>> 0;
+          let t = state;
+          t = Math.imul(t ^ (t >>> 15), t | 1);
+          t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+        const pick = (array) => array[Math.floor(random() * array.length)];
+        const between = (min, max) => min + random() * (max - min);
+
+        enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'] })]);
+
+        // Streets 150 m apart, with a sidewalk way along some of each, in pieces.
+        let nextWay = 1;
+        const wayIDs = [];
+        const addBaseWay = () => {
+          const y = pick([0, 150, 300, 450]) + between(-2, 2);
+          const x = between(0, 500);
+          const points = [[x, y], [x + between(20, 60), y + between(-1, 1)], [x + between(70, 140), y + between(-1, 1)]];
+          wayIDs.push(osmWay(nextWay++, points, pick([SIDEWALK, SIDEWALK, CROSSING, PATH])).id);
+        };
+        for (let i = 0; i < 14; i++) addBaseWay();
+
+        const lines = [];
+        for (let i = 0; i < 30; i++) {
+          const y = pick([0, 150, 300, 450]) + between(-4, 4);
+          const x = between(-20, 560);
+          const points = (random() < 0.2)
+            ? [[x, y], [x + between(-3, 3), y + between(10, 140)]]                    // a crossing, towards the next street
+            : [[x, y], [x + between(15, 70), y + between(-1.5, 1.5)], [x + between(80, 160), y + between(-1.5, 1.5)]];
+          lines.push(feature(`line${i}`, points, pick([SIDEWALK, SIDEWALK, CROSSING])));
+        }
+
+        let reused = 0;
+        let compared = 0;
+        const last = lines.map(line => conflation.getResult(ds, line));
+        for (let step = 0; step < 40; step++) {
+          const graph = editor.stable.graph;
+          const live = wayIDs.filter(id => graph.hasEntity(id));
+          const op = pick(['move', 'move', 'tags', 'delete', 'add', 'merge', 'undo', 'acted', 'acted']);
+          if (op === 'move' && live.length) {
+            const way = graph.entity(pick(live));
+            const node = graph.entity(pick(way.nodes));
+            const [lon, lat] = node.loc;
+            const to = [lon + Rapid.sdk.geoMetersToLon(between(-6, 6), lat), lat + Rapid.sdk.geoMetersToLat(between(-6, 6))];
+            editor.perform(Rapid.actionMoveNode(node.id, to));
+            editor.commit({ stringID: 'moved' });
+          } else if (op === 'tags' && live.length) {
+            editor.perform(Rapid.actionChangeTags(pick(live), pick([SIDEWALK, CROSSING, PATH, RAILWAY])));
+            editor.commit({ stringID: 'retagged' });
+          } else if (op === 'delete' && live.length > 6) {
+            editor.perform(Rapid.actionDeleteWay(pick(live)));
+            editor.commit({ stringID: 'deleted' });
+          } else if (op === 'add') {
+            const y = pick([0, 150, 300, 450]) + between(-2, 2);
+            const x = between(0, 500);
+            const n1 = new Rapid.OsmNode(context, { id: `n-add${step}a`, loc: loc(x, y) });
+            const n2 = new Rapid.OsmNode(context, { id: `n-add${step}b`, loc: loc(x + between(20, 120), y + between(-1, 1)) });
+            const way = new Rapid.OsmWay(context, { id: `w-add${step}`, nodes: [n1.id, n2.id], tags: SIDEWALK });
+            editor.perform(Rapid.actionAddEntity(n1), Rapid.actionAddEntity(n2), Rapid.actionAddEntity(way));
+            editor.commit({ stringID: 'added' });
+            wayIDs.push(way.id);
+          } else if (op === 'merge') {
+            addBaseWay();
+          } else if (op === 'undo') {
+            editor.undo();
+          } else if (op === 'acted') {
+            const line = pick(lines);
+            if (acted.has(line.dataID)) {
+              acted.delete(line.dataID);
+            } else {
+              const from = between(0, 0.6);
+              acted.set(line.dataID, [[from, from + between(0.2, 0.4)]]);
+            }
+          }
+
+          if (random() < 0.3) continue;   // sometimes two or three changes before anything is asked
+
+          const signatures = [];
+          for (let i = 0; i < lines.length; i++) {
+            const result = conflation.getResult(ds, lines[i]);
+            if (result === last[i]) reused++;
+            signatures.push(signature(result));
+          }
+
+          conflation.invalidate();
+          for (let i = 0; i < lines.length; i++) {
+            last[i] = conflation.getResult(ds, lines[i]);
+            compared++;
+            assert.strictEqual(signatures[i], signature(last[i]), `step ${step} (${op}), ${lines[i].id}`);
+          }
+        }
+        assert.isAbove(compared, 300);
+        assert.isAbove(reused / compared, 0.5, 'most results are not worked out again');
+      });
     });
   });
 

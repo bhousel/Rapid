@@ -380,6 +380,38 @@ describe('OsmService', () => {
         assert.lengthOf(spyRedraw.mock.calls, 1, 'redraw called once');
       });
 
+      it('the data is merged once the callback\'s promise settles, not when the request completes', async () => {
+        fetchMock.route(/map\.json/, sample.mapJSON, { delay: 1 });
+        const here = [-74.0444216, 40.6694299];
+        assert.isFalse(_osm.isDataMerged(here), 'nothing asked for yet');
+
+        // The caller merges the tile's data over several tasks, and returns a promise for that.
+        let finishMerging;
+        let wasCalled = false;
+        _osm.loadTiles(() => {
+          wasCalled = true;
+          return new Promise(resolve => { finishMerging = resolve; });
+        });
+        assert.isFalse(_osm.isDataMerged(here), 'the request is on its way');
+
+        await Bun.sleep(5);  // after all fetches have settled
+        assert.isTrue(wasCalled);
+        assert.isTrue(_osm.isDataLoaded(here), 'the request completed');
+        assert.isFalse(_osm.isDataMerged(here), 'the caller is still merging');
+
+        finishMerging();
+        await Bun.sleep(1);
+        assert.isTrue(_osm.isDataMerged(here), 'merged');
+      });
+
+      it('the data counts as merged at once for a callback that returns nothing, or with no callback', async () => {
+        fetchMock.route(/map\.json/, sample.mapJSON, { delay: 1 });
+        _osm.loadTiles(() => {});
+
+        await Bun.sleep(5);  // after all fetches have settled
+        assert.isTrue(_osm.isDataMerged([-74.0444216, 40.6694299]));
+      });
+
       it('returns only the entities, not the response bounds', async () => {
         fetchMock.route(/map\.json/, sample.mapJSON, { delay: 1 });
         const types = [];

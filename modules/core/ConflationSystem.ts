@@ -3,15 +3,19 @@ import { GeoJSONData } from '../data/GeoJSONData.ts';
 import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong } from '../geo/geom.ts';
 import { geomPathIntersections, projWorldToWgs84, vecAngle, vecDot, vecEqual, vecInterp, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
+import { OsmEntity } from '../data/OsmEntity.ts';
 import { PropMatcher } from '../lib/PropMatcher.ts';
 
 import type { AbstractData } from '../data/AbstractData.ts';
 import type { Context } from '../Context.ts';
+import type { Difference } from '../lib/Difference.ts';
 import type { LinePosition } from '../geo/geom.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { GeometryPart } from '../lib/GeometryPart.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmFeature, OsmWay } from '../data/OsmWay.ts';
+import type { OsmNode } from '../data/OsmNode.ts';
+import type { OsmRelation } from '../data/OsmRelation.ts';
 import type { OsmTags } from '../data/types.ts';
 import type { Preset } from '../lib/Preset.ts';
 import type { PropMatcherProps } from '../lib/PropMatcher.ts';
@@ -37,6 +41,20 @@ const STUB_METERS = 1;
 const JOIN_SNAP_METERS = 1;
 /** Where the status changes along a line, the boundary between runs is found to within this distance (meters). */
 const BOUNDARY_METERS = 0.1;
+/**
+ * The OSM data changes a little at a time (an edit, a tile arriving), and only the results near a
+ * change are worked out again. Changes are noted on a grid of cells this many world units across:
+ * about 38 m at the equator, and 27 m at 45°. A change makes the results within a cell or so of
+ * it stale, so a smaller cell means fewer of them (a tile that arrives next to one already loaded
+ * touches the lines this close to its edge), and more cells to keep.
+ */
+const CHANGE_CELL = 16;
+/** A feature that passes through more cells than this (several km of line) isn't followed cell by cell: any change makes its result stale. */
+const MAX_CELLS = 256;
+/** A change to more entities than this (a restored session, a long undo) flushes every result. */
+const MAX_CHANGES = 2000;
+/** A result looks this much further than its rules do (meters), for whatever is right at the limit. */
+const REACH_MARGIN_METERS = 1;
 /** Which OSM geometries count as each kind of geometry named in a rule. */
 const TARGET_GEOMETRY: Record<ConflationGeometry, GeometryType[]> = {
   point: ['point', 'vertex'],
@@ -102,6 +120,20 @@ export interface ConflationSettings {
   showMatched: boolean;
   /** The rules that decide sameness. Any one rule saying "same" is enough. */
   rules: ConflationRule[];
+}
+
+/** A cached result, with what it takes to know whether it still holds. */
+interface CachedResult {
+  /** The feature it was computed for (a new version of a feature is a new object, with its own result) */
+  datum: AbstractData;
+  /** The result. `null` means no rule covers the feature's geometry. */
+  result: ConflationResult | null;
+  /** How many changes to the OSM data there had been when it was computed (see `_changeCount`) */
+  asOf: number;
+  /** The cells of the change grid that it depends on; `null` if there are too many to list */
+  cells: number[] | null;
+  /** The ranges of the feature that the user had accepted or ignored (see `RapidSystem.actedRanges`) */
+  acted: Array<[number, number]>;
 }
 
 /**
@@ -318,6 +350,68 @@ export function pieceID(dataID: DataID, range: [number, number], lengthMeters: n
 
 
 /**
+ * Returns a number that stands for the shape of a way: the same for the same coordinates, and
+ * (as good as always) another for any others. A node that's missing counts too.
+ * @param coords - The way's nodes, in world coordinates (`undefined` for a node that isn't loaded)
+ * @return The number
+ */
+function shapeNumber(coords: Array<Vec2 | undefined>): number {
+  let h = coords.length;
+  for (const coord of coords) {
+    // (to a thousandth of a world unit, which is under 2 mm)
+    h = (Math.imul(h, 31) + (coord ? Math.round(coord[0] * 1000) : 7)) | 0;
+    h = (Math.imul(h, 31) + (coord ? Math.round(coord[1] * 1000) : 7)) | 0;
+  }
+  return h;
+}
+
+
+/**
+ * Visits the cells of the change grid (see `CHANGE_CELL`) that a path passes through, or passes
+ * within some distance of. A segment is halved until what's left of it fits in a cell and its
+ * neighbor, so a long diagonal one doesn't take the whole box around it. A cell may be visited
+ * more than once.
+ * @param coords - The path, in world coordinates. A place that's missing (`undefined`) breaks the
+ *   path there, and a single place is a path too.
+ * @param reach - How far from the path a cell counts, in world units
+ * @param visit - Called with each cell's key. Return `false` to stop.
+ * @return `false` if `visit` stopped it
+ */
+function forEachCellAlong(coords: Array<Vec2 | undefined>, reach: number, visit: (cell: number) => boolean): boolean {
+  const along = (a: Vec2, b: Vec2): boolean => {
+    const minX = Math.min(a[0], b[0]);
+    const minY = Math.min(a[1], b[1]);
+    const maxX = Math.max(a[0], b[0]);
+    const maxY = Math.max(a[1], b[1]);
+    if (!Number.isFinite(minX + minY + maxX + maxY)) return true;   // not a place
+
+    const isShort = Math.floor(maxX / CHANGE_CELL) - Math.floor(minX / CHANGE_CELL) <= 1 &&
+      Math.floor(maxY / CHANGE_CELL) - Math.floor(minY / CHANGE_CELL) <= 1;
+    if (!isShort) {
+      const mid = vecInterp(a, b, 0.5);
+      return along(a, mid) && along(mid, b);
+    }
+
+    const x1 = Math.floor((maxX + reach) / CHANGE_CELL);
+    const y1 = Math.floor((maxY + reach) / CHANGE_CELL);
+    for (let x = Math.floor((minX - reach) / CHANGE_CELL); x <= x1; x++) {
+      for (let y = Math.floor((minY - reach) / CHANGE_CELL); y <= y1; y++) {
+        if (!visit(x * 0x400000 + y)) return false;   // (the world is 2^20 cells across)
+      }
+    }
+    return true;
+  };
+
+  let prev: Vec2 | undefined;
+  for (const coord of coords) {
+    if (coord && !along(prev ?? coord, coord)) return false;
+    prev = coord;
+  }
+  return true;
+}
+
+
+/**
  * Splits the data ID of a piece of a line into the line's data ID and the range (see `pieceID`).
  * @param id - A data ID
  * @return The line's data ID and the range, or `undefined` if `id` isn't a piece's ID
@@ -361,9 +455,10 @@ export function conflationDefaults(): ConflationSettings {
  * **act** stage needs, such as the runs of a partly mapped line and where they join existing ways.
  *
  * It compares against the stable graph's spatial index, so results only change when the user
- * finishes an edit. Results are computed lazily, cached per feature, and flushed on `stablechange`,
- * `merge`, and a schema change (which can change what counts as an area, and what kind of thing a
- * feature is).
+ * finishes an edit. Results are computed lazily and cached per feature. An edit (`stablechange`) or
+ * arriving data (`merge`) makes the results near it stale, and they're computed again when next
+ * asked for. A change to the rules, the data mapping or the schema flushes them all (the schema
+ * says what counts as an area, and what kind of thing a feature is).
  *
  * Every source feature whose geometry some rule covers is tested. A rule says "same" when all of its
  * conditions hold, and any one rule saying "same" is enough.
@@ -373,15 +468,25 @@ export function conflationDefaults(): ConflationSettings {
  * See `design/conflation-system.md` for the full design.
  *
  * Events available:
- * - `conflationchange` - Fires after cached results are flushed, so they will be recomputed
+ * - `conflationchange` - Fires when results are flushed or may have become stale, so they will be recomputed
  */
 export class ConflationSystem extends AbstractSystem {
 
+  /** Cached results, by datasetID then dataID */
+  protected _results: Map<DatasetID, Map<DataID, CachedResult>>;
+  /** How many times the OSM data has changed (an edit, or data arriving) */
+  protected _changeCount: number;
   /**
-   * Cached results, by datasetID then dataID, with the datum each was computed for (a new version of a
-   * feature is a new object, with its own result). `null` means no rule covers that feature's geometry.
+   * For each cell of the change grid where the OSM data has changed, the `_changeCount` of the
+   * last change there. A result is stale if a cell it depends on changed after it was computed.
    */
-  protected _results: Map<DatasetID, Map<DataID, { datum: AbstractData, result: ConflationResult | null }>>;
+  protected _cellChanges: Map<number, number>;
+  /**
+   * The ways and multipolygons that have arrived, each with a number that stands for its shape
+   * then (see `_merged`). A tile brings every entity on it, including what an earlier tile
+   * brought: what arrives again unchanged makes nothing stale.
+   */
+  protected _arrived: WeakMap<OsmEntity, number>;
   /** Compiled property matchers, per rule side */
   protected _matchers: WeakMap<ConflationSide, PropMatcher[]>;
   /**
@@ -401,7 +506,10 @@ export class ConflationSystem extends AbstractSystem {
     this.requiredDependencies = new Set<SystemID>(['editor', 'rapid', 'spatial']);
     this.optionalDependencies = new Set<SystemID>(['schema']);
 
-    this._results = new Map<DatasetID, Map<DataID, { datum: AbstractData, result: ConflationResult | null }>>();
+    this._results = new Map<DatasetID, Map<DataID, CachedResult>>();
+    this._changeCount = 0;
+    this._cellChanges = new Map<number, number>();
+    this._arrived = new WeakMap<OsmEntity, number>();
     this._matchers = new WeakMap<ConflationSide, PropMatcher[]>();
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
   }
@@ -422,8 +530,8 @@ export class ConflationSystem extends AbstractSystem {
       .then(() => editor.initAsync())
       .then(() => {
         editor
-          .on('stablechange', () => this._flush())
-          .on('merge', () => this._flush());
+          .on('stablechange', (difference: Difference) => this._stableChanged(difference))
+          .on('merge', (entityIDs: Iterable<EntityID>) => this._merged(entityIDs));
 
         // A schema change can change what counts as an area, and so which OSM ways are lines to match.
         // It can also change which preset a feature matches, which is what `samePreset` compares.
@@ -450,6 +558,8 @@ export class ConflationSystem extends AbstractSystem {
     const spatial = context.systems.spatial!;
 
     this._results.clear();
+    this._cellChanges.clear();
+    this._arrived = new WeakMap<OsmEntity, number>();
     spatial.clearMatching(spatialID => spatialID.endsWith(PIECES_SUFFIX));
     this._matchers = new WeakMap<ConflationSide, PropMatcher[]>();
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
@@ -476,25 +586,234 @@ export class ConflationSystem extends AbstractSystem {
   public getResult(ds: RapidDataset, datum: AbstractData): ConflationResult | undefined {
     if (!this.isEnabled(ds)) return undefined;
 
+    const context = this.context;
+    const rapid = context.systems.rapid!;
+    const spatial = context.systems.spatial!;
+
     let cache = this._results.get(ds.id);
     if (!cache) {
-      cache = new Map<DataID, { datum: AbstractData, result: ConflationResult | null }>();
+      cache = new Map<DataID, CachedResult>();
       this._results.set(ds.id, cache);
     }
 
     const dataID = datum.dataID;
     const cached = cache.get(dataID);
-    if (cached?.datum === datum) {   // (a new version of the feature, with the same ID, is computed again)
+    // (A new version of the feature, with the same ID, is computed again.)
+    if (cached?.datum === datum && !this._isStale(cached, dataID)) {
       return cached.result ?? undefined;
     }
 
+    const asOf = this._changeCount;
     const result = this._compute(ds, datum);
     if (result?.status !== 'unknown') {   // don't cache 'unknown', it should change when OSM data arrives
-      cache.set(dataID, { datum: datum, result: result ?? null });
+      cache.set(dataID, {
+        datum: datum,
+        result: result ?? null,
+        asOf: asOf,
+        cells: result ? this._cellsOf(ds, datum) : [],
+        acted: result ? rapid.actedRanges(dataID) : []
+      });
     } else {
       cache.delete(dataID);
     }
+
+    // The pieces that the line was drawn as before, and isn't now, go.
+    const oldIDs = (cached?.result?.runs ?? []).map(run => run.datum?.id).filter(Boolean) as string[];
+    if (oldIDs.length) {
+      const newIDs = new Set<string>((result?.runs ?? []).map(run => run.datum?.id).filter(Boolean) as string[]);
+      const goneIDs = oldIDs.filter(id => !newIDs.has(id));
+      if (goneIDs.length) {
+        spatial.removeItems(splitDataID(dataID)[0] + PIECES_SUFFIX, goneIDs);
+      }
+    }
     return result;
+  }
+
+
+  /**
+   * Whether a cached result no longer holds: the OSM data changed near the feature after it was
+   * computed, or the user has accepted or ignored more (or less) of the feature since.
+   * @param cached - The cached result
+   * @param dataID - The feature's data ID
+   * @return `true` if it should be computed again
+   */
+  protected _isStale(cached: CachedResult, dataID: DataID): boolean {
+    const context = this.context;
+    const rapid = context.systems.rapid!;
+
+    if (!cached.result) return false;   // no rule covers the feature: nothing it depends on
+
+    if (!cached.cells) {
+      if (this._changeCount > cached.asOf) return true;
+    } else {
+      for (const cell of cached.cells) {
+        if ((this._cellChanges.get(cell) ?? 0) > cached.asOf) return true;
+      }
+    }
+
+    const acted = rapid.actedRanges(dataID);
+    if (acted.length !== cached.acted.length) return true;
+    return acted.some((range, i) => range[0] !== cached.acted[i][0] || range[1] !== cached.acted[i][1]);
+  }
+
+
+  /**
+   * Returns the cells of the change grid that a feature's result depends on: the ones within
+   * reach of the feature, which is as far as its dataset's rules look (the largest `sameDist`).
+   * What a result takes from further away comes along a way that passes within reach, and a
+   * change to a way is noted all along it (see `_noteWay`).
+   * @param ds - The dataset that the feature belongs to
+   * @param datum - The feature
+   * @return The cells, or `null` if there are too many to list (then any change makes the result stale)
+   */
+  protected _cellsOf(ds: RapidDataset, datum: AbstractData): number[] | null {
+    const part = datum.geoms.parts[0];
+    const world = part?.world;
+    if (!part?.orig || !world) return null;
+
+    const meters = Math.max(0, ...(ds.conflation?.rules ?? []).map(rule => rule.sameDist)) + REACH_MARGIN_METERS;
+    const reach = geoMetersToWorld(meters, part.orig.extent.center()[1]);
+    const path = world.outer ?? [world.extent.min, world.extent.max];   // (a point is its own extent)
+
+    const cells = new Set<number>();
+    const isListed = forEachCellAlong(path, reach, cell => {
+      cells.add(cell);
+      return cells.size <= MAX_CELLS;
+    });
+    return isListed ? [...cells] : null;
+  }
+
+
+  /**
+   * Notes that the OSM data changed along a path, in every cell of the change grid that the path
+   * passes through (see `_cellChanges`).
+   * @param coords - The path, in world coordinates (a place that's missing breaks the path)
+   */
+  protected _noteChange(coords: Array<Vec2 | undefined>): void {
+    const count = this._changeCount;
+    const cells = this._cellChanges;
+
+    forEachCellAlong(coords, 0, cell => {
+      cells.set(cell, count);
+      return true;
+    });
+  }
+
+
+  /**
+   * Notes that a way changed (or arrived), all along it: whatever looks at any part of the way may
+   * depend on the rest of it, e.g. on where it ends.
+   * @param way - The way
+   * @param graph - The graph that the way's nodes are in
+   */
+  protected _noteWay(way: OsmWay, graph: Graph): void {
+    this._noteChange(way.nodes.map(nodeID => (graph.hasEntity(nodeID) as OsmNode | undefined)?.worldCoord()));
+  }
+
+
+  /**
+   * Called when OSM data arrives. The results near the ways that came are stale: a way that wasn't
+   * there may be what a line is, or what its end joins.
+   * - A tile brings every entity on it again, including the ways that an earlier tile brought (a
+   *   street runs through many tiles). A way that arrives again with the shape it had makes
+   *   nothing stale (see `_arrived`).
+   * - A multipolygon changes what its member ways are (an untagged way becomes the edge of an area,
+   *   see `OsmWay.asFeature`), so its ways are noted too, when it arrives or more of them do.
+   * - Nodes alone change nothing for a line.
+   * @param entityIDs - The IDs of the entities that were merged, or whose shape changed
+   */
+  protected _merged(entityIDs: Iterable<EntityID>): void {
+    const context = this.context;
+    const editor = context.systems.editor!;
+
+    const graph = editor.stable.graph;
+    if (!graph) return;
+
+    const coordsOf = (way: OsmWay) => way.nodes.map(nodeID => (graph.hasEntity(nodeID) as OsmNode | undefined)?.worldCoord());
+
+    const paths: Array<Array<Vec2 | undefined>> = [];
+    for (const entityID of entityIDs) {
+      if (OsmEntity.type(entityID) === 'node') continue;   // (most of what arrives, known without looking it up)
+
+      const entity = graph.hasEntity(entityID);
+      if (entity?.type === 'way') {
+        const coords = coordsOf(entity as OsmWay);
+        const shape = shapeNumber(coords);
+        if (this._arrived.get(entity) === shape) continue;
+        this._arrived.set(entity, shape);
+        paths.push(coords);
+
+      } else if (entity?.type === 'relation' && (entity as OsmRelation).isMultipolygon()) {
+        const ways: OsmWay[] = [];
+        for (const member of (entity as OsmRelation).members) {
+          const way = (member.type === 'way') ? graph.hasEntity(member.id) : undefined;
+          if (way) ways.push(way as OsmWay);
+        }
+        if (this._arrived.get(entity) === ways.length) continue;
+        this._arrived.set(entity, ways.length);
+        for (const way of ways) {
+          paths.push(coordsOf(way));
+        }
+      }
+    }
+
+    if (paths.length) {
+      this._changeCount++;
+      for (const path of paths) {
+        this._noteChange(path);
+      }
+    }
+    // (Even if nothing was noted: a line where no OSM data was loaded may have a result now.)
+    this.emit('conflationchange');
+  }
+
+
+  /**
+   * Called when the user finishes an edit (or undoes or redoes one). The results near what
+   * changed are stale: along each way that changed, as it is now and as it was before.
+   * @param difference - The difference between the stable graph before and after
+   */
+  protected _stableChanged(difference: Difference): void {
+    const context = this.context;
+    const editor = context.systems.editor!;
+
+    const graph = editor.stable.graph;
+    const changes = difference?.changes;
+    if (!graph || !(changes instanceof Map) || changes.size > MAX_CHANGES) {
+      this._flush();
+      return;
+    }
+
+    this._changeCount++;
+
+    // As it is now: what changed, and whatever that's part of (a moved node's ways, a changed
+    // multipolygon's members).
+    for (const entity of difference.complete().values()) {
+      if (entity?.type === 'way') {
+        this._noteWay(entity as OsmWay, graph);
+      } else if (entity?.type === 'node') {
+        this._noteChange([(entity as OsmNode).worldCoord()]);
+      }
+    }
+
+    // As it was: a way that changed, and the ways through a node that moved, with their nodes
+    // where they were.
+    const coordBefore = (nodeID: EntityID): Vec2 | undefined => {
+      const change = changes.get(nodeID);
+      const node = change ? change.base : graph.hasEntity(nodeID);
+      return (node as OsmNode | undefined)?.worldCoord();
+    };
+    for (const { base, head } of changes.values()) {
+      if (base?.type === 'way') {
+        this._noteChange((base as OsmWay).nodes.map(coordBefore));
+      } else if (base?.type === 'node') {
+        this._noteChange([(base as OsmNode).worldCoord()]);
+        for (const way of (head ? graph.parentWays(head as OsmNode) : [])) {
+          if (!changes.has(way.id)) this._noteChange(way.nodes.map(coordBefore));
+        }
+      }
+    }
+    this.emit('conflationchange');
   }
 
 
@@ -526,9 +845,9 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Flushes cached results, and emits `conflationchange`. This is what a change to the OSM data
-   * needs (an edit, or data arriving): the results depend on it, and what was worked out from the
-   * datasets alone (`_kinds`) doesn't.
+   * Flushes cached results, and emits `conflationchange`. What was worked out from the datasets
+   * alone (`_kinds`) is kept: this is for a change to the OSM data that's too big to follow (see
+   * `_stableChanged`), as well as the first half of `invalidate`.
    * @param datasetID - Flush only this dataset's results (default: all datasets)
    */
   protected _flush(datasetID?: DatasetID): void {
@@ -544,6 +863,7 @@ export class ConflationSystem extends AbstractSystem {
       spatial.clearCache(spatialID + PIECES_SUFFIX);
     } else {
       this._results.clear();
+      this._cellChanges.clear();   // (nothing is left that was computed before them)
       spatial.clearMatching(spatialID => spatialID.endsWith(PIECES_SUFFIX));
     }
     // Rules may have been edited in place, so recompile their property matchers too (it's cheap).
@@ -682,7 +1002,9 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Whether OSM data is loaded at a world coordinate.
+   * Whether OSM data is loaded at a world coordinate, and in the editor: a tile's data is merged a
+   * while after its request completes, and until then nothing there can be called new
+   * (see `OsmService.isDataMerged`).
    * Without an OSM service (tests, or a build without one), whatever is in the graph is all there is.
    * @param coord - World coordinate
    * @return `true` if loaded
@@ -690,7 +1012,7 @@ export class ConflationSystem extends AbstractSystem {
   protected _isLoaded(coord: Vec2): boolean {
     const osm = this.context.services.osm;
     if (!osm) return true;
-    return osm.isDataLoaded(projWorldToWgs84(coord));
+    return osm.isDataMerged(projWorldToWgs84(coord));
   }
 
 
