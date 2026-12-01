@@ -45,6 +45,8 @@ interface ConflationRow {
   target: string;
   /** Tag keys that must have the same values, comma-separated */
   sameKeys: string;
+  /** Whether the features must be the same kind of thing (match the same kind of preset) */
+  samePreset: boolean;
   /** Distance (meters) within which features are the same */
   sameDist: string;
   /** Largest difference in direction (degrees) for lines to be the same */
@@ -695,7 +697,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
 
     const prefix = 'rapid_dataset_settings.conflation';  // prefix for text strings
     const rows = this._conflationRows ?? [];
-    const columns = ['source', 'target', 'samekeys', 'samedist', 'sameangle'];
+    const columns = ['source', 'target', 'samekeys', 'samepreset', 'samedist', 'sameangle'];
 
     let $table: D3Selection = $parent.selectAll('.conflation-table')
       .data([0]);
@@ -761,6 +763,8 @@ export class UiRapidDatasetSettings extends EventEmitter {
       $table.selectAll(`thead th.conflation-${column}`)
         .text(l10n.t(`${prefix}.fields.${column}.label`));
     }
+    $table.selectAll('thead th.conflation-samepreset')
+      .attr('title', l10n.t(`${prefix}.fields.samepreset.title`));
     $table.selectAll('tfoot .conflation-add-rule')
       .text(l10n.t(`${prefix}.add_rule`));
     $table.selectAll('tfoot .conflation-restore-defaults')
@@ -783,11 +787,12 @@ export class UiRapidDatasetSettings extends EventEmitter {
       .attr('class', 'conflation-row');
 
     // Each cell holds an input that edits one field of the row.
-    // Geometry cells get a combobox, distance and angle cells take numbers.
+    // Geometry cells get a combobox, "same kind" is a checkbox, distance and angle cells take numbers.
     const fields: Array<[string, keyof ConflationRow]> = [
       ['source', 'source'],
       ['target', 'target'],
       ['samekeys', 'sameKeys'],
+      ['samepreset', 'samePreset'],
       ['samedist', 'sameDist'],
       ['sameangle', 'sameAngle']
     ];
@@ -799,13 +804,20 @@ export class UiRapidDatasetSettings extends EventEmitter {
         .attr('class', 'field-input')
         .call(utilNoAuto)
         .on('change', (e: Event, d: ConflationRow) => {
-          const val = (e.currentTarget as HTMLInputElement).value;
+          const input = e.currentTarget as HTMLInputElement;
           const row = this._conflationRows!.find(row => row.uuid === d.uuid);
-          if (row) (row[field] as string) = val;
+          if (row && field === 'samePreset') {
+            row.samePreset = input.checked;
+          } else if (row) {
+            (row[field] as string) = input.value;
+          }
           this.render();  // rerendering will also run validation
         });
 
-      if (column === 'source' || column === 'target') {
+      if (column === 'samepreset') {
+        $$input
+          .attr('type', 'checkbox');
+      } else if (column === 'source' || column === 'target') {
         $$input.each((d: ConflationRow, i: number, nodes: ArrayLike<HTMLInputElement>) => {
           const comboData = ['point', 'line', 'area'].map((s: string) => ({ value: s }));
           const combo = new UiCombobox(context, 'rapid-dark').data(comboData);
@@ -840,9 +852,14 @@ export class UiRapidDatasetSettings extends EventEmitter {
     $rows = $rows.merge($$rows).order();
 
     for (const [column, field] of fields) {
-      $rows.selectAll(`.conflation-${column} .field-input`)
-        .classed('invalid', (d: ConflationRow) => !!d.invalid?.has(field))
-        .property('value', (d: ConflationRow) => d[field] as string);
+      const $inputs: D3Selection = $rows.selectAll(`.conflation-${column} .field-input`)
+        .classed('invalid', (d: ConflationRow) => !!d.invalid?.has(field));
+
+      if (field === 'samePreset') {
+        $inputs.property('checked', (d: ConflationRow) => d.samePreset);
+      } else {
+        $inputs.property('value', (d: ConflationRow) => d[field] as string);
+      }
     }
     $rows.selectAll('.conflation-samekeys .field-input')
       .attr('placeholder', l10n.t(`${prefix}.fields.samekeys.placeholder`));
@@ -1662,6 +1679,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
 
       const sameKeys = row.sameKeys.split(',').map(s => s.trim()).filter(Boolean);
       if (sameKeys.length) rule.sameKeys = sameKeys;            else delete rule.sameKeys;
+      if (row.samePreset) rule.samePreset = true;               else delete rule.samePreset;
       if (row.sameAngle.trim()) rule.sameAngle = Number(row.sameAngle); else delete rule.sameAngle;
 
       result.rules.push(rule);
@@ -1684,6 +1702,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
       source: rule.source.geometry,
       target: rule.target.geometry,
       sameKeys: (rule.sameKeys ?? []).join(', '),
+      samePreset: !!rule.samePreset,
       sameDist: str(rule.sameDist),
       sameAngle: str(rule.sameAngle)
     };

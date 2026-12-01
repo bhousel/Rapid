@@ -230,6 +230,138 @@ describe('ConflationSystem', () => {
   });
 
 
+  describe('samePreset', () => {
+    // "The same kind of thing": the presets that the two features' tags match are the same kind.
+    // A few presets, shaped like the tagging schema's (a sidewalk only needs `footway=sidewalk`).
+    const PRESETS = {
+      'highway':                  { tags: { highway: '*' }, geometry: ['line'], matchScore: 0.5 },
+      'highway/footway':          { tags: { highway: 'footway' }, geometry: ['line'] },
+      'highway/footway/sidewalk': { tags: { footway: 'sidewalk' }, addTags: SIDEWALK, geometry: ['line'] },
+      'highway/footway/crossing': { tags: { footway: 'crossing' }, addTags: CROSSING, geometry: ['line'] },
+      'highway/path':             { tags: { highway: 'path' }, geometry: ['line'] },
+      'highway/living_street':    { tags: { highway: 'living_street' }, geometry: ['line'] },
+      'railway/rail':             { tags: { railway: 'rail' }, geometry: ['line'] }
+    };
+    const FOOTWAY = { highway: 'footway' };
+    const sameKind = () => lineRule({ target: { geometry: 'line' }, samePreset: true });
+    // A source line beside a longer OSM way with several segments. (Beside a single segment, with
+    // both its ends joining that segment's nodes, a line is already mapped whatever its kind:
+    // accepting it would add a second way between the same two nodes.)
+    const statusBeside = (wayTags, sourceTags) => {
+      osmWay(1, [[-20, 0], [30, 0], [70, 0], [120, 0]], wayTags);
+      return conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], sourceTags)).status;
+    };
+
+    beforeEach(() => {
+      const schema = context.systems.schema = new Rapid.SchemaSystem(context);
+      return schema.initAsync()
+        .then(() => schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', presets: PRESETS }] }));
+    });
+
+    it('a sidewalk is the same kind as a sidewalk', () => {
+      enable([sameKind()]);
+      assert.strictEqual(statusBeside(SIDEWALK, SIDEWALK), 'matched');
+    });
+
+    it('a sidewalk is the same kind as a plain footway, which it is a form of', () => {
+      enable([sameKind()]);
+      assert.strictEqual(statusBeside(FOOTWAY, SIDEWALK), 'matched');
+    });
+
+    it('a plain footway is the same kind as a sidewalk', () => {
+      enable([sameKind()]);
+      assert.strictEqual(statusBeside(SIDEWALK, FOOTWAY), 'matched');
+    });
+
+    it('a sidewalk is the same kind as a crossing: both are footways', () => {
+      // Where a sidewalk ends and a crossing begins differs from one dataset to the next (a
+      // sidewalk line often runs on across a side street that OSM has as a crossing).
+      enable([sameKind()]);
+      assert.strictEqual(statusBeside(CROSSING, SIDEWALK), 'matched');
+    });
+
+    it('a sidewalk is not the same kind as a path', () => {
+      enable([sameKind()]);
+      assert.strictEqual(statusBeside(PATH, SIDEWALK), 'unmatched');
+    });
+
+    it('a sidewalk is not the same kind as a street', () => {
+      enable([sameKind()]);
+      assert.strictEqual(statusBeside(LIVING_STREET, SIDEWALK), 'unmatched');
+    });
+
+    it('a sidewalk is not the same kind as a railway', () => {
+      enable([sameKind()]);
+      assert.strictEqual(statusBeside(RAILWAY, SIDEWALK), 'unmatched');
+    });
+
+    it('a target that only a generic preset matches is no kind of thing', () => {
+      enable([sameKind()]);
+      assert.strictEqual(statusBeside({ highway: 'something' }, SIDEWALK), 'unmatched');
+    });
+
+    it('a source whose tags do not say what it is matches nothing', () => {
+      enable([sameKind()]);
+      assert.strictEqual(statusBeside(SIDEWALK, {}), 'unmatched');
+    });
+
+    it('a source that only a generic preset matches is no kind of thing either', () => {
+      enable([sameKind()]);
+      assert.strictEqual(statusBeside({ highway: 'something' }, { highway: 'something' }), 'unmatched');
+    });
+
+    it('the source\'s kind comes from its tags after the data mapping', () => {
+      ds.dictionary = new Rapid.RapidDataDictionary(context);
+      ds.dictionary.transforms = [
+        { order: 0, function: 'constant', target: 'highway', params: 'footway' },
+        { order: 1, function: 'copy', source: 'TYPE', target: 'footway' }
+      ];
+      enable([sameKind()]);
+      assert.strictEqual(statusBeside(SIDEWALK, { TYPE: 'sidewalk' }), 'matched');
+    });
+
+    it('a rule without samePreset does not compare kinds', () => {
+      enable([lineRule({ target: { geometry: 'line' } })]);
+      assert.strictEqual(statusBeside(PATH, SIDEWALK), 'matched');
+    });
+
+    it('without a schema there are no kinds to compare, and samePreset is not applied', () => {
+      context.systems.schema = undefined;
+      enable([sameKind()]);
+      assert.strictEqual(statusBeside(PATH, SIDEWALK), 'matched');
+    });
+
+    it('a line end joins a target of another kind', () => {
+      // A sidewalk that ends at a path: the path isn't the sidewalk, but the sidewalk connects to it.
+      enable([sameKind()]);
+      osmWay(1, [[0, 0], [100, 0]], PATH);
+      const a = feature('a', [[50, 0.5], [50, 40]], SIDEWALK);
+
+      const result = conflation.getResult(ds, a);
+      assert.strictEqual(result.status, 'unmatched');
+      assert.strictEqual(result.runs[0].startJoin.wayID, 'w1');
+    });
+
+    it('sameKeys still decides what a line end joins', () => {
+      enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'], samePreset: true })]);
+      osmWay(1, [[0, 0], [100, 0]], PATH);          // another `highway` value
+      osmWay(2, [[0, 40], [100, 40]], CROSSING);    // the same `highway` value
+      const a = feature('a', [[50, 0.5], [50, 39.5]], SIDEWALK);
+
+      const run = conflation.getResult(ds, a).runs[0];
+      assert.isUndefined(run.startJoin);
+      assert.strictEqual(run.endJoin.wayID, 'w2');
+    });
+
+    it('the default line rule needs the same kind', () => {
+      const rule = Rapid.conflationDefaults().rules.find(r => r.source.geometry === 'line');
+      assert.isTrue(rule.samePreset);
+      enable(Rapid.conflationDefaults().rules);
+      assert.strictEqual(statusBeside(SIDEWALK, SIDEWALK), 'matched');
+    });
+  });
+
+
   describe('lines', () => {
     it('a sidewalk offset 1.5 m from an OSM sidewalk is the same at sameDist 3', () => {
       enable([lineRule()]);
@@ -1355,18 +1487,17 @@ describe('ConflationSystem', () => {
       assert.isAbove(meters(newRun.coords.at(-1), loc(80, 1.5)), 100, 'the new run reaches the new end');
     });
 
-    it('flushes results when what counts as an area changes, and not for other schema changes', async () => {
+    it('flushes results on a schema change', async () => {
+      // What counts as an area may have changed (which ways are lines to match), or which preset
+      // a feature matches (what `samePreset` compares).
       let onSchemaChange;
-      const schema = { areaGeneration: 0, on: (event, fn) => { onSchemaChange = fn; } };
+      const schema = { on: (event, fn) => { onSchemaChange = fn; } };
       context.systems.schema = schema;
       const other = new Rapid.ConflationSystem(context);
       await other.initAsync();
       let flushes = 0;
       other.on('conflationchange', () => flushes++);
 
-      onSchemaChange();   // e.g. presets loaded, same area keys
-      assert.strictEqual(flushes, 0);
-      schema.areaGeneration = 1;
       onSchemaChange();
       assert.strictEqual(flushes, 1);
     });

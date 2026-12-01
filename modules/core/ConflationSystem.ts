@@ -12,6 +12,8 @@ import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { GeometryPart } from '../lib/GeometryPart.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmFeature, OsmWay } from '../data/OsmWay.ts';
+import type { OsmTags } from '../data/types.ts';
+import type { Preset } from '../lib/Preset.ts';
 import type { PropMatcherProps } from '../lib/PropMatcher.ts';
 import type { RapidDataset } from '../lib/RapidDataset.ts';
 import type { Vec2 } from '@rapid-sdk/math';
@@ -66,8 +68,21 @@ export interface ConflationRule {
   source: ConflationSide;
   /** Conditions on the target feature */
   target: ConflationSide;
-  /** Property keys whose values must be present and equal on both source and target */
+  /**
+   * Property keys whose values must be present and equal on both source and target.
+   * A line end only joins a target that agrees on these, too.
+   */
   sameKeys?: string[];
+  /**
+   * "Same": the target must be the same kind of thing as the source. A feature's kind is the preset
+   * that its tags match (for the source, the tags it would get if accepted, after the data mapping).
+   * Two presets are the same kind if they're the same, one is a form of the other, or both are forms
+   * of the same preset: a sidewalk, a crossing and a plain footway are all footways, and a path
+   * isn't (`Preset.isSameKindAs`). A source whose tags don't say what it is matches nothing.
+   * This is about being the same thing, not about joining: a line end joins a target of another
+   * kind, if the rule's other conditions allow it.
+   */
+  samePreset?: boolean;
   /**
    * "Same": the target is within this distance of the source, in meters (0 means touching or inside).
    * For a line, it's to the side: the target is beside the line, this close (see `_conflateLine`).
@@ -318,13 +333,14 @@ export function parsePieceID(id: DataID): { dataID: DataID; range: [number, numb
  * Returns new default conflation settings: disabled, with one rule per geometry type. The line rule
  * needs the same `highway` value on both sides, so a sidewalk never matches or joins a fence, a stream
  * or a power line beside it, and a source without a `highway` (no data mapping yet) matches nothing.
+ * It also needs the same kind of thing (`samePreset`): what the presets say each feature is.
  * @return Default settings
  */
 export function conflationDefaults(): ConflationSettings {
   return {
     showMatched: false,
     rules: [
-      { source: { geometry: 'line' }, target: { geometry: 'line' }, sameKeys: ['highway'], sameDist: 3, sameAngle: DEFAULT_MAX_ANGLE },
+      { source: { geometry: 'line' }, target: { geometry: 'line' }, sameKeys: ['highway'], samePreset: true, sameDist: 3, sameAngle: DEFAULT_MAX_ANGLE },
       // { source: { geometry: 'point' }, target: { geometry: 'point' }, sameDist: 3 },
       // { source: { geometry: 'area' }, target: { geometry: 'area' }, sameDist: 0 }
     ]
@@ -340,7 +356,8 @@ export function conflationDefaults(): ConflationSettings {
  *
  * It compares against the stable graph's spatial index, so results only change when the user
  * finishes an edit. Results are computed lazily, cached per feature, and flushed on `stablechange`,
- * `merge`, and a schema change that changes what counts as an area.
+ * `merge`, and a schema change (which can change what counts as an area, and what kind of thing a
+ * feature is).
  *
  * Every source feature whose geometry some rule covers is tested. A rule says "same" when all of its
  * conditions hold, and any one rule saying "same" is enough.
@@ -361,8 +378,6 @@ export class ConflationSystem extends AbstractSystem {
   protected _results: Map<DatasetID, Map<DataID, { datum: AbstractData, result: ConflationResult | null }>>;
   /** Compiled property matchers, per rule side */
   protected _matchers: WeakMap<ConflationSide, PropMatcher[]>;
-  /** The schema's `areaGeneration` the results were computed with (what's an area decides what's a line) */
-  protected _areaGeneration: number;
 
 
   /**
@@ -376,7 +391,6 @@ export class ConflationSystem extends AbstractSystem {
 
     this._results = new Map<DatasetID, Map<DataID, { datum: AbstractData, result: ConflationResult | null }>>();
     this._matchers = new WeakMap<ConflationSide, PropMatcher[]>();
-    this._areaGeneration = 0;
   }
 
 
@@ -399,11 +413,8 @@ export class ConflationSystem extends AbstractSystem {
           .on('merge', () => this.invalidate());
 
         // A schema change can change what counts as an area, and so which OSM ways are lines to match.
-        schema?.on('schemachange', () => {
-          if (schema.areaGeneration === this._areaGeneration) return;
-          this._areaGeneration = schema.areaGeneration;
-          this.invalidate();
-        });
+        // It can also change which preset a feature matches, which is what `samePreset` compares.
+        schema?.on('schemachange', () => this.invalidate());
       });
   }
 
@@ -531,8 +542,9 @@ export class ConflationSystem extends AbstractSystem {
     if (!rules.length) return undefined;
 
     const tags = ds.dictionary ? ds.dictionary.applyTransforms(datum.properties) : datum.properties;
+    const kind = rules.some(rule => rule.samePreset) ? this._sourceKind(tags, geometry, part.orig.extent.center()) : undefined;
     if (geometry === 'line') {
-      return this._conflateLine(datum, rules, tags, part);
+      return this._conflateLine(datum, rules, tags, kind, part);
     }
     return undefined;   // points and areas: not yet
   }
@@ -567,12 +579,14 @@ export class ConflationSystem extends AbstractSystem {
 
   /**
    * Whether a target feature meets a rule's target conditions, and agrees with the source on `sameKeys`.
+   * This is what an end of the source needs to join the target. To be the same thing as the target,
+   * a rule with `samePreset` needs the same kind too (see `_isSameKind`).
    * @param rule - The rule
    * @param feature - The target feature (see `OsmWay.asFeature`)
    * @param sourceTags - The source feature's tags, after the data mapping
-   * @return `true` if the rule allows this pair to be the same thing
+   * @return `true` if the rule allows the source to join this target
    */
-  protected _targetMatches(rule: ConflationRule, feature: OsmFeature, sourceTags: Record<string, unknown>): boolean {
+  protected _targetJoins(rule: ConflationRule, feature: OsmFeature, sourceTags: Record<string, unknown>): boolean {
     if (!this._targetAllowed(rule, feature)) return false;
 
     for (const k of rule.sameKeys ?? []) {
@@ -581,6 +595,55 @@ export class ConflationSystem extends AbstractSystem {
       if (String(sourceVal) !== feature.tags[k]) return false;
     }
     return true;
+  }
+
+
+  /**
+   * What kind of thing a source feature is: the preset that it would match if it were accepted,
+   * which is the preset that its tags match after the data mapping.
+   *
+   * (This is the one place that says what a source feature is, in the target's terms. A dataset
+   * with a schema of its own could answer here with the target presets that its own preset stands
+   * for. See "What kind of thing a feature is" in `design/conflation-system.md`.)
+   * @param sourceTags - The source feature's tags, after the data mapping
+   * @param geometry - The source feature's geometry
+   * @param loc - Where the source feature is, as `[lon, lat]` (some presets are only for some places)
+   * @return The preset; `null` if the tags don't say what the feature is (see `Preset.isGeneric`);
+   *   `undefined` if there is no schema to ask, so kinds can't be compared at all
+   */
+  protected _sourceKind(sourceTags: Record<string, unknown>, geometry: ConflationGeometry, loc: Vec2): Nullable<Preset> {
+    const context = this.context;
+    const schema = context.systems.schema;   // optional
+    if (!schema) return undefined;
+
+    const tags: OsmTags = {};
+    for (const [k, v] of Object.entries(sourceTags)) {
+      if (v === undefined || v === null || v === '') continue;
+      tags[k] = String(v);
+    }
+    const preset = schema.matchTags(tags, geometry, loc);
+    return (preset && !preset.isGeneric()) ? preset : null;
+  }
+
+
+  /**
+   * Whether a target feature is the same kind of thing as the source: the preset it matches and
+   * the source's are the same kind (see `Preset.isSameKindAs`). So a source sidewalk is the same
+   * kind as a sidewalk, a plain footway and a crossing, but not as a path or a cycleway.
+   * Without a schema there are no kinds to compare, and every target passes.
+   * @param sourceKind - The source's kind, from `_sourceKind`
+   * @param feature - The target feature (see `OsmWay.asFeature`)
+   * @param graph - The graph that the target is in
+   * @return `true` if they're the same kind
+   */
+  protected _isSameKind(sourceKind: Nullable<Preset>, feature: OsmFeature, graph: Graph): boolean {
+    const context = this.context;
+    const schema = context.systems.schema;   // optional
+    if (!schema || sourceKind === undefined) return true;
+    if (!sourceKind) return false;
+
+    const targetKind = schema.match(feature.entity, graph);
+    return !!targetKind && sourceKind.isSameKindAs(targetKind);
   }
 
 
@@ -615,6 +678,7 @@ export class ConflationSystem extends AbstractSystem {
    * @param datum - The source feature
    * @param rules - The rules whose source geometry is 'line'
    * @param sourceTags - The source feature's tags, after the data mapping
+   * @param sourceKind - What kind of thing the source feature is (see `_sourceKind`)
    * @param part - The source feature's geometry
    * @return The result
    */
@@ -622,6 +686,7 @@ export class ConflationSystem extends AbstractSystem {
     datum: GeoJSONData,
     rules: ConflationRule[],
     sourceTags: Record<string, unknown>,
+    sourceKind: Nullable<Preset>,
     part: GeometryPart
   ): ConflationResult {
     const context = this.context;
@@ -681,7 +746,8 @@ export class ConflationSystem extends AbstractSystem {
 
     const nodeCoords = new Map<EntityID, Vec2>();
     const features = new Map<EntityID, OsmFeature | null>();   // by wayID; `null` if the way is missing
-    const allowed = new Map<string, boolean>();                // by `${ruleIndex}:${entityID}`
+    const joinable = new Map<string, boolean>();               // by `${ruleIndex}:${entityID}`
+    const sameKind = new Map<EntityID, boolean>();             // by feature entityID
     const tallies = new Map<EntityID, FeatureTally>();         // by feature entityID
     const boxMatches: BoxMatch[] = [];
     const joinSearches: Vec2[] = [];                           // the ends of the line that looked for a join
@@ -748,13 +814,29 @@ export class ConflationSystem extends AbstractSystem {
       return feature;
     };
 
-    // Whether the rule `active[r]` allows this target: its target conditions and `sameKeys` (cached).
-    const ruleAllows = (r: number, feature: OsmFeature): boolean => {
+    // Whether the rule `active[r]` lets an end of the line join this target: its target conditions
+    // and `sameKeys` (cached).
+    const ruleJoins = (r: number, feature: OsmFeature): boolean => {
       const key = `${r}:${feature.entity.id}`;
-      let ok = allowed.get(key);
+      let ok = joinable.get(key);
       if (ok === undefined) {
-        ok = this._targetMatches(active[r], feature, sourceTags);
-        allowed.set(key, ok);
+        ok = this._targetJoins(active[r], feature, sourceTags);
+        joinable.set(key, ok);
+      }
+      return ok;
+    };
+
+    // Whether the rule `active[r]` allows this target to be the same thing as the line: all of the
+    // above, and the same kind of thing if the rule has `samePreset` (cached).
+    const ruleAllows = (r: number, feature: OsmFeature): boolean => {
+      if (!ruleJoins(r, feature)) return false;
+      if (!active[r].samePreset) return true;
+
+      const entityID = feature.entity.id;
+      let ok = sameKind.get(entityID);
+      if (ok === undefined) {
+        ok = this._isSameKind(sourceKind, feature, graph);
+        sameKind.set(entityID, ok);
       }
       return ok;
     };
@@ -888,6 +970,7 @@ export class ConflationSystem extends AbstractSystem {
     // rule allows, within that rule's `sameDist` and at any angle. This is how an accepted crossing
     // connects to the sidewalks at its ends. `sameKeys` applies here too, so a sidewalk whose rule
     // says the `highway` must be the same only joins highways, never a stream it ends beside.
+    // `samePreset` doesn't: a line may end at something that it isn't.
     //
     // An existing node in reach is joined before a new one is made:
     // - Of the nodes in reach, the best is the nearest, where a node counts as further away the more
@@ -937,7 +1020,7 @@ export class ConflationSystem extends AbstractSystem {
         // The segment's nodes
         for (const [nodeID, nodeCoord] of [[seg.edge[0], a], [seg.edge[1], b]] as const) {
           const distance = vecLength(coord, nodeCoord) * metersPerWorld;
-          if (!active.some((rule, i) => distance <= rule.sameDist && ruleAllows(i, feature))) continue;
+          if (!active.some((rule, i) => distance <= rule.sameDist && ruleJoins(i, feature))) continue;
           const cost = joinCost(nodeCoord);
           if (bestNode && bestMeeting && cost >= bestNode.cost && cost >= bestMeeting.cost) continue;
           const node = graph.hasEntity(nodeID);
@@ -954,7 +1037,7 @@ export class ConflationSystem extends AbstractSystem {
 
         const distance = (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
         if (distance >= bestDistance) continue;
-        if (!active.some((rule, i) => distance <= rule.sameDist && ruleAllows(i, feature))) continue;
+        if (!active.some((rule, i) => distance <= rule.sameDist && ruleJoins(i, feature))) continue;
 
         bestDistance = distance;
         bestWayID = seg.wayID;

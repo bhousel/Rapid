@@ -1295,6 +1295,12 @@ img.dataset-thumbnail.inverted {
   margin: 0;
   width: 100%;
 }
+.modal.rapid-modal .conflation-row td.conflation-samepreset {
+  text-align: center;
+}
+.modal.rapid-modal .conflation-row input[type="checkbox"] {
+  width: auto;
+}
 .modal.rapid-modal .conflation-row input.invalid {
   outline: 2px solid #e06e5f;
   outline-offset: -2px;

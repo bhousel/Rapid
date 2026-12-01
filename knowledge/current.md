@@ -57,8 +57,8 @@ that is missing, and join it to the part that exists.*
   (see "Rapid dataset UI: live tuning" in `backlog.md`), and even column widths in the rules table.
 - **Known bugs:** all six from the second bug hunt are fixed on `conflation-followups` (items 6, 8, 9,
   23, 24, 25). A rare remnant of 9 is left, under "Known bugs" in the design doc.
-- **Default rule needs the same `highway`** (Nov 30, `conflation-followups`): a stopgap until a
-  "defining key" from the presets (Open Questions in the doc).
+- **Default rule needs the same `highway`** (Nov 30, `conflation-followups`), and the same kind of
+  thing (next item). `sameKeys` still decides what a line end may join (Open Questions in the doc).
 - **The angle test at corners** (Nov 30, `conflation-followups`): where a line turns by more than
   `sameAngle`, targets are compared with its own segments, not its blurred heading; ends keep the
   heading. Measured on 4,633 Albany lines (design doc, "Where the line turns a corner").
@@ -94,6 +94,15 @@ that is missing, and join it to the part that exists.*
   ends in a short hook look across a diagonal. Measured against four other variants (design doc,
   "A sample looks across the segment it's on"). Open: a line around the outside of a mapped corner,
   more than 1.5 m out, gets a new piece at the corner (Open Questions).
+- **The same kind of thing, from the presets** (Dec 1, `conflation-followups`): a rule's
+  `samePreset` compares the preset the source would match once accepted (data mapping, then
+  `matchTags`) with the target's. Forms of the same preset are the same kind, so a sidewalk, a
+  crossing and a plain footway all are, and a path isn't; a feature that only a generic preset
+  matches is no kind. Matching only, not joining. On by default, and a "Same Kind" checkbox in the
+  rules table (rules saved before this don't have it: tick it, or Restore Defaults). **It changes
+  nothing in Albany**: the stricter reading (a sidewalk isn't a crossing) was measured first, and
+  offered 172 stretches along crossings that OSM has. Where it's heading is a dataset with a schema
+  of its own, with Overture Places as the test (design doc, "What kind of thing a feature is").
 - **Seeing what conflation does** (Nov 30, redrawn Dec 1): the debug layer shows a line across each
   sample as far as it looks, a circle at each line end that looks for a join, cuts and joins; the
   Debugging card (⌘⇧D) turns it on, with a legend. For tuning rules

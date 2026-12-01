@@ -141,6 +141,10 @@
           "type": "array",
           "items": { "type": "string" }
         },
+        "samePreset": {
+          "description": "Whether both features must be the same kind of thing: the presets that their tags match are the same, or forms of the same preset. The source's tags are the ones it gets from the data mapping.",
+          "type": "boolean"
+        },
         "sameDist": {
           "description": "Distance in meters within which the features are the same.",
           "type": "number",

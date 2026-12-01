@@ -1755,6 +1755,10 @@
             "label": "Same Tags",
             "placeholder": "e.g. highway"
           },
+          "samepreset": {
+            "label": "Same Kind",
+            "title": "Both features are the same kind of thing, such as a footway or a cafe."
+          },
           "samedist": {
             "label": "Same Distance (m)"
           },

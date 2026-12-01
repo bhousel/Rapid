@@ -175,6 +175,7 @@ interface ConflationRule {
   source: { geometry: 'point' | 'line' | 'area'; props?: PropMatcherProps[] };
   target: { geometry: 'point' | 'line' | 'area'; props?: PropMatcherProps[] };
   sameKeys?: string[];   // property keys whose values must be present and equal on both sides
+  samePreset?: boolean;  // "same": both are the same kind of thing, as the presets say (see below)
   sameDist: number;      // "same": target within this many meters of the source (0 = touching or inside)
   sameAngle?: number;    // "same", lines only: heading difference in degrees (default 30)
 }
@@ -186,7 +187,7 @@ rather than OSM's, leaves room to match one dataset against another later.
 
 **How the fields combine:**
 1. **Within a rule, every condition must hold (AND)** for "same": geometry and props on each side,
-   `sameKeys`, and the distance and angle limits.
+   `sameKeys`, `samePreset`, and the distance and angle limits.
 2. **Across rules, any one rule saying "same" is enough (OR).** Rules are alternative definitions of
    "the same thing". A dataset with sidewalks and crossings can have a rule for each, and one rule can
    say that the source's `living_street` counts as the target's `path`.
@@ -214,6 +215,7 @@ line-to-line rule with `sameDist: 3, sameAngle: 30`):
 | Both are footways | `props: [{ key: 'highway', value: 'footway' }]` | same as source | | |
 | Same `highway`, but never match private OSM ways | | `props: [{ key: 'access', op: '!=', value: 'private' }]` | `['highway']` | |
 | A crossing never matches a sidewalk | | | `['highway', 'footway']` | |
+| Both are the same kind of thing, whatever that is | | | `samePreset: true` | |
 | Source `living_street` counts as target `path` or `footway` | `props: [{ key: 'highway', value: 'living_street' }]` | `props: [{ key: 'highway', op: 'in', value: ['path', 'footway'] }]` | | (a second rule) |
 | An address point counts if it falls inside a building | `{ geometry: 'point' }` | `{ geometry: 'area', props: [{ key: 'building' }] }` | `['addr:housenumber']` | `sameDist: 0` |
 | A POI counts if it's within 25 m of the same kind of POI | `{ geometry: 'point' }` | `{ geometry: 'point' }` | `['amenity']` | `sameDist: 25` |
@@ -229,8 +231,8 @@ sidewalk?" That kind of match can't be joined to, because there is no sidewalk g
 (see Open Questions).
 
 **Defaults** (`conflationDefaults()`): one line rule, source and target both lines, with no property
-conditions: `sameDist` 3, `sameAngle` 30. Point (`sameDist` 3) and area (`sameDist` 0) rules will join it
-when those geometries are matched. Conflation starts disabled, so existing behavior doesn't change
+conditions on either side: `sameKeys: ['highway']`, `samePreset: true`, `sameDist` 3, `sameAngle` 30.
+Point (`sameDist` 3) and area (`sameDist` 0) rules will join it when those geometries are matched. Conflation starts disabled, so existing behavior doesn't change
 until the user turns it on.
 
 **Persistence** (Step 6): the settings store only holds string leaves, so `toJSON()`/`fromJSON()`
@@ -238,6 +240,88 @@ need to encode the rules. Custom datasets will save `conflation` with everything
 datasets save a subset that the user can customize, which gains `conflation` and loses `conflated`.
 The old `conflated` value is dropped when settings load. It never had any effect, so there is
 nothing to migrate.
+
+### What kind of thing a feature is (`samePreset`)
+
+`sameKeys` compares tags one key at a time, and someone has to know which keys say what a feature
+*is*. The presets already know that. So a rule can ask for the same **kind** of thing, where a
+feature's kind is the preset that its tags match:
+
+1. **The source's kind** is the preset it would match if it were accepted: the data mapping turns
+   its attributes into tags (as for `source.props` and `sameKeys`), and `SchemaSystem.matchTags`
+   finds the preset. It's worked out once per feature (`_sourceKind`).
+2. **The target's kind** is the preset that the OSM feature matches (`SchemaSystem.match`, which is
+   remembered on the entity).
+3. **Two presets are the same kind** (`Preset.isSameKindAs`) if they're the same preset, if one is a
+   form of the other, or if both are forms of the same preset. A more specific preset's ID continues
+   the ID of the one it's a form of: `highway/footway/sidewalk` is a form of `highway/footway`. So a
+   sidewalk, a crossing and a plain footway are all the same kind (footways), and a path, a cycleway
+   or a street is another kind.
+4. **A generic preset is no kind** (`Preset.isGeneric`): the fallback presets (`line`, `area`), and a
+   preset that only needs a key to be present (`highway=*`, which catches the values that no other
+   preset knows). A feature that only a generic preset matches is the same kind as nothing, so a
+   source without a data mapping matches nothing under `samePreset`. And two presets that only share
+   a generic one aren't the same kind: a footway and a path share `highway`, a cafe and a restaurant
+   share `amenity`.
+
+**It's about being the same thing, not about joining.** A line end joins a target that passes the
+rule's target conditions and `sameKeys` (`_targetJoins`). Its kind isn't asked: a line may end at
+something that it isn't. (One case looks like an exception: a line beside a single segment of a way,
+with its ends joined to that segment's two nodes, is already mapped whatever the way's kind. That's
+the rule against a second way between the same two nodes, under "Accepting and joining".)
+
+**Without a schema** (tests, a build without one) there are no kinds to compare, and `samePreset`
+isn't applied. Presets change when the schema does, so every `schemachange` flushes the results.
+
+**Why a sidewalk and a crossing are the same kind** (measured Dec 1 2026, Albany, 2,370 lines). The
+first version was stricter: the same preset, or one a form of the other, so that a sidewalk was a
+footway but not a crossing. With it 128 lines changed (75 sidewalks, 53 crossings), and 935 m more
+was offered as new. Of the stretches that stopped matching, 172 run along an OSM way of the other
+kind for most of that way's length. A sidewalk line carries on across a driveway, an alley or a
+side street, where OSM has the same path as a `crossing=unmarked` way of 4 to 20 m (Queen Avenue
+in front of Memorial Middle School: ODOT `sdot_Pedestrian_Sidewalks_4881_1` passes three of them).
+Or a crossing line lies along an OSM sidewalk that carries on across the street. The two datasets
+agree about where the path is, and not about where a sidewalk stops being a sidewalk. Accepting
+those stretches would draw a second way along each one. (Another 179 were one or two samples at a
+line's end, the hooks below; most were short enough to be absorbed, so nothing changed for them.)
+What the strict test fixed was small: accept chain, same 349 lines, whole 325 → 328 and eaten
+7 → 4 on the walk, 324 → 325 and 6 → 5 shuffled. With forms of the same preset counted as the same
+kind, no line in Albany changes, and the accept chain is what it was. So today `samePreset` does
+for these footways what `sameKeys: ['highway']` did, without anyone having to name the key. The
+hooks are an Open Question.
+
+**Where this is heading: a dataset with a schema of its own.** `_sourceKind` is the one place
+that says what a source feature is in the target's terms, and there are two ways to answer it:
+
+- **Today:** data mapping → target tags → the target schema's preset. It needs nothing but the
+  mapping, which accepting needs anyway.
+- **Later:** the dataset names a schema scope of its own (the "Schema" field of the Bring Your Own
+  Data proposal). The feature is matched to a preset there, by its own attributes, and that preset
+  lists the target presets it stands for. The list is what `samePreset` compares, so it can say
+  what the ID rule above can't: a vague source kind that covers several target kinds, or a schema
+  whose IDs aren't a hierarchy. It also gives the tags on accept (a source preset with its target
+  presets is a row of the lookup table the data mapping doesn't have yet), and a name and an icon
+  for the feature before it's accepted.
+
+`SchemaSystem` scopes already do the matching part. Tried in the browser (Dec 1 2026): three presets
+merged into an `overture` scope, and `matchTags({ basic_category: 'coffee_shop' }, 'point',
+undefined, 'overture')` returns its coffee shop, with the `osm` scope untouched.
+
+**Overture Places as the test of the design** (looked at Dec 1 2026: 2,116 places around Albany,
+release 2026-11-18). What's there: `basic_category` (158 values here, on 2,042 places) and `@name`
+are plain strings, so kind and name can be matched as they are. `taxonomy`, `names`, `brand`,
+`addresses`, `websites` and `phones` are JSON inside strings, and need flattening (a data mapping
+function, or when the tile is read). What it would take, hardest first:
+1. Points aren't matched at all yet (Rollout Plan).
+2. The same kind isn't enough for places: two cafes next door need their names compared (not
+   exactly: `sameKeys` is exact), and the best of several candidates picked. Rules are yes or no for
+   each sample today.
+3. A crosswalk from Overture's categories to OSM presets. It's data, and it loses things: the most
+   common categories here (`financial_service`, `real_estate_service`, `home_service`) have no one
+   OSM tag. [overture2osm](https://github.com/cbeddow/overture2osm) is an older one; Overture's
+   categories have changed since.
+4. Filters on `confidence` and `operating_status` (22 of these places are permanently closed), which
+   `source.props` can nearly do (it needs a numeric comparison).
 
 ### Stage 1: candidates and measures
 
@@ -254,8 +338,8 @@ the segment it's on" below.
 The query has two phases: a quick bounding-box search over the RBush index (`SpatialSystem`), then
 a precise test in `ConflationSystem` (a plain filter), using `vec*` and `geom*` helpers from
 `@rapid-sdk/math`. Each segment's distance and angle are computed once, then checked against every
-rule whose source conditions the feature passes, and the target's geometry, props and `sameKeys`
-are checked per rule (cached per target feature).
+rule whose source conditions the feature passes, and the target's geometry, props, `sameKeys` and
+kind (`samePreset`) are checked per rule (cached per target feature).
 
 | Third-party | Phase 1: query boxes vs. | Phase 2: kept per box or feature |
 |---|---|---|
@@ -617,8 +701,9 @@ Conflation has to work no matter what the dataset already went through:
   that changed. A first version can simply flush everything and rely on lazy recomputation.
 - **A rule change** flushes that dataset's results, and its pieces (cached under the spatial ID of its
   data, `spatialID`, which is usually its ID).
-- **A schema change that changes what counts as an area** (`SchemaSystem.areaGeneration`) flushes
-  everything: whether an OSM way is a line to match or an area's edge depends on it.
+- **A schema change** (`schemachange`) flushes everything: whether an OSM way is a line to match or
+  an area's edge depends on the schema, and so does the preset that each feature matches
+  (`samePreset`).
 - **Compute lazily:** `getResult(ds, datum)` computes when first asked. The drawing code asks only for
   visible features. If `scheduler` is present, features just outside the viewport can be computed in
   idle time.
@@ -823,7 +908,7 @@ it, the single "Conflation?" checkbox is replaced by:
 - a "Match against OpenStreetMap" switch (`ds.conflated`) and a "Show features that are already
   mapped" switch (`showMatched`) ✅
 - a table of rules, one row per rule, read like the data mapping table: source → target geometry,
-  "Same Tags" (`sameKeys`), and the "same" distance and angle. "Add Rule" and "Restore
+  "Same Tags" (`sameKeys`), a "Same Kind" checkbox (`samePreset`), and the "same" distance and angle. "Add Rule" and "Restore
   Defaults" below it. Invalid fields are outlined, and OK stays disabled until they're fixed. ✅
 - still to do: source and target property conditions per rule (a simple `key=value` list to start,
   since `PropMatcher.from` already parses that format). Until then, a rule's `props` are kept as they
@@ -1051,12 +1136,18 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   limit. Every source feature is tested; rules combine with OR. This replaced an earlier
   `match` block that also acted as a filter on the source, which left features that failed it with no
   result at all.
+- **"The same kind of thing" comes from the presets** (`samePreset`, Dec 1 2026), and forms of the
+  same preset are the same kind: a sidewalk is a crossing is a footway. The stricter reading (a
+  sidewalk only matches a sidewalk or a plain footway) was built and measured first, and offered 172
+  stretches along crossings that OSM already has. It's for matching only; joining keeps `sameKeys`.
+  The default line rule has both. See "What kind of thing a feature is".
 - **The default line rule needs the same `highway`** (`sameKeys: ['highway']`, Nov 30 2026). It began
   with no tag condition, on the reasoning that only the user can say which OSM features are "the same
   kind of thing". But then a line matched, and its ends joined, fences, streams, power lines and
   boundaries (the November 2026 bug hunt), which makes bad edits. The cost: a dataset without a data
-  mapping, or one whose mapping gives no `highway`, matches nothing until its rules are changed. The
-  "defining key" idea in Open Questions would replace this.
+  mapping, or one whose mapping gives no `highway`, matches nothing until its rules are changed.
+  `samePreset` now says "the same kind" for matching; `sameKeys: ['highway']` stays for what a line
+  end may join (Open Questions).
 - **Conflation runs even without a data mapping, for now.** Without a mapping, the new features' tags
   are their raw properties, and rules with no tag conditions match everything nearby. That makes the
   difference a mapping makes easy to show. Whether to require a mapping or only warn is open.
@@ -1104,22 +1195,35 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   mapped stretches on both sides of it, could be absorbed up to twice `sameDist`.
 - **Merging short edges.** Network data split at every node loses context when matched edge by edge.
   Matching chains of consecutive edges with the same tags might be more robust.
-- **The default rule's `sameKeys: ['highway']` is a stopgap.** With no tag conditions, a line was
-  matched against, and its ends joined, fences, streams, power lines and boundaries (found in the
-  November 2026 bug hunt), so the default now needs the same `highway` (Resolved Decisions). What
-  we probably want is for the default to require the same **defining** key: whichever "top level"
-  tag says what the feature *is* (`highway`, `railway`, `waterway`, `amenity`, `shop`, `leisure`,
-  `natural`, …), as opposed to an attribute like `surface=dirt` or `sport=soccer` that only describes
-  something else. OSM has no fixed list of these. The presets come closest: if a single `k=v` tag
-  matches a preset, `k` is a defining key. So the list would be owned by `SchemaSystem` and change
-  with the presets, and `sameKeys` would need a way to say "the defining key, whatever it is".
-  Matching and joining would then need conditions of their own: a sidewalk should match only a
-  sidewalk, but still join any footway at its ends. Test cases from Albany (Nov 30 2026): of 20
+- **What a line end may join is still `sameKeys: ['highway']`.** Matching now asks for the same
+  kind of thing (`samePreset`), but joining can't: a sidewalk has to join a crossing, a path, steps,
+  a street's end. Today the default joins only the same `highway` value, so a sidewalk
+  (`highway=footway`) doesn't join a `highway=path` or `highway=steps` it ends at. What joining
+  wants is something wider than a kind and narrower than "anything": the same **defining** key
+  (`highway`, `railway`, `waterway`, …, the key of the generic preset that both kinds are under), or
+  a list of what can be walked on. Before `sameKeys`, with no condition, ends joined fences, streams,
+  power lines and boundaries (the November 2026 bug hunt).
+- **A sidewalk's hooked end beside a crossing.** A sidewalk line often ends in a short hook around
+  the corner, and its last sample then runs beside the first meters of the crossing there, within
+  twice `sameAngle` (the line is bendy at the hook). That stretch is "already mapped" as the
+  crossing, and the new run joins the crossing a meter from the kerb, not the sidewalk's own vertex
+  (ODOT `sdot_Pedestrian_Sidewalks_5995_1`, Hill Street; `5618_1` in an accept chain). Telling a
+  sidewalk from a crossing by preset fixes these and breaks more (see "Why a sidewalk and a
+  crossing are the same kind"). What tells the two cases apart is how much of each other they
+  cover: the hook is beside 3 m of an 18 m crossing and is 4% of its own line; a sidewalk across an
+  alley is beside the whole of an 8 m crossing. So a target of a sibling kind could count only where
+  the stretch beside it covers most of the target, or most of the source. That's a measure of a
+  pair, and decisions are per sample today. Earlier test cases from Albany (Nov 30 2026): of 20
   short matched stretches at line ends, 11 matched a different kind of way (7 sidewalk ends beside
   a crossing, e.g. ODOT `sdot_Pedestrian_Sidewalks_12041_1`; 4 crossing ends beside a sidewalk), and
-  7 were real overlaps of a sidewalk with a sidewalk. The edits come out right either way (the
-  cut's join lands on the junction or the crossing's own end), but the cut-off stretch is wrongly
-  "already mapped", and absorbing short matched stretches instead would break the real overlaps.
+  7 were real overlaps of a sidewalk with a sidewalk.
+- **Kinds for areas and points.** `Preset.isSameKindAs` is right for footways and untested for the
+  rest. A building is the hard case: `building=yes` only matches the generic `building` preset, so
+  under `samePreset` it's no kind, and a house and an apartment block only share that generic
+  preset. And an OSM cafe drawn as a building matches the cafe preset, so a source building
+  footprint is another kind. The area and point rules may want `props` (`building` present) or
+  `sameKeys` where a feature is several things at once. A dataset's own schema (above) can list
+  what it stands for.
 - **Which graph.** Stable is used. Is there a case where conflation must reflect edits still in
   progress (staging)? Since graph-geometry step 9, searching staging instead is a one-argument change.
 

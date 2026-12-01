@@ -1428,6 +1428,9 @@ en:
         samekeys:
           label: Same Tags
           placeholder: e.g. highway    # placeholder text for the Same Tags field; a comma-separated list of tag keys
+        samepreset:
+          label: Same Kind
+          title: Both features are the same kind of thing, such as a footway or a cafe.    # tooltip for the Same Kind column; "kind" is what a preset says a feature is
         samedist:
           label: Same Distance (m)
         sameangle:

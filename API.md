@@ -624,6 +624,7 @@ to the Rapid menu.  The user can change its color, but not its definition.
             source: { geometry: 'line' },
             target: { geometry: 'line', props: [{ key: 'highway', value: 'footway' }] },
             sameKeys: ['highway'],
+            samePreset: true,
             sameDist: 3,
             sameAngle: 30
           }]
