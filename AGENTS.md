@@ -625,6 +625,11 @@ what the developer is seeing when they report a problem.
    **Use a tape for anything you'll measure more than once:** `--tape places.tape.json` on either
    script keeps the API's answers in that file the first time, and answers from it after that
    (`scripts/tape.ts`). `*.tape.json` is gitignored: tapes are large and hold OSM data.
+6. After changing how conflation matches or joins lines, `bun run accept-chain --map <zoom/lat/lon>`
+   accepts a few hundred new lines one after another in that Chrome, as a user does, and counts what
+   that did to the lines still waiting and to the ways it made (the header of `scripts/accept_chain.ts`
+   says what each number means). Run it before and after, with the same `--map`. The tab needs the
+   datasets on with conflation on, and no edits. It takes `--tape` too.
 
 Tips:
 - **Query state rather than squinting at screenshots.** Rapid's context is `globalThis.rapidContext`

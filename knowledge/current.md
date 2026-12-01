@@ -66,7 +66,7 @@ that is missing, and join it to the part that exists.*
 - **A way doesn't reach past its own end, and stubs are under 1 m** (Nov 30, `conflation-followups`).
   Accepting 350 new lines one after another, 95% now arrive whole (42% before). What's left is in the
   design doc's Open Questions ("Accepting line after line: what's left"). The stress test that measured
-  it isn't in the repo yet.
+  it is `bun run accept-chain` (Dec 1): run it before and after any change to matching or joining.
 - **Joins and absorbing, from the same stress test** (Nov 30, `conflation-followups`): a short new
   stretch is measured between its boundaries, not its samples; the two joins of a line can't use up
   the line between them (13 of 350 accepts had added nothing); a way's end within 1 m counts like a

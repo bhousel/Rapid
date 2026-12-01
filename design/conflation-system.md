@@ -865,6 +865,16 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
 - Real-data cases, rebuilt synthetically: a run whose join snapped to a node behind a corner is
   trimmed to end beside that node; a 1 cm stub at a junction is already mapped (distance only), and
   a stub with nothing nearby is still new.
+- **Accepting lines one after another, in a real browser: `bun run accept-chain`**
+  (`scripts/accept_chain.ts`, Dec 1 2026). It takes the lines that are entirely new around a place,
+  accepts them as the inspector does, in two orders (walking the network, and shuffled), and counts
+  what earlier accepts left of each line when its turn came (whole, eaten, vanished) and what the
+  accepts made (ways with nothing in them, loops, whether lines that touch share a node, and whether
+  a line that left no way leaves a hole). Then it undoes everything. Unit tests can't find these:
+  one line looks fine on its own, and the damage shows a few accepts later. Run it before and after
+  any change to matching or joining, with the same `--map`; the tables above came from
+  `--map 17.5/44.62544/-123.09912` with the ODOT sidewalk and crossing datasets on. No dataset or
+  result goes in the repo.
 - Joins, from accepting lines one after another in Albany: an end joins the end of a way it touches
   before a junction further on; a short line with one junction in reach of both ends joins it once;
   a line whose far end is the nearest thing to its near end joins at the far end only; a line of a
@@ -952,7 +962,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
     session. It would cover the second group, but only until the session ends (tomorrow the same ways
     are plain OSM data), and where a join has bridged the gap that a stub fills, the stub would stay
     new and be accepted as a spur along the bridge.
-  - The stress test that measures this isn't in the repo yet.
+  - To measure a change against these: `bun run accept-chain` (below, under Testing).
 - **Merging short edges.** Network data split at every node loses context when matched edge by edge.
   Matching chains of consecutive edges with the same tags might be more robust.
 - **The default rule's `sameKeys: ['highway']` is a stopgap.** With no tag conditions, a line was
