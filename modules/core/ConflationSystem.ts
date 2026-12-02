@@ -287,8 +287,8 @@ export interface ConflationResult {
    */
   queryRadius?: number;
   /**
-   * Lines: the ends of the line where something to join was looked for, in world coordinates.
-   * The debug layer draws a circle at each.
+   * Lines: the ends of the line where something to join was looked for, in world coordinates, and
+   * the cuts where a junction was found to join (see `cutJoinAt`). The debug layer draws a circle at each.
    */
   joinSearches?: Vec2[];
   /** Lines: the stretches of the line, in order */
@@ -1384,24 +1384,27 @@ export class ConflationSystem extends AbstractSystem {
     //   isn't bent a few meters to the side to reach a vertex that says nothing about where ways meet.
     //   Otherwise the end joins a junction in reach, if there is one, or else that point straight across.
     const endJoinMeters = Math.max(0, ...active.map(rule => rule.sameDist));
+
+    // How far away a point is, for an end at `coord` to join it: its distance in meters, counted for
+    // more the further it is off the direction that the line leaves in there (`outward`). Straight
+    // ahead it's the distance itself, straight to the side twice that, and straight behind three times.
+    const joinCostFrom = (coord: Vec2, outward: number) => (point: Vec2): number => {
+      const meters = vecLength(coord, point) * metersPerWorld;
+      if (meters < 0.001) return 0;   // on the end itself: no direction to compare
+      let off = Math.abs(vecAngle(coord, point) - outward) % (2 * Math.PI);
+      if (off > Math.PI) off = 2 * Math.PI - off;
+      return meters * (1 + off / (Math.PI / 2));
+    };
+
     const endJoinAt = (which: 'start' | 'end'): JoinPoint | undefined => {
       if (endJoinMeters <= 0) return undefined;
       const coord = (which === 'start') ? source[0] : source.at(-1)!;
       const r = geoMetersToWorld(endJoinMeters, lat);
       const query = { minX: coord[0] - r, minY: coord[1] - r, maxX: coord[0] + r, maxY: coord[1] + r };
 
-      // How far away a point is, for this end to join it: its distance in meters, counted for more
-      // the further it is off the direction that the line leaves in. Straight ahead it's the distance
-      // itself, straight to the side twice that, and straight behind three times.
       const heading = geomHeadingAlong(source, dist, (which === 'start') ? 0 : dist.at(-1)!, window);
       const outward = (which === 'start') ? heading + Math.PI : heading;
-      const joinCost = (point: Vec2): number => {
-        const meters = vecLength(coord, point) * metersPerWorld;
-        if (meters < 0.001) return 0;   // on the end itself: no direction to compare
-        let off = Math.abs(vecAngle(coord, point) - outward) % (2 * Math.PI);
-        if (off > Math.PI) off = 2 * Math.PI - off;
-        return meters * (1 + off / (Math.PI / 2));
-      };
+      const joinCost = joinCostFrom(coord, outward);
 
       interface NodeChoice { join: JoinPoint; cost: number; isMeeting: boolean; }
       let bestNode: NodeChoice | undefined;      // of every node in reach
@@ -1447,6 +1450,56 @@ export class ConflationSystem extends AbstractSystem {
       if (bestNode.isMeeting || !across) return bestNode.join;
       if (bestNode.cost - joinCost(across.coord) <= JOIN_SNAP_METERS) return bestNode.join;
       return bestMeeting?.join ?? across;
+    };
+
+    // Where a run meets an already-mapped stretch (a cut), it joins the way that matched there: at
+    // the point straight across, or at a node of the way within snapping distance of that point
+    // (`_joinPoint`). An existing node comes first here too: if that would make a new node, and a
+    // junction of that way is in reach of the cut, the run joins the junction. Typically a sidewalk
+    // that turns a corner beside the first meters of a crossing: it's cut there, and would join the
+    // crossing a meter from where the crossing meets the sidewalk that's mapped.
+    // A junction is a node that another way the run could join shares: not where the way crosses a
+    // street, which is a node of both too. Of several, the one the run is heading for (`joinCostFrom`).
+    // And not one behind the cut, back along the run itself: joining that would fold a short run
+    // onto its own far end.
+    const cutJoinAt = (wayID: EntityID | undefined, pos: LinePosition, which: 'start' | 'end'): JoinPoint | undefined => {
+      const coord = positionOf(source, pos);
+      const across = this._joinPoint(wayID, coord, graph, coordOf, metersPerWorld);
+      if (!wayID || !across || across.nodeID) return across;
+
+      const way = graph.hasEntity(wayID) as OsmWay | undefined;
+      const feature = featureOf(wayID);
+      if (!way || !feature) return across;
+
+      const reach = Math.max(0, ...active.filter((rule, i) => ruleJoins(i, feature)).map(rule => rule.sameDist));
+      const heading = geomHeadingAlong(source, dist, distOf(pos), window);
+      const joinCost = joinCostFrom(coord, (which === 'start') ? heading + Math.PI : heading);
+
+      let best: JoinPoint | undefined;
+      let bestCost = Infinity;
+      for (const nodeID of new Set(way.nodes)) {
+        const nodeCoord = coordOf(nodeID);
+        const meters = nodeCoord ? vecLength(coord, nodeCoord) * metersPerWorld : Infinity;
+        if (!nodeCoord || meters > reach) continue;
+
+        const node = graph.hasEntity(nodeID);
+        const isJunction = !!node && graph.parentWays(node).some(other => {
+          const otherFeature = (other.id !== wayID) ? featureOf(other.id) : null;
+          return otherFeature?.geometry === 'line' && active.some((rule, i) => ruleJoins(i, otherFeature));
+        });
+        if (!isJunction) continue;
+
+        const cost = joinCost(nodeCoord);
+        if (cost > 2 * meters) continue;   // more than 90° off the way the run is heading: behind the cut
+        if (cost < bestCost) {
+          bestCost = cost;
+          best = { wayID: wayID, coord: nodeCoord, nodeID: nodeID };
+        }
+      }
+      if (!best) return across;
+
+      joinSearches.push(coord);   // (it looked around, and what it found is why it doesn't join straight across)
+      return best;
     };
 
     // The OSM way that already runs between a line's two joins, if both are on one segment of it (each
@@ -1676,13 +1729,13 @@ export class ConflationSystem extends AbstractSystem {
         const run: LineRun = { status: range.status, range: piece, coords: [] };
 
         if (isStart && prev?.status === 'matched') {
-          run.startJoin = this._joinPoint(lineWayOf(boundaries[i - 1].match), positionOf(source, start), graph, coordOf, metersPerWorld);
+          run.startJoin = cutJoinAt(lineWayOf(boundaries[i - 1].match), start, 'start');
         } else if (isStart && !prev) {
           run.startJoin = endJoinAt('start');
           joinSearches.push(source[0]);
         }
         if (isEnd && next?.status === 'matched') {
-          run.endJoin = this._joinPoint(lineWayOf(boundaries[i].match), positionOf(source, end), graph, coordOf, metersPerWorld);
+          run.endJoin = cutJoinAt(lineWayOf(boundaries[i].match), end, 'end');
         } else if (isEnd && !next) {
           run.endJoin = endJoinAt('end');
           joinSearches.push(source.at(-1)!);

@@ -975,7 +975,7 @@
             "unknown": "A sample where OSM data isn't loaded yet",
             "across": "How far each sample looks for a match, to each side of the line (a line under 1 m looks all around)",
             "cut": "A cut, where a line is split into stretches",
-            "search": "How far the end of a line looks for an OSM way to join",
+            "search": "How far the end of a line, or a cut, looks for somewhere to join an OSM way",
             "join": "A join, where a stretch connects to an OSM way"
           },
           "label": {

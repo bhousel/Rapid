@@ -88,6 +88,13 @@ that is missing, and join it to the part that exists.*
   to be about as near as the point straight across. And two joins on one segment of a way, with the
   line beside it, don't both stand: that was accepted as a second way along the segment (design doc,
   "Accepting and joining"; the accept chain counts these as `doubled`).
+- **At a cut, a junction of the matched way comes before a new node** (Dec 1,
+  `conflation-followups`): this is what the hooked ends needed. A sidewalk that turns a corner
+  beside a crossing's first meters is cut there (those meters are the crossing's, rightly), and
+  the rest joined a new node on the crossing 1.1 m from where the crossing meets the mapped
+  sidewalk (ODOT `5995_1`). Now it joins that junction: 7 joins of 571 around Albany. The other
+  idea, counting a sibling kind only where the two cover most of each other, was measured and not
+  done (design doc, "Accepting and joining").
 - **A sample looks straight across the segment it's on** (Dec 1, `conflation-followups`), and where
   the line is bendy (its segments' directions differ by more than `sameAngle` within 1.5 m) a target
   may be twice `sameAngle` off. No more direction averaged over a window, which made a line that

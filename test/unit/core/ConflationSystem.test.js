@@ -1248,6 +1248,82 @@ describe('ConflationSystem', () => {
       assert.strictEqual(c.runs[0].endJoin?.nodeID, 'n1-2');
     });
 
+    describe('where a run is cut', () => {
+      // A corner like the one ODOT sidewalk `5995_1` turns in Albany. Positions are from the node
+      // where an OSM sidewalk (going west) meets a crossing (going east). The new sidewalk begins
+      // just south of that node, runs east for 3 m beside the first meters of the crossing, then
+      // turns south. Its first 3 m are already mapped, and the rest is cut there, beside the crossing.
+      const CORNER = [[-1.3, -1.2], [1.45, -2.05], [10.6, -64]];
+      function corner(isOnStreet = false) {
+        const nodes = [
+          new Rapid.OsmNode(context, { id: 'n-west', loc: loc(-40, -6) }),
+          new Rapid.OsmNode(context, { id: 'n-junction', loc: loc(0, 0) }),
+          new Rapid.OsmNode(context, { id: 'n-mid', loc: loc(8.5, 1.3) }),
+          new Rapid.OsmNode(context, { id: 'n-east', loc: loc(20, 3) })
+        ];
+        const ways = [
+          new Rapid.OsmWay(context, { id: 'w-sidewalk', nodes: ['n-west', 'n-junction'], tags: SIDEWALK }),
+          new Rapid.OsmWay(context, { id: 'w-crossing', nodes: ['n-junction', 'n-mid', 'n-east'], tags: CROSSING })
+        ];
+        if (isOnStreet) {
+          // The sidewalk stops just short of the crossing, and the crossing's first node is on a street.
+          nodes.push(
+            new Rapid.OsmNode(context, { id: 'n-stop', loc: loc(-0.3, -0.2) }),
+            new Rapid.OsmNode(context, { id: 'n-north', loc: loc(0, 30) }),
+            new Rapid.OsmNode(context, { id: 'n-south', loc: loc(0, -30) })
+          );
+          ways[0] = new Rapid.OsmWay(context, { id: 'w-sidewalk', nodes: ['n-west', 'n-stop'], tags: SIDEWALK });
+          ways.push(new Rapid.OsmWay(context, { id: 'w-street', nodes: ['n-north', 'n-junction', 'n-south'], tags: RESIDENTIAL }));
+        }
+        editor.merge([...nodes, ...ways]);
+      }
+
+      it('a run joins a junction of the way it was cut at, if one is in reach, before making a new node', () => {
+        enable([lineRule()]);
+        corner();
+        const result = conflation.getResult(ds, feature('a', CORNER, SIDEWALK));
+        assert.deepEqual(result.runs.map(r => r.status), ['matched', 'unmatched']);
+
+        // Straight across from the cut is a point on the crossing 1.2 m from the junction: too far to snap.
+        const run = result.runs[1];
+        assert.isBelow(meters(run.coords[0], loc(1.45, -2.05)), 0.3, 'cut where the line turns');
+        assert.strictEqual(run.startJoin.nodeID, 'n-junction');
+        assert.strictEqual(run.startJoin.wayID, 'w-crossing');
+
+        // The cut looked around for it, and the debug layer draws that.
+        assert.isTrue(result.joinSearches.some(coord => meters(Rapid.sdk.projWorldToWgs84(coord), run.coords[0]) < 0.3));
+      });
+
+      it('a node that the way shares with a street is not a junction to join', () => {
+        enable([lineRule()]);
+        corner(true);
+        const result = conflation.getResult(ds, feature('a', CORNER, SIDEWALK));
+        assert.deepEqual(result.runs.map(r => r.status), ['matched', 'unmatched']);
+        const run = result.runs[1];
+        assert.strictEqual(run.startJoin.wayID, 'w-crossing');
+        assert.isUndefined(run.startJoin.nodeID, 'a new node, straight across');
+      });
+
+      it('a junction behind the cut, back along the run, is not joined', () => {
+        // The line runs east beside a sidewalk, then turns off to the north-east. Where it's cut,
+        // the sidewalk has a junction 2 m further east: beside the new run, not ahead of it.
+        enable([lineRule()]);
+        editor.merge([
+          new Rapid.OsmNode(context, { id: 'n-a', loc: loc(-50, 0) }),
+          new Rapid.OsmNode(context, { id: 'n-b', loc: loc(2, 0) }),
+          new Rapid.OsmNode(context, { id: 'n-c', loc: loc(40, 0) }),
+          new Rapid.OsmNode(context, { id: 'n-d', loc: loc(2, -30) }),
+          new Rapid.OsmWay(context, { id: 'w-sidewalk', nodes: ['n-a', 'n-b', 'n-c'], tags: SIDEWALK }),
+          new Rapid.OsmWay(context, { id: 'w-other', nodes: ['n-b', 'n-d'], tags: SIDEWALK })
+        ]);
+        const result = conflation.getResult(ds, feature('a', [[-40, 1.5], [0, 1.5], [20, 36]], SIDEWALK));
+        const run = result.runs.find(r => r.status === 'unmatched');
+        assert.isBelow(meters(run.coords[0], loc(0, 1.5)), 1, 'cut where the line turns off');
+        assert.strictEqual(run.startJoin.wayID, 'w-sidewalk');
+        assert.notStrictEqual(run.startJoin.nodeID, 'n-b');
+      });
+    });
+
     it('a short line that ends on a way\'s end node, with its other end in reach of that way\'s first segment, joins the node only', () => {
       // Like ODOT sidewalk `7985_1` in Albany (2.7 m): its end is on the end node of a way just accepted,
       // and its start is 2.5 m from that way's first segment. Joined there too, with a new node a meter

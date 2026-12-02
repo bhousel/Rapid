@@ -958,6 +958,41 @@ The vertex rule is the one place this isn't simply "any node before a new one". 
 Measured over the line ends around Albany that looked for a join (about 1,900, of which 105 found
 one): 5 chose another node (3 a vertex ahead before a junction to the side, 2 a vertex up to 1 m
 further than the point straight across).
+
+**At a cut, a junction of the matched way comes before a new node** (`cutJoinAt`, Dec 1 2026).
+Where a new run meets an already-mapped stretch, it joins the way that matched there: at the point
+straight across, or at a node of the way within 1 m of that point (`_joinPoint`). If that would
+make a new node, and a junction of that way is within `sameDist` of the cut, the run joins the
+junction.
+- *A junction* here is a node that another way the run could join shares (another footway). Not the
+  node where a crossing meets the street it crosses: that's a node of two ways too, and joining a
+  sidewalk to it would connect the sidewalk to the street.
+- *Not behind the cut*: more than 90° off the way the run is heading there (into the mapped
+  stretch). A junction back along the run itself would fold a short run onto its own far end
+  (`893_1` below, before this was ruled out).
+- Of several, the one the run is heading for (`joinCost`, as at a line's end).
+
+This is what the hooked ends needed. A sidewalk line that turns a corner runs beside the first
+meters of the crossing there, and those meters are already mapped, as the crossing: rightly, since
+it's the same stretch of pavement (the kerb ramp), which OSM gives to the crossing and the dataset
+to the sidewalk. What was wrong was where the rest joined: straight across from the cut, at a new
+node on the crossing 1.1 m from the junction where the crossing meets the mapped sidewalk (ODOT
+`sdot_Pedestrian_Sidewalks_5995_1`, Hill Street). Now it joins that junction.
+
+Measured over 8,633 lines around Albany (571 joins of new runs, about 190 of them at cuts): 7
+joins moved from a new node to a junction 1.1 to 2.4 m away, and nothing else changed. The accept chain
+is what it was.
+
+**Not done, and why: counting a sibling kind only where the two cover most of each other.** That
+was the idea on file for the hooks (a hook is beside 3 m of an 18 m crossing, and is 4% of its own
+line). Measured on the same lines, there are 989 pairs of a line and a way of a sibling kind that
+is the only thing matched somewhere along it. For 878 the rest of the line is mapped too, so
+nothing shows. Of the 36 where the rest is new, 33 are a straight overlap, not a hook (the line
+turns by under 20° there): the dataset's sidewalk ends a meter or two into what OSM has as a
+crossing or a parking aisle, on the same line. Those cover little of either, and they *are*
+already mapped. A coverage rule would add them again as a second way along the first. The hooks,
+a turn of 20° or more into a sibling way with the rest of the line new, are 3 of the 8,633
+(`5995_1`, `11065_1`, `11069_1`).
 **The two joins can't use up the line between them** (Nov 30 2026). A short line can have one node
 in reach of both its ends. Joined at both ends to that node, it was accepted as a loop, or as
 nothing at all (13 of 350 accepts in Albany). Where the two joins would leave nothing of the line
@@ -1081,7 +1116,8 @@ debug layer now shows how conflation sees each enabled dataset that has conflati
   direction comes from `BoxMatch.headings`: straight across the segment the sample is on, across
   both segments for a sample on a vertex, and a circle for a stub, which looks all around;
 - a translucent blue circle at each end of a line that looked for something to join
-  (`ConflationResult.joinSearches`), as far as it looked, and a larger blue dot at every join it found;
+  (`ConflationResult.joinSearches`), as far as it looked, and a larger blue dot at every join it found.
+  A cut has the circle too, where it found a junction to join and so doesn't join straight across;
 - a magenta square at every cut, where the line is divided into runs (a change of status, a stretch
   the user acted on, or where a join cuts a stretch off the end of a run; never at the line's own ends).
 
@@ -1347,20 +1383,11 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   (`highway`, `railway`, `waterway`, …, the key of the generic preset that both kinds are under), or
   a list of what can be walked on. Before `sameKeys`, with no condition, ends joined fences, streams,
   power lines and boundaries (the November 2026 bug hunt).
-- **A sidewalk's hooked end beside a crossing.** A sidewalk line often ends in a short hook around
-  the corner, and its last sample then runs beside the first meters of the crossing there, within
-  twice `sameAngle` (the line is bendy at the hook). That stretch is "already mapped" as the
-  crossing, and the new run joins the crossing a meter from the kerb, not the sidewalk's own vertex
-  (ODOT `sdot_Pedestrian_Sidewalks_5995_1`, Hill Street; `5618_1` in an accept chain). Telling a
-  sidewalk from a crossing by preset fixes these and breaks more (see "Why a sidewalk and a
-  crossing are the same kind"). What tells the two cases apart is how much of each other they
-  cover: the hook is beside 3 m of an 18 m crossing and is 4% of its own line; a sidewalk across an
-  alley is beside the whole of an 8 m crossing. So a target of a sibling kind could count only where
-  the stretch beside it covers most of the target, or most of the source. That's a measure of a
-  pair, and decisions are per sample today. Earlier test cases from Albany (Nov 30 2026): of 20
-  short matched stretches at line ends, 11 matched a different kind of way (7 sidewalk ends beside
-  a crossing, e.g. ODOT `sdot_Pedestrian_Sidewalks_12041_1`; 4 crossing ends beside a sidewalk), and
-  7 were real overlaps of a sidewalk with a sidewalk.
+- **A short hook that fails the angle by a little.** Where a line's last few meters turn towards
+  a way that's mapped, and miss `sameAngle` by a few degrees, the hook is a new run of its own
+  with a join at each end, both on that way: a sliver along what's there (ODOT
+  `sdot_Pedestrian_Sidewalks_893_1`, 4.2 m, in a car park). The joins-on-one-segment rule doesn't
+  see it, because the way bends between them.
 - **Kinds for areas and points.** `Preset.isSameKindAs` is right for footways and untested for the
   rest. A building is the hard case: `building=yes` only matches the generic `building` preset, so
   under `samePreset` it's no kind, and a house and an apartment block only share that generic

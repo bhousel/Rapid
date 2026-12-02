@@ -71,6 +71,7 @@ type MarkerKind = ConflationStatus | 'join' | 'cut' | 'absorbed';
  * - yellow instead, for a sample that didn't match but counts as already mapped: it's in a stretch
  *   too short to be new, beside an already-mapped one (`BoxMatch.absorbed`)
  * - a blue circle at each end of a line that looked for something to join, as far as it looked
+ *   (and at a cut that joins a junction it found nearby, not the point straight across)
  * - a magenta square at each cut, where a run ends somewhere other than its line's ends
  * - a larger blue dot where each run would join an existing OSM way
  *
