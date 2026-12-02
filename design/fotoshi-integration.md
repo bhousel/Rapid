@@ -71,8 +71,8 @@ Provider-owned UI components live in `modules/ui/fotoshi/`; data rules and OCR
 live in `modules/fotoshi/`. The service handles fetching and associations; the
 native viewer adapter translates explicit actions into undoable editor edits.
 The OSM layer's own colors and labels remain native. Coverage is a separate
-provider layer, rather than changes to OSM base styling. No upstream PR is
-proposed until the user reviews this corrected preview.
+provider layer, rather than changes to OSM base styling. The hosted preview
+provides the complete workflow for integration review.
 
 Keep using the overlay API for the full port. The general browser-photo API
 is useful for a photo-only provider, but is not a substitute for the place

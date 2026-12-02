@@ -5,7 +5,7 @@ Native photo-provider work for [Fotoshi integration #14](https://github.com/bhou
 The [integration design](../design/fotoshi-integration.md) compares Mapillary's iD/Rapid boundaries,
 records the feature inventory and the native host adapters. The viewer now reuses
 the hosted iD presentation and mapping tools, rather than the initial minimal UI.
-No upstream PR or release is proposed before the preview review.
+The hosted preview is available for integration review before merge or release.
 The editor uses the stable Fotoshi-owned gateway at `editors.fotoshi.com`;
 gateway source and tests live in the Fotoshi API repository, not this branch.
 Read/OCR quotas and credentials remain server-side. The viewer bridge is type
