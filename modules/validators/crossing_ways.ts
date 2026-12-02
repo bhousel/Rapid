@@ -545,8 +545,10 @@ export function validateCrossingWays(context: Context): ValidatorFunction {
     const uniqueID = crossingKey(edges[0], edges[1]);
 
     // Support autofix for some kinds of connections
+    // (A path over a service road isn't much of a crossing, unless the path is mapped as one.
+    // Then the node is a crossing too: left untagged, `ambiguous_crossing_tags` would report it next.)
     let autoArgs: any = null;
-    if (isMinorCrossing) {
+    if (isMinorCrossing && !crossingWayID) {
       autoArgs = getConnectWaysAction(crossing.crossPoint, edges, null, {});  // untagged connection
     } else if (connectionTags && !connectionTags.ford) {
       autoArgs = getConnectWaysAction(crossing.crossPoint, edges, crossingWayID, connectionTags); // suggested tagged connection
@@ -883,6 +885,9 @@ export function validateCrossingWays(context: Context): ValidatorFunction {
 
       const mergeNodeIDs: EntityID[] = [newNode.id];
       const mergeThresholdInMeters = 0.75;
+      // A crossing that's mapped as a node of the road, with no path through it yet, is this
+      // crossing if it's within the width of one: connecting beside it would map the crossing twice.
+      const crossingThresholdInMeters = 3;
 
       // Insert the new node along the edges (or reuse one already there)..
       for (const edge of edges) {
@@ -894,10 +899,12 @@ export function validateCrossingWays(context: Context): ValidatorFunction {
         let canReuse = false;
         const edgeNodes = [n0, n1];
         const closest = geoSphericalClosestPoint([n0.loc!, n1.loc!], loc);
-        if (closest && closest.distance < mergeThresholdInMeters) {
-          const closeNode = edgeNodes[closest.index];
+        const closeNode = closest ? edgeNodes[closest.index] : undefined;
+        if (closest && closeNode) {
+          const isLoneCrossing = tags.highway === 'crossing' && closeNode.tags.highway === 'crossing' && graph.parentWays(closeNode).length === 1;
+          const threshold = isLoneCrossing ? crossingThresholdInMeters : mergeThresholdInMeters;
           // Reuse the close node if it has no interesting tags or if it is already a crossing - iD#8326
-          if (!closeNode.hasInterestingTags() || isCrossingNode(closeNode.tags)) {
+          if (closest.distance < threshold && (!closeNode.hasInterestingTags() || isCrossingNode(closeNode.tags))) {
             canReuse = true;
             mergeNodeIDs.push(closeNode.id);
           }
@@ -909,13 +916,28 @@ export function validateCrossingWays(context: Context): ValidatorFunction {
       }
 
       // If we're reusing nearby nodes, merge them with the new node.
+      let connectionID = newNode.id;
       if (mergeNodeIDs.length > 1) {
         graph = actionMergeNodes(mergeNodeIDs, loc)(graph);
+        connectionID = mergeNodeIDs.find(nodeID => graph.hasEntity(nodeID)) ?? newNode.id;   // the one that's left
       }
 
-      // If the parent way is tagged as a crossing, sync its crossing tags to the node we just added.
+      // If the parent way is tagged as a crossing, keep its crossing tags and the connection node's the same.
+      // The way's tags go to a node that says nothing about the crossing (a new node never does).
+      // A node that was there may say more than the way does (`crossing=marked`): then the way
+      // gets the node's. If both say something, neither is overwritten: `ambiguous_crossing_tags`
+      // reports a difference, for the user to settle.
       if (crossingWayID) {
-        graph = actionSyncCrossingTags(crossingWayID)(graph);
+        const crossingKeys = schema.getScope('osm').variables.get('crossing_sync_keys')?.asSet() ?? new Set<string>();
+        const saysCrossing = (entityID: EntityID): boolean => {
+          const entity = graph.hasEntity(entityID);
+          return !!entity && [...crossingKeys].some(k => entity.tags[k as string] !== undefined);
+        };
+        if (!saysCrossing(connectionID)) {
+          graph = actionSyncCrossingTags(crossingWayID)(graph);
+        } else if (!saysCrossing(crossingWayID)) {
+          graph = actionSyncCrossingTags(connectionID)(graph);
+        }
       }
 
       return graph;

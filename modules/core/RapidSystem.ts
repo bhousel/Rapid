@@ -1,5 +1,5 @@
 import { AbstractSystem } from './AbstractSystem.ts';
-import { parsePieceID } from './ConflationSystem.ts';
+import { conflationSettings, parsePieceID } from './ConflationSystem.ts';
 import { gpx } from '@tmcw/togeojson';
 import { Extent } from '@rapid-sdk/math';
 import { osmEntityID, splitDataID } from '../data/dataID.ts';
@@ -1113,7 +1113,7 @@ export class RapidSystem extends AbstractSystem {
       if (ds && !ds.custom && !ds.hidden && changes) {
         if (typeof changes.color === 'string')      ds.color = changes.color;
         if (typeof changes.conflated === 'boolean') ds.conflated = changes.conflated;
-        if (changes.conflation)                     ds.conflation = structuredClone(changes.conflation);
+        if (changes.conflation)                     ds.conflation = conflationSettings(changes.conflation);   // (saved before a setting existed, it has none for it)
       }
 
       if (!record.dataset) continue;   // not one of the user's own datasets

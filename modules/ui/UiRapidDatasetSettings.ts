@@ -2,6 +2,7 @@ import { conflationDefaults } from '../core/ConflationSystem.ts';
 import { select } from 'd3-selection';
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { osmEntityID } from '../data/dataID.ts';
+import { PropMatcher } from '../lib/PropMatcher.ts';
 import { RapidDataDictionary } from '../lib/RapidDataDictionary.ts';
 import { uiIcon } from './icon.ts';
 import { UiCombobox } from './UiCombobox.ts';
@@ -10,7 +11,7 @@ import { UiRapidColorpicker } from './UiRapidColorpicker.ts';
 import { utilHashcode } from '@rapid-sdk/util';
 import { utilNoAuto, utilSafeURL } from '../util/index.ts';
 
-import type { ConflationRule } from '../core/ConflationSystem.ts';
+import type { ConflationGeometry, ConflationRule, ConflationSide, JoinAt, JoinRule } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
@@ -29,20 +30,32 @@ interface PartialDataTransform extends Partial<RapidDataTransform> {
 }
 
 /**
- * A row in the conflation rules table, as the user is editing it.
- * The fields hold what was typed, which may not be valid yet; `_checkConflation` validates them.
- * `rule` is the rule the row started from, so that the parts this table doesn't show
- * (the property conditions on each side) are kept.
+ * The two sides of a rule (a conflation rule or a join rule) in a row of a rules table, as the user
+ * is editing them. The fields hold what was typed, which may not be valid yet; `_checkConflation`
+ * validates them.
  */
-interface ConflationRow {
+interface RuleRow {
   /** Unique row identifier for the html table */
   uuid: string;
-  /** The rule this row started from */
-  rule: ConflationRule;
   /** Source geometry: 'point', 'line', or 'area' */
   source: string;
+  /** The conditions on the source's tags, as text (see `PropMatcher.conditionsToText`) */
+  sourceProps: string;
   /** Target (OpenStreetMap) geometry: 'point', 'line', or 'area' */
   target: string;
+  /** The conditions on the target's tags, as text */
+  targetProps: string;
+  /** The fields of this row that aren't valid, if any */
+  invalid?: Set<string>;
+}
+
+/**
+ * A row in the conflation rules table, as the user is editing it.
+ * `rule` is the rule the row started from, so that whatever this table doesn't show is kept.
+ */
+interface ConflationRow extends RuleRow {
+  /** The rule this row started from */
+  rule: ConflationRule;
   /** Tag keys that must have the same values, comma-separated */
   sameKeys: string;
   /** Whether the features must be the same kind of thing (match the same kind of preset) */
@@ -51,8 +64,69 @@ interface ConflationRow {
   sameDist: string;
   /** Largest difference in direction (degrees) for lines to be the same */
   sameAngle: string;
-  /** The fields of this row that aren't valid, if any */
-  invalid?: Set<string>;
+}
+
+/**
+ * A row in the join rules table, as the user is editing it.
+ * `rule` is the rule the row started from, so that whatever this table doesn't show is kept.
+ */
+interface JoinRow extends RuleRow {
+  /** The rule this row started from */
+  rule: JoinRule;
+  /** Where the source connects to the target: 'end' or 'crossing' */
+  at: string;
+  /** Distance (meters) within which an end joins the target */
+  joinDist: string;
+}
+
+/**
+ * One column of a rules table: which field of a row it edits, and with what kind of input.
+ * Its heading is the string `fields.<id>.label` of the table's strings.
+ */
+interface RuleColumn {
+  /** The column's name: its cells have the class `conflation-<id>` */
+  id: string;
+  /** The field of the row that the column edits. For a `side` column, `<field>Props` holds its conditions. */
+  field: string;
+  /**
+   * The kind of input:
+   * - `side` - one side of the rule: a geometry, and the conditions on the tags (see `PropMatcher.conditionsToText`)
+   * - `text` - free text
+   * - `checkbox` - on or off
+   * - `number` - a number from 0 up to `max`
+   * - `choice` - one of `options`
+   */
+  type: 'side' | 'text' | 'checkbox' | 'number' | 'choice';
+  /** `number`: the largest value allowed (default: no limit) */
+  max?: number;
+  /** `choice`: the values to choose from. Their labels are the strings `fields.<id>.options.<value>`. */
+  options?: string[];
+  /** Whether the column has a tooltip, the string `fields.<id>.title` */
+  hasTitle?: boolean;
+  /** Whether the column's input has a placeholder, the string `fields.<id>.placeholder` */
+  hasPlaceholder?: boolean;
+  /** Returns `true` for a row whose input in this column is switched off: the field means nothing for that row */
+  isDisabled?: (row: RuleRow) => boolean;
+}
+
+/**
+ * What a rules table needs to know to be drawn (see `_renderRulesTable`).
+ */
+interface RulesTable {
+  /** The class of the table: the two tables are told apart by it */
+  className: string;
+  /** Prefix for the table's text strings */
+  prefix: string;
+  /** The table's columns, in order */
+  columns: RuleColumn[];
+  /** Returns the table's rows, as they are now */
+  getRows: () => RuleRow[];
+  /** Replaces the table's rows */
+  setRows: (rows: RuleRow[]) => void;
+  /** Returns a row for a new rule */
+  newRow: () => RuleRow;
+  /** Returns the rows of the default rules */
+  defaultRows: () => RuleRow[];
 }
 
 /**
@@ -63,6 +137,8 @@ export interface ConflationInfo {
   isOk: boolean
   /* The rules, built from the rows that passed validation */
   rules: ConflationRule[];
+  /* The join rules, built from the rows that passed validation */
+  joins: JoinRule[];
 }
 
 /**
@@ -131,6 +207,8 @@ export class UiRapidDatasetSettings extends EventEmitter {
   protected _transforms: PartialDataTransform[] | null;
   /** A copy of the dataset conflation rules, as rows of the rules table */
   protected _conflationRows: ConflationRow[] | null;
+  /** The rows of the join rules table, as the user is editing them (`null` until the dataset's are copied) */
+  protected _joinRows: JoinRow[] | null;
   /** Unique ID for field identifiers */
   protected _uuid: string;
   public rerender: () => void;
@@ -146,6 +224,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
     this._dataset = null;
     this._transforms = null;
     this._conflationRows = null;
+    this._joinRows = null;
     this._uuid = crypto.randomUUID().slice(0, 8);
 
     // Child components
@@ -172,6 +251,8 @@ export class UiRapidDatasetSettings extends EventEmitter {
     this._renderThumbnail = this._renderThumbnail.bind(this);
     this._renderConflation = this._renderConflation.bind(this);
     this._renderConflationRules = this._renderConflationRules.bind(this);
+    this._renderJoinRules = this._renderJoinRules.bind(this);
+    this._renderRulesTable = this._renderRulesTable.bind(this);
     this._renderDictionary = this._renderDictionary.bind(this);
     this._renderButtons = this._renderButtons.bind(this);
     this._renderAreYouSure = this._renderAreYouSure.bind(this);
@@ -682,7 +763,8 @@ export class UiRapidDatasetSettings extends EventEmitter {
       .text(l10n.t(`${prefix}.rules_instruction`) + (rows.length ? '' : ' ' + l10n.t(`${prefix}.no_rules`)));
 
     $conflation
-      .call(this._renderConflationRules);
+      .call(this._renderConflationRules)
+      .call(this._renderJoinRules);
   }
 
 
@@ -692,20 +774,105 @@ export class UiRapidDatasetSettings extends EventEmitter {
    * @param $parent - Parent D3Selection that this content should render itself into
    */
   protected _renderConflationRules($parent: D3Selection): void {
+    $parent.call(this._renderRulesTable, {
+      className: 'match-table',
+      prefix: 'rapid_dataset_settings.conflation',
+      columns: [
+        { id: 'source', field: 'source', type: 'side' },
+        { id: 'target', field: 'target', type: 'side' },
+        { id: 'samekeys', field: 'sameKeys', type: 'text', hasPlaceholder: true },
+        { id: 'samepreset', field: 'samePreset', type: 'checkbox', hasTitle: true },
+        { id: 'samedist', field: 'sameDist', type: 'number' },
+        { id: 'sameangle', field: 'sameAngle', type: 'number', max: 180 }
+      ],
+      getRows: () => this._conflationRows ?? [],
+      setRows: rows => this._conflationRows = rows as ConflationRow[],
+      newRow: () => this._rowFromRule({ source: { geometry: 'line' }, target: { geometry: 'line' }, sameDist: 3 }),
+      defaultRows: () => conflationDefaults().rules.map(rule => this._rowFromRule(rule))
+    });
+  }
+
+
+  /**
+   * Renders the joining part of the conflation section: what a new line connects to. It's a table
+   * of join rules, one row per rule, like the table of conflation rules above it.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   */
+  protected _renderJoinRules($parent: D3Selection): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
-    const prefix = 'rapid_dataset_settings.conflation';  // prefix for text strings
-    const rows = this._conflationRows ?? [];
-    const columns = ['source', 'target', 'samekeys', 'samepreset', 'samedist', 'sameangle'];
+    const prefix = 'rapid_dataset_settings.joining';  // prefix for text strings
+    const rows = this._joinRows ?? [];
 
-    let $table: D3Selection = $parent.selectAll('.conflation-table')
+    let $joining: D3Selection = $parent.selectAll('.dataset-joining')
+      .data([0]);
+
+    // enter
+    const $$joining: D3EnterSelection = $joining
+      .enter()
+      .append('div')
+      .attr('class', 'dataset-joining');
+
+    $$joining
+      .append('h4')
+      .attr('class', 'joining-heading');
+
+    $$joining
+      .append('div')
+      .attr('class', 'joining-instructions');
+
+    // update
+    $joining = $joining.merge($$joining);
+
+    $joining.selectAll('.joining-heading')
+      .text(l10n.t(`${prefix}.heading`));
+    $joining.selectAll('.joining-instructions')
+      .text(l10n.t(`${prefix}.instruction`) + (rows.length ? '' : ' ' + l10n.t(`${prefix}.no_rules`)));
+
+    $joining.call(this._renderRulesTable, {
+      className: 'join-table',
+      prefix: prefix,
+      columns: [
+        { id: 'source', field: 'source', type: 'side' },
+        { id: 'target', field: 'target', type: 'side' },
+        { id: 'at', field: 'at', type: 'choice', options: ['end', 'crossing'] },
+        { id: 'joindist', field: 'joinDist', type: 'number', isDisabled: row => (row as JoinRow).at !== 'end' }
+      ],
+      getRows: () => this._joinRows ?? [],
+      setRows: rows => this._joinRows = rows as JoinRow[],
+      newRow: () => {
+        const paths: ConflationSide = { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }] };
+        return this._rowFromJoin({ source: paths, target: structuredClone(paths), at: 'end', joinDist: 3 });
+      },
+      defaultRows: () => conflationDefaults().joins.map(join => this._rowFromJoin(join))
+    });
+  }
+
+
+  /**
+   * Renders a table of rules, one row per rule: the conflation rules, or the join rules.
+   * Both kinds of rule have a source side and a target side, each a geometry and conditions on the
+   * tags, so both tables edit those the same way. The rest of the columns are the table's own.
+   * (This renders the rows it's given. `_checkConflation` validates them, and it has to run first.)
+   * @param $parent - Parent D3Selection that this content should render itself into
+   * @param table - The table to render: its columns, its rows, and what its buttons do
+   */
+  protected _renderRulesTable($parent: D3Selection, table: RulesTable): void {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const { className, prefix, columns } = table;
+    const sharedPrefix = 'rapid_dataset_settings.conflation';  // prefix for the strings that both tables use
+    const rows = table.getRows();
+
+    let $table: D3Selection = $parent.selectAll(`.${className}`)
       .data([0]);
 
     // enter
     const $$table: D3EnterSelection = $table.enter()
       .append('table')
-      .attr('class', 'conflation-table');
+      .attr('class', `conflation-table ${className}`);
 
     /* Table Heading */
     const $$headRow: D3EnterSelection = $$table
@@ -715,7 +882,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
     for (const column of columns) {
       $$headRow
         .append('th')
-        .attr('class', `conflation-${column}`);
+        .attr('class', `conflation-${column.id}`);
     }
     $$headRow
       .append('th')
@@ -737,8 +904,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
       .attr('class', 'minor conflation-add-rule')
       .on('click', (e: PointerEvent) => {
         (e?.currentTarget as HTMLElement | undefined)?.blur();    // avoid keeping focus on the button - iD#4641
-        const rule: ConflationRule = { source: { geometry: 'line' }, target: { geometry: 'line' }, sameDist: 3 };
-        this._conflationRows!.push(this._rowFromRule(rule));
+        table.setRows([...table.getRows(), table.newRow()]);
         this.render();
       });
 
@@ -747,7 +913,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
       .attr('class', 'minor conflation-restore-defaults')
       .on('click', (e: PointerEvent) => {
         (e?.currentTarget as HTMLElement | undefined)?.blur();    // avoid keeping focus on the button - iD#4641
-        this._conflationRows = conflationDefaults().rules.map(rule => this._rowFromRule(rule));
+        table.setRows(table.defaultRows());
         this.render();
       });
 
@@ -760,21 +926,20 @@ export class UiRapidDatasetSettings extends EventEmitter {
       .classed('disabled', !fieldInfo.conflated);
 
     for (const column of columns) {
-      $table.selectAll(`thead th.conflation-${column}`)
-        .text(l10n.t(`${prefix}.fields.${column}.label`));
+      $table.selectAll(`thead th.conflation-${column.id}`)
+        .text(l10n.t(`${prefix}.fields.${column.id}.label`))
+        .attr('title', column.hasTitle ? l10n.t(`${prefix}.fields.${column.id}.title`) : null);
     }
-    $table.selectAll('thead th.conflation-samepreset')
-      .attr('title', l10n.t(`${prefix}.fields.samepreset.title`));
     $table.selectAll('tfoot .conflation-add-rule')
-      .text(l10n.t(`${prefix}.add_rule`));
+      .text(l10n.t(`${sharedPrefix}.add_rule`));
     $table.selectAll('tfoot .conflation-restore-defaults')
-      .text(l10n.t(`${prefix}.restore_defaults`));
+      .text(l10n.t(`${sharedPrefix}.restore_defaults`));
 
 
     // Render the rows of the table..
     const $tbody: D3Selection = $table.selectAll('tbody');
     let $rows: D3Selection = $tbody.selectAll('.conflation-row')
-      .data(rows, (d: ConflationRow) => d.uuid);
+      .data(rows, (d: RuleRow) => d.uuid);
 
     // exit
     $rows.exit()
@@ -786,48 +951,67 @@ export class UiRapidDatasetSettings extends EventEmitter {
       .append('tr')
       .attr('class', 'conflation-row');
 
-    // Each cell holds an input that edits one field of the row.
-    // Geometry cells get a combobox, "same kind" is a checkbox, distance and angle cells take numbers.
-    const fields: Array<[string, keyof ConflationRow]> = [
-      ['source', 'source'],
-      ['target', 'target'],
-      ['samekeys', 'sameKeys'],
-      ['samepreset', 'samePreset'],
-      ['samedist', 'sameDist'],
-      ['sameangle', 'sameAngle']
-    ];
-    for (const [column, field] of fields) {
-      const $$input: D3EnterSelection = $$rows
-        .append('td')
-        .attr('class', `conflation-${column}`)
-        .append('input')
-        .attr('class', 'field-input')
-        .call(utilNoAuto)
-        .on('change', (e: Event, d: ConflationRow) => {
-          const input = e.currentTarget as HTMLInputElement;
-          const row = this._conflationRows!.find(row => row.uuid === d.uuid);
-          if (row && field === 'samePreset') {
-            row.samePreset = input.checked;
-          } else if (row) {
-            (row[field] as string) = input.value;
-          }
-          this.render();  // rerendering will also run validation
-        });
+    // Sets a field of the row that an input belongs to, from the input.
+    const changed = (field: string) => (e: Event, d: RuleRow) => {
+      const input = e.currentTarget as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+      const row = table.getRows().find(row => row.uuid === d.uuid) as Record<string, unknown> | undefined;
+      if (row) {
+        row[field] = (input instanceof HTMLInputElement && input.type === 'checkbox') ? input.checked : input.value;
+      }
+      this.render();  // rerendering will also run validation
+    };
 
-      if (column === 'samepreset') {
+    // Each cell holds the input that edits one field of the row. A side of the rule has two:
+    // a combobox for the geometry, and under it the conditions on the tags, as text.
+    // (A line break in that text is a space to `PropMatcher.conditionsFromText`.)
+    for (const column of columns) {
+      const $$cell: D3EnterSelection = $$rows
+        .append('td')
+        .attr('class', `conflation-${column.id}`);
+
+      if (column.type === 'choice') {
+        $$cell
+          .append('select')
+          .attr('class', `field-input field-${column.field}`)
+          .on('change', changed(column.field))
+          .selectAll('option')
+          .data(column.options ?? [])
+          .enter()
+          .append('option')
+          .attr('value', (d: string) => d);
+        continue;
+      }
+
+      const $$input: D3EnterSelection = $$cell
+        .append('input')
+        .attr('class', `field-input field-${column.field}`)
+        .call(utilNoAuto)
+        .on('change', changed(column.field));
+
+      if (column.type === 'checkbox') {
         $$input
           .attr('type', 'checkbox');
-      } else if (column === 'source' || column === 'target') {
-        $$input.each((d: ConflationRow, i: number, nodes: ArrayLike<HTMLInputElement>) => {
+
+      } else if (column.type === 'number') {
+        $$input
+          .attr('type', 'number')
+          .attr('min', '0')
+          .attr('max', column.max ?? null);
+
+      } else if (column.type === 'side') {
+        $$input.each((d: RuleRow, i: number, nodes: ArrayLike<HTMLInputElement>) => {
           const comboData = ['point', 'line', 'area'].map((s: string) => ({ value: s }));
           const combo = new UiCombobox(context, 'rapid-dark').data(comboData);
           select(nodes[i]).call(combo.attach);
         });
-      } else if (column !== 'samekeys') {
-        $$input
-          .attr('type', 'number')
-          .attr('min', '0')
-          .attr('max', column.endsWith('angle') ? '180' : null);
+
+        // (A textarea, so that a long list of conditions wraps, and all of it can be read.)
+        $$cell
+          .append('textarea')
+          .attr('class', `field-input field-${column.field}Props conflation-conditions`)
+          .attr('rows', '1')
+          .call(utilNoAuto)
+          .on('change', changed(`${column.field}Props`));
       }
     }
 
@@ -840,10 +1024,9 @@ export class UiRapidDatasetSettings extends EventEmitter {
     $$actions
       .append('label')
       .attr('class', 'conflation-action-trash rapid-row-action')
-      .on('click', (e: PointerEvent, d: ConflationRow) => {
+      .on('click', (e: PointerEvent, d: RuleRow) => {
         e.preventDefault();
-        this._conflationRows = this._conflationRows!
-          .filter((row: ConflationRow) => row.uuid !== d.uuid);   // remove current row
+        table.setRows(table.getRows().filter(row => row.uuid !== d.uuid));   // remove current row
         this.render();
       })
       .call(uiIcon('#fas-xmark'));
@@ -851,18 +1034,38 @@ export class UiRapidDatasetSettings extends EventEmitter {
     // update
     $rows = $rows.merge($$rows).order();
 
-    for (const [column, field] of fields) {
-      const $inputs: D3Selection = $rows.selectAll(`.conflation-${column} .field-input`)
-        .classed('invalid', (d: ConflationRow) => !!d.invalid?.has(field));
+    // (An input finds its row through the table row it's in: `select` hands the row's datum down,
+    // and it's a new object whenever the rows are replaced.)
+    const valueOf = (field: string) => (d: RuleRow) => (d as unknown as Record<string, unknown>)[field];
+    const isInvalid = (field: string) => (d: RuleRow) => !!d.invalid?.has(field);
 
-      if (field === 'samePreset') {
-        $inputs.property('checked', (d: ConflationRow) => d.samePreset);
+    for (const column of columns) {
+      const $inputs: D3Selection = $rows.select(`.field-${column.field}`)
+        .classed('invalid', isInvalid(column.field))
+        .property('disabled', (d: RuleRow) => !!column.isDisabled?.(d));
+
+      if (column.type === 'checkbox') {
+        $inputs.property('checked', valueOf(column.field));
       } else {
-        $inputs.property('value', (d: ConflationRow) => d[field] as string);
+        $inputs.property('value', valueOf(column.field));
+      }
+
+      if (column.hasPlaceholder) {
+        $inputs.attr('placeholder', l10n.t(`${prefix}.fields.${column.id}.placeholder`));
+      }
+
+      if (column.type === 'choice') {
+        $rows.selectAll(`.field-${column.field} option`)
+          .text((d: string) => l10n.t(`${prefix}.fields.${column.id}.options.${d}`));
+
+      } else if (column.type === 'side') {
+        $rows.select(`.field-${column.field}Props`)
+          .classed('invalid', isInvalid(`${column.field}Props`))
+          .property('value', valueOf(`${column.field}Props`))
+          .attr('placeholder', l10n.t(`${sharedPrefix}.fields.conditions.placeholder`))
+          .attr('title', l10n.t(`${sharedPrefix}.fields.conditions.title`));
       }
     }
-    $rows.selectAll('.conflation-samekeys .field-input')
-      .attr('placeholder', l10n.t(`${prefix}.fields.samekeys.placeholder`));
   }
 
 
@@ -1311,7 +1514,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
     // All datasets allow these things to be changed:
     ds.color = fieldInfo.color ?? RAPID_MAGENTA;
     ds.conflated = !!fieldInfo.conflated;
-    ds.conflation = { showMatched: !!fieldInfo.showMatched, rules: conflationInfo.rules };
+    ds.conflation = { ...ds.conflation, showMatched: !!fieldInfo.showMatched, rules: conflationInfo.rules, joins: conflationInfo.joins };
     conflation?.invalidate(ds.id);   // match again with the new rules
 
     // Custom datasets allow more things to be changed:
@@ -1637,12 +1840,13 @@ export class UiRapidDatasetSettings extends EventEmitter {
 
 
   /**
-   * Checks the conflation rules. On the first call this makes a working copy of the dataset's rules,
-   * as rows of the rules table. Each row is validated, and the invalid fields are noted on the row.
+   * Checks the conflation rules and the join rules. On the first call this makes a working copy of
+   * the dataset's rules, as rows of the two tables. Each row is validated, and the invalid fields are
+   * noted on the row.
    * @returns a ConflationInfo result set
    */
   protected _checkConflation(): ConflationInfo {
-    const result: ConflationInfo = { isOk: false, rules: [] };
+    const result: ConflationInfo = { isOk: false, rules: [], joins: [] };
 
     const ds = this.dataset;
     if (!ds) return result;   // need a dataset to do anything
@@ -1651,8 +1855,10 @@ export class UiRapidDatasetSettings extends EventEmitter {
     if (!this._conflationRows) {
       this._conflationRows = ds.conflation.rules.map(rule => this._rowFromRule(rule));
     }
+    if (!this._joinRows) {
+      this._joinRows = ds.conflation.joins.map(join => this._rowFromJoin(join));
+    }
 
-    const geometries = new Set(['point', 'line', 'area']);
     const isNumber = (s: string, max: number): boolean => {
       const n = Number(s);
       return s.trim() !== '' && Number.isFinite(n) && n >= 0 && n <= max;
@@ -1661,20 +1867,20 @@ export class UiRapidDatasetSettings extends EventEmitter {
     result.isOk = true;
     for (const row of this._conflationRows) {
       row.invalid = new Set<string>();
-      if (!geometries.has(row.source.trim()))  row.invalid.add('source');
-      if (!geometries.has(row.target.trim()))  row.invalid.add('target');
+      const source = this._checkSide(row, 'source', row.rule.source);
+      const target = this._checkSide(row, 'target', row.rule.target);
       if (!isNumber(row.sameDist, Infinity))   row.invalid.add('sameDist');   // required
       if (row.sameAngle.trim() && !isNumber(row.sameAngle, 180))  row.invalid.add('sameAngle');
 
-      if (row.invalid.size) {
+      if (row.invalid.size || !source || !target) {
         result.isOk = false;
         continue;
       }
 
       // Start from the original rule, so that the parts this table doesn't edit are kept.
       const rule: ConflationRule = structuredClone(row.rule);
-      rule.source = { ...rule.source, geometry: row.source.trim() as ConflationRule['source']['geometry'] };
-      rule.target = { ...rule.target, geometry: row.target.trim() as ConflationRule['target']['geometry'] };
+      rule.source = source;
+      rule.target = target;
       rule.sameDist = Number(row.sameDist);
 
       const sameKeys = row.sameKeys.split(',').map(s => s.trim()).filter(Boolean);
@@ -1685,7 +1891,65 @@ export class UiRapidDatasetSettings extends EventEmitter {
       result.rules.push(rule);
     }
 
+    for (const row of this._joinRows) {
+      row.invalid = new Set<string>();
+      const source = this._checkSide(row, 'source', row.rule.source);
+      const target = this._checkSide(row, 'target', row.rule.target);
+      const isEnd = (row.at === 'end');
+      if (!isEnd && row.at !== 'crossing')  row.invalid.add('at');
+      if (isEnd && !isNumber(row.joinDist, Infinity))  row.invalid.add('joinDist');   // required, for ends
+
+      if (row.invalid.size || !source || !target) {
+        result.isOk = false;
+        continue;
+      }
+
+      // (A distance means nothing at a crossing. The row keeps what was typed, in case the user changes it back.)
+      const join: JoinRule = structuredClone(row.rule);
+      join.source = source;
+      join.target = target;
+      join.at = row.at as JoinAt;
+      join.joinDist = isEnd ? Number(row.joinDist) : 0;
+
+      result.joins.push(join);
+    }
+
     return result;
+  }
+
+
+  /**
+   * Checks one side of a rule, as typed into its row, and notes on the row what isn't valid.
+   * @param row - The row
+   * @param which - The side to check
+   * @param original - That side of the rule that the row started from
+   * @returns the side, or `null` if it isn't valid
+   */
+  protected _checkSide(row: RuleRow, which: 'source' | 'target', original: ConflationSide): ConflationSide | null {
+    const geometry = row[which].trim();
+    const text = row[`${which}Props`].trim();
+    let isValid = true;
+
+    if (geometry !== 'point' && geometry !== 'line' && geometry !== 'area') {
+      row.invalid!.add(which);
+      isValid = false;
+    }
+
+    // Conditions that weren't changed are kept as they were, not read back from their text.
+    let props = original.props;
+    if (text !== PropMatcher.conditionsToText(original.props ?? [])) {
+      try {
+        props = PropMatcher.conditionsFromText(text);
+      } catch {
+        row.invalid!.add(`${which}Props`);
+        isValid = false;
+      }
+    }
+    if (!isValid) return null;
+
+    const side: ConflationSide = { geometry: geometry as ConflationGeometry };
+    if (props?.length) side.props = structuredClone(props);
+    return side;
   }
 
 
@@ -1700,11 +1964,32 @@ export class UiRapidDatasetSettings extends EventEmitter {
       uuid: crypto.randomUUID().slice(0, 8),
       rule: structuredClone(rule),
       source: rule.source.geometry,
+      sourceProps: PropMatcher.conditionsToText(rule.source.props ?? []),
       target: rule.target.geometry,
+      targetProps: PropMatcher.conditionsToText(rule.target.props ?? []),
       sameKeys: (rule.sameKeys ?? []).join(', '),
       samePreset: !!rule.samePreset,
       sameDist: str(rule.sameDist),
       sameAngle: str(rule.sameAngle)
+    };
+  }
+
+
+  /**
+   * Makes a row of the join rules table from a join rule.
+   * @param join - The join rule
+   * @returns a row for the table
+   */
+  protected _rowFromJoin(join: JoinRule): JoinRow {
+    return {
+      uuid: crypto.randomUUID().slice(0, 8),
+      rule: structuredClone(join),
+      source: join.source.geometry,
+      sourceProps: PropMatcher.conditionsToText(join.source.props ?? []),
+      target: join.target.geometry,
+      targetProps: PropMatcher.conditionsToText(join.target.props ?? []),
+      at: join.at,
+      joinDist: (join.at === 'end') ? String(join.joinDist) : ''
     };
   }
 

@@ -26,7 +26,7 @@ export const ABSORBED_COLOR = 0xffcc00;   // yellow
 /** Marker color for join points */
 export const JOIN_COLOR = 0x3399ff;   // blue
 
-/** Marker color for cuts, where a run ends somewhere other than its line's ends */
+/** Marker color for cuts, where a line is cut in two */
 export const CUT_COLOR = 0xff33ff;    // magenta
 
 /** How opaque a sample's dot is, so the line under it shows through */
@@ -68,11 +68,13 @@ type MarkerKind = ConflationStatus | 'join' | 'cut' | 'absorbed';
  * - a dot at each sample along a line, colored by its status (green matched, red unmatched,
  *   gray unknown), and across it a line as far as it looks for OSM features to each side (same
  *   color). A line too short to have a heading looks all around: a circle.
- * - yellow instead, for a sample that didn't match but counts as already mapped: it's in a stretch
- *   too short to be new, beside an already-mapped one (`BoxMatch.absorbed`)
+ * - yellow instead, for a sample that didn't match but isn't added either (`BoxMatch.absorbed`):
+ *   it's in a stretch too short to be new, beside an already-mapped one, or on the end of a line
+ *   that goes on a little past the way it joins, which the join trims off
  * - a blue circle at each end of a line that looked for something to join, as far as it looked
  *   (and at a cut that joins a junction it found nearby, not the point straight across)
- * - a magenta square at each cut, where a run ends somewhere other than its line's ends
+ * - a magenta square at each cut, where the line is cut in two: the match changes there, or a
+ *   stretch that the user accepted or ignored was cut out
  * - a larger blue dot where each run would join an existing OSM way
  *
  * It shows what's left to decide: nothing for a feature that the user accepted or ignored, nor for
@@ -198,10 +200,11 @@ export class PixiLayerDebug extends AbstractPixiLayer {
         });
 
         // Where an end of the line looks for something to join: all around.
-        if (r) {
+        const joinR = result.joinRadius;
+        if (joinR) {
           result.joinSearches?.forEach((coord, i) => {
             this._renderShape(`${prefix}-search${i}`, {
-              texture: CIRCLE_TEXTURE, coord: coord, width: 2 * r, height: 2 * r,
+              texture: CIRCLE_TEXTURE, coord: coord, width: 2 * joinR, height: 2 * joinR,
               rotation: 0, color: JOIN_COLOR, alpha: CIRCLE_ALPHA
             }, seenShapes);
           });
@@ -230,9 +233,11 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
   /**
    * Returns where a line is cut into runs: each end of a run whose range starts or ends inside the
-   * line, where the status changes or a stretch the user accepted or ignored was cut out. And where a
-   * join cuts a stretch off the end of a run (the run is trimmed to end where it joins), since that
-   * stretch isn't added with the run. Never at an end of the line itself.
+   * line, where the status changes or a stretch the user accepted or ignored was cut out. Never at
+   * an end of the line itself.
+   * (Not where a join trims the end of a run, the few decimeters of a line that go on past the way
+   * it joins: the line isn't cut in two there. The join's own marker is at that spot, and the
+   * sample on what's trimmed off is yellow.)
    * @param result - The line's conflation result
    * @return The cuts, in WGS84
    */
@@ -241,8 +246,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
     for (const run of result.runs ?? []) {
       const start = run.coords[0];
       const end = run.coords.at(-1);
-      if (start && (run.range[0] > 0 || run.cutOffStart)) cuts.push(start);
-      if (end && (run.range[1] < 1 || run.cutOffEnd)) cuts.push(end);
+      if (start && run.range[0] > 0) cuts.push(start);
+      if (end && run.range[1] < 1) cuts.push(end);
     }
     return cuts;
   }
@@ -251,8 +256,9 @@ export class PixiLayerDebug extends AbstractPixiLayer {
   /**
    * Draws one of the shapes that show where conflation looks: the line across a sample (a target
    * counts if it crosses that line within `sameDist` of the sample, and the line reaches the largest
-   * `sameDist` of the rules, the result's `queryRadius`, to each side), or the circle around a stub's
-   * sample or around a line's end that looks for something to join.
+   * `sameDist` of the rules, the result's `queryRadius`, to each side), the circle around a stub's
+   * sample, or the circle around a line's end that looks for something to join (the largest
+   * `joinDist` of the join rules, the result's `joinRadius`).
    * A shape keeps its sprite while it's in view. What changes about it (a line's width in world
    * units, at each zoom) is set on that sprite.
    * @param shapeID - Unique id for the shape

@@ -62,11 +62,17 @@ import { parseArgs, styleText } from 'node:util';
 //    - no way left:    a line that vanished or added nothing, with accepted lines at both its
 //                      ends. `bridged` if those are connected to each other anyway, else a `gap`:
 //                      a hole in what the user accepted.
-// 5. Undoes every accept. (They stay in the tab's redo stack until the next edit, or a reload.)
+// 5. Validates the edits, and counts the issues by kind: what the Issues pane would list under
+//    "My Edits" after those accepts. A join that the validators disagree with shows up here
+//    (ways that cross with no node, an end left a step short of a way, nodes too close together).
+// 6. Undoes every accept. (They stay in the tab's redo stack until the next edit, or a reload.)
 //
 // The numbers to watch: `added nothing`, `gone`, `doubled`, `loops`, `apart` and `gap` should be 0. `whole` should
 // go up and `eaten` and `vanished` down, but look at `--list` before trusting either direction:
 // hiding a line can be right (it's a junction that OSM has as one node), and offering one can be wrong.
+// The issues have no right number (a sidewalk that really stops short of a driveway is an "almost
+// junction" in any build): compare them between builds, and read `--list` for the ones that a join
+// made or should have prevented.
 //
 
 type Order = 'walk' | 'shuffled';
@@ -140,6 +146,7 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
   const rapid = context.systems.rapid;
   const scheduler = context.systems.scheduler;
   const spatial = context.systems.spatial;
+  const validator = context.systems.validator;
   const osm = context.services.osm;
 
   if (!Rapid?.actionRapidAcceptFeature) return { error: 'This needs the dev build (index-dev.html), which has `globalThis.Rapid`.' };
@@ -258,7 +265,7 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
 
   const describe = (line: Line) => `${line.name} ${line.meters.toFixed(1)} m`;
 
-  const run = (order: Order) => {
+  const run = async (order: Order) => {
     const sequence = orderOf(order);
     const made = new Map<string, Line>();   // by the ID of a way made this round
     const out = {
@@ -277,7 +284,9 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
       near: [] as string[],
       apart: [] as string[],
       bridged: 0,
-      gaps: [] as string[]
+      gaps: [] as string[],
+      issues: {} as Record<string, number>,     // by kind
+      issueList: [] as string[]
     };
     for (const line of sequence) {
       line.wayIDs = [];
@@ -441,23 +450,51 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
         }
       }
 
+      // 5. What would the Issues pane say about these edits?
+      // (Validation runs in idle time, and starts again if the edits went on while it ran: wait
+      // until it has nothing left to do, and the count has stopped changing.)
+      const editedIssues = () => validator.getIssues({ what: 'edited', where: 'all' });
+      let numIssues = -1;
+      for (let i = 0; i < 600; i++) {
+        await validator.validateAsync();
+        await sleep(100);
+        const count = editedIssues().length;
+        if (!scheduler.numPending && count === numIssues) break;
+        numIssues = count;
+      }
+      const nameOf = (entityID: string) => made.get(entityID)?.name ?? entityID;
+      for (const issue of editedIssues()) {
+        const kind = issue.subtype ? `${issue.type} (${issue.subtype})` : issue.type;
+        out.issues[kind] = (out.issues[kind] ?? 0) + 1;
+        const [lon, lat] = issue.loc ?? [];
+        const where = Number.isFinite(lat) ? ` @ ${lat.toFixed(5)}/${lon.toFixed(5)}` : '';
+        out.issueList.push(`${kind}: ${(issue.entityIds ?? []).map(nameOf).join(', ')}${where}`);
+      }
+      out.issueList.sort();
+
     } finally {
-      // 5. Put everything back.
+      // 6. Put everything back.
       for (let i = 0; i < numAccepts; i++) editor.undo();
     }
     return out;
   };
 
+  const rounds: Awaited<ReturnType<typeof run>>[] = [];
+  for (const order of args.orders) {
+    rounds.push(await run(order));
+  }
+
   const [lon, lat] = context.viewport.centerLoc();
   return {
     center: [+lat.toFixed(5), +lon.toFixed(5)],
     datasets: datasets.map((ds: any) => ds.id),
+    autoConnect: !!rapid.isPoweruserFeatureEnabled?.('autoConnect'),
     loaded: numLoaded,
     entirelyNew: pool.length,
     lineNames: lines.map(line => line.name),
     leftOut: leftOut,
     meters: Math.round(lines.reduce((sum, line) => sum + line.meters, 0)),
-    rounds: args.orders.map(run)
+    rounds: rounds
   };
 }
 
@@ -487,6 +524,9 @@ if (result.error !== undefined) {
   console.log(`Around ${result.center.join(', ')}: ${result.loaded} lines loaded (${result.datasets.join(', ')}), ${result.entirelyNew} entirely new.`);
   const which = values['lines-from'] ? `${rounds[0].lines} lines of ${values['lines-from']}` : `nearest ${rounds[0].lines}`;
   console.log(`Accepting the ${which} (${result.meters.toLocaleString('en')} m), one after another:`);
+  if (result.autoConnect) {
+    console.log(styleText('yellow', 'The poweruser autoconnect is on in this tab: each accept also runs it.'));
+  }
   if (result.leftOut.length) {
     console.log(styleText('yellow', `${result.leftOut.length} more of that file's lines aren't loaded, or aren't entirely new in this tab, and were left out. See --list.`));
   }
@@ -511,6 +551,14 @@ if (result.error !== undefined) {
     console.log(styleText('redBright', '\n`added nothing`, `gone`, `doubled`, `loops`, `apart` and `gap` should all be 0. See --list.'));
   }
 
+  // The issues that the edits leave, by kind
+  const kinds = [...new Set(rounds.flatMap(r => Object.keys(r.issues)))].sort();
+  console.log(styleText('bold', `\n${'issues after'.padEnd(46)} ${rounds.map(r => r.order.padStart(9)).join(' ')}`));
+  for (const kind of kinds) {
+    console.log(`${kind.padEnd(46)} ${rounds.map(r => String(r.issues[kind] ?? 0).padStart(9)).join(' ')}`);
+  }
+  console.log(`${'all'.padEnd(46)} ${rounds.map(r => String(r.issueList.length).padStart(9)).join(' ')}`);
+
   if (values.list) {
     if (result.leftOut.length) {
       console.log(styleText('bold', '\nleft out'));
@@ -520,7 +568,8 @@ if (result.error !== undefined) {
       console.log(styleText('bold', `\n${r.order}`));
       const lists: [string, string[]][] = [
         ['eaten', r.eaten], ['vanished', r.vanished], ['vanished, under 1 m', r.vanishedShort], ['added nothing', r.addedNothing],
-        ['gone', r.gone], ['doubled', r.doubled], ['loops', r.loops], ['near', r.near], ['apart', r.apart], ['gap', r.gaps]
+        ['gone', r.gone], ['doubled', r.doubled], ['loops', r.loops], ['near', r.near], ['apart', r.apart], ['gap', r.gaps],
+        ['issues', r.issueList]
       ];
       for (const [title, items] of lists) {
         if (!items.length) continue;

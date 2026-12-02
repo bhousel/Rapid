@@ -58,7 +58,7 @@ that is missing, and join it to the part that exists.*
 - **Known bugs:** all six from the second bug hunt are fixed on `conflation-followups` (items 6, 8, 9,
   23, 24, 25). A rare remnant of 9 is left, under "Known bugs" in the design doc.
 - **Default rule needs the same `highway`** (Nov 30, `conflation-followups`), and the same kind of
-  thing (next item). `sameKeys` still decides what a line end may join (Open Questions in the doc).
+  thing (next item). What a line end may join has rules of its own since Dec 2 (below).
 - **The angle test at corners** (Nov 30, `conflation-followups`): where a line turns by more than
   `sameAngle`, targets are compared with its own segments, not its blurred heading; ends keep the
   heading. Measured on 4,633 Albany lines (design doc, "Where the line turns a corner").
@@ -136,6 +136,23 @@ that is missing, and join it to the part that exists.*
   Debugging card (⌘⇧D) turns it on, with a legend. Nothing is drawn for what the user accepted or
   ignored. For tuning rules
   in the browser, and for showing the team and stakeholders how matching works.
+- **Join rules** (Dec 2, `conflation-followups`; `design/dataset-flow.md` draws the whole flow of a
+  dataset through Rapid, with Join as a stage of its own). What a line end may join is up to
+  `conflation.joins` (`JoinRule`: source, target, `joinDist`), not the matching rules. Defaults: a
+  line that's walked on joins lines that are walked on, a road joins roads (lists from
+  `osm_rulesets.json5`, so nothing joins without a schema). An end doesn't join a way that the
+  line runs along (`waysAlong`): around Albany sidewalks are drawn along shared paths that OSM has
+  as cycleways. 48 new joins to cycleways and paths on 4,614 lines; the accept chain is unchanged.
+  A join rule says where it connects (`at`): `end`, or `crossing`, a node where the line crosses
+  the target. Crossing joins are made on accept by the crossing ways validator's own fix, limited
+  to what the rules allow (`ConflationSystem.joinsAtCrossing`), so a join and the validator can't
+  disagree. Default: any path or road with any path or road. `accept-chain` now counts the issues
+  that the accepts leave: 197 → 103 on the 349 lines (crossing ways 71 → 1). The settings screen
+  has a Joining table, and both tables edit a side's conditions as text
+  (`PropMatcher.conditionsToText` / `conditionsFromText`).
+  **Next:** retire the poweruser autoconnect (it still serves the datasets that aren't conflated
+  in the browser); an end that points at a road, where the validator's almost-junction fix and an
+  end rule would put it in different places; see "Join rules, what's left" in the doc.
 - **Open questions** (in the doc): require a data mapping or only warn; lock `isID` once the user has
   acted on a dataset (`design/rapid-system.md`).
 - Stable IDs and acted ranges haven't been tried in the browser yet.

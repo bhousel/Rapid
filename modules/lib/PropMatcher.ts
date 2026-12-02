@@ -102,6 +102,109 @@ export interface PropMatcherProps {
 }
 
 
+/** A key that the text form of a condition can say: no spaces, and none of the characters that the text form uses */
+const TEXT_KEY = /^[^\s=!~<>&,(){}]+$/;
+/** A key, an operator and what follows it, in the text form of a condition */
+const TEXT_CONDITION = /^([^\s=!~<>&,(){}]+)\s*(!=|!~|>=|<=|=|~|>|<)\s*(.*)$/s;
+
+
+/**
+ * Whether a value can be written as it is in the text form of a condition.
+ * @param value - The value
+ * @return `true` if it's a string with none of the characters that the text form uses
+ */
+function isTextValue(value: unknown): value is string {
+  return typeof value === 'string' && value !== '' && value === value.trim() && !/[&,(){}]/.test(value);
+}
+
+
+/**
+ * Writes one condition as text (see `PropMatcher.conditionsToText`).
+ * @param props - The condition
+ * @return The text: the short form if it can say the condition, else JSON
+ */
+function conditionToText(props: PropMatcherProps): string {
+  const asJSON = (): string => JSON.stringify(new PropMatcher(props).toJSON());
+
+  const key = props.key;
+  if (typeof key !== 'string' || !TEXT_KEY.test(key)) return asJSON();
+  if ((props.keyOp && props.keyOp !== '=') || props.allowNo) return asJSON();
+
+  const value = props.value;
+  const op = props.op ?? (value === undefined ? 'exists' : '=');
+
+  if (op === 'exists' || op === '!exists') {
+    if (value !== undefined) return asJSON();
+    return (op === 'exists') ? key : `!${key}`;
+
+  } else if (op === 'in' || op === '!in') {
+    const sign = (op === 'in') ? '=' : '!=';
+    if (typeof value === 'string' && isVarRef(value)) return `${key}${sign}${value}`;
+    if (Array.isArray(value) && value.length > 1 && value.every(isTextValue)) return `${key}${sign}${value.join(',')}`;
+
+  } else if (op === '=' || op === '!=') {
+    if (isTextValue(value)) return `${key}${op}${value}`;
+
+  } else if (op === '~' || op === '!~') {
+    const source = (value instanceof RegExp) ? value.source : value;
+    const numOpen = String(source).split('(').length;
+    const numClose = String(source).split(')').length;
+    if (typeof source === 'string' && source !== '' && source === source.trim() && !source.includes('&') && numOpen === numClose) {
+      return `${key}${op}${source}`;
+    }
+
+  } else if (typeof value === 'number' && Number.isFinite(value)) {   // > >= < <=
+    return `${key}${op}${value}`;
+  }
+
+  return asJSON();
+}
+
+
+/**
+ * Reads one condition from its short text form (see `PropMatcher.conditionsFromText`).
+ * @param text - The text of one condition, trimmed
+ * @return The condition
+ * @throws Error if the text isn't a condition
+ */
+function conditionFromText(text: string): PropMatcherProps {
+  if (text.startsWith('!') && TEXT_KEY.test(text.slice(1))) {
+    return { key: text.slice(1), op: '!exists' };
+  }
+  if (TEXT_KEY.test(text)) {
+    return { key: text };
+  }
+
+  const match = TEXT_CONDITION.exec(text);
+  if (!match) throw new Error(`PropMatcher: can't read the condition '${text}'`);
+
+  const key = match[1];
+  const op = match[2] as PropMatcherOp;
+  const rest = match[3].trim();
+  if (!rest) throw new Error(`PropMatcher: the condition '${text}' has no value`);
+
+  if (op === '=' || op === '!=') {
+    if (isVarRef(rest)) {
+      return { key: key, op: (op === '=') ? 'in' : '!in', value: rest };
+    }
+    const values = rest.split(',').map(s => s.trim());
+    if (!values.every(isTextValue)) throw new Error(`PropMatcher: can't read the value of '${text}'`);
+    if (values.length > 1) {
+      return { key: key, op: (op === '=') ? 'in' : '!in', value: values };
+    }
+    return (op === '=') ? { key: key, value: values[0] } : { key: key, op: op, value: values[0] };
+
+  } else if (op === '~' || op === '!~') {
+    return new PropMatcher({ key: key, op: op, value: rest }).toJSON();   // (the constructor throws if it isn't a pattern)
+
+  } else {   // > >= < <=
+    const n = Number(rest);
+    if (!Number.isFinite(n)) throw new Error(`PropMatcher: '${text}' needs a number`);
+    return { key: key, op: op, value: n };
+  }
+}
+
+
 /**
  * A `PropMatcher` is set of rules for matching object properties.
  * Used for matching OSM tags and other key-value properties against conditions.
@@ -473,6 +576,98 @@ export class PropMatcher {
     }
 
     return new PropMatcher(input);
+  }
+
+
+  /**
+   * Writes a list of conditions as one line of text that a person can read and change, for a
+   * settings screen. All of the conditions must hold, and they're joined with `&`:
+   * ```
+   * highway=footway,path & foot!=no & !tunnel
+   * ```
+   * - `key` (there is a value), `!key` (there is none)
+   * - `key=value`, `key!=value`
+   * - `key=a,b,c` (one of these), `key!=a,b,c` (none of these). A list of the schema's is written
+   *   the same way: `highway=var(path_highway_values)`
+   * - `key~pattern`, `key!~pattern` (a regular expression)
+   * - `key>1`, `key>=1`, `key<1`, `key<=1`
+   *
+   * A condition that this can't say (several keys, a key pattern, `allowNo`, a value with a comma
+   * in it) is written as JSON, so nothing is lost. `conditionsFromText` reads all of it back.
+   * @param conditions - The conditions
+   * @return The text. No conditions is an empty string.
+   */
+  public static conditionsToText(conditions: PropMatcherProps[]): string {
+    return conditions.map(conditionToText).join(' & ');
+  }
+
+
+  /**
+   * Reads a list of conditions from the text that `conditionsToText` writes, or that a person
+   * typed in that form.
+   * @param text - The text
+   * @return The conditions. Empty text is no conditions.
+   * @throws Error if the text can't be read: a condition that isn't one, a pattern that isn't a
+   *   regular expression, a comparison with something that isn't a number, or a stray `&`
+   */
+  public static conditionsFromText(text: string): PropMatcherProps[] {
+    const conditions: PropMatcherProps[] = [];
+    const n = text.length;
+    let i = 0;
+
+    const skipSpaces = (): void => {
+      while (i < n && /\s/.test(text[i])) i++;
+    };
+
+    skipSpaces();
+    while (i < n) {
+      const start = i;
+
+      if (text[i] === '{') {   // a condition as JSON: up to the brace that closes it
+        let depth = 0;
+        let inString = false;
+        for (; i < n; i++) {
+          const c = text[i];
+          if (inString) {
+            if (c === '\\') i++;
+            else if (c === '"') inString = false;
+          } else if (c === '"') {
+            inString = true;
+          } else if (c === '{') {
+            depth++;
+          } else if (c === '}' && --depth === 0) {
+            i++;
+            break;
+          }
+        }
+        let props: PropMatcherProps;
+        try {
+          props = JSON.parse(text.slice(start, i));
+        } catch (e) {
+          throw new Error(`PropMatcher: can't read the condition '${text.slice(start, i)}'`, { cause: e });
+        }
+        conditions.push(new PropMatcher(props).toJSON());   // throws if it isn't a condition
+
+      } else {   // the short form: up to the next `&` that isn't inside parentheses
+        let depth = 0;
+        for (; i < n; i++) {
+          const c = text[i];
+          if (c === '(') depth++;
+          else if (c === ')') depth--;
+          else if (c === '&' && depth <= 0) break;
+        }
+        conditions.push(conditionFromText(text.slice(start, i).trim()));
+      }
+
+      skipSpaces();
+      if (i >= n) break;
+      if (text[i] !== '&') throw new Error(`PropMatcher: expected '&' before '${text.slice(i)}'`);
+      i++;
+      skipSpaces();
+      if (i >= n) throw new Error('PropMatcher: nothing follows the last \'&\'');
+    }
+
+    return conditions;
   }
 
 

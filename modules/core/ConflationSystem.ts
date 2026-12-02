@@ -16,7 +16,7 @@ import type { Graph } from '../lib/Graph.ts';
 import type { OsmFeature, OsmWay } from '../data/OsmWay.ts';
 import type { OsmNode } from '../data/OsmNode.ts';
 import type { OsmRelation } from '../data/OsmRelation.ts';
-import type { OsmTags } from '../data/types.ts';
+import type { OsmTags, Segment } from '../data/types.ts';
 import type { Preset } from '../lib/Preset.ts';
 import type { PropMatcherProps } from '../lib/PropMatcher.ts';
 import type { RapidDataset } from '../lib/RapidDataset.ts';
@@ -26,6 +26,12 @@ import type { Vec2 } from '@rapid-sdk/math';
 
 /** Default max heading difference (degrees) between a source line and a target line. */
 const DEFAULT_MAX_ANGLE = 30;
+/** Default distance (meters) that an end of a new line reaches for something to join. */
+const DEFAULT_JOIN_METERS = 3;
+/** The `highway` values of each network that the default join rules are about: lists in `osm_rulesets.json5`. */
+const PATH_HIGHWAYS = 'var(path_highway_values)';
+const ROAD_HIGHWAYS = 'var(major_highway_values, minor_highway_values)';
+const ALL_HIGHWAYS = 'var(major_highway_values, minor_highway_values, path_highway_values)';
 /**
  * Where a source line is bendy (its direction changes by more than `sameAngle` around a sample), the
  * direction at the sample says less, and a target may differ from it by this many times `sameAngle`.
@@ -87,10 +93,7 @@ export interface ConflationRule {
   source: ConflationSide;
   /** Conditions on the target feature */
   target: ConflationSide;
-  /**
-   * Property keys whose values must be present and equal on both source and target.
-   * A line end only joins a target that agrees on these, too.
-   */
+  /** Property keys whose values must be present and equal on both source and target. */
   sameKeys?: string[];
   /**
    * "Same": the target must be the same kind of thing as the source. A feature's kind is the preset
@@ -98,8 +101,6 @@ export interface ConflationRule {
    * Two presets are the same kind if they're the same, one is a form of the other, or both are forms
    * of the same preset: a sidewalk, a crossing and a plain footway are all footways, and a path
    * isn't (`Preset.isSameKindAs`). A source whose tags don't say what it is matches nothing.
-   * This is about being the same thing, not about joining: a line end joins a target of another
-   * kind, if the rule's other conditions allow it.
    */
   samePreset?: boolean;
   /**
@@ -112,6 +113,39 @@ export interface ConflationRule {
 }
 
 /**
+ * A `JoinRule` says what a new source feature may connect to. Matching is about being the same
+ * thing; joining is about the network: a sidewalk isn't a crossing, a path or a flight of steps,
+ * and it connects to all three (see `design/dataset-flow.md`).
+ * - All of a rule's conditions must hold (AND).
+ * - A dataset can have several join rules, and any one of them allowing a join is enough (OR).
+ * - Source props are checked after the dataset's data mapping has been applied.
+ *
+ * Where a new stretch of a line meets a stretch that's already mapped, it joins the way that
+ * matched there. That needs no join rule.
+ */
+export interface JoinRule {
+  /** Which of the dataset's features this rule is about */
+  source: ConflationSide;
+  /** What they may connect to */
+  target: ConflationSide;
+  /** Where the source connects to the target */
+  at: JoinAt;
+  /** `at: 'end'`: an end of the source that stops within this distance of the target joins it, in meters. Not used at a crossing. */
+  joinDist: number;
+}
+
+/**
+ * Where a join rule connects a new line to its target.
+ * - `end` - An end of the line that stops at the target (within the rule's `joinDist`) joins it.
+ *   `ConflationSystem` finds these, so they can be seen before the line is accepted.
+ * - `crossing` - Where the line crosses the target, the two share a node. These are made when the
+ *   line is accepted, by the fix of the validator that would report the crossing otherwise: the
+ *   validator decides whether the two may connect (not a bridge over a road), and what the node
+ *   is (a `highway=crossing` where a path crosses a street).
+ */
+export type JoinAt = 'end' | 'crossing';
+
+/**
  * Per-dataset conflation settings, stored on `RapidDataset.conflation`.
  * Whether conflation runs at all is `RapidDataset.conflated`, a switch the user can flip to compare
  * the raw data with the result of the rules.
@@ -121,6 +155,8 @@ export interface ConflationSettings {
   showMatched: boolean;
   /** The rules that decide sameness. Any one rule saying "same" is enough. */
   rules: ConflationRule[];
+  /** The rules that decide what a new feature may connect to. Any one rule allowing it is enough. */
+  joins: JoinRule[];
 }
 
 /** A cached result, with what it takes to know whether it still holds. */
@@ -282,10 +318,15 @@ export interface ConflationResult {
   boxes?: BoxMatch[];
   /**
    * Lines: how far each box looks for targets, to each side of the line, in world units (the largest
-   * `sameDist` of the rules whose source conditions the line meets). An end of the line looks this
-   * far for something to join, all around. The debug layer draws both.
+   * `sameDist` of the rules whose source conditions the line meets). The debug layer draws it.
    */
   queryRadius?: number;
+  /**
+   * Lines: how far an end of the line looks for something to join, all around, in world units (the
+   * largest `joinDist` of the join rules whose source conditions the line meets). The debug layer
+   * draws it at each of `joinSearches`.
+   */
+  joinRadius?: number;
   /**
    * Lines: the ends of the line where something to join was looked for, in world coordinates, and
    * the cuts where a junction was found to join (see `cutJoinAt`). The debug layer draws a circle at each.
@@ -434,9 +475,18 @@ export function parsePieceID(id: DataID): { dataID: DataID; range: [number, numb
 
 /**
  * Returns new default conflation settings: disabled, with one rule per geometry type. The line rule
- * needs the same `highway` value on both sides, so a sidewalk never matches or joins a fence, a stream
- * or a power line beside it, and a source without a `highway` (no data mapping yet) matches nothing.
+ * needs the same `highway` value on both sides, so a sidewalk never matches a fence, a stream or a
+ * power line beside it, and a source without a `highway` (no data mapping yet) matches nothing.
  * It also needs the same kind of thing (`samePreset`): what the presets say each feature is.
+ *
+ * The default join rules for ends are one per network: a line that's walked on joins lines that are
+ * walked on (a sidewalk joins a path, a cycleway, steps), and a road joins roads. Not each other:
+ * around Albany, most sidewalk ends near a road are beside a driveway or along a street, not at one.
+ * Where two of them cross it's the other way around, and there's one rule for both networks: a path
+ * or a road shares a node with any path or road that it crosses, as the crossing ways validator
+ * asks of them (a sidewalk gets a node on the driveway that it crosses).
+ * A source that's neither joins nothing, until its dataset has a join rule for it. The lists are the
+ * highway classes in `osm_rulesets.json5`, so there's no joining without a schema to read them from.
  * @return Default settings
  */
 export function conflationDefaults(): ConflationSettings {
@@ -446,8 +496,30 @@ export function conflationDefaults(): ConflationSettings {
       { source: { geometry: 'line' }, target: { geometry: 'line' }, sameKeys: ['highway'], samePreset: true, sameDist: 3, sameAngle: DEFAULT_MAX_ANGLE },
       // { source: { geometry: 'point' }, target: { geometry: 'point' }, sameDist: 3 },
       // { source: { geometry: 'area' }, target: { geometry: 'area' }, sameDist: 0 }
-    ]
+    ],
+    joins: [PATH_HIGHWAYS, ROAD_HIGHWAYS, ALL_HIGHWAYS].map(values => {
+      const side: ConflationSide = { geometry: 'line', props: [{ key: 'highway', op: 'in', value: values }] };
+      const isCrossing = (values === ALL_HIGHWAYS);
+      return { source: side, target: structuredClone(side), at: isCrossing ? 'crossing' : 'end', joinDist: isCrossing ? 0 : DEFAULT_JOIN_METERS };
+    })
   };
+}
+
+
+/**
+ * Returns conflation settings with nothing left out: what's given, over the defaults.
+ * Settings saved before a setting existed (the `joins`), or written by hand in a dataset's
+ * definition, can be missing some. A join rule that doesn't say where it connects is for ends.
+ * @param settings - Some conflation settings, or none
+ * @return Complete settings (a copy)
+ */
+export function conflationSettings(settings?: Partial<ConflationSettings> | null): ConflationSettings {
+  const complete = { ...conflationDefaults(), ...structuredClone(settings ?? {}) };
+  complete.joins = complete.joins.map((join: Partial<JoinRule> & Pick<JoinRule, 'source' | 'target'>) => {
+    const at = join.at ?? 'end';
+    return { ...join, at: at, joinDist: join.joinDist ?? (at === 'end' ? DEFAULT_JOIN_METERS : 0) };
+  });
+  return complete;
 }
 
 
@@ -674,7 +746,7 @@ export class ConflationSystem extends AbstractSystem {
 
   /**
    * Returns the cells of the change grid that a feature's result depends on: the ones within
-   * reach of the feature, which is as far as its dataset's rules look (the largest `sameDist`).
+   * reach of the feature, which is as far as its dataset's rules look (the largest `sameDist` or `joinDist`).
    * What a result takes from further away comes along a way that passes within reach, and a
    * change to a way is noted all along it (see `_noteWay`).
    * @param ds - The dataset that the feature belongs to
@@ -686,7 +758,8 @@ export class ConflationSystem extends AbstractSystem {
     const world = part?.world;
     if (!part?.orig || !world) return null;
 
-    const meters = Math.max(0, ...(ds.conflation?.rules ?? []).map(rule => rule.sameDist)) + REACH_MARGIN_METERS;
+    const settings = ds.conflation;
+    const meters = Math.max(0, ...(settings?.rules ?? []).map(rule => rule.sameDist), ...(settings?.joins ?? []).map(join => join.joinDist)) + REACH_MARGIN_METERS;
     const reach = geoMetersToWorld(meters, part.orig.extent.center()[1]);
     const path = world.outer ?? [world.extent.min, world.extent.max];   // (a point is its own extent)
 
@@ -848,13 +921,38 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
+   * Whether a new line of a dataset connects to an OSM feature where it crosses it: one of the
+   * dataset's join rules for crossings (`at: 'crossing'`) is about the line, and allows the feature.
+   * `actionRapidAcceptFeature` asks this about each way that the accepted line crosses.
+   * @param ds - The dataset that the data belongs to
+   * @param datum - A source feature, or the data element of one run
+   * @param feature - The OSM feature that it crosses (see `OsmWay.asFeature`)
+   * @return `true` if the two should share a node where they cross
+   */
+  public joinsAtCrossing(ds: RapidDataset, datum: AbstractData, feature: OsmFeature): boolean {
+    if (!this.isEnabled(ds) || !(datum instanceof GeoJSONData)) return false;
+    if (datum.geoms.parts[0]?.type !== 'LineString') return false;
+
+    const sourceTags = ds.dictionary ? ds.dictionary.applyTransforms(datum.properties) : datum.properties;
+    return (ds.conflation?.joins ?? []).some(join => {
+      return join.at === 'crossing' &&
+        join.source.geometry === 'line' &&
+        PropMatcher.matchAll(this._propMatchers(join.source), sourceTags) &&
+        this._targetAllowed(join.target, feature);
+    });
+  }
+
+
+  /**
    * Flushes cached results so they are recomputed on next access, and emits `conflationchange`.
    * Call this after changing a dataset's rules (including editing a rule in place) or its data mapping.
    * @param datasetID - Flush only this dataset's results (default: all datasets)
    */
   public invalidate(datasetID?: DatasetID): void {
-    // A data mapping may have changed, or the schema: what kind of thing each feature is goes too.
+    // A data mapping may have changed, or the schema: what kind of thing each feature is goes too,
+    // and the lists of the schema's that the rules' conditions name.
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
+    this._matchers = new WeakMap<ConflationSide, PropMatcher[]>();
     this._flush(datasetID);
   }
 
@@ -902,10 +1000,11 @@ export class ConflationSystem extends AbstractSystem {
     const geometry: ConflationGeometry = part.type === 'LineString' ? 'line' : part.type === 'Polygon' ? 'area' : 'point';
     const rules = (ds.conflation?.rules ?? []).filter(rule => rule.source.geometry === geometry);
     if (!rules.length) return undefined;
+    const joins = (ds.conflation?.joins ?? []).filter(join => join.source.geometry === geometry);
 
     const tags = ds.dictionary ? ds.dictionary.applyTransforms(datum.properties) : datum.properties;
     if (geometry === 'line') {
-      return this._conflateLine(datum, rules, tags, part);
+      return this._conflateLine(datum, rules, joins, tags, part);
     }
     return undefined;   // points and areas: not yet
   }
@@ -917,9 +1016,20 @@ export class ConflationSystem extends AbstractSystem {
    * @return PropMatchers for `side.props`
    */
   protected _propMatchers(side: ConflationSide): PropMatcher[] {
+    const context = this.context;
+    const schema = context.systems.schema;   // optional
+
     let matchers = this._matchers.get(side);
     if (!matchers) {
+      // A condition can name a list of the schema's (`var(path_highway_values)`). Without a schema
+      // there's no list to read, and a condition like that is met by nothing.
+      const variables = schema?.getScope('osm').variables;
       matchers = (side.props ?? []).map(props => PropMatcher.from(props));
+      if (variables) {
+        for (const matcher of matchers) {
+          matcher.resolveVariables(variables);
+        }
+      }
       this._matchers.set(side, matchers);
     }
     return matchers;
@@ -927,28 +1037,27 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Whether a target feature meets a rule's target conditions (geometry and props).
-   * @param rule - The rule
+   * Whether a target feature meets the target conditions of a rule or a join rule (geometry and props).
+   * @param target - The rule's target side
    * @param feature - The target feature (see `OsmWay.asFeature`)
    * @return `true` if the feature is the kind of target the rule is about
    */
-  protected _targetAllowed(rule: ConflationRule, feature: OsmFeature): boolean {
-    if (!TARGET_GEOMETRY[rule.target.geometry].includes(feature.geometry)) return false;
-    return PropMatcher.matchAll(this._propMatchers(rule.target), feature.tags);
+  protected _targetAllowed(target: ConflationSide, feature: OsmFeature): boolean {
+    if (!TARGET_GEOMETRY[target.geometry].includes(feature.geometry)) return false;
+    return PropMatcher.matchAll(this._propMatchers(target), feature.tags);
   }
 
 
   /**
    * Whether a target feature meets a rule's target conditions, and agrees with the source on `sameKeys`.
-   * This is what an end of the source needs to join the target. To be the same thing as the target,
-   * a rule with `samePreset` needs the same kind too (see `_isSameKind`).
+   * To be the same thing as the target, a rule with `samePreset` needs the same kind too (see `_isSameKind`).
    * @param rule - The rule
    * @param feature - The target feature (see `OsmWay.asFeature`)
    * @param sourceTags - The source feature's tags, after the data mapping
-   * @return `true` if the rule allows the source to join this target
+   * @return `true` if the rule's conditions on tags allow the two to be the same thing
    */
-  protected _targetJoins(rule: ConflationRule, feature: OsmFeature, sourceTags: Record<string, unknown>): boolean {
-    if (!this._targetAllowed(rule, feature)) return false;
+  protected _targetAgrees(rule: ConflationRule, feature: OsmFeature, sourceTags: Record<string, unknown>): boolean {
+    if (!this._targetAllowed(rule.target, feature)) return false;
 
     for (const k of rule.sameKeys ?? []) {
       const sourceVal = sourceTags[k];
@@ -1051,6 +1160,7 @@ export class ConflationSystem extends AbstractSystem {
    * where the line is bendy.
    * @param datum - The source feature
    * @param rules - The rules whose source geometry is 'line'
+   * @param joins - The join rules whose source geometry is 'line'
    * @param sourceTags - The source feature's tags, after the data mapping
    * @param part - The source feature's geometry
    * @return The result
@@ -1058,6 +1168,7 @@ export class ConflationSystem extends AbstractSystem {
   protected _conflateLine(
     datum: GeoJSONData,
     rules: ConflationRule[],
+    joins: JoinRule[],
     sourceTags: Record<string, unknown>,
     part: GeometryPart
   ): ConflationResult {
@@ -1069,7 +1180,10 @@ export class ConflationSystem extends AbstractSystem {
     const graph = editor.stable.graph!;
 
     // Rules whose source conditions this feature fails can't say "same" for it.
+    // Nor can a join rule say what it joins. (These are the joins of its ends. What it joins where
+    // it crosses it is asked when it's accepted: see `joinsAtCrossing`.)
     const active = rules.filter(rule => PropMatcher.matchAll(this._propMatchers(rule.source), sourceTags));
+    const activeJoins = joins.filter(join => join.at !== 'crossing' && PropMatcher.matchAll(this._propMatchers(join.source), sourceTags));
 
     const lat = part.orig!.extent.center()[1];
     const metersPerWorld = 1 / geoMetersToWorld(1, lat);
@@ -1118,7 +1232,8 @@ export class ConflationSystem extends AbstractSystem {
 
     const nodeCoords = new Map<EntityID, Vec2>();
     const features = new Map<EntityID, OsmFeature | null>();   // by wayID; `null` if the way is missing
-    const joinable = new Map<string, boolean>();               // by `${ruleIndex}:${entityID}`
+    const agrees = new Map<string, boolean>();                 // by `${ruleIndex}:${entityID}`
+    const joinReaches = new Map<EntityID, number>();           // by feature entityID
     const sameKind = new Map<EntityID, boolean>();             // by feature entityID
     const allowedBySome = new Map<EntityID, boolean>();        // by feature entityID
     const wayCoords = new Map<EntityID, Vec2[] | null>();      // by wayID; `null` if a node of the way is missing
@@ -1194,14 +1309,26 @@ export class ConflationSystem extends AbstractSystem {
       return feature;
     };
 
-    // Whether the rule `active[r]` lets an end of the line join this target: its target conditions
-    // and `sameKeys` (cached).
-    const ruleJoins = (r: number, feature: OsmFeature): boolean => {
+    // How far an end of the line may be from this target and still join it: the largest `joinDist`
+    // of the join rules that allow the target, or -1 if none does (cached).
+    const joinReach = (feature: OsmFeature): number => {
+      const entityID = feature.entity.id;
+      let reach = joinReaches.get(entityID);
+      if (reach === undefined) {
+        reach = Math.max(-1, ...activeJoins.filter(join => this._targetAllowed(join.target, feature)).map(join => join.joinDist));
+        joinReaches.set(entityID, reach);
+      }
+      return reach;
+    };
+
+    // Whether this target's tags let the rule `active[r]` say it's the same thing as the line: the
+    // rule's target conditions and `sameKeys` (cached).
+    const ruleAgrees = (r: number, feature: OsmFeature): boolean => {
       const key = `${r}:${feature.entity.id}`;
-      let ok = joinable.get(key);
+      let ok = agrees.get(key);
       if (ok === undefined) {
-        ok = this._targetJoins(active[r], feature, sourceTags);
-        joinable.set(key, ok);
+        ok = this._targetAgrees(active[r], feature, sourceTags);
+        agrees.set(key, ok);
       }
       return ok;
     };
@@ -1209,7 +1336,7 @@ export class ConflationSystem extends AbstractSystem {
     // Whether the rule `active[r]` allows this target to be the same thing as the line: all of the
     // above, and the same kind of thing if the rule has `samePreset` (cached).
     const ruleAllows = (r: number, feature: OsmFeature): boolean => {
-      if (!ruleJoins(r, feature)) return false;
+      if (!ruleAgrees(r, feature)) return false;
       if (!active[r].samePreset) return true;
 
       const entityID = feature.entity.id;
@@ -1366,10 +1493,10 @@ export class ConflationSystem extends AbstractSystem {
     };
 
     // A line end that isn't next to an already-mapped stretch can still join a target line that some
-    // rule allows, within that rule's `sameDist` and at any angle. This is how an accepted crossing
-    // connects to the sidewalks at its ends. `sameKeys` applies here too, so a sidewalk whose rule
-    // says the `highway` must be the same only joins highways, never a stream it ends beside.
-    // `samePreset` doesn't: a line may end at something that it isn't.
+    // join rule allows, within that rule's `joinDist` and at any angle. This is how an accepted
+    // crossing connects to the sidewalks at its ends. The join rules aren't the rules for being the
+    // same thing: a line may end at something that it isn't (a sidewalk at a path, or at steps), and
+    // not at just anything (a stream that it ends beside).
     //
     // An existing node in reach is joined before a new one is made:
     // - Of the nodes in reach, the best is the nearest, where a node counts as further away the more
@@ -1383,7 +1510,7 @@ export class ConflationSystem extends AbstractSystem {
     //   straight across on the closest way (within snapping distance, by the same measure): the end
     //   isn't bent a few meters to the side to reach a vertex that says nothing about where ways meet.
     //   Otherwise the end joins a junction in reach, if there is one, or else that point straight across.
-    const endJoinMeters = Math.max(0, ...active.map(rule => rule.sameDist));
+    const endJoinMeters = Math.max(0, ...activeJoins.map(join => join.joinDist));
 
     // How far away a point is, for an end at `coord` to join it: its distance in meters, counted for
     // more the further it is off the direction that the line leaves in there (`outward`). Straight
@@ -1396,6 +1523,53 @@ export class ConflationSystem extends AbstractSystem {
       return meters * (1 + off / (Math.PI / 2));
     };
 
+    // An end joins what the line arrives at, not what it runs along. The join rules let a line end at
+    // something that it isn't, and a line can also run beside something like that: a sidewalk drawn
+    // along a shared path that OSM has as a `cycleway`. That sidewalk is new (no rule says it's the
+    // path), and its ends are within reach of the path all the same. Joined there, each piece of it
+    // would be tied to the path at both ends.
+    // So an end doesn't join a way that runs along the line there: beside the end, within reach,
+    // and heading the same way. It's the test that says where a target is the same (`hitsAt`), with
+    // the join's reach for the distance, and asked of every way the end may join. (A way that is
+    // the same as the line and runs along its end never gets here: the end is already mapped, and
+    // isn't looking. One that's further off than `sameDist` does: the sidewalk across the verge.)
+    // Returns the ways (of the segments around an end) that run along the line there.
+    const waysAlong = (which: 'start' | 'end', segments: Segment[]): Set<EntityID> => {
+      const along = new Set<EntityID>();
+      const endPos = geomPositionAlong(source, dist, (which === 'start') ? 0 : dist.at(-1)!);
+      const coord = endPos.coord;
+      const local = localAt(endPos);
+      const sameAngle = active.length ? Math.max(...active.map(rule => rule.sameAngle ?? DEFAULT_MAX_ANGLE)) : DEFAULT_MAX_ANGLE;
+      const maxAngle = (bendAt(distOf(endPos)) > sameAngle) ? Math.min(90, BENDY_ANGLE_FACTOR * sameAngle) : sameAngle;
+      const isStub = sourceMeters < STUB_METERS;   // no direction worth comparing: by distance only, as in `hitsAt`
+
+      for (const seg of segments) {
+        const wayID = seg.wayID;
+        if (along.has(wayID)) continue;
+
+        const feature = featureOf(wayID);
+        if (feature?.geometry !== 'line') continue;
+        const reach = joinReach(feature);
+        if (reach < 0) continue;
+
+        const a = coordOf(seg.edge[0]);
+        const b = coordOf(seg.edge[1]);
+        if (!a || !b) continue;
+        if (isPastEndOf(wayID, coord, true)) continue;   // the line ends at the way's end, or goes on from it
+
+        if (isStub) {
+          const around = (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
+          if (around <= reach) along.add(wayID);
+        } else {
+          const segmentAngle = vecAngle(a, b);
+          const angle = Math.min(...local.map(dir => headingDiff(dir, segmentAngle)));
+          const beside = Math.min(...local.map(dir => distanceBeside(coord, dir, a, b))) * metersPerWorld;
+          if (beside <= reach && angle <= maxAngle) along.add(wayID);
+        }
+      }
+      return along;
+    };
+
     const endJoinAt = (which: 'start' | 'end'): JoinPoint | undefined => {
       if (endJoinMeters <= 0) return undefined;
       const coord = (which === 'start') ? source[0] : source.at(-1)!;
@@ -1406,14 +1580,18 @@ export class ConflationSystem extends AbstractSystem {
       const outward = (which === 'start') ? heading + Math.PI : heading;
       const joinCost = joinCostFrom(coord, outward);
 
+      const segments = editor.segmentsInBox(query, graph);
+      const along = waysAlong(which, segments);
+
       interface NodeChoice { join: JoinPoint; cost: number; isMeeting: boolean; }
       let bestNode: NodeChoice | undefined;      // of every node in reach
       let bestMeeting: NodeChoice | undefined;   // of the nodes where ways meet
       let bestWayID: EntityID | undefined;
       let bestDistance = Infinity;
-      for (const seg of editor.segmentsInBox(query, graph)) {
+      for (const seg of segments) {
         const feature = featureOf(seg.wayID);
         if (feature?.geometry !== 'line') continue;
+        if (along.has(seg.wayID)) continue;
 
         const a = coordOf(seg.edge[0]);
         const b = coordOf(seg.edge[1]);
@@ -1422,7 +1600,7 @@ export class ConflationSystem extends AbstractSystem {
         // The segment's nodes
         for (const [nodeID, nodeCoord] of [[seg.edge[0], a], [seg.edge[1], b]] as const) {
           const distance = vecLength(coord, nodeCoord) * metersPerWorld;
-          if (!active.some((rule, i) => distance <= rule.sameDist && ruleJoins(i, feature))) continue;
+          if (distance > joinReach(feature)) continue;
           const cost = joinCost(nodeCoord);
           if (bestNode && bestMeeting && cost >= bestNode.cost && cost >= bestMeeting.cost) continue;
           const node = graph.hasEntity(nodeID);
@@ -1439,7 +1617,7 @@ export class ConflationSystem extends AbstractSystem {
 
         const distance = (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
         if (distance >= bestDistance) continue;
-        if (!active.some((rule, i) => distance <= rule.sameDist && ruleJoins(i, feature))) continue;
+        if (distance > joinReach(feature)) continue;
 
         bestDistance = distance;
         bestWayID = seg.wayID;
@@ -1455,7 +1633,8 @@ export class ConflationSystem extends AbstractSystem {
     // Where a run meets an already-mapped stretch (a cut), it joins the way that matched there: at
     // the point straight across, or at a node of the way within snapping distance of that point
     // (`_joinPoint`). An existing node comes first here too: if that would make a new node, and a
-    // junction of that way is in reach of the cut, the run joins the junction. Typically a sidewalk
+    // junction of that way is in reach of the cut (as far as an end of the line may be from that way
+    // to join it, by the join rules), the run joins the junction. Typically a sidewalk
     // that turns a corner beside the first meters of a crossing: it's cut there, and would join the
     // crossing a meter from where the crossing meets the sidewalk that's mapped.
     // A junction is a node that another way the run could join shares: not where the way crosses a
@@ -1471,7 +1650,7 @@ export class ConflationSystem extends AbstractSystem {
       const feature = featureOf(wayID);
       if (!way || !feature) return across;
 
-      const reach = Math.max(0, ...active.filter((rule, i) => ruleJoins(i, feature)).map(rule => rule.sameDist));
+      const reach = joinReach(feature);
       const heading = geomHeadingAlong(source, dist, distOf(pos), window);
       const joinCost = joinCostFrom(coord, (which === 'start') ? heading + Math.PI : heading);
 
@@ -1485,7 +1664,7 @@ export class ConflationSystem extends AbstractSystem {
         const node = graph.hasEntity(nodeID);
         const isJunction = !!node && graph.parentWays(node).some(other => {
           const otherFeature = (other.id !== wayID) ? featureOf(other.id) : null;
-          return otherFeature?.geometry === 'line' && active.some((rule, i) => ruleJoins(i, otherFeature));
+          return otherFeature?.geometry === 'line' && joinReach(otherFeature) >= 0;
         });
         if (!isJunction) continue;
 
@@ -1503,8 +1682,8 @@ export class ConflationSystem extends AbstractSystem {
     };
 
     // The OSM way that already runs between a line's two joins, if both are on one segment of it (each
-    // at one of the segment's two nodes, or a new node between them), and the line is within reach of
-    // that segment all along. A line like that stands for the stretch of the way between its joins:
+    // at one of the segment's two nodes, or a new node between them), and the line is beside that
+    // segment all along (within the rules' `sameDist`). A line like that stands for the stretch of the way between its joins:
     // accepted with both, it would be a second way between two nodes that are already connected.
     const segmentBetween = (coords: Vec2[], startJoin: JoinPoint, endJoin: JoinPoint): EntityID | undefined => {
       const startIDs = startJoin.nodeID ? [startJoin.nodeID] : (startJoin.edge ?? []);   // the node it's at, or the two it's between
@@ -1526,8 +1705,13 @@ export class ConflationSystem extends AbstractSystem {
       }
       if (!wayID) return undefined;
 
+      // Only a way whose tags some rule would take for the line's: a line may join a way that it
+      // could never be (a sidewalk beside a short path, with an end at each end of it).
+      const feature = featureOf(wayID);
+      if (!feature || !active.some((rule, r) => ruleAgrees(r, feature))) return undefined;
+
       const segment = [startJoin.coord, endJoin.coord];
-      const isInReach = coords.every(c => (vecProject(c, segment)?.distance ?? Infinity) * metersPerWorld <= endJoinMeters);
+      const isInReach = coords.every(c => (vecProject(c, segment)?.distance ?? Infinity) * metersPerWorld <= queryMeters);
       return isInReach ? wayID : undefined;
     };
 
@@ -1829,6 +2013,7 @@ export class ConflationSystem extends AbstractSystem {
       candidates: candidates,
       boxes: boxMatches,
       queryRadius: queryR,
+      joinRadius: geoMetersToWorld(endJoinMeters, lat),
       joinSearches: joinSearches,
       runs: runs
     };

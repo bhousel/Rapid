@@ -13,6 +13,7 @@ import type { Context } from '../Context.ts';
 import type { JoinPoint, LineJoins } from '../core/ConflationSystem.ts';
 import type { EntityType, OsmRelationMember, OsmTags } from '../data/types.ts';
 import type { RapidDataDictionary } from '../lib/index.ts';
+import type { ValidationIssue } from '../lib/ValidationIssue.ts';
 import type { Vec2 } from '@rapid-sdk/math';
 
 /** How close a join's location must be to a segment of the target way to be inserted there, in meters */
@@ -36,6 +37,7 @@ export interface RapidAcceptAction extends Action {
  * @param   datum  - Data to accept - should be OSMEntity-like or GeoJSONData-like.
  * @param   joins  - Optional: where the ends of an accepted line should connect to existing ways
  *                   (see `ConflationSystem.getJoins`). A join that no longer fits the graph is skipped.
+ *                   (What the line joins where it crosses it isn't passed in: see `joinCrossings`.)
  * @return  An Action function that adds the given Rapid feature to the main graph
  */
 export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?: LineJoins): RapidAcceptAction {
@@ -99,10 +101,38 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
     if (newEntity instanceof OsmWay) {
       if (joins?.start) applyJoin(newEntity.id, 'start', joins.start);
       if (joins?.end) applyJoin(newEntity.id, 'end', joins.end);
+      joinCrossings(newEntity.id);
       attemptAutoconnect(graph.entity(newEntity.id) as OsmWay, graph);
     }
 
     return graph.commit();
+
+
+    /**
+     * Connects the newly accepted way to the ways that it crosses, where its dataset's join rules
+     * say that they share a node there (`at: 'crossing'`, see `ConflationSystem.joinsAtCrossing`).
+     * The crossing ways validator finds the crossings and its fix connects them, so a join is what
+     * the validator would have asked the user for: it leaves a bridge over a road alone, tags the
+     * node where a path crosses a street as a crossing, and reuses a node that's close by.
+     * The ends are joined first: an end that was put on a way doesn't cross it.
+     * @param  wayID - The newly accepted way
+     */
+    function joinCrossings(wayID: EntityID): void {
+      const conflation = context.systems.conflation;
+      if (!conflation?.isEnabled(dataset!) || !(datum instanceof GeoJSONData)) return;
+      if (datum.geoms.parts[0]?.type !== 'LineString') return;   // the join rules are for lines, so far
+      if (!dataset!.conflation.joins.some(join => join.at === 'crossing')) return;
+
+      graph.commit();
+
+      const canFix = (issue: ValidationIssue): boolean => {
+        const otherID = issue.entityIds?.find(entityID => entityID !== wayID);
+        const other = otherID ? graph.hasEntity(otherID) : undefined;
+        if (!(other instanceof OsmWay)) return false;
+        return conflation.joinsAtCrossing(dataset!, datum, other.asFeature(graph));
+      };
+      actionAutofix([{ entityID: wayID, validator: validateCrossingWays(context) }], canFix)(graph);
+    }
 
 
     /**

@@ -627,6 +627,19 @@ to the Rapid menu.  The user can change its color, but not its definition.
             samePreset: true,
             sameDist: 3,
             sameAngle: 30
+          }],
+          // What a new line may connect to, and where. Left out: the end of a line that's walked
+          // on joins lines that are walked on, the end of a road joins roads, and a path or a road
+          // shares a node with any path or road that it crosses.
+          joins: [{
+            source: { geometry: 'line' },
+            target: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }] },
+            at: 'end',               // an end that stops within `joinDist` meters of the target joins it
+            joinDist: 3
+          }, {
+            source: { geometry: 'line' },
+            target: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(major_highway_values, minor_highway_values)' }] },
+            at: 'crossing'           // where the line crosses the target, the two share a node
           }]
         }
       },

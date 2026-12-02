@@ -1301,9 +1301,50 @@ img.dataset-thumbnail.inverted {
 .modal.rapid-modal .conflation-row input[type="checkbox"] {
   width: auto;
 }
-.modal.rapid-modal .conflation-row input.invalid {
+.modal.rapid-modal .conflation-row input.invalid,
+.modal.rapid-modal .conflation-row select.invalid,
+.modal.rapid-modal .conflation-row textarea.invalid {
   outline: 2px solid #e06e5f;
   outline-offset: -2px;
+}
+/* one side of a rule: its geometry, and under it the conditions on its tags */
+.modal.rapid-modal .conflation-row td {
+  vertical-align: top;
+}
+.modal.rapid-modal .conflation-row textarea.conflation-conditions {
+  display: block;
+  margin: 3px 0 0 0;
+  width: 100%;
+  min-height: 22px;
+  field-sizing: content;   /* as tall as its text, where the browser can; elsewhere it can be dragged taller */
+  resize: vertical;
+  font-family: monospace;
+  word-break: break-word;
+}
+.modal-dataset-settings .join-table th.conflation-at {
+  width: 150px;
+}
+.modal-dataset-settings .join-table th.conflation-joindist {
+  width: 90px;
+}
+.modal.rapid-modal .conflation-row select {
+  background: #444;
+  color: #ddd;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid #333;
+  font-size: 12px;
+  width: 100%;
+}
+.modal.rapid-modal .conflation-row input:disabled {
+  background: #222;
+  color: #aaa;
+}
+.modal-dataset-settings .dataset-joining {
+  margin-top: 25px;
+}
+.modal-dataset-settings .joining-instructions {
+  margin-top: 5px;
 }
 
 /* Data Dictionary section */

@@ -43,8 +43,14 @@ the rest back: a whole chunk took up to 130 ms on a Surface Pro 4 while new data
   validates the user's edits near it (finding 6).
 
 Validators also run outside `ValidationSystem`:
+- **Join rules for crossings** (`joinCrossings` in `actions/rapid_accept_feature.ts`) run
+  `crossing_ways` on the way just accepted, inside the accept action, and apply its autofix to the
+  crossings that the dataset's join rules allow (see "Where a line crosses" in
+  [`conflation-system.md`](conflation-system.md)). This is for every user: a join that the
+  validator makes is one that it won't report.
 - **Autoconnect** (`attemptAutoconnect` in `actions/rapid_accept_feature.ts`) runs `almost_junction` and
   `crossing_ways` on the way just accepted, inside the accept action, and applies their autofixes.
+  It's a poweruser feature, to be retired once join rules cover what it does.
 - **Autofix All** (`UiSectionValidationIssues`) applies the autofixes of several issues in one edit.
 
 So a validator can be handed a graph that's in the middle of an action: not base or stable, and not
@@ -57,6 +63,8 @@ again, validates it again, and repeats until no autofixable issue is left. It tr
 so a fix that doesn't make its issue go away isn't repeated.
 - Autoconnect's targets are the accepted way with `almost_junction`, then with `crossing_ways`. It fixes
   everything they find.
+- The join rules' target is the accepted way with `crossing_ways`, and `canFix` is "the dataset's
+  rules join the line to the way it crosses there".
 - Autofix All gets its action from `ValidationSystem.autofixAction(issues)`. Its targets are the
   entities the issues were found on (`issue.foundOnID`, which `ValidationSystem` records:
   `ambiguous_crossing` checks a way and lists its nodes, so it isn't always in `entityIds`). It fixes

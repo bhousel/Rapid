@@ -1751,6 +1751,10 @@
           "target": {
             "label": "Target"
           },
+          "conditions": {
+            "placeholder": "any tags",
+            "title": "The tags a feature must have for this rule, such as: highway=footway,path & foot!=no & !tunnel"
+          },
           "samekeys": {
             "label": "Same Tags",
             "placeholder": "e.g. highway"
@@ -1764,6 +1768,29 @@
           },
           "sameangle": {
             "label": "Same Angle (°)"
+          }
+        }
+      },
+      "joining": {
+        "heading": "Joining",
+        "instruction": "The rules below decide what a new line connects to when it is added.",
+        "no_rules": "There are no rules, so new lines will not be connected to anything.",
+        "fields": {
+          "source": {
+            "label": "Source"
+          },
+          "target": {
+            "label": "Joins"
+          },
+          "at": {
+            "label": "Where",
+            "options": {
+              "end": "at its ends",
+              "crossing": "where they cross"
+            }
+          },
+          "joindist": {
+            "label": "Within (m)"
           }
         }
       },

@@ -695,7 +695,8 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
       // What the run's joins cut off its ends isn't added with it, so it's drawn like an already-mapped
       // stretch, when the dataset shows those: all of the line can be seen then. It belongs to the run
-      // (it's in its range), so it selects the run.
+      // (it's in its range), so it selects the run. It gets no halo or glow of its own, though: those
+      // go around what accepting the run would add, and they end where the run joins.
       if (!showMatched) continue;
       const cutOffs = [run.cutOffStart, run.cutOffEnd];
       for (let j = 0; j < cutOffs.length; j++) {
@@ -716,8 +717,6 @@ export class PixiLayerRapid extends AbstractPixiLayer {
           cutOff.data = run.datum ?? d;
           cutOff.dirty = true;
         }
-
-        this.syncFeatureClasses(cutOff);
 
         if (cutOff.dirty) {
           cutOff.style = this._lineStyle(colorNum, 'matched');

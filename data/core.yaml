@@ -1425,6 +1425,9 @@ en:
           label: Source
         target:
           label: Target
+        conditions:
+          placeholder: any tags    # placeholder text for the conditions on one side of a rule, when there are none: the rule is about features with any tags
+          title: "The tags a feature must have for this rule, such as: highway=footway,path & foot!=no & !tunnel"    # tooltip for the conditions on one side of a rule; the example is in the form that the field reads, and shouldn't be translated
         samekeys:
           label: Same Tags
           placeholder: e.g. highway    # placeholder text for the Same Tags field; a comma-separated list of tag keys
@@ -1435,6 +1438,22 @@ en:
           label: Same Distance (m)
         sameangle:
           label: Same Angle (°)
+    joining:
+      heading: Joining
+      instruction: "The rules below decide what a new line connects to when it is added."
+      no_rules: There are no rules, so new lines will not be connected to anything.
+      fields:
+        source:
+          label: Source
+        target:
+          label: Joins
+        at:
+          label: Where
+          options:
+            end: at its ends    # a choice in the Where column: an end of the new line that stops at the other line connects to it
+            crossing: where they cross    # a choice in the Where column: the new line and the other line share a point where they cross
+        joindist:
+          label: Within (m)    # column heading: how far from the other line an end of the new line may be and still connect to it, in meters
     dictionary:
       heading: Data Mapping
       instruction: This section controls how Rapid accepts new data from this dataset.
