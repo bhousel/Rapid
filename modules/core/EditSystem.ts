@@ -1244,6 +1244,17 @@ export class EditSystem extends AbstractSystem {
 
 
   /**
+   * Whether the downloaded data at a location has been merged into the base graph.
+   * This is the WGS84 convenience for `isDataMergedAt`.
+   * @param loc - The location (WGS84 lon/lat)
+   * @return `true` if the data there is merged
+   */
+  public isDataMergedAtLoc(loc: Vec2): boolean {
+    return this.isDataMergedAt([projWgs84ToWorld(loc)]);
+  }
+
+
+  /**
    * Replace entities in the Base Graph with newer copies, from the OSM API.
    * Unlike `merge`, this replaces entities that are already there. Every graph in the history sees
    * the newer copy, except where the user changed or deleted that entity.

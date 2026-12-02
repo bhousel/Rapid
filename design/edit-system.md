@@ -52,7 +52,9 @@ that an edit has to record more than changes to the OSM graph, and records where
 - Where downloaded data has been merged: the `editor_base-tiles` cache, one tile for each whose
   entities are all in the base graph, and `isDataMergedAt(coords)`. A tile's request completes
   well before that (see `mergeAsync` below), so "the request is complete" (`OsmService.isDataLoaded`)
-  isn't "the data is here".
+  isn't "the data is here". Conflation asks it before calling a line new, and the operations that
+  could break what a feature connects to (move, rotate, reflect, delete, disconnect, straighten,
+  square, circularize) before they're enabled. The validators don't yet (`knowledge/backlog.md`).
   See [`graph-geometry.md`](graph-geometry.md) section 7.
 - Bringing graphs up to date after a merge or a schema change (`graph.syncWithBase()`): stable and
   staging at once, a graph from the history when it becomes current.

@@ -366,12 +366,17 @@ the order people are likely to ask:
   a `sameKeys` disagreement (same place and direction, different tags).
 
 ## Conflation / buffers follow-ups (beyond Step 3)
-- **`OsmService.isDataLoaded` is true before a tile's data is in the editor** (found Dec 1 while
-  profiling conflation): it goes by the request, and the data is parsed and then merged a slice at a
-  time after that. Conflation asks `EditSystem.isDataMergedAt` now (the `editor_base-tiles` spatial
-  cache). The validators and operations that ask `isDataLoaded` to decide whether something is
-  missing (`disconnected_way`, `almost_junction`, `impossible_oneway`, the "not all loaded" checks)
-  see a tile as loaded while its entities are still arriving, and may want it too.
+- **The validators still ask `OsmService.isDataLoaded`, which is true before a tile's data is in
+  the editor** (Dec 1): it goes by the request, and the data is parsed and then merged a slice at a
+  time after that. Conflation and the operations ask `EditSystem.isDataMergedAt` now. The six
+  validators that give up where the map isn't loaded (`disconnected_way`, `almost_junction`,
+  `impossible_oneway`, `unsquare_way`, `missing_tag`, `outdated_tags`) can't just switch: a tile is
+  recorded after its last `merge` event, an entity validated before that would get an empty result,
+  and nothing validates it again (a merge only brings back what a later tile has too). They'd need
+  the tile's entities validated when the tile is recorded, in place of slice by slice. There's
+  little to win today: validation runs in idle time, so it's mostly after the tile is all there.
+  Loading a view of Albany, 860 of 58,610 validations on the M4 were of an entity whose tile was
+  downloaded and not yet merged, and 1 of 27,569 on the Surface.
 - **`lineToPoly` is gone** (Nov 22): `geomStrokeOutline()` in `modules/geo/stroke.ts` gives the rings at a distance from a line, for halos and labels. It doesn't clean up where an outline crosses itself, so it isn't a buffer polygon yet; that was step 5 of `design/graphics-system-log.md` section 15 (try Clipper2 first), and conflation's buffers want the same answer.
 - **Precise buffer polygons** — only if a consumer needs the actual buffer polygon rather than coverage boxes + a distance/overlap predicate. Likely unnecessary given the two-phase query.
 

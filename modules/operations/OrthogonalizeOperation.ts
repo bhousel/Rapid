@@ -122,7 +122,8 @@ export class OrthogonalizeOperation extends AbstractOperation {
       if (context.inIntro) return false;
       const osm = context.services.osm;
       if (osm) {
-        const missing = coords.filter(loc => !osm.isDataLoaded(loc));
+        // (in the editor, not only downloaded: what the selection connects to has to be there)
+        const missing = coords.filter(loc => !editor.isDataMergedAtLoc(loc));
         if (missing.length) {
           missing.forEach(loc => context.loadTileAtLoc(loc));
           return true;

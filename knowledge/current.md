@@ -113,7 +113,7 @@ that is missing, and join it to the part that exists.*
   stale if a cell it depends on changed since (design doc, "Caching and invalidation"). And a line
   isn't matched until its tiles' data is merged into the editor, not only downloaded: the editor
   records each tile in the spatial system when its merge is done (`editor_base-tiles`,
-  `EditSystem.isDataMergedAt`). After: an edit at zoom 16.6 costs the Surface 4 ms of matching
+  `EditSystem.isDataMergedAt`, which the operations ask too before they're enabled). After: an edit at zoom 16.6 costs the Surface 4 ms of matching
   (was 283), an accept works 5 results out again (was 1,100), and a line is matched once while
   its area loads. Left: a tile's lines are all matched in the frame it arrives.
 - **Seeing what conflation does** (Nov 30, redrawn Dec 1): the debug layer shows a line across each
