@@ -390,6 +390,27 @@ the order people are likely to ask:
 - Subscribe to `schemachange` events, refresh cached prerequisites on change
 - Current state: time-of-use lookups for rulesets/variables (done); full class lifecycle (future)
 
+## A contract for validators (discussed Dec 2 2026)
+Three things want the same change to what a validator is. Decide it once, before PR #5's
+`registerValidator` makes today's signature public API. The reasoning and the numbers are in
+`design/validation-system.md` ("Validators as the thing that runs on accept", "A contract for
+validators").
+- **Options**: `validateX(context, options)`, so the instance that runs when data is accepted can be
+  bolder than the one behind the Issues pane. First use: `almost_junction` for the ends of an
+  accepted line (`current.md`, "Joining").
+- **Three parts**: detect (plain findings out, reading only spatial searches, "is data loaded
+  here" and the schema), present (message and fix buttons, main thread), fix (finding and graph
+  to an action). Issues carry closures today, so they can't cross to a worker, and 20 of the 22
+  validators reach for the staging graph, `l10n` and a d3 selection in those closures.
+- **What it reads**: the entity, its neighborhood, or everything (PR #5's `revalidateAll`).
+- **Workers**: the bulk pass on tile load is where it would pay. Not on accept (0.2 ms, and an
+  action is synchronous). The graph and its index live on the main thread, which is the real
+  obstacle.
+- **The Accept step as a list of validators**: every registered validator with an autofix,
+  as switches, so an embedding app's own validators can fix on accept.
+- **A dry run as the preview of an accept**: the action on a scratch graph, 0.1 ms a line. Show
+  where a selected or hovered run will get nodes (crossings aren't shown before accepting today).
+
 ## Worker offloading — remaining opportunities
 - **PMTiles fetch+parse on worker** — PMTiles library owns its own HTTP Range requests via `Source.getBytes()`. Moving the `PMTiles` instance to the worker requires thinking through lifecycle (header caching, archive identity). Could write a custom `Source` adapter that delegates to `network.fetchRaw()` with Range headers. VectorTileService PMTiles path currently decodes protobuf on the main thread.
 - Esri, MapWithAI, KartaView, Streetside — remaining services with complex post-processing or graph integration

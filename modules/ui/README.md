@@ -108,8 +108,8 @@ The data, note, QA and detection editors are composed from smaller `…Header`, 
 | `UiRapidDatasetTransform.ts` | Transform step: how a dataset's attributes become OSM tags (its data dictionary) |
 | `UiRapidDatasetMatch.ts` | Match step: the switch for matching against OSM, and the rules for "the same thing" |
 | `UiRapidDatasetFilter.ts` | Filter step: which features are shown |
-| `UiRapidDatasetAccept.ts` | Accept step: what a new line connects to (the join rules) |
-| `UiRapidRulesTable.ts` | A table of rules with a source side and a target side, for the Match and Accept steps |
+| `UiRapidDatasetAccept.ts` | Accept step: whether a new line connects at its ends, and where it crosses another |
+| `UiRapidRulesTable.ts` | A table of rules with a source side and a target side, for the Match step |
 | `UiRapidDatasetToggle.ts` | Toggle datasets on and off (the main "Rapid" button) |
 | `UiRapidFirstEditDialog.ts` | Shown after the user's first Rapid edit (currently disabled) |
 | `UiRapidPowerUserFeatures.ts` | Toggle power-user features (`&poweruser=true`) |

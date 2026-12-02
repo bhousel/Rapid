@@ -136,26 +136,32 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await panel.getByLabel('Match this dataset against the map').check();
   await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('1 rule');
   await expect(flow.getByRole('tab', { name: /Filter/ })).toContainText('New only');
-  await expect(flow.getByRole('tab', { name: /Accept/ })).toContainText('3 join rules');
+  await expect(flow.getByRole('tab', { name: /Accept/ })).toContainText('Ends, crossings');
 
-  // Accept: a condition that can't be read is marked, on its row and on the step's box, and OK won't save it
-  await flow.getByRole('tab', { name: /Accept/ }).click();
-  const conditions = panel.locator('.join-table .rule-row .field-targetProps').first();
+  // A condition that can't be read is marked, on its row and on the step's box, and OK won't save it
+  const conditions = panel.locator('.match-table .rule-row .field-targetProps').first();
   await conditions.fill('highway=');
   await conditions.blur();
   await expect(conditions).toHaveClass(/invalid/);
-  await expect(flow.getByRole('tab', { name: /Accept/ })).toHaveClass(/invalid/);
+  await expect(flow.getByRole('tab', { name: /Match/ })).toHaveClass(/invalid/);
 
   // From another step, OK goes to the step that needs fixing
   await flow.getByRole('tab', { name: /Filter/ }).click();
   await panel.getByLabel('Show features that are already mapped').check();
   await settings.getByRole('button', { name: 'OK' }).click();
-  await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Accept/);
+  await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Match/);
   await expect(settings).toBeVisible();
 
-  await panel.locator('.join-table .rule-row .field-targetProps').first().fill('highway=footway,steps');
-  await panel.locator('.join-table .rule-row .field-targetProps').first().blur();
-  await expect(flow.getByRole('tab', { name: /Accept/ })).not.toHaveClass(/invalid/);
+  await panel.locator('.match-table .rule-row .field-targetProps').first().fill('highway=footway,steps');
+  await panel.locator('.match-table .rule-row .field-targetProps').first().blur();
+  await expect(flow.getByRole('tab', { name: /Match/ })).not.toHaveClass(/invalid/);
+
+  // Accept: a new line joins at its ends and where it crosses, each by a switch
+  await flow.getByRole('tab', { name: /Accept/ }).click();
+  await expect(panel.getByRole('heading', { name: 'Accept' })).toBeVisible();
+  await expect(panel.getByLabel('Connect the ends of a new line')).toBeChecked();
+  await panel.getByLabel('Connect a new line where it crosses another').uncheck();
+  await expect(flow.getByRole('tab', { name: /Accept/ })).toContainText('Ends only');
 
   // OK saves what was done in every step
   await settings.getByRole('button', { name: 'OK' }).click();
@@ -166,17 +172,20 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     return {
       conflated: ds.conflated,
       showMatched: ds.conflation.showMatched,
-      numRules: ds.conflation.rules.length,
-      joins: ds.conflation.joins.map(join => [join.at, join.target.props]),
+      rules: ds.conflation.rules.map(rule => rule.target.props),
+      joinEnds: ds.conflation.joinEnds,
+      joinCrossings: ds.conflation.joinCrossings,
       numTransforms: ds.dictionary.transforms.length
     };
   });
-  expect(saved.conflated).toBe(true);
-  expect(saved.showMatched).toBe(true);
-  expect(saved.numRules).toBe(1);
-  expect(saved.numTransforms).toBe(3);
-  expect(saved.joins[0]).toEqual(['end', [{ key: 'highway', op: 'in', value: ['footway', 'steps'] }]]);
-  expect(saved.joins.map(join => join[0])).toEqual(['end', 'end', 'crossing']);
+  expect(saved).toEqual({
+    conflated: true,
+    showMatched: true,
+    rules: [[{ key: 'highway', op: 'in', value: ['footway', 'steps'] }]],
+    joinEnds: true,
+    joinCrossings: false,
+    numTransforms: 3
+  });
 
   expect(consoleErrors).toEqual([]);
 });

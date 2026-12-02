@@ -120,3 +120,20 @@ system because it's runtime state, and a CLI build without `ui` has no modals.
 - **Do not install a document-wide Trusted Types default policy.** Rapid's registries and embedding model let extensions own their rendering. A global policy rewrites those extension sinks, and DOMPurify's assumptions did not hold in live Chrome. Keep sanitization local to the core trust boundaries instead.
 - **Keep CSP inline scripts hash-based and extension-aware.** `script-src` has no `unsafe-inline`; exact SHA-256 hashes authorize the bootstraps and `strict-dynamic` propagates that trust to registered service scripts. HTTPS styles and fonts remain available to extension assets. The editor documents explicitly opt into `unsafe-eval` because Mapillary JS 4 unconditionally compiles filters with `new Function`; the OAuth callback does not. Core Pixi and event emitters use their no-eval implementations.
 - **Refresh CSP hashes after deploy-time rewriting.** The predeploy step regenerates the policy after embedding build data, and `check:csp` catches stale committed policies with the capability options for each document.
+
+## Joins on accept: the validators say what may connect (Dec 2026)
+- **Decided** (Bryan, Dec 2): a dataset doesn't carry rules about what its lines may connect to.
+  It has two switches (`joinEnds`, `joinCrossings`). Where an accepted line crosses a way, the
+  crossing ways validator's own fix makes the join, unfiltered. The ends are still found by
+  `ConflationSystem`, by constants, until the almost-junction validator can make them.
+- **Why**: a second place that says "may these connect, and how" drifts from the validators, and
+  the user sees the difference as warnings on what they just accepted. The validators already
+  know about levels, bridges and tunnels, and read the same lists of the schema.
+- **Rejected, after building it**: a table of join rules per dataset (source, target, at an end or
+  a crossing, a distance). Measured on 349 accepted lines around Albany: its crossing rows
+  filtered nothing, and the only end rules that worked were its defaults.
+- **Rejected for now**: the two validators alone, as they are. Close (most end joins are welds of
+  two ends at one point), but the almost-junction fix pulled 5 ends onto a street's centerline,
+  left 13 more touching pairs with two nodes, and 13 lines of under a meter became spurs.
+  What it would take is in `design/conflation-system.md`, "Joining, what's next".
+

@@ -1,26 +1,14 @@
-import { conflationDefaults } from '../core/ConflationSystem.ts';
 import { UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
-import { UiRapidRulesTable } from './UiRapidRulesTable.ts';
+import { utilNoAuto } from '../util/index.ts';
 
-import type { ConflationSide, JoinAt, JoinRule } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
-import type { RuleRow } from './UiRapidRulesTable.ts';
 
 
-/**
- * A row in the table of join rules, as the user is editing it.
- * `rule` is the rule the row started from, so that whatever the table doesn't show is kept.
- */
-interface JoinRow extends RuleRow {
-  /** The rule this row started from */
-  rule: JoinRule;
-  /** Where the source connects to the target: 'end' or 'crossing' */
-  at: string;
-  /** Distance (meters) within which an end joins the target */
-  joinDist: string;
-}
+/** The switches of the Accept step: each is a setting of `ConflationSettings` with the same name */
+type JoinSwitch = 'joinEnds' | 'joinCrossings';
+const JOIN_SWITCHES: JoinSwitch[] = ['joinEnds', 'joinCrossings'];
 
 /**
  * What the Accept step has, along with whether it has passed validation.
@@ -28,21 +16,27 @@ interface JoinRow extends RuleRow {
 export interface AcceptInfo {
   /* `true` if we can continue (no errors), false if not */
   isOk: boolean
-  /* The join rules, built from the rows that passed validation */
-  joins: JoinRule[];
+  /* Whether an end of a new line connects to a line of its own network that it stops at */
+  joinEnds: boolean;
+  /* Whether a new line connects to the ways that it crosses */
+  joinCrossings: boolean;
 }
 
 
 /**
  * `UiRapidDatasetAccept` is the Accept step of the Dataset Settings screen: what happens when a
- * feature of the dataset is added to the map. For now that's what a new line connects to, the
- * table of join rules (`ConflationSettings.joins`).
+ * feature of the dataset is added to the map. For now that's whether a new line connects to the
+ * lines around it, at its ends and where it crosses them (`ConflationSettings.joinEnds` and
+ * `joinCrossings`). What may connect to what isn't set here: see "Joining" in
+ * `design/conflation-system.md`.
  * Every dataset's can be changed, including a dataset from a service.
  */
 export class UiRapidDatasetAccept extends UiRapidDatasetStep {
 
-  // Child components
-  public RulesTable: UiRapidRulesTable<JoinRow>;
+  /** The switches, as the user has them */
+  protected _joins: Record<JoinSwitch, boolean>;
+  /** Unique ID for field identifiers */
+  protected _uuid: string;
 
 
   /**
@@ -50,73 +44,26 @@ export class UiRapidDatasetAccept extends UiRapidDatasetStep {
    */
   public constructor(context: Context) {
     super(context, 'accept');
-
-    // Child components
-    this.RulesTable = new UiRapidRulesTable<JoinRow>(context, {
-      className: 'join-table',
-      prefix: 'rapid_dataset_settings.accept',
-      columns: [
-        { id: 'source', field: 'source', type: 'side' },
-        { id: 'target', field: 'target', type: 'side' },
-        { id: 'at', field: 'at', type: 'choice', options: ['end', 'crossing'] },
-        { id: 'joindist', field: 'joinDist', type: 'number', isDisabled: row => row.at !== 'end' }
-      ],
-      newRow: () => {
-        const paths: ConflationSide = { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }] };
-        return this._rowFromJoin({ source: paths, target: structuredClone(paths), at: 'end', joinDist: 3 });
-      },
-      defaultRows: () => conflationDefaults().joins.map(join => this._rowFromJoin(join))
-    });
-
-    // Setup event handlers
-    this.RulesTable.on('change', () => { this.emit('change'); });
+    this._joins = { joinEnds: true, joinCrossings: true };
+    this._uuid = crypto.randomUUID().slice(0, 8);
   }
 
 
   /**
-   * Starts over: copies the dataset's join rules, before any changes.
+   * Starts over: copies the dataset's choices, before any changes.
    */
   public reset(): void {
-    this.RulesTable.rows = (this.dataset?.conflation.joins ?? []).map(join => this._rowFromJoin(join));
+    const settings = this.dataset?.conflation;
+    this._joins = { joinEnds: !!settings?.joinEnds, joinCrossings: !!settings?.joinCrossings };
   }
 
 
   /**
-   * Checks the join rules. Each row is validated, and the invalid fields are noted on the row.
+   * Checks the step. (There's nothing here that can be wrong.)
    * @return an AcceptInfo result set
    */
   public check(): AcceptInfo {
-    const result: AcceptInfo = { isOk: true, joins: [] };
-
-    const isNumber = (s: string): boolean => {
-      const n = Number(s);
-      return s.trim() !== '' && Number.isFinite(n) && n >= 0;
-    };
-
-    for (const row of this.RulesTable.rows) {
-      row.invalid = new Set<string>();
-      const source = UiRapidRulesTable.checkSide(row, 'source', row.rule.source);
-      const target = UiRapidRulesTable.checkSide(row, 'target', row.rule.target);
-      const isEnd = (row.at === 'end');
-      if (!isEnd && row.at !== 'crossing')  row.invalid.add('at');
-      if (isEnd && !isNumber(row.joinDist))  row.invalid.add('joinDist');   // required, for ends
-
-      if (row.invalid.size || !source || !target) {
-        result.isOk = false;
-        continue;
-      }
-
-      // (A distance means nothing at a crossing. The row keeps what was typed, in case the user changes it back.)
-      const join: JoinRule = structuredClone(row.rule);
-      join.source = source;
-      join.target = target;
-      join.at = row.at as JoinAt;
-      join.joinDist = isEnd ? Number(row.joinDist) : 0;
-
-      result.joins.push(join);
-    }
-
-    return result;
+    return { isOk: true, ...this._joins };
   }
 
 
@@ -130,18 +77,19 @@ export class UiRapidDatasetAccept extends UiRapidDatasetStep {
     const l10n = context.systems.l10n!;
 
     const prefix = 'rapid_dataset_settings.accept.summary';  // prefix for text strings
-    const info = this.check();
-    const n = this.RulesTable.rows.length;
+    const { joinEnds, joinCrossings } = this._joins;
 
     let summary: string;
     if (!this.hasTransform) {
       summary = l10n.t(`${prefix}.no_transform`);
-    } else if (!this.isMatching || !n) {
+    } else if (!this.isMatching || (!joinEnds && !joinCrossings)) {
       summary = l10n.t(`${prefix}.none`);
+    } else if (joinEnds && joinCrossings) {
+      summary = l10n.t(`${prefix}.both`);
     } else {
-      summary = l10n.t(`${prefix}.joins`, { n: n });
+      summary = l10n.t(joinEnds ? `${prefix}.ends` : `${prefix}.crossings`);
     }
-    return { isOk: info.isOk, isOff: !this.hasTransform, summary: summary };
+    return { isOk: true, isOff: !this.hasTransform, summary: summary };
   }
 
 
@@ -155,10 +103,7 @@ export class UiRapidDatasetAccept extends UiRapidDatasetStep {
     const l10n = context.systems.l10n!;
 
     const prefix = 'rapid_dataset_settings.accept';  // prefix for text strings
-
-    // Check the rules (this notes what isn't valid on the rows).
-    this.check();
-    const rows = this.RulesTable.rows;
+    const uuid = this._uuid;
 
     let $accept: D3Selection = $parent.selectAll('.dataset-accept')
       .data([0]);
@@ -174,13 +119,34 @@ export class UiRapidDatasetAccept extends UiRapidDatasetStep {
       .call($selection => this._renderNote($selection, 'accept-no-transform', null))
       .call($selection => this._renderNote($selection, 'accept-not-matching', null));
 
-    $$accept
-      .append('h4')
-      .attr('class', 'join-rules-heading');
+    // A switch for each kind of join: the checkbox and its label, with what it does under them.
+    for (const which of JOIN_SWITCHES) {
+      const name = which.toLowerCase();
 
-    $$accept
-      .append('p')
-      .attr('class', 'join-rules-instructions');
+      const $$switch: D3EnterSelection = $$accept
+        .append('div')
+        .attr('class', `field-row row-${name}`);
+
+      $$switch
+        .append('input')
+        .attr('id', `${name}-${uuid}`)
+        .attr('class', 'field-input')
+        .attr('type', 'checkbox')
+        .call(utilNoAuto)
+        .on('input', (e: InputEvent) => {
+          this._joins[which] = (e.currentTarget as HTMLInputElement).checked;
+          this.emit('change');
+        });
+
+      $$switch
+        .append('label')
+        .attr('for', `${name}-${uuid}`)
+        .attr('class', 'field-label');
+
+      $$accept
+        .append('p')
+        .attr('class', `field-help ${name}-help`);
+    }
 
     // update
     $accept = $accept.merge($$accept);
@@ -190,37 +156,24 @@ export class UiRapidDatasetAccept extends UiRapidDatasetStep {
       .call($selection => this._renderNote($selection, 'accept-no-transform', this.hasTransform ? null : l10n.t(`${prefix}.no_transform`)))
       .call($selection => this._renderNote($selection, 'accept-not-matching', this.isMatching ? null : l10n.t(`${prefix}.not_matching`)));
 
-    $accept.selectAll('.join-rules-heading')
-      .text(l10n.t(`${prefix}.rules_heading`));
-    $accept.selectAll('.join-rules-instructions')
-      .text(l10n.t(`${prefix}.rules_instruction`) + (rows.length ? '' : ' ' + l10n.t(`${prefix}.no_rules`)));
+    // (The choices can be made while matching is off. They apply when it's turned on.)
+    for (const which of JOIN_SWITCHES) {
+      const name = which.toLowerCase();
 
-    // The rules still show while matching is off, so they can be set up before it's turned on.
-    this.RulesTable.disabled = !this.isMatching;
-    $accept
-      .call(this.RulesTable.render);
+      $accept.selectAll(`.row-${name}`)
+        .classed('disabled', !this.isMatching);
+      $accept.selectAll(`#${name}-${uuid}`)
+        .property('checked', this._joins[which]);
+      $accept.selectAll(`.row-${name} .field-label`)
+        .text(l10n.t(`${prefix}.${name}.label`));
+      $accept.selectAll(`.${name}-help`)
+        .text(l10n.t(`${prefix}.${name}.help`));
+    }
 
-    // Under the table, what its columns mean.
+    // Under the switches, what happens whatever they say.
     $accept.call($selection => this._renderHelp($selection, 'accept-help', [
-      `${prefix}.help.sides`,
-      `${prefix}.help.end`,
-      `${prefix}.help.crossing`,
-      `${prefix}.help.continues`
+      `${prefix}.help.continues`,
+      `${prefix}.help.short_of_a_road`
     ]));
-  }
-
-
-  /**
-   * Makes a row of the join rules table from a join rule.
-   * @param join - The join rule
-   * @return a row for the table
-   */
-  protected _rowFromJoin(join: JoinRule): JoinRow {
-    return {
-      ...UiRapidRulesTable.rowOf(join.source, join.target),
-      rule: structuredClone(join),
-      at: join.at,
-      joinDist: (join.at === 'end') ? String(join.joinDist) : ''
-    };
   }
 }

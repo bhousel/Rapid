@@ -136,31 +136,32 @@ that is missing, and join it to the part that exists.*
   Debugging card (⌘⇧D) turns it on, with a legend. Nothing is drawn for what the user accepted or
   ignored. For tuning rules
   in the browser, and for showing the team and stakeholders how matching works.
-- **Join rules** (Dec 2, `conflation-followups`; `design/dataset-flow.md` draws the whole flow of a
-  dataset through Rapid, with Join as a stage of its own). What a line end may join is up to
-  `conflation.joins` (`JoinRule`: source, target, `joinDist`), not the matching rules. Defaults: a
-  line that's walked on joins lines that are walked on, a road joins roads (lists from
-  `osm_rulesets.json5`, so nothing joins without a schema). An end doesn't join a way that the
-  line runs along (`waysAlong`): around Albany sidewalks are drawn along shared paths that OSM has
-  as cycleways. 48 new joins to cycleways and paths on 4,614 lines; the accept chain is unchanged.
-  A join rule says where it connects (`at`): `end`, or `crossing`, a node where the line crosses
-  the target. Crossing joins are made on accept by the crossing ways validator's own fix, limited
-  to what the rules allow (`ConflationSystem.joinsAtCrossing`), so a join and the validator can't
-  disagree. Default: any path or road with any path or road. `accept-chain` now counts the issues
-  that the accepts leave: 197 → 103 on the 349 lines (crossing ways 71 → 1). The settings screen
-  has a Joining table, and both tables edit a side's conditions as text
-  (`PropMatcher.conditionsToText` / `conditionsFromText`).
-  **The Dataset Settings screen is a flow chart** (Dec 3, from Bryan's mockup; "The settings screen
+- **Joining** (Dec 2, `conflation-followups`; `design/dataset-flow.md` draws the whole flow of a
+  dataset through Rapid, with Join as a stage of its own). A dataset has two switches,
+  `conflation.joinEnds` and `joinCrossings`, both on by default, and doesn't say what may connect
+  to what. Ends: a line that's walked on joins lines that are walked on, a road joins roads,
+  within 3 m (constants in `ConflationSystem`, lists from `osm_rulesets.json5`, so nothing joins
+  without a schema); an end doesn't join a way that the line runs along (`waysAlong`). Crossings:
+  the crossing ways validator's own fix, on accept, for every crossing it can fix. `accept-chain`
+  counts the issues that the accepts leave: 197 → 103 on the 349 lines (crossing ways 71 → 1).
+  A table of join rules per dataset was built and removed the same day: its crossing rows filtered
+  nothing, and only its default end rules worked (design doc, "Joining"). The Match table edits a
+  side's conditions as text (`PropMatcher.conditionsToText` / `conditionsFromText`).
+  **The Dataset Settings screen is a flow chart** (Dec 2, from Bryan's mockup; "The settings screen
   follows the flow" in `design/dataset-flow.md`): boxes Source → Transform → Match → Filter →
   Accept, one panel at a time under them, each with help text. One component per part
   (`UiRapidDatasetSettings`, `…Flow`, `…Step` and the five steps, `UiRapidRulesTable`). The UI says
   Transform for the data mapping and Match for conflation; the code keeps its names. Bryan
-  approved it as built (Dec 3), with Source as a box (his mockup had the details above the chart,
-  too tall for a 720 px window). Still open: whether Accept keeps the Joining table or gets
-  switches; what else Filter filters.
-  **Next:** retire the poweruser autoconnect (it still serves the datasets that aren't conflated
-  in the browser); an end that points at a road, where the validator's almost-junction fix and an
-  end rule would put it in different places; see "Join rules, what's left" in the doc.
+  approved it as built (Dec 2), with Source as a box (his mockup had the details above the chart,
+  too tall for a 720 px window). Accept is the two switches. Still open: what else Filter filters.
+  **Next, to think through with Bryan before starting** (step 3 of "Joining, what's next" in the
+  conflation doc): the almost-junction validator takes options and learns what `endJoinAt` does,
+  measured piece by piece with the accept chain, and then conflation's own end finder goes. The
+  list of what the validator lacks, with numbers, is there. Open in it: the 10 ends in 349 lines
+  that stop short of a road (leave them to the Issues pane?), and a match-time rule for lines
+  under 1 m. The validator side (options, a contract for validators that others register as in
+  PR #5, workers) is in `design/validation-system.md`, "Where this is heading". Autoconnect
+  stays for the datasets that aren't matched in the browser.
 - **Open questions** (in the doc): require a data mapping or only warn; lock `isID` once the user has
   acted on a dataset (`design/rapid-system.md`).
 - Stable IDs and acted ranges haven't been tried in the browser yet.

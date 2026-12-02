@@ -491,7 +491,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
     // All datasets allow these things to be changed:
     ds.color = detailsInfo.color ?? RAPID_MAGENTA;
     ds.conflated = matchInfo.conflated;
-    ds.conflation = { ...ds.conflation, showMatched: filterInfo.showMatched, rules: matchInfo.rules, joins: acceptInfo.joins };
+    ds.conflation = { ...ds.conflation, showMatched: filterInfo.showMatched, rules: matchInfo.rules, joinEnds: acceptInfo.joinEnds, joinCrossings: acceptInfo.joinCrossings };
     conflation?.invalidate(ds.id);   // match again with the new rules
 
     // Custom datasets allow more things to be changed:

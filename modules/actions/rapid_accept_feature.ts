@@ -8,12 +8,10 @@ import { validateAlmostJunction } from '../validators/almost_junction.ts';
 import { validateCrossingWays } from '../validators/crossing_ways.ts';
 
 import type { Action } from './types.ts';
-import type { AutofixTarget } from './autofix.ts';
 import type { Context } from '../Context.ts';
 import type { JoinPoint, LineJoins } from '../core/ConflationSystem.ts';
 import type { EntityType, OsmRelationMember, OsmTags } from '../data/types.ts';
 import type { RapidDataDictionary } from '../lib/index.ts';
-import type { ValidationIssue } from '../lib/ValidationIssue.ts';
 import type { Vec2 } from '@rapid-sdk/math';
 
 /** How close a join's location must be to a segment of the target way to be inserted there, in meters */
@@ -37,7 +35,7 @@ export interface RapidAcceptAction extends Action {
  * @param   datum  - Data to accept - should be OSMEntity-like or GeoJSONData-like.
  * @param   joins  - Optional: where the ends of an accepted line should connect to existing ways
  *                   (see `ConflationSystem.getJoins`). A join that no longer fits the graph is skipped.
- *                   (What the line joins where it crosses it isn't passed in: see `joinCrossings`.)
+ *                   (Where the line crosses a way isn't passed in: see `joinCrossings`.)
  * @return  An Action function that adds the given Rapid feature to the main graph
  */
 export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?: LineJoins): RapidAcceptAction {
@@ -109,29 +107,21 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
 
 
     /**
-     * Connects the newly accepted way to the ways that it crosses, where its dataset's join rules
-     * say that they share a node there (`at: 'crossing'`, see `ConflationSystem.joinsAtCrossing`).
-     * The crossing ways validator finds the crossings and its fix connects them, so a join is what
-     * the validator would have asked the user for: it leaves a bridge over a road alone, tags the
-     * node where a path crosses a street as a crossing, and reuses a node that's close by.
+     * Connects the newly accepted way to the ways that it crosses, if its dataset is matched
+     * against the map and says that its lines join where they cross (`ConflationSettings.joinCrossings`).
+     * The crossing ways validator finds the crossings and its fix connects them, every one that it
+     * can fix without asking. So a join is what the validator would have asked the user for: it
+     * leaves a bridge over a road alone, tags the node where a path crosses a street as a crossing,
+     * and reuses a node that's close by. Nothing else says what may connect.
      * The ends are joined first: an end that was put on a way doesn't cross it.
      * @param  wayID - The newly accepted way
      */
     function joinCrossings(wayID: EntityID): void {
       const conflation = context.systems.conflation;
-      if (!conflation?.isEnabled(dataset!) || !(datum instanceof GeoJSONData)) return;
-      if (datum.geoms.parts[0]?.type !== 'LineString') return;   // the join rules are for lines, so far
-      if (!dataset!.conflation.joins.some(join => join.at === 'crossing')) return;
+      if (!conflation?.isEnabled(dataset!) || !dataset!.conflation.joinCrossings) return;
 
       graph.commit();
-
-      const canFix = (issue: ValidationIssue): boolean => {
-        const otherID = issue.entityIds?.find(entityID => entityID !== wayID);
-        const other = otherID ? graph.hasEntity(otherID) : undefined;
-        if (!(other instanceof OsmWay)) return false;
-        return conflation.joinsAtCrossing(dataset!, datum, other.asFeature(graph));
-      };
-      actionAutofix([{ entityID: wayID, validator: validateCrossingWays(context) }], canFix)(graph);
+      actionAutofix([{ entityID: wayID, validator: validateCrossingWays(context) }])(graph);
     }
 
 
@@ -361,17 +351,17 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
 
       // 2. Run the validator for almost junction and autofix whatever it found,
       // 3. then the validator for crossing ways, on the way as the first fixes left it.
-      // With conflation on for the dataset, step 2 is left out: where the way's ends connect is the
-      // conflation's to say (`joins`, by the dataset's rules). The almost junction fix knows none of
-      // those rules. It moves a free end up to 5 m onto any highway it points at: a sidewalk's end
-      // into the street beside it, or over the first meters of the next line of the dataset.
-      const isConflated = !!dataset && !!conflation?.isEnabled(dataset);
-      const fixes: AutofixTarget[] = [];
-      if (!isConflated) {
-        fixes.push({ entityID: way.id, validator: validateAlmostJunction(context) });
-      }
-      fixes.push({ entityID: way.id, validator: validateCrossingWays(context) });
-      actionAutofix(fixes)(graph);
+      // With conflation on for the dataset, both are left out: what the way connects to is the
+      // dataset's to say (`ConflationSettings.joinEnds` and `joinCrossings`, see `joinCrossings` above).
+      // The almost junction fix isn't what joins its ends. It moves a free end up to 5 m onto any
+      // highway it points at: a sidewalk's end into the street beside it, or over the first meters
+      // of the next line of the dataset.
+      if (dataset && conflation?.isEnabled(dataset)) return;
+
+      actionAutofix([
+        { entityID: way.id, validator: validateAlmostJunction(context) },
+        { entityID: way.id, validator: validateCrossingWays(context) }
+      ])(graph);
     }
 
   }) as RapidAcceptAction;

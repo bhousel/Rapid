@@ -1491,6 +1491,13 @@ img.dataset-thumbnail.inverted {
 .ideditor[dir='rtl'] .modal-dataset-settings .dataset-step .field-help {
   margin: 2px 26px 0 0;
 }
+/* a switch after another one, and the help list after the last one */
+.modal-dataset-settings .dataset-step > .field-help + .field-row {
+  margin-top: 16px;
+}
+.modal-dataset-settings .dataset-step > .field-help + .step-help {
+  margin-top: 22px;
+}
 /* under a table: what its columns and choices mean */
 .modal-dataset-settings .step-help {
   max-width: 760px;
@@ -1518,7 +1525,7 @@ img.dataset-thumbnail.inverted {
   list-style: disc;
 }
 
-/* The tables of rules (Match, Accept) */
+/* The tables of rules (Match) */
 .modal-dataset-settings .rules-table {
   margin-top: 12px;
 }
@@ -1550,25 +1557,6 @@ img.dataset-thumbnail.inverted {
   resize: vertical;
   font-family: monospace;
   word-break: break-word;
-}
-.modal-dataset-settings .join-table th.rule-at {
-  width: 150px;
-}
-.modal-dataset-settings .join-table th.rule-joindist {
-  width: 90px;
-}
-.modal.rapid-modal .rule-row select {
-  background: #444;
-  color: #ddd;
-  padding: 2px 8px;
-  border-radius: 5px;
-  border: 1px solid #333;
-  font-size: 12px;
-  width: 100%;
-}
-.modal.rapid-modal .rule-row input:disabled {
-  background: #222;
-  color: #aaa;
 }
 
 /* The table of transforms */

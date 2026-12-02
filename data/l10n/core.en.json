@@ -1906,51 +1906,29 @@
         "about": "What happens when you add a feature to the map. A new line is connected to the lines around it, so that it becomes part of the network and is not left lying beside it.",
         "no_transform": "This dataset has no Transform yet, so its features can not be accepted.",
         "not_matching": "Match is turned off, so lines are added as they are, connected to nothing.",
-        "rules_heading": "Joining",
-        "rules_instruction": "Each row says what a line of this dataset (the source) connects to, and where.",
-        "no_rules": "There are no rules, so new lines will not be connected to anything.",
+        "joinends": {
+          "label": "Connect the ends of a new line",
+          "help": "An end of the new line that stops within 3 meters of a line of its own kind is moved onto it: a path joins paths (a sidewalk, a crossing, a cycleway, steps), and a road joins roads. It joins a line that it arrives at, not one that it runs beside, and it uses a point that is already there before it makes a new one."
+        },
+        "joincrossings": {
+          "label": "Connect a new line where it crosses another",
+          "help": "The two lines get a shared point where they cross, and a crossing where a path crosses a street. This is the fix that the Crossing Ways issue offers, so a bridge or a tunnel is left alone."
+        },
         "summary": {
           "no_transform": "Needs a transform",
           "none": "Joins nothing",
-          "joins": {
-            "one": "{n} join rule",
-            "other": "{n} join rules"
-          }
-        },
-        "fields": {
-          "source": {
-            "label": "Source"
-          },
-          "target": {
-            "label": "Joins"
-          },
-          "at": {
-            "label": "Where",
-            "options": {
-              "end": "at its ends",
-              "crossing": "where they cross"
-            }
-          },
-          "joindist": {
-            "label": "Within (m)"
-          }
+          "both": "Ends, crossings",
+          "ends": "Ends only",
+          "crossings": "Crossings only"
         },
         "help": {
-          "sides": {
-            "term": "Source, Joins",
-            "help": "Which lines of this dataset the row is about, and which lines on the map they connect to. The tags under each work as they do in Match."
-          },
-          "end": {
-            "term": "at its ends",
-            "help": "An end of the new line that stops within the distance of the other line is moved onto it. It joins a line that it arrives at, not one that it runs beside."
-          },
-          "crossing": {
-            "term": "where they cross",
-            "help": "The two lines get a shared point where they cross, and a crossing where a path crosses a street. This uses the same check as the Crossing Ways issue, so a bridge or a tunnel is left alone."
-          },
           "continues": {
             "term": "Always",
-            "help": "Where a new stretch carries on from a line that is already mapped, it is joined to that line. That needs no rule."
+            "help": "Where a new stretch carries on from a line that is already mapped, it is joined to that line, whatever is chosen here."
+          },
+          "short_of_a_road": {
+            "term": "Never",
+            "help": "An end that stops short of a road, such as a sidewalk at a driveway, is left where it is. The Almost Junction issue offers to connect it, or to mark it as an end."
           }
         }
       }

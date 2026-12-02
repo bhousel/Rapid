@@ -21,18 +21,11 @@ describe('UiRapidDatasetSettings', () => {
 
   // Settings like the ones a dataset starts with (see `conflationDefaults`)
   function defaults() {
-    const side = values => ({ geometry: 'line', props: [{ key: 'highway', op: 'in', value: values }] });
-    const paths = 'var(path_highway_values)';
-    const roads = 'var(major_highway_values, minor_highway_values)';
-    const highways = 'var(major_highway_values, minor_highway_values, path_highway_values)';
     return {
       showMatched: false,
       rules: [{ source: { geometry: 'line' }, target: { geometry: 'line' }, sameKeys: ['highway'], samePreset: true, sameDist: 3, sameAngle: 30 }],
-      joins: [
-        { source: side(paths), target: side(paths), at: 'end', joinDist: 3 },
-        { source: side(roads), target: side(roads), at: 'end', joinDist: 3 },
-        { source: side(highways), target: side(highways), at: 'crossing', joinDist: 0 }
-      ]
+      joinEnds: true,
+      joinCrossings: true
     };
   }
 
@@ -112,6 +105,79 @@ describe('UiRapidDatasetSettings', () => {
       assert.isTrue(Match.status().isOk);
     });
 
+    it('has no conditions left when the text is cleared, and reads the lists of the schema\'s', () => {
+      const ds = dataset();
+      ds.conflation.rules = [{ source: FOOTWAYS, target: ANY_LINE, sameDist: 3 }];
+      const Match = step(Rapid.UiRapidDatasetMatch, ds);
+      Match.RulesTable.rows[0].sourceProps = '  ';
+      Match.RulesTable.rows[0].targetProps = 'highway=var(path_highway_values) & !tunnel';
+
+      const info = Match.check();
+      assert.isTrue(info.isOk);
+      assert.deepEqual(info.rules[0].source, ANY_LINE);
+      assert.deepEqual(info.rules[0].target, { geometry: 'line', props: [
+        { key: 'highway', op: 'in', value: 'var(path_highway_values)' },
+        { key: 'tunnel', op: '!exists' }
+      ] });
+    });
+
+    it('only gives back the rows that are valid', () => {
+      const ds = dataset();
+      ds.conflation.rules = [
+        { source: ANY_LINE, target: ANY_LINE, sameDist: 3 },
+        { source: ANY_LINE, target: ANY_LINE, sameDist: 3 },
+        { source: FOOTWAYS, target: FOOTWAYS, sameDist: 3 }
+      ];
+      const Match = step(Rapid.UiRapidDatasetMatch, ds);
+      const rows = Match.RulesTable.rows;
+      rows[0].sourceProps = 'highway=footway &';
+      rows[1].source = 'squiggle';
+
+      const info = Match.check();
+      assert.isFalse(info.isOk);
+      assert.sameMembers([...rows[0].invalid], ['sourceProps']);
+      assert.sameMembers([...rows[1].invalid], ['source']);
+      assert.isEmpty(rows[2].invalid);
+      assert.deepEqual(info.rules, [ds.conflation.rules[2]]);
+    });
+
+    it('keeps conditions that weren\'t changed exactly as they were, however they\'re written', () => {
+      // A list of one would come back as `=` if it were read from its text.
+      const odd = { geometry: 'line', props: [{ key: 'highway', op: 'in', value: ['footway'] }, { key: ['foot', 'bicycle'], value: 'designated' }] };
+      const ds = dataset();
+      ds.conflation.rules = [{ source: odd, target: ANY_LINE, sameDist: 3 }];
+
+      const info = step(Rapid.UiRapidDatasetMatch, ds).check();
+      assert.isTrue(info.isOk);
+      assert.deepEqual(info.rules[0].source, odd);
+    });
+
+    it('adds a row, restores the defaults and removes a row from its table', () => {
+      const ds = dataset();
+      ds.conflation.rules = [];
+      const Match = step(Rapid.UiRapidDatasetMatch, ds);
+      Match.on('change', () => $container.call(Match.render));   // as the screen does
+      $container.call(Match.render);
+      assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 0);
+
+      $container.select('.rules-add-rule').node().click();
+      assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 1);
+      assert.isTrue(Match.check().isOk);
+      assert.lengthOf(Match.check().rules, 1);
+
+      // A row is edited through its inputs
+      const textarea = $container.select('.rule-row .field-targetProps').node();
+      textarea.value = 'highway=steps';
+      textarea.dispatchEvent(new Event('change'));
+      assert.deepEqual(Match.check().rules[0].target.props, [{ key: 'highway', value: 'steps' }]);
+
+      $container.select('.rule-action-trash').node().dispatchEvent(new Event('click'));
+      assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 0);
+
+      $container.select('.rules-restore-defaults').node().click();
+      assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 1);
+    });
+
     it('is off when the dataset isn\'t matched, and keeps its rules', () => {
       const ds = dataset({ conflated: false });
       const Match = step(Rapid.UiRapidDatasetMatch, ds);
@@ -143,90 +209,68 @@ describe('UiRapidDatasetSettings', () => {
 
 
   describe('UiRapidDatasetAccept', () => {
-    it('gives the join rules back as they were when nothing is changed', () => {
+    it('gives the dataset\'s choices back when nothing is changed', () => {
+      const info = step(Rapid.UiRapidDatasetAccept).check();
+      assert.deepEqual(info, { isOk: true, joinEnds: true, joinCrossings: true });
+
       const ds = dataset();
-      const info = step(Rapid.UiRapidDatasetAccept, ds).check();
-
-      assert.isTrue(info.isOk);
-      assert.deepEqual(info.joins, ds.conflation.joins);
+      ds.conflation.joinEnds = false;
+      assert.deepEqual(step(Rapid.UiRapidDatasetAccept, ds).check(), { isOk: true, joinEnds: false, joinCrossings: true });
     });
 
-    it('shows each join rule as a row', () => {
-      const rows = step(Rapid.UiRapidDatasetAccept).RulesTable.rows;
-      assert.deepEqual(rows.map(row => [row.sourceProps, row.targetProps, row.at, row.joinDist]), [
-        ['highway=var(path_highway_values)', 'highway=var(path_highway_values)', 'end', '3'],
-        ['highway=var(major_highway_values, minor_highway_values)', 'highway=var(major_highway_values, minor_highway_values)', 'end', '3'],
-        [
-          'highway=var(major_highway_values, minor_highway_values, path_highway_values)',
-          'highway=var(major_highway_values, minor_highway_values, path_highway_values)',
-          'crossing',
-          ''
-        ]
-      ]);
-    });
-
-    it('takes the conditions that were typed, and has none left when the text is cleared', () => {
-      const ds = dataset();
-      ds.conflation.joins = [{ source: FOOTWAYS, target: ANY_LINE, at: 'end', joinDist: 3 }];
-      const Accept = step(Rapid.UiRapidDatasetAccept, ds);
-      Accept.RulesTable.rows[0].sourceProps = '  ';
-      Accept.RulesTable.rows[0].targetProps = 'highway=var(path_highway_values) & !tunnel';
-
-      const info = Accept.check();
-      assert.isTrue(info.isOk);
-      assert.deepEqual(info.joins[0].source, ANY_LINE);
-      assert.deepEqual(info.joins[0].target, { geometry: 'line', props: [
-        { key: 'highway', op: 'in', value: 'var(path_highway_values)' },
-        { key: 'tunnel', op: '!exists' }
-      ] });
-    });
-
-    it('marks what can\'t be read, and only gives back the rows that are valid', () => {
+    it('has a switch for each kind of join, and says that it changed', () => {
       const Accept = step(Rapid.UiRapidDatasetAccept);
-      const rows = Accept.RulesTable.rows;
-      rows[0].sourceProps = 'highway=footway &';
-      rows[1].source = 'squiggle';
-      rows[1].joinDist = 'far';
+      let numChanges = 0;
+      Accept.on('change', () => { numChanges++; });
+      $container.call(Accept.render);
 
-      const info = Accept.check();
-      assert.isFalse(info.isOk);
-      assert.sameMembers([...rows[0].invalid], ['sourceProps']);
-      assert.sameMembers([...rows[1].invalid], ['source', 'joinDist']);
-      assert.isEmpty(rows[2].invalid);
-      assert.lengthOf(info.joins, 1);
+      const ends = $container.select('.row-joinends input').node();
+      const crossings = $container.select('.row-joincrossings input').node();
+      assert.isTrue(ends.checked);
+      assert.isTrue(crossings.checked);
+      assert.isNotEmpty($container.select('.joinends-help').text());
+      assert.isNotEmpty($container.select('.joincrossings-help').text());
+
+      crossings.checked = false;
+      crossings.dispatchEvent(new Event('input'));
+      assert.strictEqual(numChanges, 1);
+      assert.deepEqual(Accept.check(), { isOk: true, joinEnds: true, joinCrossings: false });
+
+      ends.checked = false;
+      ends.dispatchEvent(new Event('input'));
+      assert.deepEqual(Accept.check(), { isOk: true, joinEnds: false, joinCrossings: false });
+
+      // Drawn again, the switches are as they were left
+      $container.call(Accept.render);
+      assert.isFalse($container.select('.row-joinends input').property('checked'));
+      assert.isFalse($container.select('.row-joincrossings input').property('checked'));
     });
 
-    it('a join where lines cross needs no distance, and a join at an end does', () => {
+    it('says in its box what a new line is joined at', () => {
       const ds = dataset();
-      ds.conflation.joins = [{ source: FOOTWAYS, target: FOOTWAYS, at: 'end', joinDist: 3 }];
       const Accept = step(Rapid.UiRapidDatasetAccept, ds);
-      const row = Accept.RulesTable.rows[0];
+      const both = Accept.status().summary;
 
-      row.at = 'crossing';
-      row.joinDist = '';
-      let info = Accept.check();
-      assert.isTrue(info.isOk);
-      assert.deepEqual(info.joins, [{ source: FOOTWAYS, target: FOOTWAYS, at: 'crossing', joinDist: 0 }]);
+      ds.conflation.joinCrossings = false;
+      Accept.reset();
+      const ends = Accept.status().summary;
 
-      row.at = 'end';
-      info = Accept.check();
-      assert.isFalse(info.isOk);
-      assert.sameMembers([...row.invalid], ['joinDist']);
+      ds.conflation.joinEnds = false;
+      Accept.reset();
+      const none = Accept.status().summary;
 
-      row.at = 'somewhere';
-      Accept.check();
-      assert.sameMembers([...row.invalid], ['at']);
-    });
+      ds.conflation.joinCrossings = true;
+      Accept.reset();
+      const crossings = Accept.status().summary;
 
-    it('keeps conditions that weren\'t changed exactly as they were, however they\'re written', () => {
-      // A list of one would come back as `=` if it were read from its text.
-      const odd = { geometry: 'line', props: [{ key: 'highway', op: 'in', value: ['footway'] }, { key: ['foot', 'bicycle'], value: 'designated' }] };
-      const ds = dataset();
-      ds.conflation.joins = [{ source: odd, target: ANY_LINE, at: 'end', joinDist: 3 }];
+      assert.lengthOf(new Set([both, ends, none, crossings]), 4);   // each says something else
 
-      const info = step(Rapid.UiRapidDatasetAccept, ds).check();
-      assert.isTrue(info.isOk);
-      assert.deepEqual(info.joins[0].source, odd);
+      // Nothing is joined without matching, whatever the switches say
+      ds.conflation.joinEnds = true;
+      Accept.reset();
+      Accept.isMatching = false;
+      assert.strictEqual(Accept.status().summary, none);
+      assert.isTrue(Accept.status().isOk);
     });
 
     it('says in its panel when nothing can be accepted, or nothing is joined', () => {
@@ -234,6 +278,7 @@ describe('UiRapidDatasetSettings', () => {
       $container.call(Accept.render);
       assert.isFalse($container.select('.accept-no-transform').classed('hide'));
       assert.isFalse($container.select('.accept-not-matching').classed('hide'));
+      assert.isTrue($container.select('.row-joinends').classed('disabled'));
       assert.isTrue(Accept.status().isOff);
 
       Accept.isMatching = true;
@@ -241,39 +286,8 @@ describe('UiRapidDatasetSettings', () => {
       $container.call(Accept.render);
       assert.isTrue($container.select('.accept-no-transform').classed('hide'));
       assert.isTrue($container.select('.accept-not-matching').classed('hide'));
+      assert.isFalse($container.select('.row-joinends').classed('disabled'));
       assert.isFalse(Accept.status().isOff);
-    });
-
-    it('adds a row, restores the defaults and removes a row from its table', () => {
-      const ds = dataset();
-      ds.conflation.joins = [];
-      const Accept = step(Rapid.UiRapidDatasetAccept, ds);
-      Accept.on('change', () => $container.call(Accept.render));   // as the screen does
-      $container.call(Accept.render);
-      assert.strictEqual($container.selectAll('.join-table .rule-row').size(), 0);
-
-      $container.select('.rules-add-rule').node().click();
-      assert.strictEqual($container.selectAll('.join-table .rule-row').size(), 1);
-      assert.isTrue(Accept.check().isOk);
-      assert.lengthOf(Accept.check().joins, 1);
-
-      // A row is edited through its inputs
-      const textarea = $container.select('.rule-row .field-targetProps').node();
-      textarea.value = 'highway=steps';
-      textarea.dispatchEvent(new Event('change'));
-      assert.deepEqual(Accept.check().joins[0].target.props, [{ key: 'highway', value: 'steps' }]);
-
-      const select = $container.select('.rule-row .field-at').node();
-      select.value = 'crossing';
-      select.dispatchEvent(new Event('change'));
-      assert.strictEqual(Accept.check().joins[0].at, 'crossing');
-      assert.isTrue($container.select('.rule-row .field-joinDist').property('disabled'));
-
-      $container.select('.rule-action-trash').node().dispatchEvent(new Event('click'));
-      assert.strictEqual($container.selectAll('.join-table .rule-row').size(), 0);
-
-      $container.select('.rules-restore-defaults').node().click();
-      assert.strictEqual($container.selectAll('.join-table .rule-row').size(), 3);
     });
   });
 
@@ -514,16 +528,16 @@ describe('UiRapidDatasetSettings', () => {
       const ds = dataset();
       const Settings = screenFor(ds);
 
-      Settings.Accept.RulesTable.rows[0].targetProps = 'highway=';
+      Settings.Match.RulesTable.rows[0].targetProps = 'highway=';
       Settings.render();
-      assert.isTrue($container.select('.flow-step-accept').classed('invalid'));
+      assert.isTrue($container.select('.flow-step-match').classed('invalid'));
       assert.isTrue($container.select('.ok-button').classed('disabled'));
 
       assert.strictEqual(Settings.step, 'transform');
       $container.select('.ok-button').node().click();
-      assert.strictEqual(Settings.step, 'accept');
+      assert.strictEqual(Settings.step, 'match');
       assert.isTrue($container.select('.rule-row .field-targetProps').classed('invalid'));
-      assert.strictEqual(ds.conflation.joins[0].target.props[0].value, 'var(path_highway_values)');   // nothing was saved
+      assert.isUndefined(ds.conflation.rules[0].target.props);   // nothing was saved
     });
   });
 });

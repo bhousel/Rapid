@@ -120,41 +120,17 @@
           "type": "array",
           "items": { "$ref": "#/definitions/conflationRule" }
         },
-        "joins": {
-          "description": "Rules for what a new source feature may connect to. Any one rule is enough. Left out: the end of a line that's walked on joins lines that are walked on, the end of a road joins roads, and a path or a road shares a node with any path or road that it crosses.",
-          "type": "array",
-          "items": { "$ref": "#/definitions/joinRule" }
+        "joinEnds": {
+          "description": "Whether an end of a new source line connects to a line of its own network that it stops at: a path to a path, a road to a road, within 3 meters. Left out: true.",
+          "type": "boolean",
+          "default": true
+        },
+        "joinCrossings": {
+          "description": "Whether a new source line connects to the lines that it crosses, as the fix of the crossing ways validator would connect them. Left out: true.",
+          "type": "boolean",
+          "default": true
         }
       },
-      "additionalProperties": false
-    },
-
-    "joinRule": {
-      "description": "A rule for what a new source feature may connect to in OpenStreetMap. Every condition in the rule must hold.",
-      "type": "object",
-      "properties": {
-        "source": {
-          "description": "Which source features this rule is about.",
-          "$ref": "#/definitions/conflationSide"
-        },
-        "target": {
-          "description": "Which OpenStreetMap features they may connect to.",
-          "$ref": "#/definitions/conflationSide"
-        },
-        "at": {
-          "description": "Where the source connects to the target: 'end' (an end of a source line that stops at the target joins it) or 'crossing' (where a source line crosses the target, the two share a node).",
-          "type": "string",
-          "enum": ["end", "crossing"],
-          "default": "end"
-        },
-        "joinDist": {
-          "description": "For 'end': distance in meters within which the end of a source line joins the target. Not used at a crossing.",
-          "type": "number",
-          "minimum": 0,
-          "default": 3
-        }
-      },
-      "required": ["source", "target"],
       "additionalProperties": false
     },
 

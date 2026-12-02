@@ -4,10 +4,10 @@ How a third-party dataset moves through Rapid, from a file or a service to an ed
 below belongs to a system with a design doc of its own; this doc is the one picture of all of them,
 in the order the data meets them, the way an ETL tool draws a job.
 
-> **Status:** The flow as built (Dec 2026). [Join](#join-is-a-stage-of-its-own) has rules of its
-> own since Dec 2, for a line's ends and for where it crosses. The
+> **Status:** The flow as built (Dec 2026). [Join](#join-is-a-stage-of-its-own) is apart from
+> matching since Dec 2: a line joins at its ends and where it crosses, each by a switch. The
 > [Dataset Settings screen](#the-settings-screen-follows-the-flow) is a flow chart of these stages
-> since Dec 3, with one panel for each.
+> since Dec 2, with one panel for each.
 
 ## The flow
 
@@ -28,7 +28,7 @@ in the order the data meets them, the way an ETL tool draws a job.
   └──────────┘   └──────────────────────────────┘                            └──────────┘
 ```
 
-The stages are named as the Dataset Settings screen names them (Bryan, Dec 3 2026: one simple verb
+The stages are named as the Dataset Settings screen names them (Bryan, Dec 2 2026: one simple verb
 each). Until then this doc called stage 3 "Map", stage 6 "Review" and stage 7 "Act", and the screen
 called stage 3 "Data Mapping" and stage 4 "Conflation" (which means more than matching). The code
 keeps its names: the transforms are a dataset's `dictionary` (`RapidDataDictionary`), and matching
@@ -40,9 +40,9 @@ is done by `ConflationSystem`.
 | 2 | **Load** | What are the features, what is each one called, where is it? | `RapidDataset.setupCustomDatasetAsync()` or the dataset's service; `SpatialSystem` holds the result | (nothing to set, except the ID field) |
 | 3 | **Transform** | What would this feature's tags be in OSM? | `RapidDataDictionary.applyTransforms()` | Dataset Settings: Transform |
 | 4 | **Match → Score → Triage** | Is it the same thing as something that's mapped? All of it, or only stretches? | `ConflationSystem` | Dataset Settings: Match |
-| 5 | **Join** | Where does a new piece connect to what's mapped? | `ConflationSystem` finds the joins of its ends, `actionRapidAcceptFeature` makes them, and connects it where it crosses (with the crossing ways validator's fix) | Dataset Settings: Accept, the Joining table (`conflation.joins`) |
+| 5 | **Join** | Where does a new piece connect to what's mapped? | `ConflationSystem` finds the joins of its ends, `actionRapidAcceptFeature` makes them, and connects it where it crosses (with the crossing ways validator's fix) | Dataset Settings: Accept, a switch for each (`conflation.joinEnds`, `joinCrossings`) |
 | 6 | **Filter** | What does the mapper see and select? | `PixiLayerRapid`, `UiRapidInspector` | Dataset Settings: Filter ("Show features that are already mapped") |
-| 7 | **Accept** | Add it or skip it? | `UiRapidInspector`: accepting is `actionRapidAcceptFeature`, ignoring is an edit that only says so (`rapid_ignore_feature`). `EditSystem` keeps both in the history, and `RapidSystem` reads what was acted on from there | Dataset Settings: Accept. Poweruser: autoconnect (to be retired: the join rules replace it) |
+| 7 | **Accept** | Add it or skip it? | `UiRapidInspector`: accepting is `actionRapidAcceptFeature`, ignoring is an edit that only says so (`rapid_ignore_feature`). `EditSystem` keeps both in the history, and `RapidSystem` reads what was acted on from there | Dataset Settings: Accept. Poweruser: autoconnect (to be retired; it leaves a matched dataset's joins alone) |
 | 8 | **Upload** | What goes to OSM, and what does the changeset say about where it came from? | `UploaderSystem` | |
 
 The details of each stage are in [`rapid-system.md`](rapid-system.md) (1, 2, the acted-on records of
@@ -107,38 +107,33 @@ So "the same key, any value" is the wrong fix: it would join about nine times as
 as to paths, mostly sidewalks that stop beside a driveway or run along a street. Joining wants a list of
 what the source's network is.
 
-### Join rules
+### What joins what
 
-Built Dec 2 2026. The details, and what's measured since, are under "Join rules" and "Accepting and
-joining" in [`conflation-system.md`](conflation-system.md).
+Built Dec 2 2026, as a table of join rules per dataset; the same day the table became two switches,
+and what may connect to what stopped being a dataset's to say. The details, the reasons and what's
+measured are under "Joining" and "Accepting and joining" in
+[`conflation-system.md`](conflation-system.md).
 
 ```ts
 interface ConflationSettings {
   showMatched: boolean;
   rules: ConflationRule[];   // matching: when a source feature is the same thing as a target
-  joins: JoinRule[];         // joining: what a new source feature may connect to
-}
-
-// A JoinRule says what a new source line may connect to, and where.
-interface JoinRule {
-  source: ConflationSide;    // which of the dataset's features it's about (after the data mapping)
-  target: ConflationSide;    // what they may connect to
-  at: 'end' | 'crossing';    // an end that stops at the target, or where the two cross
-  joinDist: number;          // `end`: how far an end reaches for it, in meters
+  joinEnds: boolean;         // joining: an end of a new line connects to a line of its own network
+  joinCrossings: boolean;    // joining: a new line connects to the ways that it crosses
 }
 ```
 
-- **Any one join rule allowing it is enough**, as with matching rules.
-- **Defaults for ends: one rule per network**, from the highway classes in `osm_rulesets.json5`: a
-  path-like line joins path-like lines (`highway` in `var(path_highway_values)`), and a road joins
-  roads (the major and minor values). A source that's neither (a stream, a power line, a line with
-  no mapping yet) joins nothing until its dataset says what it may join.
-- **Default for crossings: one rule for both.** A path or a road shares a node with any path or
-  road that it crosses, which is what the crossing ways validator asks of them. The validator's own
-  fix makes the node, so a join and the validator can't disagree about it.
-- **`joinDist` is separate from `sameDist`.** They were both 3 m because they were the same field.
-  One is how far to the side a way may be and still be the same sidewalk; the other is how far a
-  mapper would drag an end to connect it.
+- **Ends join their own network**, from the highway classes in `osm_rulesets.json5`: a path-like
+  line joins path-like lines (`highway` in `var(path_highway_values)`), and a road joins roads (the
+  major and minor values), within 3 m. A source that's neither (a stream, a power line, a line with
+  no mapping yet) joins nothing. `ConflationSystem` finds these, for now.
+- **Crossings are the crossing ways validator's.** Its own fix makes the node where a new line
+  crosses a way, for every crossing it can fix, so a join and the validator can't disagree about
+  it. This is the join that connects a crossing to the street it crosses, and a sidewalk to the
+  driveways along it. Only the poweruser autoconnect used to add it.
+- **How far an end reaches is separate from `sameDist`.** They were both 3 m because they were the
+  same field. One is how far to the side a way may be and still be the same sidewalk; the other is
+  how far a mapper would drag an end to connect it.
 - **`sameKeys` means only "the same thing" again.**
 - **An end joins what the line arrives at, not what it runs along.** This wasn't in the proposal:
   the first build showed it. With a wider list of what may be joined, a line can lie beside
@@ -146,18 +141,18 @@ interface JoinRule {
   as cycleways), and each piece was tied to it at both ends: 203 joins to ways with another
   `highway` value on 4,614 lines, 160 of them along the way. With the test there are 48, to ways
   the lines arrive at.
-- **Where a new piece meets an already-mapped stretch (a cut) doesn't need a rule:** it joins the way
-  that matched there. The join rules decide which of that way's junctions count as junctions (see
-  `cutJoinAt`).
-- **Later, the same shape covers a point that belongs on a line** (a kerb or a crossing node joins
-  the way it's on: `source.geometry: 'point'`, `target.geometry: 'line'`).
-- **The node where a new line crosses a way is a join too** (`at: 'crossing'`), and it's the one
-  that connects a crossing to the street it crosses, and a sidewalk to the driveways along it. Only
-  the poweruser autoconnect used to add it, knowing none of the dataset's rules.
+- **Where a new piece meets an already-mapped stretch (a cut) needs neither switch:** it joins the
+  way that matched there.
+- **Where it's heading: the validators make the joins** (Bryan, Dec 2). The crossing ways
+  validator does already. The almost-junction validator is next, for the ends, once it can do what
+  conflation's own finder does (see "Joining, what's next" in `conflation-system.md`, and "Where
+  this is heading" in [`validation-system.md`](validation-system.md)).
+- **Later, a point that belongs on a line** (a kerb or a crossing node joins the way it's on) is a
+  join too. It has no home yet.
 
 ### The settings screen follows the flow
 
-Built Dec 3 2026, from Bryan's mockup: the screen had become one long page (details, conflation
+Built Dec 2 2026, from Bryan's mockup: the screen had become one long page (details, conflation
 switches, two tables of rules, the data mapping table), in an order that wasn't the flow's.
 
 ```
@@ -166,7 +161,7 @@ switches, two tables of rules, the data mapping table), in an order that wasn't 
   Data Flow
   ┌────────┐   ┌───────────┐   ┌────────┐   ┌──────────┐   ┌──────────────┐
   │ Source │──▶│ Transform │──▶│ Match  │──▶│ Filter   │──▶│ Accept       │
-  │ a URL  │   │ 3 rows    │   │ 1 rule │   │ New only │   │ 3 join rules │
+  │ a URL  │   │ 3 rows    │   │ 1 rule │   │ New only │   │ Ends, cross. │
   └────────┘   └─────▽─────┘   └────────┘   └──────────┘   └──────────────┘
   ───────────────────────────────────────────────────────────────────────────
   Transform                                    (the chosen step's panel:
@@ -185,8 +180,8 @@ switches, two tables of rules, the data mapping table), in an order that wasn't 
   dashed when the step does nothing as it's set up (Match turned off, nothing filtered out), and
   gets a warning mark when something typed into it can't be saved. OK is disabled then; pressing it
   anyway goes to the step that needs fixing, since that panel may not be the one showing.
-- **Each panel has room to explain itself**: what the step is for, and under each table what its
-  columns and choices mean. That was the point of breaking the screen up.
+- **Each panel has room to explain itself**: what the step is for, under a table what its
+  columns and choices mean, and under a switch what it does. That was the point of breaking the screen up.
 - **The steps know about each other only through the screen.** Filter and Accept say so when Match
   is turned off (there's nothing known to be mapped, and nothing is joined), and Accept when there
   is no Transform (nothing can be accepted).
@@ -194,7 +189,7 @@ switches, two tables of rules, the data mapping table), in an order that wasn't 
 
 The code is one component for each part: the screen (`UiRapidDatasetSettings`), the chart, a base
 class for a step (`UiRapidDatasetStep`) and the five steps (`UiRapidDatasetSource`, `…Transform`,
-`…Match`, `…Filter`, `…Accept`), and the table of rules that Match and Accept share
+`…Match`, `…Filter`, `…Accept`), and Match's table of rules
 (`UiRapidRulesTable`). Each of a rule's sides is a geometry and a list of conditions, typed as one
 line of text (`highway=footway,path,steps & foot!=no`).
 
@@ -207,8 +202,9 @@ line of text (`highway=footway,path,steps & foot!=no`).
   heading, so it's always in view.
 - *Filter has one switch for now*, "show features that are already mapped". Filtering on tags
   (only the sidewalks of a dataset, say) would go here.
-- *Accept has the Joining table as it was built on Dec 2.* Whether crossings need rows of their
-  own, or one switch, or just the validator, is an open question in `conflation-system.md`.
+- *Accept has two switches*, for a new line's ends and for where it crosses. It had the Joining
+  table for a few hours (Bryan had wondered about "checkboxes for which validators to run when
+  data is accepted", which is where this is heading: see `validation-system.md`).
 
 ## Open questions
 
@@ -219,7 +215,9 @@ line of text (`highway=footway,path,steps & foot!=no`).
   `service` road, and 33 of 402 crossing ends are pulled a median 2.4 m onto a road beside them).
   For *crossings* the default is on for both datasets, because of what the validator says
   otherwise: of 349 accepted lines, 44 sidewalks cross a road with no node (41 a driveway), each
-  one a warning. A dataset turns it off by narrowing that row of its Joining table.
+  one a warning. A dataset turns all of its crossing joins off with the Accept step's switch; it
+  can't say "crossings of paths only" anymore. (Bryan, Dec 2, on the default: sidewalks should join
+  only paths at their ends, and every highway that they cross.)
 - **Does every stage want a count?** An ETL tool shows how many rows left each box. Here: features
   loaded, features with tags after the mapping, already mapped, new, new with a join. The same
   numbers would tell a user which table to fix.

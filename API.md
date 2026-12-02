@@ -628,19 +628,9 @@ to the Rapid menu.  The user can change its color, but not its definition.
             sameDist: 3,
             sameAngle: 30
           }],
-          // What a new line may connect to, and where. Left out: the end of a line that's walked
-          // on joins lines that are walked on, the end of a road joins roads, and a path or a road
-          // shares a node with any path or road that it crosses.
-          joins: [{
-            source: { geometry: 'line' },
-            target: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }] },
-            at: 'end',               // an end that stops within `joinDist` meters of the target joins it
-            joinDist: 3
-          }, {
-            source: { geometry: 'line' },
-            target: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(major_highway_values, minor_highway_values)' }] },
-            at: 'crossing'           // where the line crosses the target, the two share a node
-          }]
+          // Whether a new line is connected to what's there. Left out: both are on.
+          joinEnds: true,            // an end that stops within 3 m of a line of its own network joins it (a path joins paths, a road joins roads)
+          joinCrossings: true        // where the line crosses another, the two share a node (the fix of the crossing ways validator)
         }
       },
       "fbRoads": null            // delete a dataset (wildcards are allowed)

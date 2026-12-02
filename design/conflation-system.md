@@ -178,7 +178,8 @@ data, and back on to see the result of the rules.
 interface ConflationSettings {
   showMatched: boolean;           // draw matched features in a muted style (off by default)
   rules: ConflationRule[];        // when a source feature is the same thing as a target
-  joins: JoinRule[];              // what a new source feature may connect to (see "Join rules")
+  joinEnds: boolean;              // an end of a new line connects to a line of its own network (see "Joining")
+  joinCrossings: boolean;         // a new line connects to the ways that it crosses (see "Joining")
 }
 
 // A ConflationRule defines the conditions under which a source feature (from the dataset)
@@ -245,62 +246,70 @@ sidewalk?" That kind of match can't be joined to, because there is no sidewalk g
 **Defaults** (`conflationDefaults()`): one line rule, source and target both lines, with no property
 conditions on either side: `sameKeys: ['highway']`, `samePreset: true`, `sameDist` 3, `sameAngle` 30.
 Point (`sameDist` 3) and area (`sameDist` 0) rules will join it when those geometries are matched. Conflation starts disabled, so existing behavior doesn't change
-until the user turns it on. The default join rules are under "Join rules" below.
+until the user turns it on. A new line joins what's there by default (see "Joining" below).
 `conflationSettings(partial)` fills in whatever settings leave out with the defaults: a dataset's
 definition can leave any of it out, and settings saved before a setting existed have none for it.
 
-### Join rules
+### Joining
 
 Being the same thing and being connected are two questions (see
-["Join is a stage of its own"](dataset-flow.md#join-is-a-stage-of-its-own) in `dataset-flow.md`), so
-what a new line may connect to has rules of its own (Dec 2 2026):
+["Join is a stage of its own"](dataset-flow.md#join-is-a-stage-of-its-own) in `dataset-flow.md`). A
+dataset answers the second with two switches, and what may connect to what isn't its to say
+(Dec 2 2026):
 
 ```ts
-// A JoinRule says what a new source feature may connect to.
-interface JoinRule {
-  source: { geometry: 'point' | 'line' | 'area'; props?: PropMatcherProps[] };   // which features it's about
-  target: { geometry: 'point' | 'line' | 'area'; props?: PropMatcherProps[] };   // what they may connect to
-  at: 'end' | 'crossing';   // where it connects: an end that stops at the target, or where the two cross
-  joinDist: number;         // `end`: an end that stops within this many meters of the target joins it
+interface ConflationSettings {
+  // ...
+  joinEnds: boolean;        // an end of a new line connects to a line of its own network that it stops at
+  joinCrossings: boolean;   // a new line connects to the ways that it crosses
 }
 ```
 
-- **All of a join rule's conditions must hold, and any one join rule allowing a target is enough**,
-  as with the matching rules. Source props are checked after the data mapping. A target in reach of
-  several join rules is joined from as far as the one that reaches furthest.
-- **A join rule says where it connects** (`at`, Dec 2 2026). The two places are different joins:
-  - `end`: an end of the line that stops at the target joins it. `ConflationSystem` finds these with
-    the match, so they're on the run before it's accepted (`LineRun.startJoin`, `endJoin`).
-  - `crossing`: where the line crosses the target, the two share a node. These are made when the
-    line is accepted, by the fix of the crossing ways validator (see
-    ["Where a line crosses"](#where-a-line-crosses-at-crossing) below). `ConflationSystem` only
-    answers whether the rules allow one (`joinsAtCrossing`).
+Both are on by default: accepting a line shouldn't leave a warning that a join could have settled.
 
-  A rule for one says nothing about the other. One row of a dataset's table reads "a sidewalk joins
-  a road where they cross", and with no row for ends its ends leave roads alone.
+- **Ends** (`joinEnds`): `ConflationSystem` finds these with the match, so they're on a run before
+  it's accepted (`LineRun.startJoin`, `endJoin`), and a run is drawn trimmed to them.
+  - *An end joins a line of its own network, within 3 m* (`END_JOIN_NETWORKS`, `END_JOIN_METERS`). A
+    line that's walked on joins lines that are walked on (`highway` in `var(path_highway_values)`: a
+    sidewalk joins a path, a cycleway, steps), and a road joins roads
+    (`var(major_highway_values, minor_highway_values)`). **Not the other network:** a sidewalk's end
+    doesn't join a road. Around Albany, most sidewalk ends near a road are beside a driveway or along
+    a street, not at one (the table in `dataset-flow.md`).
+  - *A line that's in neither* (a stream, a power line, a line with no data mapping yet) joins
+    nothing: when Rapid doesn't know, it leaves the line alone.
+  - *The lists are `osm_rulesets.json5`'s*, read from `SchemaSystem` when the conditions are
+    compiled, and again after a `schemachange`. **Without a schema there are no lists**, and no end
+    joins anything. They're the lists that the validators read (`connected_highway` is the three of
+    them), so conflation and a validator mean the same ways by "a path" and "a road".
+  - *The reach isn't `sameDist`.* One is how far to the side a way may be and still be the same
+    sidewalk; the other is how far a mapper would drag an end to connect it. Results depend on the
+    OSM data within the larger of the two.
+  - How an end chooses what to join within reach (a node before a new one, what it arrives at and
+    not what it runs along) is under ["Accepting and joining"](#accepting-and-joining).
+- **Crossings** (`joinCrossings`): made when the line is accepted, by the fix of the crossing ways
+  validator, for every crossing that it can fix without asking (see
+  ["Where a line crosses"](#where-a-line-crosses) below). The validator alone says whether two ways
+  connect there, and how. `ConflationSystem` has no part in it.
 - **Neither is needed at a cut.** Where a new stretch meets a stretch that's already mapped, it
-  joins the way that matched there, whatever the join rules say. They do decide which of that way's
-  nodes count as junctions there (see `cutJoinAt`).
-- **`joinDist` is not `sameDist`.** One is how far to the side a way may be and still be the same
-  sidewalk; the other is how far a mapper would drag an end to connect it. Results depend on the
-  OSM data within the larger of the two.
-- **Defaults for ends: one join rule per network**, both with `joinDist` 3. A line that's walked on
-  joins lines that are walked on (`highway` in `var(path_highway_values)`: a sidewalk joins a path, a
-  cycleway, steps), and a road joins roads (`var(major_highway_values, minor_highway_values)`).
-  **Not the other network:** a sidewalk's end doesn't join a road by default. Around Albany, most
-  sidewalk ends near a road are beside a driveway or along a street, not at one (the table in
-  `dataset-flow.md`). A dataset that wants it adds a join rule.
-- **Default for crossings: one join rule for both networks.** A path or a road shares a node with
-  any path or road that it crosses (`highway` in all three lists, on both sides). That's what the
-  crossing ways validator asks of two highways on the same level, so the default is "accepting a
-  line doesn't leave a warning that its join could have settled". A dataset can narrow it.
-- **A source that's neither** (a stream, a power line, a line with no data mapping yet) joins nothing
-  until its dataset has a join rule for it: when Rapid doesn't know, it leaves the line alone.
-- The lists are `osm_rulesets.json5`'s, read from `SchemaSystem` when a rule's conditions are
-  compiled, and again after a `schemachange`. **Without a schema there are no lists**, a condition
-  that names one is met by nothing, and the default rules join nothing. They're the same lists that
-  the validators read (`connected_highway` is the three of them), so a join rule and a validator
-  mean the same ways by "a path" and "a road".
+  joins the way that matched there, with both switches off too. `joinEnds` does decide which of
+  that way's nodes count as junctions there (see `cutJoinAt`).
+
+**There was a table of join rules for a few hours** (Dec 2 2026): `joins: JoinRule[]`, each with a
+source and a target side like a matching rule, where it connects (`at: 'end' | 'crossing'`) and a
+`joinDist`, and a Joining table on the settings screen. It was removed the same day (Bryan: if the
+joining can be simpler, that's worth doing; the validators already know what may connect), after
+measuring what it bought (the table under "Joining, what's next"):
+- *The crossing rows filtered nothing.* With the validator's fix unfiltered, the accept chain was
+  the same line for line.
+- *The only end rules that worked were the defaults.* The one other rule tried, "a sidewalk's end
+  joins a road", pulled 33 of 402 crossing ends a median 2.4 m onto a road beside them.
+- *Two places that say what may connect will drift apart*, and the user sees the difference as
+  warnings on what they just accepted.
+
+So the defaults became constants, and settings saved with a `joins` table lose it when they're
+read (`conflationSettings`). What a dataset can no longer do: narrow what its lines connect to, or
+give a line that isn't a highway (a stream) ends that join. If that's needed, the place for it is
+probably the validator that makes the join, not a table here (see "Joining, what's next").
 
 
 **Persistence** (Step 6): the settings store only holds string leaves, so `toJSON()`/`fromJSON()`
@@ -575,7 +584,7 @@ What earlier accepts had done to each line by the time its turn came:
 That table counts a line as whole if all of it was still offered. Accepting it is another matter:
 13 of those 331 made nothing at all (both ends joined the same node), and others left nodes in the
 same place that weren't shared. So the test now also accepts each line and looks at the ways. With
-the join rules under "Accepting and joining" and the measured absorbing (Nov 30 2026, same 350 lines):
+what's under "Accepting and joining" and the measured absorbing (Nov 30 2026, same 350 lines):
 
 | | Whole, and accepting adds a way | Accepting adds nothing | Part eaten | Vanished, 1 m and up | Vanished, under 1 m | Lines that touch share a node |
 |---|---|---|---|---|---|---|
@@ -980,8 +989,8 @@ The selection and inspector code didn't need to change.
   would otherwise be closed into a loop.
 
 **Line ends.** An end of a line that isn't next to an already-mapped stretch also gets a `JoinPoint`
-if it lies within a join rule's `joinDist` of a target line that the join rule allows
-(`target.geometry` and `target.props`, see "Join rules"), at any angle. This is how an accepted
+if it lies within 3 m of a target line of its own network (see ["Joining"](#joining)), at any
+angle, unless the dataset's `joinEnds` is off. This is how an accepted
 crossing connects to the sidewalks at its ends, including sidewalks accepted a moment ago, since
 those are in stable's index by then. Until Dec 2 2026 it was the matching rules that said what an
 end may join (their target conditions and `sameKeys`, within `sameDist`): that kept a sidewalk from
@@ -990,8 +999,8 @@ steps, and a rule with `sameKeys` of `['highway', 'footway']` kept a crossing fr
 sidewalks at its ends. It does for these datasets what the optional autoconnect step (a power-user setting) does
 only for exactly matching nodes and validator fixes.
 
-**An end joins what the line arrives at, not what it runs along** (`waysAlong`, Dec 2 2026). The
-join rules let a line end at something that it isn't, and a line can run beside something like
+**An end joins what the line arrives at, not what it runs along** (`waysAlong`, Dec 2 2026). A
+line may end at something that it isn't, and a line can run beside something like
 that too. Around Albany the sidewalk dataset has lines drawn along shared paths that OSM has as
 `highway=cycleway` with `foot=designated`. No rule says such a sidewalk is the cycleway, so it's
 new, and every piece of it has both ends within reach of the cycleway. So an end doesn't join a way
@@ -999,10 +1008,10 @@ that runs along the line there: beside the end within the join's reach, and head
 within the rules' largest `sameAngle` (the test that says where a target is the same, with the
 join's reach for the distance; a piece under 1 m has no direction, and is judged by distance only).
 A way that the line arrives at across its direction, or goes on from the end of, is joined as
-before. It holds for a way of the same kind too, when `joinDist` is larger than `sameDist`: the
+before. It holds for a way of the same kind too, when an end reaches further than `sameDist`: the
 sidewalk across the verge isn't something to join.
-Measured on 4,614 lines around Albany, the same tab with and without the test: without it the new
-default join rules made 203 joins to ways with another `highway` value, 160 of them at under 30°
+Measured on 4,614 lines around Albany, the same tab with and without the test: without it the
+two networks made 203 joins to ways with another `highway` value, 160 of them at under 30°
 to the way, and 75 lines were joined at both ends to the cycleway they lie along. With it there
 are 48 (44 to a `cycleway`, 4 to a `path`), and 3 lines with both ends. The joins to footways went
 from 260 to 274: where a line runs along a cycleway and ends at a footway that tees off it, the
@@ -1016,8 +1025,8 @@ edits conditions: source `highway=footway`, target `highway=cycleway,path & foot
 `3341_1`: 18 lines change, 15 to already mapped and 3 in part, every target a `cycleway` with
 `foot=designated`. It isn't a default: whether a sidewalk beside a shared path is that path is
 the dataset's call.) **With conflation on for the dataset, autoconnect
-leaves the ends alone** (Dec 1 2026): if it's enabled it still adds a node where the accepted way
-crosses another, but it doesn't run the almost-junction fix. That fix knows none of the rules. It moves
+leaves the ends alone** (Dec 1 2026), and the crossings too since Dec 2: those are the dataset's
+`joinCrossings` to say. It doesn't run the almost-junction fix. That fix knows nothing of networks. It moves
 a free end up to 5 m onto any highway it points at, and it was most of what accepting line after line
 still got wrong (see "Accepting line after line: what's left").
 **An existing node comes first, and the best one is the one the end is heading for** (Dec 1 2026).
@@ -1137,24 +1146,34 @@ the point where two other sidewalks end). So: the cut marker is only for a line 
 And the halo and the hover glow go around what accepting the run would add, so they end at the
 join. The trimmed stretch still selects the run when it's clicked.
 
-#### Where a line crosses (`at: 'crossing'`)
+#### Where a line crosses
 
-Built Dec 2 2026. Accepting a line also connects it to the ways that it crosses, where a join rule
-of its dataset says so (`actionRapidAcceptFeature`'s `joinCrossings`, after the ends are joined: an
-end that was put on a way doesn't cross it). No poweruser mode is needed.
+Built Dec 2 2026. Accepting a line also connects it to the ways that it crosses, if its dataset is
+matched against the map and its `joinCrossings` is on (`actionRapidAcceptFeature`'s
+`joinCrossings`, after the ends are joined: an end that was put on a way doesn't cross it). No
+poweruser mode is needed.
 
-**The validator makes the join.** `joinCrossings` runs the crossing ways validator on the new way
-and applies its fix to the crossings that `ConflationSystem.joinsAtCrossing` allows
-(`actionAutofix` with a filter). So what's connected, where, and with what tags is what the
+**The validator makes the join, and nothing else says what may connect.** `joinCrossings` runs the
+crossing ways validator on the new way and applies its fix to every crossing that it can fix
+without asking (`actionAutofix`). So what's connected, where, and with what tags is what the
 validator would have asked the user for:
 - two highways on different layers, or one on a bridge, aren't a crossing to it, and aren't joined;
 - where a path crosses a street the node is a `highway=crossing`, and where it crosses a service
   road it's a plain node;
-- a node within 0.75 m is reused, not doubled.
+- a node within 0.75 m is reused, not doubled;
+- it isn't only highways: a line that crosses a railway gets the level crossing that the
+  validator's fix makes.
 
-The join rules only say which of those to make. That keeps the two from disagreeing: a second
-implementation of "may these connect, and how" would drift from the validator's, and the user
-would see the difference as warnings on what they just accepted.
+For its first hours a dataset's join rules picked which of those to make (`at: 'crossing'`, and
+`ConflationSystem.joinsAtCrossing` as the filter). The default rule was "any highway with any
+highway", and filtered nothing: with the fix unfiltered, the accept chain below came out the same
+line for line. A second say in "may these connect" could only drift from the validator's, so it's
+gone (see ["Joining"](#joining)).
+
+**With conflation on for the dataset, the poweruser autoconnect leaves crossings alone too.** It
+ran the same fix after this one, whatever the dataset said. Now the dataset's switch is the only
+say, and for a conflated dataset autoconnect only copies the tags of a dataset node at the same
+place (its step 1). It still does everything for the datasets that aren't matched here.
 
 **It makes the order of accepts matter less.** At the junction above, accepting `3341_1` first trims
 it onto the cycleway, and the two sidewalks then join its end. Accepting the sidewalks first, the
@@ -1200,7 +1219,7 @@ whole, eaten, vanished on the walk; 328 / 2 / 8 shuffled; nothing added, gone, d
 What's left isn't for a crossing join to settle:
 - *almost junction* (16): 14 are a sidewalk whose end points at a road within 5 m (12 a driveway,
   2 a residential street). The default rules leave an end alone there, and the validator asks.
-  A dataset can add an end rule for roads; see the open question about how that end should move.
+  See "Joining, what's next" for what the almost-junction fix would make of them.
 - *disconnected way* (33): groups of accepted lines that touch nothing mapped yet. The chain stops
   at 349 of the 2,384 new lines around it, so its edge is always an island.
 - *close nodes* (16): two vertices a few centimeters apart in the source line. All 15 lines have
@@ -1213,8 +1232,8 @@ What's left isn't for a crossing join to settle:
 
 **Not shown before accepting.** An end join is on the run, and the debug view marks it. A crossing
 join is found by the validator on the way that the accept makes, so there's nothing to draw until
-then. If the review needs it (a dot where the line will get a node), `ConflationSystem` would
-have to find the crossings itself, and agree with the validator about which ones count.
+then. If the review needs it (a dot where the line will get a node), a dry run can show it: the
+accept action on a scratch graph costs 0.1 ms a line (see "Joining, what's next").
 
 *Considered, not done: ends that only join what's ahead of them* (Nov 30 2026). It reads well (an
 end shouldn't reach back along its own line), and it fixes both cases above. But against OSM data
@@ -1246,7 +1265,7 @@ part of is drawn whole again.
 
 ### Settings UI (`UiRapidDatasetSettings`)
 
-Since Dec 3 2026 the Dataset Settings screen is a flow chart of the dataset's stages, with a panel
+Since Dec 2 2026 the Dataset Settings screen is a flow chart of the dataset's stages, with a panel
 for each (see ["The settings screen follows the flow"](dataset-flow.md#the-settings-screen-follows-the-flow)
 in `dataset-flow.md`). The word "conflation" is gone from the UI: it means more than matching, and
 the steps have a verb each. What this system's settings are, and where they are on the screen:
@@ -1257,14 +1276,16 @@ the steps have a verb each. What this system's settings are, and where they are 
   and "Restore Defaults" below it. Invalid fields are outlined, the step's box in the chart is
   marked, and OK stays disabled until they're fixed.
 - **Filter** (`UiRapidDatasetFilter`): "Show features that are already mapped" (`showMatched`).
-- **Accept** (`UiRapidDatasetAccept`): the Joining table (`joins`), drawn by the same code as the
-  Match table (`UiRapidRulesTable`): the same two sides, then where the rule connects ("at its
-  ends" or "where they cross") and, for ends, within how many meters.
-- Under each side's geometry, in both tables, its property conditions as one line of text:
+- **Accept** (`UiRapidDatasetAccept`): two switches, "Connect the ends of a new line" (`joinEnds`)
+  and "Connect a new line where it crosses another" (`joinCrossings`), each with what it does
+  under it, and then what happens whatever they say (a cut joins the way that matched; an end
+  short of a road is left for the Almost Junction issue). It had a Joining table for its first
+  hours (see ["Joining"](#joining)).
+- Under each side's geometry, in the Match table (`UiRapidRulesTable`), its property conditions as one line of text:
   `highway=footway,path & foot!=no & !tunnel` (`PropMatcher.conditionsToText` writes it and
   `conditionsFromText` reads it; a condition that the short form can't say is written as JSON, so
   nothing is lost). Conditions that the user didn't touch are kept exactly as they were.
-- Each panel says what its step is for, and under each table what the columns mean.
+- Each panel says what its step is for, and under a table what its columns mean.
 - still to do: a live count of features in each status in the current view, so users can tune
   parameters and see the effect right away (the modal covers the map, see the backlog item about
   live tuning). The boxes of the flow chart are where the counts would go.
@@ -1494,8 +1515,8 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   next/previous and "Accept as new" / "Same as existing" actions.
 - **`sameKeys` applies to joining as well as matching** (found on real data, Oct 26: a new sidewalk
   joined a stream it ended beside). A line end only joins a target that some rule would call the
-  same kind of thing. *Replaced Dec 2 2026 by join rules*, which say what a line may connect to
-  without saying it's the same thing. See [Join rules](#join-rules).
+  same kind of thing. *Replaced Dec 2 2026*: a line's network says what its end may connect to,
+  without saying it's the same thing. See [Joining](#joining).
 - **Rule shape: source and target, and "same"** (decided after testing on real data). Rules
   name conditions for each side, `sameKeys` for values that must agree, and a distance and angle
   limit. Every source feature is tested; rules combine with OR. This replaced an earlier
@@ -1512,20 +1533,26 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   kind of thing". But then a line matched, and its ends joined, fences, streams, power lines and
   boundaries (the November 2026 bug hunt), which makes bad edits. The cost: a dataset without a data
   mapping, or one whose mapping gives no `highway`, matches nothing until its rules are changed.
-  `samePreset` now says "the same kind" for matching, and the join rules say what a line end may
+  `samePreset` now says "the same kind" for matching, and its network says what a line end may
   join. `sameKeys: ['highway']` stays in the default rule: it's what keeps a source without a
   `highway` from matching anything, schema or no schema.
-- **Joining has rules of its own** (Dec 2 2026, Bryan: "joining is sort of a separate step"). See
-  [Join rules](#join-rules), and `dataset-flow.md` for the reasoning and the numbers. Considered
-  and ruled out: "the same defining key, any value" (69 ends onto roads for 8 onto paths, around
-  Albany), and a column for it in the matching rules table (three of a matching rule's four "same"
-  fields are ignored or wrong for joining).
+- **Joining is a question of its own, apart from matching** (Dec 2 2026, Bryan: "joining is sort
+  of a separate step"). See [Joining](#joining), and `dataset-flow.md` for the reasoning and the
+  numbers. Considered and ruled out: "the same defining key, any value" (69 ends onto roads for 8
+  onto paths, around Albany), and a column for it in the matching rules table (three of a matching
+  rule's four "same" fields are ignored or wrong for joining).
 - **A join mustn't leave a warning that it could have settled, or make one** (Dec 2 2026, Bryan:
   a user shouldn't accept a way, have joins happen, and then see a list of validation warnings
-  about them). So a join where two lines cross is made by the validator's own fix, the default
-  rules read the same lists of the schema as the validators, and what Rapid doesn't know it doesn't
-  join. `accept-chain` counts the issues that a run of accepts leaves, to hold this to numbers.
-  See ["Where a line crosses"](#where-a-line-crosses-at-crossing).
+  about them). So a join where two lines cross is made by the validator's own fix, the networks
+  for ends are the same lists of the schema that the validators read, and what Rapid doesn't know
+  it doesn't join. `accept-chain` counts the issues that a run of accepts leaves, to hold this to
+  numbers. See ["Where a line crosses"](#where-a-line-crosses).
+- **A dataset doesn't say what may connect to what; the validators do** (Dec 2 2026, Bryan: the
+  validators aren't tunable, they do what they do from their code and the schema, and they're
+  very nearly the thing to run on data as it's accepted). The table of join rules went the day it
+  was built, for two switches. Crossings are the crossing ways validator's alone. Ends are still
+  found by `ConflationSystem`, with what the table's defaults said as constants, until the
+  almost-junction validator can do what that finder does (see "Joining, what's next").
 - **Conflation runs even without a data mapping, for now.** Without a mapping, the new features' tags
   are their raw properties, and rules with no tag conditions match everything nearby. That makes the
   difference a mapping makes easy to show. Whether to require a mapping or only warn is open.
@@ -1554,7 +1581,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   - *The accept action's autoconnect* (walk: 5 of the 7 eaten and 1 of the 2 gone; shuffled: 4 of
     the 6 eaten). **Fixed Dec 1 2026.** After a way was accepted, `actionRapidAcceptFeature` ran the
     almost-junction fix on it, which moves a free end up to 5 m onto whatever highway it points at.
-    That isn't a conflation join, and none of the join rules apply to it. Of the 349 lines, each
+    That isn't a conflation join, and it knows nothing of networks. Of the 349 lines, each
     accepted alone, it moved 33 ends: 26 onto a service road, 6 onto a street's centerline, 1 onto
     a sidewalk. The service roads were mostly harmless: a sidewalk that the dataset splits at a
     driveway's edge was pulled to the driveway's centerline, over the first meters of the piece
@@ -1590,37 +1617,107 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   mapped stretches on both sides of it, could be absorbed up to twice `sameDist`.
 - **Merging short edges.** Network data split at every node loses context when matched edge by edge.
   Matching chains of consecutive edges with the same tags might be more robust.
-- **Join rules, what's left** (ends, crossings and the settings screen are built, Dec 2 2026):
-  - *Retire the poweruser autoconnect* (Bryan, Dec 2: it was a tech preview, and join rules that a
-    user or a service sets up are to replace it). What it still does that join rules don't: the
-    datasets that arrive as OSM entities (MapWithAI) aren't conflated in the browser, so they have
-    no join rules to go by; it copies the tags of a dataset node at the same place as a node of
-    the accepted way; and it fixes every crossing the validator can, a railway included. It goes
-    when those datasets are matched here.
-  - *Do crossings need rules at all?* (Bryan, Dec 2, after the build: the crossing ways validator
-    already knows about levels, bridges and tunnels, so maybe the validator should own these joins,
-    and putting them in a dataset's settings is too much. Autoconnect stays until this is settled.)
-    As built, the validator does decide whether two ways connect and how; a crossing rule only
-    picks which kinds of ways, and nothing measured so far needed that narrowed. So the crossing
-    rows could become one switch per dataset, or none. Ends are different: the validator's
-    almost-junction fix knows none of the dataset's rules, and was most of what accepting line
-    after line got wrong.
-  - *An end that points at a road.* The validator's almost-junction fix extends an end along its
-    own heading, up to 5 m, onto any highway. An end rule joins the nearest point within
-    `joinDist`. So a dataset that turns on "a sidewalk's end joins a road" gets ends that the
-    validator would have put somewhere else, and at 3 m it leaves some of the validator's 14
-    warnings standing. If the two are to agree, an end that arrives at a way should reach along
-    its heading. (An end rule for roads is also the wrong tool for a crossing: with "an end joins a
-    road within 3 m" on the crossings dataset, 33 of 402 crossing ends around Albany are pulled a
-    median 2.4 m onto a road beside them, 23 of them a driveway.)
+- **Joining, what's next.** Where it's heading (Bryan, Dec 2 2026): the validators are very nearly
+  the thing to run on data as it's accepted, so put the effort into them, and let a dataset say
+  less. In order:
+  1. ✅ Crossings are the crossing ways validator's, with no rules (Dec 2).
+  2. ✅ The table of join rules is gone. Ends are still found here, by constants (Dec 2).
+  3. Next, not started: the almost-junction validator takes options, and what `endJoinAt` does
+     moves into it piece by piece, each piece measured with the accept chain, until
+     "validators only" below matches "as built".
+  4. Then `endJoinAt` and the networks are deleted from `ConflationSystem`, which is left saying
+     what's the same and where a line is cut.
+
+  The validator side of this (options, a contract for validators that others register, workers) is
+  in [`validation-system.md`](validation-system.md), under "Where this is heading".
+  - *Measured, validators against conflation's ends* (Dec 2 2026). The 349-line chain, with each
+    accept done four ways (walk / shuffled). "Validators only" has no end joins from conflation
+    (cuts still join the way that matched), then the almost-junction fix and the crossing ways fix
+    on the new way. "As built, then the end fix" is conflation's end joins with the almost-junction
+    fix after them.
+
+    | | No joins | As built | Validators only | As built, then the end fix |
+    |---|---|---|---|---|
+    | issues after | 1307 / 1311 | 103 / 101 | 92 / 96 | 83 / 83 |
+    | almost junction | 549 / 551 | 16 / 16 | 6 / 7 | 1 / 2 |
+    | crossing ways, highway × highway | 359 / 360 | 1 / 0 | 2 / 3 | 1 / 0 |
+    | lines eaten or vanished (1 m or more) | 2 / 1 | 3 / 10 | 8 / 11 | 9 / 14 |
+    | lines under 1 m taken as already mapped | 2 / 2 | 15 / 11 | 2 / 2 | 15 / 11 |
+    | touching pairs that don't share a node | 300 / 301 | 3 / 7 | 16 / 11 | 4 / 8 |
+
+    - *Crossings need no rules.* With the crossing ways fix unfiltered, every number and every
+      listed line is the same as with the default crossing rule that there was.
+    - *Most end joins are the same either way.* Of the 305 ends that the almost-junction fix
+      changed, 258 were welds of two ends at the same point. The rest: 24 ends moved onto a service
+      road (median 2.5 m, up to 4.6 m), 5 onto a street's centerline (1.8 to 4.2 m), 18 onto a path.
+    - *The last column isn't the answer*: it clears 15 more warnings, loses 6 more lines to their
+      neighbors, and still puts 3 ends on a street's centerline.
+    - To run these again: `join-modes.patch` (in the scratch area of the session that measured
+      them, so it may be gone) added a `globalThis.__joinMode` switch to the accept action. It's
+      a dozen lines: skip the ends' joins, run the two fixes unfiltered, log where each end went.
+  - *What the almost-junction validator would have to do*, from that table (each with what Bryan
+    said of it, Dec 2):
+    - *Leave an end alone where another line of the dataset begins.* Of the 29 ends that the fix
+      moved onto a road, 19 (16 of the 24 on a service road, 3 of the 5 on a street) have another
+      line of the two datasets starting at that very point: the dataset says what the end
+      connects to, and the fix moved it before that line was accepted. The same holds for 14 of
+      the 18 ends moved onto a path. Only Rapid knows this, so it's an option handed to the
+      validator on accept (the ends to skip), not something the validator works out.
+    - *The 10 ends that are left* (8 at a service road, 2 at a street, in 349 lines) really stop
+      short of a road. Open (Bryan: "the main one where I'm unsure what to do"). Suggested: leave
+      them to the Issues pane, which offers to connect the end or to mark it `noexit`. Both can
+      be right, which is why it shouldn't be automatic.
+    - *Lines under 1 m.* 13 of them (8 under 5 cm) are accepted as spurs when conflation doesn't
+      know their joins. Bryan: they're known to be short ahead of time, so don't run the validator
+      on them. That alone leaves a free 3 cm spur: the validator isn't what makes them, they're
+      ways because nothing says they're already mapped. They need to not be offered, by a rule at
+      match time that needs no joins: a line under 1 m that lies entirely within 1 m of a node
+      of a way it could join is that node.
+    - *Look around, not only ahead, and trim what overshoots* (Bryan: that it only looks ahead is
+      a problem in the validator that should be fixed). 13 more touching pairs ended up with two
+      nodes: an end that an earlier join moved is no longer straight ahead. What `endJoinAt` does
+      here is the list to bring over: an existing node before a new one, by distance and heading;
+      a junction before a plain vertex; trimming the stretch past the join.
+    - *Run it from both sides.* 6 almost junctions were left between two new ways: the end of the
+      older one points at the newer one, and the fix runs for the new way only. That's a change
+      to the targets handed to `actionAutofix` (the ways near the new one too), not to the
+      validator.
+    - *Two cautions.* An end that reaches all around is what made the special cases that
+      `ConflationSystem` handles now, and they come along: both ends joining one node (13 of 350
+      accepts were a loop or nothing), a line that doubles a segment (`segmentBetween`), an end
+      joining the way it runs along (203 joins, 48 with `waysAlong`). The accept chain is the
+      harness. And a change to the validator's defaults changes what every mapper sees in the
+      Issues pane, which is what the options are for: the instance that the accept action makes
+      can be bolder than the registered one.
+    - *Levels come with it.* The end joins don't look at them today: an end under a footbridge
+      can join it (not seen around Albany; no join in the chain was to a way with `bridge` or
+      `layer`). The almost-junction validator has the test (`canConnectWays`: bridge, tunnel,
+      layer, level). If step 3 takes a while, share that function first.
+  - *Cuts stay a hint from the matcher.* A scratch entity isn't what's missing (a dry run makes
+    one already: the run becomes a way in a scratch graph). At a cut, the run's end sits beside
+    the matched way and runs parallel to it, so looking ahead never finds it, and only the matcher
+    knows which way matched there. So the cut joins are still passed into the accept action
+    (`LineJoins`), and applied before the validators run.
+  - *A dry run is cheap, and is the preview.* The accept action on a scratch graph
+    (`new Graph(stable)`, as `EditSystem.changes(action)` does) took 0.1 ms a line (median; 30 ms
+    for 358 runs), and running every validator on what it changed 0.2 ms. Stable isn't touched; it
+    uses up entity IDs. So what an accept will do, crossings included, can be shown before it's
+    done, and a join that would leave a warning can be found before it's made. Matching costs about
+    0.05 ms a line, so run it for the run that's selected or hovered, not for every line in view.
+    That's also the limit on step 4: what `ConflationSystem` takes from the joins of every line
+    (the trim that's drawn, a short line that is a node) has to come from rules at match time.
+  - *Retire the poweruser autoconnect* (Bryan, Dec 2: it was a tech preview; not yet). For a
+    dataset that's matched here it now only copies the tags of a dataset node at the same place
+    as a node of the accepted way. It still does everything for the datasets that arrive as OSM
+    entities (MapWithAI), which aren't matched in the browser. It goes when those are.
   - *The end of a mapped way that stops on the new line*, in the middle of it, isn't joined: ends
     are joined for the new line only. One of 349 lines in the walk (see "Where a line crosses").
-  - *A join to a way on another level.* The crossing joins leave bridges and layers alone, because
-    the validator does. The end joins don't look: an end under a footbridge can join it.
-    Not seen around Albany yet.
+    "Run it from both sides" above would cover it.
   - *A shallow merge isn't joined.* A line that meets a path at under `sameAngle`, and ends on it,
     runs along it by the test above.
-  - *A dataset with join rules and no matching rules* gets no results at all, so no end joins.
+  - *A dataset with no matching rules* gets no results at all, so no end joins.
+  - *A line that isn't a highway* (a stream) has no network, so its ends join nothing, and the
+    almost-junction validator is about highways only. Nobody has asked yet.
 - **A short hook that fails the angle by a little.** Where a line's last few meters turn towards
   a way that's mapped, and miss `sameAngle` by a few degrees, the hook is a new run of its own
   with a join at each end, both on that way: a sliver along what's there (ODOT

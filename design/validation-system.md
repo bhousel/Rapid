@@ -15,7 +15,9 @@ autoconnect (accepting a Rapid feature with `poweruser.autoConnect`) crashed wit
 > since step 6 of [`graph-geometry.md`](graph-geometry.md), and after a rebase since its step 8), and
 > the wrong spatial index (searches answer for any graph since its step 9), and Autofix All applying
 > fixes found on a graph that earlier fixes had changed (one runner, `actionAutofix`, for it and
-> autoconnect, November 2026).
+> autoconnect, November 2026). Since December 2026 the crossing ways validator makes the joins
+> where an accepted line crosses a way, and the plan is for validators to make all of an accepted
+> line's joins (see [Validators as the thing that runs on accept](#validators-as-the-thing-that-runs-on-accept)).
 
 ## Words used here
 
@@ -25,7 +27,8 @@ autoconnect (accepting a Rapid feature with `poweruser.autoConnect`) crashed wit
   tells apart issues of the same kind on the same entities, and fixes.
 - **Fix** (`ValidationFix`): a button in the issues pane, run by the user.
 - **Autofix** (`issue.autoArgs`, `[action, label]`): an action that fixes the issue without asking.
-  The issues pane's "Autofix All" and autoconnect run these, one at a time (`actionAutofix`).
+  The issues pane's "Autofix All", accepting a line of a matched dataset, and autoconnect run
+  these, one at a time (`actionAutofix`).
 - **Caches**: `ValidationSystem` keeps one `ValidationCache` of issues for the base graph and one for
   the head (stable) graph, so it can tell which issues the user caused.
 
@@ -43,14 +46,17 @@ the rest back: a whole chunk took up to 130 ms on a Surface Pro 4 while new data
   validates the user's edits near it (finding 6).
 
 Validators also run outside `ValidationSystem`:
-- **Join rules for crossings** (`joinCrossings` in `actions/rapid_accept_feature.ts`) run
-  `crossing_ways` on the way just accepted, inside the accept action, and apply its autofix to the
-  crossings that the dataset's join rules allow (see "Where a line crosses" in
-  [`conflation-system.md`](conflation-system.md)). This is for every user: a join that the
-  validator makes is one that it won't report.
+- **Accepting a line of a matched dataset** (`joinCrossings` in `actions/rapid_accept_feature.ts`)
+  runs `crossing_ways` on the way just accepted, inside the accept action, and applies its autofix
+  to every crossing it finds (see "Where a line crosses" in
+  [`conflation-system.md`](conflation-system.md)), unless the dataset's `joinCrossings` is off.
+  This is for every user: a join that the validator makes is one that it won't report. The
+  validator alone says what connects there (for a few hours on Dec 2 2026 a dataset's join rules
+  filtered its issues; they filtered nothing on real data).
 - **Autoconnect** (`attemptAutoconnect` in `actions/rapid_accept_feature.ts`) runs `almost_junction` and
   `crossing_ways` on the way just accepted, inside the accept action, and applies their autofixes.
-  It's a poweruser feature, to be retired once join rules cover what it does.
+  It's a poweruser feature, and only for datasets that aren't matched in the browser: a matched
+  dataset's joins are its own to say. To be retired when every dataset is matched here.
 - **Autofix All** (`UiSectionValidationIssues`) applies the autofixes of several issues in one edit.
 
 So a validator can be handed a graph that's in the middle of an action: not base or stable, and not
@@ -63,8 +69,7 @@ again, validates it again, and repeats until no autofixable issue is left. It tr
 so a fix that doesn't make its issue go away isn't repeated.
 - Autoconnect's targets are the accepted way with `almost_junction`, then with `crossing_ways`. It fixes
   everything they find.
-- The join rules' target is the accepted way with `crossing_ways`, and `canFix` is "the dataset's
-  rules join the line to the way it crosses there".
+- The accept action's target is the accepted way with `crossing_ways`. It fixes everything too.
 - Autofix All gets its action from `ValidationSystem.autofixAction(issues)`. Its targets are the
   entities the issues were found on (`issue.foundOnID`, which `ValidationSystem` records:
   `ambiguous_crossing` checks a way and lists its nodes, so it isn't always in `entityIds`). It fixes
@@ -216,6 +221,76 @@ What a validator needs, so it can be run on any graph (including one inside an a
    (`actionAutofix`, November 2026).
 5. **`ValidationSystem` contains failures**: a try/catch per job, and `queuedEntityIDs` released in a
    `finally`.
+
+### Validators as the thing that runs on accept
+
+Discussed Dec 2 2026, nothing built beyond the first item. Bryan: the validators are very nearly
+the thing to run on data as it's accepted, so the effort goes into making them a little better,
+not into a second set of rules per dataset about what may connect. They aren't tunable: they do
+what they do from their own code and the schema. The measurements behind this are in
+[`conflation-system.md`](conflation-system.md), under "Joining, what's next".
+
+- ✅ **`crossing_ways` makes the joins where an accepted line crosses a way**, unfiltered (above).
+- **`almost_junction` is next, for the ends of an accepted line.** Today `ConflationSystem` finds
+  those itself (`endJoinAt`). Run as it is, the validator's fix gets close: of the ends it changed
+  on 349 accepted lines, 258 of 305 were welds of two ends at the same point. What it lacks is
+  listed in `conflation-system.md`: it only looks straight ahead of the end, it runs for the new
+  way only, it pulls an end onto a road when another line of the dataset begins at that end, and
+  it knows nothing of a line too short to be a way. Making it do what `endJoinAt` does amounts to
+  moving that finder into the validator: one implementation, and the Issues pane's "connect" fix
+  becomes the same code as the join on accept.
+- **Options, so that accept can be bolder than the Issues pane.** A validator has two jobs: to
+  warn (on everything edited, where a false warning costs every mapper), and to fix without asking
+  when data is accepted (where it should be decisive). `validateAlmostJunction(context, options)`:
+  the factory takes options, the registered instance keeps conservative defaults, and the accept
+  action makes its own instance (it already does, for `crossing_ways`). Options that came up: how
+  far an end reaches and whether it looks around, a test for what may connect (networks), and the
+  ends to leave alone. What proves out moves into the defaults.
+- **A dry run is how to see it before it happens.** An action on a scratch graph
+  (`new Graph(stable)`, as `EditSystem.changes(action)` does) and every validator on what it
+  changed took 0.3 ms a line. The validators already answer for any graph of the editor's lineage
+  (items 1 and 2 above), so nothing had to change to measure that.
+- **The Accept step's switches could become a list of validators.** Bryan's first thought for that
+  step was "checkboxes for which validators run when data is accepted". With registration (below),
+  that list is every registered validator that has an autofix, and an app that embeds Rapid gets
+  fixes on accept for its own data.
+
+### A contract for validators
+
+Three things want the same change, so it's worth settling once:
+
+- **Running on accept**, above: a validator that can be made with options.
+- **Validators that others register.** PR #5 (an embedding app with its own validators, for GTFS
+  pathways) asks for `registerValidator(validator, { revalidateAll })`, `unregisterValidator(id)`,
+  `revalidate(ids, filter)` and a `validatorschange` event. `revalidateAll` is a validator saying
+  that its result for a feature can depend on features anywhere ("this `parent_station` matches
+  no stop"), which the per-entity signature can't say. Once outside code registers against
+  today's `(entity, graph) => { issues }`, with issues that carry closures, that signature is
+  public API: decide the contract before that lands, or with it.
+- **Workers.** Of the 22 validators, 20 read `editor.staging.graph`, 20 use `l10n` and 20 take a
+  d3 selection, nearly all of it in the closures that an issue carries (its message, its
+  reference text, its fixes), not in detection. Only 3 search the spatial index, and 6 ask
+  `osm.isDataLoaded`. An issue with closures can't cross to a worker.
+
+What they point to: a validator in three parts.
+- *detect* `(entity, graph, env)` returns plain findings: type, subtype, entity IDs, a location, a
+  hash, and whatever the fix needs. `env` is the little that detection reads: spatial searches for
+  the graph, whether data is loaded at a place, the schema's lists. No `l10n`, no DOM, no editor.
+- *present* (main thread) makes the message, the reference and the fix buttons from a finding.
+- *fix* `(finding, graph)` returns an action, and changes nothing when the graph no longer fits
+  (item 3 above). `almost_junction` is nearly this shape already (`ConnectionInfo` and
+  `planExtendNode`), and `crossing_ways` has `CrossingInfo`.
+- A validator would also say what it reads: the entity alone, its neighborhood, or everything
+  (`revalidateAll`). `ValidationCache.withAllRelatedEntities` guesses that today.
+
+**Where a worker would pay, and where it wouldn't.** Rapid's workers are stateless (`WorkerSystem`:
+data in, a result out); the graph and its spatial index live on the main thread. A validator in
+a worker needs the graph there, or the neighborhood of each job sent along, which can cost more
+than the validating: every validator on what an accept changed took 0.2 ms. And an action is
+synchronous, so validators that run inside the accept action stay on the main thread. The bulk
+pass when a tile loads is where a worker would help (a chunk of 50 entities took up to 130 ms on
+a Surface Pro 4). The split is worth doing without workers: it's what makes a run on a scratch
+graph, and a validator that someone else wrote, clean.
 
 ## Rollout
 

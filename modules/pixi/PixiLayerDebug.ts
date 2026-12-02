@@ -257,8 +257,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
    * Draws one of the shapes that show where conflation looks: the line across a sample (a target
    * counts if it crosses that line within `sameDist` of the sample, and the line reaches the largest
    * `sameDist` of the rules, the result's `queryRadius`, to each side), the circle around a stub's
-   * sample, or the circle around a line's end that looks for something to join (the largest
-   * `joinDist` of the join rules, the result's `joinRadius`).
+   * sample, or the circle around a line's end that looks for something to join (as far as an
+   * end reaches, the result's `joinRadius`).
    * A shape keeps its sprite while it's in view. What changes about it (a line's width in world
    * units, at each zoom) is set on that sprite.
    * @param shapeID - Unique id for the shape

@@ -122,10 +122,6 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
     isEnabled() {
       return this.enabled;
     }
-    // What the dataset's join rules for crossings allow: here, whatever a test says (see `joinsWith`)
-    joinsAtCrossing(ds, datum, feature) {
-      return this.enabled && this.joinsWith(feature);
-    }
   }
 
   class MockSettings extends Rapid.MockSystem {
@@ -177,7 +173,7 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
 
   beforeEach(async () => {
     context.systems.conflation.enabled = false;
-    context.systems.conflation.joinsWith = () => false;
+    context.systems.rapid.catalog.get('mock').conflation.joinCrossings = true;
     context.systems.rapid.autoConnect = true;
     await context.systems.editor.resetAsync();
   });
@@ -276,7 +272,7 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
       assert.lengthOf(crossing, 1);
       assert.strictEqual(graph.entity(crossing[0]).tags.highway, 'crossing');
 
-      assert.deepEqual(sharedWith(graph, way, 'w2'), []);   // where the end connects is up to the conflation's joins
+      assert.deepEqual(sharedWith(graph, way, 'w2'), []);   // where the end connects is up to the conflation's joins, not autoconnect
       assert.deepEqual(graph.entity(way.last()).loc, [0.00049, 0]);
     });
   });
@@ -343,15 +339,16 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
   });
 
 
-  describe('join rules for crossings', () => {
+  describe('joining where a line crosses', () => {
     // A road running north at lon 0 and a driveway running north at lon 0.0005,
     // and a line of a custom dataset from the west that crosses both.
-    // No poweruser mode: what the line joins is up to its dataset's join rules.
+    // No poweruser mode: whether the line joins what it crosses is its dataset's to say
+    // (`ConflationSettings.joinCrossings`), and what's joined, and how, is the crossing ways validator's.
     const footway = { highway: 'footway' };
-    const isRoad = feature => feature.tags.highway === 'residential';
-    let line;
+    let dataset, line;
 
     beforeEach(() => {
+      dataset = context.systems.rapid.catalog.get('mock');
       context.systems.conflation.enabled = true;
       context.systems.rapid.autoConnect = false;
       context.systems.editor.merge([
@@ -382,59 +379,54 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
 
     const sharedWith = (graph, way, otherID) => graph.entity(otherID).nodes.filter(nodeID => way.nodes.includes(nodeID));
 
-    it('connects the line to what its dataset\'s rules say it joins where it crosses, and to nothing else', () => {
-      context.systems.conflation.joinsWith = isRoad;
-
+    it('connects the line to every way that it crosses, with the node that the validator\'s fix makes', () => {
       const { graph, way } = acceptLine(line);
-      const crossing = sharedWith(graph, way, 'w1');
-      assert.lengthOf(crossing, 1);
-      assert.strictEqual(graph.entity(crossing[0]).tags.highway, 'crossing');   // the node is what the validator's fix makes it
-      assert.deepEqual(sharedWith(graph, way, 'w2'), []);                       // the rules don't allow the driveway
-      assert.lengthOf(way.nodes, 3);
-    });
-
-    it('connects every crossing that the rules allow', () => {
-      context.systems.conflation.joinsWith = () => true;
-
-      const { graph, way } = acceptLine(line);
-      assert.lengthOf(sharedWith(graph, way, 'w1'), 1);
-      assert.lengthOf(sharedWith(graph, way, 'w2'), 1);
+      const onRoad = sharedWith(graph, way, 'w1');
+      const onDriveway = sharedWith(graph, way, 'w2');
+      assert.lengthOf(onRoad, 1);
+      assert.lengthOf(onDriveway, 1);
+      assert.strictEqual(graph.entity(onRoad[0]).tags.highway, 'crossing');   // a path over a street
+      assert.isUndefined(graph.entity(onDriveway[0]).tags.highway);          // a path over a driveway isn't much of a crossing
       assert.lengthOf(way.nodes, 4);
     });
 
-    it('connects nothing when the rules allow nothing', () => {
-      const { graph, way } = acceptLine(line);
+    it('leaves alone what the validator does: a line on a bridge crosses nothing', () => {
+      const footbridge = lineOf([[-0.001, 0], [0.001, 0]], { ...footway, bridge: 'yes', layer: '1' });
+
+      const { graph, way } = acceptLine(footbridge);
       assert.lengthOf(way.nodes, 2);
       assert.deepEqual(graph.entity('w1').nodes, ['n1', 'n2']);
       assert.deepEqual(graph.entity('w2').nodes, ['n3', 'n4']);
     });
 
     it('connects nothing when conflation is off for the dataset', () => {
-      context.systems.conflation.joinsWith = () => true;
       context.systems.conflation.enabled = false;
+
+      const { graph, way } = acceptLine(line);
+      assert.lengthOf(way.nodes, 2);
+      assert.deepEqual(graph.entity('w1').nodes, ['n1', 'n2']);
+      assert.deepEqual(graph.entity('w2').nodes, ['n3', 'n4']);
+    });
+
+    it('connects nothing when the dataset says that its lines don\'t join where they cross', () => {
+      dataset.conflation.joinCrossings = false;
+
+      const { graph, way } = acceptLine(line);
+      assert.lengthOf(way.nodes, 2);
+      assert.deepEqual(graph.entity('w1').nodes, ['n1', 'n2']);
+      assert.deepEqual(graph.entity('w2').nodes, ['n3', 'n4']);
+    });
+
+    it('is the dataset\'s to say with the poweruser autoconnect on, too', () => {
+      context.systems.rapid.autoConnect = true;
+      dataset.conflation.joinCrossings = false;
 
       const { graph, way } = acceptLine(line);
       assert.lengthOf(way.nodes, 2);
       assert.deepEqual(graph.entity('w1').nodes, ['n1', 'n2']);
     });
 
-    it('connects nothing when the dataset has no join rule for crossings', () => {
-      context.systems.conflation.joinsWith = () => true;
-      const dataset = context.systems.rapid.catalog.get('mock');
-      const joins = dataset.conflation.joins;
-      dataset.conflation.joins = joins.filter(join => join.at !== 'crossing');
-      try {
-        const { graph, way } = acceptLine(line);
-        assert.lengthOf(way.nodes, 2);
-        assert.deepEqual(graph.entity('w1').nodes, ['n1', 'n2']);
-      } finally {
-        dataset.conflation.joins = joins;
-      }
-    });
-
     it('joins the ends first: an end that was put on a way doesn\'t cross it', () => {
-      context.systems.conflation.joinsWith = () => true;
-
       // The line starts about 30 cm past the road, so its start joins the road (the join cuts those
       // 30 cm off: see `LineRun.cutOffStart`, the piece it's accepted as starts on the road).
       const piece = lineOf([[0, 0], [0.0003, 0]], footway);
@@ -447,8 +439,6 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
     });
 
     it('moves an end that joined a node onto the way that the line crosses beside it', () => {
-      context.systems.conflation.joinsWith = () => true;
-
       // A footway from the south that ends about 30 cm west of the road, at `n6`. The line starts there
       // (its start joins `n6`) and crosses the road 30 cm on: one junction of all three, on the road.
       context.systems.editor.merge([

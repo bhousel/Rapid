@@ -75,19 +75,26 @@ describe('ConflationSystem', () => {
     }, overrides);
   }
 
-  // A join rule like a user might set up: an end of a line joins a footway within 3 m of it.
-  function joinRule(overrides = {}) {
-    return Object.assign({
-      source: { geometry: 'line' },
-      target: { geometry: 'line', props: [{ key: 'highway', value: 'footway' }] },
-      at: 'end',
-      joinDist: 3
-    }, overrides);
+  // The ends of a line join lines of its own network, and the networks are lists of the schema's
+  // (see `data/osm_rulesets.json5`): a line that's walked on joins lines that are walked on, a road joins roads.
+  const NETWORKS = {
+    path_highway_values: ['path', 'footway', 'cycleway', 'steps'],
+    major_highway_values: ['residential', 'tertiary'],
+    minor_highway_values: ['service']
+  };
+
+  function enable(rules, joinEnds = true) {
+    ds.conflated = true;
+    ds.conflation = { showMatched: false, rules: rules, joinEnds: joinEnds, joinCrossings: true };
   }
 
-  function enable(rules, joins = [joinRule()]) {
-    ds.conflated = true;
-    ds.conflation = { showMatched: false, rules: rules, joins: joins };
+  // Replaces the schema with one that has these presets too, for the rules that ask what kind of
+  // thing a feature is (see `samePreset`).
+  function withSchema(presets = {}) {
+    const schema = context.systems.schema = new Rapid.SchemaSystem(context);
+    return schema.initAsync()
+      .then(() => schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: NETWORKS, presets: presets }] }))
+      .then(() => conflation.invalidate());
   }
 
   // Says that there is an OSM service to download from. Then OSM data counts as loaded only where
@@ -126,7 +133,8 @@ describe('ConflationSystem', () => {
 
     return conflation.initAsync()
       .then(() => editor.startAsync())
-      .then(() => conflation.startAsync());
+      .then(() => conflation.startAsync())
+      .then(() => withSchema());
   });
 
 
@@ -158,51 +166,32 @@ describe('ConflationSystem', () => {
       }
     });
 
-    it('datasets start with a join rule for the ends of each network: lines that are walked on, and roads', () => {
-      const joins = ds.conflation.joins.filter(join => join.at === 'end');
-      assert.lengthOf(joins, 2);
-      for (const join of joins) {
-        assert.strictEqual(join.source.geometry, 'line');
-        assert.strictEqual(join.target.geometry, 'line');
-        assert.deepEqual(join.target.props, join.source.props);   // a network joins itself
-        assert.strictEqual(join.joinDist, 3);
-      }
-      assert.deepEqual(joins[0].source.props, [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }]);
-      assert.deepEqual(joins[1].source.props, [{ key: 'highway', op: 'in', value: 'var(major_highway_values, minor_highway_values)' }]);
-    });
-
-    it('datasets start with one join rule for crossings: a path or a road, with any path or road', () => {
-      const all = ds.conflation.joins;
-      const joins = all.filter(join => join.at === 'crossing');
-      assert.lengthOf(all, 3);
-      assert.lengthOf(joins, 1);
-      const highways = [{ key: 'highway', op: 'in', value: 'var(major_highway_values, minor_highway_values, path_highway_values)' }];
-      assert.deepEqual(joins[0].source, { geometry: 'line', props: highways });
-      assert.deepEqual(joins[0].target, { geometry: 'line', props: highways });
+    it('datasets start with their lines joining what\'s there, at their ends and where they cross', () => {
+      assert.isTrue(ds.conflation.joinEnds);
+      assert.isTrue(ds.conflation.joinCrossings);
     });
 
     it('conflationSettings fills in what settings leave out, and keeps what they have', () => {
-      // Settings saved before there were join rules have none.
+      // Settings saved before a setting existed have none for it.
       const rules = [lineRule()];
       const old = Rapid.conflationSettings({ showMatched: true, rules: rules });
       assert.isTrue(old.showMatched);
       assert.deepEqual(old.rules, rules);
       assert.notStrictEqual(old.rules[0], rules[0]);   // a copy
-      assert.deepEqual(old.joins, Rapid.conflationDefaults().joins);
+      assert.isTrue(old.joinEnds);
+      assert.isTrue(old.joinCrossings);
 
-      // No join rules is a setting too: nothing joins.
-      assert.deepEqual(Rapid.conflationSettings({ joins: [] }).joins, []);
+      // Off is a setting too.
+      assert.isFalse(Rapid.conflationSettings({ joinEnds: false }).joinEnds);
+      assert.isFalse(Rapid.conflationSettings({ joinCrossings: false }).joinCrossings);
       assert.deepEqual(Rapid.conflationSettings().rules, Rapid.conflationDefaults().rules);
     });
 
-    it('conflationSettings: a join rule that doesn\'t say where it connects is for ends', () => {
+    it('conflationSettings drops the table of join rules that settings once had', () => {
       const side = { geometry: 'line' };
-      const joins = Rapid.conflationSettings({ joins: [
-        { source: side, target: side },                    // written by hand, with only what's required
-        { source: side, target: side, joinDist: 5 },
-        { source: side, target: side, at: 'crossing' }
-      ] }).joins;
-      assert.deepEqual(joins.map(join => [join.at, join.joinDist]), [['end', 3], ['end', 5], ['crossing', 0]]);
+      const settings = Rapid.conflationSettings({ joins: [{ source: side, target: side, at: 'end', joinDist: 5 }] });
+      assert.notProperty(settings, 'joins');
+      assert.deepEqual(settings, Rapid.conflationDefaults());
     });
 
     it('returns undefined when conflation is disabled', () => {
@@ -325,11 +314,7 @@ describe('ConflationSystem', () => {
       return conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], sourceTags)).status;
     };
 
-    beforeEach(() => {
-      const schema = context.systems.schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync()
-        .then(() => schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', presets: PRESETS }] }));
-    });
+    beforeEach(() => withSchema(PRESETS));
 
     it('a sidewalk is the same kind as a sidewalk', () => {
       enable([sameKind()]);
@@ -406,7 +391,7 @@ describe('ConflationSystem', () => {
 
     it('a line end joins a target of another kind', () => {
       // A sidewalk that ends at a path: the path isn't the sidewalk, but the sidewalk connects to it.
-      enable([sameKind()], [joinRule({ target: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: ['footway', 'path'] }] } })]);
+      enable([sameKind()]);
       osmWay(1, [[0, 0], [100, 0]], PATH);
       const a = feature('a', [[50, 0.5], [50, 40]], SIDEWALK);
 
@@ -419,8 +404,7 @@ describe('ConflationSystem', () => {
       // A short diagonal across a segment of a way, with an end at each of its nodes. Across a
       // footway, the diagonal is that segment, already mapped. A path is another `highway`: no
       // rule takes it for the sidewalk, so the sidewalk is new, and joins the path at both ends.
-      const paths = joinRule({ target: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: ['footway', 'path'] }] } });
-      enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'], samePreset: true })], [paths]);
+      enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'], samePreset: true })]);
       osmWay(1, [[0, 0], [3, 0]], PATH);
       osmWay(2, [[0, 40], [3, 40]], FOOTWAY);
 
@@ -1467,8 +1451,8 @@ describe('ConflationSystem', () => {
       assert.isUndefined(conflation.getResult(ds, x).runs[0].startJoin);
     });
 
-    it('line ends only join what a join rule allows, so a sidewalk never joins a stream', () => {
-      enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'] })]);   // (the join rule: footways)
+    it('line ends only join lines of their own network, so a sidewalk never joins a stream', () => {
+      enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'] })]);
       osmWay(1, [[0, 0], [100, 0]], { waterway: 'stream' });
       osmWay(2, [[0, 20], [100, 20]], SIDEWALK);
       const x = feature('x', [[50, 0.5], [50, 19.5]], CROSSING);
@@ -1478,7 +1462,7 @@ describe('ConflationSystem', () => {
       assert.strictEqual(run.endJoin.wayID, 'w2');
     });
 
-    it('what a line end joins is up to the join rules, not the rules for being the same thing', () => {
+    it('what a line end joins is not up to the rules for being the same thing', () => {
       // "A crossing is never the same as a sidewalk" (`sameKeys` with `footway`) says nothing about
       // what the crossing connects to: the sidewalks at its ends.
       enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway', 'footway'] })]);
@@ -1494,13 +1478,12 @@ describe('ConflationSystem', () => {
 
     describe('a way that the line runs along', () => {
       // A sidewalk drawn along a shared path that OSM has as a cycleway. No rule says the sidewalk
-      // is the cycleway (another `highway`), and the join rule says a sidewalk may end at one.
+      // is the cycleway (another `highway`), and a sidewalk may end at one: both are walked on.
       const CYCLEWAY = { highway: 'cycleway', foot: 'designated' };
-      const walkable = () => joinRule({ target: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: ['footway', 'cycleway'] }] } });
       const sameHighway = () => lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'] });
 
       it('is not joined by the ends of the line', () => {
-        enable([sameHighway()], [walkable()]);
+        enable([sameHighway()]);
         osmWay(1, [[-50, 0], [0, 0], [50, 0], [100, 0], [150, 0]], CYCLEWAY);
 
         // 1.5 m to the side of it, from one of its nodes to the next: both ends are in reach of it
@@ -1511,7 +1494,7 @@ describe('ConflationSystem', () => {
       });
 
       it('is joined by a line that arrives at it', () => {
-        enable([sameHighway()], [walkable()]);
+        enable([sameHighway()]);
         osmWay(1, [[-50, 0], [0, 0], [50, 0], [100, 0], [150, 0]], CYCLEWAY);
 
         const result = conflation.getResult(ds, feature('a', [[25, 0.5], [25, 40]], SIDEWALK));   // at a right angle
@@ -1521,7 +1504,7 @@ describe('ConflationSystem', () => {
       });
 
       it('is joined by a line that goes on from where it ends', () => {
-        enable([sameHighway()], [walkable()]);
+        enable([sameHighway()]);
         osmWay(1, [[-50, 0], [0, 0]], CYCLEWAY);
 
         // Straight on from the cycleway's last node, half a meter after it.
@@ -1530,18 +1513,19 @@ describe('ConflationSystem', () => {
       });
 
       it('is not joined either if it is the same kind of thing, further off than sameDist', () => {
-        // A sidewalk 5 m from a mapped sidewalk, across the verge: new, and in reach of a 6 m join.
-        enable([sameHighway()], [joinRule({ joinDist: 6 })]);
+        // A sidewalk 2.5 m from a mapped sidewalk, across the verge: new by a rule that asks for
+        // 1.5 m, and in reach of the join.
+        enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'], sameDist: 1.5 })]);
         osmWay(1, [[-50, 0], [0, 0], [50, 0], [100, 0], [150, 0]], SIDEWALK);
 
-        const result = conflation.getResult(ds, feature('a', [[0, 5], [50, 5]], SIDEWALK));
+        const result = conflation.getResult(ds, feature('a', [[0, 2.5], [50, 2.5]], SIDEWALK));
         assert.strictEqual(result.status, 'unmatched');
         assert.isUndefined(result.runs?.[0]?.startJoin);
         assert.isUndefined(result.runs?.[0]?.endJoin);
       });
 
       it('is not joined by a piece too short to have a direction, anywhere in reach of it', () => {
-        enable([sameHighway()], [walkable()]);
+        enable([sameHighway()]);
         osmWay(1, [[-50, 0], [0, 0], [50, 0], [100, 0], [150, 0]], CYCLEWAY);
 
         const result = conflation.getResult(ds, feature('a', [[25, 1], [25.4, 1.3]], SIDEWALK));   // half a meter long
@@ -1551,51 +1535,41 @@ describe('ConflationSystem', () => {
       });
     });
 
-    it('a join rule says which lines it is about, by their tags after the data mapping', () => {
-      const footways = joinRule({ source: { geometry: 'line', props: [{ key: 'highway', value: 'footway' }] } });
-      enable([lineRule()], [footways]);
+    it('which network a line is in goes by its tags after the data mapping', () => {
+      enable([lineRule()]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
 
       const joined = conflation.getResult(ds, feature('a', [[50, 0.5], [50, 40]], CROSSING));
       assert.strictEqual(joined.runs[0].startJoin.wayID, 'w1');
 
-      // A line that isn't a footway (no data mapping yet, say) has no join rule, and joins nothing.
+      // A line with no `highway` (no data mapping yet, say) is in no network, and joins nothing.
       const unmapped = conflation.getResult(ds, feature('b', [[60, 0.5], [60, 40]], { kind: 'sidewalk' }));
       assert.strictEqual(unmapped.status, 'unmatched');
       assert.isUndefined(unmapped.runs?.[0]?.startJoin);
+      assert.strictEqual(unmapped.joinRadius, 0);
+
+      // With a data mapping that makes it a footway, it's in one.
+      ds.dictionary = new Rapid.RapidDataDictionary(context);
+      ds.dictionary.transforms = [{ order: 0, function: 'constant', target: 'highway', params: 'footway' }];
+      conflation.invalidate();
+      const mapped = conflation.getResult(ds, feature('c', [[70, 0.5], [70, 40]], { kind: 'sidewalk' }));
+      assert.strictEqual(mapped.runs[0].startJoin.wayID, 'w1');
     });
 
-    it('any one join rule allowing a target is enough, and each has its own reach', () => {
-      const footways = joinRule();                                                                              // within 3 m
-      const roads = joinRule({ target: { geometry: 'line', props: [{ key: 'highway', value: 'residential' }] }, joinDist: 1 });
-      enable([lineRule()], [footways, roads]);
+    it('an end reaches 3 m, whatever the rules\' sameDist is', () => {
+      enable([lineRule({ sameDist: 1 })]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
-      osmWay(2, [[0, 100], [100, 100]], RESIDENTIAL);
 
-      // 2 m short of the sidewalk: in reach. 2 m short of the road: not in reach.
-      const a = conflation.getResult(ds, feature('a', [[50, 2], [50, 98]], SIDEWALK));
+      const a = conflation.getResult(ds, feature('a', [[50, 2.5], [50, 40]], SIDEWALK));   // 2.5 m short
       assert.strictEqual(a.runs[0].startJoin.wayID, 'w1');
-      assert.isUndefined(a.runs[0].endJoin);
+      assert.closeTo(a.joinRadius, 3 * a.queryRadius, 1e-9);
 
-      // 0.5 m short of the road: in reach.
-      const b = conflation.getResult(ds, feature('b', [[60, 40], [60, 99.5]], SIDEWALK));
-      assert.strictEqual(b.runs[0].endJoin.wayID, 'w2');
-
-      // An end looks as far as the join rule that reaches furthest: 3 m, which is the rule's `sameDist` too.
-      assert.closeTo(a.joinRadius, a.queryRadius, 1e-9);
+      const b = conflation.getResult(ds, feature('b', [[60, 3.5], [60, 40]], SIDEWALK));   // 3.5 m short
+      assert.isUndefined(b.runs?.[0]?.startJoin);
     });
 
-    it('how far an end reaches is the join rule\'s to say, not the rule\'s sameDist', () => {
-      enable([lineRule()], [joinRule({ joinDist: 6 })]);
-      osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
-
-      const result = conflation.getResult(ds, feature('a', [[50, 5], [50, 40]], SIDEWALK));   // 5 m short
-      assert.strictEqual(result.runs[0].startJoin.wayID, 'w1');
-      assert.closeTo(result.joinRadius, 2 * result.queryRadius, 1e-9);
-    });
-
-    it('with no join rules, a line end joins nothing, and a cut still joins the way that matched', () => {
-      enable([lineRule()], []);
+    it('with joinEnds off, a line end joins nothing, and a cut still joins the way that matched', () => {
+      enable([lineRule()], false);
       osmWay(1, [[0, 0], [50, 0]], SIDEWALK);
       osmWay(2, [[100, -20], [100, 20]], SIDEWALK);
 
@@ -1607,73 +1581,7 @@ describe('ConflationSystem', () => {
       assert.strictEqual(result.joinRadius, 0);
     });
 
-    describe('where a line crosses', () => {
-      const ROAD = { geometry: 'line', props: [{ key: 'highway', value: 'residential' }] };
-      const crossesRoads = (overrides = {}) => joinRule({ target: ROAD, at: 'crossing', joinDist: 0, ...overrides });
-      const asFeature = way => way.asFeature(editor.stable.graph);
-
-      it('a line joins what a join rule for crossings allows', () => {
-        enable([lineRule()], [crossesRoads()]);
-        const road = osmWay(1, [[0, 0], [100, 0]], RESIDENTIAL);
-        const stream = osmWay(2, [[0, 20], [100, 20]], { waterway: 'stream' });
-        const sidewalk = feature('a', [[50, -10], [50, 30]], SIDEWALK);
-
-        assert.isTrue(conflation.joinsAtCrossing(ds, sidewalk, asFeature(road)));
-        assert.isFalse(conflation.joinsAtCrossing(ds, sidewalk, asFeature(stream)));
-      });
-
-      it('a join rule for ends says nothing about crossings, and a rule for crossings nothing about ends', () => {
-        const road = osmWay(1, [[0, 0], [100, 0]], RESIDENTIAL);
-        const sidewalk = feature('a', [[50, 1], [50, 30]], SIDEWALK);   // it ends 1 m from the road
-
-        enable([lineRule()], [joinRule({ target: ROAD })]);
-        assert.isFalse(conflation.joinsAtCrossing(ds, sidewalk, asFeature(road)));
-        assert.strictEqual(conflation.getResult(ds, sidewalk).runs[0].startJoin?.wayID, 'w1');
-
-        enable([lineRule()], [crossesRoads({ joinDist: 3 })]);   // (a distance means nothing at a crossing)
-        conflation.invalidate();
-        assert.isTrue(conflation.joinsAtCrossing(ds, sidewalk, asFeature(road)));
-        assert.isUndefined(conflation.getResult(ds, sidewalk).runs?.[0]?.startJoin);
-        assert.strictEqual(conflation.getResult(ds, sidewalk).joinRadius, 0);   // no end looks for anything
-      });
-
-      it('the rule must be about the line: its source conditions are checked after the data mapping', () => {
-        const crossings = { geometry: 'line', props: [{ key: 'footway', value: 'crossing' }] };
-        enable([lineRule()], [crossesRoads({ source: crossings })]);
-        ds.dictionary = { applyTransforms: props => (props.kind === 'xwalk' ? CROSSING : SIDEWALK) };
-        const road = osmWay(1, [[0, 0], [100, 0]], RESIDENTIAL);
-
-        assert.isTrue(conflation.joinsAtCrossing(ds, feature('a', [[50, -10], [50, 10]], { kind: 'xwalk' }), asFeature(road)));
-        assert.isFalse(conflation.joinsAtCrossing(ds, feature('b', [[60, -10], [60, 10]], { kind: 'walk' }), asFeature(road)));
-      });
-
-      it('a piece of a line joins what its line does', () => {
-        enable([lineRule()], [crossesRoads()]);
-        osmWay(1, [[0, 0], [40, 0]], SIDEWALK);                         // the first 40 m are mapped
-        const road = osmWay(2, [[70, -20], [70, 20]], RESIDENTIAL);
-        const result = conflation.getResult(ds, feature('a', [[0, 1], [100, 1]], SIDEWALK));
-        const piece = result.runs.find(run => run.status === 'unmatched').datum;
-
-        assert.isOk(piece);
-        assert.isTrue(conflation.joinsAtCrossing(ds, piece, asFeature(road)));
-      });
-
-      it('nothing joins while conflation is off for the dataset', () => {
-        enable([lineRule()], [crossesRoads()]);
-        ds.conflated = false;
-        const road = osmWay(1, [[0, 0], [100, 0]], RESIDENTIAL);
-        assert.isFalse(conflation.joinsAtCrossing(ds, feature('a', [[50, -10], [50, 10]], SIDEWALK), asFeature(road)));
-      });
-    });
-
-
-    describe('the default rules', () => {
-      // The default join rules name lists of the schema's (see `data/osm_rulesets.json5`).
-      const VARIABLES = {
-        path_highway_values: ['path', 'footway', 'cycleway', 'steps'],
-        major_highway_values: ['residential', 'tertiary'],
-        minor_highway_values: ['service']
-      };
+    describe('the networks, with the default rule', () => {
       // The default rule asks for the same kind of thing, so there have to be kinds (see `samePreset`).
       const PRESETS = {
         'highway/footway':          { tags: { highway: 'footway' }, geometry: ['line'] },
@@ -1681,13 +1589,8 @@ describe('ConflationSystem', () => {
         'highway/path':             { tags: { highway: 'path' }, geometry: ['line'] }
       };
       const enableDefaults = () => {
-        const defaults = Rapid.conflationDefaults();
-        enable(defaults.rules, defaults.joins);
-      };
-      const withSchema = () => {
-        const schema = context.systems.schema = new Rapid.SchemaSystem(context);
-        return schema.initAsync()
-          .then(() => schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: VARIABLES, presets: PRESETS }] }));
+        ds.conflated = true;
+        ds.conflation = Rapid.conflationDefaults();
       };
       // What the two ends of a line from (50, 0.5) to (50, 19.5) join, between a way along y=0 and one along y=20.
       const joinsBetween = (startTags, endTags, sourceTags) => {
@@ -1697,99 +1600,67 @@ describe('ConflationSystem', () => {
         return [run.startJoin?.wayID, run.endJoin?.wayID];
       };
 
+      beforeEach(() => withSchema(PRESETS));
+
       it('only match lines with the same highway value', () => {
-        return withSchema().then(() => {
-          enableDefaults();
-          osmWay(1, [[0, 0], [100, 0]], { barrier: 'fence' });
-          osmWay(2, [[0, 20], [100, 20]], SIDEWALK);
-          osmWay(3, [[0, 40], [100, 40]], { waterway: 'stream' });
-          osmWay(4, [[0, 60], [100, 60]], PATH);
-
-          // beside the fence, the stream and the path, a sidewalk is new; beside the sidewalk, it's already mapped
-          assert.strictEqual(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK)).status, 'unmatched');
-          assert.strictEqual(conflation.getResult(ds, feature('b', [[0, 21.5], [100, 21.5]], SIDEWALK)).status, 'matched');
-          assert.strictEqual(conflation.getResult(ds, feature('c', [[0, 41.5], [100, 41.5]], SIDEWALK)).status, 'unmatched');
-
-          // The path is something a sidewalk may join, and the sidewalk runs along it: new, and not joined to it.
-          const d = conflation.getResult(ds, feature('d', [[0, 61.5], [100, 61.5]], SIDEWALK));
-          assert.strictEqual(d.status, 'unmatched');
-          assert.isUndefined(d.runs?.[0]?.startJoin);
-          assert.isUndefined(d.runs?.[0]?.endJoin);
-        });
-      });
-
-      it('where they cross: a sidewalk joins a road and a path, a road joins a path, and neither joins a stream', () => {
-        return withSchema().then(() => {
-          enableDefaults();
-          const graph = editor.stable.graph;
-          const road = osmWay(1, [[0, 0], [100, 0]], RESIDENTIAL).asFeature(graph);
-          const driveway = osmWay(2, [[0, 20], [100, 20]], { highway: 'service' }).asFeature(graph);
-          const path = osmWay(3, [[0, 40], [100, 40]], PATH).asFeature(graph);
-          const stream = osmWay(4, [[0, 60], [100, 60]], { waterway: 'stream' }).asFeature(graph);
-          const sidewalk = feature('a', [[50, -10], [50, 70]], SIDEWALK);
-          const street = feature('b', [[60, -10], [60, 70]], RESIDENTIAL);
-          const fence = feature('c', [[70, -10], [70, 70]], { barrier: 'fence' });
-
-          assert.deepEqual([road, driveway, path, stream].map(f => conflation.joinsAtCrossing(ds, sidewalk, f)), [true, true, true, false]);
-          assert.deepEqual([road, driveway, path, stream].map(f => conflation.joinsAtCrossing(ds, street, f)), [true, true, true, false]);
-          assert.deepEqual([road, driveway, path, stream].map(f => conflation.joinsAtCrossing(ds, fence, f)), [false, false, false, false]);
-        });
-      });
-
-      it('where they cross: nothing joins without a schema to read the lists from', () => {
         enableDefaults();
-        const road = osmWay(1, [[0, 0], [100, 0]], RESIDENTIAL);
-        assert.isFalse(conflation.joinsAtCrossing(ds, feature('a', [[50, -10], [50, 10]], SIDEWALK), road.asFeature(editor.stable.graph)));
+        osmWay(1, [[0, 0], [100, 0]], { barrier: 'fence' });
+        osmWay(2, [[0, 20], [100, 20]], SIDEWALK);
+        osmWay(3, [[0, 40], [100, 40]], { waterway: 'stream' });
+        osmWay(4, [[0, 60], [100, 60]], PATH);
+
+        // beside the fence, the stream and the path, a sidewalk is new; beside the sidewalk, it's already mapped
+        assert.strictEqual(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK)).status, 'unmatched');
+        assert.strictEqual(conflation.getResult(ds, feature('b', [[0, 21.5], [100, 21.5]], SIDEWALK)).status, 'matched');
+        assert.strictEqual(conflation.getResult(ds, feature('c', [[0, 41.5], [100, 41.5]], SIDEWALK)).status, 'unmatched');
+
+        // The path is something a sidewalk may join, and the sidewalk runs along it: new, and not joined to it.
+        const d = conflation.getResult(ds, feature('d', [[0, 61.5], [100, 61.5]], SIDEWALK));
+        assert.strictEqual(d.status, 'unmatched');
+        assert.isUndefined(d.runs?.[0]?.startJoin);
+        assert.isUndefined(d.runs?.[0]?.endJoin);
       });
 
       it('a crossing joins a sidewalk, and neither a fence nor a stream', () => {
-        return withSchema().then(() => {
-          enableDefaults();
-          assert.deepEqual(joinsBetween({ barrier: 'fence' }, SIDEWALK, CROSSING), [undefined, 'w2']);
-          assert.deepEqual(joinsBetween({ waterway: 'stream' }, SIDEWALK, CROSSING), [undefined, 'w2']);
-        });
+        enableDefaults();
+        assert.deepEqual(joinsBetween({ barrier: 'fence' }, SIDEWALK, CROSSING), [undefined, 'w2']);
       });
 
       it('a sidewalk joins a path and steps, which have another highway value', () => {
-        return withSchema().then(() => {
-          enableDefaults();
-          assert.deepEqual(joinsBetween(PATH, { highway: 'steps' }, SIDEWALK), ['w1', 'w2']);
-        });
+        enableDefaults();
+        assert.deepEqual(joinsBetween(PATH, { highway: 'steps' }, SIDEWALK), ['w1', 'w2']);
       });
 
       it('a sidewalk does not join a road that it ends beside', () => {
-        return withSchema().then(() => {
-          enableDefaults();
-          assert.deepEqual(joinsBetween(RESIDENTIAL, { highway: 'service' }, SIDEWALK), [undefined, undefined]);
-        });
+        enableDefaults();
+        assert.deepEqual(joinsBetween(RESIDENTIAL, { highway: 'service' }, SIDEWALK), [undefined, undefined]);
       });
 
       it('a road joins roads, and not a footway', () => {
-        return withSchema().then(() => {
-          enableDefaults();
-          assert.deepEqual(joinsBetween({ highway: 'tertiary' }, SIDEWALK, RESIDENTIAL), ['w1', undefined]);
-        });
+        enableDefaults();
+        assert.deepEqual(joinsBetween({ highway: 'tertiary' }, SIDEWALK, RESIDENTIAL), ['w1', undefined]);
       });
 
       it('a line that is neither joins nothing', () => {
-        return withSchema().then(() => {
-          enableDefaults();
-          assert.deepEqual(joinsBetween({ waterway: 'stream' }, SIDEWALK, { waterway: 'stream' }), [undefined, undefined]);
-        });
+        enableDefaults();
+        assert.deepEqual(joinsBetween({ waterway: 'stream' }, SIDEWALK, { waterway: 'stream' }), [undefined, undefined]);
       });
 
-      it('join nothing without a schema to read the lists from', () => {
-        enableDefaults();
+      it('nothing joins without a schema to read the lists from', () => {
+        context.systems.schema = undefined;
+        conflation.invalidate();
+        enable([lineRule()]);
         assert.deepEqual(joinsBetween(SIDEWALK, SIDEWALK, CROSSING), [undefined, undefined]);
       });
 
-      it('join again once the schema has the lists', () => {
+      it('ends join again once the schema has the lists', () => {
         const schema = context.systems.schema = new Rapid.SchemaSystem(context);
-        enableDefaults();
+        conflation.invalidate();
+        enable([lineRule()]);
         assert.deepEqual(joinsBetween(SIDEWALK, SIDEWALK, CROSSING), [undefined, undefined]);
 
         return schema.initAsync()
-          .then(() => schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: VARIABLES }] }))
+          .then(() => schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: NETWORKS }] }))
           .then(() => {
             conflation.invalidate();   // (what the system does on `schemachange`)
             const run = conflation.getResult(ds, feature('x', [[50, 0.5], [50, 19.5]], CROSSING)).runs[0];

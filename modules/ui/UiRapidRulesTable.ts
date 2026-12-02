@@ -11,7 +11,7 @@ import type { D3EnterSelection, D3Selection } from 'd3-selection';
 
 
 /**
- * The two sides of a rule (a conflation rule or a join rule) in a row of a rules table, as the user
+ * The two sides of a rule (a conflation rule) in a row of a rules table, as the user
  * is editing them. The fields hold what was typed, which may not be valid yet: the table's owner
  * validates them (see `UiRapidRulesTable.checkSide`), and notes what isn't valid in `invalid`.
  */
@@ -34,7 +34,7 @@ export interface RuleRow {
  * One column of a rules table: which field of a row it edits, and with what kind of input.
  * Its heading is the string `fields.<id>.label` of the table's strings.
  */
-export interface RuleColumn<R extends RuleRow = RuleRow> {
+export interface RuleColumn {
   /** The column's name: its cells have the class `rule-<id>` */
   id: string;
   /** The field of the row that the column edits. For a `side` column, `<field>Props` holds its conditions. */
@@ -45,19 +45,14 @@ export interface RuleColumn<R extends RuleRow = RuleRow> {
    * - `text` - free text
    * - `checkbox` - on or off
    * - `number` - a number from 0 up to `max`
-   * - `choice` - one of `options`
    */
-  type: 'side' | 'text' | 'checkbox' | 'number' | 'choice';
+  type: 'side' | 'text' | 'checkbox' | 'number';
   /** `number`: the largest value allowed (default: no limit) */
   max?: number;
-  /** `choice`: the values to choose from. Their labels are the strings `fields.<id>.options.<value>`. */
-  options?: string[];
   /** Whether the column has a tooltip, the string `fields.<id>.title` */
   hasTitle?: boolean;
   /** Whether the column's input has a placeholder, the string `fields.<id>.placeholder` */
   hasPlaceholder?: boolean;
-  /** Returns `true` for a row whose input in this column is switched off: the field means nothing for that row */
-  isDisabled?: (row: R) => boolean;
 }
 
 /**
@@ -69,7 +64,7 @@ export interface RulesTableProps<R extends RuleRow = RuleRow> {
   /** Prefix for the table's own text strings: its columns are `<prefix>.fields.<id>` */
   prefix: string;
   /** The table's columns, in order */
-  columns: RuleColumn<R>[];
+  columns: RuleColumn[];
   /** Returns a row for a new rule */
   newRow: () => R;
   /** Returns the rows of the default rules */
@@ -78,10 +73,10 @@ export interface RulesTableProps<R extends RuleRow = RuleRow> {
 
 
 /**
- * `UiRapidRulesTable` is a table of rules that the user can edit, one row per rule. A dataset has
- * two kinds of rule, for matching and for joining (see `ConflationSystem`). Both have a source side
- * and a target side, each a geometry and conditions on the tags, so both are edited with this
- * table: it draws the two sides the same way, and the rest of the columns are the owner's.
+ * `UiRapidRulesTable` is a table of rules that the user can edit, one row per rule. A rule has a
+ * source side and a target side, each a geometry and conditions on the tags (see `ConflationRule`
+ * in `ConflationSystem`). The table draws the two sides, and the rest of the columns are the
+ * owner's: the Match step's, so far.
  *
  * The table holds the rows (`rows`) and changes them as the user types. Its owner validates them
  * before each render, and turns them back into rules.
@@ -230,19 +225,6 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
         .append('td')
         .attr('class', `rule-${column.id}`);
 
-      if (column.type === 'choice') {
-        $$cell
-          .append('select')
-          .attr('class', `field-input field-${column.field}`)
-          .on('change', changed(column.field))
-          .selectAll('option')
-          .data(column.options ?? [])
-          .enter()
-          .append('option')
-          .attr('value', (d: string) => d);
-        continue;
-      }
-
       const $$input: D3EnterSelection = $$cell
         .append('input')
         .attr('class', `field-input field-${column.field}`)
@@ -302,8 +284,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
 
     for (const column of columns) {
       const $inputs: D3Selection = $rows.select(`.field-${column.field}`)
-        .classed('invalid', isInvalid(column.field))
-        .property('disabled', (d: R) => !!column.isDisabled?.(d));
+        .classed('invalid', isInvalid(column.field));
 
       if (column.type === 'checkbox') {
         $inputs.property('checked', valueOf(column.field));
@@ -315,11 +296,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
         $inputs.attr('placeholder', l10n.t(`${prefix}.fields.${column.id}.placeholder`));
       }
 
-      if (column.type === 'choice') {
-        $rows.selectAll(`.field-${column.field} option`)
-          .text((d: string) => l10n.t(`${prefix}.fields.${column.id}.options.${d}`));
-
-      } else if (column.type === 'side') {
+      if (column.type === 'side') {
         $rows.select(`.field-${column.field}Props`)
           .classed('invalid', isInvalid(`${column.field}Props`))
           .property('value', valueOf(`${column.field}Props`))
