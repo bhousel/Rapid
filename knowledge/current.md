@@ -154,8 +154,11 @@ that is missing, and join it to the part that exists.*
   Transform for the data mapping and Match for conflation; the code keeps its names. Bryan
   approved it as built (Dec 2), with Source as a box (his mockup had the details above the chart,
   too tall for a 720 px window). Accept is the two switches. Still open: what else Filter filters.
+  **Validators take options** (Dec 2): `validateX(context, options)`, plain numbers, fixed when
+  the validator is made (`design/validation-system.md`, "Options"). `ValidationSystem` makes
+  `unsquare_way` with the user's threshold, and again when the setting changes.
   **Next, to think through with Bryan before starting** (step 3 of "Joining, what's next" in the
-  conflation doc): the almost-junction validator takes options and learns what `endJoinAt` does,
+  conflation doc): the almost-junction validator learns what `endJoinAt` does, behind new options,
   measured piece by piece with the accept chain, and then conflation's own end finder goes. The
   list of what the validator lacks, with numbers, is there. Open in it: the 10 ends in 349 lines
   that stop short of a road (leave them to the Issues pane?), and a match-time rule for lines

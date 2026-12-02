@@ -706,9 +706,9 @@ describe('validateCrossingWays', () => {
     }
 
     // Applies the autofix of the one crossing, and returns the node that connects the two ways
-    function connect() {
+    function connect(checkCrossingWays = validator) {
       const editor = context.systems.editor;
-      const issue = validator(graph.entity('w2'), graph).issues[0];
+      const issue = checkCrossingWays(graph.entity('w2'), graph).issues[0];
       assert.isOk(issue?.autoArgs);
       editor.perform(issue.autoArgs[0]);
       graph = editor.staging.graph;
@@ -796,6 +796,22 @@ describe('validateCrossingWays', () => {
       roadAndPath(CROSSING, undefined, { lat: 0.00002, tags: {} });
 
       const node = connect();
+      assert.notStrictEqual(node.id, 'nx');
+      assert.lengthOf(graph.entity('w1').nodes, 4);
+    });
+
+    it('reuses any node from as far as the mergeDist option says', () => {
+      roadAndPath(CROSSING, undefined, { lat: 0.00002, tags: {} });   // about 2.2 m north
+
+      const node = connect(Rapid.validateCrossingWays(context, { mergeDist: 3 }));
+      assert.strictEqual(node.id, 'nx');
+      assert.deepEqual(graph.entity('w1').nodes, ['n1', 'nx', 'n2']);
+    });
+
+    it('reuses a crossing node from only as far as the crossingDist option says', () => {
+      roadAndPath(CROSSING, undefined, { lat: 0.00002, tags: MARKED });   // about 2.2 m north: reused by default
+
+      const node = connect(Rapid.validateCrossingWays(context, { crossingDist: 1 }));
       assert.notStrictEqual(node.id, 'nx');
       assert.lengthOf(graph.entity('w1').nodes, 4);
     });

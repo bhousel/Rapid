@@ -410,4 +410,62 @@ describe('validateAlmostJunction', () => {
       assert.lengthOf(w1.nodes, 2);
     });
   });
+
+  describe('options', () => {
+    // A horizontal road `w1` whose west end `n1` stops short of a vertical road `w2`, which has a
+    // vertex `n5` a little north of where `w1` would meet it.
+    // (At the equator, 0.00001 degrees is about 1.1 m.)
+    function roads(gap, vertexOffset) {
+      load([
+        new Rapid.OsmNode(context, { id: 'n1', loc: [22.4236 + gap, 0] }),
+        new Rapid.OsmNode(context, { id: 'n2', loc: [22.4246, 0] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: { highway: 'residential' }}),
+        new Rapid.OsmNode(context, { id: 'n3', loc: [22.4236, 0.001] }),
+        new Rapid.OsmNode(context, { id: 'n5', loc: [22.4236, vertexOffset] }),
+        new Rapid.OsmNode(context, { id: 'n4', loc: [22.4236, -0.001] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n5', 'n4'], tags: { highway: 'residential' }})
+      ]);
+    }
+    const issuesOf = (checkAlmostJunction) => {
+      return [...graph.base.entities.values()].flatMap(entity => checkAlmostJunction(entity, graph).issues);
+    };
+
+    it('has the same defaults with no options, and with empty ones', () => {
+      roads(0.00002, 0.0005);   // 2.2 m short
+      assert.lengthOf(issuesOf(Rapid.validateAlmostJunction(context)), 1);
+      assert.lengthOf(issuesOf(Rapid.validateAlmostJunction(context, {})), 1);
+      assert.lengthOf(issuesOf(Rapid.validateAlmostJunction(context, { extendDist: undefined })), 1);
+    });
+
+    it('extendDist is how far an end reaches for another way', () => {
+      roads(0.00002, 0.0005);   // 2.2 m short
+      assert.lengthOf(issuesOf(Rapid.validateAlmostJunction(context, { extendDist: 2 })), 0);
+    });
+
+    it('extendDist: a way straight ahead is found from half as far', () => {
+      // The end is extended 5 m, but ways are looked for in a box of 5 m around it: 2.5 m to each
+      // side. A way that crosses straight ahead is only found if a segment's box comes that near.
+      roads(0.00004, 0.0005);   // 4.4 m short
+      assert.lengthOf(issuesOf(validator), 0);
+
+      const issues = issuesOf(Rapid.validateAlmostJunction(context, { extendDist: 10 }));
+      assert.lengthOf(issues, 1);
+      assert.deepEqual(issues[0].entityIds, ['w1', 'n1', 'w2']);
+    });
+
+    it('weldDist is how near a node of the other way must be for the fix to merge with it', () => {
+      roads(0.00002, 0.00002);   // 2.2 m short, and `n5` is 2.2 m from where the roads would meet
+
+      // By default the end gets a place of its own on `w2`, next to `n5`
+      const [insert] = issuesOf(validator)[0].autoArgs;
+      const inserted = insert(new Rapid.Graph(graph));
+      assert.deepEqual(inserted.entity('w2').nodes, ['n3', 'n5', 'n1', 'n4']);
+
+      // With a wider weld, the end is merged with `n5`
+      const [merge] = issuesOf(Rapid.validateAlmostJunction(context, { weldDist: 3 }))[0].autoArgs;
+      const merged = merge(new Rapid.Graph(graph));
+      assert.lengthOf(merged.entity('w2').nodes, 3);
+      assert.include(merged.entity('w2').nodes, merged.entity('w1').first());
+    });
+  });
 });

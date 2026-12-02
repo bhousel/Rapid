@@ -31,16 +31,34 @@ interface CrossingInfo {
 }
 
 /**
+ * What the crossing ways validator goes by. Both are about its fix that connects two ways.
+ */
+export interface CrossingWaysOptions {
+  /** A node of either way this near to where they cross is used for the connection, and not a new node, in meters (default 0.75) */
+  mergeDist: number;
+  /**
+   * The same, for a crossing that's mapped as a node of the road with no path through it yet, in
+   * meters (default 3, about the width of a crossing): connecting beside it would map the crossing twice.
+   */
+  crossingDist: number;
+}
+
+
+/**
  * Factory that creates a validator for detecting ways that cross each other
  * without proper connections (bridges, tunnels, fords, or shared nodes).
- * @param context
+ * @param context - Global shared application context
+ * @param options - How near a node must be for the connecting fix to reuse it (see `CrossingWaysOptions`)
  * @returns Validator function
  */
-export function validateCrossingWays(context: Context): ValidatorFunction {
+export function validateCrossingWays(context: Context, options: Partial<CrossingWaysOptions> = {}): ValidatorFunction {
   const type = 'crossing_ways' as ValidatorID;
   const editor = context.systems.editor!;
   const l10n = context.systems.l10n!;
   const schema = context.systems.schema!;
+
+  const mergeThresholdInMeters = options.mergeDist ?? 0.75;
+  const crossingThresholdInMeters = options.crossingDist ?? 3;
 
 
   /**
@@ -884,10 +902,9 @@ export function validateCrossingWays(context: Context): ValidatorFunction {
       graph = graph.replace(newNode);
 
       const mergeNodeIDs: EntityID[] = [newNode.id];
-      const mergeThresholdInMeters = 0.75;
-      // A crossing that's mapped as a node of the road, with no path through it yet, is this
-      // crossing if it's within the width of one: connecting beside it would map the crossing twice.
-      const crossingThresholdInMeters = 3;
+      // A node within `mergeThresholdInMeters` is reused. And a crossing that's mapped as a node of
+      // the road, with no path through it yet, is this crossing if it's within the width of one
+      // (`crossingThresholdInMeters`): connecting beside it would map the crossing twice.
 
       // Insert the new node along the edges (or reuse one already there)..
       for (const edge of edges) {

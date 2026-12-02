@@ -1,6 +1,7 @@
 /**
  * Type definitions for the validators module.
- * Validators are factory functions that take a Context and return a ValidatorFunction.
+ * Validators are factory functions that take a Context, and optionally some options, and return
+ * a ValidatorFunction.
  * @module
  */
 
@@ -25,5 +26,16 @@ export interface ValidatorFunction {
   type: ValidatorID;
 }
 
-/** A validator factory function that creates a ValidatorFunction */
-export type ValidatorFactory = (context: Context) => ValidatorFunction;
+/**
+ * A validator factory function that creates a ValidatorFunction.
+ *
+ * A validator that can be tuned takes `options`: the distances, angles and counts that its checks
+ * and its fixes go by. Each has an interface for them next to its factory (`AlmostJunctionOptions`),
+ * with every option required, and the factory takes any subset: what's left out keeps its default.
+ * - The options are plain data, so that they can be saved, or sent to a worker.
+ * - They're fixed when the validator is made. To change one, make the validator again.
+ * - `ValidationSystem` makes each validator with its defaults (and `unsquare_way` with the user's
+ *   setting). Code that runs a validator for a purpose of its own, like accepting a Rapid feature,
+ *   makes its own with the options it needs (see `design/validation-system.md`).
+ */
+export type ValidatorFactory<O extends object = object> = (context: Context, options?: Partial<O>) => ValidatorFunction;

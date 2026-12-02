@@ -21,8 +21,10 @@ autoconnect (accepting a Rapid feature with `poweruser.autoConnect`) crashed wit
 
 ## Words used here
 
-- **Validator**: a factory, `validateX(context)`, that returns a function `(entity, graph) => { issues }`.
-  It should look only at the `graph` it's given.
+- **Validator**: a factory, `validateX(context, options?)`, that returns a function
+  `(entity, graph) => { issues }`. It should look only at the `graph` it's given.
+- **Options**: the distances, angles and counts that a validator's checks and fixes go by, fixed
+  when it's made (see [Options](#options)).
 - **Issue** (`ValidationIssue`): a problem found on one or more entities, with a `loc`, a `hash` that
   tells apart issues of the same kind on the same entities, and fixes.
 - **Fix** (`ValidationFix`): a button in the issues pane, run by the user.
@@ -239,13 +241,14 @@ what they do from their own code and the schema. The measurements behind this ar
   it knows nothing of a line too short to be a way. Making it do what `endJoinAt` does amounts to
   moving that finder into the validator: one implementation, and the Issues pane's "connect" fix
   becomes the same code as the join on accept.
-- **Options, so that accept can be bolder than the Issues pane.** A validator has two jobs: to
-  warn (on everything edited, where a false warning costs every mapper), and to fix without asking
-  when data is accepted (where it should be decisive). `validateAlmostJunction(context, options)`:
-  the factory takes options, the registered instance keeps conservative defaults, and the accept
-  action makes its own instance (it already does, for `crossing_ways`). Options that came up: how
-  far an end reaches and whether it looks around, a test for what may connect (networks), and the
-  ends to leave alone. What proves out moves into the defaults.
+- ✅ **Options, so that accept can be bolder than the Issues pane** (the mechanism, Dec 2 2026:
+  see [Options](#options)). A validator has two jobs: to warn (on everything edited, where a false
+  warning costs every mapper), and to fix without asking when data is accepted (where it should be
+  decisive). The registered instance keeps conservative defaults, and the accept action makes its
+  own instance (it already does, for `crossing_ways`; it passes no options yet). Options that came
+  up and aren't built, because they're new behavior and want the accept action as their first
+  user: whether an end looks around and not only ahead, which networks may connect, and the ends
+  to leave alone. What proves out moves into the defaults.
 - **A dry run is how to see it before it happens.** An action on a scratch graph
   (`new Graph(stable)`, as `EditSystem.changes(action)` does) and every validator on what it
   changed took 0.3 ms a line. The validators already answer for any graph of the editor's lineage
@@ -255,11 +258,52 @@ what they do from their own code and the schema. The measurements behind this ar
   that list is every registered validator that has an autofix, and an app that embeds Rapid gets
   fixes on accept for its own data.
 
+### Options
+
+Built Dec 2 2026. `ValidatorFactory<O>` is `(context, options?: Partial<O>) => ValidatorFunction`.
+A validator that can be tuned has an interface for its options next to its factory, with every
+option required, and the factory takes any subset: what's left out keeps its default (the same
+shape as the `FooProps` of a data class).
+
+- **Plain data.** Numbers so far. No functions, so that options can be saved with a dataset, or
+  sent to a worker with the rest of a job.
+- **Fixed when the validator is made.** To change one, make the validator again. A validator
+  doesn't read settings while it runs.
+- **`ValidationSystem` makes each validator with its defaults**, and `unsquare_way` with the
+  user's threshold (`validator.squareDegrees`): it makes that one again when the setting changes,
+  here or in another of the user's browsers, and checks the buildings again
+  (`_makeUnsquareValidator`, `revalidateUnsquare`). Before, the validator read the setting for
+  every building, and the Issues pane told the system to revalidate. PR #5's
+  `registerValidator` (it replaces a validator of the same type) and `revalidate(ids)` would be
+  the general form of those two steps.
+- **Anything else that runs a validator makes its own**, with the options it needs.
+
+| Validator | Options (defaults) |
+|---|---|
+| `almost_junction` | `extendDist` (5 m): how far an end is extended to reach another way. `weldDist` (0.75 m): how near a node of that way must be for the fix to merge with it |
+| `close_nodes` | how near two nodes may be: `pointDist` (0.2 m) for detached points, and for two nodes in a row of a way `indoorDist` (0.01), `buildingDist` (0.05), `pathDist` (0.1), `wayDist` (0.2) |
+| `crossing_ways` | for the fix that connects two ways: `mergeDist` (0.75 m), how near a node must be to be reused, and `crossingDist` (3 m), the same for a crossing mapped as a node with no path through it |
+| `unsquare_way` | `degreeThreshold` (5°): the user's setting. `maxNodes` (10): a building with more isn't checked |
+| `y_shaped_connection` | `shortEdgeDist` (12 m), `flatAngle` (5°) |
+
+Looked at, and left without options: `short_road` has thresholds but isn't registered; `curb_nodes`
+places a curb a third of the way along a segment (geometry, not a setting); the rest go by tags and
+the schema's lists, with nothing to tune. `disconnected_way`, `impossible_oneway` and `missing_tag`
+reach for the map and the UI in their fixes, which is for the three-part split below, not an option.
+
+**Found while testing `extendDist`: an end reaches half as far as it says, straight ahead.**
+`almost_junction` extends an end by `extendDist` (5 m), but looks for ways in a box of 5 m around
+the end, 2.5 m to each side. A way that crosses straight ahead, 4.4 m off, isn't found; a way at a
+slant is, when a segment's box comes within 2.5 m. It's that way in iD too. Left as is: widening
+the box changes what every mapper is warned about, so it's for step 3 of "Joining, what's next",
+with the accept chain to measure it. (It's why the ends that the fix moved in that table are up
+to 4.85 m off, but the perpendicular ones never over 2.5.)
+
 ### A contract for validators
 
 Three things want the same change, so it's worth settling once:
 
-- **Running on accept**, above: a validator that can be made with options.
+- **Running on accept**, above: a validator that can be made with options (done, see "Options").
 - **Validators that others register.** PR #5 (an embedding app with its own validators, for GTFS
   pathways) asks for `registerValidator(validator, { revalidateAll })`, `unregisterValidator(id)`,
   `revalidate(ids, filter)` and a `validatorschange` event. `revalidateAll` is a validator saying

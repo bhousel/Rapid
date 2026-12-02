@@ -467,6 +467,51 @@ describe('ValidationSystem', () => {
           delete context.systems.settings;
         });
     });
+
+    it('makes unsquare_way with the user\'s threshold, and makes it again when the threshold changes', () => {
+      const settings = new Rapid.SettingsSystem(context);
+      const validator = new Rapid.ValidationSystem(context);
+      const services = context.services;
+      context.systems.settings = settings;
+      // The validator only checks where the map is loaded. (The settings ask whether to sync.)
+      context.services = { osm: { isDataLoaded: () => true, authenticated: () => false } };
+
+      // A building about 22 m on a side with two corners about 8.5° out of square: nearly square by
+      // a threshold of 12°, and not by the default of 5°.
+      const nodes = [[0, 0], [0.0002, 0], [0.00023, 0.0002], [0, 0.0002]]
+        .map((loc, i) => new Rapid.OsmNode(context, { id: `n${i}`, loc: loc }));
+      const way = new Rapid.OsmWay(context, { id: 'w1', nodes: ['n0', 'n1', 'n2', 'n3', 'n0'], tags: { building: 'yes', area: 'yes' } });
+      const graph = new Rapid.Graph(context, [...nodes, way]);
+      const numIssues = () => validator._validators.get('unsquare_way')(graph.entity('w1'), graph).issues.length;
+
+      return settings.initAsync()
+        .then(() => settings.set('validator.squareDegrees', '12'))
+        .then(() => validator.initAsync())
+        .then(() => {
+          assert.strictEqual(numIssues(), 1);   // made with the setting, once the settings were there
+
+          let revalidated = 0;
+          const revalidateUnsquare = validator.revalidateUnsquare.bind(validator);
+          validator.revalidateUnsquare = () => { revalidated++; revalidateUnsquare(); };
+
+          // The user changes the threshold (or a sync brings another browser's)
+          settings.set('validator.squareDegrees', '5');
+          assert.strictEqual(numIssues(), 0);
+          assert.strictEqual(revalidated, 1);   // the buildings are checked again with it
+
+          // Another setting changes: the validator is kept
+          const checkUnsquareWay = validator._validators.get('unsquare_way');
+          settings.set('validator.disabledRules', 'crossing_ways');
+          assert.strictEqual(validator._validators.get('unsquare_way'), checkUnsquareWay);
+          assert.strictEqual(revalidated, 1);
+        })
+        .finally(() => {
+          settings.unset('validator.squareDegrees');
+          settings.unset('validator.disabledRules');
+          delete context.systems.settings;
+          context.services = services;
+        });
+    });
   });
 
 });

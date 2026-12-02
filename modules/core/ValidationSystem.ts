@@ -74,6 +74,11 @@ export class ValidationSystem extends AbstractSystem {
 
   /** Map of ValidatorID to validator function */
   protected _validators: Map<ValidatorID, ValidatorFunction>;
+  /**
+   * The threshold that the `unsquare_way` validator was made with: the user's setting
+   * (`validator.squareDegrees`), or `undefined` for the validator's default
+   */
+  protected _squareDegrees: number | undefined;
   /** Validation cache for base graph (before user edits) */
   protected _base: ValidationCache;
   /** Validation cache for head graph (with user edits) */
@@ -112,6 +117,7 @@ export class ValidationSystem extends AbstractSystem {
     this.optionalDependencies = new Set<SystemID>(['map', 'settings', 'ui', 'urlhash']);
 
     this._validators = new Map<ValidatorID, ValidatorFunction>();
+    this._squareDegrees = undefined;
     this._base = new ValidationCache(context, 'base');
     this._head = new ValidationCache(context, 'head');
 
@@ -150,6 +156,9 @@ export class ValidationSystem extends AbstractSystem {
     // that depend on schema data must fetch it lazily (inside the validation function), or
     // use the `if (!pathVals) return []` guard pattern to fail gracefully when schema is not
     // yet loaded.
+    //
+    // Each is made with its default options here. The ones whose options are the user's settings
+    // are made again once the settings are there (see `_makeUnsquareValidator`).
     const context = this.context;
     for (const factory of Object.values(Validators) as ValidatorFactory[]) {
       if (typeof factory !== 'function') continue;
@@ -193,6 +202,7 @@ export class ValidationSystem extends AbstractSystem {
         this._disableOverrides = this._parseHashParam(hash.get('validationDisable'));
 
         this._disabledValidatorIDs = this._readDisabledRules();
+        this._makeUnsquareValidator();
 
         // Setup event handlers..
         settings?.on('settingschange', this._settingsChanged);
@@ -302,8 +312,29 @@ export class ValidationSystem extends AbstractSystem {
 
 
   /**
-   * Called whenever the user changes the unsquare threshold
-   * It reruns just the "unsquare_way" validation on all buildings.
+   * Makes the `unsquare_way` validator with the user's threshold, if that isn't the one it was
+   * made with. A validator's options are fixed when it's made, so a new threshold is a new validator.
+   * @return `true` if the validator was made again (its issues are for the old threshold then:
+   *   see `revalidateUnsquare`)
+   */
+  protected _makeUnsquareValidator(): boolean {
+    const context = this.context;
+    const settings = context.systems.settings;   // optional
+
+    const parsed = parseFloat(settings?.get('validator.squareDegrees') ?? '');
+    const degrees = isNaN(parsed) ? undefined : parsed;
+    if (degrees === this._squareDegrees) return false;
+
+    this._squareDegrees = degrees;
+    const validator = Validators.validateUnsquareWay(context, { degreeThreshold: degrees });
+    this._validators.set(validator.type, validator);
+    return true;
+  }
+
+
+  /**
+   * Reruns just the "unsquare_way" validation on all buildings.
+   * This happens whenever the user changes the unsquare threshold (see `_settingsChanged`).
    */
   public revalidateUnsquare(): void {
     const checkUnsquareWay = this._validators.get('unsquare_way');
@@ -610,10 +641,16 @@ export class ValidationSystem extends AbstractSystem {
 
 
   /**
-   * Called when settings change. A sync may have brought the disabled rules from another
-   * browser; take them, so that the next toggle doesn't send this browser's old list back.
+   * Called when settings change: the user changed one here, or a sync brought some from another
+   * browser. Takes the unsquare threshold, and the disabled rules, so that the next toggle doesn't
+   * send this browser's old list back.
    */
   protected _settingsChanged(): void {
+    // The unsquare threshold, here or in another of the user's browsers
+    if (this._makeUnsquareValidator()) {
+      this.revalidateUnsquare();
+    }
+
     const disabledIDs = this._readDisabledRules();
     const curr = this._disabledValidatorIDs;
     if (disabledIDs.size === curr.size && [...disabledIDs].every(validatorID => curr.has(validatorID))) return;

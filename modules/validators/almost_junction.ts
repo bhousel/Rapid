@@ -44,18 +44,37 @@ interface ExtendPlan {
 
 
 /**
+ * What the almost junction validator goes by.
+ */
+export interface AlmostJunctionOptions {
+  /**
+   * How far the end of a way is extended, along its last segment, to reach another way, in meters
+   * (default 5). Ways are looked for in a box of this size around the end, half of it to each side,
+   * so a way straight ahead is found from half as far unless a segment's box comes nearer.
+   */
+  extendDist: number;
+  /**
+   * How near the extended end must come to a node of the other way to be merged with that node,
+   * and not connected with a new node, in meters (default 0.75). Keep it well under `extendDist`.
+   */
+  weldDist: number;
+}
+
+
+/**
  * Factory that creates a validator to detect roads that can
  * be connected to other roads with a short extension
- * @param context
+ * @param context - Global shared application context
+ * @param options - How far an end reaches, and when it merges with a node (see `AlmostJunctionOptions`)
  */
-export function validateAlmostJunction(context: Context): ValidatorFunction {
+export function validateAlmostJunction(context: Context, options: Partial<AlmostJunctionOptions> = {}): ValidatorFunction {
   const type = 'almost_junction' as ValidatorID;
   const editor = context.systems.editor!;
   const l10n = context.systems.l10n!;
   const schema = context.systems.schema;
 
-  const EXTEND_TH_METERS = 5;
-  const WELD_TH_METERS = 0.75;
+  const EXTEND_TH_METERS = options.extendDist ?? 5;
+  const WELD_TH_METERS = options.weldDist ?? 0.75;
   // Comes from considering bounding case of parallel ways
   const CLOSE_NODE_TH = EXTEND_TH_METERS - WELD_TH_METERS;
   // Comes from considering bounding case of perpendicular ways

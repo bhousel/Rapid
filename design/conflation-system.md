@@ -1622,9 +1622,10 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   less. In order:
   1. ✅ Crossings are the crossing ways validator's, with no rules (Dec 2).
   2. ✅ The table of join rules is gone. Ends are still found here, by constants (Dec 2).
-  3. Next, not started: the almost-junction validator takes options, and what `endJoinAt` does
-     moves into it piece by piece, each piece measured with the accept chain, until
-     "validators only" below matches "as built".
+  3. Next: what `endJoinAt` does moves into the almost-junction validator piece by piece, behind
+     options, each piece measured with the accept chain, until "validators only" below matches
+     "as built". (Validators take options since Dec 2, and this one has its two distances as
+     options. The new behavior isn't started.)
   4. Then `endJoinAt` and the networks are deleted from `ConflationSystem`, which is left saying
      what's the same and where a line is cut.
 
