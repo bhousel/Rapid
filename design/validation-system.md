@@ -233,22 +233,23 @@ what they do from their own code and the schema. The measurements behind this ar
 [`conflation-system.md`](conflation-system.md), under "Joining, what's next".
 
 - ✅ **`crossing_ways` makes the joins where an accepted line crosses a way**, unfiltered (above).
-- **`almost_junction` is next, for the ends of an accepted line.** Today `ConflationSystem` finds
-  those itself (`endJoinAt`). Run as it is, the validator's fix gets close: of the ends it changed
-  on 349 accepted lines, 258 of 305 were welds of two ends at the same point. What it lacks is
-  listed in `conflation-system.md`: it only looks straight ahead of the end, it runs for the new
-  way only, it pulls an end onto a road when another line of the dataset begins at that end, and
-  it knows nothing of a line too short to be a way. Making it do what `endJoinAt` does amounts to
-  moving that finder into the validator: one implementation, and the Issues pane's "connect" fix
-  becomes the same code as the join on accept.
+- ✅ **`almost_junction` makes the joins at the ends of an accepted line** (Dec 2 2026), and of
+  the ways around it that stop at it. To do that it had to find what the conflation's own finder
+  found, so it calls that finder now (`findEndJoin` in `lib/end_join.ts`), for every way it
+  checks: an end reaches 3 m all around it, connects to a node before it makes a new one, to what
+  the way arrives at and not what it runs along, and what's past the join is trimmed off. Looking
+  straight ahead (`canConnectByExtend`, from iD) is gone. So the Issues pane's "connect" fix and
+  the join on accept are one piece of code, and a line that a mapper draws a little past its
+  target is caught too. How it was measured is in `conflation-system.md`, "Step 3".
 - ✅ **Options, so that accept can be bolder than the Issues pane** (the mechanism, Dec 2 2026:
   see [Options](#options)). A validator has two jobs: to warn (on everything edited, where a false
   warning costs every mapper), and to fix without asking when data is accepted (where it should be
   decisive). The registered instance keeps conservative defaults, and the accept action makes its
-  own instance (it already does, for `crossing_ways`; it passes no options yet). Options that came
-  up and aren't built, because they're new behavior and want the accept action as their first
-  user: whether an end looks around and not only ahead, which networks may connect, and the ends
-  to leave alone. What proves out moves into the defaults.
+  own instance: `crossing_ways` with its defaults, and `almost_junction` with
+  `{ sameKind: true }`, so that the end of a sidewalk isn't put on the road it stops short of
+  (in the Issues pane that's a warning with two fixes, to connect it or to mark it as an end).
+  Not built: the ends to leave alone, where another line of the dataset begins. What proves out
+  moves into the defaults.
 - **A dry run is how to see it before it happens.** An action on a scratch graph
   (`new Graph(stable)`, as `EditSystem.changes(action)` does) and every validator on what it
   changed took 0.3 ms a line. The validators already answer for any graph of the editor's lineage
@@ -280,7 +281,7 @@ shape as the `FooProps` of a data class).
 
 | Validator | Options (defaults) |
 |---|---|
-| `almost_junction` | `extendDist` (5 m): how far an end is extended to reach another way. `weldDist` (0.75 m): how near a node of that way must be for the fix to merge with it |
+| `almost_junction` | `reachDist` (3 m): how far an end reaches for something to connect to, all around it (`findEndJoin` in `lib/end_join.ts`, which `ConflationSystem` calls too). `sameKind` (off): an end only connects to a way of its own kind, a path to paths and a road to roads |
 | `close_nodes` | how near two nodes may be: `pointDist` (0.2 m) for detached points, and for two nodes in a row of a way `indoorDist` (0.01), `buildingDist` (0.05), `pathDist` (0.1), `wayDist` (0.2) |
 | `crossing_ways` | for the fix that connects two ways: `mergeDist` (0.75 m), how near a node must be to be reused, and `crossingDist` (3 m), the same for a crossing mapped as a node with no path through it |
 | `unsquare_way` | `degreeThreshold` (5°): the user's setting. `maxNodes` (10): a building with more isn't checked |
@@ -291,13 +292,10 @@ places a curb a third of the way along a segment (geometry, not a setting); the 
 the schema's lists, with nothing to tune. `disconnected_way`, `impossible_oneway` and `missing_tag`
 reach for the map and the UI in their fixes, which is for the three-part split below, not an option.
 
-**Found while testing `extendDist`: an end reaches half as far as it says, straight ahead.**
-`almost_junction` extends an end by `extendDist` (5 m), but looks for ways in a box of 5 m around
-the end, 2.5 m to each side. A way that crosses straight ahead, 4.4 m off, isn't found; a way at a
-slant is, when a segment's box comes within 2.5 m. It's that way in iD too. Left as is: widening
-the box changes what every mapper is warned about, so it's for step 3 of "Joining, what's next",
-with the accept chain to measure it. (It's why the ends that the fix moved in that table are up
-to 4.85 m off, but the perpendicular ones never over 2.5.)
+**Found while testing: the old `almost_junction` reached half as far as it said, straight ahead.**
+It extended an end by 5 m, but looked for ways in a box of 5 m around the end, 2.5 m to each
+side: a way that crossed straight ahead 4.4 m off wasn't found, and a way at a slant was. (It's
+that way in iD too.) It went with the extension: an end reaches `reachDist` in every direction.
 
 ### A contract for validators
 

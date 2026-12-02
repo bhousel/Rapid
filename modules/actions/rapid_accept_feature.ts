@@ -3,19 +3,26 @@ import { actionAutofix } from './autofix.ts';
 import { GeoJSONData, OsmEntity, OsmNode, OsmRelation, OsmWay } from '../data/index.ts';
 import { geoMetersToWorld } from '../geo/geom.ts';
 import { Graph } from '../lib/Graph.ts';
-import { projWorldToWgs84, vecLength, vecProject } from '@rapid-sdk/math';
+import { Extent, geoMetersToLat, geoMetersToLon, projWorldToWgs84, vecAdd, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
 import { validateAlmostJunction } from '../validators/almost_junction.ts';
 import { validateCrossingWays } from '../validators/crossing_ways.ts';
 
 import type { Action } from './types.ts';
+import type { AlmostJunctionOptions } from '../validators/almost_junction.ts';
 import type { Context } from '../Context.ts';
-import type { JoinPoint, LineJoins } from '../core/ConflationSystem.ts';
 import type { EntityType, OsmRelationMember, OsmTags } from '../data/types.ts';
+import type { JoinPoint } from '../lib/end_join.ts';
+import type { LineJoins } from '../core/ConflationSystem.ts';
 import type { RapidDataDictionary } from '../lib/index.ts';
+import type { ValidationIssue } from '../lib/ValidationIssue.ts';
 import type { Vec2 } from '@rapid-sdk/math';
 
 /** How close a join's location must be to a segment of the target way to be inserted there, in meters */
 const ON_EDGE_METERS = 0.5;
+/** How far around an accepted line to look for ways whose ends may stop at it, in meters (see `joinEnds`) */
+const END_SEARCH_METERS = 5;
+/** The almost junction validator's options, for the ends of an accepted line (see `joinEnds`) */
+const ACCEPT_END_OPTIONS: Partial<AlmostJunctionOptions> = { sameKind: true };
 
 
 /**
@@ -99,11 +106,51 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
     if (newEntity instanceof OsmWay) {
       if (joins?.start) applyJoin(newEntity.id, 'start', joins.start);
       if (joins?.end) applyJoin(newEntity.id, 'end', joins.end);
+      joinEnds(newEntity.id);
       joinCrossings(newEntity.id);
-      attemptAutoconnect(graph.entity(newEntity.id) as OsmWay, graph);
+      const accepted = graph.hasEntity(newEntity.id);   // (a join can leave nothing of a short way)
+      if (accepted instanceof OsmWay) attemptAutoconnect(accepted, graph);
     }
 
     return graph.commit();
+
+
+    /**
+     * Connects the ends of the newly accepted way to what they stop at, with the fix of the
+     * almost junction validator, if its dataset says that its ends join (`ConflationSettings.joinEnds`)
+     * and the validator is who makes those joins (`ConflationSystem.endJoinsBy`: by default it's
+     * the conflation, which hands them in as `joins`). The joins that were handed in come first:
+     * where the way was cut from a longer line, only the matcher knows what it joins.
+     *
+     * Then the same from the other side: an end of a way nearby that stops at the new way joins
+     * it. The validator checks the ends of the way it's given, so it's given those ways too, and
+     * only what they'd connect to the new way is fixed.
+     * @param  wayID - The newly accepted way
+     */
+    function joinEnds(wayID: EntityID): void {
+      const conflation = context.systems.conflation;
+      const editor = context.systems.editor;
+      if (!conflation?.isEnabled(dataset!) || !dataset!.conflation.joinEnds) return;
+      if (conflation.endJoinsBy !== 'validator' || !editor) return;
+
+      graph.commit();
+      const validator = validateAlmostJunction(context, ACCEPT_END_OPTIONS);
+      actionAutofix([{ entityID: wayID, validator: validator }])(graph);
+
+      const way = graph.hasEntity(wayID) as OsmWay | undefined;
+      const extent = way && graph.extent(way);
+      if (!extent) return;
+      const lat = extent.center()[1];
+      const pad: Vec2 = [geoMetersToLon(END_SEARCH_METERS, lat), geoMetersToLat(END_SEARCH_METERS)];
+      const around = new Extent(vecSubtract(extent.min, pad), vecAdd(extent.max, pad));
+      const nearbyIDs = new Set<EntityID>(editor.waySegments(around, graph).map(segment => segment.wayID));
+      nearbyIDs.delete(wayID);
+
+      // (An issue lists the way, its end node, and the way that the end would connect to.)
+      const reachesNewWay = (issue: ValidationIssue): boolean => issue.entityIds?.[2] === wayID;
+      const targets = [...nearbyIDs].map(nearbyID => ({ entityID: nearbyID, validator: validator }));
+      actionAutofix(targets, reachesNewWay)(graph);
+    }
 
 
     /**

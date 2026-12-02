@@ -123,6 +123,10 @@ describe('ConflationSystem', () => {
     };
     editor = context.systems.editor = new Rapid.EditSystem(context);
     conflation = context.systems.conflation = new Rapid.ConflationSystem(context);
+    // Most of these tests ask what the end of a line joins by looking at its runs, which have
+    // those joins when the conflation is who makes them. (By default it's the almost junction
+    // validator now, when a line is accepted: see "who joins the ends" below.)
+    conflation.endJoinsBy = 'conflation';
 
     // The ranges of lines that the user accepted or ignored, by data ID (see `RapidSystem.actedRanges`)
     acted = new Map();
@@ -2095,6 +2099,63 @@ describe('ConflationSystem', () => {
         assert.isAbove(compared, 300);
         assert.isAbove(reused / compared, 0.5, 'most results are not worked out again');
       });
+    });
+  });
+
+
+  describe('who joins the ends (endJoinsBy)', () => {
+    it('is the almost junction validator, by default', () => {
+      assert.strictEqual(new Rapid.ConflationSystem(context).endJoinsBy, 'validator');
+    });
+
+    it('with the validator, a run has no joins for the ends of its line, and keeps the join at a cut', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [50, 0]], SIDEWALK);
+      osmWay(2, [[100, -20], [100, 20]], SIDEWALK);
+      // Beside w1 for its first 50 m, then new, to an end 0.5 m short of w2.
+      const a = feature('a', [[0, 1.5], [99.5, 1.5]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, a).runs.find(r => r.status === 'unmatched').endJoin.wayID, 'w2');
+
+      conflation.endJoinsBy = 'validator';
+      const run = conflation.getResult(ds, a).runs.find(r => r.status === 'unmatched');
+      assert.strictEqual(run.startJoin.wayID, 'w1');   // where it was cut, only the matcher knows what it joins
+      assert.isUndefined(run.endJoin);                 // the validator joins that end, when the line is accepted
+    });
+
+    it('with the validator, a whole new line is the source line itself: it isn\'t trimmed to its joins', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, -20], [0, 20]], SIDEWALK);
+      const a = feature('a', [[0.5, 0], [40, 0]], CROSSING);
+      assert.isOk(conflation.getResult(ds, a).runs[0].datum);
+
+      conflation.endJoinsBy = 'validator';
+      const result = conflation.getResult(ds, a);
+      assert.strictEqual(result.status, 'unmatched');
+      assert.isUndefined(result.runs[0].datum);
+      assert.isUndefined(conflation.getJoins(ds, a));
+    });
+
+    it('with the validator, a short line that passes one junction is still already mapped', () => {
+      // (As in "a hub connector": what's in reach of its ends says that it's that node.)
+      conflation.endJoinsBy = 'validator';
+      enable([lineRule()]);
+      osmWay(1, [[-14.42, 14.24], [1.18, 1.45]], SIDEWALK);
+      const crossing = new Rapid.OsmWay(context, { id: 'w2', nodes: ['n1-1', 'n2-1'], tags: CROSSING });
+      editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(14.45, 3.89) }), crossing]);
+
+      const a = feature('a', [[0, 0], [0.55, 0.24], [1.87, 1.12], [3.6, 2.91]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+    });
+
+    it('flushes the results when it changes, and not when it\'s set to what it is', () => {
+      let flushes = 0;
+      conflation.on('conflationchange', () => flushes++);
+
+      conflation.endJoinsBy = 'conflation';   // (as these tests set it up)
+      assert.strictEqual(flushes, 0);
+      conflation.endJoinsBy = 'validator';
+      assert.strictEqual(flushes, 1);
+      assert.strictEqual(conflation.endJoinsBy, 'validator');
     });
   });
 

@@ -118,6 +118,7 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
       super(context);
       this.id = 'conflation';
       this.enabled = false;
+      this.endJoinsBy = 'conflation';   // who joins the ends of an accepted line
     }
     isEnabled() {
       return this.enabled;
@@ -173,7 +174,9 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
 
   beforeEach(async () => {
     context.systems.conflation.enabled = false;
+    context.systems.conflation.endJoinsBy = 'conflation';
     context.systems.rapid.catalog.get('mock').conflation.joinCrossings = true;
+    context.systems.rapid.catalog.get('mock').conflation.joinEnds = true;
     context.systems.rapid.autoConnect = true;
     await context.systems.editor.resetAsync();
   });
@@ -455,6 +458,83 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
       assert.sameMembers(graph.parentWays(graph.entity('n6')).map(w => w.id), ['w1', 'w3', way.id]);
       assert.closeTo(graph.entity('n6').loc[0], 0, 1e-9);   // it's on the road now
       assert.lengthOf(way.nodes, 2);
+    });
+  });
+
+
+  describe('joining the ends with the almost junction validator', () => {
+    // A footway `w1` running north at lon 0, and a line of a custom dataset from the east whose
+    // west end stops 2.2 m short of it. (`ConflationSystem.endJoinsBy` says who joins the ends.)
+    const footway = { highway: 'footway' };
+    let dataset;
+
+    beforeEach(() => {
+      dataset = context.systems.rapid.catalog.get('mock');
+      context.systems.conflation.enabled = true;
+      context.systems.conflation.endJoinsBy = 'validator';
+      context.systems.rapid.autoConnect = false;
+      context.services.osm = { isDataLoaded: () => true };   // the validator only looks where the map is loaded
+      context.systems.editor.merge([
+        new Rapid.OsmNode(context, { id: 'n1', loc: [0, -0.001] }),
+        new Rapid.OsmNode(context, { id: 'n2', loc: [0, 0.001] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: footway })
+      ]);
+    });
+
+    function lineOf(id, coordinates, properties) {
+      const geojson = { type: 'Feature', id: id, properties: properties, geometry: { type: 'LineString', coordinates: coordinates } };
+      return new Rapid.GeoJSONData(context, { id: id, spatialID: 'mock', datasetID: 'mock', serviceID: 'mock', geojson: geojson });
+    }
+
+    function acceptLine(datum) {
+      const editor = context.systems.editor;
+      const action = Rapid.actionRapidAcceptFeature(datum);
+      editor.perform(action);
+      editor.commit({ annotation: 'accepted' });
+      const graph = editor.staging.graph;
+      return { graph: graph, way: graph.entity(action.getNewID()) };
+    }
+
+    it('connects an end to the way that it stops at', () => {
+      const { graph, way } = acceptLine(lineOf('a', [[0.00002, 0], [0.001, 0]], footway));
+      assert.deepEqual(graph.entity('w1').nodes, ['n1', way.first(), 'n2']);
+      assert.closeTo(graph.entity(way.first()).loc[0], 0, 1e-9);
+    });
+
+    it('leaves the ends alone when the conflation is who joins them, with no joins handed in', () => {
+      context.systems.conflation.endJoinsBy = 'conflation';
+      const { graph } = acceptLine(lineOf('a', [[0.00002, 0], [0.001, 0]], footway));
+      assert.deepEqual(graph.entity('w1').nodes, ['n1', 'n2']);
+    });
+
+    it('leaves the ends alone when the dataset says that its ends don\'t join', () => {
+      dataset.conflation.joinEnds = false;
+      const { graph } = acceptLine(lineOf('a', [[0.00002, 0], [0.001, 0]], footway));
+      assert.deepEqual(graph.entity('w1').nodes, ['n1', 'n2']);
+    });
+
+    it('doesn\'t put the end of a path on a road', () => {
+      context.systems.editor.merge([
+        new Rapid.OsmNode(context, { id: 'n3', loc: [0.002, -0.001] }),
+        new Rapid.OsmNode(context, { id: 'n4', loc: [0.002, 0.001] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n4'], tags: residential })
+      ]);
+      // from 2.2 m east of the footway to 2.2 m west of the road
+      const { graph, way } = acceptLine(lineOf('a', [[0.00002, 0], [0.00198, 0]], footway));
+      assert.include(graph.entity('w1').nodes, way.first());
+      assert.deepEqual(graph.entity('w2').nodes, ['n3', 'n4']);
+    });
+
+    it('connects the end of a way that is there already, where it stops at the new line', () => {
+      // A line from the north-east, whose end is nowhere near anything
+      const first = acceptLine(lineOf('a', [[0.0005, 0.001], [0.0005, 0.00002]], footway));
+      assert.lengthOf(first.way.nodes, 2);
+
+      // A line along lat 0 that passes 2.2 m south of that end: the end is put on it
+      const { graph, way } = acceptLine(lineOf('b', [[0.0002, 0], [0.001, 0]], footway));
+      const older = graph.entity(first.way.id);
+      assert.include(way.nodes, older.last());
+      assert.lengthOf(way.nodes, 3);
     });
   });
 });

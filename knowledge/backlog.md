@@ -396,13 +396,9 @@ Three things want the same change to what a validator is. Decide it once, before
 `design/validation-system.md` ("Validators as the thing that runs on accept", "A contract for
 validators").
 - ✅ **Options**: `validateX(context, options)` (Dec 2: `almost_junction`, `close_nodes`,
-  `crossing_ways`, `unsquare_way`, `y_shaped_connection`; plain numbers, fixed when the validator
-  is made). So the instance that runs when data is accepted can be bolder than the one behind the
-  Issues pane. First real use: `almost_junction` for the ends of an accepted line (`current.md`,
-  "Joining").
-- **`almost_junction` reaches half as far as it says, straight ahead**: it extends an end 5 m but
-  searches a 5 m box around it (2.5 m to each side). Found Dec 2; left alone, since fixing it
-  changes every mapper's warnings (`design/validation-system.md`, "Options").
+  `crossing_ways`, `unsquare_way`, `y_shaped_connection`; plain data, fixed when the validator
+  is made). So the instance that runs when data is accepted can differ from the one behind the
+  Issues pane: accepting a line runs `almost_junction` with `sameKind`.
 - **Three parts**: detect (plain findings out, reading only spatial searches, "is data loaded
   here" and the schema), present (message and fix buttons, main thread), fix (finding and graph
   to an action). Issues carry closures today, so they can't cross to a worker, and 20 of the 22

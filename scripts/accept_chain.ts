@@ -18,6 +18,8 @@ import { parseArgs, styleText } from 'node:util';
 //   bun run accept-chain --lines-from chain.json       Accept the lines that a run saved with --out, not the nearest ones
 //   bun run accept-chain --fresh                       Reload the tab first
 //   bun run accept-chain --tape ../albany.tape.json    Keep the OSM API's answers in a file, and answer from it
+//   bun run accept-chain --ends conflation             The conflation joins the ends, not the almost junction validator
+//                                                      (`ConflationSystem.endJoinsBy`, for this run only)
 //
 // Why: each line that's accepted becomes an OSM way, and conflation then matches the lines that are
 // left against it. A network is made of lines that begin where another ends, so every accept is a
@@ -87,7 +89,8 @@ const { values } = parseArgs({
     out:   { type: 'string' },
     'lines-from': { type: 'string' },
     fresh: { type: 'boolean', default: false },
-    tape:  { type: 'string' }
+    tape:  { type: 'string' },
+    ends:  { type: 'string' }
   }
 });
 
@@ -102,6 +105,9 @@ if (values.map && ![zoom, lat, lon].every(Number.isFinite)) {
 }
 if (values.order && values.order !== 'walk' && values.order !== 'shuffled') {
   fail(`Unknown --order ${values.order}: it's walk or shuffled.`);
+}
+if (values.ends && values.ends !== 'conflation' && values.ends !== 'validator') {
+  fail(`Unknown --ends ${values.ends}: it's conflation or validator.`);
 }
 const orders: Order[] = values.order ? [values.order as Order] : ['walk', 'shuffled'];
 const numLines = Math.max(1, parseInt(values.lines, 10) || 350);
@@ -135,7 +141,7 @@ await page.waitForFunction(() => (globalThis as any).rapidContext?.systems?.edit
 
 
 // Runs in the page. It's sent there as source, so it can't use anything from this file.
-async function acceptChain(args: { loc: [number, number] | null, zoom: number, numLines: number, lineNames: string[] | null, orders: Order[] }) {
+async function acceptChain(args: { loc: [number, number] | null, zoom: number, numLines: number, lineNames: string[] | null, orders: Order[], ends: string | null }) {
   const Rapid = (globalThis as any).Rapid;
   const context = (globalThis as any).rapidContext;
   const conflation = context.systems.conflation;
@@ -175,6 +181,15 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
     }
   }
 
+  // Who joins the ends of a line, for this run (put back at the end: see `ConflationSystem.endJoinsBy`).
+  // Which lines are entirely new depends on it, so it's set before they're listed.
+  const endJoinsBefore = conflation.endJoinsBy;
+  if (args.ends) conflation.endJoinsBy = args.ends;
+  const failWith = (error: string) => {
+    conflation.endJoinsBy = endJoinsBefore;
+    return { error: error };
+  };
+
   interface Line {
     ds: any;               // its dataset
     datum: any;            // its data
@@ -191,7 +206,7 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
   // 1. The lines that are entirely new, nearest the middle of the view first.
   const center = sdk.projWgs84ToWorld(context.viewport.centerLoc());
   const datasets = [...rapid.datasets.values()].filter((ds: any) => rapid.enabledDatasetIDs.has(ds.id) && conflation.isEnabled(ds));
-  if (!datasets.length) return { error: 'No dataset in this tab is turned on with conflation on.' };
+  if (!datasets.length) return failWith('No dataset in this tab is turned on with conflation on.');
 
   let numLoaded = 0;
   const pool: Line[] = [];
@@ -233,7 +248,7 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
     lines = args.lineNames.map(name => byName.get(name)).filter((line): line is Line => !!line);
     leftOut = args.lineNames.filter(name => !byName.has(name));
   }
-  if (!lines.length) return { error: 'None of those lines is loaded and entirely new in this tab.' };
+  if (!lines.length) return failWith('None of those lines is loaded and entirely new in this tab.');
   const touches = (a: Line, b: Line) => a.ends.some(p => b.ends.some(q => sdk.vecEqual(p, q, SNAP)));
 
   // 2. The two orders.
@@ -480,8 +495,12 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
   };
 
   const rounds: Awaited<ReturnType<typeof run>>[] = [];
-  for (const order of args.orders) {
-    rounds.push(await run(order));
+  try {
+    for (const order of args.orders) {
+      rounds.push(await run(order));
+    }
+  } finally {
+    conflation.endJoinsBy = endJoinsBefore;
   }
 
   const [lon, lat] = context.viewport.centerLoc();
@@ -489,6 +508,7 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
     center: [+lat.toFixed(5), +lon.toFixed(5)],
     datasets: datasets.map((ds: any) => ds.id),
     autoConnect: !!rapid.isPoweruserFeatureEnabled?.('autoConnect'),
+    ends: args.ends ?? endJoinsBefore,
     loaded: numLoaded,
     entirelyNew: pool.length,
     lineNames: lines.map(line => line.name),
@@ -506,7 +526,8 @@ try {
     zoom: zoom,
     numLines: numLines,
     lineNames: linesFrom,
-    orders: orders
+    orders: orders,
+    ends: values.ends ?? null
   });
 } finally {
   if (tape) {
@@ -526,6 +547,9 @@ if (result.error !== undefined) {
   console.log(`Accepting the ${which} (${result.meters.toLocaleString('en')} m), one after another:`);
   if (result.autoConnect) {
     console.log(styleText('yellow', 'The poweruser autoconnect is on in this tab: each accept also runs it.'));
+  }
+  if (result.ends === 'conflation') {
+    console.log(styleText('yellow', 'The conflation joins the ends of each line, not the almost junction validator.'));
   }
   if (result.leftOut.length) {
     console.log(styleText('yellow', `${result.leftOut.length} more of that file's lines aren't loaded, or aren't entirely new in this tab, and were left out. See --list.`));

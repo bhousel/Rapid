@@ -1622,12 +1622,98 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   less. In order:
   1. ✅ Crossings are the crossing ways validator's, with no rules (Dec 2).
   2. ✅ The table of join rules is gone. Ends are still found here, by constants (Dec 2).
-  3. Next: what `endJoinAt` does moves into the almost-junction validator piece by piece, behind
-     options, each piece measured with the accept chain, until "validators only" below matches
-     "as built". (Validators take options since Dec 2, and this one has its two distances as
-     options. The new behavior isn't started.)
-  4. Then `endJoinAt` and the networks are deleted from `ConflationSystem`, which is left saying
-     what's the same and where a line is cut.
+  3. ✅ The almost-junction validator joins the ends of an accepted line (Dec 2). It finds what
+     an end connects to with the function that the conflation used (`findEndJoin`, in
+     `lib/end_join.ts`), for mappers' own lines too: looking straight ahead is gone.
+  4. Next: take out the conflation's own way of joining ends, which is still there behind a
+     switch (`ConflationSystem.endJoinsBy = 'conflation'`), with the trimming of runs to their
+     end joins and the tests that ask about joins by looking at runs. **The conflation keeps
+     calling `findEndJoin` for one thing** (below), so the networks stay too, as a matching rule.
+
+  **What changed for someone accepting lines** (Dec 2, with step 3):
+  - A line's ends are connected when it's accepted, by the validator's fix, with
+    `{ sameKind: true }` and its default reach of 3 m. Then the same fix runs for the ways around
+    the new one, for the ends of theirs that stop at it.
+  - Before it's accepted, a whole new line is drawn and selected as it is in the dataset: it isn't
+    trimmed to what its ends will join (a meter at most, where it goes past a way), and the debug
+    view has no circle or dot at its ends. Cuts are as they were. Showing what an accept will do
+    is the dry run's job, which isn't built (below).
+  - `rapidContext.systems.conflation.endJoinsBy = 'conflation'` in the console is the old way,
+    until step 4.
+
+  **What "the conflation keeps the finder" means.** `findEndJoin` answers "what is within reach
+  of this end?". Two different things ask that:
+  - *Joining*: "connect this end to it." That's the validator's now.
+  - *Matching*: "is this whole line just a node, or a segment, that's already there?" Where OSM
+    has a corner as one node, this dataset draws it as a few connectors of a meter or two, and
+    has segments of a few centimeters where lines meet. Such a line has both its ends in reach
+    of the same node (or of the two nodes of one segment), so it adds nothing, and it's shown as
+    already mapped, not offered: 15 of the 349 lines. That has to be known when the line is
+    drawn, before anyone accepts it, so the conflation still calls `findEndJoin` for it.
+    Without it those 15 are offered and accepted as ways of a few centimeters ("+ the probe" in
+    the table is this check, kept on).
+  - (Bryan, Dec 2, not decided: maybe lines of a few centimeters should just be thrown out as bad
+    input. A user can hardly select one, and the joining closes the gap it leaves. That would
+    cover the segments, not the connectors of a meter or two.)
+
+  **Step 3, as measured.** The 349 lines, with the conflation joining the ends ("as built"),
+  and with the validator joining them, each piece added to the ones before it (walk / shuffled).
+  `bun run accept-chain` measures the default, and `--ends conflation` the old way.
+
+  | | As built | Validator, no options | + same kind | + both sides, no doubling | + the probe | + look around | and no looking ahead | + trim | + one end per spot (the default now) |
+  |---|---|---|---|---|---|---|---|---|---|
+  | whole | 331 / 328 | 339 / 336 | 344 / 341 | 344 / 339 | 331 / 332 | 330 / 328 | 331 / 328 | 331 / 329 | 331 / 328 |
+  | eaten or vanished (1 m or more) | 3 / 10 | 8 / 11 | 3 / 6 | 3 / 8 | 3 / 8 | 4 / 10 | 3 / 10 | 3 / 9 | 3 / 10 |
+  | under 1 m, already mapped | 15 / 11 | 2 / 2 | 2 / 2 | 2 / 2 | 15 / 9 | 15 / 11 | 15 / 11 | 15 / 11 | 15 / 11 |
+  | touching pairs with two nodes | 3 / 7 | 16 / 11 | 14 / 8 | 12 / 8 | 8 / 7 | 7 / 5 | 7 / 5 | 5 / 7 | 3 / 7 |
+  | gaps in what was accepted | 0 / 0 | 1 / 1 | 1 / 0 | 1 / 0 | 8 / 3 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+  | loops, doubled, added nothing | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 2 / 1 | 2 / 1 | 0 / 0 | 0 / 0 |
+  | issues after | 103 / 101 | 92 / 96 | 109 / 112 | 103 / 104 | 108 / 106 | 105 / 102 | 107 / 104 | 100 / 95 | 98 / 95 |
+  | almost junction | 16 / 16 | 6 / 7 | 19 / 19 | 14 / 15 | 15 / 15 | 13 / 14 | 14 / 15 | 8 / 9 | 9 / 9 |
+  | crossing ways, highway × highway | 1 / 0 | 2 / 3 | 2 / 3 | 0 / 1 | 0 / 1 | 3 / 2 | 3 / 2 | 1 / 0 | 1 / 0 |
+  | duplicate segments | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 4 / 0 | 4 / 0 | 4 / 0 | 0 / 0 |
+
+  - *Same network* (`sameKind`) takes the ends off the roads: no more lines eaten by a
+    neighbor that was pulled onto a driveway. The almost junctions that are left are the ends that
+    stop short of a road, as built.
+  - *Both sides* joins the end of an older way that stops at the new one (no almost junction
+    between two new ways is left). It made 3 doubled segments, which is why the fix now refuses a
+    connection that would lay an end's own segment along one that's there, or fold a way of two
+    or three nodes onto itself. That guard is in the validator for everyone: such an end isn't
+    reported either.
+  - *The probe* is the conflation still asking what's in reach of a short line's ends. Alone it
+    opens gaps: a line that's "that node" is gone, and its neighbors' ends don't reach each other
+    by looking straight ahead.
+  - *Look around* is the validator calling the same `findEndJoin` that the
+    conflation calls. The gaps close, and the chain is the built one within a line or two.
+  - *No looking ahead*: the old `canConnectByExtend` isn't run as well. The lines of the walk
+    arrive exactly as built: what the extension added beyond 3 m was one more line eaten. It's
+    deleted now, with its options.
+  - *Trim*: where a way goes a little past what its end connects to, the fix drops the nodes in
+    the stretch that's past it (if nothing else uses them and they say nothing; otherwise it's
+    no almost junction, and a mapper's call). Before this, the end was moved back onto the way
+    it joins and the stretch before it still crossed that way, and the crossing ways fix then
+    merged its new node with the end's: the loops, the accept that added nothing, and two of
+    the crossings.
+  - *One end per spot* (Dec 2, from ODOT sidewalk `7860_1`, which Bryan accepted though it's
+    already mapped: 2.3 m, running 0.4 m past the end of an OSM sidewalk and beside its first
+    step). Its far end, 1.9 m from that way's end node, was connected there, and the way turned
+    around; its near end found nothing, since the way runs along it. Three rules, in
+    `findEndJoin` and the validator:
+    - A way whose own end is within snapping distance (1 m) of the line's end doesn't "run
+      along" the line there: that's where the two meet. So the near end connects, and the step
+      past the way's end is trimmed.
+    - The two ends of a way don't both connect at one spot (the same node, or two points of one
+      way closer together than an end reaches): only the nearer one does.
+    - An end doesn't connect to a spot that the way's other end is nearer to, whether or not
+      that end connects.
+
+    With these the chain is the built one line for line, and the duplicate segments are gone:
+    the crossing fix made them when a short way had been folded this way first. So nothing
+    is left that the old way did better, on these 349 lines.
+  - *For mappers*: on the 762 highways loaded around the test area, the old validator reported
+    nothing, and the new one reports 2 ends: a sidewalk that stops 1.6 m from a crossing, and
+    one that stops 2.4 m from another sidewalk. Neither was straight ahead of its end.
 
   The validator side of this (options, a contract for validators that others register, workers) is
   in [`validation-system.md`](validation-system.md), under "Where this is heading".

@@ -157,14 +157,22 @@ that is missing, and join it to the part that exists.*
   **Validators take options** (Dec 2): `validateX(context, options)`, plain numbers, fixed when
   the validator is made (`design/validation-system.md`, "Options"). `ValidationSystem` makes
   `unsquare_way` with the user's threshold, and again when the setting changes.
-  **Next, to think through with Bryan before starting** (step 3 of "Joining, what's next" in the
-  conflation doc): the almost-junction validator learns what `endJoinAt` does, behind new options,
-  measured piece by piece with the accept chain, and then conflation's own end finder goes. The
-  list of what the validator lacks, with numbers, is there. Open in it: the 10 ends in 349 lines
-  that stop short of a road (leave them to the Issues pane?), and a match-time rule for lines
-  under 1 m. The validator side (options, a contract for validators that others register as in
-  PR #5, workers) is in `design/validation-system.md`, "Where this is heading". Autoconnect
-  stays for the datasets that aren't matched in the browser.
+  **The almost-junction validator joins the ends of an accepted line** (Dec 2; step 3 of
+  "Joining, what's next" in the conflation doc, with a table of each piece measured). It finds
+  what an end connects to with the conflation's finder, now shared (`lib/end_join.ts`,
+  `findEndJoin`), for mappers' own lines too: 3 m all around, a node before a new one, a trim of
+  what's past the join, and no more looking straight ahead. Accepting passes `sameKind` (a path
+  joins paths, a road joins roads) and runs it for the ways around the new one too. The chain is
+  the built one line for line (331/2/1 walk, 328/2/8 shuffled), with fewer issues left (98/95
+  for 103/101; almost junctions 16 → 9). Only the nearer end of a short way connects to a spot
+  that both its ends reach (ODOT `7860_1`).
+  Not shown before accepting anymore: the trim at a line's ends, and the debug view's dots there.
+  **Next (step 4):** take out the conflation's own end joins, which are still there behind
+  `ConflationSystem.endJoinsBy = 'conflation'` (and most of its tests ask about joins that way).
+  The conflation keeps calling the finder to tell that a short line is a node already there.
+  Open: lines of a few centimeters as bad input to throw out (Bryan, not decided); the 10 ends
+  in 349 lines that stop short of a road (left to the Issues pane); a dry run to show what an
+  accept will do.
 - **Open questions** (in the doc): require a data mapping or only warn; lock `isID` once the user has
   acted on a dataset (`design/rapid-system.md`).
 - Stable IDs and acted ranges haven't been tried in the browser yet.
