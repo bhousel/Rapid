@@ -32,7 +32,7 @@ describe('operations are disabled where the OSM data is not merged yet', () => {
       editor: editor,
       l10n: { t: id => id, displayLabel: () => '', displayName: () => '', isRTL: () => false, initAsync: () => Promise.resolve(), on: noop },
       map: { centerEase: noop },
-      settings: { get: () => 'true' },   // (large edits allowed: this isn't about how much is in view)
+      rapid: { isPoweruserFeatureEnabled: () => true },   // (large edits allowed: this isn't about how much is in view)
       spatial: new Rapid.SpatialSystem(context),
       storage: new Rapid.MockSystem(context)
     };

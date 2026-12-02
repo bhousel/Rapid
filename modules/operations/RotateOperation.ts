@@ -62,7 +62,7 @@ export class RotateOperation extends AbstractOperation {
   public disabled(): string | false {
     const context = this.context;
     const editor = context.systems.editor!;
-    const settings = context.systems.settings;
+    const rapid = context.systems.rapid;
     const viewport = context.viewport;
 
     const graph = editor.staging.graph;
@@ -84,7 +84,7 @@ export class RotateOperation extends AbstractOperation {
 
     // If the selection is not 80% contained in view
     function tooLarge(): boolean {
-      const allowLargeEdits = settings?.get('poweruser.allowLargeEdits') === 'true';
+      const allowLargeEdits = rapid?.isPoweruserFeatureEnabled('allowLargeEdits') ?? false;
       return !allowLargeEdits && extent.percentContainedIn(viewport.visibleExtent()) < 0.8;
     }
 

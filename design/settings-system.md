@@ -401,7 +401,8 @@ system responsible for them and use **camelCase** leaf names:
 - `preset_recents` -> `schema.presetRecents`
 - `preferences.privacy.thirdpartyicons` -> `ui.privacy.thirdPartyIcons`
 - `prefs.mouse_wheel.interaction` -> `ui.mouseWheelInteraction`
-- `rapid-internal-feature.*` -> `poweruser.*` (active flags) / `poweruser.was.*` (backups)
+- `rapid-internal-feature.*` -> `poweruser.*` (active flags) / `poweruser.was.*` (backups; retired in
+  December 2026, see "Poweruser features" in `design/rapid-system.md`)
 - `validate-what` / `validate-where` / `validate-square-degrees` / `validate-disabledRules`
   -> `validator.what` / `validator.where` / `validator.squareDegrees` / `validator.disabledRules`
 - `disabled-features` -> `filters.disabledFilters`
@@ -539,8 +540,8 @@ Of the 40 paths in `SettingsSystem` today, only about 15 are settings. Sorted by
 
 | Kind | Paths today |
 |---|---|
-| **Settings** | `map.areaFill`, `imagery.opacity`, `imagery.favorites`, `filters.disabledFilters`, `validator.*`, `poweruser.*` (not `poweruser.was.*`), `ui.privacy.thirdPartyIcons`, `ui.mouseWheelInteraction` |
-| **State** | `ui.saw*`, `ui.walkthrough.*`, `ui.inspector.*`, `ui.disclosure.*`, `ui.entityIssues.*`, `ui.restrictions.*`, `ui.rawTagEditorView`, `ui.customData.url`, `imagery.lastUsed*`, `map.areaFillToggle`, `schema.presetRecents`, `rapid.addedDatasetIDs`, `rapid.enabledDatasetIDs`, `layers.enabled`, `poweruser.was.*` |
+| **Settings** | `map.areaFill`, `imagery.opacity`, `imagery.favorites`, `filters.disabledFilters`, `validator.*`, `poweruser.*`, `ui.privacy.thirdPartyIcons`, `ui.mouseWheelInteraction` |
+| **State** | `ui.saw*`, `ui.walkthrough.*`, `ui.inspector.*`, `ui.disclosure.*`, `ui.entityIssues.*`, `ui.restrictions.*`, `ui.rawTagEditorView`, `ui.customData.url`, `imagery.lastUsed*`, `map.areaFillToggle`, `schema.presetRecents`, `rapid.addedDatasetIDs`, `rapid.enabledDatasetIDs`, `layers.enabled` |
 | **Collections** | `imagery.custom[0].template` (a user imagery source), and the `DatabaseSystem` `datasets` store (the user's own datasets, and their changes to other datasets; formerly `rapid.dataset.<id>`) |
 
 How it works:
@@ -809,7 +810,8 @@ Highlights:
 - Imagery: custom template, favorites, last-used (+toggle), opacity.
 - Schema: preset recents, now stored as a native array (no `JSON.stringify`).
 - Validator: `validator.what` / `where` / `squareDegrees` / `disabledRules`.
-- Poweruser: all `rapid-internal-feature.*` flags → `poweruser.*`; `.was.` backups → `poweruser.was.*`.
+- Poweruser: all `rapid-internal-feature.*` flags → `poweruser.*`; `.was.` backups → `poweruser.was.*`
+  (retired in December 2026).
 - Filters / Map: `filters.disabledFilters`, `map.areaFill` / `map.areaFillToggle`.
 - UI: splash/whatsnew/version flags, walkthrough progress, inspector width/collapsed,
   mouse-wheel interaction, third-party-icon privacy, raw-tag-editor view, disclosure state,

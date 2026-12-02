@@ -8,6 +8,7 @@ import { validateAlmostJunction } from '../validators/almost_junction.ts';
 import { validateCrossingWays } from '../validators/crossing_ways.ts';
 
 import type { Action } from './types.ts';
+import type { AutofixTarget } from './autofix.ts';
 import type { Context } from '../Context.ts';
 import type { JoinPoint, LineJoins } from '../core/ConflationSystem.ts';
 import type { EntityType, OsmRelationMember, OsmTags } from '../data/types.ts';
@@ -286,18 +287,18 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
 
 
     /**
-     * After adding a way, automatically connect it to existing features.
+     * After adding a way, automatically connect it to existing features (the `autoConnect`
+     * poweruser feature).
      * @param  way   - the newly accepted OsmWay
      * @param  graph - the current Graph
      */
     function attemptAutoconnect(way: OsmWay, graph: Graph): void {
       const context = graph.context;
+      const conflation = context.systems.conflation;
       const rapid = context.systems.rapid;
       const spatial = context.systems.spatial;
-      const settings = context.systems.settings;
 
-      const doAutoconnect = settings?.get('poweruser.autoConnect') === 'true';
-      if (!doAutoconnect || !rapid || !spatial) return;
+      if (!rapid?.isPoweruserFeatureEnabled('autoConnect') || !spatial) return;
 
       graph = graph.commit();
 
@@ -330,10 +331,17 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
 
       // 2. Run the validator for almost junction and autofix whatever it found,
       // 3. then the validator for crossing ways, on the way as the first fixes left it.
-      actionAutofix([
-        { entityID: way.id, validator: validateAlmostJunction(context) },
-        { entityID: way.id, validator: validateCrossingWays(context) }
-      ])(graph);
+      // With conflation on for the dataset, step 2 is left out: where the way's ends connect is the
+      // conflation's to say (`joins`, by the dataset's rules). The almost junction fix knows none of
+      // those rules. It moves a free end up to 5 m onto any highway it points at: a sidewalk's end
+      // into the street beside it, or over the first meters of the next line of the dataset.
+      const isConflated = !!dataset && !!conflation?.isEnabled(dataset);
+      const fixes: AutofixTarget[] = [];
+      if (!isConflated) {
+        fixes.push({ entityID: way.id, validator: validateAlmostJunction(context) });
+      }
+      fixes.push({ entityID: way.id, validator: validateCrossingWays(context) });
+      actionAutofix(fixes)(graph);
     }
 
   }) as RapidAcceptAction;

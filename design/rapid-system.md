@@ -92,7 +92,8 @@ already loaded isn't fetched again.
   what `dataset_ids=` means now, so old links land here and are skipped.)
 - `dataset_ids=`: datasetIDs to enable. If present, it takes the place of the saved lists, and
   Rapid keeps it up to date as the user changes them.
-- `poweruser=true`: remembered for the session (`hadPoweruser()`).
+- `poweruser=true`: remembered for the session (`hadPoweruser()`). The poweruser features apply only
+  while it's there (see "Poweruser features" under Decisions).
 
 ## Feature IDs
 
@@ -210,6 +211,20 @@ Things to decide when this is built:
 - **The conflation rules of every dataset can be changed**, including datasets from services, whose
   server-side conflation is buggy and being shut down. `conflated` is the on/off switch: the user
   can switch it off to see the raw data, then on again to see the result of the rules.
+- **Poweruser features apply only while poweruser mode is on** (Dec 1 2026). The user's choice for
+  each feature is a `poweruser.*` setting (`autoConnect`, `allowLargeEdits`, …), set in
+  `UiRapidPowerUserFeatures`. Code that has such a feature asks
+  `isPoweruserFeatureEnabled(featureFlag)`, which is the setting and `poweruser=true` together. It
+  doesn't read the setting.
+  - Before, the settings themselves were meant to be absent while poweruser mode was off: the modal
+    moved them to `poweruser.was.*` and back when the URL changed. Since August 2026 it only did
+    that while it was open, so it never did, and every feature a user had once turned on stayed on
+    without `poweruser=true`. (Found when autoconnect was changing ways accepted in a tab that
+    wasn't in poweruser mode.)
+  - Moving them can't work now that they sync to the user's OSM account: a browser with poweruser
+    mode off would remove them, the removal would sync, and the user's other browsers would lose
+    them while in poweruser mode. So the settings stay put, as the user's choices, and
+    `poweruser.was.*` is retired.
 
 ## Next
 

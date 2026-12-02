@@ -731,6 +731,22 @@ export class RapidSystem extends AbstractSystem {
     return urlhash?.getParam('poweruser') === 'true';
   }
 
+  /**
+   * Returns `true` if a poweruser feature applies right now: the user has turned it on, and
+   * poweruser mode is on. The user's choice for each feature is kept in the `poweruser.*` settings.
+   * Those sync to the user's other browsers, where poweruser mode may be off, so a setting alone
+   * doesn't say whether its feature applies: code that has a poweruser feature asks here, and
+   * doesn't read the setting.
+   * @param  featureFlag - The feature, e.g. `autoConnect` (see `UiRapidPowerUserFeatures`)
+   * @return `true` if the feature is turned on and poweruser mode is on
+   */
+  public isPoweruserFeatureEnabled(featureFlag: string): boolean {
+    const context = this.context;
+    const settings = context.systems.settings;
+
+    return this.isPoweruser() && settings?.get(`poweruser.${featureFlag}`) === 'true';
+  }
+
 
   /**
    * Computes and stores the task extent from a parsed GPX document.

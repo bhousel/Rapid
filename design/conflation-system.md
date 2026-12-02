@@ -928,7 +928,11 @@ by then. **`sameKeys` applies to joining, not just matching:** a sidewalk rule w
 stream doesn't join the stream (found on real data). The flip side: with `sameKeys` of
 `['highway', 'footway']`, a crossing won't join the sidewalks at its ends either; joining them takes
 a second rule. It does for these datasets what the optional autoconnect step (a power-user setting) does
-only for exactly matching nodes and validator fixes; autoconnect still runs afterwards if enabled.
+only for exactly matching nodes and validator fixes. **With conflation on for the dataset, autoconnect
+leaves the ends alone** (Dec 1 2026): if it's enabled it still adds a node where the accepted way
+crosses another, but it doesn't run the almost-junction fix. That fix knows none of the rules. It moves
+a free end up to 5 m onto any highway it points at, and it was most of what accepting line after line
+still got wrong (see "Accepting line after line: what's left").
 **An existing node comes first, and the best one is the one the end is heading for** (Dec 1 2026).
 Of the nodes within `sameDist` of the end (on ways the rule allows), the end joins the nearest,
 where a node counts as further away the more it's off the direction the line leaves in: straight
@@ -1347,20 +1351,37 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   allowed target counts as already mapped. Since Nov 30 2026 that's only lines under 1 m (a 2 m
   curb-ramp connector off the side of a sidewalk has a heading, and is new). Left: the ones under a
   meter, which could be told apart by tags with `sameKeys` or `target.props`.
-- **Accepting line after line: what's left.** Of 350 lines accepted in turn (see "Measured by
-  accepting lines one after another"), 16 of a meter or more still arrived eaten or gone on Nov 30,
-  and 9 do since samples look across the line (Dec 1: 5 of them the other dataset, 4 a piece of
-  the same dataset; the 3.6 m piece is whole now). None leaves
-  a hole (the lines around each are connected), so this is about geometry that's lost or simplified.
-  The groups, as counted on Nov 30:
-  - *The other dataset* (10): a crossing's end beside a sidewalk just accepted, or the reverse.
-    The "defining key" question above.
-  - *A join moved the neighbor's end* (5). An accepted line's end can be pulled up to `sameDist`
-    onto a node or a junction, and trimmed back along itself to get there (ends moved 1.2 to 4.7 m).
-    The stretched way then lies over the first meters of the next piece, which match it, rightly,
-    and under 3 m of what's left is absorbed. Idea: pull an end less far when a piece of the same
-    dataset begins there.
-  - *One 3.6 m piece at a right angle* to the way it touches, matched at its middle sample.
+- **Accepting line after line: what's left.** Of 349 lines accepted in turn (see "Measured by
+  accepting lines one after another"), 9 of a meter or more arrived eaten or gone on the walk, and 14
+  shuffled (Dec 1 2026); 3 and 10 since the first cause below was fixed. None leaves a hole (the
+  lines around each are connected), so this is about geometry that's lost or simplified. There were
+  three causes, told apart on Dec 1 by replaying the chain with `poweruser.autoConnect` off, and by
+  accepting pairs of lines alone:
+  - *The accept action's autoconnect* (walk: 5 of the 7 eaten and 1 of the 2 gone; shuffled: 4 of
+    the 6 eaten). **Fixed Dec 1 2026.** After a way was accepted, `actionRapidAcceptFeature` ran the
+    almost-junction fix on it, which moves a free end up to 5 m onto whatever highway it points at.
+    That isn't a conflation join, and none of the join rules apply to it. Of the 349 lines, each
+    accepted alone, it moved 33 ends: 26 onto a service road, 6 onto a street's centerline, 1 onto
+    a sidewalk. The service roads were mostly harmless: a sidewalk that the dataset splits at a
+    driveway's edge was pulled to the driveway's centerline, over the first meters of the piece
+    that goes on across it, and that piece was then cut to begin there. The streets were not: at
+    13th Avenue SE and Jackson Street SE the end of a sidewalk at the corner was pulled into the
+    roadway, and the pieces around the corner were absorbed. Two things were wrong. The fix ran
+    for datasets whose ends the conflation joins: it's left out for those now, and the node that
+    autoconnect adds where an accepted way crosses a road is kept (68 of them over the 349 lines).
+    And autoconnect is a poweruser feature that was running with poweruser mode off (see
+    `RapidSystem.isPoweruserFeatureEnabled`, and "Poweruser features" in `design/rapid-system.md`).
+  - *A stub bridged by an end join* (shuffled: at least 4 of the 8 gone, the four that were traced;
+    none on the walk). A piece of 1.6 to 2.7 m between two longer lines. When both neighbors are
+    accepted before it, the second one's end finds the first one's end node within `sameDist` and
+    joins it, across the stub. The stub then lies along that stretched segment, and is already
+    mapped. Walking the network accepts the stub before its second neighbor, so it doesn't happen
+    there. Idea: pull an end less far when a piece of the same dataset begins there.
+  - *The other dataset* (3 on the walk): a crossing's end beside a sidewalk just accepted, or the
+    reverse, where both cover the same pavement (see "Not done, and why: counting a sibling kind
+    only where the two cover most of each other").
+  - Until Dec 1 these notes put the first group down to joins ("a join moved the neighbor's end").
+    The ends that moved further than `sameDist` were the sign that it wasn't.
   - Considered, not done: never matching a line against ways accepted from its own dataset in this
     session. It would cover the second group, but only until the session ends (tomorrow the same ways
     are plain OSM data), and where a join has bridged the gap that a stub fills, the stub would stay

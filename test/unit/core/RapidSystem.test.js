@@ -202,6 +202,33 @@ describe('RapidSystem', () => {
       });
     });
 
+    describe('isPoweruserFeatureEnabled', () => {
+      const settings = context.systems.settings;
+
+      afterEach(() => {
+        _currParams.delete('poweruser');
+        settings.unset('poweruser.autoConnect');
+      });
+
+      it('is true for a feature that is turned on, while poweruser mode is on', () => {
+        _currParams.set('poweruser', 'true');
+        settings.set('poweruser.autoConnect', 'true');
+        assert.isTrue(_rapid.isPoweruserFeatureEnabled('autoConnect'));
+      });
+
+      it('is false while poweruser mode is off, whatever the setting says', () => {
+        settings.set('poweruser.autoConnect', 'true');
+        assert.isFalse(_rapid.isPoweruserFeatureEnabled('autoConnect'));
+      });
+
+      it('is false for a feature that is turned off', () => {
+        _currParams.set('poweruser', 'true');
+        settings.set('poweruser.autoConnect', 'false');
+        assert.isFalse(_rapid.isPoweruserFeatureEnabled('autoConnect'));
+        assert.isFalse(_rapid.isPoweruserFeatureEnabled('showAutoFix'));   // never set
+      });
+    });
+
 
     describe('dataset management', () => {
       beforeEach(() => {

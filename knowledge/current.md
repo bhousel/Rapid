@@ -88,6 +88,14 @@ that is missing, and join it to the part that exists.*
   to be about as near as the point straight across. And two joins on one segment of a way, with the
   line beside it, don't both stand: that was accepted as a second way along the segment (design doc,
   "Accepting and joining"; the accept chain counts these as `doubled`).
+- **Autoconnect leaves the ends of a conflated dataset's lines alone, and poweruser features need
+  poweruser mode** (Dec 1, `conflation-followups`): most of what accepting line after line still
+  got wrong was the accept action's almost-junction fix, not a join (it moves a free end up to 5 m
+  onto any highway: a sidewalk's end into the street at 13th Avenue SE and Jackson Street SE).
+  It's left out when conflation is on for the dataset; the crossing nodes are kept. It was also
+  running with poweruser mode off: nothing moved the `poweruser.*` settings away any more. Code
+  now asks `rapid.isPoweruserFeatureEnabled()` (design docs: conflation "Accepting line after
+  line", rapid-system "Decisions").
 - **At a cut, a junction of the matched way comes before a new node** (Dec 1,
   `conflation-followups`): this is what the hooked ends needed. A sidewalk that turns a corner
   beside a crossing's first meters is cut there (those meters are the crossing's, rightly), and

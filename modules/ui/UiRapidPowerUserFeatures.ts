@@ -9,6 +9,10 @@ import type { D3EnterSelection, D3Selection } from 'd3-selection';
  * `UiRapidPowerUserFeatures` is a Modal that allows the user to toggle on and off poweruser features.
  * It is shown by clicking the "Beta" button in the top menu, if `&poweruser=true` is in the url.
  *
+ * The checkboxes are the user's choices, kept in the `poweruser.*` settings. A choice only has an
+ * effect while poweruser mode is on: code that has a poweruser feature asks
+ * `RapidSystem.isPoweruserFeatureEnabled()`, and doesn't read the setting.
+ *
  * Events available:
  * - `done`:  Fires when the user is finished and they are closing this Modal
  */
@@ -38,9 +42,11 @@ export class UiRapidPowerUserFeatures extends EventEmitter {
       'allowLargeEdits'
     ];
 
-    // The flags follow the user to other browsers (but not the `poweruser.was.*` backups)
+    // The flags follow the user to other browsers, where poweruser mode may be off.
     settings?.registerSync(this._featureFlags.map(featureFlag => `poweruser.${featureFlag}`));
-    settings?.registerLocal('poweruser.was');
+    // The flags used to be moved to `poweruser.was.*` while poweruser mode was off. That can't work
+    // with flags that sync: moving them in one browser removed them from the user's others.
+    settings?.unregister('poweruser.was');
 
     // Child components
     this.Modal = null;
@@ -53,7 +59,6 @@ export class UiRapidPowerUserFeatures extends EventEmitter {
     this.render = this.render.bind(this);
     this.rerender = () => this.render();
     this.renderFeatures = this.renderFeatures.bind(this);
-    this.updateFeatureFlags = this.updateFeatureFlags.bind(this);
     this.isFeatureEnabled = this.isFeatureEnabled.bind(this);
     this.toggleFeature = this.toggleFeature.bind(this);
   }
@@ -66,11 +71,8 @@ export class UiRapidPowerUserFeatures extends EventEmitter {
   public show(): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
-    const urlhash = context.systems.urlhash!;
 
     if (this.Modal?.isShown) return;  // already showing
-
-    this.updateFeatureFlags();
 
     this.Modal = new UiModal(context).show();
 
@@ -84,7 +86,6 @@ export class UiRapidPowerUserFeatures extends EventEmitter {
 
     // Setup event handlers
     l10n.on('localechange', this.rerender);
-    urlhash.on('hashchange', this.updateFeatureFlags);
   }
 
 
@@ -105,13 +106,11 @@ export class UiRapidPowerUserFeatures extends EventEmitter {
   protected _done(): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
-    const urlhash = context.systems.urlhash!;
 
     this.emit('done');
     this.Modal = null;
 
     l10n.off('localechange', this.rerender);
-    urlhash.off('hashchange', this.updateFeatureFlags);
   }
 
 
@@ -275,47 +274,10 @@ export class UiRapidPowerUserFeatures extends EventEmitter {
 
 
   /**
-   * On any change in poweruser setting, update the storage for the flags.
-   * If user is not currently a poweruser, move all the feature flags to a different storage space.
-   * @param  currParams   Map(key -> value) of the current hash parameters
-   * @param  prevParams   Map(key -> value) of the previous hash parameters
-   */
-  public updateFeatureFlags(currParams?: Map<string, string>, prevParams?: Map<string, string>): void {
-    let needsUpdate = true;
-    if (currParams && prevParams) {
-      needsUpdate = currParams.get('poweruser') !== prevParams.get('poweruser');
-    }
-    if (!needsUpdate) return;
-
-    const context = this.context;
-    const urlhash = context.systems.urlhash!;
-    const settings = context.systems.settings;
-
-    const isPowerUser = urlhash.getParam('poweruser') === 'true';
-    if (!isPowerUser) {
-      for (const featureFlag of this._featureFlags) {
-        const val = settings?.get(`poweruser.${featureFlag}`);
-        if (val) {
-          settings?.set(`poweruser.was.${featureFlag}`, val);
-          settings?.unset(`poweruser.${featureFlag}`);
-        }
-      }
-    } else {
-      for (const featureFlag of this._featureFlags) {
-        const val = settings?.get(`poweruser.was.${featureFlag}`);
-        if (val) {
-          settings?.set(`poweruser.${featureFlag}`, val);
-          settings?.unset(`poweruser.was.${featureFlag}`);
-        }
-      }
-    }
-  }
-
-
-  /**
-   * Test whether the given feature flag is enabled.
+   * Test whether the user has turned on the given feature flag (what its checkbox shows).
+   * Whether the feature applies also depends on poweruser mode: see `RapidSystem.isPoweruserFeatureEnabled()`.
    * @param   featureFlag - the feature flag to test
-   * @return  `true` if the flag is enabled, `false` if not
+   * @return  `true` if the flag is turned on, `false` if not
    */
   public isFeatureEnabled(featureFlag: string): boolean {
     const settings = this.context.systems.settings;

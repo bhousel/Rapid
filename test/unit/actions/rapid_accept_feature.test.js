@@ -96,7 +96,8 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
     }
   }
 
-  // Just what the action uses: the dataset catalog, and what was accepted or ignored already
+  // Just what the action uses: the dataset catalog, what was accepted or ignored already,
+  // and whether the `autoConnect` poweruser feature is on
   class MockRapid extends Rapid.MockSystem {
     constructor(context) {
       super(context);
@@ -104,6 +105,22 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
       this.catalog = new Map();
       this.acceptIDs = new Set();
       this.ignoreIDs = new Set();
+      this.autoConnect = true;
+    }
+    isPoweruserFeatureEnabled(featureFlag) {
+      return this.autoConnect && featureFlag === 'autoConnect';
+    }
+  }
+
+  // Just what the action uses: whether conflation is on for the dataset
+  class MockConflation extends Rapid.MockSystem {
+    constructor(context) {
+      super(context);
+      this.id = 'conflation';
+      this.enabled = false;
+    }
+    isEnabled() {
+      return this.enabled;
     }
   }
 
@@ -112,8 +129,8 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
       super(context);
       this.id = 'settings';
     }
-    get(k) {
-      return (k === 'poweruser.autoConnect') ? 'true' : undefined;
+    get() {
+      return undefined;
     }
     set() {}
     registerLocal() {}
@@ -123,6 +140,7 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
 
   const context = new Rapid.MockContext();
   context.systems = {
+    conflation: new MockConflation(context),
     editor:   new Rapid.EditSystem(context),
     l10n:     new Rapid.LocalizationSystem(context),
     rapid:    new MockRapid(context),
@@ -154,6 +172,8 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
   });
 
   beforeEach(async () => {
+    context.systems.conflation.enabled = false;
+    context.systems.rapid.autoConnect = true;
     await context.systems.editor.resetAsync();
   });
 
@@ -189,6 +209,71 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
     const { graph, way } = accept();
     assert.strictEqual(way.last(), 'n2');
     assert.sameMembers(graph.parentWays(graph.entity('n2')).map(w => w.id), [way.id, 'w1']);
+  });
+
+
+  it('connects nothing when the autoConnect poweruser feature is off', () => {
+    context.systems.rapid.autoConnect = false;
+
+    // The same road and Rapid road as above: the end stops about 1 m short
+    context.systems.editor.merge([
+      new Rapid.OsmNode(context, { id: 'n1', loc: [0, -0.001], version: '1' }),
+      new Rapid.OsmNode(context, { id: 'n2', loc: [0, 0.000002], version: '1' }),
+      new Rapid.OsmNode(context, { id: 'n3', loc: [0, 0.001], version: '1' }),
+      new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2', 'n3'], tags: residential, version: '1' })
+    ]);
+    extGraph = new Rapid.Graph(context, [
+      new Rapid.OsmNode(context, { id: 'n-100', loc: [-0.001, 0], ...props }),
+      new Rapid.OsmNode(context, { id: 'n-101', loc: [-0.00001, 0], ...props }),
+      new Rapid.OsmWay(context, { id: 'w-100', nodes: ['n-100', 'n-101'], tags: residential, ...props })
+    ]);
+
+    const { graph, way } = accept();
+    assert.lengthOf(way.nodes, 2);
+    assert.deepEqual(graph.parentWays(graph.entity(way.last())).map(w => w.id), [way.id]);
+    assert.deepEqual(graph.entity('w1').nodes, ['n1', 'n2', 'n3']);
+  });
+
+
+  describe('a footway that crosses one road and stops short of the next', () => {
+    // Two existing roads running north, at lon 0 and lon 0.0005,
+    // and a Rapid footway from the west that crosses the first and ends about 1 m short of the second.
+    beforeEach(() => {
+      context.systems.editor.merge([
+        new Rapid.OsmNode(context, { id: 'n1', loc: [0, -0.001] }),
+        new Rapid.OsmNode(context, { id: 'n2', loc: [0, 0.001] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: residential }),
+        new Rapid.OsmNode(context, { id: 'n3', loc: [0.0005, -0.001] }),
+        new Rapid.OsmNode(context, { id: 'n4', loc: [0.0005, 0.001] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n4'], tags: residential })
+      ]);
+      extGraph = new Rapid.Graph(context, [
+        new Rapid.OsmNode(context, { id: 'n-100', loc: [-0.001, 0], ...props }),
+        new Rapid.OsmNode(context, { id: 'n-101', loc: [0.00049, 0], ...props }),
+        new Rapid.OsmWay(context, { id: 'w-100', nodes: ['n-100', 'n-101'], tags: { highway: 'footway' }, ...props })
+      ]);
+    });
+
+    // The nodes that the accepted way shares with a road
+    const sharedWith = (graph, way, roadID) => graph.entity(roadID).nodes.filter(nodeID => way.nodes.includes(nodeID));
+
+    it('connects the crossing and the end', () => {
+      const { graph, way } = accept();
+      assert.lengthOf(sharedWith(graph, way, 'w1'), 1);
+      assert.deepEqual(sharedWith(graph, way, 'w2'), [way.last()]);
+    });
+
+    it('connects the crossing and leaves the end alone, when conflation is on for the dataset', () => {
+      context.systems.conflation.enabled = true;
+
+      const { graph, way } = accept();
+      const crossing = sharedWith(graph, way, 'w1');
+      assert.lengthOf(crossing, 1);
+      assert.strictEqual(graph.entity(crossing[0]).tags.highway, 'crossing');
+
+      assert.deepEqual(sharedWith(graph, way, 'w2'), []);   // where the end connects is up to the conflation's joins
+      assert.deepEqual(graph.entity(way.last()).loc, [0.00049, 0]);
+    });
   });
 
 

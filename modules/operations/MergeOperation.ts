@@ -116,11 +116,11 @@ export class MergeOperation extends AbstractOperation {
   protected _chooseAction(): Action {
     const context = this.context;
     const editor = context.systems.editor!;
-    const settings = context.systems.settings;
+    const rapid = context.systems.rapid;
 
     const graph = editor.staging.graph;
     const selectedIDs = this.selectedIDs;
-    const tagnosticRoadCombine = settings?.get('poweruser.tagnosticRoadCombine') === 'true';
+    const tagnosticRoadCombine = rapid?.isPoweruserFeatureEnabled('tagnosticRoadCombine') ?? false;
     const options = { tagnosticRoadCombine: tagnosticRoadCombine };
 
     // prefer a non-disabled action first
