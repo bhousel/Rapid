@@ -25,6 +25,17 @@ Tests, the build, dependencies and agent instructions. Non-obvious choices where
 - **Importing `package.json` puts its `dependencies` in the bundle** (`devDependencies` get tree-shaken
   out). A small cost, accepted for one source of truth.
 
+## id-tagging-schema at the minimum (Nov 2026)
+
+- **Rapid keeps up with id-tagging-schema's presets and fields, but doesn't implement every new field
+  type it adds.** A field whose type Rapid doesn't know is dropped by `SchemaSystem` with a warning.
+- **`directionalCombo` stays unsupported** (6.19: `sidewalk`, `cycleway`, `parking/side/*`). It maps
+  sidewalks, cycleways and parking as attributes of the road. Rapid's users map sidewalks as their own
+  ways (OpenSidewalks, and the conflation use case in `design/conflation-system.md`), so the field works
+  against how they map. `date` and `colour` wait the same way until someone needs them.
+- Rejected: porting each new field type as it appears. A cheap fallback (show an unknown type as a
+  plain combo or text field) is still open, if a dropped field is missed.
+
 ## Folder-specific agent rules live in nested `AGENTS.md`, not `.github/instructions/`
 
 `.github/instructions/*.instructions.md` with `applyTo:` globs only work in Copilot. Claude Code never loaded

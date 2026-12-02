@@ -25,6 +25,23 @@ Phase 1 (the `KeyboardSystem` conversion + command scaffolding) is done — see
   for non-Latin keyboard layouts — the `event.key`-only matching dropped the old `keyCode`
   physical-key fallback.
 
+## Weak hardware: what's left (after PR #15)
+Measured on the Surface Pro 4 (Core m3-6Y30, Intel HD 515, 4 GB, Windows 10; touchscreen disabled
+for ghost touches), driven from the Mac. Setup: AGENTS.md, "Testing on Other Devices". Numbers:
+`design/graphics-system-log.md` section 22. A tester runs on weak hardware, so these count as stability.
+- **Startup: 10 s before the UI starts and 18 s to the first view drawn** on the Surface, unchanged by
+  PR #15. Next to look at.
+- **What a merge still costs** ("What's left of a merge, again"): the spatial writes (about 50 ms, many
+  of them RBush loads), the `merge` listeners, making entities.
+- **Data arriving:** `structuredClone` of fresh props in `AbstractData` (`GeoJSONData` and `MarkerData`
+  don't pass `adopt` on yet: thread it through when a service's loader shows up in a profile),
+  `FilterSystem` matching new entities, labels, the pass over a batch's items after a change, and a
+  style miss's cost (presets, every selector).
+- **The `AnimationPacer` on a hover**: still not seen slowing an animation down on the Surface.
+- **A packer for labels** (rows of one height); the guillotine packer fragments.
+- **The minimap shown still pays the copy**: `design/scene.md` section 4, step 3.
+- `DRAW_SAME_TICK_MS` and `APP_BUDGET_MS` may one day come from the `FramePacer`; constants for now.
+
 ## Pixi rendering follow-ups
 How the renderer works is in [`design/graphics-system.md`](../design/graphics-system.md), and the
 measurements and plans behind it in [`design/graphics-system-log.md`](../design/graphics-system-log.md)
@@ -74,10 +91,6 @@ said otherwise. Biggest or most wanted first.
   leave details out at low zooms instead of broad categories that are in or out. Its own project.
 - **Following the cull box** is 12 to 24 ms of a zoom frame and 5 to 19 of a pan's, mostly the spatial
   index's answer for the strip the box moved over, every vertex included.
-- **Merging a tile of OSM data blocks the main thread** (section 12, "Seen on the way").
-  `EditSystem._mergeEntities()` takes 80 to 134 ms for a dense tile, outside any frame or scheduler
-  task: the longest gaps of a pan. Not looked into: where the time goes, and whether a tile can merge
-  in parts.
 - **The first pass and the first DRAW after a load** (section 8): `FilterSystem` matches every entity
   for the first time (87 ms at Staten Island), and the first DRAW phase with anything in it costs 76 to
   128 ms.
@@ -105,12 +118,6 @@ said otherwise. Biggest or most wanted first.
   show on any. The lines' batch makes its dashes in the shader from the distance along the
   line, so a second color for the gaps is 4 more bytes a vertex and a line of the fragment
   shader. (`LineMesh`es dash with a texture, which could hold two colors as it is.)
-- **The frame budgets are first guesses**, picked once on an M4 at 120 Hz (`APP_BUDGET_MS` 6,
-  `STILL_BUDGET_MS` 24, `MIN_NORMAL_MS` 4, chunk sizes 64/1,000/4). A load's frames at 24 + 9 ms land
-  just past two 120 Hz refreshes and wait for a third. Sweep them with `bun run measure` on another
-  machine (Bryan will try other hardware). The same run should say what draw calls cost there:
-  on the M4 they cost next to nothing, and Bryan counts every one saved as a win for weaker
-  devices (Nov 23).
 - **Budget frames by the display's refresh, and show the misses** (Bryan, Nov 20). The gaps between
   tick timestamps give the refresh interval and the missed refreshes. `SchedulerSystem`
   could set a frame's budget so APP plus the expected DRAW ends just before a refresh, and the
@@ -369,7 +376,6 @@ the order people are likely to ask:
 - **PMTiles fetch+parse on worker** — PMTiles library owns its own HTTP Range requests via `Source.getBytes()`. Moving the `PMTiles` instance to the worker requires thinking through lifecycle (header caching, archive identity). Could write a custom `Source` adapter that delegates to `network.fetchRaw()` with Range headers. VectorTileService PMTiles path currently decodes protobuf on the main thread.
 - Esri, MapWithAI, KartaView, Streetside — remaining services with complex post-processing or graph integration
 - Use `resultPriority: 'normal'` on any fetch that triggers `editor.merge()`
-- Evaluate chunked `EditSystem.merge()` for large tiles (single-tile budget overruns)
 
 ## d3-transition / d3-timer migration
 - 49 `.transition()` call sites in UI code spin up a competing rAF loop via d3-timer
