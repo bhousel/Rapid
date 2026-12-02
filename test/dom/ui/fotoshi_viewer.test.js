@@ -19,13 +19,14 @@ describe('Fotoshi viewer', () => {
       }
     };
     context.loadEntityAsync = async () => {};
-    viewer = new UiFotoshiViewer(context, { apiURL: 'https://fotoshi-rapid-preview.pages.dev/api/fotoshi/overlay', getPlace: () => place });
+    context.selectedIDs = () => [];
+    viewer = new UiFotoshiViewer(context, { apiURL: 'https://editors.fotoshi.com/rapid/overlay', getPlace: () => place });
   });
 
   it('reads linked names from the current OSM graph and recognizes legacy photo tags', () => {
     viewer.render($parent, image);
     expect($parent.select('.fotoshi-title').text()).toBe('Live OSM name');
-    expect($parent.select('.fotoshi-photo-reference-warning p').text()).toBe('fotoshi_hosted.actions.photo_exists');
+    expect($parent.select('.fotoshi-photo-reference-warning p').text()).toBe('fotoshi.actions.photo_exists');
     expect($parent.selectAll('.fotoshi-id-button').size()).toBe(1);
     expect(context.systems.editor.perform).not.toHaveBeenCalled();
     entity.tags.name = 'Local edited name';
@@ -36,7 +37,19 @@ describe('Fotoshi viewer', () => {
   it('uses a neutral linked heading while OSM data is unavailable', () => {
     entity = undefined;
     viewer.render($parent, image);
-    expect($parent.select('.fotoshi-title').text()).toBe('fotoshi_hosted.viewer.linked_feature');
+    expect($parent.select('.fotoshi-title').text()).toBe('fotoshi.viewer.linked_feature');
+  });
+
+  it('relocalizes mounted controls without replacing OCR text or undo history', () => {
+    viewer.render($parent, image);
+    const textarea = $parent.select('.fotoshi-ocr-text').node();
+    textarea.value = 'Monday 9am-5pm';
+    context.systems.l10n.t = key => 'translated:' + key;
+    viewer.render();
+    expect($parent.select('.fotoshi-close').attr('aria-label')).toBe('translated:fotoshi.viewer.close_photo');
+    expect($parent.select('.fotoshi-ocr-toggle').attr('title')).toBe('translated:fotoshi.ocr.read');
+    expect($parent.select('.fotoshi-ocr-text').node()).toBe(textarea);
+    expect(textarea.value).toBe('Monday 9am-5pm');
   });
 
   it('does not display an earlier photo when the requested photo is unavailable', () => {

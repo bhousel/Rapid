@@ -26,7 +26,7 @@ export interface FotoshiViewerState {
   isViewerOpen: boolean;
   photoKeysBound: boolean;
   photoFrame?: D3Selection;
-  photoZoom?: ZoomBehavior<Element, unknown>;
+  photoZoom?: ZoomBehavior<HTMLDivElement, number>;
   photoOcr?: ReturnType<typeof mountPhotoOcr>;
 }
 
@@ -36,4 +36,13 @@ export interface FotoshiViewerBridge {
   upgradeStageImage(): void;
   refreshPlaceReferences(): void;
   mountViewerTools(context: Context, $wrap: D3Selection, $stage: D3Selection, state: FotoshiViewerState, options: { isFotoshiPreview: boolean }): void;
+}
+
+/** Host capabilities shared by the provider's small UI components. */
+export interface FotoshiUIOptions {
+  t: (key: string, replacements?: Record<string, unknown>) => string;
+  svgIcon: (href: string, klass?: string) => ($selection: D3Selection) => void;
+  closeViewer: () => void;
+  onEdit: (callback: () => void) => void;
+  ocrEndpoint: string;
 }

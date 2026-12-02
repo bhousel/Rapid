@@ -235,5 +235,21 @@ export function mountPhotoOcr(stage, { getPhoto, endpoint, labels = ocrLabels })
             if (current === generation) panel.setAttribute('aria-busy', 'false');
         }
     }
-    return { reset, cancel: () => { if (!active) return false; reset(); toggle.focus(); return true; } };
+    // Refresh labels without replacing editable text, selection or undo history.
+    function updateLabels(next) {
+        const key = Object.keys(labels).find(key => labels[key] === status.textContent);
+        labels = next;
+        if (key) status.textContent = labels[key];
+        for (const [control, label] of [[toggle, labels.read], [close, labels.close], [retry, labels.retry], [undo, labels.undo], [copy, labels.copy]]) {
+            control.setAttribute('aria-label', label); control.setAttribute('title', label);
+        }
+        instruction.textContent = labels.select;
+        hint.querySelector('button').textContent = labels.whole;
+        header.querySelector('strong').textContent = labels.result;
+        panel.setAttribute('aria-label', labels.result);
+        text.setAttribute('aria-label', labels.result);
+        format.textContent = labels.format;
+        updateFormatting();
+    }
+    return { reset, updateLabels, cancel: () => { if (!active) return false; reset(); toggle.focus(); return true; } };
 }

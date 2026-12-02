@@ -10,9 +10,9 @@ async function expectActionGlyph(button, href) {
 
 test('hosted Fotoshi review and OCR controls retain their layout, actions and Undo', async ({ page, consoleErrors }) => {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.route('https://fotoshi-rapid-preview.pages.dev/api/fotoshi/overlay/**', route => route.fulfill({ json: { places: [] } }));
+  await page.route('https://editors.fotoshi.com/rapid/overlay/**', route => route.fulfill({ json: { places: [] } }));
   await page.route('https://taginfo.openstreetmap.org/api/4/key/values?*', route => route.fulfill({ json: { data: [], total: 0 } }));
-  await page.route('https://fotoshi-rapid-preview.pages.dev/api/fotoshi/ocr', route => route.fulfill({ json: { text: 'Monday-Friday 9am-5pm', cached: true } }));
+  await page.route('https://editors.fotoshi.com/rapid/ocr', route => route.fulfill({ json: { text: 'Monday-Friday 9am-5pm', cached: true } }));
   await startRapid(page, TEST_MAP);
   const identity = await page.evaluate(async () => {
     const context = rapidContext, editor = context.systems.editor;
@@ -140,7 +140,7 @@ test('hosted Fotoshi review and OCR controls retain their layout, actions and Un
 });
 
 test('new-place creation and linking use native Undo and respect scope visibility', async ({ page, consoleErrors }) => {
-  await page.route('https://fotoshi-rapid-preview.pages.dev/api/fotoshi/overlay/**', route => route.fulfill({ json: { places: [] } }));
+  await page.route('https://editors.fotoshi.com/rapid/overlay/**', route => route.fulfill({ json: { places: [] } }));
   await page.route('https://taginfo.openstreetmap.org/api/4/key/values?*', route => route.fulfill({ json: { data: [], total: 0 } }));
   await startRapid(page, TEST_MAP);
   await page.evaluate(async () => {

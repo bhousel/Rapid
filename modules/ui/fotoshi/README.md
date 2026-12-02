@@ -11,6 +11,14 @@ for the same add/check/swap/copy controls. `UiFotoshiViewer.ts` adapts native
 Rapid graph, selection, presets, history and sources. `hud.js` owns the legend.
 All mutable state belongs to an instance.
 
+The viewer bridge and core viewer factory are type checked. Components receive
+only the host capabilities in `FotoshiUIOptions`; closing goes through Rapid's
+`PhotoSystem`. D3 selections use `$` names and enter selections use `$$`.
+Translations use one structured `fotoshi` namespace in `data/core.yaml`.
+Mounted control labels refresh on render without resetting OCR text or history.
+The server gateway lives outside this repository; its stable URL does not depend
+on the Fotoshi preview host.
+
 The styles in `css/70_fotoshi.css` are scoped to Fotoshi. Native viewer shell
 overrides apply only while Fotoshi owns the viewer and are released when another
 provider takes over. Base OSM styles are not changed.

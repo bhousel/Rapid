@@ -77,7 +77,7 @@ export class FotoshiService extends AbstractSystem {
     this.autoStart = false;
     this.requiredDependencies = new Set<SystemID>(['l10n', 'network', 'photos', 'spatial']);
     this.optionalDependencies = new Set<SystemID>(['editor', 'gfx', 'ui', 'urlhash']);
-    this.apiURL = 'https://fotoshi-rapid-preview.pages.dev/api/fotoshi/overlay';
+    this.apiURL = 'https://editors.fotoshi.com/rapid/overlay';
     this._tiler = new Tiler();
     this._tiler.zoomRange(15);
     this._tiler.skipNullIsland(true);
@@ -96,13 +96,13 @@ export class FotoshiService extends AbstractSystem {
   /** Initialize the service and its edit listener once. */
   public override initAsync(): Promise<void> {
     if (this._initPromise) return this._initPromise;
-    const l10n = this.context.systems.l10n!;
     const editor = this.context.systems.editor;
     const gfx = this.context.systems.gfx;
+    const l10n = this.context.systems.l10n!;
     const hover = this.context.behaviors.hover;
     const photos = this.context.systems.photos!;
     return this._initPromise = super.initAsync().then(() => {
-      l10n.on('localechange', () => this._refreshViewer());
+      l10n.on('localechange', () => { this._refreshViewer(); this._hud?.update(); });
       editor?.on('stablechange', () => this._reconcileLocalLinks());
       photos.on('photochange', () => {
         if (photos.currPhotoLayerID !== this.id) this._viewer?.hide();
@@ -148,7 +148,7 @@ export class FotoshiService extends AbstractSystem {
       this._viewer = new UiFotoshiViewer(this.context, this);
       const l10n = this.context.systems.l10n!;
       this._hud = createFotoshiHud(this.context, {
-        t: (key: string) => l10n.t(key.replace('fotoshi.', 'fotoshi_hosted.')),
+        t: (key: string) => l10n.t(key),
         prefs: (key: string, value?: string | null) => {
           try { if (value === null) localStorage.removeItem(key); else if (value !== undefined) localStorage.setItem(key, value); return localStorage.getItem(key); } catch { return null; }
         }

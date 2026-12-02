@@ -6,6 +6,7 @@ import { fotoshiCandidateTags, fotoshiCreationGeometry, fotoshiPreset } from '..
 import { fotoshiNearbyMatch } from '../fotoshi/duplicates.ts';
 import { fotoshiSuggestedTags } from '../fotoshi/suggestions.js';
 import { fotoshiOvertureTags } from '../fotoshi/overture.js';
+import { ocrLabels } from '../fotoshi/ocr.js';
 import { OsmNode } from '../data/OsmNode.ts';
 import { selection } from 'd3-selection';
 import { zoomIdentity } from 'd3-zoom';
@@ -54,7 +55,7 @@ export class UiFotoshiViewer {
     this._duplicate = null;
     this._photoConflict = null;
     this._upgrading = null;
-    const t = (key: string, replacements = {}) => l10n.t(key.startsWith('fotoshi.') ? key.replace('fotoshi.', 'fotoshi_hosted.') : key, replacements);
+    const t = (key: string, replacements = {}) => l10n.t(key, replacements);
     this._ui = createHostedFotoshiUI({ t, svgIcon: this._icon, closeViewer: () => photos.hideViewer(),
       onEdit: (callback: () => void) => editor?.on?.('stablechange', callback),
       ocrEndpoint: service.apiURL.replace(/\/overlay$/, '/ocr') });
@@ -69,8 +70,7 @@ export class UiFotoshiViewer {
       const id = context.selectedIDs().find(id => /^[nwr]-?\d+$/.test(id));
       const entity = id ? editor?.staging.graph.hasEntity(id) : undefined;
       if (this._drawing && context.mode?.id !== this._drawing.mode.id) {
-        this._drawing.mode.defaultTags = this._drawing.previous;
-        this._drawing = null;
+        this._restoreDrawingDefaults();
         const fid = this._state.selectedImage?.place.fid;
         if (fid && entity && (entity.tags['ref:fotoshi']?.split(';').includes(fid)
           || fotoshiPhotoIDs(entity.tags).some(id => this._state.selectedImage?.place.images.some(image => image.id === id)))) {
@@ -115,6 +115,7 @@ export class UiFotoshiViewer {
       isFotoshiPreview: true
     });
     const $wrap: D3Selection = context.container().select('.fotoshi-wrapper');
+    this._refreshOcrLabels();
     $wrap.on('pointerdown.fotoshi pointerup.fotoshi click.fotoshi dblclick.fotoshi', (event: Event) => event.stopPropagation());
     const entityID = source.osm_type && source.osm_id ? source.osm_type.slice(0, 1) + source.osm_id : null;
     const graph = editor?.staging.graph;
@@ -160,9 +161,11 @@ export class UiFotoshiViewer {
     this._ui.uiFotoshiOverture($wrap.select('.fotoshi-body'), place, entity, (key: string, value: string) => accept(key, value, true), clearEvidence);
     if (entityID && !entity && this._loadingEntity !== entityID) {
       this._loadingEntity = entityID;
+      const selectionAtRequest = context.selectedIDs().join(',');
       context.loadEntityAsync(entityID).then(() => {
         if (photos.currPhotoLayerID !== 'fotoshi' || this._image?.props.placeID !== source.fid) return;
-        if (editor?.staging.graph.hasEntity(entityID) && !/^(draw-|add-)/.test(context.mode?.id ?? '')) context.enter('select', { selection: [entityID] });
+        if (context.selectedIDs().join(',') === selectionAtRequest && editor?.staging.graph.hasEntity(entityID)
+          && !/^(draw-|add-)/.test(context.mode?.id ?? '')) context.enter('select', { selection: [entityID] });
         this.render();
       }).catch(() => {}).finally(() => { this._loadingEntity = null; });
     }
@@ -194,26 +197,26 @@ export class UiFotoshiViewer {
     } else {
       $actions.selectAll('*').remove();
       if (entityID) {
-        $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-solid').text(l10n.t('fotoshi_hosted.actions.load_linked'))
+        $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-solid').text(l10n.t('fotoshi.actions.load_linked'))
           .on('click', () => this._context.loadEntityAsync(entityID).then(() => this.render()));
       } else {
         const duplicate = this._duplicate;
         if (duplicate && duplicate.fid === current.place.fid && editor?.staging.graph.hasEntity(duplicate.entity.id)) {
-          $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-solid').text(l10n.t('fotoshi_hosted.actions.link_feature'))
+          $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-solid').text(l10n.t('fotoshi.actions.link_feature'))
             .on('click', () => { this._clearDuplicate(); this._link(duplicate.entity); });
-          $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-outline').text(l10n.t('fotoshi_hosted.actions.add_anyway'))
+          $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-outline').text(l10n.t('fotoshi.actions.add_anyway'))
             .on('click', () => { this._clearDuplicate(); this._addPlace(true); });
-          $wrap.select('.fotoshi-note').text(l10n.t('fotoshi_hosted.notes.duplicate', { label: l10n.displayName(duplicate.entity.tags), distance: Math.round(duplicate.dist) }));
+          $wrap.select('.fotoshi-note').text(l10n.t('fotoshi.notes.duplicate', { label: l10n.displayName(duplicate.entity.tags), distance: Math.round(duplicate.dist) }));
           return;
         }
         const geometry = fotoshiCreationGeometry(fotoshiPreset(schema, { ...current.place.tags?.secondary, ...current.place.tags?.primary }, current.place.loc));
-        $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-solid').call(this._icon('#iD-icon-' + geometry, 'fotoshi-add-icon')).on('click', () => this._addPlace())
-          .append('span').text(l10n.t('fotoshi_hosted.actions.' + (geometry === 'point' ? 'add_to_osm' : geometry === 'line' ? 'draw_line' : 'draw_area')));
-        $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-outline').text(l10n.t(this._picking ? 'fotoshi_hosted.actions.cancel' : 'fotoshi_hosted.actions.link_existing'))
+        $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-solid').call(this._icon('#rapid-icon-' + geometry, 'fotoshi-add-icon')).on('click', () => this._addPlace())
+          .append('span').text(l10n.t('fotoshi.actions.' + (geometry === 'point' ? 'add_to_osm' : geometry === 'line' ? 'draw_line' : 'draw_area')));
+        $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-outline').text(l10n.t(this._picking ? 'fotoshi.actions.cancel' : 'fotoshi.actions.link_existing'))
           .on('click', () => { this._picking = !this._picking; this.render(); });
       }
     }
-    $wrap.select('.fotoshi-note').text(this._picking ? l10n.t('fotoshi_hosted.notes.picking') : '');
+    $wrap.select('.fotoshi-note').text(this._picking ? l10n.t('fotoshi.notes.picking') : '');
     const conflict = this._photoConflict && editor?.staging.graph.hasEntity(this._photoConflict.id);
     if (!entity && conflict && hasFotoshiPhotoTag(conflict.tags)) {
       this._ui.uiFotoshiPhotoReferenceWarning($actions, conflict.tags, current);
@@ -308,7 +311,7 @@ export class UiFotoshiViewer {
     const l10n = this._context.systems.l10n!;
     this._evidence = null;
     const opened = this._service.stepPlace(delta);
-    this._context.container().select('.fotoshi-place-nav-status').text(opened ? '' : l10n.t(delta > 0 ? 'fotoshi_hosted.hud.all_caught_up' : 'fotoshi_hosted.hud.nothing_earlier'));
+    this._context.container().select('.fotoshi-place-nav-status').text(opened ? '' : l10n.t(delta > 0 ? 'fotoshi.hud.all_caught_up' : 'fotoshi.hud.nothing_earlier'));
   }
 
   /** Upgrade the derivative when the photo is enlarged or magnified. */
@@ -335,8 +338,16 @@ export class UiFotoshiViewer {
   protected _icon(href: string, klass = ''): ($selection: D3Selection) => void {
     return ($selection: D3Selection) => {
       const $svg: D3Selection = $selection.selectAll('svg.icon').data([0]).join('svg').attr('class', 'icon ' + klass);
-      $svg.selectAll('use').data([0]).join('use').attr('href', href.replace('#iD-', '#rapid-')).attr('xlink:href', href.replace('#iD-', '#rapid-'));
+      $svg.selectAll('use').data([0]).join('use').attr('href', href).attr('xlink:href', href);
     };
+  }
+
+  /** Refresh OCR controls without replacing the user's text or history. */
+  protected _refreshOcrLabels(): void {
+    const l10n = this._context.systems.l10n!;
+    this._state.photoOcr?.updateLabels(Object.fromEntries(Object.keys(ocrLabels).map(key => [key,
+      l10n.t(key === 'undo' ? 'undo.title' : 'fotoshi.ocr.' + key)
+    ])));
   }
 
   /**
@@ -357,9 +368,17 @@ export class UiFotoshiViewer {
     this._picking = false;
     this._evidence = null;
     this._clearDuplicate();
+    this._restoreDrawingDefaults();
     this._state.photoOcr?.cancel();
     this._context.container().select('.photoviewer').classed('fotoshi-card', false).classed('fotoshi-expanded', false)
       .select('.fotoshi-wrapper').classed('hide', true);
+  }
+
+  /** Restore only the temporary drawing defaults installed by this viewer. */
+  protected _restoreDrawingDefaults(): void {
+    if (!this._drawing) return;
+    this._drawing.mode.defaultTags = this._drawing.previous;
+    this._drawing = null;
   }
 
   /** Show a recoverable loading failure. */

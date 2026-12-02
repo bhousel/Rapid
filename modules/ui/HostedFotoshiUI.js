@@ -7,7 +7,10 @@ import { createFotoshiSuggestions } from './fotoshi/suggestions.js';
 import { createFotoshiOverture } from './fotoshi/overture.js';
 import { createFotoshiMappingCard } from './fotoshi/mapping_card.js';
 
-/** Compose the hosted components with instance-local localization and native editor callbacks. */
+/**
+ * Compose provider components with instance-local localization and native callbacks.
+ * @param {import('./fotoshi/types.ts').FotoshiUIOptions} options
+ */
 export function createHostedFotoshiUI(options) {
   const panel = createFotoshiTagPanel(options);
   return {

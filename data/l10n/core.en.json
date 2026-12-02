@@ -2182,7 +2182,15 @@
         "water-valve": "Water Valve"
       }
     },
-    "fotoshi_hosted": {
+    "fotoshi_existing": {
+      "title": "OSM matches",
+      "tooltip": "Photos matched to existing OSM features"
+    },
+    "fotoshi_new": {
+      "title": "New places",
+      "tooltip": "Fotoshi and Overture places to add to OSM"
+    },
+    "fotoshi": {
       "ocr": {
         "read": "Extract text",
         "select": "Drag a box around the text",
@@ -2274,7 +2282,7 @@
         "duplicate": "This might already be mapped: {label} · {distance} m away.",
         "attached": "Photo ID added to the feature. You can adjust tags in the sidebar or continue to the next unmapped place.",
         "added": "Added to the map. You can add additional tags in the sidebar or continue to the next unmapped place.",
-        "load_failed": "iD could not load the linked OSM feature. Check the connection and retry.",
+        "load_failed": "Could not load the linked OSM feature. Check the connection and retry.",
         "loading": "Loading the linked OSM feature so it can be selected and edited.",
         "already_linked": "This place is already linked to OSM. Load the feature to select or edit it.",
         "picking": "Click the feature on the map to link this photo to it. Press Esc to cancel.",
@@ -2329,32 +2337,8 @@
         "unavailable": "Photo not loaded here",
         "offscreen": "?",
         "offscreen_note": "Some photos are outside the loaded area. Pan to the feature with the Fotoshi layer on to see them."
-      }
-    },
-    "fotoshi_existing": {
-      "title": "OSM matches",
-      "tooltip": "Photos matched to existing OSM features"
-    },
-    "fotoshi_new": {
-      "title": "New places",
-      "tooltip": "Fotoshi and Overture places to add to OSM"
-    },
-    "fotoshi": {
-      "title": "Fotoshi",
-      "tooltip": "Public Fotoshi photos and camera bearings",
-      "image_alt": "Fotoshi photo",
-      "linked_feature": "Linked OSM feature",
-      "unmapped": "Fotoshi place",
-      "photo_id": "Add photo ID to tags",
-      "feature_id": "Add feature ID to tags",
-      "copy_photo_id": "Copy photo ID",
-      "copy_feature_id": "Copy feature ID",
-      "copied": "Copied",
-      "existing_photo": "This already has a Fotoshi photo tag. Manually choose to overwrite or expand it.",
-      "attach_annotation": "Added a Fotoshi reference.",
-      "previous": "Previous photo",
-      "next": "Next photo",
-      "load_error": "Could not load photos. Please try again."
+      },
+      "attach_annotation": "Added a Fotoshi reference."
     },
     "kartaview": {
       "title": "KartaView",

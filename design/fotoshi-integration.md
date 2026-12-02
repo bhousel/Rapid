@@ -87,8 +87,11 @@ hosted iD credential. The proxy must validate origins and bounded read paths,
 have deadlines and bounded inputs, and never become an arbitrary authenticated proxy.
 OCR retains the API's public-image checks, quotas and kill switch.
 
-The preview uses its own `RapidOverlayApiToken`, exposed only to Pages Functions
-as encrypted `FOTOSHI_RAPID_OVERLAY_TOKEN`; browser requests never receive it.
+Rapid uses the stable Fotoshi-owned gateway at
+`https://editors.fotoshi.com/rapid/overlay` and `/rapid/ocr`. Its existing
+`RapidOverlayApiToken` is held as an encrypted server-side binding; browser
+requests never receive it. Gateway source, deployment and tests belong to the
+Fotoshi API repository (`edge/editor-gateway/`), outside this editor contribution.
 The API attributes requests to `rapid-bhousel`, separately from hosted iD.
 Read paths, methods and query parameters are bounded, OCR inputs are limited,
 and upstream calls have deadlines. OCR quota identities are daily HMACs of the
@@ -97,25 +100,30 @@ Cloudflare client IP/network, rather than exposing raw IPs upstream.
 The proxy is intentionally public. Origin checks prevent arbitrary browser
 origins from using it, but are not authentication: a scripted client can supply
 an Origin header. Edge rate limiting of public overlay reads is an additional
-operational control to consider before expanding beyond the preview; storing
+operational control enforced by the gateway; storing
 the key in a browser bundle or requiring contributor login is not a substitute.
 
 The server's project-credential support and activation must be verified before
 the hosted preview is described as live. Credentials are not an authorization
 to submit edits: the editor retains its native OSM OAuth and upload controls.
 
-The `pages.dev` proxy URL is preview deployment configuration. Agree on a stable
-provider-owned endpoint before proposing an upstream default; do not require
-upstream maintainers to deploy this preview's Cloudflare project.
+Upstream maintainers do not need Cloudflare infrastructure, API credentials or
+the preview deployment. The gateway bounds responses and inputs, applies separate
+read/OCR limits and preserves backend OCR quotas. Origin checks are an abuse
+control rather than authentication of public data reads.
 
 ## Preview validation
 
-The focused service, proxy and photo-system tests cover independent capture
+The focused service and photo-system tests cover independent capture
 coordinates, gallery retention, stale provider selection, bounded proxy reads,
 credential isolation and filter redraws. DOM tests cover live OSM headings,
 legacy-reference guards and viewer ownership. The browser test uses simulated
 provider responses and checks wrapping, shared-coordinate rendering and viewer
-interaction without contacting Fotoshi or submitting OSM edits.
+interaction without contacting Fotoshi or submitting OSM edits. Separate gateway
+tests cover credential isolation, origin/path/method checks, response limits,
+quota hashing and edge rate limits. Lifecycle regressions cover Escape, delayed
+OSM loads following newer selections, drawing-default restoration and locale
+changes without destroying OCR text or undo history.
 
 The unmodified branch reproduces three full-suite `SchemaSystem` locale failures
 (`en` versus `en-US`); its isolated schema tests pass. Keep that baseline issue
