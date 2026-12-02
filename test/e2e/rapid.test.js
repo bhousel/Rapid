@@ -87,3 +87,96 @@ test('shows a Rapid dataset, and adds a feature from it to OSM', async ({ page, 
 
   expect(consoleErrors).toEqual([]);
 });
+
+
+test('sets up a Rapid dataset on the Dataset Settings screen, one step of its data flow at a time', async ({ page, consoleErrors }) => {
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+
+  await page.evaluate(dataset => {
+    const rapid = rapidContext.systems.rapid;
+    const ds = dataset.scopes[0].datasets.e2e_paths;
+    ds.sourceUrl = new URL(ds.sourceUrl, location.origin).href;
+    rapid.merge(dataset);
+    rapid.enableDatasets('e2e_paths');
+  }, DATASET);
+  await waitForIdle(page);
+
+  // Open the dataset's settings from the list of datasets
+  await page.locator('button.rapid-features').click();
+  const row = page.locator('.modal-dataset-toggle .rapid-dataset-rows > *', { hasText: 'E2E paths' });
+  await row.locator('.rapid-dataset-settings').click();
+
+  const settings = page.locator('.modal-dataset-settings');
+  await expect(settings).toBeVisible();
+
+  // The flow chart has a box for each step, in order, and the first step's panel is showing
+  const flow = settings.getByRole('tablist');
+  await expect(flow.getByRole('tab')).toHaveText([/^Source/, /^Transform/, /^Match/, /^Filter/, /^Accept/]);
+  await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Transform/);
+  await expect(flow.getByRole('tab', { name: /Transform/ })).toContainText('3 rows');
+  await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('Off');
+  const panel = settings.getByRole('tabpanel');
+  await expect(panel.getByRole('heading', { name: 'Transform' })).toBeVisible();
+
+  // The heading says which dataset this is, whichever step is showing
+  await expect(settings.locator('.modal-heading')).toContainText('E2E paths');
+
+  // Only the step's panel scrolls: the flow chart and the buttons stay where they are
+  const scrolls = await settings.evaluate(modal => {
+    const canScroll = selector => getComputedStyle(modal.querySelector(selector)).overflowY === 'auto';
+    const content = modal.querySelector('.content');
+    return { panel: canScroll('.dataset-settings-wrap'), contentFits: content.scrollHeight <= content.clientHeight };
+  });
+  expect(scrolls).toEqual({ panel: true, contentFits: true });
+
+  // Match: turn matching on. Its box, and the boxes after it, say so.
+  await flow.getByRole('tab', { name: /Match/ }).click();
+  await expect(panel.getByRole('heading', { name: 'Match' })).toBeVisible();
+  await panel.getByLabel('Match this dataset against the map').check();
+  await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('1 rule');
+  await expect(flow.getByRole('tab', { name: /Filter/ })).toContainText('New only');
+  await expect(flow.getByRole('tab', { name: /Accept/ })).toContainText('3 join rules');
+
+  // Accept: a condition that can't be read is marked, on its row and on the step's box, and OK won't save it
+  await flow.getByRole('tab', { name: /Accept/ }).click();
+  const conditions = panel.locator('.join-table .rule-row .field-targetProps').first();
+  await conditions.fill('highway=');
+  await conditions.blur();
+  await expect(conditions).toHaveClass(/invalid/);
+  await expect(flow.getByRole('tab', { name: /Accept/ })).toHaveClass(/invalid/);
+
+  // From another step, OK goes to the step that needs fixing
+  await flow.getByRole('tab', { name: /Filter/ }).click();
+  await panel.getByLabel('Show features that are already mapped').check();
+  await settings.getByRole('button', { name: 'OK' }).click();
+  await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Accept/);
+  await expect(settings).toBeVisible();
+
+  await panel.locator('.join-table .rule-row .field-targetProps').first().fill('highway=footway,steps');
+  await panel.locator('.join-table .rule-row .field-targetProps').first().blur();
+  await expect(flow.getByRole('tab', { name: /Accept/ })).not.toHaveClass(/invalid/);
+
+  // OK saves what was done in every step
+  await settings.getByRole('button', { name: 'OK' }).click();
+  await expect(settings).toBeHidden();
+
+  const saved = await page.evaluate(() => {
+    const ds = rapidContext.systems.rapid.datasets.get('e2e_paths');
+    return {
+      conflated: ds.conflated,
+      showMatched: ds.conflation.showMatched,
+      numRules: ds.conflation.rules.length,
+      joins: ds.conflation.joins.map(join => [join.at, join.target.props]),
+      numTransforms: ds.dictionary.transforms.length
+    };
+  });
+  expect(saved.conflated).toBe(true);
+  expect(saved.showMatched).toBe(true);
+  expect(saved.numRules).toBe(1);
+  expect(saved.numTransforms).toBe(3);
+  expect(saved.joins[0]).toEqual(['end', [{ key: 'highway', op: 'in', value: ['footway', 'steps'] }]]);
+  expect(saved.joins.map(join => join[0])).toEqual(['end', 'end', 'crossing']);
+
+  expect(consoleErrors).toEqual([]);
+});

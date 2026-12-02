@@ -150,6 +150,14 @@ that is missing, and join it to the part that exists.*
   that the accepts leave: 197 → 103 on the 349 lines (crossing ways 71 → 1). The settings screen
   has a Joining table, and both tables edit a side's conditions as text
   (`PropMatcher.conditionsToText` / `conditionsFromText`).
+  **The Dataset Settings screen is a flow chart** (Dec 3, from Bryan's mockup; "The settings screen
+  follows the flow" in `design/dataset-flow.md`): boxes Source → Transform → Match → Filter →
+  Accept, one panel at a time under them, each with help text. One component per part
+  (`UiRapidDatasetSettings`, `…Flow`, `…Step` and the five steps, `UiRapidRulesTable`). The UI says
+  Transform for the data mapping and Match for conflation; the code keeps its names. Bryan
+  approved it as built (Dec 3), with Source as a box (his mockup had the details above the chart,
+  too tall for a 720 px window). Still open: whether Accept keeps the Joining table or gets
+  switches; what else Filter filters.
   **Next:** retire the poweruser autoconnect (it still serves the datasets that aren't conflated
   in the browser); an end that points at a road, where the validator's almost-junction fix and an
   end rule would put it in different places; see "Join rules, what's left" in the doc.

@@ -1246,31 +1246,28 @@ part of is drawn whole again.
 
 ### Settings UI (`UiRapidDatasetSettings`)
 
-The existing **Conflation Settings** section keeps its heading, the only place in the UI that says
-"conflation". The instruction text under it changes from "how new data is merged or filtered where
-it overlaps existing data" to a definition in stage words, roughly:
+Since Dec 3 2026 the Dataset Settings screen is a flow chart of the dataset's stages, with a panel
+for each (see ["The settings screen follows the flow"](dataset-flow.md#the-settings-screen-follows-the-flow)
+in `dataset-flow.md`). The word "conflation" is gone from the UI: it means more than matching, and
+the steps have a verb each. What this system's settings are, and where they are on the screen:
 
-> Conflation compares this dataset with the OpenStreetMap data already on the map. Rapid **matches**
-> each new feature with nearby existing features, **scores** how closely they agree, and **triages**
-> them as *Already mapped* (hidden) or *New*. Then you **act**: add what's new.
-
-The final wording goes through normal string review (`rapid_dataset_settings.conflation.*`). Below
-it, the single "Conflation?" checkbox is replaced by:
-- a "Match against OpenStreetMap" switch (`ds.conflated`) and a "Show features that are already
-  mapped" switch (`showMatched`) ✅
-- a table of rules, one row per rule, read like the data mapping table: source → target geometry,
-  "Same Tags" (`sameKeys`), a "Same Kind" checkbox (`samePreset`), and the "same" distance and angle. "Add Rule" and "Restore
-  Defaults" below it. Invalid fields are outlined, and OK stays disabled until they're fixed. ✅
-- under each side's geometry, its property conditions as one line of text:
+- **Match** (`UiRapidDatasetMatch`): the "Match this dataset against the map" switch
+  (`ds.conflated`), and the table of rules, one row per rule: source → target geometry, "Same Tags"
+  (`sameKeys`), a "Same Kind" checkbox (`samePreset`), and the "same" distance and angle. "Add Rule"
+  and "Restore Defaults" below it. Invalid fields are outlined, the step's box in the chart is
+  marked, and OK stays disabled until they're fixed.
+- **Filter** (`UiRapidDatasetFilter`): "Show features that are already mapped" (`showMatched`).
+- **Accept** (`UiRapidDatasetAccept`): the Joining table (`joins`), drawn by the same code as the
+  Match table (`UiRapidRulesTable`): the same two sides, then where the rule connects ("at its
+  ends" or "where they cross") and, for ends, within how many meters.
+- Under each side's geometry, in both tables, its property conditions as one line of text:
   `highway=footway,path & foot!=no & !tunnel` (`PropMatcher.conditionsToText` writes it and
   `conditionsFromText` reads it; a condition that the short form can't say is written as JSON, so
-  nothing is lost). Conditions that the user didn't touch are kept exactly as they were. ✅
-- a **Joining** table under the rules, drawn by the same code (`_renderRulesTable`): the same two
-  sides, then where the rule connects ("at its ends" or "where they cross") and, for ends, within
-  how many meters. ✅ (Dec 2 2026)
+  nothing is lost). Conditions that the user didn't touch are kept exactly as they were.
+- Each panel says what its step is for, and under each table what the columns mean.
 - still to do: a live count of features in each status in the current view, so users can tune
   parameters and see the effect right away (the modal covers the map, see the backlog item about
-  live tuning)
+  live tuning). The boxes of the flow chart are where the counts would go.
 
 **Every dataset's rules can be changed, including datasets from services.** The services used to
 send data that was already conflated on their servers; that's buggy, and it's being shut down, so

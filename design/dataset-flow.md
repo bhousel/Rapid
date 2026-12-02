@@ -5,37 +5,44 @@ below belongs to a system with a design doc of its own; this doc is the one pict
 in the order the data meets them, the way an ETL tool draws a job.
 
 > **Status:** The flow as built (Dec 2026). [Join](#join-is-a-stage-of-its-own) has rules of its
-> own since Dec 2, for a line's ends and for where it crosses, with a table on the settings screen.
-> The screen in flow order is *proposed*.
+> own since Dec 2, for a line's ends and for where it crosses. The
+> [Dataset Settings screen](#the-settings-screen-follows-the-flow) is a flow chart of these stages
+> since Dec 3, with one panel for each.
 
 ## The flow
 
 ```
-  ┌──────────┐   ┌──────────┐   ┌──────────┐   ┌─────────────────────────┐   ┌──────────┐
-  │ 1 Source │──▶│ 2 Load   │──▶│ 3 Map    │──▶│ 4 Match ▶ Score ▶ Triage│──▶│ 5 Join   │
-  │ a file,  │   │ parse,   │   │ source   │   │ is it the same thing as │   │ what the │
-  │ a URL, a │   │ give IDs,│   │ fields → │   │ something in OSM?       │   │ new part │
-  │ service  │   │ index    │   │ OSM tags │   │ already mapped / new    │   │ connects │
-  └──────────┘   └──────────┘   └──────────┘   └─────────────────────────┘   │ to       │
+  ┌──────────┐   ┌──────────┐   ┌───────────┐  ┌─────────────────────────┐   ┌──────────┐
+  │ 1 Source │──▶│ 2 Load   │──▶│3 Transform│─▶│ 4 Match ▶ Score ▶ Triage│──▶│ 5 Join   │
+  │ a file,  │   │ parse,   │   │ source    │  │ is it the same thing as │   │ what the │
+  │ a URL, a │   │ give IDs,│   │ fields →  │  │ something in OSM?       │   │ new part │
+  │ service  │   │ index    │   │ OSM tags  │  │ already mapped / new    │   │ connects │
+  └──────────┘   └──────────┘   └───────────┘  └─────────────────────────┘   │ to       │
                                                     ▲                        └────┬─────┘
                                                     │ the accepted way is         │
                                                     │ OSM data now: match again   ▼
   ┌──────────┐   ┌──────────────────────────────┐   │                        ┌──────────┐
-  │ 8 Upload │◀──│ 7 Act                        │───┘                        │ 6 Review │
-  │ changeset│   │ accept (an edit) or ignore;  │◀───────────────────────────│ draw it, │
-  │ + sources│   │ undo puts it back            │                            │ select it│
+  │ 8 Upload │◀──│ 7 Accept                     │───┘                        │ 6 Filter │
+  │ changeset│   │ accept (an edit) or ignore;  │◀───────────────────────────│ what's   │
+  │ + sources│   │ undo puts it back            │                            │ shown    │
   └──────────┘   └──────────────────────────────┘                            └──────────┘
 ```
 
+The stages are named as the Dataset Settings screen names them (Bryan, Dec 3 2026: one simple verb
+each). Until then this doc called stage 3 "Map", stage 6 "Review" and stage 7 "Act", and the screen
+called stage 3 "Data Mapping" and stage 4 "Conflation" (which means more than matching). The code
+keeps its names: the transforms are a dataset's `dictionary` (`RapidDataDictionary`), and matching
+is done by `ConflationSystem`.
+
 | # | Stage | The question it answers | Done by | Set up in |
 |---|---|---|---|---|
-| 1 | **Source** | Where does the data come from, and who may change its definition? | `RapidSystem` (the catalog), `RapidDataset` | Add Dataset, the catalog, `datasets=` assets |
+| 1 | **Source** | Where does the data come from, and who may change its definition? | `RapidSystem` (the catalog), `RapidDataset` | Add Dataset, the catalog, `datasets=` assets; Dataset Settings: Source |
 | 2 | **Load** | What are the features, what is each one called, where is it? | `RapidDataset.setupCustomDatasetAsync()` or the dataset's service; `SpatialSystem` holds the result | (nothing to set, except the ID field) |
-| 3 | **Map** | What would this feature's tags be in OSM? | `RapidDataDictionary.applyTransforms()` | Dataset Settings: the data mapping table |
-| 4 | **Match → Score → Triage** | Is it the same thing as something that's mapped? All of it, or only stretches? | `ConflationSystem` | Dataset Settings: the conflation rules |
-| 5 | **Join** | Where does a new piece connect to what's mapped? | `ConflationSystem` finds the joins of its ends, `actionRapidAcceptFeature` makes them, and connects it where it crosses (with the crossing ways validator's fix) | Dataset Settings: the Joining table (`conflation.joins`) |
-| 6 | **Review** | What does the mapper see and select? | `PixiLayerRapid`, `UiRapidInspector` | "Show features that are already mapped" |
-| 7 | **Act** | Add it or skip it? | `UiRapidInspector`: accepting is `actionRapidAcceptFeature`, ignoring is an edit that only says so (`rapid_ignore_feature`). `EditSystem` keeps both in the history, and `RapidSystem` reads what was acted on from there | Poweruser: autoconnect (to be retired: the join rules replace it) |
+| 3 | **Transform** | What would this feature's tags be in OSM? | `RapidDataDictionary.applyTransforms()` | Dataset Settings: Transform |
+| 4 | **Match → Score → Triage** | Is it the same thing as something that's mapped? All of it, or only stretches? | `ConflationSystem` | Dataset Settings: Match |
+| 5 | **Join** | Where does a new piece connect to what's mapped? | `ConflationSystem` finds the joins of its ends, `actionRapidAcceptFeature` makes them, and connects it where it crosses (with the crossing ways validator's fix) | Dataset Settings: Accept, the Joining table (`conflation.joins`) |
+| 6 | **Filter** | What does the mapper see and select? | `PixiLayerRapid`, `UiRapidInspector` | Dataset Settings: Filter ("Show features that are already mapped") |
+| 7 | **Accept** | Add it or skip it? | `UiRapidInspector`: accepting is `actionRapidAcceptFeature`, ignoring is an edit that only says so (`rapid_ignore_feature`). `EditSystem` keeps both in the history, and `RapidSystem` reads what was acted on from there | Dataset Settings: Accept. Poweruser: autoconnect (to be retired: the join rules replace it) |
 | 8 | **Upload** | What goes to OSM, and what does the changeset say about where it came from? | `UploaderSystem` | |
 
 The details of each stage are in [`rapid-system.md`](rapid-system.md) (1, 2, the acted-on records of
@@ -51,10 +58,10 @@ that moment, so its neighbors are matched against it and join it. Undo takes the
 come back as they were. Nothing after stage 3 is kept with the dataset; it's computed from the
 dataset and the graph, and thrown away when either changes.
 
-**Nothing is transformed in place.** Stage 3 doesn't rewrite the loaded features. The mapping is
+**Nothing is transformed in place.** Stage 3 doesn't rewrite the loaded features. The transform is
 applied when a stage needs the tags: at stage 4 (the rules' source conditions, `sameKeys` and the
-preset are all about the mapped tags) and again at stage 7 (the tags the new way gets). So changing
-the mapping changes what matches, without loading the data again. (What that does to features that
+preset are all about the transformed tags) and again at stage 7 (the tags the new way gets). So changing
+the transform changes what matches, without loading the data again. (What that does to features that
 were already accepted is an open question in `rapid-system.md`.)
 
 **Stages 4 and 5 are computed in one pass, and stage 5 is carried out at stage 7.** Where a line is
@@ -150,19 +157,58 @@ interface JoinRule {
 
 ### The settings screen follows the flow
 
-Dataset Settings lists its sections in this order today: details, conflation, data mapping. The
-mapping comes before matching in the flow, and matching reads the mapped tags, so the screen reads
-better in flow order, one section per box:
+Built Dec 3 2026, from Bryan's mockup: the screen had become one long page (details, conflation
+switches, two tables of rules, the data mapping table), in an order that wasn't the flow's.
 
-1. **Source**: name, URL or file, color (stages 1 and 2)
-2. **Data mapping**: source fields → tags (stage 3)
-3. **Matching**: the rules for "the same thing" (stage 4)
-4. **Joining**: what new lines connect to, and how far (stage 5)
+```
+  Dataset Settings   ODOT Sidewalks                                          ✕
+  ───────────────────────────────────────────────────────────────────────────
+  Data Flow
+  ┌────────┐   ┌───────────┐   ┌────────┐   ┌──────────┐   ┌──────────────┐
+  │ Source │──▶│ Transform │──▶│ Match  │──▶│ Filter   │──▶│ Accept       │
+  │ a URL  │   │ 3 rows    │   │ 1 rule │   │ New only │   │ 3 join rules │
+  └────────┘   └─────▽─────┘   └────────┘   └──────────┘   └──────────────┘
+  ───────────────────────────────────────────────────────────────────────────
+  Transform                                    (the chosen step's panel:
+  what the step is for, its settings,           only this part scrolls)
+  and what each column means
+  ───────────────────────────────────────────────────────────────────────────
+                    [ OK ]   [ Cancel ]            [ Delete Dataset ]
+```
 
-Each of a rule's sides is a geometry and a list of conditions, typed as one line of text
-(`highway=footway,path,steps & foot!=no`). The matching table and the Joining table are drawn by the
-same code, so both edit their sides that way (built Dec 2 2026, with the Joining table under the
-matching one, inside the conflation section: the reordering above is still a proposal).
+- **A box for each stage that a user sets up**, with an arrow from each to the next
+  (`UiRapidDatasetFlow`). Load and Upload have nothing to set per dataset, and Join is set up in
+  Accept: to a user it's part of what adding a feature does, though it's computed with the match.
+- **Choosing a box shows that step's panel under the chart.** There's one panel at a time, and only
+  it scrolls. The boxes are a tab list (arrow keys, Home and End), and the panel a tab panel.
+- **Each box says how its step is set up** in a few words ("3 rows", "Off", "New only"), is drawn
+  dashed when the step does nothing as it's set up (Match turned off, nothing filtered out), and
+  gets a warning mark when something typed into it can't be saved. OK is disabled then; pressing it
+  anyway goes to the step that needs fixing, since that panel may not be the one showing.
+- **Each panel has room to explain itself**: what the step is for, and under each table what its
+  columns and choices mean. That was the point of breaking the screen up.
+- **The steps know about each other only through the screen.** Filter and Accept say so when Match
+  is turned off (there's nothing known to be mapped, and nothing is joined), and Accept when there
+  is no Transform (nothing can be accepted).
+- **Nothing is saved until OK**, for every step at once. Each step keeps a working copy.
+
+The code is one component for each part: the screen (`UiRapidDatasetSettings`), the chart, a base
+class for a step (`UiRapidDatasetStep`) and the five steps (`UiRapidDatasetSource`, `…Transform`,
+`…Match`, `…Filter`, `…Accept`), and the table of rules that Match and Accept share
+(`UiRapidRulesTable`). Each of a rule's sides is a geometry and a list of conditions, typed as one
+line of text (`highway=footway,path,steps & foot!=no`).
+
+**Where the build differs from the mockup:**
+- *Source is the first box.* The mockup kept the dataset's details above the chart, always in view.
+  They are about 220 px tall, and with the heading, the chart and the buttons that left 157 px for
+  the step's panel in a window 720 px tall (the e2e test's, and close to a 13-inch laptop's): less
+  than the panel's minimum, so the whole screen scrolled. As a step, the details cost nothing while
+  another step is open, and the flow starts where the data does. The dataset's name is in the
+  heading, so it's always in view.
+- *Filter has one switch for now*, "show features that are already mapped". Filtering on tags
+  (only the sidewalks of a dataset, say) would go here.
+- *Accept has the Joining table as it was built on Dec 2.* Whether crossings need rows of their
+  own, or one switch, or just the validator, is an open question in `conflation-system.md`.
 
 ## Open questions
 
