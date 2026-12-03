@@ -60,13 +60,17 @@ ready for the PR, still iterating on "bring your own data" and conflation). What
   only matches, and says what a run joins at a cut. The poweruser autoconnect is retired (Dec 2).
   Buildings and points are matched too (Dec 3). Left open for points: places with addresses, and
   address spelling (Open Questions in `design/conflation-system.md`).
+  A Clean step comes before Transform (Dec 3, `design/dataset-flow.md` "Clean"): points closer than
+  10 cm are merged by default, and lines and areas under a size can be left out (off by default).
+  The debug view was reworked the same day: rings for points, no dots at line samples or on points.
   Matching MapWithAI's datasets is in `backlog/conflation.md`, not to chase (Meta may shut the roads service).
   Measure any change to matching or joining with `bun run accept-chain` (AGENTS.md; `--out` the
   first run, `--lines-from` it in the second).
 - **Deferred** (Bryan, Dec 2): a preview of what an accept will do, built as a dry run of the
   accept itself. Other "bring your own data" features first. Design in `backlog/conflation.md`, "Conflation:
   preview what an accept will do".
-- **Open, for Bryan:** throw out lines of a few centimeters as bad input (not decided); the 10 ends
+- **Open, for Bryan:** whether leaving out lines of a few centimeters should be on for ODOT (the
+  Clean step can, off by default); the 10 ends
   in 349 lines that stop short of a road (left to the Issues pane for now); saving the shared-path
   rule (a sidewalk beside a `cycleway` with `foot=designated` is that path: 18 of 257 lines change)
   to the ODOT dataset; what else Filter filters.

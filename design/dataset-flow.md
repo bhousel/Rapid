@@ -7,30 +7,30 @@ in the order the data meets them, the way an ETL tool draws a job.
 > **Status:** The flow as built (Dec 2026). [Join](#join-is-a-stage-of-its-own) is apart from
 > matching since Dec 2: a line joins at its ends and where it crosses, each by a switch. The
 > [Dataset Settings screen](#the-settings-screen-follows-the-flow) is a flow chart of these stages
-> since Dec 2, with one panel for each.
+> since Dec 2, with one panel for each. [Clean](#clean) is a stage since Dec 3.
 
 ## The flow
 
 ```
-  ┌──────────┐   ┌──────────┐   ┌───────────┐  ┌─────────────────────────┐   ┌──────────┐
-  │ 1 Source │──▶│ 2 Load   │──▶│3 Transform│─▶│ 4 Match ▶ Score ▶ Triage│──▶│ 5 Join   │
-  │ a file,  │   │ parse,   │   │ source    │  │ is it the same thing as │   │ what the │
-  │ a URL, a │   │ give IDs,│   │ fields →  │  │ something in OSM?       │   │ new part │
-  │ service  │   │ index    │   │ OSM tags  │  │ already mapped / new    │   │ connects │
-  └──────────┘   └──────────┘   └───────────┘  └─────────────────────────┘   │ to       │
-                                                    ▲                        └────┬─────┘
-                                                    │ the accepted way is         │
-                                                    │ OSM data now: match again   ▼
-  ┌──────────┐   ┌──────────────────────────────┐   │                        ┌──────────┐
-  │ 8 Upload │◀──│ 7 Accept                     │───┘                        │ 6 Filter │
-  │ changeset│   │ accept (an edit) or ignore;  │◀───────────────────────────│ what's   │
-  │ + sources│   │ undo puts it back            │                            │ shown    │
-  └──────────┘   └──────────────────────────────┘                            └──────────┘
+  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌───────────┐  ┌──────────────────────┐  ┌─────────┐
+  │ 1 Source │─▶│ 2 Load   │─▶│ 3 Clean  │─▶│4 Transform│─▶│5 Match ▶ Score ▶     │─▶│ 6 Join  │
+  │ a file,  │  │ parse,   │  │ merge    │  │ source    │  │  Triage              │  │ what the│
+  │ a URL, a │  │ give IDs,│  │ points,  │  │ fields →  │  │ is it the same thing │  │ new part│
+  │ service  │  │ index    │  │ drop tiny│  │ OSM tags  │  │ as something in OSM? │  │ connects│
+  └──────────┘  └──────────┘  └──────────┘  └───────────┘  └──────────────────────┘  │ to      │
+                                                                 ▲                  └────┬────┘
+                                                                 │ the accepted way is   │
+                                                                 │ OSM data now: match   ▼
+  ┌──────────┐   ┌──────────────────────────────┐                │ again           ┌─────────┐
+  │ 9 Upload │◀──│ 8 Accept                     │────────────────┘                 │ 7 Filter│
+  │ changeset│   │ accept (an edit) or ignore;  │◀─────────────────────────────────│ what's  │
+  │ + sources│   │ undo puts it back            │                                  │ shown   │
+  └──────────┘   └──────────────────────────────┘                                  └─────────┘
 ```
 
 The stages are named as the Dataset Settings screen names them (Bryan, Dec 2 2026: one simple verb
-each). Until then this doc called stage 3 "Map", stage 6 "Review" and stage 7 "Act", and the screen
-called stage 3 "Data Mapping" and stage 4 "Conflation" (which means more than matching). The code
+each). Until then this doc called Transform "Map", Filter "Review" and Accept "Act", and the screen
+called Transform "Data Mapping" and Match "Conflation" (which means more than matching). The code
 keeps its names: the transforms are a dataset's `dictionary` (`RapidDataDictionary`), and matching
 is done by `ConflationSystem`.
 
@@ -38,43 +38,83 @@ is done by `ConflationSystem`.
 |---|---|---|---|---|
 | 1 | **Source** | Where does the data come from, and who may change its definition? | `RapidSystem` (the catalog), `RapidDataset` | Add Dataset, the catalog, `datasets=` assets; Dataset Settings: Source |
 | 2 | **Load** | What are the features, what is each one called, where is it? | `RapidDataset.setupCustomDatasetAsync()` or the dataset's service; `SpatialSystem` holds the result | (nothing to set, except the ID field) |
-| 3 | **Transform** | What would this feature's tags be in OSM? | `RapidDataDictionary.applyTransforms()` | Dataset Settings: Transform |
-| 4 | **Match → Score → Triage** | Is it the same thing as something that's mapped? All of it, or only stretches? | `ConflationSystem` | Dataset Settings: Match |
-| 5 | **Join** | Where does a new piece connect to what's mapped? | `actionRapidAcceptFeature`, with the fixes of two validators: almost junction for its ends, crossing ways for where it crosses. `ConflationSystem` says what a run joins where it was cut from a longer line | Dataset Settings: Accept, a switch for each (`conflation.joinEnds`, `joinCrossings`) |
-| 6 | **Filter** | What does the mapper see and select? | `PixiLayerRapid`, `UiRapidInspector` | Dataset Settings: Filter ("Show features that are already mapped") |
-| 7 | **Accept** | Add it or skip it? | `UiRapidInspector`: accepting is `actionRapidAcceptFeature`, ignoring is an edit that only says so (`rapid_ignore_feature`). `EditSystem` keeps both in the history, and `RapidSystem` reads what was acted on from there | Dataset Settings: Accept (its two switches apply whether or not the dataset is matched) |
-| 8 | **Upload** | What goes to OSM, and what does the changeset say about where it came from? | `UploaderSystem` | |
+| 3 | **Clean** | Is its shape fit to use? Is it too small to keep? | `geoCleanFeature()`, as `RapidDataset._gotData()` loads each feature | Dataset Settings: Clean |
+| 4 | **Transform** | What would this feature's tags be in OSM? | `RapidDataDictionary.applyTransforms()` | Dataset Settings: Transform |
+| 5 | **Match → Score → Triage** | Is it the same thing as something that's mapped? All of it, or only stretches? | `ConflationSystem` | Dataset Settings: Match |
+| 6 | **Join** | Where does a new piece connect to what's mapped? | `actionRapidAcceptFeature`, with the fixes of two validators: almost junction for its ends, crossing ways for where it crosses. `ConflationSystem` says what a run joins where it was cut from a longer line | Dataset Settings: Accept, a switch for each (`conflation.joinEnds`, `joinCrossings`) |
+| 7 | **Filter** | What does the mapper see and select? | `PixiLayerRapid`, `UiRapidInspector` | Dataset Settings: Filter ("Show features that are already mapped") |
+| 8 | **Accept** | Add it or skip it? | `UiRapidInspector`: accepting is `actionRapidAcceptFeature`, ignoring is an edit that only says so (`rapid_ignore_feature`). `EditSystem` keeps both in the history, and `RapidSystem` reads what was acted on from there | Dataset Settings: Accept (its two switches apply whether or not the dataset is matched) |
+| 9 | **Upload** | What goes to OSM, and what does the changeset say about where it came from? | `UploaderSystem` | |
 
 The details of each stage are in [`rapid-system.md`](rapid-system.md) (1, 2, the acted-on records of
-7), [`data-ids.md`](data-ids.md) (the IDs of 2), [`conflation-system.md`](conflation-system.md) (4, 5,
-and what 6 draws), [`edit-system.md`](edit-system.md) (7) and
-[`uploader-system.md`](uploader-system.md) (8).
+8), [`data-ids.md`](data-ids.md) (the IDs of 2), [`conflation-system.md`](conflation-system.md) (5, 6,
+and what 7 draws), [`edit-system.md`](edit-system.md) (8) and
+[`uploader-system.md`](uploader-system.md) (9). Clean (3) is below.
 
 ## What the picture leaves out
 
 **It's a loop, not a pipeline.** A batch ETL job runs each stage once over all the data. Here stages
-4 to 7 run again for a feature whenever the OSM data near it changes: an accepted way is OSM data from
+5 to 8 run again for a feature whenever the OSM data near it changes: an accepted way is OSM data from
 that moment, so its neighbors are matched against it and join it. Undo takes the way out, and they
-come back as they were. Nothing after stage 3 is kept with the dataset; it's computed from the
+come back as they were. Nothing after stage 4 is kept with the dataset; it's computed from the
 dataset and the graph, and thrown away when either changes.
 
-**Nothing is transformed in place.** Stage 3 doesn't rewrite the loaded features. The transform is
-applied when a stage needs the tags: at stage 4 (the rules' source conditions, `sameKeys` and the
-preset are all about the transformed tags) and again at stage 7 (the tags the new way gets). So changing
+**Nothing is transformed in place.** Transform doesn't rewrite the loaded features. The transform is
+applied when a stage needs the tags: at Match (the rules' source conditions, `sameKeys` and the
+preset are all about the transformed tags) and again at Accept (the tags the new way gets).
+(Clean is the other way around: it changes the features' shapes as they're loaded, so changing it
+loads the data again. See [Clean](#clean).) So changing
 the transform changes what matches, without loading the data again. (What that does to features that
 were already accepted is an open question in `rapid-system.md`.)
 
-**Stages 4 and 5 are computed in one pass, and stage 5 is carried out at stage 7.** Where a line is
+**Match and Join are computed in one pass, and Join is carried out at Accept.** Where a line is
 cut depends on what matched, and where the cut joins depends on the way that matched there, so
 `ConflationSystem` works both out together and puts the joins on each new piece (`LineRun.startJoin`,
 `endJoin`). They become nodes only when the piece is accepted. (Where a piece crosses a way is the
 exception: that's found when it's accepted, by the validator that would report the crossing.)
 
-**Not every dataset takes every box.** Stage 4 works on features that are `GeoJSONData`, which is
+**Not every dataset takes every box.** Match works on features that are `GeoJSONData`, which is
 how files and Esri's datasets load. The MapWithAI datasets arrive as OSM entities in a graph of
-their own, already matched on a server, and go from 2 straight to 6. Lines, polygons (buildings)
-and points (addresses, things of a kind) are matched. Only lines are joined (stage 5): a polygon or a
-point is new or already mapped as a whole.
+their own, already matched on a server, and go from Load straight to Filter. Clean only works on
+data that Rapid loads itself, from a file or a URL: a service's data isn't cleaned. Lines, polygons
+(buildings) and points (addresses, things of a kind) are matched. Only lines are joined: a polygon
+or a point is new or already mapped as a whole.
+
+## Clean
+
+Built Dec 3 2026 (Bryan: "it kind of belongs on a 'clean' step before transform"). The data that
+agencies publish has flaws that no later stage should have to work around. The first one found: an
+ODOT sidewalk in Albany (`17173_1`) that heads southwest ends in a segment 8 mm long that points due
+east. Conflation looked across that segment's direction at the line's last sample (see "A sample
+looks across the segment it's on" in `conflation-system.md`), and accepting the line would have put
+the jog in OSM, where the close nodes validator flags two points on a path closer than 10 cm.
+
+Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`):
+
+| Setting | Default | What it does |
+|---|---|---|
+| `mergeMeters` | 0.1 | A point of a line or a ring closer than this to the point kept before it is merged into it. A line's ends stay where they are (lines of a network meet there; the point before the last end goes instead). A line shorter than this keeps its two ends, and a ring that would have fewer than 3 corners is kept as it is. |
+| `minLineMeters` | 0 (off) | Lines shorter than this are left out. |
+| `minAreaMeters` | 0 (off) | Areas smaller than this, in square meters, are left out. |
+
+- **Merging is on by default, at the close nodes validator's distance** for paths (`pathDist`).
+  In the ODOT sidewalks it changes 961 of 16,451 lines and takes out 1,011 points; in the
+  crossings, 23 of 1,283 lines.
+- **Leaving out small features is off by default,** for the same reason that conflation keeps stubs
+  (see "Except for stubs" in `conflation-system.md`): some short edges are real, like a connector to
+  a curb ramp that carries the ramp's tags. In the ODOT sidewalks 1,442 lines are under 1 m and 398
+  under 10 cm.
+- **It happens as the data loads, after each feature gets its ID** (`featureKey` hashes the raw
+  feature when there's no ID field), and a part of a multi-part feature keeps its number when
+  another part is left out. So changing the settings doesn't change any ID, and what the user
+  accepted or ignored still finds its feature. A line's accepted stretches are fractions of its
+  length, which merging changes by millimeters.
+- **Changing the settings loads the data again** (`setupCustomDatasetAsync`, from the screen's OK).
+- **Only data that Rapid loads itself is cleaned.** A service's data (Esri, MapWithAI, Overture)
+  arrives through the service, and the step is locked for it. Esri's GeoJSON could be cleaned the
+  same way where `EsriService` makes its `GeoJSONData`.
+- **Later, maybe:** points that repeat (the same address twice), lines that double back on themselves,
+  and rings that cross themselves.
 
 ## Join is a stage of its own
 
@@ -160,10 +200,10 @@ switches, two tables of rules, the data mapping table), in an order that wasn't 
   Dataset Settings   ODOT Sidewalks                                          ✕
   ───────────────────────────────────────────────────────────────────────────
   Data Flow
-  ┌────────┐   ┌───────────┐   ┌────────┐   ┌──────────┐   ┌──────────────┐
-  │ Source │──▶│ Transform │──▶│ Match  │──▶│ Filter   │──▶│ Accept       │
-  │ a URL  │   │ 3 rows    │   │ 1 rule │   │ New only │   │ Ends, cross. │
-  └────────┘   └─────▽─────┘   └────────┘   └──────────┘   └──────────────┘
+  ┌────────┐  ┌─────────┐  ┌───────────┐  ┌────────┐  ┌──────────┐  ┌──────────────┐
+  │ Source │─▶│ Clean   │─▶│ Transform │─▶│ Match  │─▶│ Filter   │─▶│ Accept       │
+  │ a URL  │  │ Merges  │  │ 3 rows    │  │ 1 rule │  │ New only │  │ Ends, cross. │
+  └────────┘  └─────────┘  └─────▽─────┘  └────────┘  └──────────┘  └──────────────┘
   ───────────────────────────────────────────────────────────────────────────
   Transform                                    (the chosen step's panel:
   what the step is for, its settings,           only this part scrolls)
@@ -189,10 +229,17 @@ switches, two tables of rules, the data mapping table), in an order that wasn't 
 - **Nothing is saved until OK**, for every step at once. Each step keeps a working copy.
 
 The code is one component for each part: the screen (`UiRapidDatasetSettings`), the chart, a base
-class for a step (`UiRapidDatasetStep`) and the five steps (`UiRapidDatasetSource`, `…Transform`,
+class for a step (`UiRapidDatasetStep`) and the six steps (`UiRapidDatasetSource`, `…Clean`, `…Transform`,
 `…Match`, `…Filter`, `…Accept`), and Match's table of rules
 (`UiRapidRulesTable`). Each of a rule's sides is a geometry and a list of conditions, typed as one
 line of text (`highway=footway,path,steps & foot!=no`).
+
+**Six boxes fit in one row, without scrolling** (Dec 3, when Clean was added; Bryan didn't want a
+horizontal scroller). The widest words are a box's summary ("Ends, crossings", 89 px), so a box
+needs 148 px with its icon. The screen is wider than other modals (`calc(100% - 60px)`, at most
+1100 px), the arrows are shorter, and where the chart is narrower than 1050 px the icons step
+aside (a container query), which leaves the words room down to a screen about 860 px wide. Below
+that a summary is cut short with an ellipsis.
 
 **Where the build differs from the mockup:**
 - *Source is the first box.* The mockup kept the dataset's details above the chart, always in view.
@@ -223,5 +270,5 @@ line of text (`highway=footway,path,steps & foot!=no`).
   loaded, features with tags after the mapping, already mapped, new, new with a join. The same
   numbers would tell a user which table to fix.
 - **Where a schema of the dataset's own fits.** A dataset that isn't in OSM's vocabulary (Overture
-  places) wants stage 3 to say what kind of thing a feature is, not only its tags. See "What kind
+  places) wants Transform to say what kind of thing a feature is, not only its tags. See "What kind
   of thing a feature is" in `conflation-system.md`.

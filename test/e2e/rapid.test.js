@@ -112,10 +112,11 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
 
   // The flow chart has a box for each step, in order, and the first step's panel is showing
   const flow = settings.getByRole('tablist');
-  await expect(flow.getByRole('tab')).toHaveText([/^Source/, /^Transform/, /^Match/, /^Filter/, /^Accept/]);
+  await expect(flow.getByRole('tab')).toHaveText([/^Source/, /^Clean/, /^Transform/, /^Match/, /^Filter/, /^Accept/]);
   await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Transform/);
   await expect(flow.getByRole('tab', { name: /Transform/ })).toContainText('3 rows');
   await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('Off');
+  await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges points');
   const panel = settings.getByRole('tabpanel');
   await expect(panel.getByRole('heading', { name: 'Transform' })).toBeVisible();
 
@@ -129,6 +130,12 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     return { panel: canScroll('.dataset-settings-wrap'), contentFits: content.scrollHeight <= content.clientHeight };
   });
   expect(scrolls).toEqual({ panel: true, contentFits: true });
+
+  // Clean: leave out lines shorter than half a meter
+  await flow.getByRole('tab', { name: /Clean/ }).click();
+  await expect(panel.getByRole('heading', { name: 'Clean' })).toBeVisible();
+  await panel.getByLabel('Leave out lines shorter than').fill('0.5');
+  await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges, drops');
 
   // Match: turn matching on. Its box, and the boxes after it, say so.
   await flow.getByRole('tab', { name: /Match/ }).click();
@@ -175,6 +182,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
       rules: ds.conflation.rules.map(rule => rule.target.props ?? null),
       joinEnds: ds.conflation.joinEnds,
       joinCrossings: ds.conflation.joinCrossings,
+      clean: ds.clean,
       numTransforms: ds.dictionary.transforms.length
     };
   });
@@ -184,6 +192,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     rules: [[{ key: 'highway', op: 'in', value: ['footway', 'steps'] }], [{ key: 'building' }], null, null, null, null],
     joinEnds: true,
     joinCrossings: false,
+    clean: { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0 },
     numTransforms: 3
   });
 

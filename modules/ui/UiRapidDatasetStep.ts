@@ -8,15 +8,16 @@ import type { RapidDataset } from '../lib/RapidDataset.ts';
 /**
  * The steps of a dataset's data flow that the user sets up, in order (see `design/dataset-flow.md`):
  * - `source` - where the dataset comes from, and what it's called
+ * - `clean` - fix what's wrong with the features' shapes as they're loaded, and leave out what's too small
  * - `transform` - turn the dataset's attributes into OSM tags
  * - `match` - compare each feature with the map, to tell what's new from what's already mapped
  * - `filter` - choose which features are shown
  * - `accept` - what happens when a feature is added to the map, such as what a line connects to
  */
-export type DatasetStepID = 'source' | 'transform' | 'match' | 'filter' | 'accept';
+export type DatasetStepID = 'source' | 'clean' | 'transform' | 'match' | 'filter' | 'accept';
 
 /** The steps, in the order that the data goes through them */
-export const DATASET_STEP_IDS: DatasetStepID[] = ['source', 'transform', 'match', 'filter', 'accept'];
+export const DATASET_STEP_IDS: DatasetStepID[] = ['source', 'clean', 'transform', 'match', 'filter', 'accept'];
 
 /**
  * What a step says about itself, for its box in the flow chart.

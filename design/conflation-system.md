@@ -507,7 +507,10 @@ nothing allowed nearby still comes out New.
 **A sample looks across the segment it's on, and where the line is bendy the angle counts for
 less** (Dec 1 2026). The line's direction at a sample is the direction of the segment the sample is
 on: what's drawn there. The sample looks to each side, perpendicular to that segment, and a target
-it finds is compared with that segment's direction. On a vertex (within 10 cm) it's both segments.
+it finds is compared with that segment's direction. On a vertex (within 10 cm) it's both segments:
+the debug layer draws an X there. A segment of 10 cm or less doesn't count while there's another
+(Dec 3 2026): its direction is noise. An ODOT sidewalk in Albany (`17173_1`) heading southwest ends
+in an 8 mm segment due east, and its last sample looked north and south across that.
 
 One segment can say little about where the line is going: at a corner, in a curve drawn with a few
 long segments, or on a 38 cm segment at a right angle where the line begins. A target that follows
@@ -1432,19 +1435,36 @@ Later kinds of matching, beyond what's matched now (Steps 8 and later):
 
 `PixiLayerDebug`'s Microsoft-buildings check is gone; the area matcher (Step 8) replaces it. The
 debug layer now shows how conflation sees each enabled dataset that has conflation on:
-- a small dot at every coverage box, colored by status (green matched, red unmatched, gray unknown,
+- across each coverage box, a line colored by status (green matched, red unmatched, gray unknown,
   and yellow for a box that didn't match but isn't offered as new: absorbed into a matched run, or
-  in a stretch that a join cuts off, `BoxMatch.absorbed`);
-- across each box, a line in the same color, as far as it looks for OSM features to each side (the
+  in a stretch that a join cuts off, `BoxMatch.absorbed`), as far as it looks for OSM features to each side (the
   largest `sameDist`, the result's `queryRadius`, so with one rule it's exactly the test). Its
   direction comes from `BoxMatch.headings`: straight across the segment the sample is on, across
-  both segments for a sample on a vertex, and a circle for a stub, which looks all around;
+  both segments for a sample on a vertex, and a circle for a stub, which looks all around. There's no
+  dot at the box itself (Dec 3 2026): the box is where its line crosses the source line, and a dot
+  there covered the line;
 - a translucent blue circle at each end of a line that looked for something to join
   (`ConflationResult.joinSearches`), as far as it looked, and a larger blue dot at every join it found.
   A cut has the circle too, where it found a junction to join and so doesn't join straight across;
 - a magenta square at every cut, where the line is divided into runs (a change of status, or a
   stretch the user acted on; never at the line's own ends, and not where a join trims the end of a
   run: the join's marker is there, see "A trim isn't a cut").
+
+A point or an area is matched as a whole (Dec 3 2026), so it gets:
+- around a point, a ring colored by its status, as far as it looks (the largest `sameDist`, the
+  result's `queryRadius`). Nothing is drawn on the point itself: a dot there covered the point's own
+  marker, which matters more. Rings are lines 3 pixels wide at 0.6 opacity, like the line across a
+  sample (a `LineMesh` of a unit circle, scaled), not scaled sprites: an address dataset's 50 m rings
+  overlap everywhere, and filled circles, or a ring whose edge grew with it, hid the map at zoom 19.
+  Points in one place (an address's units) get one ring;
+- inside an area (at its pole of inaccessibility), a larger dot colored by its status;
+- a line to each OSM feature that it matched, or that an area nearly matched, to
+  `ConflationCandidate.coord`: for a point, the place on the feature that the distance is measured
+  to (no line when that's the point itself, inside an area), with no dot at its end, which would
+  cover what it matched; for an area, a small blue dot inside the OSM area. An area's
+  line is fainter the less of it that feature covers, and it draws at most four;
+- under an area's dot, a bar: how much of it OSM's areas cover together (its `score`), so a near miss
+  (a third covered, red) reads at a glance.
 
 **It shows what's left to decide.** A feature that the user accepted or ignored has nothing drawn
 for it, and a line that they acted on part of has nothing drawn along that part: its samples are

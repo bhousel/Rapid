@@ -226,6 +226,12 @@ export interface ConflationCandidate {
   score: number;
   /** Measures for this pair */
   measures: ConflationMeasures;
+  /**
+   * Points and areas: where the candidate is, in world coordinates, for the debug layer to draw a
+   * line to. For a point, the place on the target that its distance is measured to (the point
+   * itself, inside an area). For an area, a place inside the target (its pole of inaccessibility).
+   */
+  coord?: Vec2;
 }
 
 /** Triage of one coverage box along a new line. */
@@ -336,7 +342,8 @@ export interface ConflationResult {
   boxes?: BoxMatch[];
   /**
    * Lines: how far each box looks for targets, to each side of the line, in world units (the largest
-   * `sameDist` of the rules whose source conditions the line meets). The debug layer draws it.
+   * `sameDist` of the rules whose source conditions the line meets). Points: how far the point
+   * looks, all around. The debug layer draws it.
    */
   queryRadius?: number;
   /**
@@ -1517,13 +1524,18 @@ export class ConflationSystem extends AbstractSystem {
 
     // The directions of the line's own segments at a position: the one it's on, or both where it's on
     // a vertex (within the precision that boundaries are found to).
+    // A segment no longer than that precision says nothing about the line's direction, so it counts
+    // only if there's nothing else: data has them, like an 8 mm segment due east at the end of a
+    // sidewalk that heads southwest (Albany, `17173_1`). On one, it's the segments either side.
     const localAt = (pos: { index: number; t: number }): number[] => {
       const i = pos.index;
       const length = dist[i + 1] - dist[i];
       const segments = [i];
       if (pos.t * length <= endEpsilon && i > 0) segments.push(i - 1);
       if ((1 - pos.t) * length <= endEpsilon && i + 2 < source.length) segments.push(i + 1);
-      const dirs = segments.filter(k => dist[k + 1] > dist[k]).map(k => vecAngle(source[k], source[k + 1]));   // (a segment with no length has no direction)
+      const long = segments.filter(k => dist[k + 1] - dist[k] > endEpsilon);
+      const dirs = (long.length ? long : segments.filter(k => dist[k + 1] > dist[k]))   // (a segment with no length has no direction)
+        .map(k => vecAngle(source[k], source[k + 1]));
       return dirs.length ? dirs : [vecAngle(source[i], source[i + 1])];
     };
 
@@ -2050,7 +2062,8 @@ export class ConflationSystem extends AbstractSystem {
       candidates.push({
         entityID: feature.entity.id,
         score: overlap,
-        measures: { distance: distance, angle: 0, overlap: overlap, intersects: intersects, tags: true }
+        measures: { distance: distance, angle: 0, overlap: overlap, intersects: intersects, tags: true },
+        coord: graph.geometry(feature.entity).parts.find(p => p.type === 'Polygon')?.world?.poi
       });
     }
 
@@ -2159,7 +2172,8 @@ export class ConflationSystem extends AbstractSystem {
       const allowing = active.filter(rule => this._targetAgrees(rule, feature, sourceTags) && (!rule.samePreset || isSameKind(feature)));
       if (!allowing.length) continue;
 
-      const distance = pointDistance(point, feature, graph) * metersPerWorld;
+      const measured = pointDistance(point, feature, graph);
+      const distance = measured.distance * metersPerWorld;
       const near = allowing.filter(rule => distance <= rule.sameDist);
       if (!near.length) continue;
 
@@ -2168,7 +2182,8 @@ export class ConflationSystem extends AbstractSystem {
       candidates.push({
         entityID: feature.entity.id,
         score: closeness,
-        measures: { distance: distance, angle: 0, overlap: 0, intersects: distance === 0, tags: true }
+        measures: { distance: distance, angle: 0, overlap: 0, intersects: distance === 0, tags: true },
+        coord: measured.coord
       });
     }
 
@@ -2180,7 +2195,8 @@ export class ConflationSystem extends AbstractSystem {
       status: isMatched ? 'matched' : 'unmatched',
       score: isMatched ? 1 : 0,
       partial: false,
-      candidates: candidates
+      candidates: candidates,
+      queryRadius: queryR - geoMetersToWorld(REACH_MARGIN_METERS, loc[1])
     };
   }
 
@@ -2275,18 +2291,20 @@ export class ConflationSystem extends AbstractSystem {
 
 /**
  * Returns how far a point is from a target feature: from a node, from a line, or from the edge of
- * an area (0 inside it, holes left out).
+ * an area (0 inside it, holes left out), and the place on the target that's that far.
  * @param point - The point, in world coordinates
  * @param feature - The target feature
  * @param graph - The graph that the target is in
- * @return The distance, in world units (`Infinity` if the target has no shape to measure to)
+ * @return The distance, in world units (`Infinity` if the target has no shape to measure to), and
+ *   the place, in world coordinates (the point itself, inside an area)
  */
-function pointDistance(point: Vec2, feature: ConflationTarget, graph: Graph): number {
+function pointDistance(point: Vec2, feature: ConflationTarget, graph: Graph): { distance: number; coord: Vec2 } {
   if (feature.geometry === 'point' || feature.geometry === 'vertex') {
-    return vecLength(point, (feature.entity as OsmNode).worldCoord());
+    const coord = (feature.entity as OsmNode).worldCoord();
+    return coord ? { distance: vecLength(point, coord), coord: coord } : { distance: Infinity, coord: point };
   }
 
-  let best = Infinity;
+  let best = { distance: Infinity, coord: point };
   for (const part of graph.geometry(feature.entity).parts) {
     const coords = part.world?.coords;
     if (!coords) continue;
@@ -2295,11 +2313,11 @@ function pointDistance(point: Vec2, feature: ConflationTarget, graph: Graph): nu
     // Inside an area: inside an odd number of its rings (the outer one, and not a hole).
     if (part.type === 'Polygon' && feature.geometry === 'area') {
       const inside = rings.filter(ring => geomPointInPolygon(point, ring)).length % 2 === 1;
-      if (inside) return 0;
+      if (inside) return { distance: 0, coord: point };
     }
     for (const ring of rings) {
       const closest = vecProject(point, ring);
-      if (closest && closest.distance < best) best = closest.distance;
+      if (closest?.point && closest.distance < best.distance) best = { distance: closest.distance, coord: closest.point };
     }
   }
   return best;

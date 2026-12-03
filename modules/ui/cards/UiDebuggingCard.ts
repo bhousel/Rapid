@@ -1,7 +1,7 @@
 import { selection } from 'd3-selection';
 
 import { AbstractUiCard } from './AbstractUiCard.ts';
-import { ABSORBED_COLOR, ACROSS_ALPHA, CIRCLE_ALPHA, CUT_COLOR, JOIN_COLOR, STATUS_COLORS } from '../../pixi/PixiLayerDebug.ts';
+import { ABSORBED_COLOR, ACROSS_ALPHA, CIRCLE_ALPHA, CUT_COLOR, JOIN_COLOR, LINK_ALPHA, RING_ALPHA, STATUS_COLORS } from '../../pixi/PixiLayerDebug.ts';
 import { uiIcon } from '../icon.ts';
 import { utilCmd } from '../../util/cmd.ts';
 
@@ -16,8 +16,11 @@ type DebugView = typeof VIEWS[number];
 /** One line of a legend: a swatch drawn like what's on the map, and what it means */
 interface LegendItem {
   id: string;
-  /** `dot`: a small marker; `circle`: a translucent disc; `line`: a translucent line; `square`: a marker; `box`: a translucent box */
-  shape: 'dot' | 'circle' | 'line' | 'square' | 'box';
+  /**
+   * `dot`: a small marker; `circle`: a translucent disc; `ring`: a circle's edge; `line`: a translucent
+   * line; `square`: a marker; `box`: a translucent box; `bar`: a bar, partly filled
+   */
+  shape: 'dot' | 'circle' | 'ring' | 'line' | 'square' | 'box' | 'bar';
   color: number;
   alpha?: number;
 }
@@ -26,14 +29,18 @@ interface LegendItem {
 const LEGENDS: Record<DebugView, LegendItem[]> = {
   none: [],
   conflation: [   // (see `PixiLayerDebug`)
-    { id: 'matched',   shape: 'dot',    color: STATUS_COLORS.matched },
-    { id: 'unmatched', shape: 'dot',    color: STATUS_COLORS.unmatched },
-    { id: 'absorbed',  shape: 'dot',    color: ABSORBED_COLOR },
-    { id: 'unknown',   shape: 'dot',    color: STATUS_COLORS.unknown },
+    { id: 'matched',   shape: 'line',   color: STATUS_COLORS.matched, alpha: ACROSS_ALPHA },
+    { id: 'unmatched', shape: 'line',   color: STATUS_COLORS.unmatched, alpha: ACROSS_ALPHA },
+    { id: 'absorbed',  shape: 'line',   color: ABSORBED_COLOR, alpha: ACROSS_ALPHA },
+    { id: 'unknown',   shape: 'line',   color: STATUS_COLORS.unknown, alpha: ACROSS_ALPHA },
     { id: 'across',    shape: 'line',   color: STATUS_COLORS.matched, alpha: ACROSS_ALPHA },
     { id: 'cut',       shape: 'square', color: CUT_COLOR },
     { id: 'search',    shape: 'circle', color: JOIN_COLOR, alpha: CIRCLE_ALPHA },
-    { id: 'join',      shape: 'dot',    color: JOIN_COLOR }
+    { id: 'join',      shape: 'dot',    color: JOIN_COLOR },
+    { id: 'whole',     shape: 'dot',    color: STATUS_COLORS.matched },
+    { id: 'reach',     shape: 'ring',   color: STATUS_COLORS.matched, alpha: RING_ALPHA },
+    { id: 'link',      shape: 'line',   color: STATUS_COLORS.matched, alpha: LINK_ALPHA },
+    { id: 'covered',   shape: 'bar',    color: STATUS_COLORS.matched }
   ],
   label: [        // (see `PixiLayerLabels`, which tints its debug boxes these colors)
     { id: 'ok',        shape: 'box', color: 0x00ff00, alpha: 0.65 },
@@ -189,7 +196,8 @@ export class UiDebuggingCard extends AbstractUiCard {
     $$items
       .append('span')
       .attr('class', d => `debugging-swatch debugging-swatch-${d.shape}`)
-      .style('background-color', d => colorCSS(d.color, d.alpha));
+      .style('background-color', d => colorCSS(d.color, d.alpha))
+      .style('color', d => colorCSS(d.color, d.alpha));   // (a ring's edge, a bar's filled part)
 
     $$items
       .append('span')

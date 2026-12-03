@@ -4,6 +4,7 @@ import { RapidDataDictionary } from '../lib/RapidDataDictionary.ts';
 import { uiIcon } from './icon.ts';
 import { UiModal } from './UiModal.ts';
 import { UiRapidDatasetAccept } from './UiRapidDatasetAccept.ts';
+import { UiRapidDatasetClean } from './UiRapidDatasetClean.ts';
 import { UiRapidDatasetFilter } from './UiRapidDatasetFilter.ts';
 import { UiRapidDatasetFlow } from './UiRapidDatasetFlow.ts';
 import { UiRapidDatasetMatch } from './UiRapidDatasetMatch.ts';
@@ -27,7 +28,7 @@ const RAPID_MAGENTA = '#da26d3';
  * - the heading, with the dataset's name
  * - a flow chart with a box for each step that the data goes through (`UiRapidDatasetFlow`)
  * - the panel of the step whose box is chosen (a `UiRapidDatasetStep`: `UiRapidDatasetSource`,
- *   `UiRapidDatasetTransform`, `UiRapidDatasetMatch`, `UiRapidDatasetFilter`,
+ *   `UiRapidDatasetClean`, `UiRapidDatasetTransform`, `UiRapidDatasetMatch`, `UiRapidDatasetFilter`,
  *   `UiRapidDatasetAccept`). Only this part scrolls.
  * - the OK, Cancel and Delete buttons
  *
@@ -43,6 +44,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
   // Child components
   public Flow: UiRapidDatasetFlow;
   public Source: UiRapidDatasetSource;
+  public Clean: UiRapidDatasetClean;
   public Transform: UiRapidDatasetTransform;
   public Match: UiRapidDatasetMatch;
   public Filter: UiRapidDatasetFilter;
@@ -70,6 +72,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
     // Child components
     this.Flow = new UiRapidDatasetFlow(context);
     this.Source = new UiRapidDatasetSource(context);
+    this.Clean = new UiRapidDatasetClean(context);
     this.Transform = new UiRapidDatasetTransform(context);
     this.Match = new UiRapidDatasetMatch(context);
     this.Filter = new UiRapidDatasetFilter(context);
@@ -130,7 +133,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
    * @return The component for each step
    */
   public get steps(): UiRapidDatasetStep[] {
-    return [this.Source, this.Transform, this.Match, this.Filter, this.Accept];
+    return [this.Source, this.Clean, this.Transform, this.Match, this.Filter, this.Accept];
   }
 
 
@@ -483,6 +486,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
     const scene = gfx.scene!;
 
     const detailsInfo = this.Source.check();
+    const cleanInfo = this.Clean.check();
     const transformInfo = this.Transform.check();
     const matchInfo = this.Match.check();
     const filterInfo = this.Filter.check();
@@ -493,6 +497,15 @@ export class UiRapidDatasetSettings extends EventEmitter {
     ds.conflated = matchInfo.conflated;
     ds.conflation = { ...ds.conflation, showMatched: filterInfo.showMatched, rules: matchInfo.rules, joinEnds: acceptInfo.joinEnds, joinCrossings: acceptInfo.joinCrossings };
     conflation?.invalidate(ds.id);   // match again with the new rules
+
+    // Data that Rapid loads itself is cleaned as it's loaded, so if that changed, load it again.
+    // (Its ids don't change: they're worked out before a feature is cleaned.)
+    const prevClean = ds.clean;
+    let needsLoad = false;
+    if (this.Clean.isAvailable) {
+      ds.clean = cleanInfo.clean;
+      needsLoad = (Object.keys(ds.clean) as Array<keyof typeof ds.clean>).some(k => ds.clean[k] !== prevClean[k]);
+    }
 
     // Custom datasets allow more things to be changed:
     if (ds.custom) {
@@ -514,13 +527,15 @@ export class UiRapidDatasetSettings extends EventEmitter {
 
       // The features' ids come from the `isID` field (see `RapidDataset._gotData`), so if that changed,
       // load the data again to give them their new ids, then match them again.
-      if (ds.idField !== prevIDField && !ds.serviceID) {
-        ds.setupCustomDatasetAsync()
-          .then(() => conflation?.invalidate(ds.id))
-          .catch((err: any) => {
-            console.error(`Dataset setup failed for ${ds.id}:  `, err);  // eslint-disable-line no-console
-          });
-      }
+      needsLoad ||= (ds.idField !== prevIDField && !ds.serviceID);
+    }
+
+    if (needsLoad) {
+      ds.setupCustomDatasetAsync()
+        .then(() => conflation?.invalidate(ds.id))
+        .catch((err: any) => {
+          console.error(`Dataset setup failed for ${ds.id}:  `, err);  // eslint-disable-line no-console
+        });
     }
 
     rapid.saveDatasetSettings(ds);  // persist settings

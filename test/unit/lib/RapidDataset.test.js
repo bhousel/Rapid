@@ -109,6 +109,14 @@ describe('RapidDataset', () => {
       json.conflation.rules[0].sameDist = 99;
       assert.strictEqual(ds.conflation.rules[0].sameDist, 5);   // a copy
     });
+
+    it('includes the clean settings, and a definition that leaves them out gets the defaults', () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'clean-test', clean: { minLineMeters: 0.5 } });
+      assert.deepEqual(ds.clean, { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0 });
+      const restored = Rapid.RapidDataset.fromJSON(context, ds.toJSON());
+      assert.deepEqual(restored.clean, ds.clean);
+      assert.deepEqual(new Rapid.RapidDataset(context, { id: 'no-clean' }).clean, { mergeMeters: 0.1, minLineMeters: 0, minAreaMeters: 0 });
+    });
   });
 
   describe('fromJSON', () => {
@@ -248,6 +256,34 @@ describe('RapidDataset', () => {
       };
       const ids = load(ds, [multi]).map(d => d.dataID).sort();
       assert.deepEqual(ids, ['multi:m1:0', 'multi:m1:1']);
+    });
+
+    it('cleans each feature as it\'s loaded, without changing its id', () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'cleaned' });
+      const jog = { type: 'Feature', properties: { name: 'jog' }, geometry: { type: 'LineString', coordinates: [[10, 40], [10, 40.001], [10.0000001, 40.001], [10, 40.002]] } };
+      const short = { type: 'Feature', properties: { name: 'short' }, geometry: { type: 'LineString', coordinates: [[10.01, 40], [10.01, 40.000001]] } };
+
+      ds.clean = Rapid.cleanSettings({ mergeMeters: 0 });
+      const raw = load(ds, [jog, short]);
+      assert.lengthOf(raw.find(d => d.properties.name === 'jog').props.geojson.geometry.coordinates, 4);
+
+      ds.clean = Rapid.cleanSettings({ mergeMeters: 0.1, minLineMeters: 1 });
+      const cleaned = load(ds, [jog, short]);
+      assert.lengthOf(cleaned, 1);   // the short line is left out
+      assert.lengthOf(cleaned[0].props.geojson.geometry.coordinates, 3);   // the 1 cm jog is merged
+      assert.strictEqual(idOf(cleaned, 'jog'), idOf(raw, 'jog'));
+    });
+
+    it('a part keeps its number when another part is left out', () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'parts' });
+      ds.clean = Rapid.cleanSettings({ minLineMeters: 1 });
+      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
+      const multi = {
+        type: 'Feature',
+        properties: { GID: 'm1' },
+        geometry: { type: 'MultiLineString', coordinates: [[[10, 40], [10, 40.000001]], [[10.001, 40], [10.001, 40.001]]] }
+      };
+      assert.deepEqual(load(ds, [multi]).map(d => d.dataID), ['parts:m1:1']);
     });
   });
 

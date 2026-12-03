@@ -1,4 +1,5 @@
 import { AbstractSystem } from './AbstractSystem.ts';
+import { cleanSettings } from '../geo/clean.ts';
 import { conflationSettings, parsePieceID } from './ConflationSystem.ts';
 import { gpx } from '@tmcw/togeojson';
 import { Extent } from '@rapid-sdk/math';
@@ -7,6 +8,7 @@ import { RapidDataset, RapidDataDictionary, TreeStore } from '../lib/index.ts';
 import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
 import { utilIterable } from '../util/iterable.ts';
 
+import type { CleanSettings } from '../geo/clean.ts';
 import type { ConflationSettings } from './ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { EditProps } from '../lib/Edit.ts';
@@ -72,6 +74,8 @@ export interface DatasetChanges {
   conflated?: boolean;
   /** The conflation settings (show matched, and the rules) */
   conflation?: ConflationSettings;
+  /** How the features are cleaned as they're loaded */
+  clean?: CleanSettings;
 }
 
 /**
@@ -840,7 +844,8 @@ export class RapidSystem extends AbstractSystem {
       record.changes = {
         color: ds.color,
         conflated: ds.conflated,
-        conflation: structuredClone(ds.conflation)
+        conflation: structuredClone(ds.conflation),
+        clean: { ...ds.clean }
       };
     }
     return this._putDatasetRecordAsync(record);
@@ -1114,6 +1119,7 @@ export class RapidSystem extends AbstractSystem {
         if (typeof changes.color === 'string')      ds.color = changes.color;
         if (typeof changes.conflated === 'boolean') ds.conflated = changes.conflated;
         if (changes.conflation)                     ds.conflation = conflationSettings(changes.conflation);   // (saved before a setting existed, it has none for it)
+        if (changes.clean)                          ds.clean = cleanSettings(changes.clean);
       }
 
       if (!record.dataset) continue;   // not one of the user's own datasets

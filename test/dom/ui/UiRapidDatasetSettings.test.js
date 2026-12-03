@@ -329,6 +329,47 @@ describe('UiRapidDatasetSettings', () => {
   });
 
 
+  describe('UiRapidDatasetClean', () => {
+    it('merges points closer than 10 cm unless the dataset says otherwise', () => {
+      const Clean = step(Rapid.UiRapidDatasetClean);
+      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0.1, minLineMeters: 0, minAreaMeters: 0 } });
+      assert.isFalse(Clean.status().isOff);
+
+      const Off = step(Rapid.UiRapidDatasetClean, dataset({ clean: { mergeMeters: 0, minLineMeters: 0, minAreaMeters: 0 } }));
+      assert.isTrue(Off.status().isOff);
+    });
+
+    it('takes the numbers that were typed, and isn\'t ok with one below 0', () => {
+      const Clean = step(Rapid.UiRapidDatasetClean);
+      Clean.on('change', () => $container.call(Clean.render));   // as the screen does
+      $container.call(Clean.render);
+
+      const type = (id, text) => {
+        const input = $container.select(`.row-${id} input`).node();
+        input.value = text;
+        input.dispatchEvent(new Event('input'));
+      };
+      type('merge', '');        // empty is 0: merge nothing
+      type('minline', '0.5');
+      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0, minLineMeters: 0.5, minAreaMeters: 0 } });
+
+      type('minarea', '-2');
+      assert.isFalse(Clean.check().isOk);
+      assert.isFalse(Clean.status().isOk);
+      assert.isTrue($container.select('.row-minarea input').classed('invalid'));
+    });
+
+    it('can\'t be set up for a dataset that a service provides', () => {
+      const Clean = step(Rapid.UiRapidDatasetClean, dataset({ custom: false, serviceID: 'esri' }));
+      $container.call(Clean.render);
+
+      assert.isTrue(Clean.status().isOff);
+      assert.isFalse($container.select('.clean-locked').classed('hide'));
+      assert.isTrue($container.select('.row-merge input').property('disabled'));
+    });
+  });
+
+
   describe('UiRapidDatasetTransform', () => {
     it('gives the transforms back in order', () => {
       const ds = dataset();
@@ -375,7 +416,7 @@ describe('UiRapidDatasetSettings', () => {
 
 
   describe('UiRapidDatasetFlow', () => {
-    const STEPS = ['source', 'transform', 'match', 'filter', 'accept'];
+    const STEPS = ['source', 'clean', 'transform', 'match', 'filter', 'accept'];
     const status = (props = {}) => Object.assign({ isOk: true, isOff: false, summary: '' }, props);
 
     it('draws a box for each step, in order, with an arrow into every box but the first', () => {
@@ -386,7 +427,7 @@ describe('UiRapidDatasetSettings', () => {
       const boxes = $container.selectAll('.flow-step').nodes();
       assert.deepEqual(boxes.map(node => node.className.split(' ')[1]), STEPS.map(stepID => `flow-step-${stepID}`));
       assert.isTrue(boxes.every(node => node.getAttribute('role') === 'tab'));
-      assert.strictEqual($container.selectAll('.flow-arrow').size(), 4);
+      assert.strictEqual($container.selectAll('.flow-arrow').size(), 5);
     });
 
     it('marks the chosen box, and the boxes of steps that are off or need fixing', () => {
@@ -394,6 +435,7 @@ describe('UiRapidDatasetSettings', () => {
       Flow.selectedID = 'match';
       Flow.statuses = new Map([
         ['source', status()],
+        ['clean', status()],
         ['transform', status({ summary: '3 rows' })],
         ['match', status()],
         ['filter', status({ isOff: true })],
@@ -402,10 +444,10 @@ describe('UiRapidDatasetSettings', () => {
       $container.call(Flow.render);
 
       const box = stepID => $container.select(`.flow-step-${stepID}`);
-      assert.deepEqual(STEPS.map(stepID => box(stepID).attr('aria-selected')), ['false', 'false', 'true', 'false', 'false']);
-      assert.deepEqual(STEPS.map(stepID => box(stepID).attr('tabindex')), ['-1', '-1', '0', '-1', '-1']);   // the arrow keys go between them
-      assert.deepEqual(STEPS.map(stepID => box(stepID).classed('off')), [false, false, false, true, false]);
-      assert.deepEqual(STEPS.map(stepID => box(stepID).classed('invalid')), [false, false, false, false, true]);
+      assert.deepEqual(STEPS.map(stepID => box(stepID).attr('aria-selected')), ['false', 'false', 'false', 'true', 'false', 'false']);
+      assert.deepEqual(STEPS.map(stepID => box(stepID).attr('tabindex')), ['-1', '-1', '-1', '0', '-1', '-1']);   // the arrow keys go between them
+      assert.deepEqual(STEPS.map(stepID => box(stepID).classed('off')), [false, false, false, false, true, false]);
+      assert.deepEqual(STEPS.map(stepID => box(stepID).classed('invalid')), [false, false, false, false, false, true]);
       assert.strictEqual(box('transform').select('.flow-step-summary').text(), '3 rows');
       assert.strictEqual(box('match').attr('aria-controls'), Flow.panelID('match'));
     });

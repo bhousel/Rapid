@@ -4511,6 +4511,18 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
   width: 16px;
   height: 12px;
 }
+.card-content-debugging .debugging-swatch-ring {   /* a circle's edge */
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  background-color: transparent !important;
+}
+.card-content-debugging .debugging-swatch-bar {    /* a bar, partly filled */
+  width: 16px;
+  height: 5px;
+  background: linear-gradient(to right, currentColor 60%, #333 60%) !important;
+}
 
 
 /* Map Footer

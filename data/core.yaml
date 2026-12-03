@@ -771,6 +771,10 @@ en:
           cut: A cut, where a line is split into stretches
           search: How far the end of a line, or a cut, looks for somewhere to join an OSM way
           join: A join, where a stretch connects to an OSM way
+          whole: An area, matched as a whole (colored like a sample)
+          reach: How far a point looks for a match, all around (colored like a sample)
+          link: "What a point or an area matched (or an area nearly matched). An area's ends in a small blue dot, and is fainter the less of the area that OSM feature covers"
+          covered: How much of an area OSM's areas cover, together
         label:
           ok: Room for a label
           collision: Taken by another label, or by something labels avoid
@@ -1417,6 +1421,7 @@ en:
       needs_fixing: Something in this step needs fixing.    # tooltip for the warning icon on a step of the flow chart
       steps:    # the labels of the boxes in the flow chart: where the data comes from, then one verb for each thing done with it
         source: Source
+        clean: Clean
         transform: Transform
         match: Match
         filter: Filter
@@ -1427,6 +1432,26 @@ en:
       conditions:
         placeholder: any tags    # placeholder text for the conditions on one side of a rule, when there are none: the rule is about features with any tags
         title: "The tags a feature must have for this rule, such as: highway=footway,path & foot!=no & !tunnel"    # tooltip for the conditions on one side of a rule; the example is in the form that the field reads, and shouldn't be translated
+    clean:
+      heading: Clean
+      about: "Fix what is wrong with the shapes of this dataset's features as they are loaded, before anything else is done with them. Changing these settings loads the data again. What you have already accepted or ignored is kept."
+      locked: "This step is not available because this dataset is provided by {name}. Rapid only cleans data that it loads from a file or a URL."
+      summary:    # the line under Clean in the flow chart
+        unavailable: Not available    # the dataset comes from a service, so its data is not cleaned
+        off: "Off"
+        merge: Merges points    # points of a line or an area that are too close together are merged into one
+        leave_out: Drops small ones    # lines and areas that are too small are left out
+        both: Merges, drops    # both of the above
+      fields:
+        merge:
+          label: Merge points closer than
+          help: "Points of a line or an area that are this close to the point before them are merged into it, so the feature has no tiny segments that point the wrong way. The ends of a line stay where they are. Rapid's validator warns about points on a path closer than 0.1 m. Leave it empty or 0 to merge nothing."
+        minline:
+          label: Leave out lines shorter than
+          help: "Leave it empty or 0 to keep every line. Some very short lines are real: a short connector between a sidewalk and a curb ramp can carry information about the ramp."
+        minarea:
+          label: Leave out areas smaller than
+          help: "Leave it empty or 0 to keep every area."
     transform:
       heading: Transform
       about: "Turn the attributes of this dataset into OpenStreetMap tags. The steps after this one look at a feature's tags, not its attributes, and they are the tags the feature gets when you add it to the map."

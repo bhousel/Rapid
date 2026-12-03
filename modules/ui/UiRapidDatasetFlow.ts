@@ -11,6 +11,7 @@ import type { DatasetStepID, DatasetStepStatus } from './UiRapidDatasetStep.ts';
 /** The icon in each step's box */
 const STEP_ICONS: Record<DatasetStepID, string> = {
   source: '#fas-database',
+  clean: '#fas-broom',
   transform: '#fas-right-left',
   match: '#fas-code-compare',
   filter: '#fas-filter',

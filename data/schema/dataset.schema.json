@@ -100,6 +100,10 @@
       "description": "Settings for matching this dataset against OpenStreetMap in the browser.",
       "$ref": "#/definitions/conflation"
     },
+    "clean": {
+      "description": "How the features are cleaned as they're loaded, before they're transformed. Only data that Rapid loads itself, from a file or a URL.",
+      "$ref": "#/definitions/clean"
+    },
     "dictionary": {
       "description": "Data dictionary: how the source attributes become OpenStreetMap tags.",
       "$ref": "#/definitions/dictionary"
@@ -108,6 +112,30 @@
   "additionalProperties": false,
 
   "definitions": {
+    "clean": {
+      "type": "object",
+      "properties": {
+        "mergeMeters": {
+          "description": "Points of a line or an area closer than this to the one before are merged into it, in meters. A line's ends stay. 0 merges nothing. Left out: 0.1.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0.1
+        },
+        "minLineMeters": {
+          "description": "Lines shorter than this are left out, in meters. 0 leaves none out. Left out: 0.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "minAreaMeters": {
+          "description": "Areas smaller than this are left out, in square meters. 0 leaves none out. Left out: 0.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        }
+      },
+      "additionalProperties": false
+    },
     "conflation": {
       "type": "object",
       "properties": {

@@ -69,6 +69,7 @@ export { UiRapidAddDataset } from './UiRapidAddDataset.ts';
 export { UiRapidCatalog } from './UiRapidCatalog.ts';
 export { UiRapidColorpicker } from './UiRapidColorpicker.ts';
 export { UiRapidDatasetAccept } from './UiRapidDatasetAccept.ts';
+export { UiRapidDatasetClean } from './UiRapidDatasetClean.ts';
 export { UiRapidDatasetFilter } from './UiRapidDatasetFilter.ts';
 export { UiRapidDatasetFlow } from './UiRapidDatasetFlow.ts';
 export { UiRapidDatasetMatch } from './UiRapidDatasetMatch.ts';

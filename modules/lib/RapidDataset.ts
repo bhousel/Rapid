@@ -1,3 +1,4 @@
+import { cleanSettings, geoCleanFeature } from '../geo/clean.ts';
 import { conflationSettings } from '../core/ConflationSystem.ts';
 import { DOMParser } from '@xmldom/xmldom';
 import { Extent } from '@rapid-sdk/math';
@@ -9,6 +10,7 @@ import { RapidDataDictionary } from './RapidDataDictionary.ts';
 import { TreeStore } from '../lib/TreeStore.ts';
 import { utilFetchResponse } from '../util/fetch_response.ts';
 
+import type { CleanSettings } from '../geo/clean.ts';
 import type { ConflationSettings } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { Document as XmlDocument } from '@xmldom/xmldom';
@@ -74,6 +76,8 @@ export interface RapidDatasetProps {
   custom: boolean;
   /** Conflation settings: whether to match this dataset against OSM, and the matching rules */
   conflation: ConflationSettings;
+  /** How the features are cleaned as they're loaded (only data that Rapid loads itself, from a file or a URL) */
+  clean: CleanSettings;
 
   /** Localization string ID for the label */
   labelStringID: StringID;
@@ -141,6 +145,12 @@ export class RapidDataset {
   public custom: boolean;
   /** Conflation settings: whether to match this dataset against OSM, and the matching rules */
   public conflation: ConflationSettings;
+  /**
+   * How the features are cleaned as they're loaded (see `geoCleanFeature`). Only data that Rapid
+   * loads itself, from a file or a URL (`setupCustomDatasetAsync`): a service's data isn't cleaned.
+   * If this changes, the data has to be loaded again.
+   */
+  public clean: CleanSettings;
 
   /** Localization string key for the dataset display name */
   public labelStringID: StringID | undefined;
@@ -190,6 +200,7 @@ export class RapidDataset {
     this.conflated = props.conflated ?? false;
     this.custom = props.custom ?? false;
     this.conflation = conflationSettings(props.conflation);   // a definition may leave settings out (even `rules`)
+    this.clean = cleanSettings(props.clean);
 
     this.labelStringID = props.labelStringID;
     this.descriptionStringID = props.descriptionStringID;
@@ -318,6 +329,7 @@ export class RapidDataset {
     }
 
     result.conflation = structuredClone(this.conflation);
+    result.clean = { ...this.clean };
 
     return result;
   }
@@ -502,8 +514,11 @@ export class RapidDataset {
     this.extent = new Extent();
 
     // Each feature gets a stable id, so that what the user accepted or ignored still matches it
-    // after the data is loaded again (see `featureKey`).
+    // after the data is loaded again (see `featureKey`). It's worked out before the feature is
+    // cleaned, and a part keeps its number when another is left out, so changing how the data is
+    // cleaned doesn't change the ids.
     const idField = this.idField;
+    const clean = this.clean;
     const usedKeys = new Set<string>();
 
     // We may have a Feature or a FeatureCollection, coax it to an array of Features.
@@ -515,7 +530,9 @@ export class RapidDataset {
       // For our purposes, we really want to work with them as single part features..
       const parts = this._toSingleFeatures(feature);
       for (let partIndex = 0; partIndex < parts.length; partIndex++) {
-        const part = parts[partIndex];
+        const part = geoCleanFeature(parts[partIndex], clean);
+        if (!part) continue;   // too small
+
         const extent = this._calcExtent(part);   // sanity check
         if (!isFinite(extent.min[0])) continue;  // invalid - no coordinates?
 

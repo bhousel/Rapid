@@ -860,6 +860,7 @@ describe('ConflationSystem', () => {
       assert.strictEqual(best.measures.distance, 0);
       assert.isTrue(best.measures.intersects);
       assert.strictEqual(result.score, best.score);
+      assert.isBelow(meters(Rapid.sdk.projWorldToWgs84(best.coord), loc(10, 10)), 1);   // inside the OSM building, for the debug layer
     });
 
     it('a building that overlaps too little is new, with what it nearly matched as a candidate', () => {
@@ -1036,6 +1037,10 @@ describe('ConflationSystem', () => {
       assert.closeTo(near.candidates[0].measures.distance, 2, 0.01);
       assert.closeTo(near.candidates[0].score, 1 / 3, 0.01);
 
+      // For the debug layer: where the tree is, and how far the point looked (the largest sameDist, 50 m)
+      assert.closeTo(meters(Rapid.sdk.projWorldToWgs84(near.candidates[0].coord), loc(0, 0)), 0, 0.01);
+      assert.closeTo(near.queryRadius / Rapid.geoMetersToWorld(1, ORIGIN[1]), 50, 0.5);
+
       const far = conflation.getResult(ds, point('b', [5, 0], TREE));
       assert.strictEqual(far.status, 'unmatched');
       assert.strictEqual(far.score, 0);
@@ -1053,6 +1058,7 @@ describe('ConflationSystem', () => {
       assert.strictEqual(inside.candidates[0].entityID, 'w1');
       assert.strictEqual(inside.candidates[0].measures.distance, 0);
       assert.isTrue(inside.candidates[0].measures.intersects);
+      assert.closeTo(meters(Rapid.sdk.projWorldToWgs84(inside.candidates[0].coord), loc(50, 50)), 0, 0.01);   // inside: the point itself
 
       assert.strictEqual(conflation.getResult(ds, point('b', [101, 50], SCHOOL)).status, 'unmatched');
       assert.strictEqual(conflation.getResult(ds, point('c', [50, 50], TREE)).status, 'unmatched');
@@ -1123,6 +1129,7 @@ describe('ConflationSystem', () => {
       const result = conflation.getResult(ds, point('a', [50, 2], TREE));
       assert.strictEqual(result.status, 'matched');
       assert.closeTo(result.candidates[0].measures.distance, 2, 0.01);
+      assert.closeTo(meters(Rapid.sdk.projWorldToWgs84(result.candidates[0].coord), loc(50, 0)), 0, 0.05);   // straight across, on the line
     });
 
     it('is unknown until OSM data is loaded all around it, as far as the rules look', () => {
@@ -1605,6 +1612,11 @@ describe('ConflationSystem', () => {
       // At a sharp turn, the sample at the corner looks across both legs too.
       const bent = withEndJoins(feature('b', [[60, 21], [89, 21], [89, 50]], SIDEWALK));
       assert.isAbove(Math.max(...bent.boxes.map(box => box.headings.length)), 1);
+
+      // A segment of a few millimeters at the end of a line doesn't say which way it goes.
+      const hooked = withEndJoins(feature('h', [[60, 30], [80, 30], [80.005, 30.005]], SIDEWALK));
+      assert.lengthOf(hooked.boxes.at(-1).headings, 1);
+      assert.closeTo(Math.abs(Math.sin(hooked.boxes.at(-1).headings[0])), 0, 1e-6);   // east or west, like the line
 
       // A stub has no heading, so it looks all around.
       const stub = withEndJoins(feature('s', [[50, 0.3], [50, 0.31]], SIDEWALK));

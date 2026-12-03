@@ -1190,6 +1190,9 @@ img.dataset-thumbnail.inverted {
    The parts around the panel are about 280px tall, so this modal uses more of a short window's height than others. */
 .modal.rapid-modal.wide.modal-dataset-settings {
   top: 30px;
+  /* wider than other modals: the flow chart has six boxes, and their words should fit */
+  width: calc(100% - 60px);
+  max-width: 1100px;
   min-height: min(85%, calc(100% - 60px));
   max-height: calc(100% - 60px);
 }
@@ -1297,6 +1300,7 @@ img.dataset-thumbnail.inverted {
   color: #bbb;
 }
 .modal-dataset-settings .dataset-flow {
+  container-type: inline-size;
   display: flex;
   flex-flow: row nowrap;
   align-items: stretch;
@@ -1311,11 +1315,11 @@ img.dataset-thumbnail.inverted {
   min-width: 0;
 }
 .modal-dataset-settings .flow-arrow {
-  flex: 0 1 40px;
-  width: 40px;
-  min-width: 16px;
+  flex: 0 1 28px;
+  width: 28px;
+  min-width: 14px;
   height: 16px;
-  margin: 0 4px;
+  margin: 0 3px;
   color: #888;
   stroke: currentColor;
   stroke-width: 2;
@@ -1377,6 +1381,12 @@ img.dataset-thumbnail.inverted {
 .modal-dataset-settings .flow-step-icon {
   flex: 0 0 auto;
   margin-inline-end: 10px;
+}
+/* where the boxes are too narrow for their words and an icon, the words stay */
+@container (max-width: 1050px) {
+  .modal-dataset-settings .flow-step-icon {
+    display: none;
+  }
 }
 .modal-dataset-settings .flow-step-icon .icon {
   width: 20px;
@@ -1498,6 +1508,39 @@ img.dataset-thumbnail.inverted {
 .modal-dataset-settings .dataset-step > .field-help + .step-help {
   margin-top: 22px;
 }
+/* a number to type: its label, the field, its unit, with what it does under them (the Clean step) */
+.modal-dataset-settings .dataset-step > .clean-row {
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  margin-top: 16px;
+}
+.modal-dataset-settings .dataset-step > .clean-row:first-of-type {
+  margin-top: 4px;
+}
+.modal-dataset-settings .dataset-step > .clean-row .field-label {
+  flex: 0 0 220px;
+  font-size: 14px;
+}
+.modal.rapid-modal.modal-dataset-settings .dataset-step > .clean-row .field-input {
+  flex: 0 0 80px;
+  width: 80px;
+  margin: 0;
+}
+.modal-dataset-settings .dataset-step > .clean-row .clean-unit {
+  margin-inline-start: 6px;
+  color: #bbb;
+}
+.modal-dataset-settings .dataset-step > .clean-row.disabled .field-label,
+.modal-dataset-settings .dataset-step > .clean-row.disabled .clean-unit {
+  color: #999;
+}
+.modal-dataset-settings .dataset-step > .clean-row + .field-help,
+.ideditor[dir='rtl'] .modal-dataset-settings .dataset-step > .clean-row + .field-help {
+  max-width: 760px;
+  margin: 4px 0 0 0;
+}
+
 /* under a table: what its columns and choices mean */
 .modal-dataset-settings .step-help {
   max-width: 760px;
