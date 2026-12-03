@@ -1013,8 +1013,8 @@ those are in stable's index by then. Until Dec 2 2026 it was the matching rules 
 end may join (their target conditions and `sameKeys`, within `sameDist`): that kept a sidewalk from
 joining a stream it ended beside (found on real data), and also from joining a path, a cycleway or
 steps, and a rule with `sameKeys` of `['highway', 'footway']` kept a crossing from joining the
-sidewalks at its ends. It does for these datasets what the optional autoconnect step (a power-user setting) does
-only for exactly matching nodes and validator fixes.
+sidewalks at its ends. (It did for these datasets what the optional autoconnect step, a power-user
+setting retired since, did only for exactly matching nodes and validator fixes.)
 
 **An end joins what the line arrives at, not what it runs along** (`waysAlong`, Dec 2 2026). A
 line may end at something that it isn't, and a line can run beside something like
@@ -1041,11 +1041,11 @@ edits conditions: source `highway=footway`, target `highway=cycleway,path & foot
 3 m and 30°, no same tags or kind. Tried in memory on the 257 sidewalk lines loaded around
 `3341_1`: 18 lines change, 15 to already mapped and 3 in part, every target a `cycleway` with
 `foot=designated`. It isn't a default: whether a sidewalk beside a shared path is that path is
-the dataset's call.) **With conflation on for the dataset, autoconnect
-leaves the ends alone** (Dec 1 2026), and the crossings too since Dec 2: those are the dataset's
-`joinCrossings` to say. It doesn't run the almost-junction fix. That fix knows nothing of networks. It moves
-a free end up to 5 m onto any highway it points at, and it was most of what accepting line after line
-still got wrong (see "Accepting line after line: what's left").
+the dataset's call.) **With conflation on for the dataset, autoconnect left the ends alone**
+(Dec 1 2026), and the crossings too from Dec 2: those were the dataset's to say. Its
+almost-junction fix knew nothing of networks then: it moved a free end up to 5 m onto any highway
+it pointed at, and it was most of what accepting line after line still got wrong (see "Accepting
+line after line: what's left"). Autoconnect was retired on Dec 2 (see "Joining, what's next").
 **An existing node comes first, and the best one is the one the end is heading for** (Dec 1 2026).
 Of the nodes within `sameDist` of the end (on ways the rule allows), the end joins the nearest,
 where a node counts as further away the more it's off the direction the line leaves in: straight
@@ -1187,10 +1187,9 @@ highway", and filtered nothing: with the fix unfiltered, the accept chain below 
 line for line. A second say in "may these connect" could only drift from the validator's, so it's
 gone (see ["Joining"](#joining)).
 
-**With conflation on for the dataset, the poweruser autoconnect leaves crossings alone too.** It
-ran the same fix after this one, whatever the dataset said. Now the dataset's switch is the only
-say, and for a conflated dataset autoconnect only copies the tags of a dataset node at the same
-place (its step 1). It still does everything for the datasets that aren't matched here.
+**The dataset's switch is the only say, matched or not.** The poweruser autoconnect used to run
+the same fix after this one, whatever the dataset said. It was retired on Dec 2 2026, and the
+switches apply to every dataset now, whether it's matched against the map or not.
 
 **It makes the order of accepts matter less.** At the junction above, accepting `3341_1` first trims
 it onto the cycleway, and the two sidewalks then join its end. Accepting the sidewalks first, the
@@ -1484,8 +1483,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   counts a way that a later accept removes (`gone`), and a way made along a segment that another
   way already has (`doubled`). And, since Dec 2 2026, the issues that the validators report on
   those edits, by kind (it validates before it undoes): what a user would find under "My Edits"
-  after the same accepts. The tab's poweruser mode matters for those, since autoconnect fixes
-  some of them: the script says when it's on. The tables above came from
+  after the same accepts. The tables above came from
   `--map 17.5/44.62544/-123.09912` with the ODOT sidewalk and crossing datasets on. No dataset or
   result goes in the repo.
 - Joins, from accepting lines one after another in Albany: an end joins the node it's heading for
@@ -1810,10 +1808,14 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
     0.05 ms a line, so run it for the run that's selected or hovered, not for every line in view.
     That's also the limit on step 4: what `ConflationSystem` takes from the joins of every line
     (the trim that's drawn, a short line that is a node) has to come from rules at match time.
-  - *Retire the poweruser autoconnect* (Bryan, Dec 2: it was a tech preview; not yet). For a
-    dataset that's matched here it now only copies the tags of a dataset node at the same place
-    as a node of the accepted way. It still does everything for the datasets that arrive as OSM
-    entities (MapWithAI), which aren't matched in the browser. It goes when those are.
+  - ✅ *The poweruser autoconnect is retired* (Dec 2; Bryan: it was a tech preview). It wasn't
+    waiting on matching: joining doesn't need it, except where a run was cut from a longer line.
+    So the accept action applies the dataset's two switches whether the dataset is matched or
+    not, and every dataset gets the validator joins, MapWithAI's and unmatched files' included.
+    What autoconnect did besides (copying the tags of other dataset nodes at the same place as the
+    accepted way's nodes) was dropped: around Albany those nodes carry only `conn` and `dupe`,
+    which are stripped as metadata anyway. Its `poweruser.autoConnect` setting is unregistered.
+    Matching the MapWithAI datasets is a separate job (`knowledge/backlog.md`).
   - *The end of a mapped way that stops on the new line*, in the middle of it, isn't joined: ends
     are joined for the new line only. One of 349 lines in the walk (see "Where a line crosses").
     "Run it from both sides" above would cover it.

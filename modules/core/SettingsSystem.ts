@@ -227,7 +227,6 @@ function migrate_v0_v1(tree: SettingsTree, storage: StorageSystem): SettingsTree
   // poweruser (formerly the `rapid-internal-feature.*` keys)
   const poweruser: Record<string, SettingsValue> = {};
   put(poweruser, 'allowLargeEdits', getStr('rapid-internal-feature.allowLargeEdits'));
-  put(poweruser, 'autoConnect', getStr('rapid-internal-feature.autoConnect'));
   put(poweruser, 'previewDatasets', getStr('rapid-internal-feature.previewDatasets'));
   put(poweruser, 'showAutoFix', getStr('rapid-internal-feature.showAutoFix'));
   put(poweruser, 'tagnosticRoadCombine', getStr('rapid-internal-feature.tagnosticRoadCombine'));

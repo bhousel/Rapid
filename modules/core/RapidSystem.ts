@@ -737,7 +737,7 @@ export class RapidSystem extends AbstractSystem {
    * Those sync to the user's other browsers, where poweruser mode may be off, so a setting alone
    * doesn't say whether its feature applies: code that has a poweruser feature asks here, and
    * doesn't read the setting.
-   * @param  featureFlag - The feature, e.g. `autoConnect` (see `UiRapidPowerUserFeatures`)
+   * @param  featureFlag - The feature, e.g. `tagnosticRoadCombine` (see `UiRapidPowerUserFeatures`)
    * @return `true` if the feature is turned on and poweruser mode is on
    */
   public isPoweruserFeatureEnabled(featureFlag: string): boolean {

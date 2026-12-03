@@ -823,7 +823,8 @@ Changeset draft metadata (`comment`/`source`/`hashtags`) was moved *out* of sett
 The v0→v1 migration was extended to also import `poweruser.autoConnect`, `poweruser.tagSources`,
 `validator.disabledRules`, `filters.disabledFilters`, `map.areaFill`/`areaFillToggle`, and
 `ui.rawTagEditorView` so no previously-persisted value is orphaned. Legacy keys are still read
-(never written) during the deprecation window.
+(never written) during the deprecation window. (`poweruser.autoConnect` went with the feature in
+December 2026: it's unregistered, and no longer imported.)
 
 ### Phase 3: OSM sync foundation ✅ done (initial)
 

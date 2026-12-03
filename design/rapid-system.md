@@ -212,15 +212,15 @@ Things to decide when this is built:
   server-side conflation is buggy and being shut down. `conflated` is the on/off switch: the user
   can switch it off to see the raw data, then on again to see the result of the rules.
 - **Poweruser features apply only while poweruser mode is on** (Dec 1 2026). The user's choice for
-  each feature is a `poweruser.*` setting (`autoConnect`, `allowLargeEdits`, …), set in
+  each feature is a `poweruser.*` setting (`allowLargeEdits`, `tagnosticRoadCombine`, …), set in
   `UiRapidPowerUserFeatures`. Code that has such a feature asks
   `isPoweruserFeatureEnabled(featureFlag)`, which is the setting and `poweruser=true` together. It
   doesn't read the setting.
   - Before, the settings themselves were meant to be absent while poweruser mode was off: the modal
     moved them to `poweruser.was.*` and back when the URL changed. Since August 2026 it only did
     that while it was open, so it never did, and every feature a user had once turned on stayed on
-    without `poweruser=true`. (Found when autoconnect was changing ways accepted in a tab that
-    wasn't in poweruser mode.)
+    without `poweruser=true`. (Found when autoconnect, since retired, was changing ways accepted
+    in a tab that wasn't in poweruser mode.)
   - Moving them can't work now that they sync to the user's OSM account: a browser with poweruser
     mode off would remove them, the removal would sync, and the user's other browsers would lose
     them while in poweruser mode. So the settings stay put, as the user's choices, and

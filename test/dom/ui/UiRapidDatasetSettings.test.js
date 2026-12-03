@@ -265,28 +265,24 @@ describe('UiRapidDatasetSettings', () => {
 
       assert.lengthOf(new Set([both, ends, none, crossings]), 4);   // each says something else
 
-      // Nothing is joined without matching, whatever the switches say
+      // The joins don't need matching
       ds.conflation.joinEnds = true;
       Accept.reset();
       Accept.isMatching = false;
-      assert.strictEqual(Accept.status().summary, none);
+      assert.strictEqual(Accept.status().summary, both);
       assert.isTrue(Accept.status().isOk);
     });
 
-    it('says in its panel when nothing can be accepted, or nothing is joined', () => {
+    it('says in its panel when nothing can be accepted, and its switches work with Match off', () => {
       const Accept = step(Rapid.UiRapidDatasetAccept, dataset({ conflated: false, dictionary: null }));
       $container.call(Accept.render);
       assert.isFalse($container.select('.accept-no-transform').classed('hide'));
-      assert.isFalse($container.select('.accept-not-matching').classed('hide'));
-      assert.isTrue($container.select('.row-joinends').classed('disabled'));
+      assert.isFalse($container.select('.row-joinends').classed('disabled'));
       assert.isTrue(Accept.status().isOff);
 
-      Accept.isMatching = true;
       Accept.hasTransform = true;
       $container.call(Accept.render);
       assert.isTrue($container.select('.accept-no-transform').classed('hide'));
-      assert.isTrue($container.select('.accept-not-matching').classed('hide'));
-      assert.isFalse($container.select('.row-joinends').classed('disabled'));
       assert.isFalse(Accept.status().isOff);
     });
   });

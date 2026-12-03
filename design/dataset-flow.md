@@ -42,7 +42,7 @@ is done by `ConflationSystem`.
 | 4 | **Match → Score → Triage** | Is it the same thing as something that's mapped? All of it, or only stretches? | `ConflationSystem` | Dataset Settings: Match |
 | 5 | **Join** | Where does a new piece connect to what's mapped? | `actionRapidAcceptFeature`, with the fixes of two validators: almost junction for its ends, crossing ways for where it crosses. `ConflationSystem` says what a run joins where it was cut from a longer line | Dataset Settings: Accept, a switch for each (`conflation.joinEnds`, `joinCrossings`) |
 | 6 | **Filter** | What does the mapper see and select? | `PixiLayerRapid`, `UiRapidInspector` | Dataset Settings: Filter ("Show features that are already mapped") |
-| 7 | **Accept** | Add it or skip it? | `UiRapidInspector`: accepting is `actionRapidAcceptFeature`, ignoring is an edit that only says so (`rapid_ignore_feature`). `EditSystem` keeps both in the history, and `RapidSystem` reads what was acted on from there | Dataset Settings: Accept. Poweruser: autoconnect (to be retired; it leaves a matched dataset's joins alone) |
+| 7 | **Accept** | Add it or skip it? | `UiRapidInspector`: accepting is `actionRapidAcceptFeature`, ignoring is an edit that only says so (`rapid_ignore_feature`). `EditSystem` keeps both in the history, and `RapidSystem` reads what was acted on from there | Dataset Settings: Accept (its two switches apply whether or not the dataset is matched) |
 | 8 | **Upload** | What goes to OSM, and what does the changeset say about where it came from? | `UploaderSystem` | |
 
 The details of each stage are in [`rapid-system.md`](rapid-system.md) (1, 2, the acted-on records of

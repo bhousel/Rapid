@@ -207,24 +207,24 @@ describe('RapidSystem', () => {
 
       afterEach(() => {
         _currParams.delete('poweruser');
-        settings.unset('poweruser.autoConnect');
+        settings.unset('poweruser.tagnosticRoadCombine');
       });
 
       it('is true for a feature that is turned on, while poweruser mode is on', () => {
         _currParams.set('poweruser', 'true');
-        settings.set('poweruser.autoConnect', 'true');
-        assert.isTrue(_rapid.isPoweruserFeatureEnabled('autoConnect'));
+        settings.set('poweruser.tagnosticRoadCombine', 'true');
+        assert.isTrue(_rapid.isPoweruserFeatureEnabled('tagnosticRoadCombine'));
       });
 
       it('is false while poweruser mode is off, whatever the setting says', () => {
-        settings.set('poweruser.autoConnect', 'true');
-        assert.isFalse(_rapid.isPoweruserFeatureEnabled('autoConnect'));
+        settings.set('poweruser.tagnosticRoadCombine', 'true');
+        assert.isFalse(_rapid.isPoweruserFeatureEnabled('tagnosticRoadCombine'));
       });
 
       it('is false for a feature that is turned off', () => {
         _currParams.set('poweruser', 'true');
-        settings.set('poweruser.autoConnect', 'false');
-        assert.isFalse(_rapid.isPoweruserFeatureEnabled('autoConnect'));
+        settings.set('poweruser.tagnosticRoadCombine', 'false');
+        assert.isFalse(_rapid.isPoweruserFeatureEnabled('tagnosticRoadCombine'));
         assert.isFalse(_rapid.isPoweruserFeatureEnabled('showAutoFix'));   // never set
       });
     });

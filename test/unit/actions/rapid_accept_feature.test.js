@@ -83,7 +83,7 @@ describe('actionRapidAcceptFeature', () => {
 });
 
 
-describe('actionRapidAcceptFeature with autoconnect', () => {
+describe('actionRapidAcceptFeature, joining what it adds', () => {
   let extGraph;
 
   class MockService extends Rapid.MockSystem {
@@ -96,8 +96,7 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
     }
   }
 
-  // Just what the action uses: the dataset catalog, what was accepted or ignored already,
-  // and whether the `autoConnect` poweruser feature is on
+  // Just what the action uses: the dataset catalog, and what was accepted or ignored already
   class MockRapid extends Rapid.MockSystem {
     constructor(context) {
       super(context);
@@ -105,14 +104,10 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
       this.catalog = new Map();
       this.acceptIDs = new Set();
       this.ignoreIDs = new Set();
-      this.autoConnect = true;
-    }
-    isPoweruserFeatureEnabled(featureFlag) {
-      return this.autoConnect && featureFlag === 'autoConnect';
     }
   }
 
-  // Just what the action uses: whether conflation is on for the dataset
+  // Whether conflation is on for the dataset (the joins don't depend on it)
   class MockConflation extends Rapid.MockSystem {
     constructor(context) {
       super(context);
@@ -175,7 +170,6 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
     context.systems.conflation.enabled = false;
     context.systems.rapid.catalog.get('mock').conflation.joinCrossings = true;
     context.systems.rapid.catalog.get('mock').conflation.joinEnds = true;
-    context.systems.rapid.autoConnect = true;
     await context.systems.editor.resetAsync();
   });
 
@@ -214,8 +208,10 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
   });
 
 
-  it('connects nothing when the autoConnect poweruser feature is off', () => {
-    context.systems.rapid.autoConnect = false;
+  it('connects nothing when the dataset says that its lines don\'t join', () => {
+    const dataset = context.systems.rapid.catalog.get('mock');
+    dataset.conflation.joinEnds = false;
+    dataset.conflation.joinCrossings = false;
 
     // The same road and Rapid road as above: the end stops about 1 m short
     context.systems.editor.merge([
@@ -259,23 +255,21 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
     // The nodes that the accepted way shares with a road
     const sharedWith = (graph, way, roadID) => graph.entity(roadID).nodes.filter(nodeID => way.nodes.includes(nodeID));
 
-    it('connects the crossing and the end', () => {
-      const { graph, way } = accept();
-      assert.lengthOf(sharedWith(graph, way, 'w1'), 1);
-      assert.deepEqual(sharedWith(graph, way, 'w2'), [way.last()]);
-    });
+    // Whether or not the dataset is matched against the map: the joins are the dataset's switches'
+    for (const isMatched of [false, true]) {
+      it(`connects the crossing, and leaves the end of the footway short of the road (matched: ${isMatched})`, () => {
+        context.systems.conflation.enabled = isMatched;
 
-    it('connects the crossing and leaves the end alone, when conflation is on for the dataset', () => {
-      context.systems.conflation.enabled = true;
+        const { graph, way } = accept();
+        const crossing = sharedWith(graph, way, 'w1');
+        assert.lengthOf(crossing, 1);
+        assert.strictEqual(graph.entity(crossing[0]).tags.highway, 'crossing');
 
-      const { graph, way } = accept();
-      const crossing = sharedWith(graph, way, 'w1');
-      assert.lengthOf(crossing, 1);
-      assert.strictEqual(graph.entity(crossing[0]).tags.highway, 'crossing');
-
-      assert.deepEqual(sharedWith(graph, way, 'w2'), []);   // where the end connects is up to the conflation's joins, not autoconnect
-      assert.deepEqual(graph.entity(way.last()).loc, [0.00049, 0]);
-    });
+        // A footway's end joins paths, not roads: the Issues pane asks the user about it
+        assert.deepEqual(sharedWith(graph, way, 'w2'), []);
+        assert.deepEqual(graph.entity(way.last()).loc, [0.00049, 0]);
+      });
+    }
   });
 
 
@@ -351,7 +345,6 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
     beforeEach(() => {
       dataset = context.systems.rapid.catalog.get('mock');
       context.systems.conflation.enabled = true;
-      context.systems.rapid.autoConnect = false;
       context.systems.editor.merge([
         new Rapid.OsmNode(context, { id: 'n1', loc: [0, -0.001] }),
         new Rapid.OsmNode(context, { id: 'n2', loc: [0, 0.001] }),
@@ -400,13 +393,13 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
       assert.deepEqual(graph.entity('w2').nodes, ['n3', 'n4']);
     });
 
-    it('connects nothing when conflation is off for the dataset', () => {
+    it('connects the crossings when the dataset isn\'t matched against the map, too', () => {
       context.systems.conflation.enabled = false;
 
       const { graph, way } = acceptLine(line);
-      assert.lengthOf(way.nodes, 2);
-      assert.deepEqual(graph.entity('w1').nodes, ['n1', 'n2']);
-      assert.deepEqual(graph.entity('w2').nodes, ['n3', 'n4']);
+      assert.lengthOf(way.nodes, 4);
+      assert.lengthOf(sharedWith(graph, way, 'w1'), 1);
+      assert.lengthOf(sharedWith(graph, way, 'w2'), 1);
     });
 
     it('connects nothing when the dataset says that its lines don\'t join where they cross', () => {
@@ -416,15 +409,6 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
       assert.lengthOf(way.nodes, 2);
       assert.deepEqual(graph.entity('w1').nodes, ['n1', 'n2']);
       assert.deepEqual(graph.entity('w2').nodes, ['n3', 'n4']);
-    });
-
-    it('is the dataset\'s to say with the poweruser autoconnect on, too', () => {
-      context.systems.rapid.autoConnect = true;
-      dataset.conflation.joinCrossings = false;
-
-      const { graph, way } = acceptLine(line);
-      assert.lengthOf(way.nodes, 2);
-      assert.deepEqual(graph.entity('w1').nodes, ['n1', 'n2']);
     });
 
     it('joins the ends first: an end that was put on a way doesn\'t cross it', () => {
@@ -469,7 +453,6 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
     beforeEach(() => {
       dataset = context.systems.rapid.catalog.get('mock');
       context.systems.conflation.enabled = true;
-      context.systems.rapid.autoConnect = false;
       context.services.osm = { isDataLoaded: () => true };   // the validator only looks where the map is loaded
       context.systems.editor.merge([
         new Rapid.OsmNode(context, { id: 'n1', loc: [0, -0.001] }),
@@ -498,10 +481,10 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
       assert.closeTo(graph.entity(way.first()).loc[0], 0, 1e-9);
     });
 
-    it('leaves the ends alone when conflation is off for the dataset', () => {
+    it('connects an end when the dataset isn\'t matched against the map, too', () => {
       context.systems.conflation.enabled = false;
-      const { graph } = acceptLine(lineOf('a', [[0.00002, 0], [0.001, 0]], footway));
-      assert.deepEqual(graph.entity('w1').nodes, ['n1', 'n2']);
+      const { graph, way } = acceptLine(lineOf('a', [[0.00002, 0], [0.001, 0]], footway));
+      assert.deepEqual(graph.entity('w1').nodes, ['n1', way.first(), 'n2']);
     });
 
     it('leaves the ends alone when the dataset says that its ends don\'t join', () => {

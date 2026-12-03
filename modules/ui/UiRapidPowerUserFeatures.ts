@@ -34,7 +34,6 @@ export class UiRapidPowerUserFeatures extends EventEmitter {
     const settings = context.systems.settings;  // optional
 
     this._featureFlags = [
-      'autoConnect',
       'previewDatasets',
       'tagnosticRoadCombine',
       'tagSources',
@@ -47,6 +46,9 @@ export class UiRapidPowerUserFeatures extends EventEmitter {
     // The flags used to be moved to `poweruser.was.*` while poweruser mode was off. That can't work
     // with flags that sync: moving them in one browser removed them from the user's others.
     settings?.unregister('poweruser.was');
+    // Autoconnect on accept was retired in December 2026: accepting a line joins it by the dataset's
+    // own switches now (`ConflationSettings.joinEnds`, `joinCrossings`), for every user.
+    settings?.unregister('poweruser.autoConnect');
 
     // Child components
     this.Modal = null;

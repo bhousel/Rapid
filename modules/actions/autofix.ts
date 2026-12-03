@@ -19,7 +19,7 @@ export interface AutofixTarget {
  * Applies validators' autofixes, one at a time.  A fix changes the graph (it may move, merge or
  * remove nodes, and splits segments), so the issues found before it may no longer fit.  After each
  * fix, the entity is looked up again and validated again on the changed graph.
- * Accepting a Rapid feature (its crossings, and autoconnect) and the issues pane's "Autofix All"
+ * Accepting a Rapid feature (its ends and its crossings) and the issues pane's "Autofix All"
  * run this (see `design/validation-system.md`).
  * @param  targets - The entities to fix, each with the validator to run on it, in order
  * @param  canFix  - Optional: which of the issues found may be fixed (default: any with an autofix)

@@ -69,7 +69,7 @@ export class UiRapidDatasetAccept extends UiRapidDatasetStep {
 
   /**
    * Returns how the step is set up now, for its box in the flow chart.
-   * Nothing can be accepted without a Transform, and nothing is joined without matching.
+   * Nothing can be accepted without a Transform. The joins don't need matching.
    * @return The step's status
    */
   public status(): DatasetStepStatus {
@@ -82,7 +82,7 @@ export class UiRapidDatasetAccept extends UiRapidDatasetStep {
     let summary: string;
     if (!this.hasTransform) {
       summary = l10n.t(`${prefix}.no_transform`);
-    } else if (!this.isMatching || (!joinEnds && !joinCrossings)) {
+    } else if (!joinEnds && !joinCrossings) {
       summary = l10n.t(`${prefix}.none`);
     } else if (joinEnds && joinCrossings) {
       summary = l10n.t(`${prefix}.both`);
@@ -116,8 +116,7 @@ export class UiRapidDatasetAccept extends UiRapidDatasetStep {
 
     $$accept
       .call(this._renderAbout)
-      .call($selection => this._renderNote($selection, 'accept-no-transform', null))
-      .call($selection => this._renderNote($selection, 'accept-not-matching', null));
+      .call($selection => this._renderNote($selection, 'accept-no-transform', null));
 
     // A switch for each kind of join: the checkbox and its label, with what it does under them.
     for (const which of JOIN_SWITCHES) {
@@ -153,15 +152,11 @@ export class UiRapidDatasetAccept extends UiRapidDatasetStep {
 
     $accept
       .call(this._renderAbout)
-      .call($selection => this._renderNote($selection, 'accept-no-transform', this.hasTransform ? null : l10n.t(`${prefix}.no_transform`)))
-      .call($selection => this._renderNote($selection, 'accept-not-matching', this.isMatching ? null : l10n.t(`${prefix}.not_matching`)));
+      .call($selection => this._renderNote($selection, 'accept-no-transform', this.hasTransform ? null : l10n.t(`${prefix}.no_transform`)));
 
-    // (The choices can be made while matching is off. They apply when it's turned on.)
     for (const which of JOIN_SWITCHES) {
       const name = which.toLowerCase();
 
-      $accept.selectAll(`.row-${name}`)
-        .classed('disabled', !this.isMatching);
       $accept.selectAll(`#${name}-${uuid}`)
         .property('checked', this._joins[which]);
       $accept.selectAll(`.row-${name} .field-label`)

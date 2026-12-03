@@ -489,7 +489,6 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
   return {
     center: [+lat.toFixed(5), +lon.toFixed(5)],
     datasets: datasets.map((ds: any) => ds.id),
-    autoConnect: !!rapid.isPoweruserFeatureEnabled?.('autoConnect'),
     loaded: numLoaded,
     entirelyNew: pool.length,
     lineNames: lines.map(line => line.name),
@@ -525,9 +524,6 @@ if (result.error !== undefined) {
   console.log(`Around ${result.center.join(', ')}: ${result.loaded} lines loaded (${result.datasets.join(', ')}), ${result.entirelyNew} entirely new.`);
   const which = values['lines-from'] ? `${rounds[0].lines} lines of ${values['lines-from']}` : `nearest ${rounds[0].lines}`;
   console.log(`Accepting the ${which} (${result.meters.toLocaleString('en')} m), one after another:`);
-  if (result.autoConnect) {
-    console.log(styleText('yellow', 'The poweruser autoconnect is on in this tab: each accept also runs it.'));
-  }
   if (result.leftOut.length) {
     console.log(styleText('yellow', `${result.leftOut.length} more of that file's lines aren't loaded, or aren't entirely new in this tab, and were left out. See --list.`));
   }

@@ -41,8 +41,9 @@ All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not rea
 - **What matching costs** (Dec 1) — only the results near a change are worked out again (a grid of
   27 m cells), and a line isn't matched until its tiles are merged into the editor
   (`EditSystem.isDataMergedAt`). An edit at zoom 16.6 went from 283 ms of matching on a Surface to 4.
-- **Poweruser features need poweruser mode** (Dec 1) — autoconnect was running for everyone.
-  It's also left out for a dataset matched in the browser now: that dataset's switches say what joins.
+- **Poweruser features need poweruser mode, and autoconnect is retired** (Dec 1 and 2) —
+  autoconnect was running for everyone. It's gone now: the accept action's joins apply to every
+  dataset by its switches, matched or not, so MapWithAI's roads and unmatched files get them too.
 
 ## November 2026
 

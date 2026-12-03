@@ -373,7 +373,7 @@ never shown.
 - **How:** run the accept action itself on a scratch copy of the stable graph
   (`new Graph(stable)`, as `EditSystem.changes(action)` does), with the joins the inspector would
   pass, and diff the result. Being the real accept, it can't disagree with what happens on click:
-  the trim, the end joins, the crossings, the other-side joins, autoconnect. About 0.1 ms a line,
+  the trim, the end joins, the crossings, the other-side joins. About 0.1 ms a line,
   0.2 ms more to validate what it changed. For the selected run, cached, and dropped on
   `stablechange`.
 - **What it returns:** `{ way, endJoins, crossings, movedEnds, issues }`, from a function on
@@ -392,6 +392,42 @@ never shown.
   counter, which rewinds with it); whether the inspector text is wanted; the cut-off stretches
   drawn with "show already mapped" would give way to the preview for the selected run.
 - **Test:** an e2e test that selects a run, reads the preview, accepts, and checks they agree.
+
+## Conflation: matching the datasets that arrive as OSM entities (MapWithAI)
+Only MapWithAI's datasets do (`fbRoads`, `msBuildings`, and the walkthrough's); Esri and Overture
+arrive as GeoJSON and can be matched already. Looked at Dec 2 2026, when autoconnect was retired
+(which didn't need this: the joins on accept apply to unmatched datasets too). Not started, and
+not worth much time: Bryan expects Meta to shut the roads service down at some point.
+- **The code is the small part.** `ConflationSystem` reads a source's geometry and tags in four
+  places (`_compute`, `_cellsOf`, `_makeRunData`), and for an `OsmWay` they'd come from the
+  service's graph (`mapwithai.graph(ds.id).geometry(way)`, `way.tags`). `PixiLayerRapid` already
+  asks for a result for each fbRoads line. A run's piece would be GeoJSON, accepted as new nodes,
+  and connected by the joins on accept.
+- **The hard part: the ways grow as tiles arrive.** The server splits a road into pieces per tile,
+  differently each time, and `MapWithAIService._connectSplitWays` pieces them back together, so a
+  way's geometry changes as the user pans (meta/Rapid#1579, #1288, #1313, #1426: jaggies where the
+  pieces don't agree). Vector tile datasets will have the same problem.
+  - *A grown way's result is worked out again*: it's a new `OsmWay` object, and results are cached
+    by the data object (`CachedResult.datum`), so `_isStale` isn't even asked. That part works.
+  - *What breaks is what's stored as a fraction of the line*: piece IDs (`…@0.2-0.6`) and the
+    ranges the user accepted or ignored (`RapidSystem.actedRanges`). Once nodes are added at the
+    start of a way, the same fractions cover another stretch: an ignored stretch comes back, and a
+    neighbor is hidden. Accepted stretches mostly survive (they're OSM ways now, and match), but
+    their pieces' IDs no longer point at anything.
+  - *"Only match fully assembled ways" doesn't work*: there's no knowing that a way is complete
+    until the user has loaded every tile around it (Bryan).
+  - Ideas, unmeasured: store acted ranges as coordinates or lengths from a node of the way, not
+    fractions; or match each piece as the server sends it, without reassembling.
+- **The default rule is wrong for roads.** It wants the same `highway`, and ML roads are all
+  `highway=residential` (around Albany, beside OSM `service` roads). A road dataset needs "any road
+  matches any road" (`highway` in the road lists on both sides, no `sameKeys`, no `samePreset`),
+  supplied by the service as its datasets' default `conflation` settings.
+- **How much it would hide is unknown.** With `conflate_with_osm: false` the API still seems to
+  leave out roads it considers mapped: around Albany it returned 7 roads, none on top of an OSM
+  road, though one of 646 m runs about 6.5 m from an OSM service road all along. Judge it in a less
+  mapped place. The end nodes carry `conn` (an OSM way and edge the end should join) and `dupe` (an
+  OSM node it duplicates): server-side join hints that Rapid strips as metadata.
+- **`msBuildings` are areas**: they wait for area matching (rollout step 8).
 
 ## Conflation / buffers follow-ups (beyond Step 3)
 - **The validators still ask `OsmService.isDataLoaded`, which is true before a tile's data is in

@@ -125,7 +125,9 @@ system because it's runtime state, and a CLI build without `ui` has no modals.
 - **Decided** (Bryan, Dec 2): a dataset doesn't carry rules about what its lines may connect to.
   It has two switches (`joinEnds`, `joinCrossings`). When a line is accepted, the crossing ways
   validator's fix joins it where it crosses a way, unfiltered, and the almost junction validator's
-  fix joins its ends (with `sameKind`: a path joins paths, a road joins roads).
+  fix joins its ends (with `sameKind`: a path joins paths, a road joins roads). Whether or not
+  the dataset is matched against the map: only a join at a cut needs matching. That's what let
+  the poweruser autoconnect go (Dec 2).
 - **Why**: a second place that says "may these connect, and how" drifts from the validators, and
   the user sees the difference as warnings on what they just accepted. The validators already
   know about levels, bridges and tunnels, and read the same lists of the schema. And the Issues

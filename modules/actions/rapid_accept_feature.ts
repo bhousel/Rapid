@@ -74,7 +74,6 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
     const spatialID = dataset?.spatialID;
     if (!dataset || !dictionary || !spatialID) return graph;
 
-    // If we end up accepting a new way, trigger the autoconnect code below.
     let newEntities: OsmEntity[] | undefined | null;
 
     // Data is "GeoJSON-like".  Convert it to OSM Entities.
@@ -111,8 +110,6 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
       if (joins?.end) applyJoin(newEntity.id, 'end', joins.end);
       joinEnds(newEntity.id);
       joinCrossings(newEntity.id);
-      const accepted = graph.hasEntity(newEntity.id);   // (a join can leave nothing of a short way)
-      if (accepted instanceof OsmWay) attemptAutoconnect(accepted, graph);
     }
 
     return graph.commit();
@@ -120,9 +117,9 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
 
     /**
      * Connects the ends of the newly accepted way to what they stop at, with the fix of the
-     * almost junction validator, if its dataset is matched against the map and says that its ends
-     * join (`ConflationSettings.joinEnds`). The joins that were handed in come first: where the
-     * way was cut from a longer line, only the matcher knows what it joins.
+     * almost junction validator, if its dataset says that its ends join (`ConflationSettings.joinEnds`),
+     * whether or not the dataset is matched against the map. The joins that were handed in come
+     * first: where the way was cut from a longer line, only the matcher knows what it joins.
      *
      * Then the same from the other side: an end of a way nearby that stops at the new way joins
      * it. The validator checks the ends of the way it's given, so it's given those ways too, and
@@ -130,10 +127,8 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
      * @param  wayID - The newly accepted way
      */
     function joinEnds(wayID: EntityID): void {
-      const conflation = context.systems.conflation;
       const editor = context.systems.editor;
-      if (!conflation?.isEnabled(dataset!) || !dataset!.conflation.joinEnds) return;
-      if (!editor) return;
+      if (!dataset!.conflation.joinEnds || !editor) return;
 
       graph.commit();
       const validator = validateAlmostJunction(context, ACCEPT_END_OPTIONS);
@@ -156,8 +151,9 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
 
 
     /**
-     * Connects the newly accepted way to the ways that it crosses, if its dataset is matched
-     * against the map and says that its lines join where they cross (`ConflationSettings.joinCrossings`).
+     * Connects the newly accepted way to the ways that it crosses, if its dataset says that its
+     * lines join where they cross (`ConflationSettings.joinCrossings`), whether or not the dataset is
+     * matched against the map.
      * The crossing ways validator finds the crossings and its fix connects them, every one that it
      * can fix without asking. So a join is what the validator would have asked the user for: it
      * leaves a bridge over a road alone, tags the node where a path crosses a street as a crossing,
@@ -166,8 +162,7 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
      * @param  wayID - The newly accepted way
      */
     function joinCrossings(wayID: EntityID): void {
-      const conflation = context.systems.conflation;
-      if (!conflation?.isEnabled(dataset!) || !dataset!.conflation.joinCrossings) return;
+      if (!dataset!.conflation.joinCrossings) return;
 
       graph.commit();
       actionAutofix([{ entityID: wayID, validator: validateCrossingWays(context) }])(graph);
@@ -354,65 +349,6 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
       return newEntities;
     }
 
-
-    /**
-     * After adding a way, automatically connect it to existing features (the `autoConnect`
-     * poweruser feature).
-     * @param  way   - the newly accepted OsmWay
-     * @param  graph - the current Graph
-     */
-    function attemptAutoconnect(way: OsmWay, graph: Graph): void {
-      const context = graph.context;
-      const conflation = context.systems.conflation;
-      const rapid = context.systems.rapid;
-      const spatial = context.systems.spatial;
-
-      if (!rapid?.isPoweruserFeatureEnabled('autoConnect') || !spatial) return;
-
-      graph = graph.commit();
-
-      // 1. If there are unaccepted nodes in the external dataset at the same location as
-      // the node that we just added, mark them accepted also and import their tags.
-      for (const nodeID of way.nodes) {
-        const coord = graph.geometry(graph.entity(nodeID)).parts[0].world?.coords as Vec2;  // A node should have a single world coord
-        if (!coord) continue;
-
-        const extHits = spatial.getItemsAtCoord(spatialID!, coord);
-        for (const hit of extHits) {
-          const other = hit.contents as OsmEntity | GeoJSONData;
-          const otherID = other.dataID;
-          // TODO this should work for geojson-like data too
-          if (other.type !== 'node') continue;
-          if (rapid.isAcceptedOrIgnored(otherID) || acceptedIDs.has(otherID)) continue;
-
-          // Treat this node as accepted, but not actually accept it into the graph.
-          // We only really want it for its tags.
-          const extNode = other as OsmNode;
-          acceptedIDs.add(extNode.dataID);
-          const copy = new OsmNode(extNode);
-          copy.props.tags = dictionary!.applyTransforms(extNode.tags);
-          removeMetadata(copy);
-          // merge the external node's tags into the existing node (a new node, entities aren't changed in place)
-          const node = graph.entity(nodeID) as OsmNode;
-          graph.replace(node.update({ tags: { ...node.tags, ...copy.tags } }));
-        }
-      }
-
-      // 2. Run the validator for almost junction and autofix whatever it found,
-      // 3. then the validator for crossing ways, on the way as the first fixes left it.
-      // With conflation on for the dataset, both are left out: what the way connects to is the
-      // dataset's to say (`ConflationSettings.joinEnds` and `joinCrossings`, see `joinCrossings` above).
-      // The almost junction fix isn't what joins its ends. It moves a free end up to 5 m onto any
-      // highway it points at: a sidewalk's end into the street beside it, or over the first meters
-      // of the next line of the dataset.
-      if (dataset && conflation?.isEnabled(dataset)) return;
-
-      actionAutofix([
-        { entityID: way.id, validator: validateAlmostJunction(context) },
-        { entityID: way.id, validator: validateCrossingWays(context) }
-      ])(graph);
-    }
-
   }) as RapidAcceptAction;
 
 
@@ -420,7 +356,6 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
    * Accessor to get _all_ the ids that were accepted by the action.
    * When accepting a way, we also accept child nodes.
    * When accepting a relation, we also accept child members.
-   * When autoconnecting, we also try to accept other nodes that are in the same place as the accepted nodes.
    * @return  Set of all ids that were accepted (not just the Entity that the user clicked on)
    */
   action.getAcceptedIDs = () => acceptedIDs;

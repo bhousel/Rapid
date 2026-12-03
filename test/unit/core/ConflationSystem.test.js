@@ -206,7 +206,6 @@ describe('ConflationSystem', () => {
     // The ranges of lines that the user accepted or ignored, by data ID (see `RapidSystem.actedRanges`)
     acted = new Map();
     context.systems.rapid.actedRanges = (dataID) => acted.get(dataID) ?? [];
-    context.systems.rapid.isPoweruserFeatureEnabled = () => false;   // no autoconnect on accept
     ds = new Rapid.RapidDataset(context, { id: 'test', custom: true });
     context.systems.rapid.catalog = new Map([[ds.id, ds]]);
 

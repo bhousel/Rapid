@@ -1305,9 +1305,6 @@ en:
     heading:
       label: Rapid Power User Features
       description: for Rapid Insiders
-    autoConnect:
-      label: Autoconnect on Accept
-      description: Accepted new features are automatically connected to existing features
     previewDatasets:
       label: Show preview datasets
       description: Preview datasets are still in review and not available for all users
@@ -1541,7 +1538,6 @@ en:
       heading: Accept
       about: "What happens when you add a feature to the map. A new line is connected to the lines around it, so that it becomes part of the network and is not left lying beside it."
       no_transform: "This dataset has no Transform yet, so its features can not be accepted."
-      not_matching: "Match is turned off, so lines are added as they are, connected to nothing."
       joinends:
         label: Connect the ends of a new line
         help: "An end of the new line that stops within 3 meters of a line of its own kind is moved onto it: a path joins paths (a sidewalk, a crossing, a cycleway, steps), and a road joins roads. It joins a line that it arrives at, not one that it runs beside, and it uses a point that is already there before it makes a new one."
@@ -1557,7 +1553,7 @@ en:
       help:
         continues:
           term: Always
-          help: "Where a new stretch carries on from a line that is already mapped, it is joined to that line, whatever is chosen here."
+          help: "Where a new stretch carries on from a line that is already mapped, it is joined to that line, whatever is chosen here. That needs Match: these two switches don't."
         short_of_a_road:
           term: Never
           help: "An end that stops short of a road, such as a sidewalk at a driveway, is left where it is. The Almost Junction issue offers to connect it, or to mark it as an end."
