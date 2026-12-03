@@ -4397,6 +4397,9 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
 .card-content-location .location-info {
   margin-top: 10px;
 }
+.card-content-measurement .measurement-heading {
+  overflow-wrap: anywhere;   /* a dataset feature's id is long, with no spaces to wrap at */
+}
 
 /* Rendering card: a chart of recent frames, then rows of times (with bars) and text */
 .card-content-rendering .rendering-chart {
