@@ -265,6 +265,30 @@ describe('validateAlmostJunction', () => {
   });
 
 
+  it('gives up at an end where the map\'s data isn\'t merged yet, not only downloaded', async () => {
+    // The road and the end that stops 1 m short of it, as above
+    load([
+      new Rapid.OsmNode(context, { id: 'n1', loc: [22.42357, 0] }),
+      new Rapid.OsmNode(context, { id: 'n2', loc: [22.42367, 0] }),
+      new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: { highway: 'residential' }}),
+      new Rapid.OsmNode(context, { id: 'n3', loc: [22.42356, 0.001] }),
+      new Rapid.OsmNode(context, { id: 'n4', loc: [22.42356, -0.001] }),
+      new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n4'], tags: { highway: 'residential' }})
+    ]);
+    const services = context.services;
+    context.services = { ...services, osm: {} };   // there's an OSM service, so where its data is merged matters
+    try {
+      assert.deepEqual(validate(), [], 'no tile is merged');
+
+      const editor = context.systems.editor;
+      await editor.mergeAsync([], { id: 'tile', worldExtent: new Rapid.sdk.Extent([-1e9, -1e9], [1e9, 1e9]) });
+      assert.lengthOf(validate(), 1);
+    } finally {
+      context.services = services;
+    }
+  });
+
+
   it('skips way segments that are in the spatial index but not in the graph being validated', () => {
     const editor = context.systems.editor;
     load([

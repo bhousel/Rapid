@@ -25,13 +25,15 @@ describe('validateUnsquareWay', () => {
       .then(() => context.startAsync());
 
     // The validator only checks a building where the map is loaded
-    context.services = { osm: { isDataLoaded: () => true } };   // after starting, it's only a stub
+    context.services = { osm: {} };   // after starting, it's only a stub: there's an OSM service
 
     validator = Rapid.validateUnsquareWay(context);
   });
 
   beforeEach(async () => {
     await context.systems.editor.resetAsync();
+    // The validator only looks where the map's data is merged (`EditSystem.isDataMergedAt`): everywhere, here
+    await context.systems.editor.mergeAsync([], { id: 'everywhere', worldExtent: new Rapid.sdk.Extent([-1e9, -1e9], [1e9, 1e9]) });
     graph = context.systems.editor.staging.graph;
   });
 

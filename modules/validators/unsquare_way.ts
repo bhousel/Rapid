@@ -87,8 +87,9 @@ export function validateUnsquareWay(context: Context, options: Partial<UnsquareW
 
     // Bail out if map not fully loaded here - we won't know all the node's parentWays.
     // Don't worry, as more map tiles are loaded, we'll have additional chances to validate it.
+    // (Merged, not only downloaded: see `EditSystem.isDataMergedAt`.)
     const osm = context.services.osm;
-    if (!osm || nodes.some(node => !osm.isDataLoaded(node.loc!))) return result;
+    if (!osm || nodes.some(node => !editor.isDataMergedAtLoc(node.loc!))) return result;
 
     // don't flag connected ways to avoid unresolvable unsquare loops
     const hasConnectedSquarableWays = nodes.some(node => {

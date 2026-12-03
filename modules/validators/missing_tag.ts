@@ -75,7 +75,7 @@ export function validateMissingTag(context: Context): ValidatorFunction {
    */
   const validator = function checkMissingTag(entity: OsmEntity, graph: Graph): ValidatorResult {
     const osm = context.services.osm;
-    const isUnloadedNode = (entity.type === 'node') && osm && !osm.isDataLoaded((entity as OsmNode).loc!);
+    const isUnloadedNode = (entity.type === 'node') && osm && !editor.isDataMergedAtLoc((entity as OsmNode).loc!);   // (merged, not only downloaded)
     let subtype;
 
     // we can't know if the node is a vertex if the tile is undownloaded

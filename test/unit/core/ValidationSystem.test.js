@@ -285,6 +285,52 @@ describe('ValidationSystem', () => {
     });
 
 
+    it('validates a tile\'s data once all of it is merged, not slice by slice', async () => {
+      const editor = context.systems.editor;
+      const scheduler = context.systems.scheduler;
+      const afterMergeTask = () => scheduler.schedule(() => {});
+      await resetAll();
+
+      // A stand-in that notes whether the map's data was merged where it looked
+      const seen = [];
+      const notes = (entity) => {
+        if (entity.type === 'node') seen.push([entity.id, editor.isDataMergedAtLoc(entity.loc)]);
+        return { issues: [] };
+      };
+      notes.type = 'notes';
+      _validator._validators.set('notes', notes);
+
+      try {
+        // (More than a slice holds: at least 64 entities each)
+        const nodes = Array.from({ length: 150 }, (_, i) => ({ type: 'node', id: `n${5000 + i}`, visible: true, version: '1', tags: { amenity: 'bench' }, loc: [30 + i * 0.00001, 30] }));
+        const [min, max] = [Rapid.sdk.projWgs84ToWorld([29.99, 29.99]), Rapid.sdk.projWgs84ToWorld([30.01, 30.01])];
+        const tile = { id: 'tile-30', worldExtent: new Rapid.sdk.Extent([min[0], max[1]], [max[0], min[1]]) };
+
+        // The tile arrives in slices, and its data is validated after the last one
+        const mergeMsEach = editor._mergeMsEach;
+        editor._mergeMsEach = 1e6;   // (so that a slice holds as few as it can: more than one slice)
+        let slices = 0;
+        const countSlices = () => slices++;
+        editor.on('merge', countSlices);
+        try {
+          await editor.mergeAsync(nodes, tile);
+        } finally {
+          editor._mergeMsEach = mergeMsEach;
+          editor.off('merge', countSlices);
+        }
+        await afterMergeTask();
+        await _validator._base.queuePromise;
+
+        assert.isAbove(slices, 1);
+        const benches = seen.filter(([nodeID]) => /^n5\d{3}$/.test(nodeID));
+        assert.sameMembers(benches.map(([nodeID]) => nodeID), nodes.map(node => node.id));
+        assert.isTrue(benches.every(([, isMerged]) => isMerged), 'each was validated with its tile merged');
+      } finally {
+        _validator._validators.delete('notes');
+      }
+    });
+
+
     // Validates the stable graph, and waits for any validation already running to catch up too
     async function validated() {
       await _validator.validateAsync();
@@ -473,8 +519,9 @@ describe('ValidationSystem', () => {
       const validator = new Rapid.ValidationSystem(context);
       const services = context.services;
       context.systems.settings = settings;
-      // The validator only checks where the map is loaded. (The settings ask whether to sync.)
-      context.services = { osm: { isDataLoaded: () => true, authenticated: () => false } };
+      // The validator only checks where there's an OSM service and its data is merged (the settings
+      // ask the service whether to sync).
+      context.services = { osm: { authenticated: () => false } };
 
       // A building about 22 m on a side with two corners about 8.5° out of square: nearly square by
       // a threshold of 12°, and not by the default of 5°.
@@ -487,6 +534,7 @@ describe('ValidationSystem', () => {
       return settings.initAsync()
         .then(() => settings.set('validator.squareDegrees', '12'))
         .then(() => validator.initAsync())
+        .then(() => context.systems.editor.mergeAsync([], { id: 'everywhere', worldExtent: new Rapid.sdk.Extent([-1e9, -1e9], [1e9, 1e9]) }))
         .then(() => {
           assert.strictEqual(numIssues(), 1);   // made with the setting, once the settings were there
 

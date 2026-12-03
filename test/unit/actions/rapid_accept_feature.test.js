@@ -453,7 +453,6 @@ describe('actionRapidAcceptFeature, joining what it adds', () => {
     beforeEach(() => {
       dataset = context.systems.rapid.catalog.get('mock');
       context.systems.conflation.enabled = true;
-      context.services.osm = { isDataLoaded: () => true };   // the validator only looks where the map is loaded
       context.systems.editor.merge([
         new Rapid.OsmNode(context, { id: 'n1', loc: [0, -0.001] }),
         new Rapid.OsmNode(context, { id: 'n2', loc: [0, 0.001] }),

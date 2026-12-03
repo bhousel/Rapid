@@ -370,8 +370,9 @@ export function validateAlmostJunction(context: Context, options: Partial<Almost
     function isExtendableCandidate(node: OsmNode, way: OsmWay): boolean {
       // Bail out if map not fully loaded here - we won't know all the node's parentWays. - iD#5938
       // Don't worry, as more map tiles are loaded, we'll have additional chances to validate it.
+      // (Merged, not only downloaded: see `EditSystem.isDataMergedAt`.)
       const osm = context.services.osm;
-      if (osm && !osm.isDataLoaded(node.loc!)) return false;
+      if (osm && !editor.isDataMergedAtLoc(node.loc!)) return false;
       if (isTaggedAsNotContinuing(node)) return false;                      // node is tagged as not continuing
       if (graph.parentWays(node).length !== 1) return false;                // node has several parents already
       if (way.nodes.filter(id => id === node.id).length > 1) return false;  // node appears multiple times in way

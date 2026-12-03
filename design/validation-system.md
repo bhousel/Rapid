@@ -44,8 +44,12 @@ the rest back: a whole chunk took up to 130 ms on a Surface Pro 4 while new data
   (`ValidationCache.withAllRelatedEntities`): the entities in the same issues, the ways connected to
   it, the nodes next to a connection or to a changed node (an issue on a node can depend on the
   connection next to it, like `y_shaped_connection`), and nearby connectivity issues.
-- On `merge` (a tile loaded), the base cache validates everything on the tile, and the head cache
-  validates the user's edits near it (finding 6).
+- When a tile's data is all merged (`tilemerged`), the base cache validates everything on the
+  tile, and the head cache validates the user's edits near it (finding 6). Not slice by slice
+  (`mergeAsync` merges a tile in slices, each a `merge` event with the tile): six validators give
+  up where the data isn't merged yet (`editor.isDataMergedAt`), and an entity of an early slice
+  would keep that empty result (Dec 2026). A merge that isn't part of a tile (an entity loaded on
+  its own) is validated on its `merge` event.
 
 Validators also run outside `ValidationSystem`:
 - **Accepting a line of a Rapid dataset** (`actions/rapid_accept_feature.ts`) runs two
@@ -179,7 +183,9 @@ the code; the repros were kept outside the repo.
    has the same always-true check, harmlessly.
 6. ✅ **The user's edits near data that wasn't loaded were never checked again** (checked; fixed).
    `almost_junction`, `impossible_oneway`, `disconnected_way`, `unsquare_way`, `missing_tag` and
-   `outdated_tags` give up where the map isn't loaded (`osm.isDataLoaded`) and return no issues.
+   `outdated_tags` give up where the map isn't loaded and return no issues. (Where the data is
+   merged, `editor.isDataMergedAt`, since December 2026; before, where its request had completed,
+   `osm.isDataLoaded`, which is true a while before the data is in the graph.)
    - For data nobody edited, that's fine: a merge emits every entity on the tile (including
      ones it already had), and the base cache validates them and the ways connected to them again. A way
      that reaches into a tile is in that tile's API response.
@@ -315,7 +321,7 @@ Three things want the same change, so it's worth settling once:
 - **Workers.** Of the 22 validators, 20 read `editor.staging.graph`, 20 use `l10n` and 20 take a
   d3 selection, nearly all of it in the closures that an issue carries (its message, its
   reference text, its fixes), not in detection. Only 3 search the spatial index, and 6 ask
-  `osm.isDataLoaded`. An issue with closures can't cross to a worker.
+  whether the map's data is merged where they look (`editor.isDataMergedAt`). An issue with closures can't cross to a worker.
 
 What they point to: a validator in three parts.
 - *detect* `(entity, graph, env)` returns plain findings: type, subtype, entity IDs, a location, a

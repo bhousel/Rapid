@@ -6,6 +6,15 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not ready for the PR).
 
+- **Validators wait for a tile's data to be merged, not only downloaded** (Dec 3) — the six that
+  give up where the map isn't loaded asked `OsmService.isDataLoaded`, which is true when a tile's
+  request completes, a while before its data is merged a slice at a time. They ask
+  `EditSystem.isDataMergedAt` now, like conflation and the operations, and `ValidationSystem`
+  validates a tile's data once all of it is merged (`tilemerged`), not slice by slice: otherwise an
+  entity of an early slice would keep an empty result. Loading a view of Albany: the same 76 issues
+  as before, and the same number of validations (about 25,000; on the M4 validation ran after the
+  merges anyway).
+
 - **The validators join an accepted line** (Dec 2, `design/conflation-system.md`, "Joining" and
   "Joining, what's next") — a dataset has two switches, `joinEnds` and `joinCrossings`, and says
   nothing about what may connect to what. Where a line crosses a way, the crossing ways validator's

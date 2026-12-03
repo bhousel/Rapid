@@ -77,8 +77,9 @@ export function validateOutdatedTags(context: Context): ValidatorFunction {
       } else if (entity.type === 'node') {
         // Bail out if map not fully loaded here - we won't know all the node's parentWays.
         // Don't worry, as more map tiles are loaded, we'll have additional chances to validate it.
+        // (Merged, not only downloaded: see `EditSystem.isDataMergedAt`.)
         const osm = context.services.osm;
-        if (osm && !osm.isDataLoaded((entity as OsmNode).loc!)) return result;
+        if (osm && !editor.isDataMergedAtLoc((entity as OsmNode).loc!)) return result;
 
         const parents = graph.parentWays(entity);
         const hasParentCrossing = parents.some(parent => _isCrossingWay(parent.tags));

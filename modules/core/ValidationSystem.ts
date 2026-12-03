@@ -16,6 +16,7 @@ import type { Graph } from '../lib/Graph.ts';
 import type { SessionDifference } from '../lib/SessionDifference.ts';
 import type { ValidationIssue, ValidationSeverity } from '../lib/ValidationIssue.ts';
 import type { ValidatorFactory, ValidatorFunction, ValidatorResult } from '../validators/types.ts';
+import type { Tile } from '@rapid-sdk/math';
 
 /** Wait 5 sec before revalidating provisional entities */
 const RETRY = 5000;
@@ -167,7 +168,6 @@ export class ValidationSystem extends AbstractSystem {
     };
 
     const editor = context.systems.editor;
-    const scheduler = context.systems.scheduler!;
     const schema = context.systems.schema;
     const settings = context.systems.settings;
     const urlhash = context.systems.urlhash;
@@ -215,18 +215,38 @@ export class ValidationSystem extends AbstractSystem {
             }
             this.validateAsync();
           })
-          .on('merge', (entityIDs: EntityID[]) => {
-            // In a task of its own: the merge's is long already on a slow machine (on a Surface
-            // Pro 4, gathering what's related to a tile's entities took 10 to 15 ms of it).
-            scheduler
-              .schedule(() => {
-                this._validateBaseEntitiesAsync(entityIDs);
-                this._validateEditsNearAsync(entityIDs);
-              })
-              .catch((e: Error) => {
-                if (e.name !== 'AbortError') console.error(e);  // eslint-disable-line no-console
-              });
+          .on('merge', (entityIDs: Iterable<EntityID>, tile?: Tile) => {
+            // A slice of a tile's data waits for the rest of the tile (`tilemerged`): validators
+            // that look at what's around an entity ("is the map loaded here?", "what is this end
+            // node connected to?") give up where the data isn't merged yet, and nothing would
+            // validate an entity of an early slice again.
+            if (tile) return;
+            this._validateMergedAsync(entityIDs);
+          })
+          .on('tilemerged', (tile: Tile, entityIDs: Iterable<EntityID>) => {
+            this._validateMergedAsync(entityIDs);
           });
+      });
+  }
+
+
+  /**
+   * Validates what a merge brought into the base graph, and the user's edits near it.
+   * In a task of its own: the merge's is long already on a slow machine (on a Surface Pro 4,
+   * gathering what's related to a tile's entities took 10 to 15 ms of it).
+   * @param entityIDs - The IDs that the merge brought, or whose shape it changed
+   */
+  protected _validateMergedAsync(entityIDs: Iterable<EntityID>): void {
+    const context = this.context;
+    const scheduler = context.systems.scheduler!;
+
+    scheduler
+      .schedule(() => {
+        this._validateBaseEntitiesAsync(entityIDs);
+        this._validateEditsNearAsync(entityIDs);
+      })
+      .catch((e: Error) => {
+        if (e.name !== 'AbortError') console.error(e);  // eslint-disable-line no-console
       });
   }
 

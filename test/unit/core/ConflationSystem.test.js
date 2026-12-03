@@ -136,7 +136,7 @@ describe('ConflationSystem', () => {
       ds.dictionary.transforms = [{ order: 0, function: 'copy', source: '*', target: '*' }];
     }
     context.systems.rapid.catalog = new Map([[ds.id, ds]]);
-    context.services.osm = { isDataLoaded: () => true };   // the validators only look where the map is loaded
+    context.services.osm = undefined;   // with no OSM service, the validators take the map's data as all here
 
     try {
       const graph = new Rapid.Graph(stable);

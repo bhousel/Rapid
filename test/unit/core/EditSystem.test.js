@@ -456,6 +456,33 @@ describe('EditSystem', () => {
         assert.isTrue(_editor.isDataMergedAt(here));
       });
 
+      it('says which tile a slice is of, and when all of the tile is merged, with everything its slices had', async () => {
+        const sliceTiles = [];
+        const sliceIDs = new Set();
+        _editor.on('merge', (entityIDs, tile) => {
+          sliceTiles.push(tile?.id);
+          for (const entityID of entityIDs) sliceIDs.add(entityID);
+        });
+        const whenMerged = [];
+        _editor.on('tilemerged', (tile, entityIDs) => {
+          whenMerged.push({ tileID: tile.id, ids: new Set(entityIDs), isMerged: _editor.isDataMergedAt([world(0.01)]) });
+        });
+
+        await _editor.mergeAsync(tileData(), tile());
+        assert.isAbove(sliceTiles.length, 1);
+        assert.deepEqual(new Set(sliceTiles), new Set(['tile-a']));
+        assert.lengthOf(whenMerged, 1, 'once, at the end');
+        assert.strictEqual(whenMerged[0].tileID, 'tile-a');
+        assert.isTrue(whenMerged[0].isMerged, 'the tile is recorded by then');
+        assert.deepEqual(whenMerged[0].ids, sliceIDs);
+
+        // Without a tile, the slices say none, and there's no `tilemerged`
+        sliceTiles.length = 0;
+        await _editor.mergeAsync([{ type: 'node', id: 'n999', visible: true, tags: {}, loc: [0.5, 0] }]);
+        assert.deepEqual(sliceTiles, [undefined]);
+        assert.lengthOf(whenMerged, 1);
+      });
+
       it('a tile with nothing on it is merged at once', async () => {
         await _editor.mergeAsync([], tile());
         assert.isTrue(_editor.isDataMergedAt([world(0.01)]));
