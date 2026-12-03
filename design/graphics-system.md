@@ -8,7 +8,7 @@ shaders of our own, and the decisions behind it.
 > owns the WebGL and WebGPU state, textures, render groups and the draw calls. The frame loop, the
 > cull box, pacing, the frame's deadline, label placement, the batches and their shaders, the hit
 > test and the line builder are ours. What's left is under "Where it's heading", below, and in
-> `knowledge/backlog.md`, "Pixi rendering follow-ups".
+> `knowledge/backlog/rendering.md`, "Pixi rendering follow-ups".
 >
 > This doc says how it works now. How it got here (the measurements, what was tried and dropped,
 > the order it was built in) is in [`graphics-system-log.md`](graphics-system-log.md). When a
@@ -1071,7 +1071,7 @@ What's bitten before:
 
 ## Where it's heading
 
-What's left, biggest first, is in `knowledge/backlog.md`, "Pixi rendering follow-ups". The
+What's left, biggest first, is in `knowledge/backlog/rendering.md`, "Pixi rendering follow-ups". The
 direction, from the log's section 15:
 
 - **The other data layers without a pass for a zoom or a hover,** as the OSM layer does. They

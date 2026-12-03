@@ -34,7 +34,7 @@ callable-with-expandos idiom scaled badly for their ~10 props and derived state.
 is **not** an `EventEmitter` (operations are one-shot and emit nothing), and it's one superset class with
 optional hooks rather than per-op interfaces, because the menu uses them through one array.
 `CycleHighwayTagOperation`'s module-level `_lastSelectedIDs` stays (a per-click instance can't remember
-the previous cycle); moving it onto a system is in `backlog.md`.
+the previous cycle); moving it onto a system is in `backlog/follow-ups.md`.
 
 ## Network and workers
 

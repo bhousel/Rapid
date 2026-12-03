@@ -149,7 +149,7 @@ All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not rea
 - **pre.4 release check** (Nov 10 2026, agency sidewalk and crossing data) — accept with joins,
   autoconnect, undo/redo, Autofix All, panning while editing, backup restore and a faked upload conflict
   all passed, plus ~220 random UI steps with invariant checks. Its one bug (matched Rapid lines taking
-  the pointer in draw mode) became the scene work; the rest is in `backlog.md`.
+  the pointer in draw mode) became the scene work; the rest is in `backlog/rendering.md`.
 
 - **The scene stacks by spatial ID, and a mode says what the pointer can reach** (Nov 11 2026, `design/scene.md`) — every layer draws under `<group>/<spatialID>` (`basemap/osm/lines/<level>`, `points/<dataset>`, `qa/<layer>`), never straight into a group, and `AbstractMode.interactiveSpatialIDs` (`['osm']` for draw, add-point and drag-node) has the scene skip the other subtrees. Fixes drawing not connecting to the OSM line under an already-mapped Rapid line, a photo marker or a QA item (pre.4 release check). Checked live on agency sidewalk data: 22 of 22 OSM midpoints hit in draw mode (was 39 of 50), browse unchanged. See `decisions/rendering.md`.
 - **A data ID's first part is its `spatialID`** (Nov 10 2026, `design/data-ids.md` Terms) — the data prop `namespace` is now `spatialID`, like the `SpatialID` type, `SpatialSystem`'s parameters and `RapidDataset.spatialID` (Bryan found "namespace" confusing: it's the spatial cache's ID, or a resolver's for OSM and vector tiles). Code, tests and docs; data IDs themselves didn't change.
@@ -217,7 +217,7 @@ All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not rea
 
 - **TypeScript conversion of `modules/` complete** — every folder is TS. Only the entry points (`index.js`, `main_dev.js`, `main_prod.js`, `headless.js`) and the 2 quarantined React-demo `ui/sections/*.jsx` remain JS.
 - **`DatabaseSystem` + `DragAndDropSystem`** (facebook/Rapid#1078, `design/database-system.md`, `design/draganddrop-system.md`) — an IndexedDB store (`idb`) with a manifest-driven schema; edit backups go to IndexedDB, `UiRestore` lists sessions, and a heartbeat keeps tabs from offering each other's live sessions; files are stored as Blobs; drops go through a claim-based registry.
-- **`KeyboardSystem`** (`design/keyboard-system.md`) — `utilKeybinding` became a system with named scopes that can be turned on and off; one callback per key event across all scopes, matching on `event.key` only. Remapping phases 2–3 are in `backlog.md`.
+- **`KeyboardSystem`** (`design/keyboard-system.md`) — `utilKeybinding` became a system with named scopes that can be turned on and off; one callback per key event across all scopes, matching on `event.key` only. Remapping phases 2–3 are in `backlog/editing.md`.
 - **Operations are `ThingOperation` classes** — 17 factories became `AbstractOperation` subclasses with `run()` and an `operations.available` registry. See `decisions/architecture.md`.
 - **UI rerender guards** — listeners call zero-arg wrappers, so an event's arguments can't be taken for a parent selection.
 

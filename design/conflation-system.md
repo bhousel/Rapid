@@ -1654,7 +1654,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
     trimmed to what its ends will join (a meter at most, where it goes past a way), and the debug
     view has no circle or dot at its ends. Cuts are as they were. Showing what an accept will do
     is the dry run's job, which isn't built (below, "A dry run is cheap, and is the preview";
-    deferred, with its design in `knowledge/backlog.md`).
+    deferred, with its design in `knowledge/backlog/conflation.md`).
 
   **What "the conflation keeps the finder" means.** `findEndJoin` answers "what is within reach
   of this end?". Two different things ask that:
@@ -1815,7 +1815,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
     What autoconnect did besides (copying the tags of other dataset nodes at the same place as the
     accepted way's nodes) was dropped: around Albany those nodes carry only `conn` and `dupe`,
     which are stripped as metadata anyway. Its `poweruser.autoConnect` setting is unregistered.
-    Matching the MapWithAI datasets is a separate job (`knowledge/backlog.md`).
+    Matching the MapWithAI datasets is a separate job (`knowledge/backlog/conflation.md`).
   - *The end of a mapped way that stops on the new line*, in the middle of it, isn't joined: ends
     are joined for the new line only. One of 349 lines in the walk (see "Where a line crosses").
     "Run it from both sides" above would cover it.

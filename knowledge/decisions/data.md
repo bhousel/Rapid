@@ -151,7 +151,7 @@ Rule and details in `design/settings-system.md`; these are the choices someone m
 Fixes where Bryan picked the behavior, which someone might undo by accident.
 - **MapRoulette auth is commented out, not fixed.** MapRoulette expired the API keys Rapid read from
   the OSM user preferences, and will offer a proper login later; until then Rapid submits without a
-  key. See "MapRoulette authentication" in `backlog.md`.
+  key. See "MapRoulette authentication" in `backlog/editing.md`.
 - **From a successful upload until the reset, nothing can be edited.** Rapid stays in save mode (Escape
   is off), and after `clearBackup` the history isn't work to keep (`hasWork()` is false), so the
   uploaded edits are never backed up as a new session.
@@ -160,4 +160,4 @@ Fixes where Bryan picked the behavior, which someone might undo by accident.
 - **With OSM features selected, the arrow keys move them, even with the photo viewer open.** The photos
   step only when nothing OSM is selected, or the Mapillary viewer has focus.
 - **Empty new relations aren't deleted when leaving select mode.** `missing_tag` flags them instead
-  (see "Render relations" in `backlog.md`).
+  (see "Render relations" in `backlog/rendering.md`).

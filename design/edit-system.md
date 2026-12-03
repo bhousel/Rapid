@@ -54,7 +54,7 @@ that an edit has to record more than changes to the OSM graph, and records where
   well before that (see `mergeAsync` below), so "the request is complete" (`OsmService.isDataLoaded`)
   isn't "the data is here". Conflation asks it before calling a line new, and the operations that
   could break what a feature connects to (move, rotate, reflect, delete, disconnect, straighten,
-  square, circularize) before they're enabled. The validators don't yet (`knowledge/backlog.md`).
+  square, circularize) before they're enabled. The validators don't yet (`knowledge/backlog/conflation.md`).
   See [`graph-geometry.md`](graph-geometry.md) section 7.
 - Bringing graphs up to date after a merge or a schema change (`graph.syncWithBase()`): stable and
   staging at once, a graph from the history when it becomes current.
