@@ -77,6 +77,19 @@ describe('ConflationSystem', () => {
     return new Rapid.GeoJSONData(context, { id: id, spatialID: 'test', datasetID: 'test', geojson: geojson });
   }
 
+  // Makes a source point, as a custom dataset would load it.
+  function point(id, p, properties) {
+    const geojson = { type: 'Feature', id: id, properties: properties, geometry: { type: 'Point', coordinates: loc(...p) } };
+    return new Rapid.GeoJSONData(context, { id: id, spatialID: 'test', datasetID: 'test', geojson: geojson });
+  }
+
+  // Adds an OSM node to the editor's base graph, at an [x, y] position.
+  function osmNode(id, p, tags) {
+    const node = new Rapid.OsmNode(context, { id: `n${id}`, loc: loc(...p), tags: tags });
+    editor.merge([node]);
+    return node;
+  }
+
   // A square ring of [x, y] positions, from a corner and a size (meters).
   function square(x, y, size) {
     return [[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]];
@@ -250,13 +263,11 @@ describe('ConflationSystem', () => {
 
 
   describe('defaults', () => {
-    it('datasets start with conflation disabled, a line rule with no property conditions, and a rule for buildings', () => {
+    it('datasets start with conflation disabled, a line rule with no property conditions, a rule for buildings, and rules for points', () => {
       assert.isFalse(ds.conflated);
       assert.isFalse(conflation.isEnabled(ds));
-      assert.sameMembers(ds.conflation.rules.map(r => r.source.geometry), ['line', 'area']);   // points: not yet
-      for (const rule of ds.conflation.rules) {
-        assert.strictEqual(rule.target.geometry, rule.source.geometry);
-      }
+      assert.deepEqual(ds.conflation.rules.map(r => `${r.source.geometry}>${r.target.geometry}`),
+        ['line>line', 'area>area', 'point>point', 'point>area', 'point>point', 'point>area']);
       const line = ds.conflation.rules.find(r => r.source.geometry === 'line');
       assert.isUndefined(line.source.props);
       assert.isUndefined(line.target.props);
@@ -265,6 +276,12 @@ describe('ConflationSystem', () => {
       assert.deepEqual(building.target.props, [{ key: 'building' }]);
       assert.strictEqual(building.sameDist, 0);
       assert.isAbove(building.minOverlap, 0);
+
+      // Points: an address by its number and street, and anything else by its kind
+      const points = ds.conflation.rules.filter(r => r.source.geometry === 'point');
+      assert.deepEqual(points.map(r => r.sameKeys ?? null), [['addr:housenumber', 'addr:street'], ['addr:housenumber', 'addr:street'], null, null]);
+      assert.deepEqual(points.map(r => !!r.samePreset), [false, false, true, true]);
+      assert.notStrictEqual(points[0].sameKeys, points[1].sameKeys);   // each rule has its own, to edit
     });
 
     it('datasets start with their lines joining what\'s there, at their ends and where they cross', () => {
@@ -983,6 +1000,152 @@ describe('ConflationSystem', () => {
       });
       editor.commit({ annotation: 'added a building' });
       assert.deepEqual(conflation.getResult(ds, a).candidates.map(c => c.entityID), ['w-1']);
+    });
+  });
+
+
+  describe('points', () => {
+    const TREE = { natural: 'tree' };
+    const SCHOOL = { amenity: 'school' };
+    const ADDRESS = { 'addr:housenumber': '11', 'addr:street': 'Main Street' };
+
+    beforeEach(() => withSchema({
+      'address': { tags: { 'addr:*': '*' }, geometry: ['point', 'vertex', 'area'] },
+      'amenity/bench': { tags: { amenity: 'bench' }, geometry: ['point', 'vertex'] },
+      'amenity/school': { tags: { amenity: 'school' }, geometry: ['point', 'area'] },
+      'building': { tags: { building: '*' }, geometry: ['area'] },
+      'natural/tree': { tags: { natural: 'tree' }, geometry: ['point', 'vertex'] }
+    }));
+
+    // The default rules for points.
+    function pointRules() {
+      return Rapid.conflationDefaults().rules.filter(rule => rule.source.geometry === 'point');
+    }
+
+    it('a tree that OSM has within 3 m is already mapped, and one further off is new', () => {
+      enable(pointRules());
+      osmNode(1, [0, 0], TREE);
+      osmNode(2, [100, 0], { amenity: 'bench' });
+
+      const near = conflation.getResult(ds, point('a', [2, 0], TREE));
+      assert.strictEqual(near.status, 'matched');
+      assert.strictEqual(near.score, 1);
+      assert.isFalse(near.partial);
+      assert.isUndefined(near.runs);
+      assert.deepEqual(near.candidates.map(c => c.entityID), ['n1']);
+      assert.closeTo(near.candidates[0].measures.distance, 2, 0.01);
+      assert.closeTo(near.candidates[0].score, 1 / 3, 0.01);
+
+      const far = conflation.getResult(ds, point('b', [5, 0], TREE));
+      assert.strictEqual(far.status, 'unmatched');
+      assert.strictEqual(far.score, 0);
+      assert.lengthOf(far.candidates, 0);
+
+      // A bench is another kind of thing.
+      assert.strictEqual(conflation.getResult(ds, point('c', [101, 0], TREE)).status, 'unmatched');
+    });
+
+    it('a point inside an area of its kind is already mapped', () => {
+      enable(pointRules());
+      osmWay(1, square(0, 0, 100), SCHOOL);
+      const inside = conflation.getResult(ds, point('a', [50, 50], SCHOOL));
+      assert.strictEqual(inside.status, 'matched');
+      assert.strictEqual(inside.candidates[0].entityID, 'w1');
+      assert.strictEqual(inside.candidates[0].measures.distance, 0);
+      assert.isTrue(inside.candidates[0].measures.intersects);
+
+      assert.strictEqual(conflation.getResult(ds, point('b', [101, 50], SCHOOL)).status, 'unmatched');
+      assert.strictEqual(conflation.getResult(ds, point('c', [50, 50], TREE)).status, 'unmatched');
+    });
+
+    it('a point in the hole of a multipolygon isn\'t inside it', () => {
+      enable(pointRules());
+      osmWay(1, square(0, 0, 100));
+      osmWay(2, square(20, 20, 60));
+      const mp = new Rapid.OsmRelation(context, {
+        id: 'r1',
+        tags: { type: 'multipolygon', amenity: 'school' },
+        members: [{ id: 'w1', type: 'way', role: 'outer' }, { id: 'w2', type: 'way', role: 'inner' }]
+      });
+      editor.merge([mp]);
+      assert.deepEqual(conflation.getResult(ds, point('a', [10, 10], SCHOOL)).candidates.map(c => c.entityID), ['r1']);
+      assert.strictEqual(conflation.getResult(ds, point('b', [50, 50], SCHOOL)).status, 'unmatched');
+    });
+
+    it('an address is mapped if OSM has it on the building it\'s in, or on a node nearby', () => {
+      enable(pointRules());
+      osmWay(1, square(0, 0, 20), { building: 'yes', ...ADDRESS });
+      osmNode(2, [230, 0], { 'addr:housenumber': '20', 'addr:street': 'Main Street' });
+
+      const inBuilding = conflation.getResult(ds, point('a', [10, 10], { ...ADDRESS, 'addr:unit': '3' }));   // a unit isn't compared
+      assert.strictEqual(inBuilding.status, 'matched');
+      assert.deepEqual(inBuilding.candidates.map(c => c.entityID), ['w1']);
+
+      // At the door, or on the lot: OSM's may be some way off
+      const onLot = conflation.getResult(ds, point('b', [10, 50], ADDRESS));
+      assert.strictEqual(onLot.status, 'matched');
+      assert.closeTo(onLot.candidates[0].measures.distance, 30, 0.5);
+      assert.strictEqual(conflation.getResult(ds, point('c', [200, 0], { 'addr:housenumber': '20', 'addr:street': 'Main Street' })).status, 'matched');
+
+      // Too far, another number, or another street
+      assert.strictEqual(conflation.getResult(ds, point('d', [10, 80], ADDRESS)).status, 'unmatched');
+      assert.strictEqual(conflation.getResult(ds, point('e', [10, 10], { ...ADDRESS, 'addr:housenumber': '13' })).status, 'unmatched');
+      assert.strictEqual(conflation.getResult(ds, point('f', [10, 10], { ...ADDRESS, 'addr:street': 'Oak Street' })).status, 'unmatched');
+    });
+
+    it('an address is mapped if it\'s one of a list that OSM has', () => {
+      enable(pointRules());
+      osmWay(1, square(0, 0, 20), { building: 'yes', 'addr:housenumber': '9;11; 13', 'addr:street': 'Main Street' });
+      assert.strictEqual(conflation.getResult(ds, point('a', [10, 10], ADDRESS)).status, 'matched');
+      assert.strictEqual(conflation.getResult(ds, point('b', [10, 10], { ...ADDRESS, 'addr:housenumber': '13' })).status, 'matched');
+      assert.strictEqual(conflation.getResult(ds, point('c', [10, 10], { ...ADDRESS, 'addr:housenumber': '1' })).status, 'unmatched');
+    });
+
+    it('an address only is no kind: the neighbor\'s address next to it isn\'t it', () => {
+      enable(pointRules());
+      osmNode(1, [1, 0], { 'addr:housenumber': '13', 'addr:street': 'Main Street' });
+      const result = conflation.getResult(ds, point('a', [0, 0], ADDRESS));
+      assert.strictEqual(result.status, 'unmatched');
+      assert.lengthOf(result.candidates, 0);
+    });
+
+    it('the nodes of ways, with no tags of their own, are no targets', () => {
+      enable([{ source: { geometry: 'point' }, target: { geometry: 'point' }, sameDist: 3 }]);
+      osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, point('a', [0, 1], TREE)).status, 'unmatched');
+      osmNode(2, [50, 1], { highway: 'street_lamp' });
+      assert.strictEqual(conflation.getResult(ds, point('b', [50, 0], TREE)).status, 'matched');   // a rule with no conditions
+    });
+
+    it('a point can match a line, by the distance to it', () => {
+      enable([{ source: { geometry: 'point' }, target: { geometry: 'line' }, sameDist: 3 }]);
+      osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
+      const result = conflation.getResult(ds, point('a', [50, 2], TREE));
+      assert.strictEqual(result.status, 'matched');
+      assert.closeTo(result.candidates[0].measures.distance, 2, 0.01);
+    });
+
+    it('is unknown until OSM data is loaded all around it, as far as the rules look', () => {
+      enable(pointRules());
+      osmWay(1, square(0, 0, 20), { building: 'yes', ...ADDRESS });
+      const a = point('a', [10, 10], ADDRESS);
+      withOsmService();
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unknown');
+      tileMerged([[0, 0], [20, 20]]);   // where it is, but not 50 m around
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unknown');
+      tileMerged([[-60, -60], [80, 80]]);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+    });
+
+    it('a building that gets the address, far from the point, makes its result stale', () => {
+      enable(pointRules());
+      const building = osmWay(1, square(0, 0, 300), { building: 'yes' });   // its edges are 150 m from the point
+      const a = point('a', [150, 150], ADDRESS);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched');
+
+      editor.perform(graph => graph.replace(building.update({ tags: { building: 'yes', ...ADDRESS } })));
+      editor.commit({ annotation: 'added an address' });
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
     });
   });
 

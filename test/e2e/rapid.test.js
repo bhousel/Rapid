@@ -134,7 +134,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await flow.getByRole('tab', { name: /Match/ }).click();
   await expect(panel.getByRole('heading', { name: 'Match' })).toBeVisible();
   await panel.getByLabel('Match this dataset against the map').check();
-  await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('2 rules');   // lines, and buildings
+  await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('6 rules');   // lines, buildings, and four for points
   await expect(flow.getByRole('tab', { name: /Filter/ })).toContainText('New only');
   await expect(flow.getByRole('tab', { name: /Accept/ })).toContainText('Ends, crossings');
 
@@ -172,7 +172,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     return {
       conflated: ds.conflated,
       showMatched: ds.conflation.showMatched,
-      rules: ds.conflation.rules.map(rule => rule.target.props),
+      rules: ds.conflation.rules.map(rule => rule.target.props ?? null),
       joinEnds: ds.conflation.joinEnds,
       joinCrossings: ds.conflation.joinCrossings,
       numTransforms: ds.dictionary.transforms.length
@@ -181,7 +181,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   expect(saved).toEqual({
     conflated: true,
     showMatched: true,
-    rules: [[{ key: 'highway', op: 'in', value: ['footway', 'steps'] }], [{ key: 'building' }]],
+    rules: [[{ key: 'highway', op: 'in', value: ['footway', 'steps'] }], [{ key: 'building' }], null, null, null, null],
     joinEnds: true,
     joinCrossings: false,
     numTransforms: 3

@@ -1871,7 +1871,7 @@
           },
           "samekeys": {
             "term": "Same Tags",
-            "help": "Tags that must have the same value on both. With highway, a footway only matches a footway."
+            "help": "Tags that must have the same value on both. With highway, a footway only matches a footway. A list of values (9;11;13) counts if one of them is the same."
           },
           "samepreset": {
             "term": "Same Kind",

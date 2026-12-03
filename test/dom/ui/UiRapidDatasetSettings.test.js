@@ -175,13 +175,17 @@ describe('UiRapidDatasetSettings', () => {
       assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 0);
 
       $container.select('.rules-restore-defaults').node().click();
-      assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 2);   // lines, and buildings
+      assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 6);   // lines, buildings, and four for points
 
       // The buildings rule's overlap shows as a percent, and is kept as a share
       const building = Match.check().rules.find(rule => rule.source.geometry === 'area');
       assert.strictEqual(building.minOverlap, 0.5);
       const overlap = $container.selectAll('.rule-row .field-minOverlap').nodes().map(node => node.value);
-      assert.deepEqual(overlap, ['', '50']);
+      assert.deepEqual(overlap, ['', '50', '', '', '', '']);
+
+      // The address rules show their keys
+      const keys = $container.selectAll('.rule-row .field-sameKeys').nodes().map(node => node.value);
+      assert.deepEqual(keys, ['highway', '', 'addr:housenumber, addr:street', 'addr:housenumber, addr:street', '', '']);
     });
 
     it('is off when the dataset isn\'t matched, and keeps its rules', () => {

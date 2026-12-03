@@ -1516,7 +1516,7 @@ en:
           help: "Under each, the tags that the feature must have. Leave it empty for any. Write them like highway=footway,path & foot!=no & !tunnel (one of several values, not a value, no such tag)."
         samekeys:
           term: Same Tags
-          help: "Tags that must have the same value on both. With highway, a footway only matches a footway."
+          help: "Tags that must have the same value on both. With highway, a footway only matches a footway. A list of values (9;11;13) counts if one of them is the same."
         samepreset:
           term: Same Kind
           help: "Both are the same kind of thing, such as a footway or a cafe. A sidewalk and a crossing are both footways; a path is not."

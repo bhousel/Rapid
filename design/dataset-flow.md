@@ -72,9 +72,9 @@ exception: that's found when it's accepted, by the validator that would report t
 
 **Not every dataset takes every box.** Stage 4 works on features that are `GeoJSONData`, which is
 how files and Esri's datasets load. The MapWithAI datasets arrive as OSM entities in a graph of
-their own, already matched on a server, and go from 2 straight to 6. Lines and polygons (buildings)
-are matched, and points skip stage 4 for now. Only lines are joined (stage 5): a polygon is new or
-already mapped as a whole.
+their own, already matched on a server, and go from 2 straight to 6. Lines, polygons (buildings)
+and points (addresses, things of a kind) are matched. Only lines are joined (stage 5): a polygon or a
+point is new or already mapped as a whole.
 
 ## Join is a stage of its own
 

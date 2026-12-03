@@ -190,7 +190,7 @@ interface ConflationSettings {
 interface ConflationRule {
   source: { geometry: 'point' | 'line' | 'area'; props?: PropMatcherProps[] };
   target: { geometry: 'point' | 'line' | 'area'; props?: PropMatcherProps[] };
-  sameKeys?: string[];   // property keys whose values must be present and equal on both sides
+  sameKeys?: string[];   // property keys whose values must be present and equal on both sides (a list `a;b` agrees with any item)
   samePreset?: boolean;  // "same": both are the same kind of thing, as the presets say (see below)
   sameDist: number;      // "same": target within this many meters of the source (0 = touching or inside)
   sameAngle?: number;    // "same", lines only: heading difference in degrees (default 30)
@@ -219,7 +219,8 @@ rather than OSM's, leaves room to match one dataset against another later.
    edge, and 0 if the source is inside. So `sameDist: 0` means "touching or inside".
 6. **Geometry has to agree with `target.geometry`.** OSM represents both lines and areas as ways; the
    target's geometry comes from `OsmWay.asFeature`, so a building edge (even an untagged multipolygon
-   outer) is an area, and a `line` target never matches it. `point` targets match OSM points and vertices.
+   outer) is an area, and a `line` target never matches it. `point` targets match OSM points and vertices
+   that have tags of their own (not the bare nodes of ways).
 
 **What rules can express**, from least to most specific (columns show what differs from a plain
 line-to-line rule with `sameDist: 3, sameAngle: 30`):
@@ -234,10 +235,10 @@ line-to-line rule with `sameDist: 3, sameAngle: 30`):
 | A crossing never matches a sidewalk | | | `['highway', 'footway']` | |
 | Both are the same kind of thing, whatever that is | | | `samePreset: true` | |
 | Source `living_street` counts as target `path` or `footway` | `props: [{ key: 'highway', value: 'living_street' }]` | `props: [{ key: 'highway', op: 'in', value: ['path', 'footway'] }]` | | (a second rule) |
-| An address point counts if it falls inside a building | `{ geometry: 'point' }` | `{ geometry: 'area', props: [{ key: 'building' }] }` | `['addr:housenumber']` | `sameDist: 0` |
+| An address counts if OSM has it on an area within 50 m (its building) | `{ geometry: 'point' }` | `{ geometry: 'area' }` | `['addr:housenumber', 'addr:street']` | `sameDist: 50` |
 | A POI counts if it's within 25 m of the same kind of POI | `{ geometry: 'point' }` | `{ geometry: 'point' }` | `['amenity']` | `sameDist: 25` |
 
-Lines and areas are matched. The point rows are part of the design, and not matched yet.
+Points, lines and areas are all matched.
 
 `minOverlap` is percent overlap, from the external tools' list: for areas, the share of the source
 that the targets cover (see [Areas](#areas-buildings)). **Room to grow** without changing this shape:
@@ -250,8 +251,10 @@ sidewalk?" That kind of match can't be joined to, because there is no sidewalk g
 **Defaults** (`conflationDefaults()`): a line rule, source and target both lines, with no property
 conditions on either side: `sameKeys: ['highway']`, `samePreset: true`, `sameDist` 3, `sameAngle` 30.
 And a rule for buildings: `building` on both sides (`props: [{ key: 'building' }]`), `sameDist` 0,
-`minOverlap` 0.5. A point rule (`sameDist` 3) will join them when points are matched. Settings
-saved before the buildings rule existed keep the rules they had. Conflation starts disabled, so existing behavior doesn't change
+`minOverlap` 0.5. And four rules for points (see [Points](#points)): an address, by
+`sameKeys: ['addr:housenumber', 'addr:street']` within 50 m of an OSM node or area that has it; and
+the same kind of thing (`samePreset`), within 3 m of an OSM node or inside an OSM area. Settings
+saved before the buildings and point rules existed keep the rules they had. Conflation starts disabled, so existing behavior doesn't change
 until the user turns it on. A new line joins what's there by default (see "Joining" below).
 `conflationSettings(partial)` fills in whatever settings leave out with the defaults: a dataset's
 definition can leave any of it out, and settings saved before a setting existed have none for it.
@@ -400,7 +403,8 @@ release 2026-11-18). What's there: `basic_category` (158 values here, on 2,042 p
 are plain strings, so kind and name can be matched as they are. `taxonomy`, `names`, `brand`,
 `addresses`, `websites` and `phones` are JSON inside strings, and need flattening (a data mapping
 function, or when the tile is read). What it would take, hardest first:
-1. Points aren't matched at all yet (Rollout Plan).
+1. ~~Points aren't matched at all yet.~~ They are (Dec 3 2026), but the kind rules need a kind,
+   and the address rules would call a place mapped when OSM has its address (see Open Questions).
 2. The same kind isn't enough for places: two cafes next door need their names compared (not
    exactly: `sameKeys` is exact), and the best of several candidates picked. Rules are yes or no for
    each sample today.
@@ -431,7 +435,7 @@ kind (`samePreset`) are checked per rule (cached per target feature).
 
 | Third-party | Phase 1: query boxes vs. | Phase 2: kept per box or feature |
 |---|---|---|
-| **Point** | data index | OSM nodes within the limits (`vecLength`), and OSM areas that contain the point (`geomPointInPolygon`) |
+| **Point** | `entitiesInBox`, a box of the largest `sameDist` around the point | each OSM node with tags of its own, line and area that a rule allows (tags first), within `sameDist`: the distance to the node (`vecLength`), to the line, or to the area's edge, and 0 inside the area (`geomPointInPolygon`, holes left out) |
 | **LineString** | `segments` index, **one query per box** | for each OSM way, the closest segment that crosses the perpendicular to the line through the box center (the distance along that perpendicular, see "beside the line" below) and that segment's heading difference from the segment of the line that the box is on. Opposite directions count as the same heading. |
 | **Polygon** | `entitiesInBox`, the polygon's extent grown by `sameDist` | each OSM area that a rule allows (tags first, then within `sameDist`), with how much of the polygon it covers (`geomAreaOverlap`, by Clipper2), and how much they all cover together |
 
@@ -439,7 +443,7 @@ Each candidate pair (new feature, OSM entity) gets these **measures**:
 
 | Measure | Lines | Polygons | Points |
 |---|---|---|---|
-| `distance` (m) | mean distance from matched box centers to the OSM way, across the line | 0 if they overlap or touch, otherwise the gap between their edges (`geomEdgeDistance`) | distance to node, or 0 if inside the area |
+| `distance` (m) | mean distance from matched box centers to the OSM way, across the line | 0 if they overlap or touch, otherwise the gap between their edges (`geomEdgeDistance`) | distance to the node or line, or to the area's edge (0 inside it) |
 | `angle` (°) | mean heading difference over matched boxes | n/a | n/a |
 | `overlap` (0–1) | share of the new line's length whose boxes match this OSM way | share of the new area that this OSM area covers | n/a |
 | `intersects` | the two geometries cross | the two areas intersect | inside the area |
@@ -644,6 +648,52 @@ building (a school's grounds) doesn't match at all.
 
 **What makes a result stale.** An area depends on everything inside it, not only what's near its
 edge, so its result follows every cell of the change grid in its extent (see `_cellsOf`).
+
+### Points
+
+`_conflatePoint` matches a source point as a whole, like an area. A rule says "already mapped" when
+an OSM feature that it allows is within `sameDist` of the point. The targets are the OSM nodes that
+have tags of their own (the bare nodes of ways are no targets), and the features that ways and
+multipolygons stand for (`OsmWay.asFeature`). The distance is to a node, to a line, or to an area's
+edge, and 0 inside an area. The candidates are those within some allowing rule's `sameDist`, nearest
+first. The result's score is 1 if the point is mapped and 0 if not. The point is `unknown` until OSM data
+is merged at it and at the corners of the box that its rules look in: an address's building may
+be over a tile's edge.
+
+**What the point datasets are.** Of the catalog's datasets of points, 33 are addresses, one is
+trees (Esri Community Trees), one is survey markers, and Overture Places is the last one. So the
+default rules are for addresses first.
+
+**Addresses.** A dataset's address is mapped if OSM has the same `addr:housenumber` and
+`addr:street` within 50 m, on a node or on an area. The same number on the same street is that
+address, so the distance only has to be big enough. Measured Dec 3 2026 on 2,191 addresses in Boston,
+Clark County WA, Indianapolis, Johns Creek GA and Sioux Falls SD. OSM had 1,483 of them within 100 m:
+- 72% on the building the point is in (distance 0). The others are on a node or a building a few
+  meters off: the dataset's point is at the door, on the lot, or in a garage. 98.6% are within
+  20 m, and all but 2 within 50 m.
+- Where OSM had the same number on another street, the two were 23 to 104 m apart, and always another
+  address (a corner building). So the street is compared too.
+- Street names were spelled the same on both sides everywhere measured. No normalizing yet.
+- In Boston, many buildings have a list of numbers (`9;11;13;15;17`). So a `sameKeys` value that's a
+  list agrees with any of its items, for every key. Ranges (`717-719`) aren't read: in some places
+  `12-34` is one house number.
+- A dataset's address with a unit (`addr:unit`; 89% of Boston's) is mapped if OSM has the building's
+  address. OSM rarely maps units.
+- With these rules, 533 of Boston's 790 addresses in view are mapped, 742 of Clark County's 774,
+  214 of Indianapolis's 308. Johns Creek and Sioux Falls have almost none in OSM. Matching takes under
+  0.15 ms a point.
+
+**Things of a kind** (a tree, a bench). The point is mapped if OSM has the same kind of thing
+(`samePreset`) within 3 m, or it's an area of that kind and the point is inside it. Trees are hard to
+measure, as trees stand a few meters apart: around Montpellier, 139 of 331 community trees sit exactly on an
+OSM tree (they were imported), and the next nearest are spread from 1 m to 30 m, which is the spacing
+of trees. 3 m keeps neighbors apart. An address only is no kind (its preset, `addr:*=*`, is generic),
+so these rules never match an address to the neighbor's.
+
+**What makes a result stale.** A point depends on what's near it, and on the areas it's in. A
+closed way's change is noted over its whole box (`_noteChange`), if that's no more than `MAX_CELLS`,
+so a building that gets an address far from its edges makes the points in it stale. A bigger area
+(a park, a campus) is noted along its edge only.
 
 ### Scoring
 
@@ -996,7 +1046,7 @@ When conflation is on for a dataset:
 - With `showMatched` on, what a run's joins cut off its ends is drawn too, styled like an
   already-mapped stretch and bound to the run's data (see "What a join at a cut cuts off"). So every part of
   a line can be seen then, whatever was accepted around it.
-- Already-mapped areas are hidden the same way (a polygon is matched as a whole), and so will points be, once their matcher exists (Step 8).
+- Already-mapped areas and points are hidden the same way (each is matched as a whole).
 
 The layer remembers, for each Pixi feature, which result (or run) it was last drawn from, and rebuilds
 the feature when that changes. It redraws on `conflationchange`. The `isAcceptedOrIgnored` filter
@@ -1374,9 +1424,7 @@ definition; for a dataset from a service or an asset file, the user's changes (c
 
 Clicking OK invalidates the dataset's results, and they're recomputed on the next draw.
 
-Later kinds of matching, beyond line to line and area to area (Steps 8 and later):
-- **point → point or area:** a source point matches a target point, or a target area by its centroid
-  or by containment.
+Later kinds of matching, beyond what's matched now (Steps 8 and later):
 - **area → line:** a source polygon (for example a sidewalk drawn as an area) is reduced to its
   centerline, and that line is matched against target lines.
 
@@ -1448,7 +1496,7 @@ pairs are picked greedily or as mutual best matches. Some things a user may not 
 |---|---|---|
 | What gets compared | A hand-picked selection, any two layers | A dataset's rules, always against OSM |
 | When | One batch run; results go stale after edits | Live, for what's in view; re-matched after every edit |
-| Geometry | Points, areas; lines only as whole features | Lines, including partly mapped ones (points and areas planned) |
+| Geometry | Points, areas; lines only as whole features | Points, areas, and lines, including partly mapped ones |
 | Limits | Distance in projected units, tag similarity as a score, optional exact-tag filter | Distance in meters, angle, `sameKeys`, per-side conditions |
 | Matched pairs | A list of one-to-one pairs, with scores | Hidden or muted, no pair list |
 | New features | Copied as they are | Joined to the network at their ends |
@@ -1493,7 +1541,8 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
    OpenStreetMap" and "Show features that are already mapped" switches, and a rules table. Still to do:
    editing each side's `props`, live counts, and live tuning.
 7. ~~**Review queue.**~~ Dropped after the first demo (see Resolved Decisions).
-8. **Points and polygons.** Areas ✅ (buildings, Dec 3 2026, see [Areas](#areas-buildings)). Points next.
+8. **Points and polygons.** ✅ Areas (buildings, see [Areas](#areas-buildings)) and points (addresses
+   and things of a kind, see [Points](#points)), Dec 3 2026.
 9. **Pre-scored input, and measuring.** Use external scores. Profiled on Albany, Dec 1 2026 ("What
    matching costs"): the results near a change are the only ones computed again ✅. Still to decide,
    if it shows: idle precompute, and moving work to a worker.
@@ -1892,8 +1941,15 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   under `samePreset` it's no kind, and a house and an apartment block only share that generic
   preset. And an OSM cafe drawn as a building matches the cafe preset, so a source building
   footprint is another kind. So the buildings rule asks for `building` on both sides (`props`)
-  instead, since Dec 3 2026. The point rules may want `props` or `sameKeys` where a feature is
-  several things at once. A dataset's own schema (above) can list what it stands for.
+  instead, since Dec 3 2026. A dataset's own schema (above) can list what it stands for.
+- **Places with addresses.** The default address rules look at the address only, so a place (a
+  cafe at 11 Main Street) is "already mapped" when OSM has 11 Main Street on its building, without
+  the cafe. Right for address datasets, wrong for places. No dataset of places has addresses in
+  its data mapping yet (Overture's are JSON in a string). When one does, its rules will want the
+  address rules dropped, or a condition on the source that it's an address only.
+- **Address spelling.** `sameKeys` compares exactly (besides lists). Street names matched as they
+  are in every city measured; a dataset that writes `Main St` would need its data mapping to spell
+  it out, or `sameKeys` to normalize. Ranges (`717-719`) aren't read.
 - **Which graph.** Stable is used. Is there a case where conflation must reflect edits still in
   progress (staging)? Since graph-geometry step 9, searching staging instead is a one-argument change.
 

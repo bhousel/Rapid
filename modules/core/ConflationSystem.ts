@@ -2,7 +2,7 @@ import { AbstractSystem } from './AbstractSystem.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
 import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong } from '../geo/geom.ts';
 import { geomAreaOverlap, geomEdgeDistance } from '../geo/overlap.ts';
-import { geomPathIntersections, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
+import { geomPathIntersections, geomPointInPolygon, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
 import { distanceBeside, findEndJoin, headingDiff, isPastEndOfWay, joinCost, joinPointOnWay, JOIN_SNAP_METERS } from '../lib/end_join.ts';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
 import { OsmEntity } from '../data/OsmEntity.ts';
@@ -31,6 +31,14 @@ import type { Vec2 } from '@rapid-sdk/math';
 const DEFAULT_MAX_ANGLE = 30;
 /** Default least share of a source building that target buildings must cover (see `ConflationRule.minOverlap`). */
 const DEFAULT_MIN_OVERLAP = 0.5;
+/** What makes two addresses the same, in the default rules for points. */
+const ADDRESS_KEYS = ['addr:housenumber', 'addr:street'];
+/**
+ * How far apart two points of the same address may be, in meters, in the default rules. OSM's may be
+ * on the building and the dataset's at the door, or on the lot. (Of addresses that OSM has within
+ * 100 m, 99% are within this, on 1,900 addresses in four US cities, Dec 3 2026.)
+ */
+const ADDRESS_METERS = 50;
 /** How far an end of a new line reaches for something to join, all around, in meters. */
 const END_JOIN_METERS = 3;
 /**
@@ -72,6 +80,9 @@ const TARGET_GEOMETRY: Record<ConflationGeometry, GeometryType[]> = {
 /** A kind of geometry, as named in a conflation rule. */
 export type ConflationGeometry = 'point' | 'line' | 'area';
 
+/** A target feature: what a way or a multipolygon stands for (see `OsmWay.asFeature`), or a node. */
+type ConflationTarget = OsmFeature | { entity: OsmNode; geometry: 'point' | 'vertex'; tags: OsmTags };
+
 /** Conditions on one side of a rule: the source (the dataset's feature) or the target (the OSM feature). */
 export interface ConflationSide {
   /** The geometry this side must have */
@@ -92,7 +103,11 @@ export interface ConflationRule {
   source: ConflationSide;
   /** Conditions on the target feature */
   target: ConflationSide;
-  /** Property keys whose values must be present and equal on both source and target. */
+  /**
+   * Property keys whose values must be present and equal on both source and target. A value that's
+   * a list (`9;11;13`, as OSM tags hold several) agrees with any of its items: an address `11` is
+   * the same as a building's `9;11;13`.
+   */
   sameKeys?: string[];
   /**
    * "Same": the target must be the same kind of thing as the source. A feature's kind is the preset
@@ -416,6 +431,30 @@ function shapeNumber(coords: Array<Vec2 | undefined>): number {
 
 
 /**
+ * Returns the cells of the change grid (see `CHANGE_CELL`) in a box, or within some distance of it.
+ * @param min - The box's least corner, in world coordinates
+ * @param max - The box's greatest corner
+ * @param reach - How far from the box a cell counts, in world units
+ * @return The cells, numbered as `forEachCellAlong` numbers them, or `null` if there are more than `MAX_CELLS`
+ */
+function cellsInBox(min: Vec2, max: Vec2, reach: number): number[] | null {
+  const minX = Math.floor((min[0] - reach) / CHANGE_CELL);
+  const minY = Math.floor((min[1] - reach) / CHANGE_CELL);
+  const maxX = Math.floor((max[0] + reach) / CHANGE_CELL);
+  const maxY = Math.floor((max[1] + reach) / CHANGE_CELL);
+  if ((maxX - minX + 1) * (maxY - minY + 1) > MAX_CELLS) return null;
+
+  const cells: number[] = [];
+  for (let x = minX; x <= maxX; x++) {
+    for (let y = minY; y <= maxY; y++) {
+      cells.push(x * 0x400000 + y);
+    }
+  }
+  return cells;
+}
+
+
+/**
  * Visits the cells of the change grid (see `CHANGE_CELL`) that a path passes through, or passes
  * within some distance of. A segment is halved until what's left of it fits in a cell and its
  * neighbor, so a long diagonal one doesn't take the whole box around it. A cell may be visited
@@ -479,7 +518,7 @@ export function parsePieceID(id: DataID): { dataID: DataID; range: [number, numb
 
 
 /**
- * Returns new default conflation settings: disabled, with one rule per geometry type. The line rule
+ * Returns new default conflation settings: disabled, with rules for lines, buildings and points. The line rule
  * needs the same `highway` value on both sides, so a sidewalk never matches a fence, a stream or a
  * power line beside it, and a source without a `highway` (no data mapping yet) matches nothing.
  * It also needs the same kind of thing (`samePreset`): what the presets say each feature is.
@@ -490,6 +529,13 @@ export function parsePieceID(id: DataID): { dataID: DataID; range: [number, numb
  * `design/conflation-system.md`). A building part (`building:part`) is a thing of its own, and
  * other areas (a school's grounds) don't match at all.
  *
+ * The point rules are for addresses, and for things of a kind (a tree, a bench). An address is
+ * mapped if OSM has the same number on the same street within 50 m, on a node or on an area (its
+ * building, usually). Nothing else is compared: a dataset's address with a unit is mapped if OSM has
+ * the building's address. A point of a kind is mapped if OSM has the same kind of thing within 3 m,
+ * or it's inside an area of that kind. An address only is no kind (its preset is generic), so the
+ * kind rules never match it to a neighbor's address. See "Points" in `design/conflation-system.md`.
+ *
  * A new line joins what's there, at its ends and where it crosses a way: accepting a line shouldn't
  * leave a warning that a join could have settled.
  * @return Default settings
@@ -499,8 +545,11 @@ export function conflationDefaults(): ConflationSettings {
     showMatched: false,
     rules: [
       { source: { geometry: 'line' }, target: { geometry: 'line' }, sameKeys: ['highway'], samePreset: true, sameDist: 3, sameAngle: DEFAULT_MAX_ANGLE },
-      // { source: { geometry: 'point' }, target: { geometry: 'point' }, sameDist: 3 },
-      { source: { geometry: 'area', props: [{ key: 'building' }] }, target: { geometry: 'area', props: [{ key: 'building' }] }, sameDist: 0, minOverlap: DEFAULT_MIN_OVERLAP }
+      { source: { geometry: 'area', props: [{ key: 'building' }] }, target: { geometry: 'area', props: [{ key: 'building' }] }, sameDist: 0, minOverlap: DEFAULT_MIN_OVERLAP },
+      { source: { geometry: 'point' }, target: { geometry: 'point' }, sameKeys: [...ADDRESS_KEYS], sameDist: ADDRESS_METERS },
+      { source: { geometry: 'point' }, target: { geometry: 'area' }, sameKeys: [...ADDRESS_KEYS], sameDist: ADDRESS_METERS },
+      { source: { geometry: 'point' }, target: { geometry: 'point' }, samePreset: true, sameDist: 3 },
+      { source: { geometry: 'point' }, target: { geometry: 'area' }, samePreset: true, sameDist: 0 }
     ],
     joinEnds: true,
     joinCrossings: true
@@ -537,7 +586,7 @@ export function conflationSettings(settings?: Partial<ConflationSettings> | null
  * Every source feature whose geometry some rule covers is tested. A rule says "same" when all of its
  * conditions hold, and any one rule saying "same" is enough.
  *
- * LineStrings and Polygons from GeoJSON-backed datasets are matched so far. Points follow.
+ * Points, LineStrings and Polygons from GeoJSON-backed datasets are matched.
  *
  * See `design/conflation-system.md` for the full design.
  *
@@ -764,21 +813,7 @@ export class ConflationSystem extends AbstractSystem {
 
     // An area depends on what's inside it too, not only near its edge.
     if (part.type === 'Polygon') {
-      const [x0, y0] = world.extent.min;
-      const [x1, y1] = world.extent.max;
-      const minX = Math.floor((x0 - reach) / CHANGE_CELL);
-      const minY = Math.floor((y0 - reach) / CHANGE_CELL);
-      const maxX = Math.floor((x1 + reach) / CHANGE_CELL);
-      const maxY = Math.floor((y1 + reach) / CHANGE_CELL);
-      if ((maxX - minX + 1) * (maxY - minY + 1) > MAX_CELLS) return null;
-
-      const cells: number[] = [];
-      for (let x = minX; x <= maxX; x++) {
-        for (let y = minY; y <= maxY; y++) {
-          cells.push(x * 0x400000 + y);   // (as `forEachCellAlong` numbers them)
-        }
-      }
-      return cells;
+      return cellsInBox(world.extent.min, world.extent.max, reach);
     }
 
     const path = world.outer ?? [world.extent.min, world.extent.max];   // (a point is its own extent)
@@ -795,6 +830,9 @@ export class ConflationSystem extends AbstractSystem {
   /**
    * Notes that the OSM data changed along a path, in every cell of the change grid that the path
    * passes through (see `_cellChanges`).
+   * A closed path may be an area, and what's inside an area depends on it too (a point in a
+   * building that gets an address), so the change is noted all over its box, if that isn't more
+   * than `MAX_CELLS`. (An area bigger than that, a park or a campus, is noted along its edge only.)
    * @param coords - The path, in world coordinates (a place that's missing breaks the path)
    */
   protected _noteChange(coords: Array<Vec2 | undefined>): void {
@@ -805,6 +843,16 @@ export class ConflationSystem extends AbstractSystem {
       cells.set(cell, count);
       return true;
     });
+
+    const first = coords[0];
+    const last = coords.at(-1);
+    if (coords.length >= 4 && first && last && vecEqual(first, last) && coords.every(Boolean)) {
+      const xs = coords.map(coord => coord![0]);
+      const ys = coords.map(coord => coord![1]);
+      for (const cell of cellsInBox([Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)], 0) ?? []) {
+        cells.set(cell, count);
+      }
+    }
   }
 
 
@@ -1003,8 +1051,9 @@ export class ConflationSystem extends AbstractSystem {
       return this._conflateLine(datum, rules, !!ds.conflation?.joinEnds, tags, part);
     } else if (geometry === 'area') {
       return this._conflateArea(datum, rules, tags, part);
+    } else {
+      return this._conflatePoint(datum, rules, tags, part);
     }
-    return undefined;   // points: not yet
   }
 
 
@@ -1038,10 +1087,10 @@ export class ConflationSystem extends AbstractSystem {
    * Whether a target feature meets the target conditions of a rule, or is of a kind that an end
    * may join (geometry and props).
    * @param target - The rule's target side, or the kind of line (see `END_JOIN_KINDS`)
-   * @param feature - The target feature (see `OsmWay.asFeature`)
+   * @param feature - The target feature (see `ConflationTarget`)
    * @return `true` if the feature is the kind of target the rule is about
    */
-  protected _targetAllowed(target: ConflationSide, feature: OsmFeature): boolean {
+  protected _targetAllowed(target: ConflationSide, feature: ConflationTarget): boolean {
     if (!TARGET_GEOMETRY[target.geometry].includes(feature.geometry)) return false;
     return PropMatcher.matchAll(this._propMatchers(target), feature.tags);
   }
@@ -1051,17 +1100,21 @@ export class ConflationSystem extends AbstractSystem {
    * Whether a target feature meets a rule's target conditions, and agrees with the source on `sameKeys`.
    * To be the same thing as the target, a rule with `samePreset` needs the same kind too (see `_isSameKind`).
    * @param rule - The rule
-   * @param feature - The target feature (see `OsmWay.asFeature`)
+   * @param feature - The target feature (see `ConflationTarget`)
    * @param sourceTags - The source feature's tags, after the data mapping
    * @return `true` if the rule's conditions on tags allow the two to be the same thing
    */
-  protected _targetAgrees(rule: ConflationRule, feature: OsmFeature, sourceTags: Record<string, unknown>): boolean {
+  protected _targetAgrees(rule: ConflationRule, feature: ConflationTarget, sourceTags: Record<string, unknown>): boolean {
     if (!this._targetAllowed(rule.target, feature)) return false;
 
     for (const k of rule.sameKeys ?? []) {
       const sourceVal = sourceTags[k];
-      if (sourceVal === undefined || sourceVal === null || sourceVal === '') return false;
-      if (String(sourceVal) !== feature.tags[k]) return false;
+      const targetVal = feature.tags[k];
+      if (sourceVal === undefined || sourceVal === null || sourceVal === '' || targetVal === undefined) return false;
+      if (String(sourceVal) === targetVal) continue;
+
+      const targetVals = targetVal.split(';').map(v => v.trim());
+      if (!String(sourceVal).split(';').some(v => targetVals.includes(v.trim()))) return false;
     }
     return true;
   }
@@ -1109,11 +1162,11 @@ export class ConflationSystem extends AbstractSystem {
    * kind as a sidewalk, a plain footway and a crossing, but not as a path or a cycleway.
    * Without a schema there are no kinds to compare, and every target passes.
    * @param sourceKind - The source's kind, from `_sourceKind`
-   * @param feature - The target feature (see `OsmWay.asFeature`)
+   * @param feature - The target feature (see `ConflationTarget`)
    * @param graph - The graph that the target is in
    * @return `true` if they're the same kind
    */
-  protected _isSameKind(sourceKind: Nullable<Preset>, feature: OsmFeature, graph: Graph): boolean {
+  protected _isSameKind(sourceKind: Nullable<Preset>, feature: ConflationTarget, graph: Graph): boolean {
     const context = this.context;
     const schema = context.systems.schema;   // optional
     if (!schema || sourceKind === undefined) return true;
@@ -2025,6 +2078,114 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
+   * Matches a source Point against target (OSM) features: nodes (points and vertices), and the
+   * features that ways and multipolygons stand for (`OsmWay.asFeature`).
+   *
+   * A rule says the source is already mapped when a target that it allows (all its conditions on
+   * tags hold) is within `sameDist`: the distance to a node, to a line, or to the edge of an area,
+   * and 0 inside an area. So a tree is mapped if OSM has a tree within a few meters, and an address
+   * if OSM has that address on a node nearby or on the building that it's in. A point is matched or
+   * not as a whole: it has no runs.
+   *
+   * The candidates are the targets within some allowing rule's `sameDist`, nearest first, each
+   * scored by how close it is for the rule that allows it most loosely (1 on the point or inside,
+   * 0 at `sameDist`). The score is 1 for a point that's mapped, 0 for one that isn't.
+   * @param datum - The source feature
+   * @param rules - The rules whose source geometry is 'point'
+   * @param sourceTags - The source feature's tags, after the data mapping
+   * @param part - The source feature's geometry
+   * @return The result
+   */
+  protected _conflatePoint(
+    datum: GeoJSONData,
+    rules: ConflationRule[],
+    sourceTags: Record<string, unknown>,
+    part: GeometryPart
+  ): ConflationResult {
+    const context = this.context;
+    const editor = context.systems.editor!;
+
+    const dataID = datum.dataID;
+    const graph = editor.stable.graph!;
+    const world = part.world!;
+    const point = world.extent.center();
+
+    // Rules whose source conditions this feature fails can't say "same" for it.
+    const active = rules.filter(rule => PropMatcher.matchAll(this._propMatchers(rule.source), sourceTags));
+
+    const loc = part.orig!.extent.center();
+    const metersPerWorld = 1 / geoMetersToWorld(1, loc[1]);
+    const queryR = geoMetersToWorld(Math.max(0, ...active.map(rule => rule.sameDist)) + REACH_MARGIN_METERS, loc[1]);
+    const box = { minX: point[0] - queryR, minY: point[1] - queryR, maxX: point[0] + queryR, maxY: point[1] + queryR };
+
+    // Everywhere it looks must be loaded: a target just over a tile's edge counts too.
+    const corners: Vec2[] = [[box.minX, box.minY], [box.maxX, box.minY], [box.maxX, box.maxY], [box.minX, box.maxY]];
+    if (!this._isLoaded([point, ...corners])) {
+      return { dataID: dataID, status: 'unknown', score: 0, partial: false, candidates: [] };
+    }
+    if (!active.length) {
+      return { dataID: dataID, status: 'unmatched', score: 0, partial: false, candidates: [] };
+    }
+
+    let sourceKind: Nullable<Preset>;    // what kind of thing the point is (see `_sourceKind`)..
+    let hasSourceKind = false;           // ..worked out when a rule first needs it
+    const isSameKind = (feature: ConflationTarget): boolean => {
+      if (!hasSourceKind) {
+        sourceKind = this._sourceKind(datum, sourceTags, 'point', loc);
+        hasSourceKind = true;
+      }
+      return this._isSameKind(sourceKind, feature, graph);
+    };
+
+    const seen = new Set<EntityID>();
+    const candidates: ConflationCandidate[] = [];
+
+    for (const entity of editor.entitiesInBox(box, graph)) {
+      let feature: ConflationTarget | undefined;
+      if (entity.type === 'node') {
+        const node = entity as OsmNode;
+        if (!node.hasInterestingTags()) continue;   // (the most of what's near: the nodes of ways)
+        feature = { entity: node, geometry: node.geometry(graph), tags: node.tags };
+      } else if (entity.type === 'way') {
+        feature = (entity as OsmWay).asFeature(graph);
+      } else if (entity.type === 'relation' && (entity as OsmRelation).isMultipolygon()) {
+        feature = { entity: entity, geometry: 'area', tags: entity.tags };
+      }
+      if (!feature || seen.has(feature.entity.id)) continue;
+      seen.add(feature.entity.id);
+
+      // Most of what's near a point is something that no rule allows. That's known from its tags,
+      // before any geometry.
+      const allowing = active.filter(rule => this._targetAgrees(rule, feature, sourceTags) && (!rule.samePreset || isSameKind(feature)));
+      if (!allowing.length) continue;
+
+      const distance = pointDistance(point, feature, graph) * metersPerWorld;
+      const near = allowing.filter(rule => distance <= rule.sameDist);
+      if (!near.length) continue;
+
+      const reach = Math.max(...near.map(rule => rule.sameDist));
+      const closeness = (reach > 0) ? Math.max(0, 1 - distance / reach) : 1;
+      candidates.push({
+        entityID: feature.entity.id,
+        score: closeness,
+        measures: { distance: distance, angle: 0, overlap: 0, intersects: distance === 0, tags: true }
+      });
+    }
+
+    candidates.sort((a, b) => (a.measures.distance - b.measures.distance) || (b.score - a.score));
+
+    const isMatched = candidates.length > 0;
+    return {
+      dataID: dataID,
+      status: isMatched ? 'matched' : 'unmatched',
+      score: isMatched ? 1 : 0,
+      partial: false,
+      candidates: candidates
+    };
+  }
+
+
+  /**
    * Gives each run of a line its own data element (`LineRun.datum`), and puts them in the cache for
    * pieces of the line's dataset, where they can be found by data ID like any other data.
    * @param datum - The source line
@@ -2109,6 +2270,39 @@ export class ConflationSystem extends AbstractSystem {
     return group(i => (absorbed.has(i) ? 'matched' : boxMatches[i].status));
   }
 
+}
+
+
+/**
+ * Returns how far a point is from a target feature: from a node, from a line, or from the edge of
+ * an area (0 inside it, holes left out).
+ * @param point - The point, in world coordinates
+ * @param feature - The target feature
+ * @param graph - The graph that the target is in
+ * @return The distance, in world units (`Infinity` if the target has no shape to measure to)
+ */
+function pointDistance(point: Vec2, feature: ConflationTarget, graph: Graph): number {
+  if (feature.geometry === 'point' || feature.geometry === 'vertex') {
+    return vecLength(point, (feature.entity as OsmNode).worldCoord());
+  }
+
+  let best = Infinity;
+  for (const part of graph.geometry(feature.entity).parts) {
+    const coords = part.world?.coords;
+    if (!coords) continue;
+    const rings = (part.type === 'Polygon') ? coords as Vec2[][] : (part.type === 'LineString') ? [coords as Vec2[]] : [];
+
+    // Inside an area: inside an odd number of its rings (the outer one, and not a hole).
+    if (part.type === 'Polygon' && feature.geometry === 'area') {
+      const inside = rings.filter(ring => geomPointInPolygon(point, ring)).length % 2 === 1;
+      if (inside) return 0;
+    }
+    for (const ring of rings) {
+      const closest = vecProject(point, ring);
+      if (closest && closest.distance < best) best = closest.distance;
+    }
+  }
+  return best;
 }
 
 

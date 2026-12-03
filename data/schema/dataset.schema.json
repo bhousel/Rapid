@@ -147,7 +147,7 @@
           "$ref": "#/definitions/conflationSide"
         },
         "sameKeys": {
-          "description": "Tag keys whose values must be the same on both features.",
+          "description": "Tag keys whose values must be the same on both features. A value that is a list (`9;11;13`) agrees with any of its items.",
           "type": "array",
           "items": { "type": "string" }
         },

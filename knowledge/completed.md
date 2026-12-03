@@ -6,6 +6,13 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not ready for the PR).
 
+- **Points are matched** (Dec 3, rollout step 8) — four default rules: an address is mapped if OSM
+  has the same number and street within 50 m, on a node or an area; anything else if OSM has the
+  same kind within 3 m, or an area of that kind around it. Most point datasets in the catalog are
+  addresses (33). On 2,191 addresses in five US cities, 98.6% of those OSM has are within 20 m. A
+  `sameKeys` value that's a list (`9;11;13`, common on Boston's buildings) agrees with any item. A
+  closed way's change now makes everything in its box stale (a building that gets an address).
+  Design: "Points" in `design/conflation-system.md`.
 - **Buildings are matched** (Dec 3, rollout step 8) — a dataset's building is already mapped when
   OSM's buildings cover at least half of it (`ConflationRule.minOverlap`, measured with Clipper2 in
   `modules/geo/overlap.ts`). The default rule asks for `building` on both sides; `building:part`
