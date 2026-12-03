@@ -60,8 +60,11 @@ ready for the PR, still iterating on "bring your own data" and conflation). What
   only matches, and says what a run joins at a cut. The poweruser autoconnect is retired (Dec 2).
   Buildings and points are matched too (Dec 3). Left open for points: places with addresses, and
   address spelling (Open Questions in `design/conflation-system.md`).
-  A Clean step comes before Transform (Dec 3, `design/dataset-flow.md` "Clean"): points closer than
-  10 cm are merged by default, and lines and areas under a size can be left out (off by default).
+  A Clean step comes before Transform (Dec 3, `design/dataset-flow.md` "Clean"): by default points
+  closer than 10 cm are merged, and lines under 20 cm and areas under 400 cm² are left out.
+  The measurement card measures features of datasets and custom data layers too (Dec 3).
+  Decided Dec 3: accepting an already-mapped line (a duplicate) is allowed; the ODOT sidewalks have
+  the shared-path rule (`highway=var(path_highway_values) & foot!=no`, 53 of 2,285 lines change).
   The debug view was reworked the same day: rings for points, no dots at line samples or on points.
   Matching MapWithAI's datasets is in `backlog/conflation.md`, not to chase (Meta may shut the roads service).
   Measure any change to matching or joining with `bun run accept-chain` (AGENTS.md; `--out` the
@@ -69,11 +72,8 @@ ready for the PR, still iterating on "bring your own data" and conflation). What
 - **Deferred** (Bryan, Dec 2): a preview of what an accept will do, built as a dry run of the
   accept itself. Other "bring your own data" features first. Design in `backlog/conflation.md`, "Conflation:
   preview what an accept will do".
-- **Open, for Bryan:** whether leaving out lines of a few centimeters should be on for ODOT (the
-  Clean step can, off by default); the 10 ends
-  in 349 lines that stop short of a road (left to the Issues pane for now); saving the shared-path
-  rule (a sidewalk beside a `cycleway` with `foot=designated` is that path: 18 of 257 lines change)
-  to the ODOT dataset; what else Filter filters.
+- **Open, for Bryan:** the 10 ends in 349 lines that stop short of a road (the accept doesn't join
+  a path to a road, `sameKind`; left to the Issues pane for now); what else Filter filters.
 - **Step 6, settings UI, still to do:** live counts in the flow chart's boxes, live tuning (see
   "Rapid dataset UI: live tuning" in `backlog/conflation.md`).
 - **Known bugs:** a rare remnant of bug-hunt item 9, under "Known bugs" in the design doc.

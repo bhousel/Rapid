@@ -116,7 +116,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Transform/);
   await expect(flow.getByRole('tab', { name: /Transform/ })).toContainText('3 rows');
   await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('Off');
-  await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges points');
+  await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges, drops');
   const panel = settings.getByRole('tabpanel');
   await expect(panel.getByRole('heading', { name: 'Transform' })).toBeVisible();
 
@@ -131,9 +131,12 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   });
   expect(scrolls).toEqual({ panel: true, contentFits: true });
 
-  // Clean: leave out lines shorter than half a meter
+  // Clean: leave out lines shorter than half a meter. Its box says what it does as it's typed in.
   await flow.getByRole('tab', { name: /Clean/ }).click();
   await expect(panel.getByRole('heading', { name: 'Clean' })).toBeVisible();
+  await panel.getByLabel('Merge points closer than').fill('');
+  await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Drops small ones');
+  await panel.getByLabel('Merge points closer than').fill('0.1');
   await panel.getByLabel('Leave out lines shorter than').fill('0.5');
   await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges, drops');
 
@@ -192,7 +195,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     rules: [[{ key: 'highway', op: 'in', value: ['footway', 'steps'] }], [{ key: 'building' }], null, null, null, null],
     joinEnds: true,
     joinCrossings: false,
-    clean: { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0 },
+    clean: { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04 },
     numTransforms: 3
   });
 

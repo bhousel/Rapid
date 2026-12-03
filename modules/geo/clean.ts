@@ -22,8 +22,10 @@ export const DEFAULT_CLEAN: Readonly<CleanSettings> = {
   // Rapid's close nodes validator flags two points of a path closer than 10 cm (`pathDist`), and
   // conflation can't tell which way a segment that short goes.
   mergeMeters: 0.1,
-  minLineMeters: 0,
-  minAreaMeters: 0
+  // Tiny lines and areas are flaws in the data, not things to map (Bryan, Dec 3 2026: in a demo,
+  // ODOT's sidewalk segments of a few centimeters kept coming up). 20 cm, and 400 cm² (20 cm by 20 cm).
+  minLineMeters: 0.2,
+  minAreaMeters: 0.04
 };
 
 

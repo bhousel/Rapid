@@ -146,11 +146,14 @@ describe('LocalizationSystem', () => {
               }
             },
             units: {
+              inches: '{quantity} in',
               feet: '{quantity} ft',
               miles: '{quantity} mi',
               square_feet: '{quantity} sq ft',
               square_miles: '{quantity} sq mi',
               acres: '{quantity} ac',
+              millimeters: '{quantity} mm',
+              centimeters: '{quantity} cm',
               meters: '{quantity} m',
               kilometers: '{quantity} km',
               square_meters: '{quantity} m²',
@@ -265,6 +268,38 @@ describe('LocalizationSystem', () => {
         // BART Yellow Line: Antioch => Pittsburg/Bay Point => SFO Airport => Millbrae
         const tags5 = { network: 'BART', ref: 'Yellow', from: 'Antioch', to: 'Millbrae', via: 'Pittsburg/Bay Point;San Francisco International Airport', route: 'subway' };
         assert.strictEqual(_l10n.displayName(tags5), 'BART Yellow from Antioch to Millbrae via Pittsburg/Bay Point;San Francisco International Airport');
+      });
+    });
+
+
+    describe('displayLength', () => {
+      it('gives a short length in centimeters or millimeters, a long one in kilometers', () => {
+        assert.strictEqual(_l10n.displayLength(0, false), '0 m');
+        assert.strictEqual(_l10n.displayLength(0.004, false), '4 mm');
+        assert.strictEqual(_l10n.displayLength(0.0123, false), '1.23 cm');
+        assert.strictEqual(_l10n.displayLength(0.5, false), '50 cm');
+        assert.strictEqual(_l10n.displayLength(22.94, false), '22.94 m');
+        assert.strictEqual(_l10n.displayLength(1234.5, false), '1.23 km');
+      });
+
+      it('gives a short length in inches, a long one in miles', () => {
+        assert.strictEqual(_l10n.displayLength(0, true), '0 ft');
+        assert.strictEqual(_l10n.displayLength(0.1, true), '3.94 in');
+        assert.strictEqual(_l10n.displayLength(22.94, true), '75.26 ft');
+        assert.strictEqual(_l10n.displayLength(2000, true), '1.24 mi');
+      });
+
+      it('shows no more than 2 digits after the decimal point', () => {
+        assert.strictEqual(_l10n.displayLength(3.089 / 3.28084, true), '3.09 ft');   // not "3.089 ft", which reads like 3,089
+        assert.strictEqual(_l10n.displayLength(456.789, false), '456.8 m');
+      });
+    });
+
+
+    describe('displayArea', () => {
+      it('shows no more than 2 digits after the decimal point', () => {
+        assert.strictEqual(_l10n.displayArea(3.0891, false), '3.09 m²');
+        assert.strictEqual(_l10n.displayArea(123.456, false), '123.5 m²');
       });
     });
 

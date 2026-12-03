@@ -112,10 +112,10 @@ describe('RapidDataset', () => {
 
     it('includes the clean settings, and a definition that leaves them out gets the defaults', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'clean-test', clean: { minLineMeters: 0.5 } });
-      assert.deepEqual(ds.clean, { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0 });
+      assert.deepEqual(ds.clean, { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04 });
       const restored = Rapid.RapidDataset.fromJSON(context, ds.toJSON());
       assert.deepEqual(restored.clean, ds.clean);
-      assert.deepEqual(new Rapid.RapidDataset(context, { id: 'no-clean' }).clean, { mergeMeters: 0.1, minLineMeters: 0, minAreaMeters: 0 });
+      assert.deepEqual(new Rapid.RapidDataset(context, { id: 'no-clean' }).clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04 });
     });
   });
 

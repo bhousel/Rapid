@@ -122,16 +122,16 @@
           "default": 0.1
         },
         "minLineMeters": {
-          "description": "Lines shorter than this are left out, in meters. 0 leaves none out. Left out: 0.",
+          "description": "Lines shorter than this are left out, in meters. 0 leaves none out. Left out: 0.2.",
           "type": "number",
           "minimum": 0,
-          "default": 0
+          "default": 0.2
         },
         "minAreaMeters": {
-          "description": "Areas smaller than this are left out, in square meters. 0 leaves none out. Left out: 0.",
+          "description": "Areas smaller than this are left out, in square meters. 0 leaves none out. Left out: 0.04.",
           "type": "number",
           "minimum": 0,
-          "default": 0
+          "default": 0.04
         }
       },
       "additionalProperties": false

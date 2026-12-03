@@ -17,9 +17,9 @@ const SETTINGS = { mergeMeters: 0.1, minLineMeters: 0, minAreaMeters: 0 };
 
 describe('cleanSettings', () => {
   it('fills in what\'s left out, and ignores what isn\'t a number of 0 or more', () => {
-    assert.deepEqual(Rapid.cleanSettings(), { mergeMeters: 0.1, minLineMeters: 0, minAreaMeters: 0 });
-    assert.deepEqual(Rapid.cleanSettings({ mergeMeters: 0, minLineMeters: -1, minAreaMeters: '5' }), { mergeMeters: 0, minLineMeters: 0, minAreaMeters: 0 });
-    assert.deepEqual(Rapid.cleanSettings({ minLineMeters: 2 }), { mergeMeters: 0.1, minLineMeters: 2, minAreaMeters: 0 });
+    assert.deepEqual(Rapid.cleanSettings(), { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04 });
+    assert.deepEqual(Rapid.cleanSettings({ mergeMeters: 0, minLineMeters: -1, minAreaMeters: '5' }), { mergeMeters: 0, minLineMeters: 0.2, minAreaMeters: 0.04 });
+    assert.deepEqual(Rapid.cleanSettings({ minLineMeters: 2 }), { mergeMeters: 0.1, minLineMeters: 2, minAreaMeters: 0.04 });
   });
 });
 

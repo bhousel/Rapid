@@ -936,15 +936,15 @@
         "location": "Location",
         "metric": "Metric",
         "imperial": "Imperial",
-        "node_count": "Number of nodes"
+        "points": "Points"
       },
       "rendering": {
         "title": "Rendering",
         "frames": "Frames",
         "frames_drawn": "{frames} in the last second",
         "frames_held": "{frames} in the last second, {held} with a pass held back",
-        "app": "App",
-        "draw": "Draw",
+        "app": "APP",
+        "draw": "DRAW",
         "gpu": "GPU",
         "milliseconds": "{ms} ms",
         "features": "Features",
@@ -3851,11 +3851,14 @@
       }
     },
     "units": {
+      "inches": "{quantity} in",
       "feet": "{quantity} ft",
       "miles": "{quantity} mi",
       "square_feet": "{quantity} sq ft",
       "square_miles": "{quantity} sq mi",
       "acres": "{quantity} ac",
+      "millimeters": "{quantity} mm",
+      "centimeters": "{quantity} cm",
       "meters": "{quantity} m",
       "kilometers": "{quantity} km",
       "square_meters": "{quantity} m²",

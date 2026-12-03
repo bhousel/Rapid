@@ -330,9 +330,9 @@ describe('UiRapidDatasetSettings', () => {
 
 
   describe('UiRapidDatasetClean', () => {
-    it('merges points closer than 10 cm unless the dataset says otherwise', () => {
+    it('merges points closer than 10 cm, and leaves out lines under 20 cm and areas under 400 cm², unless the dataset says otherwise', () => {
       const Clean = step(Rapid.UiRapidDatasetClean);
-      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0.1, minLineMeters: 0, minAreaMeters: 0 } });
+      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04 } });
       assert.isFalse(Clean.status().isOff);
 
       const Off = step(Rapid.UiRapidDatasetClean, dataset({ clean: { mergeMeters: 0, minLineMeters: 0, minAreaMeters: 0 } }));
@@ -351,7 +351,7 @@ describe('UiRapidDatasetSettings', () => {
       };
       type('merge', '');        // empty is 0: merge nothing
       type('minline', '0.5');
-      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0, minLineMeters: 0.5, minAreaMeters: 0 } });
+      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0, minLineMeters: 0.5, minAreaMeters: 0.04 } });
 
       type('minarea', '-2');
       assert.isFalse(Clean.check().isOk);

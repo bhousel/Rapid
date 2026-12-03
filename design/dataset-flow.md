@@ -94,16 +94,21 @@ Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`)
 | Setting | Default | What it does |
 |---|---|---|
 | `mergeMeters` | 0.1 | A point of a line or a ring closer than this to the point kept before it is merged into it. A line's ends stay where they are (lines of a network meet there; the point before the last end goes instead). A line shorter than this keeps its two ends, and a ring that would have fewer than 3 corners is kept as it is. |
-| `minLineMeters` | 0 (off) | Lines shorter than this are left out. |
-| `minAreaMeters` | 0 (off) | Areas smaller than this, in square meters, are left out. |
+| `minLineMeters` | 0.2 | Lines shorter than this are left out. |
+| `minAreaMeters` | 0.04 | Areas smaller than this, in square meters, are left out (400 cm², 20 cm by 20 cm). |
 
 - **Merging is on by default, at the close nodes validator's distance** for paths (`pathDist`).
   In the ODOT sidewalks it changes 961 of 16,451 lines and takes out 1,011 points; in the
   crossings, 23 of 1,283 lines.
-- **Leaving out small features is off by default,** for the same reason that conflation keeps stubs
-  (see "Except for stubs" in `conflation-system.md`): some short edges are real, like a connector to
-  a curb ramp that carries the ramp's tags. In the ODOT sidewalks 1,442 lines are under 1 m and 398
-  under 10 cm.
+- **Leaving out tiny features is on by default** (Bryan, Dec 3 2026: in a demo that day, ODOT's
+  sidewalk segments of a few centimeters kept coming up). Lines under 20 cm and areas under 400 cm²
+  are flaws in the data, not things to map. The limits stay low, for the same reason that conflation
+  keeps stubs (see "Except for stubs" in `conflation-system.md`): some short edges are real, like a
+  connector to a curb ramp that carries the ramp's tags. In the ODOT sidewalks 581 of 16,451 lines
+  are under 20 cm (394 under 10 cm, 1,441 under 1 m); in the crossings, 4 of 1,283. The numbers may
+  change.
+- **The defaults are `DEFAULT_CLEAN`**, which every `RapidDataset` starts from, whichever screen
+  makes it. A dataset that was saved with its own settings keeps them.
 - **It happens as the data loads, after each feature gets its ID** (`featureKey` hashes the raw
   feature when there's no ID field), and a part of a multi-part feature keeps its number when
   another part is left out. So changing the settings doesn't change any ID, and what the user

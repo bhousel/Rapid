@@ -1179,9 +1179,14 @@ What may be joined:
   `cycleway`, 4 to a `path`), and 3 lines with both ends. (Whether those sidewalks *are* the shared
   paths is a matching question, for the dataset's rules. Bryan, Dec 2: they should match. A second
   row in the dataset's rules table does it: source `highway=footway`, target
-  `highway=cycleway,path & foot=designated,yes`, 3 m and 30°, no same tags or kind. Tried in memory
-  on the 257 sidewalk lines loaded around `3341_1`: 18 lines change, 15 to already mapped and 3 in
-  part. It isn't a default: whether a sidewalk beside a shared path is that path is the dataset's call.)
+  `highway=var(path_highway_values) & foot!=no`, 3 m and 30°, no same tags or kind. Saved to the
+  ODOT sidewalks on Dec 3 (it came up in a demo that day). Measured on the 2,907 sidewalk lines
+  around `3341_1`, 2,285 of them with OSM loaded: 53 lines change, 45 to already mapped, 6 to
+  mapped in part, and 2 from in part to already mapped. `highway=cycleway,path & foot=designated,yes`,
+  as first tried, changes 47: it misses 5 lines beside a `cycleway` or a `path` with no `foot` tag,
+  which may be walked on. The list also takes in steps: 1 sidewalk (`3318_1`) is mapped in part
+  beside steps. It isn't a default: whether a sidewalk beside a shared path is that path is the
+  dataset's call.)
 
 **An existing node comes first, and the best one is the one the end is heading for** (Dec 1 2026).
 Of the nodes within reach, the end joins the nearest, where a node counts as further away the more
@@ -1224,7 +1229,16 @@ sidewalk, beside its first step; its far end was joined there, and the way turne
 **What's left to the user.** An end that stops short of a road (a sidewalk at a driveway) isn't
 joined on accept, because of `sameKind`: the Issues pane reports it, and offers to connect it or to
 mark it as an end. Both can be right. After the 349 lines of the accept chain, 9 almost junctions
-are left.
+are left. (That's why the Issues pane shows ends that the accept didn't join: the validator that runs
+all the time doesn't take `sameKind`, so it reports a path's end that stops short of a road too.)
+
+**Accepting what's already mapped is allowed** (Bryan, Dec 3 2026). With "show already mapped" on,
+an already-mapped line or run can be selected and accepted, and that adds a duplicate. Rapid lets
+the user make that call, as it allows other mistakes while editing: they may delete the original way
+afterwards and want both to look at while they work, and sometimes there really are two (a paved path
+and a dirt one beside it). An end of an accepted duplicate joins nothing it runs along (see "Not a
+way that the line runs along"), so it connects only where it reaches a junction or a line that's
+already joined there.
 
 *Considered, not done: ends that only join what's ahead of them* (Nov 30 2026). It reads well (an
 end shouldn't reach back along its own line). But against OSM data the target is behind the end as
