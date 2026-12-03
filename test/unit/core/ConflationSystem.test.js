@@ -65,6 +65,23 @@ describe('ConflationSystem', () => {
     return new Rapid.GeoJSONData(context, { id: id, spatialID: 'test', datasetID: 'test', geojson: geojson });
   }
 
+  // Makes a source area, as a custom dataset would load it: an outer ring of [x, y] positions, and
+  // any holes after it.
+  function area(id, rings, properties) {
+    const geojson = {
+      type: 'Feature',
+      id: id,
+      properties: properties,
+      geometry: { type: 'Polygon', coordinates: rings.map(ring => ring.map(p => loc(...p))) }
+    };
+    return new Rapid.GeoJSONData(context, { id: id, spatialID: 'test', datasetID: 'test', geojson: geojson });
+  }
+
+  // A square ring of [x, y] positions, from a corner and a size (meters).
+  function square(x, y, size) {
+    return [[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]];
+  }
+
   // A line rule like a user might set up: "same" within 3 m / 30°.
   // By default the target must be a footway.
   function lineRule(overrides = {}) {
@@ -233,15 +250,21 @@ describe('ConflationSystem', () => {
 
 
   describe('defaults', () => {
-    it('datasets start with conflation disabled, and a line rule with no property conditions', () => {
+    it('datasets start with conflation disabled, a line rule with no property conditions, and a rule for buildings', () => {
       assert.isFalse(ds.conflated);
       assert.isFalse(conflation.isEnabled(ds));
-      assert.sameMembers(ds.conflation.rules.map(r => r.source.geometry), ['line']);   // points and areas: not yet
+      assert.sameMembers(ds.conflation.rules.map(r => r.source.geometry), ['line', 'area']);   // points: not yet
       for (const rule of ds.conflation.rules) {
         assert.strictEqual(rule.target.geometry, rule.source.geometry);
-        assert.isUndefined(rule.source.props);
-        assert.isUndefined(rule.target.props);
       }
+      const line = ds.conflation.rules.find(r => r.source.geometry === 'line');
+      assert.isUndefined(line.source.props);
+      assert.isUndefined(line.target.props);
+      const building = ds.conflation.rules.find(r => r.source.geometry === 'area');
+      assert.deepEqual(building.source.props, [{ key: 'building' }]);
+      assert.deepEqual(building.target.props, [{ key: 'building' }]);
+      assert.strictEqual(building.sameDist, 0);
+      assert.isAbove(building.minOverlap, 0);
     });
 
     it('datasets start with their lines joining what\'s there, at their ends and where they cross', () => {
@@ -785,6 +808,181 @@ describe('ConflationSystem', () => {
       assert.isBelow(result.score, 0.5);
       assert.isAbove(result.candidates[0].measures.overlap, 0.35);
       assert.isBelow(result.candidates[0].measures.overlap, 0.5);
+    });
+  });
+
+
+  describe('areas', () => {
+    const BUILDING = { building: 'yes' };
+
+    // The schema says what's an area: a closed way with a `building` tag is one.
+    beforeEach(() => withSchema({
+      'building': { tags: { building: '*' }, geometry: ['area'] },
+      'building_part': { tags: { 'building:part': '*' }, geometry: ['area'] },
+      'amenity/school': { tags: { amenity: 'school' }, geometry: ['area'] },
+      'amenity/parking': { tags: { amenity: 'parking' }, geometry: ['area'] }
+    }));
+
+    // The default rule for buildings: a building on both sides, overlapping by half the smaller one.
+    function buildingRule() {
+      return Rapid.conflationDefaults().rules.find(rule => rule.source.geometry === 'area');
+    }
+
+    it('a building that OSM has, drawn a little off, is already mapped', () => {
+      enable([buildingRule()]);
+      osmWay(1, square(0, 0, 20), BUILDING);
+      const result = conflation.getResult(ds, area('a', [square(1, 1, 20)], BUILDING));
+      assert.strictEqual(result.status, 'matched');
+      assert.isFalse(result.partial);
+      assert.isUndefined(result.runs);
+      assert.lengthOf(result.candidates, 1);
+
+      const best = result.candidates[0];
+      assert.strictEqual(best.entityID, 'w1');
+      assert.closeTo(best.measures.overlap, (19 * 19) / (20 * 20), 0.001);
+      assert.strictEqual(best.measures.distance, 0);
+      assert.isTrue(best.measures.intersects);
+      assert.strictEqual(result.score, best.score);
+    });
+
+    it('a building that overlaps too little is new, with what it nearly matched as a candidate', () => {
+      enable([buildingRule()]);
+      osmWay(1, square(0, 0, 20), BUILDING);
+      const result = conflation.getResult(ds, area('a', [square(16, 0, 20)], BUILDING));   // 4 m of 20 overlap
+      assert.strictEqual(result.status, 'unmatched');
+      assert.lengthOf(result.candidates, 1);
+      assert.closeTo(result.candidates[0].measures.overlap, 0.2, 0.001);
+    });
+
+    it('the overlap is the share of the source that OSM covers: a building around a shed is new', () => {
+      enable([buildingRule()]);
+      osmWay(1, square(0, 0, 40), BUILDING);
+      osmWay(2, square(100, 0, 10), BUILDING);
+      // A small building in a big one is mapped, and a big one around a small one isn't.
+      assert.strictEqual(conflation.getResult(ds, area('a', [square(5, 5, 10)], BUILDING)).status, 'matched');
+      const around = conflation.getResult(ds, area('b', [square(95, -5, 20)], BUILDING));
+      assert.strictEqual(around.status, 'unmatched');
+      assert.closeTo(around.candidates[0].measures.overlap, 0.25, 0.001);
+    });
+
+    it('a building that OSM has as several buildings is mapped, by what they cover together', () => {
+      enable([buildingRule()]);
+      // Three buildings in a row, where the dataset has one: none covers half of it alone.
+      osmWay(1, [[0, 0], [10, 0], [10, 20], [0, 20], [0, 0]], BUILDING);
+      osmWay(2, [[10, 0], [20, 0], [20, 20], [10, 20], [10, 0]], BUILDING);
+      osmWay(3, [[20, 0], [30, 0], [30, 20], [20, 20], [20, 0]], BUILDING);
+      const result = conflation.getResult(ds, area('a', [[[0, 0], [30, 0], [30, 20], [0, 20], [0, 0]]], BUILDING));
+      assert.strictEqual(result.status, 'matched');
+      assert.lengthOf(result.candidates, 3);
+      for (const candidate of result.candidates) {
+        assert.closeTo(candidate.measures.overlap, 1 / 3, 0.001);
+      }
+      assert.closeTo(result.score, 1, 0.001);
+    });
+
+    it('a building beside one that OSM has is new: touching is no overlap, and a gap is too far', () => {
+      enable([buildingRule()]);
+      osmWay(1, square(0, 0, 20), BUILDING);
+      const touching = conflation.getResult(ds, area('a', [square(20, 0, 20)], BUILDING));
+      assert.strictEqual(touching.status, 'unmatched');
+      assert.lengthOf(touching.candidates, 1);   // within `sameDist` (0: touching)
+      assert.strictEqual(touching.candidates[0].measures.overlap, 0);
+      assert.isFalse(touching.candidates[0].measures.intersects);
+
+      const apart = conflation.getResult(ds, area('b', [square(22, 0, 20)], BUILDING));
+      assert.strictEqual(apart.status, 'unmatched');
+      assert.lengthOf(apart.candidates, 0);
+    });
+
+    it('without minOverlap, an area within sameDist is the same', () => {
+      enable([{ ...buildingRule(), sameDist: 3, minOverlap: undefined }]);
+      osmWay(1, square(0, 0, 20), BUILDING);
+      const result = conflation.getResult(ds, area('a', [square(22, 0, 20)], BUILDING));
+      assert.strictEqual(result.status, 'matched');
+      assert.closeTo(result.candidates[0].measures.distance, 2, 0.01);
+    });
+
+    it('only buildings match buildings: not a building part, grounds, or building=no', () => {
+      enable([buildingRule()]);
+      osmWay(1, square(0, 0, 20), { 'building:part': 'yes' });
+      osmWay(2, square(100, 0, 20), { amenity: 'school' });
+      osmWay(3, square(200, 0, 20), { building: 'no', amenity: 'parking' });
+      for (const [id, x] of [['a', 0], ['b', 100], ['c', 200]]) {
+        const result = conflation.getResult(ds, area(id, [square(x, 0, 20)], BUILDING));
+        assert.strictEqual(result.status, 'unmatched', id);
+        assert.lengthOf(result.candidates, 0, id);
+      }
+    });
+
+    it('a source area that isn\'t a building matches nothing', () => {
+      enable([buildingRule()]);
+      osmWay(1, square(0, 0, 20), BUILDING);
+      osmWay(2, square(100, 0, 20), { amenity: 'school' });
+      assert.strictEqual(conflation.getResult(ds, area('a', [square(0, 0, 20)], { amenity: 'school' })).status, 'unmatched');
+      assert.strictEqual(conflation.getResult(ds, area('b', [square(100, 0, 20)], { 'building:part': 'yes' })).status, 'unmatched');
+    });
+
+    it('a building drawn as a multipolygon is its relation, and its courtyard is no part of it', () => {
+      enable([buildingRule()]);
+      osmWay(1, square(0, 0, 40));
+      osmWay(2, square(10, 10, 20));
+      const mp = new Rapid.OsmRelation(context, {
+        id: 'r1',
+        tags: { type: 'multipolygon', building: 'apartments' },
+        members: [{ id: 'w1', type: 'way', role: 'outer' }, { id: 'w2', type: 'way', role: 'inner' }]
+      });
+      editor.merge([mp]);
+
+      const whole = conflation.getResult(ds, area('a', [square(0, 0, 40), square(10, 10, 20)], BUILDING));
+      assert.strictEqual(whole.status, 'matched');
+      assert.deepEqual(whole.candidates.map(c => c.entityID), ['r1']);
+      assert.closeTo(whole.candidates[0].measures.overlap, 1, 0.001);
+
+      // Drawn without its courtyard, three quarters of it are OSM's.
+      const solid = conflation.getResult(ds, area('b', [square(0, 0, 40)], BUILDING));
+      assert.strictEqual(solid.status, 'matched');
+      assert.closeTo(solid.score, 0.75, 0.001);
+
+      // A building in the courtyard only touches it.
+      const inside = conflation.getResult(ds, area('c', [square(12, 12, 16)], BUILDING));
+      assert.strictEqual(inside.status, 'unmatched');
+      assert.lengthOf(inside.candidates, 0);
+    });
+
+    it('samePreset compares what kind of thing each area is', async () => {
+      await withSchema({
+        'building': { tags: { building: '*' }, geometry: ['area'] },
+        'building/house': { tags: { building: 'house' }, geometry: ['area'] },
+        'building/garage': { tags: { building: 'garage' }, geometry: ['area'] }
+      });
+      enable([{ ...buildingRule(), samePreset: true }]);
+      osmWay(1, square(0, 0, 20), { building: 'house' });
+      assert.strictEqual(conflation.getResult(ds, area('a', [square(0, 0, 20)], { building: 'house' })).status, 'matched');
+      assert.strictEqual(conflation.getResult(ds, area('b', [square(0, 0, 20)], { building: 'garage' })).status, 'unmatched');
+    });
+
+    it('is unknown where OSM data is not loaded', () => {
+      enable([buildingRule()]);
+      osmWay(1, square(0, 0, 20), BUILDING);
+      const a = area('a', [square(1, 1, 20)], BUILDING);
+      withOsmService();
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unknown');
+      tileMerged([[-10, -10], [30, 30]]);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+    });
+
+    it('a building added in the middle of a big area makes its result stale', () => {
+      enable([buildingRule()]);
+      const a = area('a', [square(0, 0, 300)], BUILDING);   // many cells of the change grid across
+      assert.lengthOf(conflation.getResult(ds, a).candidates, 0);
+
+      editor.perform(graph => {
+        const nodes = square(140, 140, 20).slice(0, -1).map((p, i) => new Rapid.OsmNode(context, { id: `n-${i}`, loc: loc(...p) }));
+        const way = new Rapid.OsmWay(context, { id: 'w-1', nodes: [...nodes.map(n => n.id), nodes[0].id], tags: BUILDING });
+        return graph.replace([...nodes, way]);
+      });
+      editor.commit({ annotation: 'added a building' });
+      assert.deepEqual(conflation.getResult(ds, a).candidates.map(c => c.entityID), ['w-1']);
     });
   });
 

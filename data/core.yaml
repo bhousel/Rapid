@@ -1505,6 +1505,8 @@ en:
           label: Same Distance (m)
         sameangle:
           label: Same Angle (°)
+        minoverlap:
+          label: Overlap (%)
       help:
         sides:
           term: Source, Target
@@ -1524,6 +1526,9 @@ en:
         sameangle:
           term: Same Angle
           help: "For lines, how much their directions may differ, in degrees."
+        minoverlap:
+          term: Overlap
+          help: "For areas, how much of the dataset's area OpenStreetMap's areas must cover, in percent."
     filter:
       heading: Filter
       about: "Choose which features of this dataset are shown on the map."

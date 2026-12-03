@@ -194,6 +194,7 @@ interface ConflationRule {
   samePreset?: boolean;  // "same": both are the same kind of thing, as the presets say (see below)
   sameDist: number;      // "same": target within this many meters of the source (0 = touching or inside)
   sameAngle?: number;    // "same", lines only: heading difference in degrees (default 30)
+  minOverlap?: number;   // "same", areas only: the targets cover this share of the source, 0–1 (default 0)
 }
 ```
 
@@ -236,19 +237,21 @@ line-to-line rule with `sameDist: 3, sameAngle: 30`):
 | An address point counts if it falls inside a building | `{ geometry: 'point' }` | `{ geometry: 'area', props: [{ key: 'building' }] }` | `['addr:housenumber']` | `sameDist: 0` |
 | A POI counts if it's within 25 m of the same kind of POI | `{ geometry: 'point' }` | `{ geometry: 'point' }` | `['amenity']` | `sameDist: 25` |
 
-The point and area rows are part of the design, but only lines are matched so far.
+Lines and areas are matched. The point rows are part of the design, and not matched yet.
 
-**Room to grow** without changing this shape: a `minOverlap` field for percent overlap (on the
-external tools' list, and useful for area-to-area), and fuzzy `sameKeys` entries such as
-`{ key: 'name', similarity: 0.8 }` for POI names.
+`minOverlap` is percent overlap, from the external tools' list: for areas, the share of the source
+that the targets cover (see [Areas](#areas-buildings)). **Room to grow** without changing this shape:
+fuzzy `sameKeys` entries such as `{ key: 'name', similarity: 0.8 }` for POI names.
 
 `target.props` is also how a user answers questions like "does a road tagged `sidewalk=both` count as a
 sidewalk?" That kind of match can't be joined to, because there is no sidewalk geometry to connect to
 (see Open Questions).
 
-**Defaults** (`conflationDefaults()`): one line rule, source and target both lines, with no property
+**Defaults** (`conflationDefaults()`): a line rule, source and target both lines, with no property
 conditions on either side: `sameKeys: ['highway']`, `samePreset: true`, `sameDist` 3, `sameAngle` 30.
-Point (`sameDist` 3) and area (`sameDist` 0) rules will join it when those geometries are matched. Conflation starts disabled, so existing behavior doesn't change
+And a rule for buildings: `building` on both sides (`props: [{ key: 'building' }]`), `sameDist` 0,
+`minOverlap` 0.5. A point rule (`sameDist` 3) will join them when points are matched. Settings
+saved before the buildings rule existed keep the rules they had. Conflation starts disabled, so existing behavior doesn't change
 until the user turns it on. A new line joins what's there by default (see "Joining" below).
 `conflationSettings(partial)` fills in whatever settings leave out with the defaults: a dataset's
 definition can leave any of it out, and settings saved before a setting existed have none for it.
@@ -430,15 +433,15 @@ kind (`samePreset`) are checked per rule (cached per target feature).
 |---|---|---|
 | **Point** | data index | OSM nodes within the limits (`vecLength`), and OSM areas that contain the point (`geomPointInPolygon`) |
 | **LineString** | `segments` index, **one query per box** | for each OSM way, the closest segment that crosses the perpendicular to the line through the box center (the distance along that perpendicular, see "beside the line" below) and that segment's heading difference from the segment of the line that the box is on. Opposite directions count as the same heading. |
-| **Polygon** | data index (extent grown by `sameDist`) | OSM areas that intersect the polygon (`geomPolygonIntersectsPolygon`) |
+| **Polygon** | `entitiesInBox`, the polygon's extent grown by `sameDist` | each OSM area that a rule allows (tags first, then within `sameDist`), with how much of the polygon it covers (`geomAreaOverlap`, by Clipper2), and how much they all cover together |
 
 Each candidate pair (new feature, OSM entity) gets these **measures**:
 
 | Measure | Lines | Polygons | Points |
 |---|---|---|---|
-| `distance` (m) | mean distance from matched box centers to the OSM way, across the line | distance between centroids | distance to node, or 0 if inside the area |
+| `distance` (m) | mean distance from matched box centers to the OSM way, across the line | 0 if they overlap or touch, otherwise the gap between their edges (`geomEdgeDistance`) | distance to node, or 0 if inside the area |
 | `angle` (°) | mean heading difference over matched boxes | n/a | n/a |
-| `overlap` (0–1) | share of the new line's length whose boxes match this OSM way | intersection area ÷ smaller area | n/a |
+| `overlap` (0–1) | share of the new line's length whose boxes match this OSM way | share of the new area that this OSM area covers | n/a |
 | `intersects` | the two geometries cross | the two areas intersect | inside the area |
 | `tags` | some rule's conditions passed (always true for kept candidates) | same | same |
 
@@ -608,6 +611,39 @@ What's left is in Open Questions ("Accepting line after line: what's left").
 
 Distances are converted from meters to world units with `geoMetersToWorld` at the feature's latitude,
 the same conversion `computeCoverage` uses.
+
+### Areas (buildings)
+
+`_conflateArea` matches a source polygon as a whole: it's already mapped or it's new, with no runs.
+The OSM entities in the polygon's extent (grown by the largest `sameDist`) are resolved to their
+features (`OsmWay.asFeature`, so a multipolygon building is one target, its relation, with its
+holes). A rule says "already mapped" when the targets that it allows, together, cover at least
+`minOverlap` of the source. Each candidate carries the share of the source that it covers alone.
+
+**Why the share of the source, and not of the smaller area.** The first version divided by the
+smaller of the two, the usual measure. On 1,943 City of Bellevue buildings (Esri, six places around
+the city, Dec 3 2026) it called 55 buildings mapped where one area was under half the size of the
+other. In 42 of them the dataset's building is a piece of OSM's (a porch, a shed or a tower drawn on
+its own): already mapped, rightly. In the other 13, OSM has a small building inside the dataset's
+big one (a 105 m² shed in a 2,282 m² building, a 141 m² roof in a 3,651 m² one), and the big
+building isn't in OSM at all. Measuring the share of the source covers both: a piece of an OSM
+building is covered, and a building around a shed isn't. It's also what lines measure (how much of
+the new feature is mapped), and it lets several OSM buildings that split one of the dataset's add up.
+
+**The threshold.** With the share of the source, the same buildings fall into two groups. 414 have
+no OSM building touching them. Of the 1,529 that do, 1,394 are covered by 80% or more, and only 37
+by less than half. A threshold anywhere from 0.3 to 0.6 calls 1,479 to 1,498 of them mapped, so
+`minOverlap` 0.5 ("most of it") isn't sensitive. The ones in between are mostly OSM's buildings
+from Microsoft's footprints, which are smaller than Esri's or a little off. Matching them takes
+under 0.1 ms a building.
+
+**Same kind.** The default rule asks for `building` on both sides, not `samePreset`: most buildings
+are `building=yes`, which is no kind (see "Kinds for areas and points" in Open Questions). A building
+part (`building:part`) is a thing of its own and doesn't match a building, and an area that isn't a
+building (a school's grounds) doesn't match at all.
+
+**What makes a result stale.** An area depends on everything inside it, not only what's near its
+edge, so its result follows every cell of the change grid in its extent (see `_cellsOf`).
 
 ### Scoring
 
@@ -960,7 +996,7 @@ When conflation is on for a dataset:
 - With `showMatched` on, what a run's joins cut off its ends is drawn too, styled like an
   already-mapped stretch and bound to the run's data (see "What a join at a cut cuts off"). So every part of
   a line can be seen then, whatever was accepted around it.
-- Already-mapped points and areas are hidden the same way, once their matchers exist (Step 8).
+- Already-mapped areas are hidden the same way (a polygon is matched as a whole), and so will points be, once their matcher exists (Step 8).
 
 The layer remembers, for each Pixi feature, which result (or run) it was last drawn from, and rebuilds
 the feature when that changes. It redraws on `conflationchange`. The `isAcceptedOrIgnored` filter
@@ -1338,7 +1374,7 @@ definition; for a dataset from a service or an asset file, the user's changes (c
 
 Clicking OK invalidates the dataset's results, and they're recomputed on the next draw.
 
-Later kinds of matching, beyond line to line (Steps 8 and later):
+Later kinds of matching, beyond line to line and area to area (Steps 8 and later):
 - **point → point or area:** a source point matches a target point, or a target area by its centroid
   or by containment.
 - **area → line:** a source polygon (for example a sidewalk drawn as an area) is reduced to its
@@ -1346,7 +1382,7 @@ Later kinds of matching, beyond line to line (Steps 8 and later):
 
 ## Debug overlay (replaces the prototype)
 
-`PixiLayerDebug`'s Microsoft-buildings check is gone; the polygon matcher (Step 8) replaces it. The
+`PixiLayerDebug`'s Microsoft-buildings check is gone; the area matcher (Step 8) replaces it. The
 debug layer now shows how conflation sees each enabled dataset that has conflation on:
 - a small dot at every coverage box, colored by status (green matched, red unmatched, gray unknown,
   and yellow for a box that didn't match but isn't offered as new: absorbed into a matched run, or
@@ -1447,7 +1483,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
 3. **Core, lines.** `ConflationSystem` with the rules model, the line matcher, measures, scoring, statuses,
    runs and join points. Add segment `index`/`t` to `CoverageBox`. Unit tests against a real
    `EditSystem`. ✅ Done. Only GeoJSON-backed datasets for now: OSM-backed ones (MapWithAI,
-   Esri) keep their geometry in a separate graph and will follow.
+   MapWithAI's) keep their geometry in a separate graph and will follow.
 4. **Drawing.** `PixiLayerRapid` hides matched lines and draws partial lines as runs. Replace the `PixiLayerDebug` prototype with the debug overlay. ✅ Done, and
    checked in the browser against real OSM sidewalks with a generated in-memory dataset.
 5. **Accepting and joining.** Accept with a run, plus joins for partial runs and for line ends. Test
@@ -1457,7 +1493,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
    OpenStreetMap" and "Show features that are already mapped" switches, and a rules table. Still to do:
    editing each side's `props`, live counts, and live tuning.
 7. ~~**Review queue.**~~ Dropped after the first demo (see Resolved Decisions).
-8. **Points and polygons.** Matchers for the other geometry types.
+8. **Points and polygons.** Areas ✅ (buildings, Dec 3 2026, see [Areas](#areas-buildings)). Points next.
 9. **Pre-scored input, and measuring.** Use external scores. Profiled on Albany, Dec 1 2026 ("What
    matching costs"): the results near a change are the only ones computed again ✅. Still to decide,
    if it shows: idle precompute, and moving work to a worker.
@@ -1603,7 +1639,6 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   overlap measured one way or both ways? How are the parameters combined into a score?
 - **`sidewalk=*` on roads.** Should a sidewalk rule also match roads tagged `sidewalk=*`? Those
   features would be `matched` without anything to join to.
-- **Polygon threshold.** Is intersection ÷ smaller area the right overlap measure for buildings?
 - **Data mapping: require or warn?** Should conflation refuse to run without a data mapping, or run
   and show a warning in the settings UI?
 - **Stubs next to a matching line.** Stubs are judged by distance only, so one within `sameDist` of an
@@ -1856,9 +1891,9 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   rest. A building is the hard case: `building=yes` only matches the generic `building` preset, so
   under `samePreset` it's no kind, and a house and an apartment block only share that generic
   preset. And an OSM cafe drawn as a building matches the cafe preset, so a source building
-  footprint is another kind. The area and point rules may want `props` (`building` present) or
-  `sameKeys` where a feature is several things at once. A dataset's own schema (above) can list
-  what it stands for.
+  footprint is another kind. So the buildings rule asks for `building` on both sides (`props`)
+  instead, since Dec 3 2026. The point rules may want `props` or `sameKeys` where a feature is
+  several things at once. A dataset's own schema (above) can list what it stands for.
 - **Which graph.** Stable is used. Is there a case where conflation must reflect edits still in
   progress (staging)? Since graph-geometry step 9, searching staging instead is a one-argument change.
 

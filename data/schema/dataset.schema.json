@@ -165,6 +165,12 @@
           "type": "number",
           "minimum": 0,
           "maximum": 180
+        },
+        "minOverlap": {
+          "description": "Least overlap for areas: the share (0-1) of the source's area that the targets cover together.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "required": ["source", "target", "sameDist"],

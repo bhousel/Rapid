@@ -70,10 +70,11 @@ cut depends on what matched, and where the cut joins depends on the way that mat
 `endJoin`). They become nodes only when the piece is accepted. (Where a piece crosses a way is the
 exception: that's found when it's accepted, by the validator that would report the crossing.)
 
-**Not every dataset takes every box.** Stages 4 and 5 work on lines whose features are
-`GeoJSONData`, which is how files load. The MapWithAI datasets arrive as OSM entities in a graph of
-their own, already matched on a server, and go from 2 straight to 6. Points and polygons skip 4 and 5
-for now.
+**Not every dataset takes every box.** Stage 4 works on features that are `GeoJSONData`, which is
+how files and Esri's datasets load. The MapWithAI datasets arrive as OSM entities in a graph of
+their own, already matched on a server, and go from 2 straight to 6. Lines and polygons (buildings)
+are matched, and points skip stage 4 for now. Only lines are joined (stage 5): a polygon is new or
+already mapped as a whole.
 
 ## Join is a stage of its own
 

@@ -1855,6 +1855,9 @@
           },
           "sameangle": {
             "label": "Same Angle (°)"
+          },
+          "minoverlap": {
+            "label": "Overlap (%)"
           }
         },
         "help": {
@@ -1881,6 +1884,10 @@
           "sameangle": {
             "term": "Same Angle",
             "help": "For lines, how much their directions may differ, in degrees."
+          },
+          "minoverlap": {
+            "term": "Overlap",
+            "help": "For areas, how much of the dataset's area OpenStreetMap's areas must cover, in percent."
           }
         }
       },

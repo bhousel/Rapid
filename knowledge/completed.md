@@ -6,6 +6,14 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not ready for the PR).
 
+- **Buildings are matched** (Dec 3, rollout step 8) — a dataset's building is already mapped when
+  OSM's buildings cover at least half of it (`ConflationRule.minOverlap`, measured with Clipper2 in
+  `modules/geo/overlap.ts`). The default rule asks for `building` on both sides; `building:part`
+  and other areas don't match. Measuring the share of the smaller area, as first planned, called 13
+  of 1,943 Bellevue buildings mapped because OSM had a shed inside them; the share of the source
+  doesn't. A threshold from 0.3 to 0.6 makes a difference of 19 buildings. The Match table has an
+  Overlap (%) column. Design: "Areas (buildings)" in `design/conflation-system.md`.
+
 - **Validators wait for a tile's data to be merged, not only downloaded** (Dec 3) — the six that
   give up where the map isn't loaded asked `OsmService.isDataLoaded`, which is true when a tile's
   request completes, a while before its data is merged a slice at a time. They ask

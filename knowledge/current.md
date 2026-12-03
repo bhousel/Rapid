@@ -58,6 +58,8 @@ ready for the PR, still iterating on "bring your own data" and conflation). What
 - **Where it is:** the validators join an accepted line (almost junction at its ends, crossing
   ways where it crosses), for every dataset, matched or not, by its two switches. The conflation
   only matches, and says what a run joins at a cut. The poweruser autoconnect is retired (Dec 2).
+  Buildings are matched too (Dec 3, `minOverlap` 0.5 of the source covered); points are next, with
+  no name matching to begin with.
   Matching MapWithAI's datasets is in `backlog/conflation.md`, not to chase (Meta may shut the roads service).
   Measure any change to matching or joining with `bun run accept-chain` (AGENTS.md; `--out` the
   first run, `--lines-from` it in the second).

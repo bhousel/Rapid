@@ -134,7 +134,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await flow.getByRole('tab', { name: /Match/ }).click();
   await expect(panel.getByRole('heading', { name: 'Match' })).toBeVisible();
   await panel.getByLabel('Match this dataset against the map').check();
-  await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('1 rule');
+  await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('2 rules');   // lines, and buildings
   await expect(flow.getByRole('tab', { name: /Filter/ })).toContainText('New only');
   await expect(flow.getByRole('tab', { name: /Accept/ })).toContainText('Ends, crossings');
 
@@ -181,7 +181,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   expect(saved).toEqual({
     conflated: true,
     showMatched: true,
-    rules: [[{ key: 'highway', op: 'in', value: ['footway', 'steps'] }]],
+    rules: [[{ key: 'highway', op: 'in', value: ['footway', 'steps'] }], [{ key: 'building' }]],
     joinEnds: true,
     joinCrossings: false,
     numTransforms: 3

@@ -1,6 +1,7 @@
 import { AbstractSystem } from './AbstractSystem.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
 import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong } from '../geo/geom.ts';
+import { geomAreaOverlap, geomEdgeDistance } from '../geo/overlap.ts';
 import { geomPathIntersections, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
 import { distanceBeside, findEndJoin, headingDiff, isPastEndOfWay, joinCost, joinPointOnWay, JOIN_SNAP_METERS } from '../lib/end_join.ts';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
@@ -28,6 +29,8 @@ import type { Vec2 } from '@rapid-sdk/math';
 
 /** Default max heading difference (degrees) between a source line and a target line. */
 const DEFAULT_MAX_ANGLE = 30;
+/** Default least share of a source building that target buildings must cover (see `ConflationRule.minOverlap`). */
+const DEFAULT_MIN_OVERLAP = 0.5;
 /** How far an end of a new line reaches for something to join, all around, in meters. */
 const END_JOIN_METERS = 3;
 /**
@@ -106,6 +109,13 @@ export interface ConflationRule {
   sameDist: number;
   /** "Same", lines only: the heading difference is at most this, in degrees (default 30) */
   sameAngle?: number;
+  /**
+   * "Same", areas only: the targets cover at least this share of the source's area, together, 0–1
+   * (default 0: touching, or as close as `sameDist`, is enough). A building that OSM has a little off,
+   * or as several buildings, is mostly covered. A building beside one that OSM has barely is, and so
+   * is a building around a shed that OSM has (see `_conflateArea`).
+   */
+  minOverlap?: number;
 }
 
 /**
@@ -474,6 +484,11 @@ export function parsePieceID(id: DataID): { dataID: DataID; range: [number, numb
  * power line beside it, and a source without a `highway` (no data mapping yet) matches nothing.
  * It also needs the same kind of thing (`samePreset`): what the presets say each feature is.
  *
+ * The area rule is for buildings: a building on both sides (`building` present, and not `no`),
+ * where OSM's buildings cover at least half of the dataset's. Not `samePreset`: most buildings are only
+ * `building=yes`, which is no kind (see "Kinds for areas and points" in
+ * `design/conflation-system.md`). A building part (`building:part`) is a thing of its own, and
+ * other areas (a school's grounds) don't match at all.
  *
  * A new line joins what's there, at its ends and where it crosses a way: accepting a line shouldn't
  * leave a warning that a join could have settled.
@@ -485,7 +500,7 @@ export function conflationDefaults(): ConflationSettings {
     rules: [
       { source: { geometry: 'line' }, target: { geometry: 'line' }, sameKeys: ['highway'], samePreset: true, sameDist: 3, sameAngle: DEFAULT_MAX_ANGLE },
       // { source: { geometry: 'point' }, target: { geometry: 'point' }, sameDist: 3 },
-      // { source: { geometry: 'area' }, target: { geometry: 'area' }, sameDist: 0 }
+      { source: { geometry: 'area', props: [{ key: 'building' }] }, target: { geometry: 'area', props: [{ key: 'building' }] }, sameDist: 0, minOverlap: DEFAULT_MIN_OVERLAP }
     ],
     joinEnds: true,
     joinCrossings: true
@@ -522,7 +537,7 @@ export function conflationSettings(settings?: Partial<ConflationSettings> | null
  * Every source feature whose geometry some rule covers is tested. A rule says "same" when all of its
  * conditions hold, and any one rule saying "same" is enough.
  *
- * Only LineStrings from GeoJSON-backed datasets are matched so far. Points and areas follow.
+ * LineStrings and Polygons from GeoJSON-backed datasets are matched so far. Points follow.
  *
  * See `design/conflation-system.md` for the full design.
  *
@@ -746,6 +761,26 @@ export class ConflationSystem extends AbstractSystem {
     const settings = ds.conflation;
     const meters = Math.max(0, ...(settings?.rules ?? []).map(rule => rule.sameDist), settings?.joinEnds ? END_JOIN_METERS : 0) + REACH_MARGIN_METERS;
     const reach = geoMetersToWorld(meters, part.orig.extent.center()[1]);
+
+    // An area depends on what's inside it too, not only near its edge.
+    if (part.type === 'Polygon') {
+      const [x0, y0] = world.extent.min;
+      const [x1, y1] = world.extent.max;
+      const minX = Math.floor((x0 - reach) / CHANGE_CELL);
+      const minY = Math.floor((y0 - reach) / CHANGE_CELL);
+      const maxX = Math.floor((x1 + reach) / CHANGE_CELL);
+      const maxY = Math.floor((y1 + reach) / CHANGE_CELL);
+      if ((maxX - minX + 1) * (maxY - minY + 1) > MAX_CELLS) return null;
+
+      const cells: number[] = [];
+      for (let x = minX; x <= maxX; x++) {
+        for (let y = minY; y <= maxY; y++) {
+          cells.push(x * 0x400000 + y);   // (as `forEachCellAlong` numbers them)
+        }
+      }
+      return cells;
+    }
+
     const path = world.outer ?? [world.extent.min, world.extent.max];   // (a point is its own extent)
 
     const cells = new Set<number>();
@@ -966,8 +1001,10 @@ export class ConflationSystem extends AbstractSystem {
     const tags = ds.dictionary ? ds.dictionary.applyTransforms(datum.properties) : datum.properties;
     if (geometry === 'line') {
       return this._conflateLine(datum, rules, !!ds.conflation?.joinEnds, tags, part);
+    } else if (geometry === 'area') {
+      return this._conflateArea(datum, rules, tags, part);
     }
-    return undefined;   // points and areas: not yet
+    return undefined;   // points: not yet
   }
 
 
@@ -1851,6 +1888,138 @@ export class ConflationSystem extends AbstractSystem {
       joinRadius: geoMetersToWorld(endJoinMeters, lat),
       joinSearches: joinSearches,
       runs: runs
+    };
+  }
+
+
+  /**
+   * Matches a source Polygon against target (OSM) areas.
+   * The OSM entities near the polygon are resolved to the features they represent
+   * (`OsmWay.asFeature`), so a building drawn as a multipolygon is one target, the relation.
+   *
+   * A rule says the source is already mapped when the targets that it allows (all its conditions
+   * on tags hold, and they're within `sameDist`: 0 if they overlap or touch, otherwise the gap
+   * between their edges) cover at least `minOverlap` of the source, together. So a building that
+   * OSM has as several buildings, or has a little off, is mapped, and a building around a shed
+   * that OSM has is new. An area is matched or not as a whole: it has no runs.
+   *
+   * The candidates are the targets that some rule allows, each with the share of the source that it
+   * covers, best first: the ones that cover too little are there too, so the debug layer can show
+   * what nearly matched. The score is the most of the source that one rule's targets cover.
+   * @param datum - The source feature
+   * @param rules - The rules whose source geometry is 'area'
+   * @param sourceTags - The source feature's tags, after the data mapping
+   * @param part - The source feature's geometry
+   * @return The result
+   */
+  protected _conflateArea(
+    datum: GeoJSONData,
+    rules: ConflationRule[],
+    sourceTags: Record<string, unknown>,
+    part: GeometryPart
+  ): ConflationResult {
+    const context = this.context;
+    const editor = context.systems.editor!;
+
+    const dataID = datum.dataID;
+    const graph = editor.stable.graph!;
+    const world = part.world!;
+    const source = [world.coords as Vec2[][]];
+
+    if (!this._isLoaded(world.outer!)) {
+      return { dataID: dataID, status: 'unknown', score: 0, partial: false, candidates: [] };
+    }
+
+    // Rules whose source conditions this feature fails can't say "same" for it.
+    const active = rules.filter(rule => PropMatcher.matchAll(this._propMatchers(rule.source), sourceTags));
+    if (!active.length) {
+      return { dataID: dataID, status: 'unmatched', score: 0, partial: false, candidates: [] };
+    }
+
+    const loc = part.orig!.extent.center();
+    const metersPerWorld = 1 / geoMetersToWorld(1, loc[1]);
+    const queryR = geoMetersToWorld(Math.max(0, ...active.map(rule => rule.sameDist)) + REACH_MARGIN_METERS, loc[1]);
+    const box = {
+      minX: world.extent.min[0] - queryR, minY: world.extent.min[1] - queryR,
+      maxX: world.extent.max[0] + queryR, maxY: world.extent.max[1] + queryR
+    };
+
+    let sourceKind: Nullable<Preset>;    // what kind of thing the area is (see `_sourceKind`)..
+    let hasSourceKind = false;           // ..worked out when a rule first needs it
+    const isSameKind = (feature: OsmFeature): boolean => {
+      if (!hasSourceKind) {
+        sourceKind = this._sourceKind(datum, sourceTags, 'area', loc);
+        hasSourceKind = true;
+      }
+      return this._isSameKind(sourceKind, feature, graph);
+    };
+
+    const seen = new Set<EntityID>();
+    const candidates: ConflationCandidate[] = [];
+    const nearBy = new Map<ConflationRule, { areas: Vec2[][][]; overlaps: number[] }>();   // the targets within each rule's limits
+    let sourceArea = 0;
+
+    for (const entity of editor.entitiesInBox(box, graph)) {
+      let feature: OsmFeature | undefined;
+      if (entity.type === 'way') {
+        feature = (entity as OsmWay).asFeature(graph);
+      } else if (entity.type === 'relation' && (entity as OsmRelation).isMultipolygon()) {
+        feature = { entity: entity, geometry: 'area', tags: entity.tags };
+      }
+      if (!feature || feature.geometry !== 'area' || seen.has(feature.entity.id)) continue;
+      seen.add(feature.entity.id);
+
+      // Most of what's near an area is something that no rule allows. That's known from its tags,
+      // before any geometry.
+      const allowing = active.filter(rule => this._targetAgrees(rule, feature, sourceTags) && (!rule.samePreset || isSameKind(feature)));
+      if (!allowing.length) continue;
+
+      const target = graph.geometry(feature.entity).parts
+        .filter(p => p.type === 'Polygon' && p.world)
+        .map(p => p.world!.coords as Vec2[][]);
+      if (!target.length) continue;
+
+      const measured = geomAreaOverlap(source, target);
+      sourceArea = measured.areaA;
+      const intersects = measured.intersection > 0;
+      const distance = intersects ? 0 : geomEdgeDistance(source, target) * metersPerWorld;
+
+      const near = allowing.filter(rule => distance <= rule.sameDist);
+      if (!near.length) continue;
+
+      const overlap = sourceArea > 0 ? Math.min(1, measured.intersection / sourceArea) : 0;
+      for (const rule of near) {
+        const targets = nearBy.get(rule) ?? { areas: [], overlaps: [] };
+        targets.areas.push(...target);
+        targets.overlaps.push(overlap);
+        nearBy.set(rule, targets);
+      }
+      candidates.push({
+        entityID: feature.entity.id,
+        score: overlap,
+        measures: { distance: distance, angle: 0, overlap: overlap, intersects: intersects, tags: true }
+      });
+    }
+
+    candidates.sort((a, b) => (b.score - a.score) || (a.measures.distance - b.measures.distance));
+
+    // How much of the source each rule's targets cover, together. (With one target, that's its own
+    // share: the targets are measured together only when there are more.)
+    let score = 0;
+    let isMatched = false;
+    for (const [rule, targets] of nearBy) {
+      const covered = (targets.overlaps.length === 1) ? targets.overlaps[0]
+        : (sourceArea > 0 ? Math.min(1, geomAreaOverlap(source, targets.areas).intersection / sourceArea) : 0);
+      score = Math.max(score, covered);
+      if (covered >= (rule.minOverlap ?? 0)) isMatched = true;
+    }
+
+    return {
+      dataID: dataID,
+      status: isMatched ? 'matched' : 'unmatched',
+      score: score,
+      partial: false,
+      candidates: candidates
     };
   }
 

@@ -25,6 +25,8 @@ interface MatchRow extends RuleRow {
   sameDist: string;
   /** Largest difference in direction (degrees) for lines to be the same */
   sameAngle: string;
+  /** Least overlap (percent of the smaller one) for areas to be the same */
+  minOverlap: string;
 }
 
 /**
@@ -75,7 +77,8 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
         { id: 'samekeys', field: 'sameKeys', type: 'text', hasPlaceholder: true },
         { id: 'samepreset', field: 'samePreset', type: 'checkbox' },
         { id: 'samedist', field: 'sameDist', type: 'number' },
-        { id: 'sameangle', field: 'sameAngle', type: 'number', max: 180 }
+        { id: 'sameangle', field: 'sameAngle', type: 'number', max: 180 },
+        { id: 'minoverlap', field: 'minOverlap', type: 'number', max: 100 }
       ],
       newRow: () => this._rowFromRule({ source: { geometry: 'line' }, target: { geometry: 'line' }, sameDist: 3 }),
       defaultRows: () => conflationDefaults().rules.map(rule => this._rowFromRule(rule))
@@ -114,6 +117,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       const target = UiRapidRulesTable.checkSide(row, 'target', row.rule.target);
       if (!isNumber(row.sameDist, Infinity))   row.invalid.add('sameDist');   // required
       if (row.sameAngle.trim() && !isNumber(row.sameAngle, 180))  row.invalid.add('sameAngle');
+      if (row.minOverlap.trim() && !isNumber(row.minOverlap, 100))  row.invalid.add('minOverlap');
 
       if (row.invalid.size || !source || !target) {
         result.isOk = false;
@@ -130,6 +134,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       if (sameKeys.length) rule.sameKeys = sameKeys;            else delete rule.sameKeys;
       if (row.samePreset) rule.samePreset = true;               else delete rule.samePreset;
       if (row.sameAngle.trim()) rule.sameAngle = Number(row.sameAngle); else delete rule.sameAngle;
+      if (row.minOverlap.trim()) rule.minOverlap = Number(row.minOverlap) / 100; else delete rule.minOverlap;
 
       result.rules.push(rule);
     }
@@ -252,7 +257,8 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       `${prefix}.help.samekeys`,
       `${prefix}.help.samepreset`,
       `${prefix}.help.samedist`,
-      `${prefix}.help.sameangle`
+      `${prefix}.help.sameangle`,
+      `${prefix}.help.minoverlap`
     ]));
   }
 
@@ -270,7 +276,8 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       sameKeys: (rule.sameKeys ?? []).join(', '),
       samePreset: !!rule.samePreset,
       sameDist: str(rule.sameDist),
-      sameAngle: str(rule.sameAngle)
+      sameAngle: str(rule.sameAngle),
+      minOverlap: str(rule.minOverlap === undefined ? undefined : Math.round(rule.minOverlap * 1000) / 10)   // (as a percent)
     };
   }
 }

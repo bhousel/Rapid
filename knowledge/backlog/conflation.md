@@ -110,7 +110,8 @@ not worth much time: Bryan expects Meta to shut the roads service down at some p
   road, though one of 646 m runs about 6.5 m from an OSM service road all along. Judge it in a less
   mapped place. The end nodes carry `conn` (an OSM way and edge the end should join) and `dupe` (an
   OSM node it duplicates): server-side join hints that Rapid strips as metadata.
-- **`msBuildings` are areas**: they wait for area matching (rollout step 8).
+- **`msBuildings` are areas**: areas are matched since Dec 3, but only from GeoJSON-backed datasets,
+  so `msBuildings` waits for the rest of this.
 
 ## Conflation / buffers follow-ups (beyond Step 3)
 - **`lineToPoly` is gone** (Nov 22): `geomStrokeOutline()` in `modules/geo/stroke.ts` gives the rings at a distance from a line, for halos and labels. It doesn't clean up where an outline crosses itself, so it isn't a buffer polygon yet; that was step 5 of `design/graphics-system-log.md` section 15 (try Clipper2 first), and conflation's buffers want the same answer.
