@@ -2,6 +2,48 @@
 
 Newest first, by month. Details live in git history and the design docs; these are breadcrumbs.
 
+## December 2026
+
+All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not ready for the PR).
+
+- **The validators join an accepted line** (Dec 2, `design/conflation-system.md`, "Joining" and
+  "Joining, what's next") — a dataset has two switches, `joinEnds` and `joinCrossings`, and says
+  nothing about what may connect to what. Where a line crosses a way, the crossing ways validator's
+  fix makes the node (a crossing tag where a path crosses a street, a nearby node reused, bridges
+  left alone). Its ends are joined by the almost junction validator's fix, which now finds what an
+  end connects to with the conflation's own finder, moved to `lib/end_join.ts` (`findEndJoin`): 3 m
+  all around, a node before a new one, not a way the line runs along, a trim of what goes past,
+  and only the nearer end of a short way at a spot both ends reach. That's the validator mappers
+  see too: looking straight ahead (from iD) is gone. Accepting passes `sameKind` (a path joins
+  paths, a road joins roads). On 349 lines accepted one after another: the same lines arrive whole
+  as when the conflation joined the ends, and the issues left went from 197 (no crossing joins) to
+  98. On the way: a table of join rules per dataset was built and removed the same day (its
+  crossing rows filtered nothing), and the conflation's end joins went with step 4: a run has a
+  join only where it was cut.
+- **Validators take options** (Dec 2, `design/validation-system.md`, "Options") —
+  `validateX(context, options?)`, plain data, fixed when the validator is made. `almost_junction`
+  (`reachDist`, `sameKind`), `close_nodes`, `crossing_ways`, `unsquare_way` (the user's threshold,
+  which `ValidationSystem` now passes in, and makes the validator again when it changes),
+  `y_shaped_connection`. A contract for validators (detect / present / fix, for PR #5's
+  registration and for workers) is in the backlog.
+- **The Dataset Settings screen is a flow chart** (Dec 2, from Bryan's mockup;
+  `design/dataset-flow.md`, "The settings screen follows the flow") — boxes Source → Transform →
+  Match → Filter → Accept, one panel at a time under them, each with help text, and one component
+  per part. Source became a box because the details above the chart left 157 px for the panel in a
+  720 px window. The Match table edits a side's conditions as text (`PropMatcher.conditionsToText`).
+- **Matching, from the accept-chain stress test and real lines around Albany** (Nov 30 to Dec 1,
+  `design/conflation-system.md`, "Accepting and joining") — the default rule needs the same
+  `highway` and the same kind of thing (`samePreset`, from the presets); a target is the same where
+  it's beside the line, and a sample looks across the segment it's on; a way doesn't reach past its
+  own end; a short connector that passes one junction is that junction; at a cut, a junction of the
+  matched way comes before a new node. `bun run accept-chain` accepts a few hundred lines in a row
+  and counts what each change does (95% of 350 lines arrive whole, from 42%).
+- **What matching costs** (Dec 1) — only the results near a change are worked out again (a grid of
+  27 m cells), and a line isn't matched until its tiles are merged into the editor
+  (`EditSystem.isDataMergedAt`). An edit at zoom 16.6 went from 283 ms of matching on a Surface to 4.
+- **Poweruser features need poweruser mode** (Dec 1) — autoconnect was running for everyone.
+  It's also left out for a dataset matched in the browser now: that dataset's switches say what joins.
+
 ## November 2026
 
 - **Rapid on weak hardware** (Nov 28 2026, PR #15, `graphics-system-log.md` section 22) — measured on

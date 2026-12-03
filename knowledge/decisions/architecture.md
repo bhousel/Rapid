@@ -123,17 +123,23 @@ system because it's runtime state, and a CLI build without `ui` has no modals.
 
 ## Joins on accept: the validators say what may connect (Dec 2026)
 - **Decided** (Bryan, Dec 2): a dataset doesn't carry rules about what its lines may connect to.
-  It has two switches (`joinEnds`, `joinCrossings`). Where an accepted line crosses a way, the
-  crossing ways validator's own fix makes the join, unfiltered. The ends are still found by
-  `ConflationSystem`, by constants, until the almost-junction validator can make them.
+  It has two switches (`joinEnds`, `joinCrossings`). When a line is accepted, the crossing ways
+  validator's fix joins it where it crosses a way, unfiltered, and the almost junction validator's
+  fix joins its ends (with `sameKind`: a path joins paths, a road joins roads).
 - **Why**: a second place that says "may these connect, and how" drifts from the validators, and
   the user sees the difference as warnings on what they just accepted. The validators already
-  know about levels, bridges and tunnels, and read the same lists of the schema.
+  know about levels, bridges and tunnels, and read the same lists of the schema. And the Issues
+  pane's "connect" fix and the join on accept are one piece of code.
+- **Improve the validator, don't work around it** (Bryan: "I'm already open to the idea of
+  improving the validators"; behavior for mappers may change if the new heuristic is better).
+  The almost junction validator took over the conflation's end finder (`findEndJoin` in
+  `lib/end_join.ts`): it reaches all around and trims overshoots, where iD's looked straight
+  ahead. The conflation still calls the finder, only to tell that a short line is a node already
+  there: that has to be known before anything is accepted.
 - **Rejected, after building it**: a table of join rules per dataset (source, target, at an end or
   a crossing, a distance). Measured on 349 accepted lines around Albany: its crossing rows
   filtered nothing, and the only end rules that worked were its defaults.
-- **Rejected for now**: the two validators alone, as they are. Close (most end joins are welds of
-  two ends at one point), but the almost-junction fix pulled 5 ends onto a street's centerline,
-  left 13 more touching pairs with two nodes, and 13 lines of under a meter became spurs.
-  What it would take is in `design/conflation-system.md`, "Joining, what's next".
-
+- **Rejected**: the two validators as they were. Close (most end joins were welds of two ends at
+  one point), but the almost-junction fix pulled 5 ends onto a street's centerline, left 13 more
+  touching pairs with two nodes, and 13 lines of under a meter became spurs. What it took is in
+  `design/conflation-system.md`, "Joining, what's next".

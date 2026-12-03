@@ -12,6 +12,9 @@ doc is that module's design.
 > GeoJSON-backed datasets, with measures, scoring, triage, runs and join points; `PixiLayerRapid`
 > draws the results; and the missing part of a line can be accepted and joined to what exists.
 > Step 6 (the Conflation Settings UI) has a first version (see [Rollout Plan](#rollout-plan)).
+> Since Dec 2 2026 joining is apart from matching: the validators join an accepted line, at its
+> ends (almost junction) and where it crosses (crossing ways), and this system only says what a
+> run joins where it was cut (see [Joining](#joining) and "Joining, what's next").
 > It builds on `SpatialSystem` box queries, the `editor_*` caches with their `segments` index, and
 > `GeometryPart.computeCoverage(radius)`. The scoring model is provisional until it is aligned with
 > the external matching tools (see [Scoring](#scoring)).
@@ -1652,7 +1655,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   - Before it's accepted, a whole new line is drawn and selected as it is in the dataset: it isn't
     trimmed to what its ends will join (a meter at most, where it goes past a way), and the debug
     view has no circle or dot at its ends. Cuts are as they were. Showing what an accept will do
-    is the dry run's job, which isn't built (below).
+    is the dry run's job, which isn't built (below, "A dry run is cheap, and is the preview").
 
   **What "the conflation keeps the finder" means.** `findEndJoin` answers "what is within reach
   of this end?". Two different things ask that:

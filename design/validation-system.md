@@ -48,13 +48,16 @@ the rest back: a whole chunk took up to 130 ms on a Surface Pro 4 while new data
   validates the user's edits near it (finding 6).
 
 Validators also run outside `ValidationSystem`:
-- **Accepting a line of a matched dataset** (`joinCrossings` in `actions/rapid_accept_feature.ts`)
-  runs `crossing_ways` on the way just accepted, inside the accept action, and applies its autofix
-  to every crossing it finds (see "Where a line crosses" in
-  [`conflation-system.md`](conflation-system.md)), unless the dataset's `joinCrossings` is off.
-  This is for every user: a join that the validator makes is one that it won't report. The
-  validator alone says what connects there (for a few hours on Dec 2 2026 a dataset's join rules
-  filtered its issues; they filtered nothing on real data).
+- **Accepting a line of a matched dataset** (`actions/rapid_accept_feature.ts`) runs two
+  validators inside the accept action, and applies their autofixes. This is for every user: a join
+  that a validator makes is one that it won't report.
+  - `joinEnds`: `almost_junction` with `{ sameKind: true }` on the way just accepted, then on the
+    ways around it, fixing only the ends of theirs that stop at the new way. Unless the dataset's
+    `joinEnds` is off.
+  - `joinCrossings`: `crossing_ways` on the way just accepted, fixing every crossing it finds (see
+    "Where a line crosses" in [`conflation-system.md`](conflation-system.md)). Unless the dataset's
+    `joinCrossings` is off. The validator alone says what connects there (for a few hours on Dec 2
+    2026 a dataset's join rules filtered its issues; they filtered nothing on real data).
 - **Autoconnect** (`attemptAutoconnect` in `actions/rapid_accept_feature.ts`) runs `almost_junction` and
   `crossing_ways` on the way just accepted, inside the accept action, and applies their autofixes.
   It's a poweruser feature, and only for datasets that aren't matched in the browser: a matched
@@ -69,9 +72,11 @@ entity and a validator to run on it. Each fix changes the graph the other issues
 move, merge or remove nodes, and splits segments), so the runner applies one fix, looks the entity up
 again, validates it again, and repeats until no autofixable issue is left. It tries each issue ID once,
 so a fix that doesn't make its issue go away isn't repeated.
+- The accept action's targets are the accepted way with `almost_junction`, then the ways near it
+  with the same validator and `canFix` "connects to the new way", then the accepted way with
+  `crossing_ways`.
 - Autoconnect's targets are the accepted way with `almost_junction`, then with `crossing_ways`. It fixes
   everything they find.
-- The accept action's target is the accepted way with `crossing_ways`. It fixes everything too.
 - Autofix All gets its action from `ValidationSystem.autofixAction(issues)`. Its targets are the
   entities the issues were found on (`issue.foundOnID`, which `ValidationSystem` records:
   `ambiguous_crossing` checks a way and lists its nodes, so it isn't always in `entityIds`). It fixes

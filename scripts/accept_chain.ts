@@ -23,7 +23,8 @@ import { parseArgs, styleText } from 'node:util';
 // left against it. A network is made of lines that begin where another ends, so every accept is a
 // chance to eat part of a neighbor, hide it, or join it in the wrong place. One line looks fine on
 // its own; the damage only shows a few accepts later. Run this before and after a change to how
-// lines are matched or joined, and compare the tables:
+// lines are matched or joined (the joins are made by the accept action, with the almost junction
+// and crossing ways validators' fixes), and compare the tables:
 //
 //   bun run accept-chain --map 17.5/44.62544/-123.09912 --out before.json
 //   (change the code, `bun run build:js`, reload the tab)

@@ -11,8 +11,10 @@ import type { Vec2 } from '@rapid-sdk/math';
 // Two things ask this, and they should get the same answer (see "Joining" in
 // `design/conflation-system.md`, and "Validators as the thing that runs on accept" in
 // `design/validation-system.md`):
-// - `ConflationSystem`, for the end of a line of a dataset, before the line is in any graph.
-// - The almost junction validator, for the end of a way.
+// - The almost junction validator, for the end of a way: what it connects the end to. This is
+//   what joins the ends of a line of a dataset when it's accepted, and what a mapper is asked about.
+// - `ConflationSystem`, for the end of a line of a dataset before it's in any graph, only to tell
+//   that a short line adds nothing (both its ends would join one node, or one segment).
 //
 // So this works on coordinates and a graph, and its caller says what the line is: where its end is,
 // which way it's heading, and which ways it may join (`EndJoinQuery`).

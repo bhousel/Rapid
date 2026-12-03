@@ -3,6 +3,16 @@
 Unit, DOM and e2e tests, and checking things live in a browser.
 
 - **MockContext has no services by default** — Guard clauses needed when testing service-dependent features.
+- **Stub a service after `startAsync`, not before.** `MockContext.initAsync()` calls `initAsync()`
+  on every service, so a plain object like `context.services.osm = { isDataLoaded: () => true }`
+  set before it throws. Set it after (as `impossible_oneway.test.js` does). And with a real
+  `SettingsSystem` in the context, a stubbed `osm` needs `authenticated()` too: the settings ask
+  whether to sync.
+- **A bad result can be on another entity than the one you're watching.** Accepting a line left
+  two ways sharing a segment; a log that checked the accepted way after each stage found nothing,
+  because the doubled segments were on ways accepted earlier, changed by this accept's crossing
+  fix. Check every new entity after each stage (`graph.localEntities()`), and note the first stage
+  that leaves one bad.
 - **A fake `sendChangeset` must call its `beforeUpload` argument,** or the upload mark (`markUploadAsync`) is never written and the "settle interrupted uploads" path can't be tested.
 - **A reference model encodes the design's rule, not the code's.** The graph model test copied `rebase`'s head-only iD#2085 rule, so it agreed with the bug for weeks while `graph-geometry.md` said "every graph, redo graphs included". When writing a model, take each rule from the design doc (or the user-visible contract), and flag any place where the code disagrees.
 - **Give `bun test` folders, not `**` globs, in package.json scripts** — `bun run test` ran the DOM tests' `./test/browser/**/*.js` (now `test/dom`) through a shell without globstar, so it matched one folder level only, and 8 files (Context, `ui/fields`, `ui/sections`) never ran: 90 tests instead of 134. Running that script alone ran them all, which hid it. Fixed Oct 29 by passing the folder. If a test count looks low, compare the "across N files" line.

@@ -109,21 +109,20 @@ export interface ConflationRule {
 }
 
 /**
- * The networks that the end of a new line may join, each as the conditions that put a line in it.
- * Matching is about being the same thing; joining is about the network: a sidewalk isn't a
- * crossing, a path or a flight of steps, and it connects to all three (see `design/dataset-flow.md`).
- * - A line that's walked on joins lines that are walked on, and a road joins roads. Not each other:
- *   around Albany, most sidewalk ends near a road are beside a driveway or along a street, not at one.
+ * The kinds of line that the end of a new line may join, each as the conditions that put a line in
+ * it: a line that's walked on joins lines that are walked on, and a road joins roads.
+ * The almost junction validator joins the ends when a line is accepted (with `sameKind`, by the
+ * same lists). This system uses these only to tell that a short new line adds nothing: both its
+ * ends are in reach of one node, or of the two nodes of one segment, of a line that it may join
+ * (see `_conflateLine`).
  * - A line that's in neither (a stream, a line with no data mapping yet) joins nothing: when Rapid
  *   doesn't know, it leaves the line alone.
  * - The lists are the highway classes in `osm_rulesets.json5`, which the validators read too, so
- *   there's no joining without a schema to read them from.
+ *   there's nothing to join without a schema to read them from.
  *
  * These aren't a dataset's to change (they were for a few hours, as a table of join rules:
- * see "Joining" in `design/conflation-system.md`). A dataset says whether its
- * ends join at all (`ConflationSettings.joinEnds`).
- * Where a new stretch of a line meets a stretch that's already mapped, it joins the way that
- * matched there, whatever network either is in.
+ * see "Joining" in `design/conflation-system.md`). A dataset says whether its ends join at all
+ * (`ConflationSettings.joinEnds`).
  */
 const END_JOIN_NETWORKS: ConflationSide[] = [
   { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }] },
@@ -141,9 +140,10 @@ export interface ConflationSettings {
   /** The rules that decide sameness. Any one rule saying "same" is enough. */
   rules: ConflationRule[];
   /**
-   * Whether an end of a new line connects to a line of its own network that it stops at (a path
-   * to a path, a road to a road, within 3 m). `ConflationSystem` finds these with the match, so
-   * they're on a run before it's accepted (`LineRun.startJoin`, `endJoin`).
+   * Whether an end of a new line connects to a line of its own kind that it stops at (a path to a
+   * path, a road to a road, within 3 m). The fix of the almost junction validator makes these when
+   * the line is accepted (see `actionRapidAcceptFeature`). Where a run of a line was cut beside a
+   * mapped stretch, it joins the way that matched there, whatever this says.
    */
   joinEnds: boolean;
   /**
@@ -1437,13 +1437,10 @@ export class ConflationSystem extends AbstractSystem {
       return dirs.length ? dirs : [vecAngle(source[i], source[i + 1])];
     };
 
-    // A line end that isn't next to an already-mapped stretch can still join a target line of a
-    // network that the line is in, within `END_JOIN_METERS` and at any angle. This is how an accepted
-    // crossing connects to the sidewalks at its ends. The networks aren't the rules for being the
-    // same thing: a line may end at something that it isn't (a sidewalk at a path, or at steps), and
-    // not at just anything (a stream that it ends beside).
-    // What it joins of the things in reach (a node before a new one, what it arrives at and not
-    // what it runs along) is `findEndJoin`'s to say, which the almost junction validator asks too.
+    // What an end of the line would join, within `END_JOIN_METERS` and at any angle: a line of a kind
+    // that the line is in (see `END_JOIN_NETWORKS`). The ends aren't joined here: the almost
+    // junction validator does that when the line is accepted, with the same function
+    // (`findEndJoin`). This is asked only to tell that a short line adds nothing (below).
     // (A way that is the same as the line and runs along its end never gets there: the end is
     // already mapped, and isn't looking. One that's further off than `sameDist` does: the sidewalk
     // across the verge.)
