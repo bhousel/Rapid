@@ -76,9 +76,9 @@ describe('ConflationSystem', () => {
     }, overrides);
   }
 
-  // The ends of a line join lines of its own network, and the networks are lists of the schema's
+  // The ends of a line join lines of its own kind, and the kinds are lists of the schema's
   // (see `data/osm_rulesets.json5`): a line that's walked on joins lines that are walked on, a road joins roads.
-  const NETWORKS = {
+  const KIND_LISTS = {
     path_highway_values: ['path', 'footway', 'cycleway', 'steps'],
     major_highway_values: ['residential', 'tertiary'],
     minor_highway_values: ['service']
@@ -96,7 +96,7 @@ describe('ConflationSystem', () => {
     schema.requestedAssetIDs = '';
     return schema.initAsync()
       .then(() => schema.merge(osmRulesets))   // the validators that join an accepted line go by these
-      .then(() => schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: NETWORKS, presets: presets }] }))
+      .then(() => schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: KIND_LISTS, presets: presets }] }))
       .then(() => conflation.invalidate());
   }
 
@@ -1522,7 +1522,7 @@ describe('ConflationSystem', () => {
       assert.isUndefined(withEndJoins(x).runs[0].startJoin);
     });
 
-    it('line ends only join lines of their own network, so a sidewalk never joins a stream', () => {
+    it('line ends only join lines of their own kind, so a sidewalk never joins a stream', () => {
       enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'] })]);
       osmWay(1, [[0, 0], [100, 0]], { waterway: 'stream' });
       osmWay(2, [[0, 20], [100, 20]], SIDEWALK);
@@ -1606,14 +1606,14 @@ describe('ConflationSystem', () => {
       });
     });
 
-    it('which network a line is in goes by its tags after the data mapping', () => {
+    it('which kind a line is of goes by its tags after the data mapping', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
 
       const joined = withEndJoins(feature('a', [[50, 0.5], [50, 40]], CROSSING));
       assert.strictEqual(joined.runs[0].startJoin.wayID, 'w1');
 
-      // A line with no `highway` (no data mapping yet, say) is in no network, and joins nothing.
+      // A line with no `highway` (no data mapping yet, say) is of no kind that joins, and joins nothing.
       const unmapped = withEndJoins(feature('b', [[60, 0.5], [60, 40]], { kind: 'sidewalk' }));
       assert.strictEqual(unmapped.status, 'unmatched');
       assert.isUndefined(unmapped.runs?.[0]?.startJoin);
@@ -1652,7 +1652,7 @@ describe('ConflationSystem', () => {
       assert.strictEqual(result.joinRadius, 0);
     });
 
-    describe('the networks, with the default rule', () => {
+    describe('the kinds of line, with the default rule', () => {
       // The default rule asks for the same kind of thing, so there have to be kinds (see `samePreset`).
       const PRESETS = {
         'highway/footway':          { tags: { highway: 'footway' }, geometry: ['line'] },

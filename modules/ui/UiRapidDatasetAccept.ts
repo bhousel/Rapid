@@ -16,7 +16,7 @@ const JOIN_SWITCHES: JoinSwitch[] = ['joinEnds', 'joinCrossings'];
 export interface AcceptInfo {
   /* `true` if we can continue (no errors), false if not */
   isOk: boolean
-  /* Whether an end of a new line connects to a line of its own network that it stops at */
+  /* Whether an end of a new line connects to a line of its own kind that it stops at */
   joinEnds: boolean;
   /* Whether a new line connects to the ways that it crosses */
   joinCrossings: boolean;

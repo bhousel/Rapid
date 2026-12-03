@@ -68,11 +68,6 @@ ready for the PR, still iterating on "bring your own data" and conflation). What
   in 349 lines that stop short of a road (left to the Issues pane for now); saving the shared-path
   rule (a sidewalk beside a `cycleway` with `foot=designated` is that path: 18 of 257 lines change)
   to the ODOT dataset; what else Filter filters.
-- **Smaller:** the crossing ways fix can reuse nodes so that two ways share a segment (none left in
-  the chain, but the fix allows it); the "Accepting and joining" section of the conflation doc
-  still describes end joins as the conflation's, under a note that says how to read it; the
-  internal name `END_JOIN_NETWORKS` says "network", which Bryan finds overloaded (`sameKind` in
-  the validator).
 - **Step 6, settings UI, still to do:** live counts in the flow chart's boxes, live tuning (see
   "Rapid dataset UI: live tuning" in `backlog/conflation.md`).
 - **Known bugs:** a rare remnant of bug-hunt item 9, under "Known bugs" in the design doc.

@@ -181,7 +181,7 @@ data, and back on to see the result of the rules.
 interface ConflationSettings {
   showMatched: boolean;           // draw matched features in a muted style (off by default)
   rules: ConflationRule[];        // when a source feature is the same thing as a target
-  joinEnds: boolean;              // an end of a new line connects to a line of its own network (see "Joining")
+  joinEnds: boolean;              // an end of a new line connects to a line of its own kind (see "Joining")
   joinCrossings: boolean;         // a new line connects to the ways that it crosses (see "Joining")
 }
 
@@ -263,7 +263,7 @@ dataset answers the second with two switches, and what may connect to what isn't
 ```ts
 interface ConflationSettings {
   // ...
-  joinEnds: boolean;        // an end of a new line connects to a line of its own network that it stops at
+  joinEnds: boolean;        // an end of a new line connects to a line of its own kind that it stops at
   joinCrossings: boolean;   // a new line connects to the ways that it crosses
 }
 ```
@@ -277,10 +277,10 @@ Both are on by default: accepting a line shouldn't leave a warning that a join c
   function one thing (whether a short line is a node or a segment that's already there).
   The rest of this list is what `ConflationSystem` goes by for that, and what the validator goes
   by with `sameKind`:
-  - *An end joins a line of its own network, within 3 m* (`END_JOIN_NETWORKS`, `END_JOIN_METERS`). A
-    line that's walked on joins lines that are walked on (`highway` in `var(path_highway_values)`: a
-    sidewalk joins a path, a cycleway, steps), and a road joins roads
-    (`var(major_highway_values, minor_highway_values)`). **Not the other network:** a sidewalk's end
+  - *An end joins a line of its own kind, within 3 m* (`END_JOIN_KINDS`, `END_JOIN_METERS`, and
+    `sameKind` in the validator). A line that's walked on joins lines that are walked on (`highway`
+    in `var(path_highway_values)`: a sidewalk joins a path, a cycleway, steps), and a road joins
+    roads (`var(major_highway_values, minor_highway_values)`). **Not the other kind:** a sidewalk's end
     doesn't join a road. Around Albany, most sidewalk ends near a road are beside a driveway or along
     a street, not at one (the table in `dataset-flow.md`).
   - *A line that's in neither* (a stream, a power line, a line with no data mapping yet) joins
@@ -293,7 +293,7 @@ Both are on by default: accepting a line shouldn't leave a warning that a join c
     sidewalk; the other is how far a mapper would drag an end to connect it. Results depend on the
     OSM data within the larger of the two.
   - How an end chooses what to join within reach (a node before a new one, what it arrives at and
-    not what it runs along) is under ["Accepting and joining"](#accepting-and-joining).
+    not what it runs along) is under ["What the end of a line joins"](#what-the-end-of-a-line-joins).
 - **Crossings** (`joinCrossings`): made when the line is accepted, by the fix of the crossing ways
   validator, for every crossing that it can fix without asking (see
   ["Where a line crosses"](#where-a-line-crosses) below). The validator alone says whether two ways
@@ -353,7 +353,7 @@ feature's kind is the preset that its tags match:
 rules (above): a line may end at something that it isn't. (One case looks like an exception: a line
 beside a single segment of a way, with its ends joined to that segment's two nodes, is already
 mapped whatever the way's kind, as long as its tags pass a rule's target conditions and `sameKeys`.
-That's the rule against a second way between the same two nodes, under "Accepting and joining".)
+That's the rule against a second way between the same two nodes, under "When a short line adds nothing".)
 
 **Without a schema** (tests, a build without one) there are no kinds to compare, and `samePreset`
 isn't applied. Presets change when the schema does, so every `schemachange` flushes the results.
@@ -958,7 +958,7 @@ When conflation is on for a dataset:
   is on): until November 3, 2026 it was bound to the whole line, so Add put in the whole line on top of
   what was mapped and accepted, and Ignore hid the line's new stretches too.
 - With `showMatched` on, what a run's joins cut off its ends is drawn too, styled like an
-  already-mapped stretch and bound to the run's data (see "What a join cuts off"). So every part of
+  already-mapped stretch and bound to the run's data (see "What a join at a cut cuts off"). So every part of
   a line can be seen then, whatever was accepted around it.
 - Already-mapped points and areas are hidden the same way, once their matchers exist (Step 8).
 
@@ -972,85 +972,132 @@ them into style data is in the backlog, with the other external-data styling ide
 
 ### Accepting and joining
 
-> **Since Dec 2 2026 (steps 3 and 4 of "Joining, what's next"), the ends of a line are joined by
-> the almost junction validator when the line is accepted**, not by `ConflationSystem` before.
-> What this section says about *what an end joins* (a node before a new one, what the line
-> arrives at and not what it runs along, a trim of what's past the join) still holds: it's the
-> same function, `findEndJoin` in `lib/end_join.ts`, and the validator calls it. What no longer
-> holds is *when*: a run has `startJoin` / `endJoin` only where it was cut from a longer line, a
-> whole new line is the source line itself until it's accepted, and nothing of an end's join is
-> drawn beforehand. Read "the run's end join" below as "what the validator connects the end to".
-> The cases where a line is *already mapped* because of what's in reach of its ends (a hub
-> connector, a line that doubles a segment) are still the conflation's.
+Accepting a feature is `actionRapidAcceptFeature(datum, joins)`, which `UiRapidInspector` runs when
+the user clicks **Add This Feature**. For a line it does four things, in this order:
 
-**Selecting a run.** Each run carries its own `GeoJSONData` (`LineRun.datum`): the run's geometry,
-the source's properties, and its joins. Only a run that is the source line itself has none (the whole
-line, with no joins).
-`PixiLayerRapid` binds the run's Pixi feature to that data, so clicking it selects just that stretch,
-the Rapid inspector shows it like any other feature, and **Add This Feature** adds just that stretch.
-The selection and inspector code didn't need to change.
+1. **Builds a way** from what's selected: a run's own data (`LineRun.datum`), or the source line
+   itself, or a copy of a dataset's OSM way (MapWithAI).
+2. **Joins it where it was cut** from a longer line: the joins that `ConflationSystem` found there
+   (`getJoins`, passed in as `joins`). Only the matcher knows which way matched next to a cut.
+3. **Joins its ends** to what they stop at, with the almost junction validator's fix, if the
+   dataset's `joinEnds` is on. Then the same fix runs for the ways around the new one, for the ends
+   of theirs that stop at it.
+4. **Joins it where it crosses a way**, with the crossing ways validator's fix, if the dataset's
+   `joinCrossings` is on (see ["Where a line crosses"](#where-a-line-crosses)).
 
-**Partial runs.** Accepting builds a way from the run's coordinates and joins each end that has a
-`JoinPoint`:
-- If `nodeID` is set, the new way uses that existing node as its endpoint (the end node it would have
-  created is dropped).
-- Otherwise, the end node moves to `coord` and is inserted into the OSM way's segment (`edge`), using
-  `actionAddMidpoint`. If that segment no longer exists, for example because the run's other end was
-  just inserted into the same segment, the segment that `coord` lies on now is used instead: the
-  closest one within 0.5 m, since a way that doubles back can have more than one that close.
-- A join that no longer fits the graph (the way was deleted, or `coord` isn't on it anymore, even on a
-  segment that still exists but moved) is skipped, and the line is still accepted. A join to a node
-  that moved more than 0.5 m is treated like one to a node that's gone: it falls back to the segment
-  at `coord`, if there still is one.
-- If both ends would join the same node (a narrow detour by a corner), only the first does: the way
-  would otherwise be closed into a loop.
+Steps 3 and 4 apply whether or not the dataset is matched against the map: only step 2 needs
+matching. The ends are joined before the crossings, since an end that was put on a way doesn't
+cross it.
 
-**Line ends.** An end of a line that isn't next to an already-mapped stretch also gets a `JoinPoint`
-if it lies within 3 m of a target line of its own network (see ["Joining"](#joining)), at any
-angle, unless the dataset's `joinEnds` is off. This is how an accepted
-crossing connects to the sidewalks at its ends, including sidewalks accepted a moment ago, since
-those are in stable's index by then. Until Dec 2 2026 it was the matching rules that said what an
-end may join (their target conditions and `sameKeys`, within `sameDist`): that kept a sidewalk from
-joining a stream it ended beside (found on real data), and also from joining a path, a cycleway or
-steps, and a rule with `sameKeys` of `['highway', 'footway']` kept a crossing from joining the
-sidewalks at its ends. (It did for these datasets what the optional autoconnect step, a power-user
-setting retired since, did only for exactly matching nodes and validator fixes.)
+How it got here, briefly: until Dec 2 2026 `ConflationSystem` found what the ends of a line join,
+put those joins on its runs, and drew a run trimmed to them; and the poweruser autoconnect ran the
+two validators' fixes for the datasets that weren't matched. Now the almost junction validator
+finds what an end joins with the function that the conflation used (`findEndJoin` in
+`lib/end_join.ts`), for every dataset and for mappers' own lines in the Issues pane too, and
+autoconnect is gone. The steps are under "Joining, what's next" in Open Questions.
 
-**An end joins what the line arrives at, not what it runs along** (`waysAlong`, Dec 2 2026). A
-line may end at something that it isn't, and a line can run beside something like
-that too. Around Albany the sidewalk dataset has lines drawn along shared paths that OSM has as
-`highway=cycleway` with `foot=designated`. No rule says such a sidewalk is the cycleway, so it's
-new, and every piece of it has both ends within reach of the cycleway. So an end doesn't join a way
-that runs along the line there: beside the end within the join's reach, and heading the same way
-within the rules' largest `sameAngle` (the test that says where a target is the same, with the
-join's reach for the distance; a piece under 1 m has no direction, and is judged by distance only).
-A way that the line arrives at across its direction, or goes on from the end of, is joined as
-before. It holds for a way of the same kind too, when an end reaches further than `sameDist`: the
-sidewalk across the verge isn't something to join.
-Measured on 4,614 lines around Albany, the same tab with and without the test: without it the
-two networks made 203 joins to ways with another `highway` value, 160 of them at under 30°
-to the way, and 75 lines were joined at both ends to the cycleway they lie along. With it there
-are 48 (44 to a `cycleway`, 4 to a `path`), and 3 lines with both ends. The joins to footways went
-from 260 to 274: where a line runs along a cycleway and ends at a footway that tees off it, the
-end now joins the footway. This is
-Rapid's own doing, not the dataset's: any dataset with lines along something they may join would
-show it. (Whether those sidewalks *are* the shared paths is a matching question, for the dataset's
-rules: a rule that takes a `cycleway` with `foot=designated` for a sidewalk hides them. Bryan,
-Dec 2: they should match. A second row in the dataset's rules table does it, now that the table
-edits conditions: source `highway=footway`, target `highway=cycleway,path & foot=designated,yes`,
-3 m and 30°, no same tags or kind. Tried in memory on the 257 sidewalk lines loaded around
-`3341_1`: 18 lines change, 15 to already mapped and 3 in part, every target a `cycleway` with
-`foot=designated`. It isn't a default: whether a sidewalk beside a shared path is that path is
-the dataset's call.) **With conflation on for the dataset, autoconnect left the ends alone**
-(Dec 1 2026), and the crossings too from Dec 2: those were the dataset's to say. Its
-almost-junction fix knew nothing of networks then: it moved a free end up to 5 m onto any highway
-it pointed at, and it was most of what accepting line after line still got wrong (see "Accepting
-line after line: what's left"). Autoconnect was retired on Dec 2 (see "Joining, what's next").
+#### Selecting a run
+
+Each run carries its own `GeoJSONData` (`LineRun.datum`): the run's geometry, the source's
+properties, and its joins at cuts. Only a run that is the source line itself has none (the whole
+line, with no joins). `PixiLayerRapid` binds the run's Pixi feature to that data, so clicking it
+selects just that stretch, the Rapid inspector shows it like any other feature, and **Add This
+Feature** adds just that stretch. The selection and inspector code didn't need to change.
+
+#### Where a run was cut
+
+Where a new run meets an already-mapped stretch, it joins the way that matched there, whatever
+the dataset's switches say: at the point straight across, or at a node of that way within 1 m of
+that point (`joinPointOnWay`). The join (`JoinPoint`) is on the run, and accepting applies it
+(`applyJoin`):
+- If `nodeID` is set, the new way uses that existing node as its endpoint (the end node it would
+  have created is dropped).
+- Otherwise, the end node moves to `coord` and is inserted into the OSM way's segment (`edge`),
+  using `actionAddMidpoint`. If that segment no longer exists, for example because the run's other
+  end was just inserted into the same segment, the segment that `coord` lies on now is used
+  instead: the closest one within 0.5 m, since a way that doubles back can have more than one that close.
+- A join that no longer fits the graph (the way was deleted, or `coord` isn't on it anymore, even on
+  a segment that still exists but moved) is skipped, and the line is still accepted. A join to a
+  node that moved more than 0.5 m is treated like one to a node that's gone: it falls back to the
+  segment at `coord`, if there still is one.
+- If both ends would join the same node, only the first does: the way would otherwise be closed into
+  a loop. And where a short run between two mapped stretches has both its joins within 10 cm of each
+  other on the line, the end farther from what it joins gives up its join.
+
+**A junction of the matched way comes before a new node** (`cutJoinAt`, Dec 1 2026). If the point
+straight across would make a new node, and a junction of the matched way is within reach of the
+cut, the run joins the junction.
+- *A junction* here is a node that another way the run could join shares (another footway). Not
+  the node where a crossing meets the street it crosses: that's a node of two ways too, and joining
+  a sidewalk to it would connect the sidewalk to the street.
+- *Not behind the cut*: more than 90° off the way the run is heading there (into the mapped
+  stretch). A junction back along the run itself would fold a short run onto its own far end
+  (ODOT `893_1`, before this was ruled out).
+- Of several, the one the run is heading for (`joinCost`, as at a line's end).
+
+This is what the hooked ends needed. A sidewalk line that turns a corner runs beside the first
+meters of the crossing there, and those meters are already mapped, as the crossing: rightly, since
+it's the same stretch of pavement (the kerb ramp), which OSM gives to the crossing and the dataset
+to the sidewalk. What was wrong was where the rest joined: straight across from the cut, at a new
+node on the crossing 1.1 m from the junction where the crossing meets the mapped sidewalk (ODOT
+`sdot_Pedestrian_Sidewalks_5995_1`, Hill Street). Now it joins that junction. Measured over 8,633
+lines around Albany (571 joins of new runs, about 190 of them at cuts): 7 joins moved from a new
+node to a junction 1.1 to 2.4 m away, and nothing else changed.
+
+**What a join at a cut cuts off** (Dec 1 2026). A run is trimmed to end where it joins, so the
+stretch past that point isn't added. It's still in the run's range, so acting on the run settles
+it, and the run carries it (`LineRun.cutOffStart`, `cutOffEnd`, when it's 10 cm or more):
+`PixiLayerRapid` draws it like an already-mapped stretch when `showMatched` is on, and its samples
+in the debug view are yellow, not red (`BoxMatch.absorbed`). Before, that stretch was drawn
+nowhere, and which part of a short line could be seen changed with each accept nearby. (Making it a
+run of its own was considered: accepting the new run would leave it behind, to be matched again
+later, and a long one could come back as new.)
+
+*A trim isn't a cut* (Dec 2 2026). The debug view's cut marker is only for a line that's cut in two
+(the match changes there, or the user acted on a stretch). A trim has the join's marker at that
+spot, and the selection's halo and the hover glow end at the join. The trimmed stretch still
+selects the run when it's clicked. (For a day the debug view marked a trim as a cut, and Bryan read
+it as a line cut in two where nothing about the match changes: ODOT `3341_1`.)
+
+#### What the end of a line joins
+
+An end of a line that isn't at a cut joins a line of its own kind (see ["Joining"](#joining))
+within 3 m of it, at any angle, unless the dataset's `joinEnds` is off. It's the almost junction
+validator's fix that makes the join, with `{ sameKind: true }`, and `findEndJoin` that chooses what
+to join. This is how an accepted crossing connects to the sidewalks at its ends, including
+sidewalks accepted a moment ago. The same rules apply to a way that a mapper draws: the Issues
+pane's "connect" fix is the same code.
+
+What may be joined:
+- *A line of the same kind.* Until Dec 2 2026 it was the matching rules that said what an end may
+  join (their target conditions and `sameKeys`, within `sameDist`): that kept a sidewalk from
+  joining a stream it ended beside (found on real data), and also from joining a path, a cycleway
+  or steps, and a rule with `sameKeys` of `['highway', 'footway']` kept a crossing from joining the
+  sidewalks at its ends.
+- *On the same level*: the validator leaves bridges, tunnels and other layers alone.
+- *Not a way that the line runs along* (`waysAlongEnd`, Dec 2 2026). A line may end at something
+  that it isn't, and a line can also run beside something like that. Around Albany the sidewalk
+  dataset has lines drawn along shared paths that OSM has as `highway=cycleway` with
+  `foot=designated`. No rule says such a sidewalk is the cycleway, so it's new, and every piece of
+  it has both ends within reach of the cycleway. So an end doesn't join a way that's beside it,
+  within reach, and heading the same way (within 30°; a piece under 1 m has no direction, and is
+  judged by distance only). A way that the line arrives at across its direction, or goes on from
+  the end of, is joined: including a way whose own end is within 1 m of the line's end, which is
+  where the two meet. It holds for a way of the same kind too: the sidewalk across the verge isn't
+  something to join. Measured on 4,614 lines around Albany, without the test the two kinds of line
+  made 203 joins to ways with another `highway` value, 160 of them at under 30° to the way, and 75
+  lines were joined at both ends to the cycleway they lie along. With it there are 48 (44 to a
+  `cycleway`, 4 to a `path`), and 3 lines with both ends. (Whether those sidewalks *are* the shared
+  paths is a matching question, for the dataset's rules. Bryan, Dec 2: they should match. A second
+  row in the dataset's rules table does it: source `highway=footway`, target
+  `highway=cycleway,path & foot=designated,yes`, 3 m and 30°, no same tags or kind. Tried in memory
+  on the 257 sidewalk lines loaded around `3341_1`: 18 lines change, 15 to already mapped and 3 in
+  part. It isn't a default: whether a sidewalk beside a shared path is that path is the dataset's call.)
+
 **An existing node comes first, and the best one is the one the end is heading for** (Dec 1 2026).
-Of the nodes within `sameDist` of the end (on ways the rule allows), the end joins the nearest,
-where a node counts as further away the more it's off the direction the line leaves in: straight
-ahead it's the distance itself, straight to the side twice that, straight behind three times
-(`joinCost`). Three kinds of place, then:
+Of the nodes within reach, the end joins the nearest, where a node counts as further away the more
+it's off the direction the line leaves in: straight ahead it's the distance itself, straight to the
+side twice that, straight behind three times (`joinCost`). Three kinds of place, then:
 - *A junction* (a node of two or more OSM ways), or *the end of a way within 1 m*: where ways meet.
   If that's the best node, the end joins it, even when another way is closer. A sidewalk that ends
   near where a crossing meets a sidewalk connects there, not with a new node on the crossing beside
@@ -1059,6 +1106,8 @@ ahead it's the distance itself, straight to the side twice that, straight behind
 - *Any other node* is only a vertex of one way. If it's the best node, the end joins it when it's
   about as near as the point straight across on the closest way (within 1 m, by the same measure).
   Otherwise the end joins a junction in reach, if there is one, or else that point straight across.
+  Without this rule, 5 of 110 joins around Albany moved an end sideways to a vertex when the end
+  was already on the way: by 2.5 m for an end that was 1 cm from it (`3318_1`).
 - *The point straight across*, when there's no node worth it: a new node on the closest way.
 
 Until Dec 1 the nearest junction won outright. ODOT sidewalk `6011_1` showed what's wrong with that:
@@ -1068,107 +1117,75 @@ crossings start there), so the line joined it, on a diagonal past the corner. No
 corner vertex. (Bryan: pick the best existing node by closeness and heading, and make a new one
 only if there's none.)
 
-The vertex rule is the one place this isn't simply "any node before a new one". Without it, 5 of
-110 joins around Albany moved an end sideways to a vertex when the end was already on the way: by
-2.5 m for an end that was 1 cm from it (`3318_1`).
+**What goes past the join is trimmed.** Where a line goes a little past what its end joins, the
+fix drops the nodes of the way in the stretch that's past it, if nothing else uses them and they say
+nothing (otherwise it's no almost junction, and a mapper's call). Before the validator did this,
+the stretch before a moved end could still cross the way it joined, and the crossing fix then
+merged nodes badly: loops, and ways that shared a segment.
 
-Measured over the line ends around Albany that looked for a join (about 1,900, of which 105 found
-one): 5 chose another node (3 a vertex ahead before a junction to the side, 2 a vertex up to 1 m
-further than the point straight across).
+**One end per spot** (Dec 2 2026, from ODOT `7860_1`: 2.3 m, running 0.4 m past the end of an OSM
+sidewalk, beside its first step; its far end was joined there, and the way turned around).
+- The two ends of a way don't both connect at one spot (the same node, or two points of one way
+  closer together than an end reaches): only the nearer end does.
+- An end doesn't connect to a spot that the way's other end is nearer to, whether or not that end
+  connects.
+- A connection that would lay the end's own segment along a segment that's there already, or fold
+  a way of two or three nodes onto itself, isn't made, and isn't reported as an almost junction.
 
-**At a cut, a junction of the matched way comes before a new node** (`cutJoinAt`, Dec 1 2026).
-Where a new run meets an already-mapped stretch, it joins the way that matched there: at the point
-straight across, or at a node of the way within 1 m of that point (`_joinPoint`). If that would
-make a new node, and a junction of that way is within `sameDist` of the cut, the run joins the
-junction.
-- *A junction* here is a node that another way the run could join shares (another footway). Not the
-  node where a crossing meets the street it crosses: that's a node of two ways too, and joining a
-  sidewalk to it would connect the sidewalk to the street.
-- *Not behind the cut*: more than 90° off the way the run is heading there (into the mapped
-  stretch). A junction back along the run itself would fold a short run onto its own far end
-  (`893_1` below, before this was ruled out).
-- Of several, the one the run is heading for (`joinCost`, as at a line's end).
+**What's left to the user.** An end that stops short of a road (a sidewalk at a driveway) isn't
+joined on accept, because of `sameKind`: the Issues pane reports it, and offers to connect it or to
+mark it as an end. Both can be right. After the 349 lines of the accept chain, 9 almost junctions
+are left.
 
-This is what the hooked ends needed. A sidewalk line that turns a corner runs beside the first
-meters of the crossing there, and those meters are already mapped, as the crossing: rightly, since
-it's the same stretch of pavement (the kerb ramp), which OSM gives to the crossing and the dataset
-to the sidewalk. What was wrong was where the rest joined: straight across from the cut, at a new
-node on the crossing 1.1 m from the junction where the crossing meets the mapped sidewalk (ODOT
-`sdot_Pedestrian_Sidewalks_5995_1`, Hill Street). Now it joins that junction.
+*Considered, not done: ends that only join what's ahead of them* (Nov 30 2026). It reads well (an
+end shouldn't reach back along its own line). But against OSM data the target is behind the end as
+often as not, and rightly: where OSM has a corner as one node and the dataset has a small hub of
+connectors a meter or two away, a line arriving at the hub runs over or beside the OSM junction just
+before it ends, and joining there (and trimming the last meter) is what connects it. Around Albany,
+21 of 76 end joins were to something more than 1 m away and behind the end. In accept chains it made
+no difference either way. (iD's almost junction looked only straight ahead; the validator doesn't
+anymore.)
 
-Measured over 8,633 lines around Albany (571 joins of new runs, about 190 of them at cuts): 7
-joins moved from a new node to a junction 1.1 to 2.4 m away, and nothing else changed. The accept chain
-is what it was.
+#### When a short line adds nothing
 
-**Not done, and why: counting a sibling kind only where the two cover most of each other.** That
-was the idea on file for the hooks (a hook is beside 3 m of an 18 m crossing, and is 4% of its own
-line). Measured on the same lines, there are 989 pairs of a line and a way of a sibling kind that
-is the only thing matched somewhere along it. For 878 the rest of the line is mapped too, so
-nothing shows. Of the 36 where the rest is new, 33 are a straight overlap, not a hook (the line
-turns by under 20° there): the dataset's sidewalk ends a meter or two into what OSM has as a
-crossing or a parking aisle, on the same line. Those cover little of either, and they *are*
-already mapped. A coverage rule would add them again as a second way along the first. The hooks,
-a turn of 20° or more into a sibling way with the rest of the line new, are 3 of the 8,633
-(`5995_1`, `11065_1`, `11069_1`).
-**The two joins can't use up the line between them** (Nov 30 2026). A short line can have one node
-in reach of both its ends. Joined at both ends to that node, it was accepted as a loop, or as
-nothing at all (13 of 350 accepts in Albany). Where the two joins would leave nothing of the line
-between them (under 10 cm), there are three cases:
-- *The line passes the node, with neither end within snapping distance (1 m) of it*: a 4.7 m
-  connector that passes 0.65 m from a corner's junction, 1.9 m and 2.8 m from its ends (ODOT
-  `6000_1`). Where OSM has a corner as one node, this dataset draws it out as a small hub of
-  connectors. The connector **is that node, already mapped** (Dec 1 2026; for a day it kept the
-  nearer end's join, and was accepted as a spur with a dog-leg in it).
-- *All of the line is within snapping distance of the node*: this dataset has segments of a few
-  centimeters where lines meet. Also that node, already mapped: accepting one would add a second
-  node in the same place.
-- *One end is at the node and the other isn't*: a 1.2 m piece whose far end sits on the end node of
-  the way just accepted, which is the only way in reach of its near end too (`16975_1`). The line
-  leaves from the node, so it's new, and the end that's farther from the node gives up its join.
-A longer line that leaves the node's reach and comes back to it is a loop: its joins leave most of
-it between them, and it keeps both.
+What's in reach of a line's two ends also says whether the line is new at all, and that has to be
+known before anyone accepts it. So `ConflationSystem` asks `findEndJoin` about the ends of a line
+that matched nothing, with the same kinds of line (`END_JOIN_KINDS`), and doesn't keep the answer as
+a join: it only decides whether the line is already mapped.
+- *A line whose two ends would join one node, with nothing of the line between them* (under 10 cm):
+  - *The line passes the node, with neither end within 1 m of it*: a 4.7 m connector that passes
+    0.65 m from a corner's junction, 1.9 m and 2.8 m from its ends (ODOT `6000_1`). Where OSM has a
+    corner as one node, this dataset draws it out as a small hub of connectors. The connector **is
+    that node, already mapped** (Dec 1 2026; for a day it was accepted as a spur with a dog-leg in it).
+  - *All of the line is within 1 m of the node*: this dataset has segments of a few centimeters
+    where lines meet. Also that node, already mapped: accepting one would add a second node in the
+    same place. (Bryan, Dec 2, not decided: maybe these should just be thrown out as bad input.)
+  - *One end is at the node and the other isn't*: the line leaves from the node, so it's new.
+- *A line whose ends would join the two nodes of one segment of a way, within reach of it all along*
+  (`segmentBetween`, Dec 1 2026): it stands for the stretch between them, and accepted, it would be a
+  second way between two nodes that are already connected (ODOT `12262_1`, 3.3 m beside 2.6 m of OSM
+  sidewalk, at 40° to it). With both ends at their nodes, or neither, the line **is that segment,
+  already mapped**; otherwise it's new. A line that goes somewhere else between the same two nodes is new.
+- A longer line that leaves a node's reach and comes back to it is a loop, and new.
 
-**Nor can the two joins be on one segment of a way, with the line beside it** (Dec 1 2026,
-`segmentBetween`). A short line can have both its ends in reach of one segment of an OSM way, each
-joining one of the segment's two nodes, or a new node between them. If the line is within
-`sameDist` of that segment all along, it stands for the stretch between its joins: accepted with
-both, it's a second way between two nodes that are already connected. (ODOT `12262_1`, 3.3 m: a
-diagonal beside 2.6 m of OSM sidewalk between two junctions, at 40° to it, so it doesn't match.
-It was accepted as a copy of that segment. This was there before the join choice changed, and
-choosing by heading made it more common: each end of a connector in a hub now reaches for the
-junction ahead of it, where both used to choose the same nearest one.) The same three cases apply:
-with both ends at their nodes, or neither, and both joins at nodes, the line **is that segment,
-already mapped**; otherwise it's new, and the end farther from what it joins gives up its join.
-A line that goes somewhere else between the same two nodes keeps both.
+The debug view draws the circles at both ends of such a line, since what they found is why it's
+already mapped (`ConflationResult.joinSearches`).
 
-**What a join cuts off** (Dec 1 2026). A run is trimmed to end where it joins, so the stretch past
-that point isn't added: usually the last meter of a line that runs over a way before it stops, but
-it can be most of a short line (2.9 m of `6000_1`, once a way ends at its start). That stretch used
-to be nowhere: in the run's range, so that acting on the run settles it, but not drawn, even with
-`showMatched` on, and with no cut shown in the debug view. Which part of a short line could be seen
-then changed with each accept nearby, for no visible reason. Now a run carries what its joins cut
-off (`LineRun.cutOffStart`, `cutOffEnd`, when it's 10 cm or more): `PixiLayerRapid` draws those
-stretches like already-mapped ones when `showMatched` is on, and their samples in the debug view
-are yellow, not red (`BoxMatch.absorbed`). With `showMatched` on, all of
-every line is drawn at all times. The range is unchanged, so piece IDs and acted ranges are too.
-(Making the cut-off stretch a run of its own was considered: accepting the new run would then leave
-it behind, to be matched again later, and a long one could come back as new.)
-
-*A trim isn't a cut* (Dec 2 2026). For a day the debug view put a cut marker where a trim begins,
-and the selection's halo went around the trimmed stretch too, since it selects the run. Bryan read
-that as a line cut in two where nothing about the match changes, with both parts selected and one
-`@0-1` piece for both (ODOT `3341_1`: its first 0.43 m go on past the cycleway that it joins, to
-the point where two other sidewalks end). So: the cut marker is only for a line that's cut in two
-(the match changes, or the user acted on a stretch). A trim has the join's marker at that spot.
-And the halo and the hover glow go around what accepting the run would add, so they end at the
-join. The trimmed stretch still selects the run when it's clicked.
+*Not done, and why: counting a sibling kind only where the two cover most of each other* (Dec 1
+2026). That was the idea for the hooked ends (a hook is beside 3 m of an 18 m crossing, and is 4% of
+its own line). Measured on 8,633 lines, there are 989 pairs of a line and a way of a sibling kind
+that is the only thing matched somewhere along it. For 878 the rest of the line is mapped too, so
+nothing shows. Of the 36 where the rest is new, 33 are a straight overlap, not a hook: the dataset's
+sidewalk ends a meter or two into what OSM has as a crossing or a parking aisle, on the same line.
+Those cover little of either, and they *are* already mapped. A coverage rule would add them again
+as a second way along the first. The hooks are 3 of the 8,633 (`5995_1`, `11065_1`, `11069_1`),
+and the junction rule at a cut (above) is what they needed.
 
 #### Where a line crosses
 
-Built Dec 2 2026. Accepting a line also connects it to the ways that it crosses, if its dataset is
-matched against the map and its `joinCrossings` is on (`actionRapidAcceptFeature`'s
-`joinCrossings`, after the ends are joined: an end that was put on a way doesn't cross it). No
-poweruser mode is needed.
+Built Dec 2 2026. Accepting a line also connects it to the ways that it crosses, if its dataset's
+`joinCrossings` is on (`actionRapidAcceptFeature`'s `joinCrossings`, after the ends are joined: an
+end that was put on a way doesn't cross it), matched against the map or not.
 
 **The validator makes the join, and nothing else says what may connect.** `joinCrossings` runs the
 crossing ways validator on the new way and applies its fix to every crossing that it can fix
@@ -1177,7 +1194,9 @@ validator would have asked the user for:
 - two highways on different layers, or one on a bridge, aren't a crossing to it, and aren't joined;
 - where a path crosses a street the node is a `highway=crossing`, and where it crosses a service
   road it's a plain node;
-- a node within 0.75 m is reused, not doubled;
+- a node within 0.75 m is reused, not doubled, unless reusing it would make two ways share a
+  segment (two ways that leave one junction and cross just after it): then fewer nodes are reused,
+  or none, and the connection is a new node;
 - it isn't only highways: a line that crosses a railway gets the level crossing that the
   validator's fix makes.
 
@@ -1191,15 +1210,16 @@ gone (see ["Joining"](#joining)).
 the same fix after this one, whatever the dataset said. It was retired on Dec 2 2026, and the
 switches apply to every dataset now, whether it's matched against the map or not.
 
-**It makes the order of accepts matter less.** At the junction above, accepting `3341_1` first trims
-it onto the cycleway, and the two sidewalks then join its end. Accepting the sidewalks first, the
+**It makes the order of accepts matter less.** At the junction of ODOT `3341_1` (a sidewalk that
+goes 0.43 m past the cycleway it ends at), accepting `3341_1` first trims it onto the cycleway, and the two sidewalks then join its end. Accepting the sidewalks first, the
 end of `3341_1` joins their end node instead, 0.43 m short of the cycleway that it then crosses
 with no node: a crossing ways warning, and the three new ways an island (a disconnected way
 warning each). With the crossing join, the validator's fix reuses the end node (it's within
 0.75 m) and moves it onto the cycleway: the same junction either way.
 
-**Three things in the validator's fix had to change**, each found by accepting the crossings
-dataset around Albany (all three are Rapid's, and happened with the poweruser autoconnect before):
+**Four things in the validator's fix had to change**, each found by accepting the crossings
+dataset around Albany (all of them Rapid's, and the first three happened with the poweruser
+autoconnect before):
 - *A path mapped as a crossing gets a crossing node on a service road too.* The autofix left
   that node untagged (a path over a driveway isn't much of a crossing), and
   `ambiguous_crossing_tags` then reported it as a node that "looks like it may be a crossing":
@@ -1214,6 +1234,12 @@ dataset around Albany (all three are Rapid's, and happened with the poweruser au
   the fix made a second crossing node beside the first: 11 of 64 new crossing nodes (9 of them
   within 1.7 m, the others at 3.6 and 6.1 m). The node slides along the street to where the line
   crosses. A node that a path already goes through isn't moved.
+- *Reusing nodes mustn't make two ways share a segment* (Dec 2 2026). The fix reuses a node of
+  each way within 0.75 m of the crossing and merges them. Two ways that leave one junction and
+  cross just after it then both ran from the junction to the merged node, and so did a way of a few
+  centimeters (seen in the accept chain while the validator's end joins were being built: 2 of 349
+  accepts). Now the fix tries the merge on a copy of the graph first, and if two ways would share a
+  segment it reuses one node, or none.
 
 **Measured** on the 349 lines of the accept chain, as a user with no poweruser mode. The issues are
 what the Issues pane lists under "My Edits" afterwards (`accept-chain` counts them now):
@@ -1246,23 +1272,20 @@ What's left isn't for a crossing join to settle:
   accepted after it. The sidewalk's end joins nothing there (it's the middle of the sidewalk), and
   the validator only finds the touch from the crossing's side. Open.
 
-**Not shown before accepting.** An end join is on the run, and the debug view marks it. A crossing
-join is found by the validator on the way that the accept makes, so there's nothing to draw until
-then. If the review needs it (a dot where the line will get a node), a dry run can show it: the
-accept action on a scratch graph costs 0.1 ms a line (see "Joining, what's next").
+#### Not shown before accepting
 
-*Considered, not done: ends that only join what's ahead of them* (Nov 30 2026). It reads well (an
-end shouldn't reach back along its own line), and it fixes both cases above. But against OSM data
-the target is behind the end as often as not, and rightly: where OSM has a corner as one node and
-the dataset has a small hub of connectors a meter or two away, a line arriving at the hub runs over
-or beside the OSM junction just before it ends, and joining there (and trimming the last meter) is
-what connects it. Around Albany, 21 of 76 end joins were to something more than 1 m away and
-behind the end (16 by a looser test, more behind than beside); the ones looked at were all of that
-kind. In accept chains it made no difference either way.
+Neither what an end joins nor where a line gets a crossing node is shown before the line is
+accepted: both are found by the validators on the way that the accept makes. (Until Dec 2 2026 an
+end's join was on the run, which was drawn trimmed to it, with a dot in the debug view.) A dry run
+of the accept on a scratch graph would show both, and the warnings an accept would leave, for about
+0.1 ms a line: deferred, with its design in `knowledge/backlog/conflation.md`.
 
-**Plumbing.** `ConflationSystem.getJoins(ds, datum)` returns `{ start, end }` for a run's data (a
-source line has no joins of its own). `UiRapidInspector` passes that to
-`actionRapidAcceptFeature(datum, joins)`. Without `ConflationSystem`, features are accepted as before.
+#### Plumbing and bookkeeping
+
+**Plumbing.** `ConflationSystem.getJoins(ds, datum)` returns `{ start, end }` for a run's data,
+only for its ends that are cuts (a source line has none). `UiRapidInspector` passes that to
+`actionRapidAcceptFeature(datum, joins)`. Without `ConflationSystem`, features are accepted the same
+way, with no joins at cuts.
 
 **Bookkeeping.** The run's id goes into `acceptIDs` (as with any accepted feature); the source
 feature's own id goes in only when it is accepted whole. `RapidSystem` turns these into acted ranges,
@@ -1530,7 +1553,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   next/previous and "Accept as new" / "Same as existing" actions.
 - **`sameKeys` applies to joining as well as matching** (found on real data, Oct 26: a new sidewalk
   joined a stream it ended beside). A line end only joins a target that some rule would call the
-  same kind of thing. *Replaced Dec 2 2026*: a line's network says what its end may connect to,
+  same kind of thing. *Replaced Dec 2 2026*: a line's kind (a path, a road) says what its end may connect to,
   without saying it's the same thing. See [Joining](#joining).
 - **Rule shape: source and target, and "same"** (decided after testing on real data). Rules
   name conditions for each side, `sameKeys` for values that must agree, and a distance and angle
@@ -1548,7 +1571,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   kind of thing". But then a line matched, and its ends joined, fences, streams, power lines and
   boundaries (the November 2026 bug hunt), which makes bad edits. The cost: a dataset without a data
   mapping, or one whose mapping gives no `highway`, matches nothing until its rules are changed.
-  `samePreset` now says "the same kind" for matching, and its network says what a line end may
+  `samePreset` now says "the same kind" for matching, and its kind of line (a path, a road) says what a line end may
   join. `sameKeys: ['highway']` stays in the default rule: it's what keeps a source without a
   `highway` from matching anything, schema or no schema.
 - **Joining is a question of its own, apart from matching** (Dec 2 2026, Bryan: "joining is sort
@@ -1558,8 +1581,8 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   rule's four "same" fields are ignored or wrong for joining).
 - **A join mustn't leave a warning that it could have settled, or make one** (Dec 2 2026, Bryan:
   a user shouldn't accept a way, have joins happen, and then see a list of validation warnings
-  about them). So a join where two lines cross is made by the validator's own fix, the networks
-  for ends are the same lists of the schema that the validators read, and what Rapid doesn't know
+  about them). So a join where two lines cross is made by the validator's own fix, the kinds of
+  line for ends are the same lists of the schema that the validators read, and what Rapid doesn't know
   it doesn't join. `accept-chain` counts the issues that a run of accepts leaves, to hold this to
   numbers. See ["Where a line crosses"](#where-a-line-crosses).
 - **A dataset doesn't say what may connect to what; the validators do** (Dec 2 2026, Bryan: the
@@ -1596,7 +1619,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   - *The accept action's autoconnect* (walk: 5 of the 7 eaten and 1 of the 2 gone; shuffled: 4 of
     the 6 eaten). **Fixed Dec 1 2026.** After a way was accepted, `actionRapidAcceptFeature` ran the
     almost-junction fix on it, which moves a free end up to 5 m onto whatever highway it points at.
-    That isn't a conflation join, and it knows nothing of networks. Of the 349 lines, each
+    That isn't a conflation join, and it knew nothing then of which kinds of line may join. Of the 349 lines, each
     accepted alone, it moved 33 ends: 26 onto a service road, 6 onto a street's centerline, 1 onto
     a sidewalk. The service roads were mostly harmless: a sidewalk that the dataset splits at a
     driveway's edge was pulled to the driveway's centerline, over the first meters of the piece
@@ -1642,8 +1665,8 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
      `lib/end_join.ts`), for mappers' own lines too: looking straight ahead is gone.
   4. ✅ The conflation's own way of joining ends is gone (Dec 2): the switch that kept it
      (`endJoinsBy`), the end joins on runs, and the trimming of a whole line to them. **The
-     conflation keeps calling `findEndJoin` for one thing** (below), so the networks stay too, as
-     a matching rule. Its tests that ask what an end joins now accept the line on a scratch graph
+     conflation keeps calling `findEndJoin` for one thing** (below), so the kinds of line
+     (`END_JOIN_KINDS`) stay too, as a matching rule. Its tests that ask what an end joins now accept the line on a scratch graph
      and look at what its ends got connected to (`withEndJoins` in the test file).
 
   **What changed for someone accepting lines** (Dec 2, with step 3):
@@ -1688,7 +1711,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   | crossing ways, highway × highway | 1 / 0 | 2 / 3 | 2 / 3 | 0 / 1 | 0 / 1 | 3 / 2 | 3 / 2 | 1 / 0 | 1 / 0 |
   | duplicate segments | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 4 / 0 | 4 / 0 | 4 / 0 | 0 / 0 |
 
-  - *Same network* (`sameKind`) takes the ends off the roads: no more lines eaten by a
+  - *Same kind* (`sameKind`) takes the ends off the roads: no more lines eaten by a
     neighbor that was pulled onto a driveway. The almost junctions that are left are the ends that
     stop short of a road, as built.
   - *Both sides* joins the end of an older way that stops at the new one (no almost junction
@@ -1787,7 +1810,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
     - *Two cautions.* An end that reaches all around is what made the special cases that
       `ConflationSystem` handles now, and they come along: both ends joining one node (13 of 350
       accepts were a loop or nothing), a line that doubles a segment (`segmentBetween`), an end
-      joining the way it runs along (203 joins, 48 with `waysAlong`). The accept chain is the
+      joining the way it runs along (203 joins, 48 with `waysAlongEnd`). The accept chain is the
       harness. And a change to the validator's defaults changes what every mapper sees in the
       Issues pane, which is what the options are for: the instance that the accept action makes
       can be bolder than the registered one.
@@ -1822,7 +1845,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   - *A shallow merge isn't joined.* A line that meets a path at under `sameAngle`, and ends on it,
     runs along it by the test above.
   - *A dataset with no matching rules* gets no results at all, so no end joins.
-  - *A line that isn't a highway* (a stream) has no network, so its ends join nothing, and the
+  - *A line that isn't a highway* (a stream) is of no kind that joins, so its ends join nothing, and the
     almost-junction validator is about highways only. Nobody has asked yet.
 - **A short hook that fails the angle by a little.** Where a line's last few meters turn towards
   a way that's mapped, and miss `sameAngle` by a few degrees, the hook is a new run of its own

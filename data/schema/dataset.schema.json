@@ -121,7 +121,7 @@
           "items": { "$ref": "#/definitions/conflationRule" }
         },
         "joinEnds": {
-          "description": "Whether an end of a new source line connects to a line of its own network that it stops at: a path to a path, a road to a road, within 3 meters. Left out: true.",
+          "description": "Whether an end of a new source line connects to a line of its own kind that it stops at: a path to a path, a road to a road, within 3 meters. Left out: true.",
           "type": "boolean",
           "default": true
         },

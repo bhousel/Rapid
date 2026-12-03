@@ -800,6 +800,33 @@ describe('validateCrossingWays', () => {
       assert.lengthOf(graph.entity('w1').nodes, 4);
     });
 
+    it('doesn\'t reuse nodes in a way that makes two ways share a segment', () => {
+      // Two footways leave the junction `s` heading east, 11 cm apart after 2.2 m (at `l2` and
+      // `a2`), and cross just after: `w1` turns south, `w2` north. Both of their nodes there are
+      // within 0.75 m of the crossing, but merged into one, both ways would run from `s` to it.
+      const FOOTWAY = { highway: 'footway' };
+      load([
+        new Rapid.OsmNode(context, { id: 's', loc: [0, 0] }),
+        new Rapid.OsmNode(context, { id: 'l2', loc: [0.00002, 0.0000005] }),
+        new Rapid.OsmNode(context, { id: 'l3', loc: [0.0005, -0.0003] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['s', 'l2', 'l3'], tags: FOOTWAY }),
+        new Rapid.OsmNode(context, { id: 'a2', loc: [0.00002, -0.0000005] }),
+        new Rapid.OsmNode(context, { id: 'a3', loc: [0.0005, 0.0003] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['s', 'a2', 'a3'], tags: FOOTWAY })
+      ]);
+      const issue = validator(graph.entity('w2'), graph).issues.find(i => i.entityIds.includes('w1'));
+      assert.isOk(issue?.autoArgs);
+      const result = issue.autoArgs[0](new Rapid.Graph(graph));
+
+      const w1 = result.entity('w1');
+      const w2 = result.entity('w2');
+      const shared = w1.nodes.filter(nodeID => w2.nodes.includes(nodeID) && nodeID !== 's');
+      assert.lengthOf(shared, 1, 'they are connected where they cross');
+      for (let i = 1; i < w1.nodes.length; i++) {
+        assert.isFalse(w2.isAdjacent(w1.nodes[i - 1], w1.nodes[i]), `${w1.nodes[i - 1]} to ${w1.nodes[i]} is in both`);
+      }
+    });
+
     it('reuses any node from as far as the mergeDist option says', () => {
       roadAndPath(CROSSING, undefined, { lat: 0.00002, tags: {} });   // about 2.2 m north
 

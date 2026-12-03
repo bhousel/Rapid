@@ -124,7 +124,7 @@ export interface ConflationRule {
  * see "Joining" in `design/conflation-system.md`). A dataset says whether its ends join at all
  * (`ConflationSettings.joinEnds`).
  */
-const END_JOIN_NETWORKS: ConflationSide[] = [
+const END_JOIN_KINDS: ConflationSide[] = [
   { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }] },
   { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(major_highway_values, minor_highway_values)' }] }
 ];
@@ -316,7 +316,7 @@ export interface ConflationResult {
   queryRadius?: number;
   /**
    * Lines: how far an end of the line reaches for something to join, all around, in world units (0
-   * for a line that's in no network, or whose dataset's ends don't join). The debug layer draws it
+   * for a line that's of no kind that joins, or whose dataset's ends don't join). The debug layer draws it
    * at each of `joinSearches`.
    */
   joinRadius?: number;
@@ -998,9 +998,9 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Whether a target feature meets the target conditions of a rule, or is in a network that an end
+   * Whether a target feature meets the target conditions of a rule, or is of a kind that an end
    * may join (geometry and props).
-   * @param target - The rule's target side, or the network
+   * @param target - The rule's target side, or the kind of line (see `END_JOIN_KINDS`)
    * @param feature - The target feature (see `OsmWay.asFeature`)
    * @return `true` if the feature is the kind of target the rule is about
    */
@@ -1122,7 +1122,7 @@ export class ConflationSystem extends AbstractSystem {
    * where the line is bendy.
    * @param datum - The source feature
    * @param rules - The rules whose source geometry is 'line'
-   * @param joinEnds - Whether the line's ends join lines of its own network (see `END_JOIN_NETWORKS`)
+   * @param joinEnds - Whether the line's ends join lines of its own kind (see `END_JOIN_KINDS`)
    * @param sourceTags - The source feature's tags, after the data mapping
    * @param part - The source feature's geometry
    * @return The result
@@ -1143,10 +1143,10 @@ export class ConflationSystem extends AbstractSystem {
 
     // Rules whose source conditions this feature fails can't say "same" for it.
     const active = rules.filter(rule => PropMatcher.matchAll(this._propMatchers(rule.source), sourceTags));
-    // The networks that the line is in: its ends may join the lines of those. (What it joins where
+    // The kinds that the line is of: its ends may join the lines of those. (What it joins where
     // it crosses a way isn't found here. The crossing ways validator's fix does that when the line
     // is accepted: see `actionRapidAcceptFeature`.)
-    const networks = joinEnds ? END_JOIN_NETWORKS.filter(network => PropMatcher.matchAll(this._propMatchers(network), sourceTags)) : [];
+    const kinds = joinEnds ? END_JOIN_KINDS.filter(kind => PropMatcher.matchAll(this._propMatchers(kind), sourceTags)) : [];
 
     const lat = part.orig!.extent.center()[1];
     const metersPerWorld = 1 / geoMetersToWorld(1, lat);
@@ -1250,12 +1250,12 @@ export class ConflationSystem extends AbstractSystem {
     };
 
     // How far an end of the line may be from this target and still join it, in meters: -1 if the
-    // target isn't in a network that the line is in (cached).
+    // target isn't of a kind that the line is of (cached).
     const joinReach = (feature: OsmFeature): number => {
       const entityID = feature.entity.id;
       let reach = joinReaches.get(entityID);
       if (reach === undefined) {
-        reach = networks.some(network => this._targetAllowed(network, feature)) ? END_JOIN_METERS : -1;
+        reach = kinds.some(kind => this._targetAllowed(kind, feature)) ? END_JOIN_METERS : -1;
         joinReaches.set(entityID, reach);
       }
       return reach;
@@ -1438,13 +1438,13 @@ export class ConflationSystem extends AbstractSystem {
     };
 
     // What an end of the line would join, within `END_JOIN_METERS` and at any angle: a line of a kind
-    // that the line is in (see `END_JOIN_NETWORKS`). The ends aren't joined here: the almost
+    // that the line is of (see `END_JOIN_KINDS`). The ends aren't joined here: the almost
     // junction validator does that when the line is accepted, with the same function
     // (`findEndJoin`). This is asked only to tell that a short line adds nothing (below).
     // (A way that is the same as the line and runs along its end never gets there: the end is
     // already mapped, and isn't looking. One that's further off than `sameDist` does: the sidewalk
     // across the verge.)
-    const endJoinMeters = networks.length ? END_JOIN_METERS : 0;
+    const endJoinMeters = kinds.length ? END_JOIN_METERS : 0;
 
     const endJoinAt = (which: 'start' | 'end'): JoinPoint | undefined => {
       if (endJoinMeters <= 0) return undefined;
