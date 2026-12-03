@@ -40,8 +40,11 @@ export interface RapidAcceptAction extends Action {
  * Accepts a Rapid feature from an external dataset into the main graph.
  * Handles nodes, ways, and relations, including connection points to existing ways.
  * @param   datum  - Data to accept - should be OSMEntity-like or GeoJSONData-like.
- * @param   joins  - Optional: where the ends of an accepted line should connect to existing ways
- *                   (see `ConflationSystem.getJoins`). A join that no longer fits the graph is skipped.
+ * @param   joins  - Optional: where an end of the accepted line should connect to the existing way
+ *                   that it was cut from: the line is a run of a longer line, and the stretch next
+ *                   to it is already mapped (see `ConflationSystem.getJoins`). A join that no
+ *                   longer fits the graph is skipped. (What the other ends connect to isn't
+ *                   passed in: see `joinEnds`.)
  *                   (Where the line crosses a way isn't passed in: see `joinCrossings`.)
  * @return  An Action function that adds the given Rapid feature to the main graph
  */
@@ -117,10 +120,9 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
 
     /**
      * Connects the ends of the newly accepted way to what they stop at, with the fix of the
-     * almost junction validator, if its dataset says that its ends join (`ConflationSettings.joinEnds`)
-     * and the validator is who makes those joins (`ConflationSystem.endJoinsBy`: by default it's
-     * the conflation, which hands them in as `joins`). The joins that were handed in come first:
-     * where the way was cut from a longer line, only the matcher knows what it joins.
+     * almost junction validator, if its dataset is matched against the map and says that its ends
+     * join (`ConflationSettings.joinEnds`). The joins that were handed in come first: where the
+     * way was cut from a longer line, only the matcher knows what it joins.
      *
      * Then the same from the other side: an end of a way nearby that stops at the new way joins
      * it. The validator checks the ends of the way it's given, so it's given those ways too, and
@@ -131,7 +133,7 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
       const conflation = context.systems.conflation;
       const editor = context.systems.editor;
       if (!conflation?.isEnabled(dataset!) || !dataset!.conflation.joinEnds) return;
-      if (conflation.endJoinsBy !== 'validator' || !editor) return;
+      if (!editor) return;
 
       graph.commit();
       const validator = validateAlmostJunction(context, ACCEPT_END_OPTIONS);

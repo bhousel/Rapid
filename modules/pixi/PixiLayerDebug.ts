@@ -69,10 +69,12 @@ type MarkerKind = ConflationStatus | 'join' | 'cut' | 'absorbed';
  *   gray unknown), and across it a line as far as it looks for OSM features to each side (same
  *   color). A line too short to have a heading looks all around: a circle.
  * - yellow instead, for a sample that didn't match but isn't added either (`BoxMatch.absorbed`):
- *   it's in a stretch too short to be new, beside an already-mapped one, or on the end of a line
- *   that goes on a little past the way it joins, which the join trims off
- * - a blue circle at each end of a line that looked for something to join, as far as it looked
- *   (and at a cut that joins a junction it found nearby, not the point straight across)
+ *   it's in a stretch too short to be new, beside an already-mapped one, or on the end of a run
+ *   that goes on a little past the way it joins at a cut, which the join trims off
+ * - a blue circle at a cut that joins a junction it found nearby, not the point straight across,
+ *   as far as it looked (and at the two ends of a short line that's already mapped because of
+ *   what's in reach of them). What the end of a new line joins isn't shown: it's found when the
+ *   line is accepted.
  * - a magenta square at each cut, where the line is cut in two: the match changes there, or a
  *   stretch that the user accepted or ignored was cut out
  * - a larger blue dot where each run would join an existing OSM way
@@ -199,7 +201,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
           this._renderMarker(`${prefix}-box${i}`, projWorldToWgs84(box.coord), kind, frame, viewport);
         });
 
-        // Where an end of the line looks for something to join: all around.
+        // Where something to join was looked for, all around (see `ConflationResult.joinSearches`).
         const joinR = result.joinRadius;
         if (joinR) {
           result.joinSearches?.forEach((coord, i) => {

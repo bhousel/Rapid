@@ -118,7 +118,6 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
       super(context);
       this.id = 'conflation';
       this.enabled = false;
-      this.endJoinsBy = 'conflation';   // who joins the ends of an accepted line
     }
     isEnabled() {
       return this.enabled;
@@ -174,7 +173,6 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
 
   beforeEach(async () => {
     context.systems.conflation.enabled = false;
-    context.systems.conflation.endJoinsBy = 'conflation';
     context.systems.rapid.catalog.get('mock').conflation.joinCrossings = true;
     context.systems.rapid.catalog.get('mock').conflation.joinEnds = true;
     context.systems.rapid.autoConnect = true;
@@ -464,14 +462,13 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
 
   describe('joining the ends with the almost junction validator', () => {
     // A footway `w1` running north at lon 0, and a line of a custom dataset from the east whose
-    // west end stops 2.2 m short of it. (`ConflationSystem.endJoinsBy` says who joins the ends.)
+    // west end stops 2.2 m short of it.
     const footway = { highway: 'footway' };
     let dataset;
 
     beforeEach(() => {
       dataset = context.systems.rapid.catalog.get('mock');
       context.systems.conflation.enabled = true;
-      context.systems.conflation.endJoinsBy = 'validator';
       context.systems.rapid.autoConnect = false;
       context.services.osm = { isDataLoaded: () => true };   // the validator only looks where the map is loaded
       context.systems.editor.merge([
@@ -501,8 +498,8 @@ describe('actionRapidAcceptFeature with autoconnect', () => {
       assert.closeTo(graph.entity(way.first()).loc[0], 0, 1e-9);
     });
 
-    it('leaves the ends alone when the conflation is who joins them, with no joins handed in', () => {
-      context.systems.conflation.endJoinsBy = 'conflation';
+    it('leaves the ends alone when conflation is off for the dataset', () => {
+      context.systems.conflation.enabled = false;
       const { graph } = acceptLine(lineOf('a', [[0.00002, 0], [0.001, 0]], footway));
       assert.deepEqual(graph.entity('w1').nodes, ['n1', 'n2']);
     });

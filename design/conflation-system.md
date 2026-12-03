@@ -267,8 +267,13 @@ interface ConflationSettings {
 
 Both are on by default: accepting a line shouldn't leave a warning that a join could have settled.
 
-- **Ends** (`joinEnds`): `ConflationSystem` finds these with the match, so they're on a run before
-  it's accepted (`LineRun.startJoin`, `endJoin`), and a run is drawn trimmed to them.
+- **Ends** (`joinEnds`): made when the line is accepted, by the fix of the almost junction
+  validator (`actionRapidAcceptFeature`'s `joinEnds`), which finds what an end joins with
+  `findEndJoin` (`lib/end_join.ts`). Until Dec 2 2026 `ConflationSystem` found them with the
+  match and put them on the run, which was drawn trimmed to them; it still asks the same
+  function one thing (whether a short line is a node or a segment that's already there).
+  The rest of this list is what `ConflationSystem` goes by for that, and what the validator goes
+  by with `sameKind`:
   - *An end joins a line of its own network, within 3 m* (`END_JOIN_NETWORKS`, `END_JOIN_METERS`). A
     line that's walked on joins lines that are walked on (`highway` in `var(path_highway_values)`: a
     sidewalk joins a path, a cycleway, steps), and a road joins roads
@@ -964,11 +969,20 @@ them into style data is in the backlog, with the other external-data styling ide
 
 ### Accepting and joining
 
+> **Since Dec 2 2026 (steps 3 and 4 of "Joining, what's next"), the ends of a line are joined by
+> the almost junction validator when the line is accepted**, not by `ConflationSystem` before.
+> What this section says about *what an end joins* (a node before a new one, what the line
+> arrives at and not what it runs along, a trim of what's past the join) still holds: it's the
+> same function, `findEndJoin` in `lib/end_join.ts`, and the validator calls it. What no longer
+> holds is *when*: a run has `startJoin` / `endJoin` only where it was cut from a longer line, a
+> whole new line is the source line itself until it's accepted, and nothing of an end's join is
+> drawn beforehand. Read "the run's end join" below as "what the validator connects the end to".
+> The cases where a line is *already mapped* because of what's in reach of its ends (a hub
+> connector, a line that doubles a segment) are still the conflation's.
+
 **Selecting a run.** Each run carries its own `GeoJSONData` (`LineRun.datum`): the run's geometry,
 the source's properties, and its joins. Only a run that is the source line itself has none (the whole
-line, with no joins). A whole line with joins is trimmed to them (see `trimEnd`), so it has its own
-data too, and is accepted as trimmed: before November 3, 2026 the source was accepted, with the bits
-that overshoot each join (a crossing drawn curb to curb spiked back across both sidewalks).
+line, with no joins).
 `PixiLayerRapid` binds the run's Pixi feature to that data, so clicking it selects just that stretch,
 the Rapid inspector shows it like any other feature, and **Add This Feature** adds just that stretch.
 The selection and inspector code didn't need to change.
@@ -1625,10 +1639,11 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   3. ✅ The almost-junction validator joins the ends of an accepted line (Dec 2). It finds what
      an end connects to with the function that the conflation used (`findEndJoin`, in
      `lib/end_join.ts`), for mappers' own lines too: looking straight ahead is gone.
-  4. Next: take out the conflation's own way of joining ends, which is still there behind a
-     switch (`ConflationSystem.endJoinsBy = 'conflation'`), with the trimming of runs to their
-     end joins and the tests that ask about joins by looking at runs. **The conflation keeps
-     calling `findEndJoin` for one thing** (below), so the networks stay too, as a matching rule.
+  4. ✅ The conflation's own way of joining ends is gone (Dec 2): the switch that kept it
+     (`endJoinsBy`), the end joins on runs, and the trimming of a whole line to them. **The
+     conflation keeps calling `findEndJoin` for one thing** (below), so the networks stay too, as
+     a matching rule. Its tests that ask what an end joins now accept the line on a scratch graph
+     and look at what its ends got connected to (`withEndJoins` in the test file).
 
   **What changed for someone accepting lines** (Dec 2, with step 3):
   - A line's ends are connected when it's accepted, by the validator's fix, with
@@ -1638,8 +1653,6 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
     trimmed to what its ends will join (a meter at most, where it goes past a way), and the debug
     view has no circle or dot at its ends. Cuts are as they were. Showing what an accept will do
     is the dry run's job, which isn't built (below).
-  - `rapidContext.systems.conflation.endJoinsBy = 'conflation'` in the console is the old way,
-    until step 4.
 
   **What "the conflation keeps the finder" means.** `findEndJoin` answers "what is within reach
   of this end?". Two different things ask that:
@@ -1658,7 +1671,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
 
   **Step 3, as measured.** The 349 lines, with the conflation joining the ends ("as built"),
   and with the validator joining them, each piece added to the ones before it (walk / shuffled).
-  `bun run accept-chain` measures the default, and `--ends conflation` the old way.
+  (The switch that this was measured with, `endJoinsBy`, went with step 4.)
 
   | | As built | Validator, no options | + same kind | + both sides, no doubling | + the probe | + look around | and no looking ahead | + trim | + one end per spot (the default now) |
   |---|---|---|---|---|---|---|---|---|---|

@@ -234,24 +234,29 @@ export interface BoxMatch {
   acted?: boolean;
 }
 
-/** Where the ends of a line being accepted should connect (see `ConflationSystem.getJoins`). */
+/**
+ * Where a run that's being accepted connects to the way it was cut from (see
+ * `ConflationSystem.getJoins`). Only the ends of a run that are cuts have one: what an end of the
+ * line itself connects to is found when it's accepted, by the almost junction validator.
+ */
 export interface LineJoins {
-  /** Join for the line's first node */
+  /** Join for the run's first node, if the run begins at a cut */
   start?: JoinPoint;
-  /** Join for the line's last node */
+  /** Join for the run's last node, if the run ends at a cut */
   end?: JoinPoint;
 }
 
 /**
  * Props for the data element that stands for one run of a partly mapped line.
- * The run can be selected and accepted on its own, and carries where its ends should join.
+ * The run can be selected and accepted on its own, and carries where it joins the way that it
+ * was cut from.
  */
 export interface ConflationRunProps extends GeoJSONProps {
   /** The source feature that this run is part of */
   sourceID: DataID;
-  /** Join for the run's first node */
+  /** Join for the run's first node, if the run begins at a cut */
   startJoin?: JoinPoint;
-  /** Join for the run's last node */
+  /** Join for the run's last node, if the run ends at a cut */
   endJoin?: JoinPoint;
 }
 
@@ -266,9 +271,13 @@ export interface LineRun {
   range: [number, number];
   /** WGS84 sub-line of the original geometry */
   coords: Vec2[];
-  /** Set when the start of this run meets an already-mapped stretch, or an allowed target line */
+  /**
+   * Set when the start of this run meets an already-mapped stretch (a cut): where it joins the way
+   * that matched there. An end of the line itself has none: what it joins is found when the run
+   * is accepted (see `actionRapidAcceptFeature`).
+   */
   startJoin?: JoinPoint;
-  /** Set when the end of this run meets an already-mapped stretch, or an allowed target line */
+  /** Set when the end of this run meets an already-mapped stretch (see `startJoin`) */
   endJoin?: JoinPoint;
   /**
    * The stretch that `startJoin` cuts off the start of this run (WGS84), if it's more than a few
@@ -281,7 +290,7 @@ export interface LineRun {
   /**
    * A data element for just this stretch, so it can be drawn, selected, accepted and ignored on its own.
    * Its data ID is `pieceID(dataID, range)`. Every run has one, unless it is the source line itself
-   * (the whole line, with no joins, so not trimmed either).
+   * (the whole line, with no joins).
    */
   datum?: GeoJSONData<ConflationRunProps>;
 }
@@ -306,14 +315,16 @@ export interface ConflationResult {
    */
   queryRadius?: number;
   /**
-   * Lines: how far an end of the line looks for something to join, all around, in world units (0
+   * Lines: how far an end of the line reaches for something to join, all around, in world units (0
    * for a line that's in no network, or whose dataset's ends don't join). The debug layer draws it
    * at each of `joinSearches`.
    */
   joinRadius?: number;
   /**
-   * Lines: the ends of the line where something to join was looked for, in world coordinates, and
-   * the cuts where a junction was found to join (see `cutJoinAt`). The debug layer draws a circle at each.
+   * Lines: where this system looked around for something to join, in world coordinates: the cuts
+   * where a junction was found to join (see `cutJoinAt`), and the two ends of a short line that's
+   * already mapped because of what's in reach of them. The debug layer draws a circle at each.
+   * (What the end of a new line joins is looked for when the line is accepted, not here.)
    */
   joinSearches?: Vec2[];
   /** Lines: the stretches of the line, in order */
@@ -543,8 +554,6 @@ export class ConflationSystem extends AbstractSystem {
    * is kept when an edit flushes the results.
    */
   protected _kinds: WeakMap<AbstractData, Nullable<Preset>>;
-  /** Who finds the joins of a new line's ends (see `endJoinsBy`) */
-  protected _endJoinsBy: 'conflation' | 'validator';
 
 
   /**
@@ -562,36 +571,6 @@ export class ConflationSystem extends AbstractSystem {
     this._arrived = new WeakMap<OsmEntity, number>();
     this._matchers = new WeakMap<ConflationSide, PropMatcher[]>();
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
-    this._endJoinsBy = 'validator';
-  }
-
-
-  /**
-   * Who finds what the ends of a new line join, for the datasets whose ends join (`joinEnds`).
-   * - `validator` (the default) - The almost junction validator's fix, when the line is accepted
-   *   (see `actionRapidAcceptFeature`). This system puts no joins on a run for the ends of a line,
-   *   only for its cuts. It still looks at what's in reach of a line's ends to tell whether a
-   *   short line is a node or a segment that's already there.
-   * - `conflation` - This system, with the match (`LineRun.startJoin`, `endJoin`), as it was
-   *   until December 2026: a run is trimmed to those joins before it's accepted.
-   *
-   * This is a switch for the time it takes to move the one into the other, so that both can be
-   * measured in one build (`bun run accept-chain --ends conflation`), and to go back to if the
-   * new way goes wrong: see "Joining, what's next" in `design/conflation-system.md`. It isn't
-   * saved, and it goes with the old way.
-   * @return Who finds the end joins
-   */
-  public get endJoinsBy(): 'conflation' | 'validator' {
-    return this._endJoinsBy;
-  }
-  /**
-   * Sets who finds the end joins, and flushes the results that were worked out the other way.
-   * @param val - `conflation` or `validator`
-   */
-  public set endJoinsBy(val: 'conflation' | 'validator') {
-    if (val === this._endJoinsBy) return;  // no change
-    this._endJoinsBy = val;
-    this._flush();
   }
 
 
@@ -912,9 +891,9 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Returns where the ends of a line should connect when it is accepted.
-   * Only the data element of a run has joins (see `LineRun.datum`): a run with joins is trimmed to
-   * them, so it's never the source line itself.
+   * Returns where a run should connect to the way that it was cut from, when it is accepted.
+   * Only the data element of a run has joins (see `LineRun.datum`), and only for its ends that are
+   * cuts: a source line has none.
    * @param ds - The dataset that the data belongs to
    * @param datum - A source feature, or the data element of one run
    * @return The joins, or `undefined` if there are none to make
@@ -986,8 +965,7 @@ export class ConflationSystem extends AbstractSystem {
 
     const tags = ds.dictionary ? ds.dictionary.applyTransforms(datum.properties) : datum.properties;
     if (geometry === 'line') {
-      const joinEnds = !!ds.conflation?.joinEnds;
-      return this._conflateLine(datum, rules, joinEnds, joinEnds && this._endJoinsBy === 'conflation', tags, part);
+      return this._conflateLine(datum, rules, !!ds.conflation?.joinEnds, tags, part);
     }
     return undefined;   // points and areas: not yet
   }
@@ -1145,9 +1123,6 @@ export class ConflationSystem extends AbstractSystem {
    * @param datum - The source feature
    * @param rules - The rules whose source geometry is 'line'
    * @param joinEnds - Whether the line's ends join lines of its own network (see `END_JOIN_NETWORKS`)
-   * @param endsOnRuns - Whether what its ends join goes on its runs (`LineRun.startJoin`, `endJoin`),
-   *   which are trimmed to it. If not, the ends are joined when the line is accepted (see
-   *   `endJoinsBy`). What's in reach of the ends still says whether a short line is already mapped.
    * @param sourceTags - The source feature's tags, after the data mapping
    * @param part - The source feature's geometry
    * @return The result
@@ -1156,7 +1131,6 @@ export class ConflationSystem extends AbstractSystem {
     datum: GeoJSONData,
     rules: ConflationRule[],
     joinEnds: boolean,
-    endsOnRuns: boolean,
     sourceTags: Record<string, unknown>,
     part: GeometryPart
   ): ConflationResult {
@@ -1230,7 +1204,7 @@ export class ConflationSystem extends AbstractSystem {
     let hasSourceKind = false;                                 // ..worked out when a target first needs it
     const tallies = new Map<EntityID, FeatureTally>();         // by feature entityID
     const boxMatches: BoxMatch[] = [];
-    const joinSearches: Vec2[] = [];                           // the ends of the line that looked for a join
+    const joinSearches: Vec2[] = [];                           // where something to join was looked for
 
     const coordOf = (nodeID: EntityID): Vec2 | undefined => {
       let coord = nodeCoords.get(nodeID);
@@ -1786,27 +1760,18 @@ export class ConflationSystem extends AbstractSystem {
 
         if (isStart && prev?.status === 'matched') {
           run.startJoin = cutJoinAt(lineWayOf(boundaries[i - 1].match), start, 'start');
-        } else if (isStart && !prev && endsOnRuns) {
-          run.startJoin = endJoinAt('start');
-          joinSearches.push(source[0]);
         }
         if (isEnd && next?.status === 'matched') {
           run.endJoin = cutJoinAt(lineWayOf(boundaries[i].match), end, 'end');
-        } else if (isEnd && !next && endsOnRuns) {
-          run.endJoin = endJoinAt('end');
-          joinSearches.push(source.at(-1)!);
         }
 
-        // The two joins can't use up the line between them: e.g. a short line with one junction in reach
-        // of both its ends, or a line whose far end is the nearest thing to its near end. Accepting that
-        // would add a loop, or nothing at all. The end farther from what it joins gives up its join.
-        // So does a whole line whose ends both join one segment of a way, within reach of it all along
-        // (`segmentBetween`): with both joins it would be a second way along that segment.
+        // The two joins can't use up the run between them: a short run between two mapped stretches
+        // that both join one junction. Accepting that would add a loop, or nothing at all. The
+        // end farther from what it joins gives up its join.
         if (run.startJoin && run.endJoin) {
           const from = lineLength(coords) - cutDistance([...coords].reverse(), run.startJoin.coord);
           const to = cutDistance(coords, run.endJoin.coord);
-          const isWholeLine = isStart && isEnd && !prev && !next;
-          if ((to - from) * metersPerWorld < BOUNDARY_METERS || (isWholeLine && segmentBetween(coords, run.startJoin, run.endJoin))) {
+          if ((to - from) * metersPerWorld < BOUNDARY_METERS) {
             if (vecLength(coords[0], run.startJoin.coord) > vecLength(coords.at(-1)!, run.endJoin.coord)) {
               delete run.startJoin;
             } else {
@@ -1861,8 +1826,9 @@ export class ConflationSystem extends AbstractSystem {
     }
 
     // Each run gets its own data element, so it can be drawn, selected, accepted and ignored on its own,
-    // unless it's the source line itself (the whole line, with no joins to trim it to).
-    // - A run that's the whole line but trimmed to its joins is accepted as trimmed, not as the source.
+    // unless it's the source line itself (the whole line, with no joins).
+    // - A run that's the whole line can still have a join: where only the line's first sample
+    //   matched, it's cut at its very start, and joins the way that matched there.
     // - An already-mapped run (drawn when the dataset shows them) acts on its own stretch, not the line.
     // Its id is the line's id and the stretch the run covers (see `pieceID`), so it is the same each time
     // it's computed from the same data, and accepting or ignoring it can be remembered across restarts.

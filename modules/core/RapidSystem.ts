@@ -684,7 +684,7 @@ export class RapidSystem extends AbstractSystem {
 
   /**
    * Returns `true` if the given dataID is an accepted or ignored feature: the feature itself, or every
-   * piece of a line (e.g. a whole line accepted as trimmed to its joins is the piece `…@0-1`).
+   * piece of a line (e.g. the two runs of a line that's mapped in the middle).
    * These features are hidden from the renderer.
    * Records from older backups name a MapWithAI feature without its dataset, so those match the
    * feature's local ID in any MapWithAI dataset.

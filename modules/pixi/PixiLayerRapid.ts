@@ -558,7 +558,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
     for (const d of data.lines) {
       // A line is drawn as its runs unless its one run is the line itself (one with its own data:
-      // see `LineRun.datum`). That includes a line trimmed to where it joins, a line the user has acted
+      // see `LineRun.datum`). That includes a line the user has acted
       // on part of (what's left of it), or all of it (no runs, so nothing is drawn).
       const result = conflation?.getResult(dataset, d);
       const runs = result?.runs;

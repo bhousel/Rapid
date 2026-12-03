@@ -1,6 +1,7 @@
 import { beforeEach, describe, it, mock } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
+import osmRulesets from '../../../data/osm_rulesets.json5';
 
 
 // All test data here is synthetic: a small street grid generated in code.
@@ -92,15 +93,92 @@ describe('ConflationSystem', () => {
   // thing a feature is (see `samePreset`).
   function withSchema(presets = {}) {
     const schema = context.systems.schema = new Rapid.SchemaSystem(context);
+    schema.requestedAssetIDs = '';
     return schema.initAsync()
+      .then(() => schema.merge(osmRulesets))   // the validators that join an accepted line go by these
       .then(() => schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: NETWORKS, presets: presets }] }))
       .then(() => conflation.invalidate());
+  }
+
+  // What a line of the dataset joins when it's accepted, for the tests that ask about joins.
+  // The conflation knows what a run joins where it was cut from a longer line (`LineRun.startJoin`,
+  // `endJoin`). What the ends of the line itself join is found when the line is accepted, by the
+  // almost junction validator, with the function that the conflation calls too (`findEndJoin`).
+  // So this accepts each new run that has an end of the line on a scratch graph, looks at what its
+  // ends got connected to, and returns the conflation's result with those joins on its runs too.
+  function withEndJoins(datum) {
+    const result = conflation.getResult(ds, datum);
+    if (!result?.runs) return result;
+
+    const runs = result.runs.map(run => {
+      const atStart = run.range[0] === 0;
+      const atEnd = run.range[1] === 1;
+      if (run.status !== 'unmatched' || (!atStart && !atEnd)) return run;
+
+      const ends = acceptedEnds(run.datum ?? datum);
+      const copy = { ...run };
+      if (atStart && !copy.startJoin && ends.start) copy.startJoin = ends.start;
+      if (atEnd && !copy.endJoin && ends.end) copy.endJoin = ends.end;
+      return copy;
+    });
+    return { ...result, runs: runs };
+  }
+
+  // Accepts a line on a scratch graph, and returns what each end of the new way is connected to:
+  // an existing node of a way (`nodeID`), or a new node on one (`edge`).
+  function acceptedEnds(datum) {
+    const stable = editor.stable.graph;
+    const catalog = context.systems.rapid.catalog;
+    const osm = context.services.osm;
+    const dictionary = ds.dictionary;
+    if (!dictionary) {
+      ds.dictionary = new Rapid.RapidDataDictionary(context);
+      ds.dictionary.transforms = [{ order: 0, function: 'copy', source: '*', target: '*' }];
+    }
+    context.systems.rapid.catalog = new Map([[ds.id, ds]]);
+    context.services.osm = { isDataLoaded: () => true };   // the validators only look where the map is loaded
+
+    try {
+      const graph = new Rapid.Graph(stable);
+      const action = Rapid.actionRapidAcceptFeature(datum, conflation.getJoins(ds, datum));
+      action(graph);
+      const way = graph.hasEntity(action.getNewID());
+      if (!way) return {};
+
+      const joinAt = (nodeID) => {
+        const node = graph.entity(nodeID);
+        const others = graph.parentWays(node).filter(other => other.id !== way.id);
+        if (!others.length) return undefined;
+        const join = { wayID: others[0].id, wayIDs: others.map(other => other.id), coord: Rapid.sdk.projWgs84ToWorld(node.loc) };
+
+        // Was a node of that way there already? (A merge keeps the ID of a node with a version,
+        // and these tests' nodes have none, so the node is told by where it is.)
+        for (const other of others) {
+          const before = stable.hasEntity(other.id);
+          const was = before?.nodes.find(id => Rapid.sdk.vecEqual(stable.entity(id).loc, node.loc, 1e-9));
+          if (was) {
+            join.nodeID = was;
+            join.wayID = other.id;
+            return join;
+          }
+        }
+        const i = others[0].nodes.indexOf(nodeID);
+        join.edge = [others[0].nodes[i - 1], others[0].nodes[i + 1]];
+        return join;
+      };
+      return { start: joinAt(way.first()), end: joinAt(way.last()), way: way, graph: graph };
+
+    } finally {
+      ds.dictionary = dictionary;
+      context.systems.rapid.catalog = catalog;
+      context.services.osm = osm;
+    }
   }
 
   // Says that there is an OSM service to download from. Then OSM data counts as loaded only where
   // a tile of it has been merged into the editor (see `tileMerged`): nowhere, to begin with.
   function withOsmService() {
-    context.services.osm = {};
+    context.services.osm = { isDataLoaded: () => false };   // (what the validators ask, when a line is accepted)
   }
 
   // Says that a tile of OSM data covering some [x, y] positions has been downloaded and merged.
@@ -117,16 +195,13 @@ describe('ConflationSystem', () => {
     context = new Rapid.MockContext();
     context.systems = {
       editor:   null,
+      l10n:     new Rapid.LocalizationSystem(context),   // (a validator names features to put two issues in order)
       rapid:    new Rapid.MockSystem(context),
       spatial:  new Rapid.SpatialSystem(context),
       storage:  new Rapid.MockSystem(context)
     };
     editor = context.systems.editor = new Rapid.EditSystem(context);
     conflation = context.systems.conflation = new Rapid.ConflationSystem(context);
-    // Most of these tests ask what the end of a line joins by looking at its runs, which have
-    // those joins when the conflation is who makes them. (By default it's the almost junction
-    // validator now, when a line is accepted: see "who joins the ends" below.)
-    conflation.endJoinsBy = 'conflation';
 
     // The ranges of lines that the user accepted or ignored, by data ID (see `RapidSystem.actedRanges`)
     acted = new Map();
@@ -315,7 +390,7 @@ describe('ConflationSystem', () => {
     // accepting it would add a second way between the same two nodes.)
     const statusBeside = (wayTags, sourceTags) => {
       osmWay(1, [[-20, 0], [30, 0], [70, 0], [120, 0]], wayTags);
-      return conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], sourceTags)).status;
+      return withEndJoins(feature('a', [[0, 1.5], [100, 1.5]], sourceTags)).status;
     };
 
     beforeEach(() => withSchema(PRESETS));
@@ -399,25 +474,23 @@ describe('ConflationSystem', () => {
       osmWay(1, [[0, 0], [100, 0]], PATH);
       const a = feature('a', [[50, 0.5], [50, 40]], SIDEWALK);
 
-      const result = conflation.getResult(ds, a);
+      const result = withEndJoins(a);
       assert.strictEqual(result.status, 'unmatched');
       assert.strictEqual(result.runs[0].startJoin.wayID, 'w1');
     });
 
-    it('a short diagonal that joins both ends of a way that it could never be is new', () => {
+    it('a short diagonal across both ends of a way that it could never be is new', () => {
       // A short diagonal across a segment of a way, with an end at each of its nodes. Across a
       // footway, the diagonal is that segment, already mapped. A path is another `highway`: no
-      // rule takes it for the sidewalk, so the sidewalk is new, and joins the path at both ends.
+      // rule takes it for the sidewalk, so the sidewalk is new.
       enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'], samePreset: true })]);
       osmWay(1, [[0, 0], [3, 0]], PATH);
       osmWay(2, [[0, 40], [3, 40]], FOOTWAY);
 
-      const acrossPath = conflation.getResult(ds, feature('a', [[0.4, -0.8], [2.6, 0.8]], SIDEWALK));   // at 36° to it
+      const acrossPath = withEndJoins(feature('a', [[0.4, -0.8], [2.6, 0.8]], SIDEWALK));   // at 36° to it
       assert.strictEqual(acrossPath.status, 'unmatched');
-      assert.strictEqual(acrossPath.runs[0].startJoin.nodeID, 'n1-0');
-      assert.strictEqual(acrossPath.runs[0].endJoin.nodeID, 'n1-1');
 
-      assert.strictEqual(conflation.getResult(ds, feature('b', [[0.4, 39.2], [2.6, 40.8]], SIDEWALK)).status, 'matched');
+      assert.strictEqual(withEndJoins(feature('b', [[0.4, 39.2], [2.6, 40.8]], SIDEWALK)).status, 'matched');
     });
 
     it('remembers the source\'s kind when OSM data changes, and works it out again when the rules or the schema do', () => {
@@ -429,18 +502,18 @@ describe('ConflationSystem', () => {
       enable([sameKind()]);
       osmWay(1, [[-20, 0], [30, 0], [70, 0], [120, 0]], SIDEWALK);
       const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
-      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+      assert.strictEqual(withEndJoins(a).status, 'matched');
       const first = lookups;
       assert.isAbove(first, 0);
 
       // More OSM data arrives: the result is worked out again, the kind isn't.
       // (The way's own preset is remembered on the way, so only the source's lookups are counted.)
       osmWay(2, [[0, 50], [100, 50]], PATH);   // (the editor's `merge` flushes the results)
-      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+      assert.strictEqual(withEndJoins(a).status, 'matched');
       assert.strictEqual(lookups, first);
 
       conflation.invalidate();
-      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+      assert.strictEqual(withEndJoins(a).status, 'matched');
       assert.isAbove(lookups, first);
     });
 
@@ -451,7 +524,7 @@ describe('ConflationSystem', () => {
       schema.matchTags = (...args) => { lookups++; return matchTags(...args); };
 
       enable([sameKind()]);
-      assert.strictEqual(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK)).status, 'unmatched');
+      assert.strictEqual(withEndJoins(feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK)).status, 'unmatched');
       assert.strictEqual(lookups, 0);
     });
 
@@ -738,7 +811,7 @@ describe('ConflationSystem', () => {
       osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
       const a = feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK);
 
-      const result = conflation.getResult(ds, a);
+      const result = withEndJoins(a);
       const [matchedRun, newRun] = result.runs;
       assert.instanceOf(newRun.datum, Rapid.GeoJSONData);
       assert.strictEqual(newRun.datum.dataID, Rapid.pieceID('test:a', newRun.range));
@@ -762,7 +835,7 @@ describe('ConflationSystem', () => {
       ds.conflation.showMatched = true;
       osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
       const a = feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK);
-      const [matchedRun, newRun] = conflation.getResult(ds, a).runs;
+      const [matchedRun, newRun] = withEndJoins(a).runs;
 
       const way = accept(matchedRun.datum);
       const coords = editor.stable.graph.childNodes(way).map(node => node.loc);
@@ -771,7 +844,7 @@ describe('ConflationSystem', () => {
 
       acted.set('test:a', [matchedRun.range]);   // what RapidSystem records for the accepted piece
       conflation.invalidate();
-      const runs = conflation.getResult(ds, a).runs;
+      const runs = withEndJoins(a).runs;
       const stillNew = runs.find(run => run.status === 'unmatched');
       assert.isOk(stillNew, 'the new stretch is still there to accept');
       assert.strictEqual(stillNew.range[1], 1);
@@ -783,7 +856,7 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       const existing = osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
       const a = feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK);
-      const newRun = conflation.getResult(ds, a).runs[1];
+      const newRun = withEndJoins(a).runs[1];
 
       const way = accept(newRun.datum);
       assert.strictEqual(way.first(), existing.nodes.at(-1));   // reuses the existing sidewalk's end node
@@ -792,7 +865,7 @@ describe('ConflationSystem', () => {
       assert.isBelow(meters(lastNode.loc, loc(150, 1.5)), 0.01);
 
       // Now the whole line is already mapped.
-      const after = conflation.getResult(ds, a);
+      const after = withEndJoins(a);
       assert.strictEqual(after.status, 'matched');
       assert.isFalse(after.partial);
     });
@@ -804,7 +877,7 @@ describe('ConflationSystem', () => {
 
       const points = [[0, 1.5], [60, 1.5], [62, 20], [78, 20], [80, 1.5], [150, 1.5]];
       const a = feature('a', points, SIDEWALK);
-      const detour = conflation.getResult(ds, a).runs[1];
+      const detour = withEndJoins(a).runs[1];
       assert.isOk(detour.startJoin.edge);
 
       const way = accept(detour.datum);
@@ -822,17 +895,15 @@ describe('ConflationSystem', () => {
       osmWay(2, [[0, 20], [100, 20]], SIDEWALK);
       const x = feature('x', [[50, 0.5], [50, 19.5]], CROSSING);
 
-      const result = conflation.getResult(ds, x);
+      const result = withEndJoins(x);
       assert.strictEqual(result.status, 'unmatched');
       assert.lengthOf(result.runs, 1);
       assert.strictEqual(result.runs[0].startJoin.wayID, 'w1');
       assert.strictEqual(result.runs[0].endJoin.wayID, 'w2');
 
-      // The whole line, trimmed to its joins: its own data, which the layer draws and the user selects
-      const run = result.runs[0];
-      assert.instanceOf(run.datum, Rapid.GeoJSONData);
-      assert.strictEqual(run.datum.dataID, Rapid.pieceID('test:x', [0, 1]));
-      const way = accept(run.datum);
+      // The whole line is the source line itself: its ends are joined when it's accepted
+      assert.isUndefined(conflation.getResult(ds, x).runs[0].datum);
+      const way = accept(x);
       const graph = editor.stable.graph;
       assert.include(graph.entity('w1').nodes, way.first());
       assert.include(graph.entity('w2').nodes, way.last());
@@ -840,7 +911,7 @@ describe('ConflationSystem', () => {
       assert.isBelow(meters(graph.entity(way.last()).loc, loc(50, 20)), 0.01);
     });
 
-    it('a whole line is accepted as trimmed to its joins, without the bits that overshoot them', () => {
+    it('a whole line is trimmed to its joins when it\'s accepted, without the bits that overshoot them', () => {
       setupAccept();
       enable([lineRule()]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
@@ -848,8 +919,7 @@ describe('ConflationSystem', () => {
       // Drawn curb to curb, past both sidewalks, with a vertex 1 m past each
       const x = feature('x', [[50, -2.5], [50, -1], [50, 21], [50, 22.5]], CROSSING);
 
-      const run = conflation.getResult(ds, x).runs[0];
-      const way = accept(run.datum);
+      const way = accept(x);
       const ys = editor.stable.graph.childNodes(way).map(node => Rapid.sdk.geoLatToMeters(node.loc[1] - ORIGIN[1]));
       assert.lengthOf(ys, 2, 'no vertices past the sidewalks');
       assert.isBelow(Math.abs(ys[0]), 0.01);
@@ -862,7 +932,7 @@ describe('ConflationSystem', () => {
       osmWay(1, [[0, 0], [60.5, 0], [200, 0]], SIDEWALK);
       // A narrow detour whose two legs are 1 m apart, either side of node n1-1
       const a = feature('a', [[0, 1.5], [60, 1.5], [60, 15], [61, 15], [61, 1.5], [150, 1.5]], SIDEWALK);
-      const detour = conflation.getResult(ds, a).runs.find(run => run.status === 'unmatched');
+      const detour = withEndJoins(a).runs.find(run => run.status === 'unmatched');
       assert.strictEqual(detour.startJoin?.nodeID, 'n1-1');
       assert.strictEqual(detour.endJoin?.nodeID, 'n1-1');
 
@@ -877,7 +947,7 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [30, 0], [30, 30]], SIDEWALK);
       const a = feature('a', [[0, 1], [29, 1], [29, 30]], SIDEWALK);
-      const result = conflation.getResult(ds, a);
+      const result = withEndJoins(a);
       const fromCorner = b => meters(Rapid.sdk.projWorldToWgs84(b.coord), loc(29, 1));
       const corner = result.boxes.reduce((best, b) => (fromCorner(b) < fromCorner(best) ? b : best));
       assert.isBelow(fromCorner(corner), 0.5, 'a sample at the corner');
@@ -895,7 +965,7 @@ describe('ConflationSystem', () => {
       const w2 = new Rapid.OsmWay(context, { id: 'w2', nodes: ['n1-1', 'n2-1'], tags: SIDEWALK });
       editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(0, -30) }), w2]);
 
-      const result = conflation.getResult(ds, feature('a', [[-60, 1], [1, 1], [1, -0.7]], SIDEWALK));
+      const result = withEndJoins(feature('a', [[-60, 1], [1, 1], [1, -0.7]], SIDEWALK));
       const tip = result.boxes.at(-1);
       assert.strictEqual(tip.status, 'matched');
       assert.isNotOk(tip.absorbed);
@@ -912,14 +982,14 @@ describe('ConflationSystem', () => {
       // (With one limit everywhere, its first 3.3 m were offered as a new piece of a mapped sidewalk.)
       enable([lineRule()]);
       osmWay(1, [[0, -10], [0, 60]], SIDEWALK);
-      const a = conflation.getResult(ds, feature('a', [[-2.89, 0], [-1, 2.7], [-1, 60]], SIDEWALK));
+      const a = withEndJoins(feature('a', [[-2.89, 0], [-1, 2.7], [-1, 60]], SIDEWALK));
       assert.deepEqual(a.runs.map(r => r.status), ['matched']);
       assert.strictEqual(a.boxes[1].status, 'matched');
       assert.isNotOk(a.boxes[1].absorbed);
 
       // The same segment, on a line that doesn't bend, is 35° off, and new. (A parallel 5 m off keeps
       // the rest of this line from matching anything.)
-      const b = conflation.getResult(ds, feature('b', [[-2.89, 0], [-1, 2.7], [0.89, 5.4], [6, 12.7]], SIDEWALK));
+      const b = withEndJoins(feature('b', [[-2.89, 0], [-1, 2.7], [0.89, 5.4], [6, 12.7]], SIDEWALK));
       assert.strictEqual(b.boxes[1].status, 'unmatched');
     });
 
@@ -928,7 +998,7 @@ describe('ConflationSystem', () => {
       // The wider limit where the line bends is 60°, not anything at all.
       enable([lineRule()]);
       osmWay(1, [[3.92, -8.4], [-2.92, 10.4]], SIDEWALK);
-      const result = conflation.getResult(ds, feature('a', [[-30, 0], [0, 0], [23, 19.3]], SIDEWALK));
+      const result = withEndJoins(feature('a', [[-30, 0], [0, 0], [23, 19.3]], SIDEWALK));
       assert.notInclude(result.boxes.map(b => b.status), 'matched');
       assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
     });
@@ -939,7 +1009,7 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       osmWay(1, [[-20, 0], [20, 0]], SIDEWALK);
       const a = feature('a', [[0, -30], [0, -1]], SIDEWALK);
-      const result = conflation.getResult(ds, a);
+      const result = withEndJoins(a);
       assert.strictEqual(result.boxes.at(-1).status, 'unmatched');
       assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
     });
@@ -950,7 +1020,7 @@ describe('ConflationSystem', () => {
       // Only the line's first point is within 3 m of the OSM sidewalk, and only just (in world
       // coordinates), so the boundary between the matched and new stretches is found right at the start.
       const a = feature('a', [[0, 2.989], [150, 2.989]], SIDEWALK);
-      const runs = conflation.getResult(ds, a).runs;
+      const runs = withEndJoins(a).runs;
 
       for (const run of runs) {
         assert.isAbove(run.range[1], run.range[0]);
@@ -968,7 +1038,7 @@ describe('ConflationSystem', () => {
       // Legs at x = 60.2 and x = 61, either side of node n1-1: the first leg is nearer to the node,
       // so the end of the run (on the second leg) must not be cut back to it.
       const a = feature('a', [[0, 1.5], [60.2, 1.5], [60.2, 15], [61, 15], [61, 1.5], [150, 1.5]], SIDEWALK);
-      const detour = conflation.getResult(ds, a).runs.find(run => run.status === 'unmatched');
+      const detour = withEndJoins(a).runs.find(run => run.status === 'unmatched');
       assert.strictEqual(detour.startJoin?.nodeID, 'n1-1');
       assert.strictEqual(detour.endJoin?.nodeID, 'n1-1');
 
@@ -987,7 +1057,7 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [200, 0]], SIDEWALK);   // nodes only at x = 0 and x = 200
       const points = [[0, 1.5], [60, 1.5], [62, 20], [78, 20], [80, 1.5], [150, 1.5]];
-      const detour = conflation.getResult(ds, feature('a', points, SIDEWALK)).runs[1];   // held by the inspector
+      const detour = withEndJoins(feature('a', points, SIDEWALK)).runs[1];   // held by the inspector
       assert.isOk(detour.startJoin.edge);
 
       // The sidewalk's far end moves, so the segment no longer passes where the join was found
@@ -995,8 +1065,13 @@ describe('ConflationSystem', () => {
       editor.commit({ stringID: 'moved' });
 
       const way = accept(detour.datum);
-      const existing = editor.stable.graph.entity('w1');
-      assert.deepEqual(existing.nodes, ['n1-0', 'n1-1'], 'no node added to the sidewalk');
+      const graph = editor.stable.graph;
+      const existing = graph.entity('w1');
+      // (The sidewalk crosses the new way now, and gets a node where it does. None is where the
+      // join was found, and the new way doesn't start on the sidewalk.)
+      for (const nodeID of existing.nodes) {
+        assert.isAbove(meters(graph.entity(nodeID).loc, loc(60, 0)), 5, 'no node added where the join was');
+      }
       assert.notInclude(existing.nodes, way.first());
     });
 
@@ -1004,7 +1079,7 @@ describe('ConflationSystem', () => {
       setupAccept();
       enable([lineRule()]);
       osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
-      const newRun = conflation.getResult(ds, feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK)).runs[1];   // held by the inspector
+      const newRun = withEndJoins(feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK)).runs[1];   // held by the inspector
       assert.strictEqual(newRun.startJoin?.nodeID, 'n1-1');
 
       // The sidewalk's end node moves away, so it's no longer where the run would join it
@@ -1045,7 +1120,7 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       const w1 = osmWay(1, [[-30, 0], [0, 0]], SIDEWALK);
       const a = feature('a', [[0, 0], [9.5, 0]], SIDEWALK);
-      const result = conflation.getResult(ds, a);
+      const result = withEndJoins(a);
       assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
       assert.deepEqual(result.runs[0].range, [0, 1]);
       assert.strictEqual(result.runs[0].startJoin?.nodeID, w1.nodes.at(-1));   // joined where it ends
@@ -1058,7 +1133,7 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       const w1 = osmWay(1, [[-30, 0], [0, 0]], SIDEWALK);
       const a = feature('a', [[0, 0], [4.7, 0]], SIDEWALK);
-      const result = conflation.getResult(ds, a);
+      const result = withEndJoins(a);
       assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
       assert.deepEqual(result.runs[0].range, [0, 1]);
       assert.isBelow(meters(result.runs[0].coords[0], loc(0, 0)), 0.001);   // starts where the line does
@@ -1081,7 +1156,7 @@ describe('ConflationSystem', () => {
       const geojson = { type: 'Feature', id: 'b', properties: SIDEWALK, geometry: { type: 'LineString', coordinates: lineLocs } };
       const b = new Rapid.GeoJSONData(context, { id: 'b', spatialID: 'test', datasetID: 'test', geojson: geojson });
 
-      const result = conflation.getResult(ds, b);
+      const result = withEndJoins(b);
       assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
       assert.strictEqual(result.runs[0].startJoin?.nodeID, 'n9-7');
     });
@@ -1095,7 +1170,7 @@ describe('ConflationSystem', () => {
       editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(0, -30) }), w2]);
 
       const a = feature('a', [[0.4, 0.2], [3.6, 0.2]], SIDEWALK);
-      const result = conflation.getResult(ds, a);
+      const result = withEndJoins(a);
       assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
       assert.deepEqual(result.runs[0].range, [0, 1]);
       assert.strictEqual(result.runs[0].startJoin?.nodeID, 'n1-1');   // it joins the junction
@@ -1110,7 +1185,7 @@ describe('ConflationSystem', () => {
       editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(30, 0) }), w2]);
 
       const a = feature('a', [[-20, 0], [20, 0]], SIDEWALK);
-      const result = conflation.getResult(ds, a);
+      const result = withEndJoins(a);
       assert.deepEqual(result.runs.map(r => r.status), ['matched']);
       assert.isTrue(result.boxes.every(b => b.status === 'matched'));
     });
@@ -1122,7 +1197,7 @@ describe('ConflationSystem', () => {
       const w2 = new Rapid.OsmWay(context, { id: 'w2', nodes: ['n1-1', 'n2-1'], tags: SIDEWALK });
       editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(0, 30) }), w2]);
       const a = feature('a', [[-30, -1], [1, -1], [1, 30]], SIDEWALK);
-      const result = conflation.getResult(ds, a);
+      const result = withEndJoins(a);
       assert.deepEqual(result.runs.map(r => r.status), ['matched']);
       assert.notInclude(result.boxes.map(b => b.status), 'unmatched');
     });
@@ -1135,7 +1210,7 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       const w1 = osmWay(1, [[0, -25], [0, 0], [10, 6]], SIDEWALK);
       const a = feature('a', [[0.2, 58], [0.2, 1.5]], SIDEWALK);
-      const result = conflation.getResult(ds, a);
+      const result = withEndJoins(a);
       assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
       assert.deepEqual(result.runs[0].range, [0, 1]);
       assert.notInclude(result.boxes.map(b => b.status), 'matched');
@@ -1148,33 +1223,31 @@ describe('ConflationSystem', () => {
       // It's new up to x = 0, and joins the way's first node.
       enable([lineRule()]);
       const w1 = osmWay(1, [[0, 0], [40, 0]], SIDEWALK);
-      const result = conflation.getResult(ds, feature('a', [[-20, 1], [40, 1]], SIDEWALK));
+      const result = withEndJoins(feature('a', [[-20, 1], [40, 1]], SIDEWALK));
       assert.deepEqual(result.runs.map(r => r.status), ['unmatched', 'matched']);
       assert.isBelow(meters(result.runs[0].coords.at(-1), loc(0, 1)), 0.2);
       assert.strictEqual(result.runs[0].endJoin?.nodeID, w1.nodes[0]);
     });
 
-    it('says which way each sample looked, and which ends of the line looked for a join', () => {
+    it('says which way each sample looked', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [40, 0]], SIDEWALK);
 
       // A straight line heading east: every sample looks across it, to the north and south.
-      const straight = conflation.getResult(ds, feature('a', [[-20, 1], [40, 1]], SIDEWALK));
+      const straight = withEndJoins(feature('a', [[-20, 1], [40, 1]], SIDEWALK));
       for (const box of straight.boxes) {
         assert.lengthOf(box.headings, 1);
         assert.closeTo(Math.abs(Math.sin(box.headings[0])), 0, 1e-6);   // east or west, in world coordinates
       }
-      // Its start is new, and looked for a join. Its end is already mapped.
-      assert.lengthOf(straight.joinSearches, 1);
-      assert.isBelow(meters(Rapid.sdk.projWorldToWgs84(straight.joinSearches[0]), loc(-20, 1)), 0.001);
+      // (Its start is new. What that end joins isn't looked for until the line is accepted.)
+      assert.lengthOf(straight.joinSearches, 0);
 
       // At a sharp turn, the sample at the corner looks across both legs too.
-      const bent = conflation.getResult(ds, feature('b', [[60, 21], [89, 21], [89, 50]], SIDEWALK));
+      const bent = withEndJoins(feature('b', [[60, 21], [89, 21], [89, 50]], SIDEWALK));
       assert.isAbove(Math.max(...bent.boxes.map(box => box.headings.length)), 1);
-      assert.lengthOf(bent.joinSearches, 2);
 
       // A stub has no heading, so it looks all around.
-      const stub = conflation.getResult(ds, feature('s', [[50, 0.3], [50, 0.31]], SIDEWALK));
+      const stub = withEndJoins(feature('s', [[50, 0.3], [50, 0.31]], SIDEWALK));
       assert.isTrue(stub.boxes.every(box => box.headings.length === 0));
     });
 
@@ -1187,7 +1260,7 @@ describe('ConflationSystem', () => {
       editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(20, 0) }), crossing]);
 
       const a = feature('a', [[2, 1], [2, 30]], SIDEWALK);
-      const join = conflation.getResult(ds, a).runs[0].startJoin;
+      const join = withEndJoins(a).runs[0].startJoin;
       assert.strictEqual(join?.nodeID, 'n1-1');   // J, not a new node on the crossing
       assert.isBelow(meters(joinLoc(join), loc(0, 0)), 0.01);
     });
@@ -1196,7 +1269,7 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       osmWay(1, [[-20, 0], [0, 0], [20, 0]], SIDEWALK);   // a vertex at (0, 0), in this way only
       const a = feature('a', [[2, 1], [2, 30]], SIDEWALK);
-      const join = conflation.getResult(ds, a).runs[0].startJoin;
+      const join = withEndJoins(a).runs[0].startJoin;
       assert.isUndefined(join?.nodeID);
       assert.isBelow(meters(joinLoc(join), loc(2, 0)), 0.01);   // straight across, onto the way
     });
@@ -1211,12 +1284,12 @@ describe('ConflationSystem', () => {
       editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(-10, -2.5) }), crossing]);
 
       const a = feature('a', [[60, 0], [0, 0]], SIDEWALK);
-      const join = conflation.getResult(ds, a).runs[0].endJoin;
+      const join = withEndJoins(a).runs[0].endJoin;
       assert.strictEqual(join?.nodeID, w1.nodes[1]);   // V
 
       // Without V, the kerb is the place to join.
       const b = feature('b', [[60, -3], [0, -3]], SIDEWALK);   // 2.8 m from K, and more than 3 m from V
-      assert.strictEqual(conflation.getResult(ds, b).runs[0].endJoin?.nodeID, w1.nodes[2]);   // K
+      assert.strictEqual(withEndJoins(b).runs[0].endJoin?.nodeID, w1.nodes[2]);   // K
     });
 
     it('a line end isn\'t bent to the side to reach a vertex, when it ends on the way already', () => {
@@ -1225,13 +1298,13 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       osmWay(1, [[-20, 0], [2, 0], [20, 0]], SIDEWALK);
       const a = feature('a', [[0, 30], [0, 0.1]], SIDEWALK);
-      const join = conflation.getResult(ds, a).runs[0].endJoin;
+      const join = withEndJoins(a).runs[0].endJoin;
       assert.isUndefined(join?.nodeID);
       assert.isBelow(meters(joinLoc(join), loc(0, 0)), 0.01);
 
       // A vertex that's about as near as the way itself is used, not a new node beside it.
       const b = feature('b', [[1.5, 30], [1.5, 0.1]], SIDEWALK);
-      assert.strictEqual(conflation.getResult(ds, b).runs[0].endJoin?.nodeID, 'n1-1');
+      assert.strictEqual(withEndJoins(b).runs[0].endJoin?.nodeID, 'n1-1');
     });
 
     it('a line end joins the end of a way it touches, before a junction further on', () => {
@@ -1244,7 +1317,7 @@ describe('ConflationSystem', () => {
       osmWay(3, [[2, -30], [2, 1]], SIDEWALK);
 
       const a = feature('a', [[2, 1], [2, 30]], SIDEWALK);
-      const join = conflation.getResult(ds, a).runs[0].startJoin;
+      const join = withEndJoins(a).runs[0].startJoin;
       assert.strictEqual(join?.nodeID, 'n3-1');
     });
 
@@ -1258,14 +1331,14 @@ describe('ConflationSystem', () => {
       editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(14.45, 3.89) }), crossing]);
 
       const a = feature('a', [[0, 0], [0.55, 0.24], [1.87, 1.12], [3.6, 2.91]], SIDEWALK);
-      const result = conflation.getResult(ds, a);
+      const result = withEndJoins(a);
       assert.strictEqual(result.status, 'matched');
       assert.deepEqual(result.runs.map(r => r.status), ['matched']);
       assert.strictEqual(result.score, 1);
 
       // A longer line that leaves the junction's reach and comes back is a loop, and new.
       const loop = feature('l', [[0, 0], [0, -20], [3.6, -20], [3.6, 2.91]], SIDEWALK);
-      const run = conflation.getResult(ds, loop).runs[0];
+      const run = withEndJoins(loop).runs[0];
       assert.strictEqual(run.status, 'unmatched');
       assert.strictEqual(run.startJoin?.nodeID, 'n1-1');
       assert.strictEqual(run.endJoin?.nodeID, 'n1-1');
@@ -1282,19 +1355,19 @@ describe('ConflationSystem', () => {
         editor.merge([far, new Rapid.OsmWay(context, { id: id, nodes: [nodeID, far.id], tags: CROSSING })]);
       }
 
-      const a = conflation.getResult(ds, feature('a', [[-0.4, -1.1], [2.2, 1.0]], SIDEWALK));
+      const a = withEndJoins(feature('a', [[-0.4, -1.1], [2.2, 1.0]], SIDEWALK));
       assert.strictEqual(a.status, 'matched');
       assert.deepEqual(a.runs.map(r => r.status), ['matched']);
       assert.strictEqual(a.candidates[0]?.entityID, 'w1');
 
       // With one end at its node, the line leaves from there, and is new: it keeps that join only.
-      const b = conflation.getResult(ds, feature('b', [[0.1, -0.3], [2.2, 1.6]], SIDEWALK));
+      const b = withEndJoins(feature('b', [[0.1, -0.3], [2.2, 1.6]], SIDEWALK));
       assert.deepEqual(b.runs.map(r => r.status), ['unmatched']);
       assert.strictEqual(b.runs[0].startJoin?.nodeID, 'n1-1');
       assert.isUndefined(b.runs[0].endJoin);
 
       // A longer line between the same two nodes goes somewhere else in between, and is new with both joins.
-      const c = conflation.getResult(ds, feature('c', [[-0.4, -1.1], [-8, -9], [2.2, 1.0]], SIDEWALK));
+      const c = withEndJoins(feature('c', [[-0.4, -1.1], [-8, -9], [2.2, 1.0]], SIDEWALK));
       assert.deepEqual(c.runs.map(r => r.status), ['unmatched']);
       assert.strictEqual(c.runs[0].startJoin?.nodeID, 'n1-1');
       assert.strictEqual(c.runs[0].endJoin?.nodeID, 'n1-2');
@@ -1333,7 +1406,7 @@ describe('ConflationSystem', () => {
       it('a run joins a junction of the way it was cut at, if one is in reach, before making a new node', () => {
         enable([lineRule()]);
         corner();
-        const result = conflation.getResult(ds, feature('a', CORNER, SIDEWALK));
+        const result = withEndJoins(feature('a', CORNER, SIDEWALK));
         assert.deepEqual(result.runs.map(r => r.status), ['matched', 'unmatched']);
 
         // Straight across from the cut is a point on the crossing 1.2 m from the junction: too far to snap.
@@ -1349,7 +1422,7 @@ describe('ConflationSystem', () => {
       it('a node that the way shares with a street is not a junction to join', () => {
         enable([lineRule()]);
         corner(true);
-        const result = conflation.getResult(ds, feature('a', CORNER, SIDEWALK));
+        const result = withEndJoins(feature('a', CORNER, SIDEWALK));
         assert.deepEqual(result.runs.map(r => r.status), ['matched', 'unmatched']);
         const run = result.runs[1];
         assert.strictEqual(run.startJoin.wayID, 'w-crossing');
@@ -1368,7 +1441,7 @@ describe('ConflationSystem', () => {
           new Rapid.OsmWay(context, { id: 'w-sidewalk', nodes: ['n-a', 'n-b', 'n-c'], tags: SIDEWALK }),
           new Rapid.OsmWay(context, { id: 'w-other', nodes: ['n-b', 'n-d'], tags: SIDEWALK })
         ]);
-        const result = conflation.getResult(ds, feature('a', [[-40, 1.5], [0, 1.5], [20, 36]], SIDEWALK));
+        const result = withEndJoins(feature('a', [[-40, 1.5], [0, 1.5], [20, 36]], SIDEWALK));
         const run = result.runs.find(r => r.status === 'unmatched');
         assert.isBelow(meters(run.coords[0], loc(0, 1.5)), 1, 'cut where the line turns off');
         assert.strictEqual(run.startJoin.wayID, 'w-sidewalk');
@@ -1382,33 +1455,27 @@ describe('ConflationSystem', () => {
       // along, it was accepted as a second way along that meter.
       enable([lineRule()]);
       const w1 = osmWay(1, [[0.4, -2.7], [3.7, -0.7], [30, 15]], SIDEWALK);
-      const a = conflation.getResult(ds, feature('a', [[0, 0], [0.4, -2.7]], SIDEWALK));
+      const a = withEndJoins(feature('a', [[0, 0], [0.4, -2.7]], SIDEWALK));
       assert.deepEqual(a.runs.map(r => r.status), ['unmatched']);
       assert.strictEqual(a.runs[0].endJoin?.nodeID, w1.nodes[0]);
       assert.isUndefined(a.runs[0].startJoin);
       assert.isBelow(meters(a.runs[0].coords[0], loc(0, 0)), 0.01);   // and it isn't trimmed to that join either
     });
 
-    it('what a join cuts off the end of a run is kept, to be drawn, and its samples aren\'t new', () => {
+    it('what goes past the way that an end joins is cut off when the line is accepted', () => {
       // A new crossing runs over an OSM sidewalk and stops 1.5 m past it. Its end joins the sidewalk
-      // there, so that last 1.5 m isn't added. The run's range still covers it.
+      // there, so that last 1.5 m isn't added.
       setupAccept();
       enable([lineRule()]);
       osmWay(1, [[-20, 0], [20, 0]], SIDEWALK);
 
       const x = feature('x', [[0, -20], [0, 1.5]], CROSSING);
-      const result = conflation.getResult(ds, x);
-      const run = result.runs[0];
+      const run = withEndJoins(x).runs[0];
       assert.deepEqual(run.range, [0, 1]);
       assert.strictEqual(run.endJoin?.wayID, 'w1');
-      assert.isBelow(meters(run.coords.at(-1), loc(0, 0)), 0.01);       // trimmed to the sidewalk
-      assert.isBelow(meters(run.cutOffEnd[0], loc(0, 0)), 0.01);        // and this is the rest
-      assert.isBelow(meters(run.cutOffEnd.at(-1), loc(0, 1.5)), 0.01);
-      assert.isUndefined(run.cutOffStart);
-      assert.isTrue(result.boxes.at(-1).absorbed);
-      assert.notInclude(result.boxes.slice(0, -1).map(b => !!b.absorbed), true);
+      assert.isUndefined(run.cutOffEnd);   // (the run is the whole line until then)
 
-      const way = accept(run.datum);
+      const way = accept(x);
       const last = editor.stable.graph.entity(way.nodes.at(-1));
       assert.isBelow(meters(last.loc, loc(0, 0)), 0.01);
     });
@@ -1422,14 +1489,15 @@ describe('ConflationSystem', () => {
       osmWay(1, [[1.2, 0], [30, 0]], SIDEWALK);
 
       const a = feature('a', [[0, 0.3], [1.2, 0]], SIDEWALK);
-      const run = conflation.getResult(ds, a).runs[0];
+      const run = withEndJoins(a).runs[0];
       assert.strictEqual(run.status, 'unmatched');
       assert.isUndefined(run.startJoin);
       assert.strictEqual(run.endJoin?.nodeID, 'n1-0');
 
-      const way = accept(run.datum);
+      const way = accept(a);
       assert.lengthOf(way.nodes, 2);
-      assert.strictEqual(way.nodes[1], 'n1-0');
+      assert.include(editor.stable.graph.entity('w1').nodes, way.nodes[1]);
+      assert.lengthOf(editor.stable.graph.parentWays(editor.stable.graph.entity(way.nodes[0])), 1);
     });
 
     it('a line of a few centimeters at an existing node is that node', () => {
@@ -1438,12 +1506,12 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [30, 0]], SIDEWALK);
 
-      const tiny = conflation.getResult(ds, feature('t', [[-0.04, 0], [0, 0]], SIDEWALK));
+      const tiny = withEndJoins(feature('t', [[-0.04, 0], [0, 0]], SIDEWALK));
       assert.strictEqual(tiny.status, 'matched');
       assert.strictEqual(tiny.candidates[0]?.entityID, 'w1');
 
       // A meter or more is a line of its own, which continues the way.
-      const longer = conflation.getResult(ds, feature('l', [[-1.2, 0], [0, 0]], SIDEWALK));
+      const longer = withEndJoins(feature('l', [[-1.2, 0], [0, 0]], SIDEWALK));
       assert.strictEqual(longer.status, 'unmatched');
       assert.strictEqual(longer.runs[0].endJoin?.nodeID, 'n1-0');
     });
@@ -1452,7 +1520,7 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);   // targets must be footways
       osmWay(1, [[0, 0], [100, 0]], RESIDENTIAL);
       const x = feature('x', [[50, 0.5], [50, 19.5]], CROSSING);
-      assert.isUndefined(conflation.getResult(ds, x).runs[0].startJoin);
+      assert.isUndefined(withEndJoins(x).runs[0].startJoin);
     });
 
     it('line ends only join lines of their own network, so a sidewalk never joins a stream', () => {
@@ -1461,7 +1529,7 @@ describe('ConflationSystem', () => {
       osmWay(2, [[0, 20], [100, 20]], SIDEWALK);
       const x = feature('x', [[50, 0.5], [50, 19.5]], CROSSING);
 
-      const run = conflation.getResult(ds, x).runs[0];
+      const run = withEndJoins(x).runs[0];
       assert.isUndefined(run.startJoin);
       assert.strictEqual(run.endJoin.wayID, 'w2');
     });
@@ -1474,7 +1542,7 @@ describe('ConflationSystem', () => {
       osmWay(2, [[0, 20], [100, 20]], SIDEWALK);
       const x = feature('x', [[50, 0.5], [50, 19.5]], CROSSING);
 
-      const result = conflation.getResult(ds, x);
+      const result = withEndJoins(x);
       assert.strictEqual(result.status, 'unmatched');
       assert.strictEqual(result.runs[0].startJoin.wayID, 'w1');
       assert.strictEqual(result.runs[0].endJoin.wayID, 'w2');
@@ -1491,7 +1559,7 @@ describe('ConflationSystem', () => {
         osmWay(1, [[-50, 0], [0, 0], [50, 0], [100, 0], [150, 0]], CYCLEWAY);
 
         // 1.5 m to the side of it, from one of its nodes to the next: both ends are in reach of it
-        const result = conflation.getResult(ds, feature('a', [[0, 1.5], [50, 1.5]], SIDEWALK));
+        const result = withEndJoins(feature('a', [[0, 1.5], [50, 1.5]], SIDEWALK));
         assert.strictEqual(result.status, 'unmatched');
         assert.isUndefined(result.runs?.[0]?.startJoin);
         assert.isUndefined(result.runs?.[0]?.endJoin);
@@ -1501,9 +1569,9 @@ describe('ConflationSystem', () => {
         enable([sameHighway()]);
         osmWay(1, [[-50, 0], [0, 0], [50, 0], [100, 0], [150, 0]], CYCLEWAY);
 
-        const result = conflation.getResult(ds, feature('a', [[25, 0.5], [25, 40]], SIDEWALK));   // at a right angle
+        const result = withEndJoins(feature('a', [[25, 0.5], [25, 40]], SIDEWALK));   // at a right angle
         assert.strictEqual(result.runs[0].startJoin.wayID, 'w1');
-        const slanted = conflation.getResult(ds, feature('b', [[75, 0.5], [105, 30]], SIDEWALK));   // at 45°
+        const slanted = withEndJoins(feature('b', [[75, 0.5], [105, 30]], SIDEWALK));   // at 45°
         assert.strictEqual(slanted.runs[0].startJoin.wayID, 'w1');
       });
 
@@ -1512,7 +1580,7 @@ describe('ConflationSystem', () => {
         osmWay(1, [[-50, 0], [0, 0]], CYCLEWAY);
 
         // Straight on from the cycleway's last node, half a meter after it.
-        const result = conflation.getResult(ds, feature('a', [[0.5, 0], [40, 0]], SIDEWALK));
+        const result = withEndJoins(feature('a', [[0.5, 0], [40, 0]], SIDEWALK));
         assert.strictEqual(result.runs[0].startJoin.nodeID, 'n1-1');
       });
 
@@ -1522,7 +1590,7 @@ describe('ConflationSystem', () => {
         enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'], sameDist: 1.5 })]);
         osmWay(1, [[-50, 0], [0, 0], [50, 0], [100, 0], [150, 0]], SIDEWALK);
 
-        const result = conflation.getResult(ds, feature('a', [[0, 2.5], [50, 2.5]], SIDEWALK));
+        const result = withEndJoins(feature('a', [[0, 2.5], [50, 2.5]], SIDEWALK));
         assert.strictEqual(result.status, 'unmatched');
         assert.isUndefined(result.runs?.[0]?.startJoin);
         assert.isUndefined(result.runs?.[0]?.endJoin);
@@ -1532,7 +1600,7 @@ describe('ConflationSystem', () => {
         enable([sameHighway()]);
         osmWay(1, [[-50, 0], [0, 0], [50, 0], [100, 0], [150, 0]], CYCLEWAY);
 
-        const result = conflation.getResult(ds, feature('a', [[25, 1], [25.4, 1.3]], SIDEWALK));   // half a meter long
+        const result = withEndJoins(feature('a', [[25, 1], [25.4, 1.3]], SIDEWALK));   // half a meter long
         assert.strictEqual(result.status, 'unmatched');
         assert.isUndefined(result.runs?.[0]?.startJoin);
         assert.isUndefined(result.runs?.[0]?.endJoin);
@@ -1543,11 +1611,11 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
 
-      const joined = conflation.getResult(ds, feature('a', [[50, 0.5], [50, 40]], CROSSING));
+      const joined = withEndJoins(feature('a', [[50, 0.5], [50, 40]], CROSSING));
       assert.strictEqual(joined.runs[0].startJoin.wayID, 'w1');
 
       // A line with no `highway` (no data mapping yet, say) is in no network, and joins nothing.
-      const unmapped = conflation.getResult(ds, feature('b', [[60, 0.5], [60, 40]], { kind: 'sidewalk' }));
+      const unmapped = withEndJoins(feature('b', [[60, 0.5], [60, 40]], { kind: 'sidewalk' }));
       assert.strictEqual(unmapped.status, 'unmatched');
       assert.isUndefined(unmapped.runs?.[0]?.startJoin);
       assert.strictEqual(unmapped.joinRadius, 0);
@@ -1556,7 +1624,7 @@ describe('ConflationSystem', () => {
       ds.dictionary = new Rapid.RapidDataDictionary(context);
       ds.dictionary.transforms = [{ order: 0, function: 'constant', target: 'highway', params: 'footway' }];
       conflation.invalidate();
-      const mapped = conflation.getResult(ds, feature('c', [[70, 0.5], [70, 40]], { kind: 'sidewalk' }));
+      const mapped = withEndJoins(feature('c', [[70, 0.5], [70, 40]], { kind: 'sidewalk' }));
       assert.strictEqual(mapped.runs[0].startJoin.wayID, 'w1');
     });
 
@@ -1564,11 +1632,11 @@ describe('ConflationSystem', () => {
       enable([lineRule({ sameDist: 1 })]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
 
-      const a = conflation.getResult(ds, feature('a', [[50, 2.5], [50, 40]], SIDEWALK));   // 2.5 m short
+      const a = withEndJoins(feature('a', [[50, 2.5], [50, 40]], SIDEWALK));   // 2.5 m short
       assert.strictEqual(a.runs[0].startJoin.wayID, 'w1');
       assert.closeTo(a.joinRadius, 3 * a.queryRadius, 1e-9);
 
-      const b = conflation.getResult(ds, feature('b', [[60, 3.5], [60, 40]], SIDEWALK));   // 3.5 m short
+      const b = withEndJoins(feature('b', [[60, 3.5], [60, 40]], SIDEWALK));   // 3.5 m short
       assert.isUndefined(b.runs?.[0]?.startJoin);
     });
 
@@ -1578,7 +1646,7 @@ describe('ConflationSystem', () => {
       osmWay(2, [[100, -20], [100, 20]], SIDEWALK);
 
       // Beside w1 for its first 50 m, then new, to an end 0.5 m short of w2.
-      const result = conflation.getResult(ds, feature('a', [[0, 1.5], [99.5, 1.5]], SIDEWALK));
+      const result = withEndJoins(feature('a', [[0, 1.5], [99.5, 1.5]], SIDEWALK));
       const run = result.runs.find(r => r.status === 'unmatched');
       assert.strictEqual(run.startJoin.wayID, 'w1');
       assert.isUndefined(run.endJoin);
@@ -1600,7 +1668,7 @@ describe('ConflationSystem', () => {
       const joinsBetween = (startTags, endTags, sourceTags) => {
         osmWay(1, [[0, 0], [100, 0]], startTags);
         osmWay(2, [[0, 20], [100, 20]], endTags);
-        const run = conflation.getResult(ds, feature('x', [[50, 0.5], [50, 19.5]], sourceTags)).runs[0];
+        const run = withEndJoins(feature('x', [[50, 0.5], [50, 19.5]], sourceTags)).runs[0];
         return [run.startJoin?.wayID, run.endJoin?.wayID];
       };
 
@@ -1614,12 +1682,12 @@ describe('ConflationSystem', () => {
         osmWay(4, [[0, 60], [100, 60]], PATH);
 
         // beside the fence, the stream and the path, a sidewalk is new; beside the sidewalk, it's already mapped
-        assert.strictEqual(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK)).status, 'unmatched');
-        assert.strictEqual(conflation.getResult(ds, feature('b', [[0, 21.5], [100, 21.5]], SIDEWALK)).status, 'matched');
-        assert.strictEqual(conflation.getResult(ds, feature('c', [[0, 41.5], [100, 41.5]], SIDEWALK)).status, 'unmatched');
+        assert.strictEqual(withEndJoins(feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK)).status, 'unmatched');
+        assert.strictEqual(withEndJoins(feature('b', [[0, 21.5], [100, 21.5]], SIDEWALK)).status, 'matched');
+        assert.strictEqual(withEndJoins(feature('c', [[0, 41.5], [100, 41.5]], SIDEWALK)).status, 'unmatched');
 
         // The path is something a sidewalk may join, and the sidewalk runs along it: new, and not joined to it.
-        const d = conflation.getResult(ds, feature('d', [[0, 61.5], [100, 61.5]], SIDEWALK));
+        const d = withEndJoins(feature('d', [[0, 61.5], [100, 61.5]], SIDEWALK));
         assert.strictEqual(d.status, 'unmatched');
         assert.isUndefined(d.runs?.[0]?.startJoin);
         assert.isUndefined(d.runs?.[0]?.endJoin);
@@ -1657,20 +1725,6 @@ describe('ConflationSystem', () => {
         assert.deepEqual(joinsBetween(SIDEWALK, SIDEWALK, CROSSING), [undefined, undefined]);
       });
 
-      it('ends join again once the schema has the lists', () => {
-        const schema = context.systems.schema = new Rapid.SchemaSystem(context);
-        conflation.invalidate();
-        enable([lineRule()]);
-        assert.deepEqual(joinsBetween(SIDEWALK, SIDEWALK, CROSSING), [undefined, undefined]);
-
-        return schema.initAsync()
-          .then(() => schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: NETWORKS }] }))
-          .then(() => {
-            conflation.invalidate();   // (what the system does on `schemachange`)
-            const run = conflation.getResult(ds, feature('x', [[50, 0.5], [50, 19.5]], CROSSING)).runs[0];
-            assert.deepEqual([run.startJoin?.wayID, run.endJoin?.wayID], ['w1', 'w2']);
-          });
-      });
     });
 
     it('a join that no longer fits the graph is skipped, and the line is still accepted', () => {
@@ -1678,7 +1732,7 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
       const a = feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK);
-      const newRun = conflation.getResult(ds, a).runs[1];
+      const newRun = withEndJoins(a).runs[1];
 
       editor.perform(Rapid.actionDeleteWay('w1'));   // the existing sidewalk goes away first
       editor.commit({ stringID:'deleted w1' });
@@ -2099,63 +2153,6 @@ describe('ConflationSystem', () => {
         assert.isAbove(compared, 300);
         assert.isAbove(reused / compared, 0.5, 'most results are not worked out again');
       });
-    });
-  });
-
-
-  describe('who joins the ends (endJoinsBy)', () => {
-    it('is the almost junction validator, by default', () => {
-      assert.strictEqual(new Rapid.ConflationSystem(context).endJoinsBy, 'validator');
-    });
-
-    it('with the validator, a run has no joins for the ends of its line, and keeps the join at a cut', () => {
-      enable([lineRule()]);
-      osmWay(1, [[0, 0], [50, 0]], SIDEWALK);
-      osmWay(2, [[100, -20], [100, 20]], SIDEWALK);
-      // Beside w1 for its first 50 m, then new, to an end 0.5 m short of w2.
-      const a = feature('a', [[0, 1.5], [99.5, 1.5]], SIDEWALK);
-      assert.strictEqual(conflation.getResult(ds, a).runs.find(r => r.status === 'unmatched').endJoin.wayID, 'w2');
-
-      conflation.endJoinsBy = 'validator';
-      const run = conflation.getResult(ds, a).runs.find(r => r.status === 'unmatched');
-      assert.strictEqual(run.startJoin.wayID, 'w1');   // where it was cut, only the matcher knows what it joins
-      assert.isUndefined(run.endJoin);                 // the validator joins that end, when the line is accepted
-    });
-
-    it('with the validator, a whole new line is the source line itself: it isn\'t trimmed to its joins', () => {
-      enable([lineRule()]);
-      osmWay(1, [[0, -20], [0, 20]], SIDEWALK);
-      const a = feature('a', [[0.5, 0], [40, 0]], CROSSING);
-      assert.isOk(conflation.getResult(ds, a).runs[0].datum);
-
-      conflation.endJoinsBy = 'validator';
-      const result = conflation.getResult(ds, a);
-      assert.strictEqual(result.status, 'unmatched');
-      assert.isUndefined(result.runs[0].datum);
-      assert.isUndefined(conflation.getJoins(ds, a));
-    });
-
-    it('with the validator, a short line that passes one junction is still already mapped', () => {
-      // (As in "a hub connector": what's in reach of its ends says that it's that node.)
-      conflation.endJoinsBy = 'validator';
-      enable([lineRule()]);
-      osmWay(1, [[-14.42, 14.24], [1.18, 1.45]], SIDEWALK);
-      const crossing = new Rapid.OsmWay(context, { id: 'w2', nodes: ['n1-1', 'n2-1'], tags: CROSSING });
-      editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(14.45, 3.89) }), crossing]);
-
-      const a = feature('a', [[0, 0], [0.55, 0.24], [1.87, 1.12], [3.6, 2.91]], SIDEWALK);
-      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
-    });
-
-    it('flushes the results when it changes, and not when it\'s set to what it is', () => {
-      let flushes = 0;
-      conflation.on('conflationchange', () => flushes++);
-
-      conflation.endJoinsBy = 'conflation';   // (as these tests set it up)
-      assert.strictEqual(flushes, 0);
-      conflation.endJoinsBy = 'validator';
-      assert.strictEqual(flushes, 1);
-      assert.strictEqual(conflation.endJoinsBy, 'validator');
     });
   });
 

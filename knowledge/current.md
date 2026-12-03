@@ -167,9 +167,9 @@ that is missing, and join it to the part that exists.*
   for 103/101; almost junctions 16 → 9). Only the nearer end of a short way connects to a spot
   that both its ends reach (ODOT `7860_1`).
   Not shown before accepting anymore: the trim at a line's ends, and the debug view's dots there.
-  **Next (step 4):** take out the conflation's own end joins, which are still there behind
-  `ConflationSystem.endJoinsBy = 'conflation'` (and most of its tests ask about joins that way).
-  The conflation keeps calling the finder to tell that a short line is a node already there.
+  The conflation's own end joins are gone (step 4): a run has a join only where it was cut from
+  a longer line. The conflation keeps calling the finder to tell that a short line is a node
+  already there, and its tests ask what an end joins by accepting on a scratch graph.
   Open: lines of a few centimeters as bad input to throw out (Bryan, not decided); the 10 ends
   in 349 lines that stop short of a road (left to the Issues pane); a dry run to show what an
   accept will do.

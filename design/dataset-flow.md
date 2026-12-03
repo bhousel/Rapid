@@ -40,7 +40,7 @@ is done by `ConflationSystem`.
 | 2 | **Load** | What are the features, what is each one called, where is it? | `RapidDataset.setupCustomDatasetAsync()` or the dataset's service; `SpatialSystem` holds the result | (nothing to set, except the ID field) |
 | 3 | **Transform** | What would this feature's tags be in OSM? | `RapidDataDictionary.applyTransforms()` | Dataset Settings: Transform |
 | 4 | **Match → Score → Triage** | Is it the same thing as something that's mapped? All of it, or only stretches? | `ConflationSystem` | Dataset Settings: Match |
-| 5 | **Join** | Where does a new piece connect to what's mapped? | `ConflationSystem` finds the joins of its ends, `actionRapidAcceptFeature` makes them, and connects it where it crosses (with the crossing ways validator's fix) | Dataset Settings: Accept, a switch for each (`conflation.joinEnds`, `joinCrossings`) |
+| 5 | **Join** | Where does a new piece connect to what's mapped? | `actionRapidAcceptFeature`, with the fixes of two validators: almost junction for its ends, crossing ways for where it crosses. `ConflationSystem` says what a run joins where it was cut from a longer line | Dataset Settings: Accept, a switch for each (`conflation.joinEnds`, `joinCrossings`) |
 | 6 | **Filter** | What does the mapper see and select? | `PixiLayerRapid`, `UiRapidInspector` | Dataset Settings: Filter ("Show features that are already mapped") |
 | 7 | **Accept** | Add it or skip it? | `UiRapidInspector`: accepting is `actionRapidAcceptFeature`, ignoring is an edit that only says so (`rapid_ignore_feature`). `EditSystem` keeps both in the history, and `RapidSystem` reads what was acted on from there | Dataset Settings: Accept. Poweruser: autoconnect (to be retired; it leaves a matched dataset's joins alone) |
 | 8 | **Upload** | What goes to OSM, and what does the changeset say about where it came from? | `UploaderSystem` | |
@@ -126,7 +126,8 @@ interface ConflationSettings {
 - **Ends join their own network**, from the highway classes in `osm_rulesets.json5`: a path-like
   line joins path-like lines (`highway` in `var(path_highway_values)`), and a road joins roads (the
   major and minor values), within 3 m. A source that's neither (a stream, a power line, a line with
-  no mapping yet) joins nothing. `ConflationSystem` finds these, for now.
+  no mapping yet) joins nothing. The almost junction validator's fix makes these when the line is
+  accepted (since Dec 2; `ConflationSystem` found them before).
 - **Crossings are the crossing ways validator's.** Its own fix makes the node where a new line
   crosses a way, for every crossing it can fix, so a join and the validator can't disagree about
   it. This is the join that connects a crossing to the street it crosses, and a sidewalk to the
@@ -143,10 +144,9 @@ interface ConflationSettings {
   the lines arrive at.
 - **Where a new piece meets an already-mapped stretch (a cut) needs neither switch:** it joins the
   way that matched there.
-- **Where it's heading: the validators make the joins** (Bryan, Dec 2). The crossing ways
-  validator does already. The almost-junction validator is next, for the ends, once it can do what
-  conflation's own finder does (see "Joining, what's next" in `conflation-system.md`, and "Where
-  this is heading" in [`validation-system.md`](validation-system.md)).
+- **The validators make the joins** (Bryan, Dec 2): crossing ways where a line crosses, almost
+  junction at its ends, with the finder that was the conflation's (see "Joining, what's next" in
+  `conflation-system.md`, and "Where this is heading" in [`validation-system.md`](validation-system.md)).
 - **Later, a point that belongs on a line** (a kerb or a crossing node joins the way it's on) is a
   join too. It has no home yet.
 
