@@ -59,10 +59,9 @@ ready for the PR, still iterating on "bring your own data" and conflation). What
   ways where it crosses), and the conflation only matches, and says what a run joins at a cut.
   Measure any change to matching or joining with `bun run accept-chain` (AGENTS.md; `--out` the
   first run, `--lines-from` it in the second).
-- **Next, my pick:** show what an accept will do before it's done. Nothing shows an end's join
-  now (the line isn't trimmed beforehand, and the debug view has no dots at line ends), and
-  crossings never were. A dry run of the accept on a scratch graph costs 0.1 ms a line: for the
-  selected or hovered run ("A dry run is cheap" in the conflation doc).
+- **Deferred** (Bryan, Dec 2): a preview of what an accept will do, built as a dry run of the
+  accept itself. Other "bring your own data" features first. Design in `backlog.md`, "Conflation:
+  preview what an accept will do".
 - **Open, for Bryan:** throw out lines of a few centimeters as bad input (not decided); the 10 ends
   in 349 lines that stop short of a road (left to the Issues pane for now); saving the shared-path
   rule (a sidewalk beside a `cycleway` with `foot=designated` is that path: 18 of 257 lines change)

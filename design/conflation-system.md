@@ -1655,7 +1655,8 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   - Before it's accepted, a whole new line is drawn and selected as it is in the dataset: it isn't
     trimmed to what its ends will join (a meter at most, where it goes past a way), and the debug
     view has no circle or dot at its ends. Cuts are as they were. Showing what an accept will do
-    is the dry run's job, which isn't built (below, "A dry run is cheap, and is the preview").
+    is the dry run's job, which isn't built (below, "A dry run is cheap, and is the preview";
+    deferred, with its design in `knowledge/backlog.md`).
 
   **What "the conflation keeps the finder" means.** `findEndJoin` answers "what is within reach
   of this end?". Two different things ask that:

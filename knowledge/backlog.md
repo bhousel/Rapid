@@ -365,6 +365,34 @@ the order people are likely to ask:
 - "Needs review" and the review queue were removed (Oct 26). If they come back, a candidate source is
   a `sameKeys` disagreement (same place and direction, different tags).
 
+## Conflation: preview what an accept will do
+Deferred by Bryan (Dec 2 2026): other "bring your own data" features come first. Since the
+validators join an accepted line, nothing shows beforehand where its ends will connect (the line
+isn't trimmed to its joins, and the debug view has no dots at line ends), and crossings were
+never shown.
+- **How:** run the accept action itself on a scratch copy of the stable graph
+  (`new Graph(stable)`, as `EditSystem.changes(action)` does), with the joins the inspector would
+  pass, and diff the result. Being the real accept, it can't disagree with what happens on click:
+  the trim, the end joins, the crossings, the other-side joins, autoconnect. About 0.1 ms a line,
+  0.2 ms more to validate what it changed. For the selected run, cached, and dropped on
+  `stablechange`.
+- **What it returns:** `{ way, endJoins, crossings, movedEnds, issues }`, from a function on
+  `RapidSystem` or beside `actionRapidAcceptFeature`.
+- **On the map** (`PixiLayerRapid`, for everyone, not only the debug view): the halo along the
+  line as it will be added, with a trimmed overshoot shown faint; a filled dot where an end reuses
+  a node and a ring where it makes one; a marker for each crossing node (a crossing apart from a
+  plain node); a tick where another way's end will move onto the new line.
+- **In the inspector:** a line under the accept button, like "Adds 23 m. Connects at both ends.
+  2 crossings (1 marked crossing reused). Leaves 1 warning: almost junction." The warnings that
+  would be left come from validating the scratch result: Bryan's worry that a user accepts and
+  then sees a list of warnings, answered before they click.
+- **To settle:** selection only to start, or hover too (cheap, but markers churn as the pointer
+  moves); whether to save and restore `context.sequences` around the dry run, so the preview's
+  entity IDs are the ones the accept will make (check first that nothing keys a cache on the `v`
+  counter, which rewinds with it); whether the inspector text is wanted; the cut-off stretches
+  drawn with "show already mapped" would give way to the preview for the selected run.
+- **Test:** an e2e test that selects a run, reads the preview, accepts, and checks they agree.
+
 ## Conflation / buffers follow-ups (beyond Step 3)
 - **The validators still ask `OsmService.isDataLoaded`, which is true before a tile's data is in
   the editor** (Dec 1): it goes by the request, and the data is parsed and then merged a slice at a
@@ -409,8 +437,7 @@ validators").
   obstacle.
 - **The Accept step as a list of validators**: every registered validator with an autofix,
   as switches, so an embedding app's own validators can fix on accept.
-- **A dry run as the preview of an accept**: the action on a scratch graph, 0.1 ms a line. Show
-  where a selected or hovered run will get nodes (crossings aren't shown before accepting today).
+- **A dry run as the preview of an accept**: see "Conflation: preview what an accept will do".
 
 ## Worker offloading — remaining opportunities
 - **PMTiles fetch+parse on worker** — PMTiles library owns its own HTTP Range requests via `Source.getBytes()`. Moving the `PMTiles` instance to the worker requires thinking through lifecycle (header caching, archive identity). Could write a custom `Source` adapter that delegates to `network.fetchRaw()` with Range headers. VectorTileService PMTiles path currently decodes protobuf on the main thread.
