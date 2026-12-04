@@ -137,6 +137,9 @@ async function buildData() {
     'fas-minus',
     'fas-palette',
     'fas-question',
+    'fas-right-left',
+    'fas-eye-dropper',
+    'fas-rotate',
     'fas-star',
     'fas-th-list',
     'fas-trash-can',
@@ -378,4 +381,3 @@ async function minifyJSON(filepath: string): Promise<void> {
   // console.log(styleText('greenBright', outpath));
   await Bun.write(outpath, JSON.stringify(contents));
 }
-

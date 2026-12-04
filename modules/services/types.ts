@@ -8,6 +8,7 @@ import type { Context } from '../Context.ts';
 import type { AbstractSystem } from '../core/AbstractSystem.ts';
 
 import type { EsriService } from './EsriService.ts';
+import type { FotoshiService } from './FotoshiService.ts';
 import type { GeoScribbleService } from './GeoScribbleService.ts';
 import type { KartaviewService } from './KartaviewService.ts';
 import type { KeepRightService } from './KeepRightService.ts';
@@ -41,6 +42,7 @@ export interface Services {
   [key: ServiceID]: AbstractSystem | undefined;
 
   esri?: EsriService;
+  fotoshi?: FotoshiService;
   geoscribble?: GeoScribbleService;
   kartaview?: KartaviewService;
   keepright?: KeepRightService;

@@ -1,4 +1,5 @@
 import { EsriService } from './EsriService.ts';
+import { FotoshiService } from './FotoshiService.ts';
 import { GeoScribbleService } from './GeoScribbleService.ts';
 import { KartaviewService } from './KartaviewService.ts';
 import { KeepRightService } from './KeepRightService.ts';
@@ -22,6 +23,7 @@ import type { ServiceConstructor } from './types.ts';
 
 export {
   EsriService,
+  FotoshiService,
   GeoScribbleService,
   KartaviewService,
   KeepRightService,
@@ -55,6 +57,7 @@ export const services: ServiceRegistry = {
 };
 
 services.available.set('esri', EsriService);
+services.available.set('fotoshi', FotoshiService);
 services.available.set('geoscribble', GeoScribbleService);
 services.available.set('kartaview', KartaviewService);
 services.available.set('keepright', KeepRightService);
