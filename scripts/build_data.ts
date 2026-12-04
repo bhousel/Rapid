@@ -138,6 +138,7 @@ async function buildData() {
     'fas-palette',
     'fas-question',
     'fas-right-left',
+    'fas-eye-dropper',
     'fas-rotate',
     'fas-star',
     'fas-th-list',

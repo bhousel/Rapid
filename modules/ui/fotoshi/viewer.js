@@ -1,6 +1,7 @@
 // @ts-check
 import { select as d3_select } from 'd3-selection';
 import { zoom as d3_zoom } from 'd3-zoom';
+import { closeFotoshiPhotoTypes } from './photo_types.js';
 
 /**
  * Provider-owned presentation with editor operations injected by the host.
@@ -178,10 +179,18 @@ export function createFotoshiViewer({ t, svgIcon, closeViewer }) {
       // of iD's map-panning bindings, and ignored while typing
       if (!state.photoKeysBound) {
           state.photoKeysBound = true;
+          document.addEventListener('pointerdown', event => {
+              if (state.isViewerOpen && event.target instanceof Element && !event.target.closest('.fotoshi-type-controls')) {
+                  closeFotoshiPhotoTypes(context.container(), false);
+              }
+          }, true);
           document.addEventListener('keydown', (e) => {
               if (!state.isViewerOpen) return;
               if (/^(draw-|add-)/.test(context.mode?.id || '')) return;
               if (e.key === 'Escape' && state.photoOcr?.cancel()) {
+                  e.preventDefault(); e.stopPropagation(); return;
+              }
+              if (e.key === 'Escape' && closeFotoshiPhotoTypes(context.container())) {
                   e.preventDefault(); e.stopPropagation(); return;
               }
               if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -197,14 +206,14 @@ export function createFotoshiViewer({ t, svgIcon, closeViewer }) {
 
               if (e.key === 'Tab') {
                   const dialog = context.container().select('.photoviewer .fotoshi-wrapper').node();
-                  const focusable = dialog instanceof HTMLElement && Array.from(dialog.querySelectorAll('button:not([disabled]), textarea:not([hidden]), a[href], [tabindex]:not([tabindex="-1"])')).filter(el => el instanceof HTMLElement);
+                  const focusable = dialog instanceof HTMLElement && Array.from(dialog.querySelectorAll('button:not([disabled]), input:not([disabled]), textarea:not([hidden]), a[href], [tabindex]:not([tabindex="-1"])')).filter(el => el instanceof HTMLElement && el.getClientRects().length);
                   if (focusable && focusable.length) {
                       const first = focusable[0];
                       const last = focusable[focusable.length - 1];
-                      if (e.shiftKey && document.activeElement === first) {
+                      if (e.shiftKey && document.activeElement === first && last instanceof HTMLElement) {
                           e.preventDefault();
                           last.focus();
-                      } else if (!e.shiftKey && document.activeElement === last) {
+                      } else if (!e.shiftKey && document.activeElement === last && first instanceof HTMLElement) {
                           e.preventDefault();
                           first.focus();
                       }

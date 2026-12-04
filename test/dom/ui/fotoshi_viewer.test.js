@@ -27,7 +27,8 @@ describe('Fotoshi viewer', () => {
     viewer.render($parent, image);
     expect($parent.select('.fotoshi-title').text()).toBe('Live OSM name');
     expect($parent.select('.fotoshi-photo-reference-warning p').text()).toBe('fotoshi.actions.photo_exists');
-    expect($parent.selectAll('.fotoshi-id-button').size()).toBe(1);
+    expect($parent.selectAll('.fotoshi-id-button:not([hidden])').size()).toBe(1);
+    expect($parent.select('.fotoshi-reference-link').attr('href')).toBe('https://fotoshi.com/place/feature-a');
     expect(context.systems.editor.perform).not.toHaveBeenCalled();
     entity.tags.name = 'Local edited name';
     viewer.render();
@@ -40,12 +41,33 @@ describe('Fotoshi viewer', () => {
     expect($parent.select('.fotoshi-title').text()).toBe('fotoshi.viewer.linked_feature');
   });
 
+  it('shows a flat checklist and navigates to a remaining photo when filtering', () => {
+    place.images = [
+      { oid: 'photo-a', scene_type: 'outdoor', photo_types: ['entrance'] },
+      { oid: 'photo-b', scene_type: 'indoor', photo_types: ['menu'] }
+    ];
+    viewer.render($parent, image);
+    $parent.select('.fotoshi-type-toggle').node().click();
+    const $inputs = $parent.selectAll('.fotoshi-type-list input');
+    expect($inputs.size()).toBe(4);
+    expect($inputs.nodes().every(input => input.checked)).toBe(true);
+    const uncheck = id => {
+      const input = $inputs.filter(option => option.id === id).node();
+      input.checked = false;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    uncheck('outdoor');
+    expect(context.systems.photos.selectPhoto).not.toHaveBeenCalled();
+    uncheck('entrance');
+    expect(context.systems.photos.selectPhoto).toHaveBeenCalledWith('fotoshi', 'photo-b');
+  });
+
   it('shows success for the linked photo and restores a real conflict after Undo', () => {
     entity.tags['image:fotoshi'] = 'photo-a';
     viewer.render($parent, image);
     expect($parent.selectAll('.fotoshi-photo-reference-warning').size()).toBe(0);
     const $photo = $parent.selectAll('.fotoshi-id-button').filter(d => d.id === 'photo');
-    expect($photo.text()).toBe('fotoshi.actions.has_photo');
+    expect($photo.attr('aria-label')).toBe('fotoshi.actions.has_photo');
     expect($photo.property('disabled')).toBe(true);
     entity.tags['image:fotoshi'] = 'different-photo';
     viewer.render();

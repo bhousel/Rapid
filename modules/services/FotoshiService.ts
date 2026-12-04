@@ -14,6 +14,8 @@ export interface FotoshiSourceImage {
   loc?: Vec2;
   compass_angle?: number | null;
   location_source?: string;
+  scene_type?: string | null;
+  photo_types?: string[];
   captured_at?: string;
   username?: string;
   creator_name?: string;

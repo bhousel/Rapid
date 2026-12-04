@@ -28,8 +28,8 @@ export function createFotoshiMappingCard({ t, svgIcon, onEdit, ocrEndpoint }) {
           const status = association.loadError ? t('fotoshi.viewer.load_failed') : loading ? t('fotoshi.viewer.loading') : null;
           $subtitle.text(viewerSubtitle(association.tagString, [source, status].filter(Boolean).join(': ')));
       } else if (association.kind === 'osm') {
-          $title.text(association.name || t('fotoshi.viewer.linked_feature'));
-          $subtitle.text(viewerSubtitle(association.tagString, [t('fotoshi.viewer.in_osm'), association.ref].filter(Boolean).join(': ')));
+          $title.text(association.name ?? '').property('hidden', !association.name);
+          $subtitle.text(association.tagString ?? '');
       } else if (association.kind === 'fotoshi') {
           $title.text(place.name || t('fotoshi.viewer.fotoshi_place'));
           $subtitle.text(viewerSubtitle(
@@ -49,6 +49,7 @@ export function createFotoshiMappingCard({ t, svgIcon, onEdit, ocrEndpoint }) {
           $subtitle.text(viewerSubtitle([detail, overture].filter(Boolean).join(' · '), tagString(place)) || t('fotoshi.viewer.no_tags'));
       }
 
+      if (association.kind !== 'osm') $title.property('hidden', false);
       $title.attr('title', $title.text());
 
   }
@@ -112,6 +113,7 @@ export function createFotoshiMappingCard({ t, svgIcon, onEdit, ocrEndpoint }) {
           .append('div')
           .attr('class', 'fotoshi-note');
 
+      $body.append('div').attr('class', 'fotoshi-reference-ids');
       const $footer = $body.append('div').attr('class', 'fotoshi-viewer-footer');
       // Same report glyph as Fotoshi web; reports are submitted only on the website.
       $footer.append('a')

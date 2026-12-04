@@ -33,6 +33,7 @@ test('hosted Fotoshi review and OCR controls retain their layout, actions and Un
   const viewer = page.locator('.fotoshi-wrapper');
   await expect(viewer).toBeVisible();
   await expect(viewer.locator('.fotoshi-title')).toHaveText('Live OSM fixture');
+  await expectActionGlyph(viewer.getByRole('button', { name: 'Tag this Fotoshi feature ID on the linked map feature' }), '#fas-eye-dropper');
   const beforeIds = await viewer.boundingBox();
   await viewer.getByRole('button', { name: /^copy: Photo ID$/i }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('fixture-photo-a');
@@ -62,7 +63,7 @@ test('hosted Fotoshi review and OCR controls retain their layout, actions and Un
     const features = rapidContext.systems.gfx.scene.layers.get('fotoshi').features;
     return ['fixture-photo-a', 'fixture-photo-b'].map(id => features.get('fotoshi-photo-' + id)?.style?.viewfield?.color);
   })).toEqual([0x57f21e, 0xffd400]);
-  const photoCopy = viewer.locator('.fotoshi-photo-reference-copy button');
+  const photoCopy = viewer.getByRole('button', { name: /^copy: Photo ID$/i });
   await expectActionGlyph(photoCopy, '#rapid-operation-copy');
   await photoCopy.click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('fixture-photo-a');

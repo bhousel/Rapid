@@ -7,6 +7,8 @@ import { fotoshiNearbyMatch } from '../fotoshi/duplicates.ts';
 import { fotoshiSuggestedTags } from '../fotoshi/suggestions.js';
 import { fotoshiOvertureTags } from '../fotoshi/overture.js';
 import { ocrLabels } from '../fotoshi/ocr.js';
+import { fotoshiPhotoTypeOptions, fotoshiPhotosByType } from '../fotoshi/photo_types.js';
+import { uiFotoshiPhotoTypes } from './fotoshi/photo_types.js';
 import { OsmNode } from '../data/OsmNode.ts';
 import { selection } from 'd3-selection';
 import { zoomIdentity } from 'd3-zoom';
@@ -28,6 +30,7 @@ export class UiFotoshiViewer {
   protected _ui: ReturnType<typeof createHostedFotoshiUI>;
   protected _adapter: FotoshiViewerBridge;
   protected _evidence: string[] | null;
+  protected _photoTypes: Set<string> | null = null;
   protected _picking: boolean;
   protected _loadingEntity: string | null;
   protected _drawing: { mode: { id: string; defaultTags: OsmTags }; previous: OsmTags } | null;
@@ -100,7 +103,7 @@ export class UiFotoshiViewer {
     this.$parent = $parent;
     const changedImage = this._image?.id !== image.id;
     if (this._image?.props.placeID !== image.props.placeID) {
-      this._evidence = null; this._clearDuplicate(); this._picking = false; this._photoConflict = null;
+      this._evidence = null; this._photoTypes = null; this._clearDuplicate(); this._picking = false; this._photoConflict = null;
     }
     this._image = image;
     if (this._evidence && !this._evidence.includes(image.id)) this._evidence = null;
@@ -115,7 +118,6 @@ export class UiFotoshiViewer {
       isFotoshiPreview: true
     });
     const $wrap: D3Selection = context.container().select('.fotoshi-wrapper');
-    this._ui.uiFotoshiReferenceIds($wrap, current);
     this._refreshOcrLabels();
     $wrap.on('pointerdown.fotoshi pointerup.fotoshi click.fotoshi dblclick.fotoshi', (event: Event) => event.stopPropagation());
     const entityID = source.osm_type && source.osm_id ? source.osm_type.slice(0, 1) + source.osm_id : null;
@@ -123,15 +125,25 @@ export class UiFotoshiViewer {
     const entity = entityID ? graph?.hasEntity(entityID) : undefined;
     const tags = entity?.tags ?? (entityID ? {} : { ...source.tags?.secondary, ...source.tags?.primary });
     const preset = entity && graph ? schema?.match(entity, graph) : fotoshiPreset(schema, tags, source.loc);
-    const tagString = Object.keys(preset?.props.tags ?? source.tags?.primary ?? {}).filter(key => tags[key] && key !== 'name').map(key => key + '=' + tags[key]).join(' · ');
+    const tagString = Object.keys(preset?.props.tags ?? source.tags?.primary ?? {})
+      .filter(key => tags[key] && key !== 'name' && key !== 'brand' && !key.startsWith('brand:'))
+      .map(key => key + '=' + tags[key]).join(' · ');
     this._ui.uiFotoshiMappingHeading($wrap, place, {
       kind: entity ? 'osm' : entityID ? 'osm-unloaded' : source.overture_id ? 'overture' : 'fotoshi',
       ref: entityID ? (entityID[0] === 'n' ? 'node' : entityID[0] === 'w' ? 'way' : 'relation') + '/' + entityID.slice(1) : '',
-      name: entity ? (l10n.displayName(entity.tags) || preset?.name) : undefined, tagString, icon: preset?.props.icon ?? 'maki-marker'
+      name: entity ? l10n.displayName(entity.tags) : undefined, tagString, icon: preset?.props.icon ?? 'maki-marker'
     });
     this._renderActions($wrap, entity, entityID);
     this._ui.uiFotoshiAttribution($wrap.select('.fotoshi-attribution'), current);
-    const gallery = this._evidence ? place.images.filter(value => this._evidence!.includes(value.id)) : place.images;
+    const gallery = this._gallery(place);
+    uiFotoshiPhotoTypes($wrap, place, this._evidence ? [] : fotoshiPhotoTypeOptions(place), this._photoTypes,
+      (types: Set<string> | null) => {
+        this._photoTypes = types;
+        const filtered = this._gallery(place);
+        if (filtered.length && !filtered.some(photo => photo.id === image.id)) photos.selectPhoto('fotoshi', filtered[0].id);
+        else this.render();
+      }, !gallery.length, (key: string) => l10n.t(key));
+    $wrap.classed('fotoshi-no-matching-photos', !gallery.length);
     this._ui.uiFotoshiFilmstrip($wrap, current, (id: string) => photos.selectPhoto('fotoshi', id), gallery);
     $wrap.selectAll('.fotoshi-nav').classed('hide', gallery.length < 2);
     if (changedImage) {
@@ -155,7 +167,9 @@ export class UiFotoshiViewer {
     const clearEvidence = () => {
       if (!this._evidence) return;
       this._evidence = null;
-      this._ui.uiFotoshiFilmstrip($wrap, current, (id: string) => photos.selectPhoto('fotoshi', id), place.images);
+      const gallery = this._gallery(place);
+      if (gallery.length && !gallery.some(photo => photo.id === image.id)) photos.selectPhoto('fotoshi', gallery[0].id);
+      else this.render();
     };
     this._ui.uiFotoshiSuggestions($wrap.select('.fotoshi-body'), place, entity, accept,
       (ids: string[]) => { this._evidence = ids; if (!ids.includes(image.id) && ids[0]) photos.selectPhoto('fotoshi', ids[0]); else this.render(); }, clearEvidence);
@@ -187,8 +201,9 @@ export class UiFotoshiViewer {
     let creationHint = '';
     $wrap.select('.fotoshi-note').classed('fotoshi-create-hint', false);
     const $actions: D3Selection = $wrap.select('.fotoshi-card-actions').classed('fotoshi-actions-row', true);
+    const $references: D3Selection = $wrap.select('.fotoshi-reference-ids');
     if (entity) {
-      $actions.selectAll('button:not(.fotoshi-id-button):not(.fotoshi-tag-action)').remove();
+      $actions.selectAll('*').remove();
       const attach = (key: string, value: string) => {
         const latest = editor?.staging.graph.hasEntity(entity.id);
         if (!latest || !editor || key === 'fotoshi' && hasFotoshiPhotoTag(latest.tags)) return;
@@ -196,8 +211,9 @@ export class UiFotoshiViewer {
         editor.perform(actionChangeTags(latest.id, { ...latest.tags, [key]: values.join(';') }));
         editor.commit({ stringID: 'fotoshi.attach_annotation' });
       };
-      this._ui.uiFotoshiIdActions($actions, entity, current, () => attach('fotoshi', current.id), () => attach('ref:fotoshi', current.place.fid));
+      this._ui.uiFotoshiIdActions($references, entity, current, () => attach('fotoshi', current.id), () => attach('ref:fotoshi', current.place.fid));
     } else {
+      this._ui.uiFotoshiIdActions($references, null, current);
       $actions.selectAll('*').remove();
       if (entityID) {
         $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-solid').text(l10n.t('fotoshi.actions.load_linked'))
@@ -296,14 +312,21 @@ export class UiFotoshiViewer {
     this.render();
   }
 
+  protected _gallery(place: FotoshiViewerPlace): FotoshiGalleryPhoto[] {
+    const evidence = this._evidence;
+    return evidence ? place.images.filter(value => evidence.includes(value.id)) : fotoshiPhotosByType(place, this._photoTypes);
+  }
+
   /**
    * Wrap inside the gallery or selected evidence subset.
    * @param delta - Navigation direction
    */
   protected _stepPhoto(delta: number): void {
     const photos = this._context.systems.photos!;
-    const images = this._state.selectedImage?.place.images.filter(value => !this._evidence || this._evidence.includes(value.id)) ?? [];
+    const place = this._state.selectedImage?.place;
+    const images = place ? this._gallery(place) : [];
     const index = images.findIndex(value => value.id === this._image?.id);
+    if (index < 0 || images.length < 2) return;
     const next = images[(index + delta + images.length) % images.length];
     if (next) photos.selectPhoto('fotoshi', next.id);
   }
@@ -372,6 +395,7 @@ export class UiFotoshiViewer {
     this._state.isViewerOpen = false;
     this._picking = false;
     this._evidence = null;
+    this._photoTypes = null;
     this._clearDuplicate();
     this._restoreDrawingDefaults();
     this._state.photoOcr?.cancel();
