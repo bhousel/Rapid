@@ -17,10 +17,10 @@ Systems, startup, workers, the upload flow, and what a validator is. Items plann
 Measured on reloads of the dev build, with NSI split into idle tasks (see `completed.md`):
 - `Matcher.buildMatchIndex` (name-suggestion-index) is one pass over all 50,394 items, 0.3 to 0.7 s.
   It can't be split from outside (it returns early once built); NSI's `Matcher` would need a way to
-  add categories to the index a batch at a time.
+  add categories to the index a batch at a time. osmlab/name-suggestion-index#13266.
 - Location sets: every locationSet is resolved as it's registered, with polygon unions (polyclip,
   BigNumber): 0.13 s for the core presets, about 0.3 s in `buildLocationIndex` and more in NSI's
-  `schema.merge`. Resolving them lazily would be a change in location-conflation.
+  `schema.merge`. Resolving them only to get their areas is the cost: rapideditor/location-conflation#89.
 - NSI's `schema.merge` is still 0.43 s (constructing 41,333 presets, `_schemaChanged`).
 - The core schema merge, 0.2 to 0.3 s, and the NSI files arriving from the worker (structured clone
   of about 22 MB of JSON), 0.3 to 0.55 s.
