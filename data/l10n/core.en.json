@@ -2255,6 +2255,9 @@
         "report": "Report",
         "view_on_fotoshi": "View on Fotoshi",
         "dialog_label": "Fotoshi photo viewer",
+        "ids": "IDs",
+        "photo_id": "Photo ID",
+        "place_id": "Place ID",
         "photo_number": "Photo {number}"
       },
       "actions": {
@@ -2286,7 +2289,7 @@
         "loading": "Loading the linked OSM feature so it can be selected and edited.",
         "already_linked": "This place is already linked to OSM. Load the feature to select or edit it.",
         "picking": "Click the feature on the map to link this photo to it. Press Esc to cancel.",
-        "create_point": "Creates a point with these tags. Review before saving.",
+        "create_point": "Creates a point with these tags.",
         "create_line": "Trace the line on the map; these tags will be applied.",
         "create_area": "Trace the area on the map; these tags will be applied."
       },

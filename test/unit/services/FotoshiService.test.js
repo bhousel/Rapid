@@ -83,4 +83,20 @@ describe('FotoshiService', () => {
     await service.selectImageAsync('photo-a');
     expect(rendered).toBe(false);
   });
+
+  it('can link to a different entity after undoing a created place', () => {
+    service.cachePlace({ ...place(), images: [place().preview] }, true);
+    let target = 'n-1';
+    context.systems.editor = { staging: { graph: { hasEntity: id => id === target ? { tags: { fotoshi: 'photo-a' } } : undefined } } };
+    service.rememberLocalLink('feature-a', target);
+    target = null;
+    service._reconcileLocalLinks();
+    expect(service.getPlace('feature-a').osm_id).toBeUndefined();
+    target = 'n-2';
+    service.rememberLocalLink('feature-a', target);
+    expect(service.getPlace('feature-a').osm_id).toBe('-2');
+    target = null;
+    service._reconcileLocalLinks();
+    expect(service.getPlace('feature-a').osm_id).toBeUndefined();
+  });
 });

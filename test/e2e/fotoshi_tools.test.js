@@ -33,6 +33,18 @@ test('hosted Fotoshi review and OCR controls retain their layout, actions and Un
   const viewer = page.locator('.fotoshi-wrapper');
   await expect(viewer).toBeVisible();
   await expect(viewer.locator('.fotoshi-title')).toHaveText('Live OSM fixture');
+  const beforeIds = await viewer.boundingBox();
+  await viewer.locator('.fotoshi-reference-ids summary').click();
+  await expect(viewer.locator('.fotoshi-reference-id-panel')).toBeVisible();
+  const idsPanel = await viewer.locator('.fotoshi-reference-id-panel').boundingBox();
+  expect(idsPanel.x).toBeGreaterThanOrEqual(beforeIds.x);
+  expect(idsPanel.x + idsPanel.width).toBeLessThanOrEqual(beforeIds.x + beforeIds.width);
+  await viewer.getByRole('button', { name: /^copy: Photo ID$/i }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('fixture-photo-a');
+  await viewer.getByRole('button', { name: /^copy: Place ID$/i }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('fixture-feature');
+  expect(Math.abs((await viewer.boundingBox()).height - beforeIds.height)).toBeLessThanOrEqual(1);
+  await viewer.locator('.fotoshi-reference-ids summary').click();
   await expect(viewer.locator('.fotoshi-stage')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
   await page.evaluate(() => {
     const context = rapidContext, editor = context.systems.editor;
@@ -183,6 +195,8 @@ test('new-place creation and linking use native Undo and respect scope visibilit
     return node.id;
   });
   await expect.poll(() => page.evaluate(id => rapidContext.systems.editor.staging.graph.entity(id).tags.fotoshi, targetID)).toBe('new-photo');
+  await expect(viewer.locator('.fotoshi-photo-reference-warning')).toHaveCount(0);
+  await expect(viewer.getByRole('button', { name: 'Photo ID added', exact: true })).toBeDisabled();
   await page.evaluate(() => rapidContext.systems.editor.undo());
   expect(await page.evaluate(id => rapidContext.systems.editor.staging.graph.entity(id).tags.fotoshi, targetID)).toBeUndefined();
   await waitForIdle(page);

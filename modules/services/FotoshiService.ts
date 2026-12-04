@@ -219,7 +219,7 @@ export class FotoshiService extends AbstractSystem {
   public rememberLocalLink(placeID: string, entityID: string): void {
     const original = this.getPlace(placeID);
     if (!original) return;
-    if (!this._localLinks.has(placeID)) this._localLinks.set(placeID, { original, entityID });
+    this._localLinks.set(placeID, { original: this._localLinks.get(placeID)?.original ?? original, entityID });
     this._reconcileLocalLinks();
   }
 

@@ -115,6 +115,7 @@ export class UiFotoshiViewer {
       isFotoshiPreview: true
     });
     const $wrap: D3Selection = context.container().select('.fotoshi-wrapper');
+    this._ui.uiFotoshiReferenceIds($wrap, current);
     this._refreshOcrLabels();
     $wrap.on('pointerdown.fotoshi pointerup.fotoshi click.fotoshi dblclick.fotoshi', (event: Event) => event.stopPropagation());
     const entityID = source.osm_type && source.osm_id ? source.osm_type.slice(0, 1) + source.osm_id : null;
@@ -183,6 +184,8 @@ export class UiFotoshiViewer {
     const schema = this._context.systems.schema;
     const current = this._state.selectedImage;
     if (!current) return;
+    let creationHint = '';
+    $wrap.select('.fotoshi-note').classed('fotoshi-create-hint', false);
     const $actions: D3Selection = $wrap.select('.fotoshi-card-actions').classed('fotoshi-actions-row', true);
     if (entity) {
       $actions.selectAll('button:not(.fotoshi-id-button):not(.fotoshi-tag-action)').remove();
@@ -210,13 +213,15 @@ export class UiFotoshiViewer {
           return;
         }
         const geometry = fotoshiCreationGeometry(fotoshiPreset(schema, { ...current.place.tags?.secondary, ...current.place.tags?.primary }, current.place.loc));
+        if (geometry === 'point') creationHint = l10n.t('fotoshi.notes.create_point');
         $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-solid').call(this._icon('#rapid-icon-' + geometry, 'fotoshi-add-icon')).on('click', () => this._addPlace())
           .append('span').text(l10n.t('fotoshi.actions.' + (geometry === 'point' ? 'add_to_osm' : geometry === 'line' ? 'draw_line' : 'draw_area')));
         $actions.append('button').attr('class', 'fotoshi-button fotoshi-button-outline').text(l10n.t(this._picking ? 'fotoshi.actions.cancel' : 'fotoshi.actions.link_existing'))
           .on('click', () => { this._picking = !this._picking; this.render(); });
       }
     }
-    $wrap.select('.fotoshi-note').text(this._picking ? l10n.t('fotoshi.notes.picking') : '');
+    $wrap.select('.fotoshi-note').classed('fotoshi-create-hint', !this._picking && !!creationHint)
+      .text(this._picking ? l10n.t('fotoshi.notes.picking') : creationHint);
     const conflict = this._photoConflict && editor?.staging.graph.hasEntity(this._photoConflict.id);
     if (!entity && conflict && hasFotoshiPhotoTag(conflict.tags)) {
       this._ui.uiFotoshiPhotoReferenceWarning($actions, conflict.tags, current);

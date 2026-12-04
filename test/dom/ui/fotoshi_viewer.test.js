@@ -40,6 +40,35 @@ describe('Fotoshi viewer', () => {
     expect($parent.select('.fotoshi-title').text()).toBe('fotoshi.viewer.linked_feature');
   });
 
+  it('shows success for the linked photo and restores a real conflict after Undo', () => {
+    entity.tags['image:fotoshi'] = 'photo-a';
+    viewer.render($parent, image);
+    expect($parent.selectAll('.fotoshi-photo-reference-warning').size()).toBe(0);
+    const $photo = $parent.selectAll('.fotoshi-id-button').filter(d => d.id === 'photo');
+    expect($photo.text()).toBe('fotoshi.actions.has_photo');
+    expect($photo.property('disabled')).toBe(true);
+    entity.tags['image:fotoshi'] = 'different-photo';
+    viewer.render();
+    expect($parent.selectAll('.fotoshi-photo-reference-warning').size()).toBe(1);
+  });
+
+  it('copies current photo and place IDs using the shared copy control', async () => {
+    const previous = navigator.clipboard;
+    const writeText = mock(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      viewer.render($parent, image);
+      const $buttons = $parent.selectAll('.fotoshi-reference-id-row button');
+      expect($buttons.size()).toBe(2);
+      $buttons.nodes()[0].click();
+      $buttons.nodes()[1].click();
+      await Promise.resolve();
+      expect(writeText.mock.calls.map(call => call[0])).toEqual(['photo-a', 'feature-a']);
+      expect($buttons.nodes().every(button => button.dataset.state === 'copy')).toBe(true);
+      expect(context.systems.editor.perform).not.toHaveBeenCalled();
+    } finally { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: previous }); }
+  });
+
   it('relocalizes mounted controls without replacing OCR text or undo history', () => {
     viewer.render($parent, image);
     const textarea = $parent.select('.fotoshi-ocr-text').node();
