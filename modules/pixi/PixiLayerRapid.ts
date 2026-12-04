@@ -247,6 +247,20 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
 
   /**
+   * Lets a dataset's feature forget what drawing and matching computed for its shape, once the layer
+   * has forgotten its features (see `AbstractPixiLayer._trimData`): about 2.2 KB a building, which
+   * stayed forever before (Dec 2026). A feature from a file or Esri has a geometry of its own; one
+   * from MapWithAI is an OSM entity, whose shape is its dataset's graph's, so it's left alone.
+   * @param data - The data
+   */
+  protected override _trimData(data: AbstractData): void {
+    if (data instanceof GeoJSONData) {
+      data.geoms.trim();
+    }
+  }
+
+
+  /**
    * Whether a pass would gather a feature's data in the cull box (see `AbstractPixiLayer.cullLater`):
    * if any feature of its data reaches in (a road from MapWithAI is an OSM entity, whose shape is
    * its dataset's graph's, and one part), and a road's end while any road of its does, as a pass

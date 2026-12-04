@@ -896,7 +896,10 @@ Then, each measured on its own:
   rings are plain arrays: V8 makes a small `Float64Array` about twice as slowly as the pairs, and
   most ways have a handful of nodes. On the Surface, after a glide in Seattle, 4 MB less heap for
   32,600 way coordinates (about 130 B each); the merge wasn't measurably faster (see
-  `graphics-system-log.md`, "Way shapes, flat").
+  `graphics-system-log.md`, "Way shapes, flat"). *Dec 4:* a LineString's or Polygon's part makes its
+  world and local frames when either is first read (its `worldExtent` is made with it, from the
+  original extent), and `trim()` lets a dataset's feature forget them once it's out of view (see
+  "Memory" in `dataset-flow.md`).
 - **Which graphs to validate, now that step 9 has landed:** since any graph is answered correctly, should validation
   check the graph captured when a round starts, instead of following the current stable? That graph
   would live through rebases, so step 8's rule (section 5) would need it brought up to date too, or

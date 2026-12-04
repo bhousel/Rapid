@@ -100,7 +100,7 @@ at startup, Rapid used to freeze for 8.5 s: 1.2 s to parse the file, 3.7 s to ke
 
 Still to do: memory (below).
 
-### Memory (measured Dec 4 2026, not built yet)
+### Memory (measured Dec 4 2026; 1 and 2 built)
 
 The 448 MB file's 440,096 buildings took 1.13 GB, about 2.6 KB each; 880,192 took 3.8 GB of the tab's
 4.4 GB. Measured on 81,713 of them in Chrome (heap after a GC, per building; a building has 7.8
@@ -141,6 +141,19 @@ What could be done, the most first:
 
 1, 3 and 4 together would take a building as it's loaded from about 2.2 KB to about 1.1 KB, and 2
 keeps what drawing and matching add from growing without end.
+
+**Built, 1 and 2** (Dec 4 2026):
+- A LineString's or Polygon's part makes only its world extent with it (`GeometryPart.worldExtent`),
+  and its world and local frames the first time either is read. `Geometry` builds its extent from
+  the parts' `worldExtent`. A building as loaded went from 2,179 to 1,791 bytes; the 440,096
+  buildings and their cache items from 1.13 GB to 826 MB.
+- `GeometryPart.trim()` (and `Geometry.trim()`) forgets the frames, what came from them, the coverage
+  boxes and the original GeoJSON form. `AbstractPixiLayer` destroys a feature that has gone unseen for
+  a while; when that was the last of its data's features, `_trimData()` is called, and
+  `PixiLayerRapid` trims a dataset's `GeoJSONData` (not MapWithAI's OSM entities, whose geometry
+  belongs to their graph). A building that was drawn and matched, then trimmed, is back to 1,806
+  bytes (from 3.6 KB). After loading, 4,767 of the buildings had frames (the ones near the view);
+  after panning 40 screens east, 860.
 
 ### A GeoJSON file is read as a stream, in a worker (Dec 4 2026)
 

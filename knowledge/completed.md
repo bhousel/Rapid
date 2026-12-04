@@ -27,6 +27,11 @@ All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not rea
   thread was slower than parsing the whole file there. `WorkerSystem.dispatch` takes an `affinity`
   key, so a stream's requests all go to the worker that holds it. The Add Dataset bar fills by the
   bytes read. Design: "A GeoJSON file is read as a stream, in a worker" in `design/dataset-flow.md`.
+- **A geometry's frames are made when they're read, and a dataset's are dropped out of view** (Dec 4)
+  — a LineString's or Polygon's part makes only its world extent with it, so the county's 440,096
+  buildings take 826 MB instead of 1.13 GB. What drawing and matching computed (+2.2 KB a building)
+  used to stay forever; now `PixiLayerRapid` trims a feature's geometry once the layer has forgotten
+  it. Design: "Memory" in `design/dataset-flow.md`.
 
 - **Points are matched** (Dec 3, rollout step 8) — four default rules: an address is mapped if OSM
   has the same number and street within 50 m, on a node or an area; anything else if OSM has the

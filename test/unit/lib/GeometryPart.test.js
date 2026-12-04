@@ -290,6 +290,71 @@ describe('GeometryPart', () => {
   });
 
 
+  describe('frames made when first read', () => {
+    const building = {
+      type: 'Polygon',
+      coordinates: [[ [-75.281, 40.246], [-75.2805, 40.246], [-75.2805, 40.2464], [-75.281, 40.2464], [-75.281, 40.246] ], [ [-75.2808, 40.2461], [-75.2807, 40.2461], [-75.2807, 40.2462], [-75.2808, 40.2461] ]]
+    };
+
+    it('makes only the world extent with the part, the same as the world frame\'s', () => {
+      const part = new Rapid.GeometryPart(context);
+      part.setData(building);
+      assert.isNull(part._world);
+      assert.isNull(part._local);
+
+      // the extent of the outer ring's projected coordinates
+      const projected = building.coordinates[0].map(loc => Rapid.sdk.projWgs84ToWorld(loc));
+      const xs = projected.map(p => p[0]);
+      const ys = projected.map(p => p[1]);
+      assert.deepEqual(part.worldExtent.min, [Math.min(...xs), Math.min(...ys)]);
+      assert.deepEqual(part.worldExtent.max, [Math.max(...xs), Math.max(...ys)]);
+
+      assert.strictEqual(part.world.extent, part.worldExtent);
+      assert.isOk(part._world);
+      assert.isOk(part._local);
+      assert.deepEqual(part.world.flat[0].slice(0, 2), projected[0]);
+    });
+
+    it('a Geometry is made without making its parts\' frames', () => {
+      const geoms = new Rapid.Geometry(context);
+      geoms.setData({ type: 'Feature', properties: {}, geometry: building });
+      assert.isNull(geoms.parts[0]._world);
+      assert.isOk(geoms.world.extent.equals(geoms.parts[0].worldExtent));
+    });
+
+    it('forgets the frames and what came from them when trimmed, and makes the same again', () => {
+      const part = new Rapid.GeometryPart(context);
+      part.setData(building);
+      const world = part.world;
+      const flat = part.local.flat;
+      const poi = part.world.poi;
+      const surround = part.local.surround;
+      const coverage = part.computeCoverage(5);
+
+      part.trim();
+      assert.isNull(part._world);
+      assert.isNull(part._local);
+      assert.strictEqual(world.poi, poi);   // (a frame that was handed out is left as it was)
+
+      assert.notStrictEqual(part.world, world);
+      assert.deepEqual(part.local.flat, flat);
+      assert.deepEqual(part.world.poi, poi);
+      assert.deepEqual(part.local.surround, surround);
+      assert.deepEqual(part.computeCoverage(5), coverage);
+      assert.strictEqual(part.worldExtent, world.extent);   // (the extent stays)
+    });
+
+    it('a point\'s frames are made with it, and trimming leaves them', () => {
+      const part = new Rapid.GeometryPart(context);
+      part.setData({ type: 'Point', coordinates: [-75.28, 40.24] });
+      const world = part._world;
+      assert.isOk(world);
+      part.trim();
+      assert.strictEqual(part.world, world);
+    });
+  });
+
+
   describe('lazy derived products', () => {
     const square = {
       type: 'Polygon',

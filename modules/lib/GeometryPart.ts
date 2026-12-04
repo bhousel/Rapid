@@ -156,6 +156,14 @@ class OrigFrame implements GeometryPartOrigData {
     }
     return this._geojson;
   }
+
+  /**
+   * Forgets the GeoJSON form, which is made again when it's read (see `GeometryPart.trim`).
+   */
+  public trim(): void {
+    this._coords = UNSET;
+    this._geojson = UNSET;
+  }
 }
 
 
@@ -515,6 +523,12 @@ class WorldFrame implements GeometryPartWorldData {
  * - `orig`  - Original GeoJSON Geometry data (in WGS84 lon,lat)
  * - `world` - Projected world coordinate data (world z16, range 0..16,777,216)
  * - `local` - Projected local coordinate data (relative to `world.origin`)
+ * - `worldExtent` - The world frame's extent, without making the frame
+ *
+ * A LineString's or a Polygon's `world` and `local` frames are made the first time either is read,
+ * and kept until `trim()`: most of a big dataset is never drawn or matched, and the frames were
+ * about 500 bytes of a building's 1.2 KB `Geometry` (Dec 2026). Only the world extent is made with
+ * the part, from the original extent: the projection keeps its corners (see `update`).
  *
  * A LineString or a Polygon keeps each frame's rings flat (`flat`, `[x, y, x, y, …]`), and makes
  * the coordinate pairs that GeoJSON has (`coords`, `outer`) only when they're first read. A pair
@@ -529,10 +543,13 @@ export class GeometryPart {
   public context: Context;
   /** Original data, in WGS84 coordinates (longitude, latitude - [0,0] is Null Island) */
   public orig: GeometryPartOrigData | null;
-  /** Projected data, in "world coordinates" (EPSG:3857, prescaled to z16, range 0..16,777,216) */
-  public world: GeometryPartWorldData | null;
-  /** Local coordinate data (also EPSG:3857, but relative to `world.origin`) */
-  public local: GeometryPartLocalData | null;
+
+  /** The world frame, once it's made (see `world`) */
+  protected _world: GeometryPartWorldData | null;
+  /** The local frame, once it's made (see `local`) */
+  protected _local: GeometryPartLocalData | null;
+  /** The world frame's extent, made with the part (see `worldExtent`) */
+  protected _worldExtent: Extent | null;
 
   /** One of 'Point', 'LineString', 'Polygon' (kept so asking doesn't make `orig.geojson`) */
   protected _type: SingularGeometryType | undefined;
@@ -548,8 +565,9 @@ export class GeometryPart {
   public constructor(context: Context) {
     this.context = context;
     this.orig = null;
-    this.world = null;
-    this.local = null;
+    this._world = null;
+    this._local = null;
+    this._worldExtent = null;
     this._type = undefined;
     this._coverage = null;
     this._coverageRadius = 0;
@@ -571,8 +589,9 @@ export class GeometryPart {
    */
   public reset(): void {
     this.orig = null;
-    this.world = null;
-    this.local = null;
+    this._world = null;
+    this._local = null;
+    this._worldExtent = null;
     this._type = undefined;
     this._coverage = null;
     this._coverageRadius = 0;
@@ -608,6 +627,60 @@ export class GeometryPart {
    */
   public get type(): SingularGeometryType | undefined {
     return this._type;
+  }
+
+  /**
+   * Projected data, in "world coordinates" (EPSG:3857, prescaled to z16, range 0..16,777,216).
+   * A LineString's or a Polygon's is made the first time it's read (see `_makeFrames`).
+   * @return The world frame, or `null` if there's no data
+   */
+  public get world(): GeometryPartWorldData | null {
+    if (!this._world) this._makeFrames();
+    return this._world;
+  }
+  public set world(val: GeometryPartWorldData | null) {
+    this._world = val;
+  }
+
+  /**
+   * Local coordinate data (also EPSG:3857, but relative to `world.origin`).
+   * A LineString's or a Polygon's is made the first time it's read (see `_makeFrames`).
+   * @return The local frame, or `null` if there's no data
+   */
+  public get local(): GeometryPartLocalData | null {
+    if (!this._local) this._makeFrames();
+    return this._local;
+  }
+  public set local(val: GeometryPartLocalData | null) {
+    this._local = val;
+  }
+
+  /**
+   * The extent of the outer ring in world coordinates, the same as `world.extent`, without making the
+   * world frame. For what only needs to know where the part is (an index, a cull box).
+   * @return The extent, or `null` if there's no data
+   * @readonly
+   */
+  public get worldExtent(): Extent | null {
+    return this._worldExtent;
+  }
+
+
+  /**
+   * Forgets what can be worked out again from the original coordinates: the world and local frames
+   * and everything derived from them (pole of inaccessability, surrounding rectangle, …), the
+   * coverage boxes, and the original GeoJSON form. They're made again when they're next read.
+   * For a feature that has gone out of view, so that what drawing and matching added doesn't stay
+   * forever (+1.4 KB and +0.8 KB for a building, Dec 2026). Nothing is changed: whoever still holds
+   * a frame or an array keeps it.
+   */
+  public trim(): void {
+    if (!(this.orig instanceof OrigFrame)) return;   // (a point's frames are made with it, and small)
+    this.orig.trim();
+    this._world = null;
+    this._local = null;
+    this._coverage = null;
+    this._coverageRadius = 0;
   }
 
 
@@ -693,11 +766,12 @@ export class GeometryPart {
 
 
   /**
-   * This converts original source data from WGS84 coordinates to world coordinates,
-   * computing `world` and `local` caches and supporting geometry data structures.
+   * This converts original source data from WGS84 coordinates to world coordinates.
+   * A point's frames are made now. A LineString's or a Polygon's world extent is made now, and its
+   * frames when they're first read (`_makeFrames`).
    */
   public update(): void {
-    if (!this.orig || this.world) return;  // can't do it, or done already
+    if (!this.orig || this._worldExtent) return;  // can't do it, or done already
 
     const type = this.type;
 
@@ -705,7 +779,7 @@ export class GeometryPart {
     if (type === 'Point') {
       const coords = projWgs84ToWorld(this.orig.coords as Vec2);
       // `origin`, `centroid`, and `poi` for the point is just the point itself.
-      this.world = {
+      this._world = {
         coords,
         extent: new Extent(coords),
         origin: coords,
@@ -713,59 +787,75 @@ export class GeometryPart {
         poi: coords
       };
       // Points don't have a meaningful "local" coordinate system.
-      this.local = {
+      this._local = {
         coords: [0, 0],
         extent: new Extent([0, 0]),
         centroid: [0, 0],
         poi: [0, 0]
       };
+      this._worldExtent = this._world.extent;
       return;
     }
 
-    // LineString or Polygon
+    // LineString or Polygon: the world extent is the original extent projected. Web Mercator projects
+    // longitude and latitude on their own (x from one, y from the other), and keeps their order (y
+    // grows southward), so the outer ring's extremes in world coordinates are its extremes in WGS84,
+    // projected.
+    const [minLon, minLat] = this.orig.extent.min;
+    const [maxLon, maxLat] = this.orig.extent.max;
+    if (!(minLon <= maxLon)) {   // no coordinates (an empty extent, as projecting them would give)
+      this._worldExtent = new Extent([Infinity, Infinity], [-Infinity, -Infinity]);
+      return;
+    }
+    const [x0, y0] = projWgs84ToWorld([minLon, minLat]);
+    const [x1, y1] = projWgs84ToWorld([maxLon, maxLat]);
+    this._worldExtent = new Extent([Math.min(x0, x1), Math.min(y0, y1)], [Math.max(x0, x1), Math.max(y0, y1)]);
+  }
+
+
+  /**
+   * Makes a LineString's or a Polygon's world and local frames: projects its rings to world
+   * coordinates. The local frame's coordinates and both frames' derived products are made when
+   * they're first read (see `LocalFrame`).
+   */
+  protected _makeFrames(): void {
+    const orig = this.orig;
+    const worldExtent = this._worldExtent;
+    if (!(orig instanceof OrigFrame) || !worldExtent) return;   // (no data, or a point: made already)
+
     // Project from original coordinates to "world" coordinates.
-    const origFlat = this.orig.flat!;
+    const origFlat = orig.flat;
     const worldFlat: number[][] = new Array(origFlat.length);
     const loc: Vec2 = [0, 0];
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-
     for (let i = 0; i < origFlat.length; i++) {
       const origRing = origFlat[i];
       const worldRing: number[] = new Array(origRing.length);
-
       for (let j = 0; j < origRing.length; j += 2) {
         loc[0] = origRing[j];
         loc[1] = origRing[j + 1];
         const [x, y] = projWgs84ToWorld(loc);
         worldRing[j] = x;
         worldRing[j + 1] = y;
-
-        if (i === 0) {  // the outer ring
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        }
       }
       worldFlat[i] = worldRing;
     }
 
     // Choose extent center as the "origin" point.
-    const worldExtent = new Extent([minX, minY], [maxX, maxY]);
+    const type = this.type!;
     const worldOrigin = worldExtent.center();
 
     // "Local" coordinates are world coordinates relative to the origin. Only their extent is made
     // now: the local frame makes its coordinates when they're first read.
     const [ox, oy] = worldOrigin;
+    const [minX, minY] = worldExtent.min;
+    const [maxX, maxY] = worldExtent.max;
     const localExtent = new Extent([minX - ox, minY - oy], [maxX - ox, maxY - oy]);
 
     // The frames hold the core data — a cheap projection that every consumer needs — and
     // compute their derived products when they're first read (see `LocalFrame`).
-    const local = new LocalFrame(type!, worldFlat, worldOrigin, localExtent);
-    const world = new WorldFrame(type!, worldFlat, worldExtent, worldOrigin, local);
-
-    this.world = world;
-    this.local = local;
+    const local = new LocalFrame(type, worldFlat, worldOrigin, localExtent);
+    this._local = local;
+    this._world = new WorldFrame(type, worldFlat, worldExtent, worldOrigin, local);
   }
 
 

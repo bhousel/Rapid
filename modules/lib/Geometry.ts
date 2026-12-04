@@ -71,6 +71,17 @@ export class Geometry {
 
 
   /**
+   * Forgets what each part can work out again from its original coordinates (see `GeometryPart.trim`),
+   * for data whose features have gone out of view.
+   */
+  public trim(): void {
+    for (const part of this.parts) {
+      part.trim();
+    }
+  }
+
+
+  /**
    * Returns a clone of this Geometry object
    * It clones both the calculated extents as well as the GeometryParts in the collection.
    * @return  A new Geometry
@@ -126,11 +137,11 @@ export class Geometry {
     for (const geojsonPart of geojsonParts) {
       const part = new GeometryPart(this.context);
       part.setData(geojsonPart);
-      if (!part.orig || !part.world) continue;  // if the GeometryPart was invalid, skip it
+      if (!part.orig || !part.worldExtent) continue;  // if the GeometryPart was invalid, skip it
 
       this.parts.push(part);
       origExtent.extendSelf(part.orig.extent);
-      worldExtent.extendSelf(part.world.extent);
+      worldExtent.extendSelf(part.worldExtent);   // (without making the part's frames)
       isValid = true;
     }
 
@@ -156,10 +167,10 @@ export class Geometry {
     const origExtent = new Extent();
     const worldExtent = new Extent();
     for (const part of parts) {
-      if (!part.orig || !part.world) continue;
+      if (!part.orig || !part.worldExtent) continue;
       this.parts.push(part);
       origExtent.extendSelf(part.orig.extent);
-      worldExtent.extendSelf(part.world.extent);
+      worldExtent.extendSelf(part.worldExtent);   // (without making the part's frames)
     }
 
     if (this.parts.length) {
