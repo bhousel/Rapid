@@ -58,12 +58,13 @@ describe('Fotoshi viewer', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     try {
       viewer.render($parent, image);
-      const $buttons = $parent.selectAll('.fotoshi-reference-id-row button');
+      const $buttons = $parent.selectAll('.fotoshi-reference-id-copy');
       expect($buttons.size()).toBe(2);
       $buttons.nodes()[0].click();
       $buttons.nodes()[1].click();
       await Promise.resolve();
-      expect(writeText.mock.calls.map(call => call[0])).toEqual(['photo-a', 'feature-a']);
+      expect(writeText.mock.calls.map(call => call[0])).toEqual(['feature-a', 'photo-a']);
+      expect($parent.select('.fotoshi-reference-id-status').text()).toBe('fotoshi.viewer.photo_id_copied');
       expect($buttons.nodes().every(button => button.dataset.state === 'copy')).toBe(true);
       expect(context.systems.editor.perform).not.toHaveBeenCalled();
     } finally { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: previous }); }

@@ -930,12 +930,11 @@ button.fotoshi-sidebar-photo img {
 .photoviewer.fotoshi-card button { box-sizing: border-box; }
 .photoviewer.fotoshi-card .fotoshi-photo-frame { touch-action: none; }
 
-.fotoshi-wrapper .fotoshi-reference-ids { position: relative; font-size: 11px; }
 .fotoshi-wrapper .fotoshi-place-nav { order: 2; }
 .fotoshi-wrapper .fotoshi-tag-panel { order: 1; }
-.fotoshi-wrapper .fotoshi-reference-ids summary { cursor: pointer; padding: 4px 6px; border-radius: 5px; background: var(--bg-color-3); color: var(--text-color); }
-.fotoshi-wrapper .fotoshi-reference-id-panel { position: absolute; bottom: calc(100% + 6px); inset-inline-start: 0; width: 320px; box-sizing: border-box; z-index: 4; padding: 8px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-color-2); box-shadow: 0 2px 8px #0003; }
-.fotoshi-wrapper .fotoshi-reference-id-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) 26px; gap: 6px; align-items: center; padding: 3px 0; }
-.fotoshi-wrapper .fotoshi-reference-id-row code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
-.fotoshi-wrapper .fotoshi-reference-id-panel [role=status]:empty { display: none; }
 .fotoshi-wrapper .fotoshi-create-hint { width: calc(50% - 4px); font-size: 11px; line-height: 1.35; }
+.fotoshi-wrapper .fotoshi-reference-ids { display: inline-flex; align-items: center; gap: 4px; position: relative; font-size: 11px; }
+.fotoshi-wrapper .fotoshi-reference-id-buttons { display: flex; gap: 4px; }
+.fotoshi-wrapper .fotoshi-reference-id-copy { border-radius: 5px; }
+.fotoshi-wrapper .fotoshi-reference-id-status { position: absolute; bottom: calc(100% + 6px); inset-inline-start: 0; padding: 5px 8px; border-radius: 5px; white-space: nowrap; background: var(--bg-color-3); color: var(--text-color); }
+.fotoshi-wrapper .fotoshi-reference-id-status:empty { display: none; }

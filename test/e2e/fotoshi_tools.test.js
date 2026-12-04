@@ -34,17 +34,14 @@ test('hosted Fotoshi review and OCR controls retain their layout, actions and Un
   await expect(viewer).toBeVisible();
   await expect(viewer.locator('.fotoshi-title')).toHaveText('Live OSM fixture');
   const beforeIds = await viewer.boundingBox();
-  await viewer.locator('.fotoshi-reference-ids summary').click();
-  await expect(viewer.locator('.fotoshi-reference-id-panel')).toBeVisible();
-  const idsPanel = await viewer.locator('.fotoshi-reference-id-panel').boundingBox();
-  expect(idsPanel.x).toBeGreaterThanOrEqual(beforeIds.x);
-  expect(idsPanel.x + idsPanel.width).toBeLessThanOrEqual(beforeIds.x + beforeIds.width);
   await viewer.getByRole('button', { name: /^copy: Photo ID$/i }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('fixture-photo-a');
-  await viewer.getByRole('button', { name: /^copy: Place ID$/i }).click();
+  await expect(viewer.locator('.fotoshi-reference-id-status')).toHaveText('Photo ID copied');
+  await viewer.getByRole('button', { name: /^copy: Feature ID$/i }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('fixture-feature');
+  await expect(viewer.locator('.fotoshi-reference-id-status')).toHaveText('Feature ID copied');
+  await expect(viewer.locator('.fotoshi-reference-id-copy').first()).toHaveCSS('border-radius', '5px');
   expect(Math.abs((await viewer.boundingBox()).height - beforeIds.height)).toBeLessThanOrEqual(1);
-  await viewer.locator('.fotoshi-reference-ids summary').click();
   await expect(viewer.locator('.fotoshi-stage')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
   await page.evaluate(() => {
     const context = rapidContext, editor = context.systems.editor;

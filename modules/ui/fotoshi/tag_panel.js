@@ -13,7 +13,7 @@ export function createFotoshiTagPanel({ t, svgIcon }) {
 
   // One action implementation for both sources: state, icon, accessibility,
   // clipboard feedback and disabled/applied behavior cannot drift independently.
-  function uiFotoshiTagAction($button, item, { entity, accept, status }) {
+  function uiFotoshiTagAction($button, item, { entity, accept, status, icon, copyMessage }) {
       const state = fotoshiTagActionState(item, entity);
       const label = t(state === 'copy' ? 'icons.copy' : 'fotoshi.tag_actions.' + state);
       $button.attr('type', 'button').attr('data-state', state)
@@ -24,12 +24,17 @@ export function createFotoshiTagPanel({ t, svgIcon }) {
               if (state !== 'copy') { accept(item.key, item.value); return; }
               try {
                   await navigator.clipboard.writeText(item.reference ? item.value : item.key + '=' + item.value);
-                  status.text(t('fotoshi.tag_actions.copied'));
+                  status.text(copyMessage || t('fotoshi.tag_actions.copied'));
+                if (copyMessage) {
+                    const node = status.node();
+                    window.clearTimeout(node._fotoshiCopyTimer);
+                    node._fotoshiCopyTimer = window.setTimeout(() => status.text(''), 2000);
+                }
               } catch {
                   status.text(t('fotoshi.tag_actions.copy_failed'));
               }
           });
-      $button.call(svgIcon(icons[state]));
+      $button.call(svgIcon(icon || icons[state]));
   }
 
   function renderCards($list, items, options) {

@@ -48,35 +48,30 @@ export function createFotoshiIdActions({ t, uiFotoshiTagAction }) {
       }
   }
 
-  // The footer owns this disclosure; copying never changes an OSM tag.
+  // Compact reference copies share tag-review clipboard handling.
   function uiFotoshiReferenceIds($wrap, image) {
-    const $menu = $wrap.select('.fotoshi-viewer-footer').selectAll('details.fotoshi-reference-ids').data([image]);
-    const $$menu = $menu.enter().append('details').attr('class', 'fotoshi-reference-ids');
-    $$menu.append('summary');
-    const $$panel = $$menu.append('div').attr('class', 'fotoshi-reference-id-panel');
-    $$panel.append('div').attr('class', 'fotoshi-reference-id-rows');
-    $$panel.append('span').attr('role', 'status');
-    const $merged = $$menu.merge($menu);
-    // Host viewer handlers may cancel the native details default action.
-    $merged.select('summary').text(t('fotoshi.viewer.ids')).on('click', function(event) {
-      event.preventDefault();
-      event.stopPropagation();
-      this.parentNode.open = !this.parentNode.open;
-    });
-    const $rows = $merged.select('.fotoshi-reference-id-rows').selectAll('.fotoshi-reference-id-row')
-      .data([{ id: 'photo_id', value: image.id }, { id: 'place_id', value: image.place.fid }].filter(d => d.value), d => d.id);
-    $rows.exit().remove();
-    const $$row = $rows.enter().append('div').attr('class', 'fotoshi-reference-id-row');
-    $$row.append('span');
-    $$row.append('code');
-    $$row.append('button').attr('class', 'fotoshi-tag-action');
-    $$row.merge($rows).each(function(item) {
-      const $row = d3_select(this);
-      $row.select('span').text(t('fotoshi.viewer.' + item.id));
-      $row.select('code').text(item.value).attr('title', item.value);
-      uiFotoshiTagAction($row.select('button'), { value: item.value, reference: true }, { entity: null, status: $merged.select('[role=status]') });
-      $row.select('button').attr('aria-label', t('icons.copy') + ': ' + t('fotoshi.viewer.' + item.id));
-    });
+      const $group = $wrap.select('.fotoshi-viewer-footer').selectAll('.fotoshi-reference-ids').data([image]);
+      const $$group = $group.enter().append('div').attr('class', 'fotoshi-reference-ids');
+      $$group.append('span').attr('class', 'fotoshi-reference-id-label');
+      $$group.append('div').attr('class', 'fotoshi-reference-id-buttons');
+      $$group.append('span').attr('class', 'fotoshi-reference-id-status').attr('role', 'status');
+      const $merged = $$group.merge($group);
+      $merged.select('.fotoshi-reference-id-label').text(t('fotoshi.viewer.ids') + ':');
+      const $buttons = $merged.select('.fotoshi-reference-id-buttons').selectAll('button').data([
+          { id: 'feature', value: image.place.fid, icon: '#rapid-icon-point' },
+          { id: 'photo', value: image.id, icon: '#fas-camera-retro' }
+      ].filter(item => item.value), item => item.id);
+      $buttons.exit().remove();
+      $buttons.enter().append('button').attr('class', 'fotoshi-tag-action fotoshi-reference-id-copy').merge($buttons)
+          .each(function(item) {
+              const $button = d3_select(this);
+              const label = t('icons.copy') + ': ' + t('fotoshi.viewer.' + item.id + '_id');
+              uiFotoshiTagAction($button, { value: item.value, reference: true }, {
+                  entity: null, status: $merged.select('[role=status]'), icon: item.icon,
+                  copyMessage: t('fotoshi.viewer.' + item.id + '_id_copied')
+              });
+              $button.attr('title', label).attr('aria-label', label);
+          });
   }
 
   return { uiFotoshiIdActions, uiFotoshiPhotoReferenceWarning, uiFotoshiReferenceIds };

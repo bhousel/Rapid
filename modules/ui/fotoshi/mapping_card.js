@@ -7,6 +7,14 @@ export function createFotoshiMappingCard({ t, svgIcon, onEdit, ocrEndpoint }) {
       $wrap.select('.fotoshi-body')
           .attr('data-kind', association.kind);
 
+      // Tint fixed-color preset paths inside this card without editing shared sprites.
+      const $icon = $wrap.select('.fotoshi-tile-icon');
+      const $filter = $icon.selectAll('defs').data([0]).join('defs')
+          .selectAll('filter').data([0]).join('filter').attr('id', 'fotoshi-card-icon-tint');
+      $filter.selectAll('feFlood').data([0]).join('feFlood').attr('flood-color', 'currentColor').attr('result', 'tint');
+      $filter.selectAll('feComposite').data([0]).join('feComposite').attr('in', 'tint').attr('in2', 'SourceAlpha').attr('operator', 'in');
+      $icon.select('use').attr('filter', 'url(#fotoshi-card-icon-tint)');
+
       $wrap.select('.fotoshi-tile-icon use')
           .attr('xlink:href', '#' + association.icon);
 
