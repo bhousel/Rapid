@@ -38,6 +38,16 @@ type BundlePartID = string;
  * A `BundleAssetSource` describes a bundle - multiple files that are fetched together
  * and returned as a combined object. Each part is keyed by its partID.
  */
+/**
+ * The error that loading an asset rejects with, when it failed (rather than being cancelled): the
+ * original error, as it was, with the file's URL added, for a message that says which file it was.
+ */
+export interface AssetError extends Error {
+  /** The URL of the file that failed to load */
+  assetURL?: string;
+}
+
+
 export interface BundleAssetSource {
   /** Map of PartID to AssetSource for each part of the bundle */
   parts: Record<BundlePartID, AssetSource>;
@@ -329,6 +339,7 @@ export class AssetSystem extends AbstractSystem {
           const info = { assetID, url };
           const message = `AssetSystem: ${err.message}\n`;
           console.error(message, JSON.stringify(info));  // eslint-disable-line no-console
+          if (err && typeof err === 'object') (err as AssetError).assetURL ??= url;
         }
         throw err;   // rethrow as is, so callers can still tell an abort from a failure
       });
@@ -372,6 +383,7 @@ export class AssetSystem extends AbstractSystem {
             const info = { assetID, partID, url };
             const message = `AssetSystem: ${err.message}\n`;
             console.error(message, JSON.stringify(info));  // eslint-disable-line no-console
+            if (err && typeof err === 'object') (err as AssetError).assetURL ??= url;
           }
           throw err;   // rethrow as is, so callers can still tell an abort from a failure
         });

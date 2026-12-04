@@ -343,6 +343,7 @@ describe('AssetSystem', () => {
           const calls = fetchAnswering(['hang', 'hang', 'hang']);
           const err = await _assets.loadAssetAsync('flaky').then(() => null, e => e);
           assert.instanceOf(err, Rapid.FetchTimeoutError);
+          assert.strictEqual(err.assetURL, 'https://example.com/flaky.json');
           assert.lengthOf(calls, 3);   // the first try, and one after each of `retryWaits`
           assert.lengthOf(spyError.mock.calls, 1);
         });
@@ -351,11 +352,13 @@ describe('AssetSystem', () => {
           let calls = fetchAnswering([404, 200]);
           const err = await _assets.loadAssetAsync('flaky').then(() => null, e => e);
           assert.strictEqual(err.status, 404);
+          assert.strictEqual(err.assetURL, 'https://example.com/flaky.json');   // says which file it was
           assert.lengthOf(calls, 1);
 
           calls = fetchAnswering([new DOMException('The operation was aborted.', 'AbortError'), 200]);
           const abort = await _assets.loadAssetAsync('flaky').then(() => null, e => e);
           assert.strictEqual(abort.name, 'AbortError');
+          assert.isUndefined(abort.assetURL);   // a cancel isn't a failure
           assert.lengthOf(calls, 1);
         });
       });

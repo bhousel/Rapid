@@ -66,6 +66,13 @@ describe('UiSystem', () => {
       assert.strictEqual($container.select('.startup-error-retry').text(), 'Try again');
     });
 
+    it('says which file failed, when it was an asset', () => {
+      const err = new TypeError('Failed to fetch');
+      err.assetURL = 'data/languages.min.json';
+      ui.showStartupError(err);
+      assert.strictEqual($container.select('.startup-error-detail').text(), 'Failed to fetch (data/languages.min.json)');
+    });
+
     it('shows one message, the latest, when startup fails more than once', () => {
       ui.showStartupError(new Error('first'));
       ui.showStartupError(new Error('second'));

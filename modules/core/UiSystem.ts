@@ -9,6 +9,7 @@ import {
   UiSplash, UiRestore, UiShortcuts, UiSidebar, UiWhatsNew
 } from '../ui/index.ts';
 
+import type { AssetError } from './AssetSystem.ts';
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { KeyBindingScope } from './KeyboardSystem.ts';
@@ -385,7 +386,9 @@ export class UiSystem extends AbstractSystem {
 
     const t = (stringID: string, text: string): string => l10n?.t(stringID, { default: text }) ?? text;
     const timedOut = err instanceof FetchTimeoutError;
-    const detail = (err as Error)?.message ?? String(err);
+    const message = (err as Error)?.message ?? String(err);
+    const assetURL = (err as AssetError)?.assetURL;   // which file failed, if it was an asset
+    const detail = assetURL ? `${message} (${assetURL})` : message;
 
     let $shaded: D3Selection = $container.selectAll('.startup-error')
       .data([0]);

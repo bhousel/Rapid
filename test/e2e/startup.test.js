@@ -38,6 +38,7 @@ test('says so when it can\'t start, rather than leaving the page blank', async (
 
   // (After the first try and two more, 2 and 5 seconds apart.)
   await expect(page.locator('.startup-error-title')).toHaveText(`Rapid couldn't start`, { timeout: 30_000 });
+  await expect(page.locator('.startup-error-detail')).toContainText('languages.min.json');   // which file
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   expect(consoleErrors.some(err => /languages\.min\.json/.test(err))).toBe(true);
 });
