@@ -55,6 +55,19 @@ allows one at a time). Of the flags, only `tile`, `label` and `conflation` draw 
   `initAsync()` rejected with `AbortError` from `WorkerSystem.dispatch` (NetworkSystem's 30 s
   timeout), and nothing said so on screen. The next reloads started in 10 s. The Surface was on Wi-Fi
   (the Mac on Ethernet), so likely a Wi-Fi hiccup. Startup should retry, or at least show an error.
+  (Still so on Dec 4: the startup work made startup less busy, not more robust to a lost request.)
+- **Measured Dec 4** on the Surface, at Albany with no Rapid datasets, the build from before the day's
+  startup work (`f3c0a194`) against `99df5221`, served side by side, alternated, four reloads each (the
+  first two were disturbed: one froze for 24 s, one started at 18 s). In the clean ones:
+  - The UI starts at about 5 s in both, and the map has drawn OSM at 7.3 to 7.6 s.
+  - Before, NSI's setup was one task of 6.4 to 7.2 s right then, and in one reload it held the first
+    view back to 14.2 s. Now it runs as idle tasks after the map is drawn: the longest 2.0 s
+    (`buildMatchIndex`, osmlab/name-suggestion-index#13266), and NSI is ready at 19 s instead of 14 s.
+    Long frames add up to about 15 s in both: the work moved, it didn't shrink.
+  - Still a 1.4 to 1.5 s task at about 2.4 s, before the UI starts, in both: the core schema merge
+    (0.2 to 0.3 s on the M4; location sets are part of it, rapideditor/location-conflation#89).
+  - November's numbers (UI 10.6 s, first view 18.2 s, at Seattle, measured differently) can't be
+    compared directly.
 
 ## The upload flow as promises
 - The upload is callback code across `OsmService.sendChangeset`, `UploaderSystem._uploadCallback` and
