@@ -80,14 +80,15 @@ export function osmEntityID(dataID: DataID): EntityID | undefined {
  */
 export function featureKey(feature: GeoJSON.Feature, idField: string | undefined, usedKeys: Set<string>): string {
   const properties = feature.properties ?? {};
-  const hash = utilHash53(utilStableStringify({ geometry: feature.geometry, properties: properties }));
+  // (The hash is only made when it's needed: it's most of the time it takes to load a dataset.)
+  const hash = () => utilHash53(utilStableStringify({ geometry: feature.geometry, properties: properties }));
 
   const idVal = idField ? properties[idField] : undefined;
   const hasID = (idVal !== undefined && idVal !== null && idVal !== '');
-  let key = hasID ? String(idVal).replace(/[:,]/g, '_') : hash;
+  let key = hasID ? String(idVal).replace(/[:,]/g, '_') : hash();
 
   if (usedKeys.has(key) && hasID) {
-    key = `${key}.${hash}`;
+    key = `${key}.${hash()}`;
   }
   const base = key;
   for (let n = 1; usedKeys.has(key); n++) {
