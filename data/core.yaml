@@ -1414,6 +1414,9 @@ en:
           label: Source File ID
         datasetid:
           label: Dataset ID
+        idfield:    # the attribute that tells one feature from another, picked when the dataset was added
+          label: ID Field
+          placeholder: "None: Rapid tells features apart by what's in them"
         name:
           label: Dataset Name
           placeholder: Enter a Dataset Name    # placeholder text for the Name field
@@ -1508,7 +1511,7 @@ en:
           help: "The rows are applied from the top. A later row can replace a tag that an earlier one set."
         isid:
           term: ID?
-          help: "Marks the attribute that tells one feature from another. Rapid uses it to remember what you have already accepted or ignored, so choose one that stays the same when the data is updated."
+          help: "Marks the attribute that tells one feature from another. Rapid picks it when the dataset is added (an ID that every feature has, like OBJECTID), and uses it to remember what you have already accepted or ignored, so it can't be changed."
     match:
       heading: Match
       about: "Compare each feature with what is already on the map, to tell what is new from what is already mapped. A line can be both: only its stretches that are not mapped yet are offered."

@@ -37,7 +37,7 @@ is done by `ConflationSystem`.
 | # | Stage | The question it answers | Done by | Set up in |
 |---|---|---|---|---|
 | 1 | **Source** | Where does the data come from, and who may change its definition? | `RapidSystem` (the catalog), `RapidDataset` | Add Dataset, the catalog, `datasets=` assets; Dataset Settings: Source |
-| 2 | **Load** | What are the features, what is each one called, where is it? | `RapidDataset.setupCustomDatasetAsync()` or the dataset's service; `SpatialSystem` holds the result | (nothing to set, except the ID field) |
+| 2 | **Load** | What are the features, what is each one called, where is it? | `RapidDataset.setupCustomDatasetAsync()` or the dataset's service; `SpatialSystem` holds the result | (nothing to set: the ID field is picked when the dataset is added, see `rapid-system.md`) |
 | 3 | **Clean** | Is its shape fit to use? Is it too small to keep? | `geoCleanFeature()`, as `RapidDataset._gotData()` loads each feature | Dataset Settings: Clean |
 | 4 | **Transform** | What would this feature's tags be in OSM? | `RapidDataDictionary.applyTransforms()` | Dataset Settings: Transform |
 | 5 | **Match → Score → Triage** | Is it the same thing as something that's mapped? All of it, or only stretches? | `ConflationSystem` | Dataset Settings: Match |
@@ -99,8 +99,6 @@ at startup, Rapid used to freeze for 8.5 s: 1.2 s to parse the file, 3.7 s to ke
 - At startup there's no spinner: the data streams in.
 
 Still to do:
-- Adding a file loads it twice when the user then picks its ID field. That first load also has to
-  hash every feature.
 - The data takes 1.13 GB of memory, about 2.6 KB a building.
 - `Response.json()` can't read a file over about 512 MB (2²⁹ characters): it fails with "Unexpected
   end of JSON input". Getting past that limit, and the parse's long task, means reading the file as

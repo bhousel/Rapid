@@ -15,6 +15,12 @@ All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not rea
   1.5 s, and the preset search index is built in idle slices (or on the first search) instead of
   after every schema merge. Design: "Load makes the features a slice at a time" in
   `design/dataset-flow.md`.
+- **A dataset's ID field is picked when it's added, and doesn't change** (Dec 4) — the first of the
+  usual names (`OBJECTID`, `FID`, `id`, …) that each of the first 1,000 features has, with a value of
+  its own. It's the dataset's own `idField` now, not the data mapping's `isID` row, which only shows
+  it. So adding a file loads it once (it used to hash every feature, then load again when the user
+  chose the ID), and what the user accepted or ignored can't be orphaned by a change of ID. Design:
+  "Decided: the ID field doesn't change" in `design/rapid-system.md`.
 
 - **Points are matched** (Dec 3, rollout step 8) — four default rules: an address is mapped if OSM
   has the same number and street within 50 m, on a node or an area; anything else if OSM has the

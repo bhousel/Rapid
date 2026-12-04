@@ -194,6 +194,34 @@ describe('RapidDataset', () => {
       return data.find(d => d.properties.name === name)?.dataID;
     }
 
+    it('idField is the dataset\'s own, before the data mapping\'s `isID` transform', () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'own', idField: 'OBJECTID' });
+      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
+      assert.strictEqual(ds.idField, 'OBJECTID');
+      assert.strictEqual(ds.toJSON().idField, 'OBJECTID');
+    });
+
+    it('fromJSON keeps the data mapping\'s `isID` field as the dataset\'s own, so changing the mapping can\'t change it', () => {
+      const ds = Rapid.RapidDataset.fromJSON(context, {
+        id: 'legacy',
+        dictionary: { transforms: [{ order: 0, function: 'ignore', source: 'GID', isID: true }] }
+      });
+      assert.strictEqual(ds.idField, 'GID');
+      ds.dictionary = null;
+      assert.strictEqual(ds.idField, 'GID');
+      assert.strictEqual(ds.toJSON().idField, 'GID');
+      assert.strictEqual(Rapid.RapidDataset.fromJSON(context, ds.toJSON()).idField, 'GID');
+    });
+
+    it('a dataset that\'s being added picks its ID field from its data', async () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'picked' });
+      context.systems.spatial.clearCache(ds.spatialID);
+      const features = [line(0, { name: 'a', ObjectID: 7, id: 1 }), line(10, { name: 'b', ObjectID: 8, id: 1 })];
+      await ds._gotData({ type: 'FeatureCollection', features: features }, '.geojson', undefined, { detectIDField: true });
+      assert.strictEqual(ds.idField, 'ObjectID');
+      assert.strictEqual(idOf(loaded(ds), 'a'), 'picked:7');
+    });
+
     it('idField is the source of the data mapping\'s `isID` transform, if any', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'idfield' });
       assert.isUndefined(ds.idField);
@@ -314,7 +342,7 @@ describe('RapidDataset', () => {
         try {
           const ds = makeDataset('sliced');
           const progress = [];
-          await ds._gotData(fc, '.geojson', undefined, p => progress.push(p));
+          await ds._gotData(fc, '.geojson', undefined, { onProgress: p => progress.push(p) });
 
           assert.lengthOf(loaded(ds), 300);
           assert.strictEqual(context.systems.spatial.getData('sliced:7').properties.name, 'l7');
@@ -353,6 +381,27 @@ describe('RapidDataset', () => {
           delete context.systems.scheduler;
         }
       });
+    });
+  });
+
+
+  describe('detectIDField', () => {
+    const feature = properties => ({ type: 'Feature', properties: properties, geometry: { type: 'Point', coordinates: [0, 0] } });
+
+    it('picks the first of the usual ID names, as the data spells it', () => {
+      const features = [feature({ id: 'x', OBJECTID: 1, name: 'a' }), feature({ id: 'y', OBJECTID: 2, name: 'b' })];
+      assert.strictEqual(Rapid.detectIDField(features), 'OBJECTID');
+    });
+
+    it('skips a name whose values repeat or are missing, for the next one', () => {
+      assert.strictEqual(Rapid.detectIDField([feature({ OBJECTID: 1, fid: 'a' }), feature({ OBJECTID: 1, fid: 'b' })]), 'fid');
+      assert.strictEqual(Rapid.detectIDField([feature({ OBJECTID: 1, fid: 'a' }), feature({ fid: 'b' })]), 'fid');
+      assert.strictEqual(Rapid.detectIDField([feature({ OBJECTID: '', fid: 'a' }), feature({ OBJECTID: 2, fid: 'b' })]), 'fid');
+    });
+
+    it('only considers the usual names', () => {
+      assert.isUndefined(Rapid.detectIDField([feature({ name: 'a', address: '1 Main' }), feature({ name: 'b', address: '2 Main' })]));
+      assert.isUndefined(Rapid.detectIDField([]));
     });
   });
 

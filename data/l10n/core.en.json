@@ -1735,6 +1735,10 @@
           "datasetid": {
             "label": "Dataset ID"
           },
+          "idfield": {
+            "label": "ID Field",
+            "placeholder": "None: Rapid tells features apart by what's in them"
+          },
           "name": {
             "label": "Dataset Name",
             "placeholder": "Enter a Dataset Name"
@@ -1857,7 +1861,7 @@
           },
           "isid": {
             "term": "ID?",
-            "help": "Marks the attribute that tells one feature from another. Rapid uses it to remember what you have already accepted or ignored, so choose one that stays the same when the data is updated."
+            "help": "Marks the attribute that tells one feature from another. Rapid picks it when the dataset is added (an ID that every feature has, like OBJECTID), and uses it to remember what you have already accepted or ignored, so it can't be changed."
           }
         }
       },

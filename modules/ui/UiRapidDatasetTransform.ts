@@ -65,9 +65,13 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
   /**
    * Checks the transforms: puts the rows in order, and fills in what a row's function implies.
+   * The row of the dataset's ID field is marked `isID`, and only that one: the ID field is picked when
+   * the dataset is added, and the data mapping can't change it (see `RapidDataset.idField`).
    * @return a TransformInfo result set
    */
   public check(): TransformInfo {
+    const idField = this.dataset?.idField;
+
     // Sort the rows by order ascending, then check each row.
     let counter = 0;
     const seen = new Set<number>();
@@ -82,6 +86,9 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       if (!row.uuid) {
         row.uuid = crypto.randomUUID().slice(0, 8);
       }
+
+      // mark the ID field's row
+      row.isID = !!idField && row.source === idField;
 
       // check function
       if (row.function === 'copy') {
@@ -369,6 +376,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .append('td')
       .attr('class', 'transform-order');
 
+    // (It shows which row is the ID field: that can't be changed here, see `check`.)
     $$rows
       .append('td')
       .attr('class', 'transform-isid')
@@ -377,13 +385,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .attr('class', 'field-input')
       .attr('type', 'checkbox')
       .call(utilNoAuto)
-      .on('change', (e: Event, d: PartialDataTransform) => {
-        const isChecked = (e.currentTarget as HTMLInputElement).checked;
-        for (const row of this._transforms) {  // uncheck all other rows
-          row.isID = (isChecked && row.uuid === d.uuid);
-        }
-        this.emit('change');
-      });
+      .property('disabled', true)
+      .classed('disabled', true);
 
     // Sets a field of the row that an input belongs to, from the input.
     const changed = (field: 'source' | 'function' | 'target' | 'params') => (e: Event, d: PartialDataTransform) => {
@@ -461,8 +464,6 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .text((d: PartialDataTransform) => d.order);
 
     $rows.selectAll('.transform-isid .field-input')
-      .property('disabled', (d: PartialDataTransform) => isLocked || d.source === '*')
-      .classed('disabled', (d: PartialDataTransform) => isLocked || d.source === '*')
       .property('checked', (d: PartialDataTransform) => d.isID)
       .property('value', (d: PartialDataTransform) => d.isID ? 'true': 'false');
 
@@ -512,7 +513,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
    * Detect the transforms by scanning the data to look for whatever attributes are present.
    * Add a transform row for each source data attribute that we find.
    * By default, each source attribute will be copied directly to a target tag.
-   * We also look for common "identifier" fields, and set the `isID` flag if we find one.
+   * (The row of the dataset's ID field is marked `isID` by `check`.)
    * Note that this currently only works with "GeoJSON"-like data.
    */
   protected _detect(): void {
@@ -529,26 +530,11 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     // We have data, so we'll take a look at it.
     // Gather whatever fields we find in the data.
     const seen = new Set<string>();
-    let identifier = '';
     let counter = 0;
     let iterSinceChange = 0;
 
     for (const d of data) {
-      // First, look for an identifier property if we haven't found one yet..
-      if (!identifier) {
-        // Make lowercased versions of all the property keys: `Map<lowercase, original>`
-        const lowerKeys = new Map<string, string>(Object.keys(d.properties).map(k => [k.toLowerCase(), k]));
-        // Try common identifier field names - pick the first one that we find, in this order.
-        for (const k of ['objectid', 'oid', 'fid', 'guid', 'id']) {
-          const found = lowerKeys.get(k);
-          if (found) {
-            identifier = found;
-            break;
-          }
-        }
-      }
-
-      // Next, create transform rows for each property key that we haven't seen yet..
+      // Create transform rows for each property key that we haven't seen yet..
       const startSize = seen.size;
       for (const k of Object.keys(d.properties)) {
         if (seen.has(k)) continue;
@@ -558,8 +544,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
           order: counter++,
           function: 'copy',
           source: k,
-          target: k,
-          isID: (k === identifier)
+          target: k
         };
         this._transforms.push(transform);
       }

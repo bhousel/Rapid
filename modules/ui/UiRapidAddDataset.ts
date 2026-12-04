@@ -298,10 +298,15 @@ export class UiRapidAddDataset extends EventEmitter {
       .then((): Promise<RapidDataset> => {
         checkOpen();
         const loading = ds = this._loading = new RapidDataset(context, props);
-        return loading.setupCustomDatasetAsync(progress => {   // does it work?
-          this._progress = progress;
-          if (this.Modal) {
-            this._renderProgress(this.Modal.$content!);
+        // Does it work? (Loading it picks its ID field too, before any ids are made, so the data only
+        // loads once: picking one later would load it again.)
+        return loading.setupCustomDatasetAsync({
+          detectIDField: true,
+          onProgress: progress => {
+            this._progress = progress;
+            if (this.Modal) {
+              this._renderProgress(this.Modal.$content!);
+            }
           }
         }).then(() => loading);
       })

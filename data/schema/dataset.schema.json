@@ -104,6 +104,10 @@
       "description": "How the features are cleaned as they're loaded, before they're transformed. Only data that Rapid loads itself, from a file or a URL.",
       "$ref": "#/definitions/clean"
     },
+    "idField": {
+      "description": "The source attribute that identifies features: Rapid remembers what the user accepted or ignored by its values. It's picked when the dataset is added, and doesn't change. A definition without one takes the dictionary's isID attribute.",
+      "type": "string"
+    },
     "dictionary": {
       "description": "Data dictionary: how the source attributes become OpenStreetMap tags.",
       "$ref": "#/definitions/dictionary"
@@ -260,7 +264,7 @@
           "type": "string"
         },
         "isID": {
-          "description": "Whether this source attribute identifies the feature.",
+          "description": "Whether this source attribute identifies the feature. The dataset's idField takes its place: a definition without an idField takes this attribute as its idField.",
           "type": "boolean"
         }
       },

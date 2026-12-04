@@ -31,12 +31,28 @@ const LOAD_SLICE_MAX_MS = 12;
 const LOAD_CHECK_EVERY = 64;
 
 /**
+ * The names of properties that usually identify features, most likely first, matched without case.
+ * `OBJECTID` is what every Esri FeatureServer has (see `detectIDField`).
+ */
+const ID_FIELD_NAMES = ['objectid', 'oid', 'fid', 'globalid', 'guid', 'id', '_id'];
+/** How many features `detectIDField` looks at */
+const ID_SAMPLE_SIZE = 1000;
+
+/**
  * The start of every datasetID the user adds. Nothing that Rapid ships (datasets, services, cache
  * IDs) may use it, so the user's datasets can't collide with Rapid's, now or in a later release.
  * A datasetID is also the spatial ID of the dataset's data (see `design/data-ids.md`).
  */
 export const USER_DATASET_PREFIX = 'user-';
 
+
+/** Options for `setupCustomDatasetAsync` */
+export interface DatasetLoadOptions {
+  /** Called as the load goes, with how far it has got */
+  onProgress?: (progress: DatasetLoadProgress) => void;
+  /** Pick the ID field from the data (see `detectIDField`), for a dataset that's being added */
+  detectIDField?: boolean;
+}
 
 /** How far a dataset has got with loading its data (see `setupCustomDatasetAsync`) */
 export interface DatasetLoadProgress {
@@ -99,6 +115,12 @@ export interface RapidDatasetProps {
   conflation: ConflationSettings;
   /** How the features are cleaned as they're loaded (only data that Rapid loads itself, from a file or a URL) */
   clean: CleanSettings;
+  /**
+   * The source property that identifies features: their keys are its values (see `featureKey`).
+   * It's picked when the dataset is added, and doesn't change. Without it, a feature's key is a hash
+   * of its contents.
+   */
+  idField: string;
 
   /** Localization string ID for the label */
   labelStringID: StringID;
@@ -188,6 +210,8 @@ export class RapidDataset {
   protected _description: string | undefined;
   /** Counts the loads of the data: a load that isn't the latest stops (see `cancelLoad`) */
   protected _loadGeneration: number;
+  /** The ID field the dataset was given or picked, if any (see `idField`) */
+  protected _idField: string | undefined;
 
 
   /**
@@ -225,6 +249,7 @@ export class RapidDataset {
     this.custom = props.custom ?? false;
     this.conflation = conflationSettings(props.conflation);   // a definition may leave settings out (even `rules`)
     this.clean = cleanSettings(props.clean);
+    this._idField = props.idField || undefined;
 
     this.labelStringID = props.labelStringID;
     this.descriptionStringID = props.descriptionStringID;
@@ -268,13 +293,15 @@ export class RapidDataset {
   }
 
   /**
-   * The source property that identifies features, if the data mapping names one (`isID`).
-   * Data IDs are built from it when the data is loaded (see `featureKey`), so if it changes,
-   * the data has to be loaded again.
-   * @return  The property name, or `undefined`
+   * The source property that identifies features. Data IDs are built from it when the data is loaded
+   * (see `featureKey`), so it doesn't change: what the user accepted or ignored is remembered by them.
+   * It's picked when a dataset is added (`detectIDField`). A dataset that doesn't have one of its own
+   * takes the data mapping's `isID` field, as datasets did before (`fromJSON` keeps it).
+   * @return  The property name, or `undefined` (a feature's key is a hash of its contents)
    * @readonly
    */
   public get idField(): string | undefined {
+    if (this._idField) return this._idField;
     const transform = this.dictionary?.transforms.find(t => t.isID && t.source && t.source !== '*');
     return transform?.source;
   }
@@ -336,6 +363,7 @@ export class RapidDataset {
     if (this.licenseUrl)           result.licenseUrl = this.licenseUrl;
     if (this.labelStringID)        result.labelStringID = this.labelStringID;
     if (this.descriptionStringID)  result.descriptionStringID = this.descriptionStringID;
+    if (this.idField)              result.idField = this.idField;
 
     result.beta = this.beta;
     result.featured = this.featured;
@@ -377,6 +405,10 @@ export class RapidDataset {
       ds.dictionary = RapidDataDictionary.fromJSON(context, dictJSON);
     }
 
+    // A definition from before datasets had an `idField` names it in its data mapping (`isID`).
+    // It's kept as the dataset's own, so that changing the mapping can't change the features' ids.
+    ds._idField ??= ds.idField;
+
     return ds;
   }
 
@@ -392,11 +424,11 @@ export class RapidDataset {
    * The features are made a slice at a time (see `_gotData`), so they appear on the map as they're made.
    * A load that's started while another is going stops the other one, and so does `cancelLoad`.
    * NOTE: CODE COPIED FROM `PixiLayerCustomData` !!!
-   * @param onProgress - Optional, called as the load goes, with how far it has got
+   * @param options - Optional: a progress callback, and whether to pick the ID field from the data
    * @return  Promise resolved when this custom source is ready, or rejected if errors
    *   (with an `AbortError` if the load was stopped)
    */
-  public setupCustomDatasetAsync(onProgress?: (progress: DatasetLoadProgress) => void): Promise<void> {
+  public setupCustomDatasetAsync(options: DatasetLoadOptions = {}): Promise<void> {
     if (this.serviceID) {   // the service provides the data
       return Promise.reject(new Error('Not a custom source'));
     }
@@ -409,7 +441,7 @@ export class RapidDataset {
     // reset
     const generation = ++this._loadGeneration;
     spatial.clearCache(this.spatialID);
-    onProgress?.({ stage: 'read', done: 0, total: 0 });
+    options.onProgress?.({ stage: 'read', done: 0, total: 0 });
 
     let promise: Promise<void>;
 
@@ -422,7 +454,7 @@ export class RapidDataset {
 
       if (extension) {   // Looks like a gpx, kml, geojson file.. load it!
         promise = network.fetch<string | XmlDocument | GeoJSON.GeoJsonObject | null>(url)
-          .then(data => this._gotData(data, extension, generation, onProgress));
+          .then(data => this._gotData(data, extension, generation, options));
 
       } else {   // Looks like a vector tile url template
         return Promise.reject(new Error('Unsupported type (currently only .geojson, .json, .gpx, .kml)'));
@@ -450,7 +482,7 @@ export class RapidDataset {
             return Promise.resolve(response);
           })
           .then(response => utilFetchResponse(response))
-          .then(data => this._gotData(data, extension, generation, onProgress));
+          .then(data => this._gotData(data, extension, generation, options));
       }
 
     } else {
@@ -521,7 +553,8 @@ export class RapidDataset {
    * @param data - The file data
    * @param extension - The file extension
    * @param generation - The load that this is for: if another one starts, this one stops (see `cancelLoad`)
-   * @param onProgress - Optional, called after each slice, with how far the load has got
+   * @param options - Optional: a progress callback (called after each slice), and whether to pick the
+   *   ID field from the data first
    * @return Promise resolved when all the features have been made, or rejected if errors
    *   (with an `AbortError` if the load was stopped)
    */
@@ -529,7 +562,7 @@ export class RapidDataset {
     data: string | XmlDocument | GeoJSON.GeoJsonObject | null,
     extension: string | null | undefined,
     generation: number = this._loadGeneration,
-    onProgress?: (progress: DatasetLoadProgress) => void
+    options: DatasetLoadOptions = {}
   ): Promise<void> {
     const context = this.context;
     const scheduler = context.systems.scheduler;   // optional
@@ -576,14 +609,20 @@ export class RapidDataset {
     // after the data is loaded again (see `featureKey`). It's worked out before the feature is
     // cleaned, and a part keeps its number when another is left out, so changing how the data is
     // cleaned doesn't change the ids.
-    const idField = this.idField;
     const clean = this.clean;
+    const onProgress = options.onProgress;
     const usedKeys = new Set<string>();
 
     // We may have a Feature or a FeatureCollection, coax it to an array of Features.
     // (The features are made in order: which of two features with the same key gets it as it is
     // depends on which comes first.)
     const features = geojsonFeatures(geojson as GeoJSON.Feature | GeoJSON.FeatureCollection);
+
+    // A dataset that's being added gets its ID field from its data, before any ids are made.
+    if (options.detectIDField) {
+      this._idField = detectIDField(features);
+    }
+    const idField = this.idField;
     const total = features.length;
     let next = 0;
     onProgress?.({ stage: 'load', done: 0, total: total });
@@ -745,4 +784,46 @@ export class RapidDataset {
     return extent;
   }
 
+}
+
+
+/**
+ * Picks the property that identifies a dataset's features, when the dataset is added.
+ * It's the first of the usual names (`ID_FIELD_NAMES`, matched without case) that every one of the
+ * first features has, each with a value of its own. Only those names are considered: another field
+ * that happens to differ on every feature (a name, an address) may change when the data is updated.
+ * A value that turns out to repeat further on still gets a key of its own (see `featureKey`).
+ * @param features - The dataset's features
+ * @return The property name, as the data spells it, or `undefined` if there isn't one
+ */
+export function detectIDField(features: GeoJSON.Feature[]): string | undefined {
+  const sample = features.slice(0, ID_SAMPLE_SIZE);
+
+  // The usual names that the sample has, as it spells them (`objectid` → `OBJECTID`)
+  const spelled = new Map<string, string>();
+  for (const feature of sample) {
+    for (const k of Object.keys(feature.properties ?? {})) {
+      const lower = k.toLowerCase();
+      if (ID_FIELD_NAMES.includes(lower) && !spelled.has(lower)) {
+        spelled.set(lower, k);
+      }
+    }
+  }
+
+  for (const name of ID_FIELD_NAMES) {
+    const k = spelled.get(name);
+    if (!k) continue;
+
+    const values = new Set<string>();
+    const isUnique = sample.every(feature => {
+      const v = feature.properties?.[k];
+      if (v === undefined || v === null || v === '') return false;
+      const value = String(v);
+      if (values.has(value)) return false;
+      values.add(value);
+      return true;
+    });
+    if (isUnique) return k;
+  }
+  return undefined;
 }

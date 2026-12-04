@@ -109,13 +109,19 @@ feature's `id` is just the part after the first colon, and its `dataID` is the w
 - **A feature from a file:** `${datasetID}:${key}`, or `${datasetID}:${key}:${part}` for the parts of
   a multi-part feature, which is split into single parts. Set in `RapidDataset._gotData`, with
   `featureKey` (in `modules/data/dataID.ts`).
-  - `key` is the value of the data mapping's `isID` field (`RapidDataset.idField`), if the feature has
-    one. The assumption is that a field marked `isID` holds a stable ID from the data's publisher.
-    Its `:` and `,` are replaced with `_`, so it can't look like a part number or split a URL's `id=`.
+  - `key` is the value of the dataset's ID field (`RapidDataset.idField`), if the feature has one. The
+    assumption is that it holds a stable ID from the data's publisher. Its `:` and `,` are replaced
+    with `_`, so it can't look like a part number or split a URL's `id=`.
+  - The ID field is picked when the dataset is added (`detectIDField`, Dec 4 2026): the first of the
+    usual names (`OBJECTID`, `OID`, `FID`, `GlobalID`, `GUID`, `id`, `_id`, without case) that each
+    of the first 1,000 features has, with a value of its own. Only those names: another field that
+    happens to differ on every feature (a name, an address) may change when the data is updated. The
+    whole file isn't checked first (that took 0.3 s for 440,099 buildings); a value that repeats
+    further on is handled like any repeated value (below).
   - Otherwise `key` is a hash of the feature's geometry and properties (`utilHash53` of
     `utilStableStringify`, so the order of keys doesn't matter). It's the same each time the same
     feature loads, in any order, and changes only if the feature itself changes.
-  - A repeated `isID` value gets the hash added (`7.k3j9x`); a repeat of that, or an exact duplicate
+  - A repeated ID value gets the hash added (`7.k3j9x`); a repeat of that, or an exact duplicate
     feature, gets a counter (`.1`, `.2`).
 - **An Esri feature:** `${datasetID}:${layer}-${objectid}`, since object IDs are only unique within a
   layer. Esri data is kept as GeoJSON and converted to OSM when accepted, like a file's.
@@ -137,20 +143,24 @@ feature's `id` is just the part after the first colon, and its `dataID` is the w
 What can still change an ID:
 - **A piece's ID changes when its run's ends move**, for example when the user accepts the run next to
   it and the line is matched again. The acted ranges carry over, so the user doesn't see it.
-- **Without an `isID` field, a feature's ID changes if the feature changes** in the data. It shows up
+- **Without an ID field, a feature's ID changes if the feature changes** in the data. It shows up
   again as new, which is probably right.
 
-### Open: changing the data mapping after accepting
+### Decided: the ID field doesn't change (Dec 4 2026)
 
-The `isID` field is part of the data mapping, which the user can change. If they accept some features,
-then add (or change) the `isID` row, the features load again with new IDs (`UiRapidDatasetSettings`
-reloads the data when `idField` changes). What they accepted before is still in the edit history under
-the old IDs, so those features show up again as new, and the rest of the session doesn't line up. The
-same happens if they then restart Rapid and restore the session.
+The ID field used to be the data mapping's `isID` row, which the user could change in Dataset
+Settings. Changing it loaded the data again with new IDs, and what they had accepted or ignored was
+still in the edit history (and in a saved session) under the old ones: ignored features came back,
+and accepted ones were left to conflation to find. Rewriting the history's IDs was considered and
+rejected: a saved session from before the change would still have the old ones, and so would the
+decisions that should outlive a session (below).
 
-Proposed: **the user can't change the `isID` field of a dataset that has accepted or ignored features
-in the current edit session.** The settings page would explain why, and the user can save or discard
-their edits first. Not done yet.
+So the ID field is the dataset's own (`idField` in its definition), picked when it's added, and it
+doesn't change. The Source step shows it, and the Transform step's ID? column only shows which row it
+is. A definition from before has its `isID` row taken as its `idField` (`RapidDataset.fromJSON`), so a
+dataset keeps the IDs it had. To key a dataset another way, the user adds it again. Picking it while
+adding also means the data loads once: before, the first load hashed every feature, and choosing the
+ID field in Dataset Settings loaded it all again.
 
 ### Later: accept and ignore that outlive the edit session
 
@@ -174,8 +184,8 @@ Things to decide when this is built:
   (a dataset can have many thousands of IDs).
 - How the user gets a feature back later: a "show ignored features" switch, or "forget my decisions"
   in the dataset settings.
-- IDs that stop matching: a feature without an `isID` field gets a new ID if its data changes, so an old
-  decision just stops applying. Changing the `isID` field orphans all of them (see above).
+- IDs that stop matching: a feature without an ID field gets a new ID if its data changes, so an old
+  decision just stops applying.
 
 ## Decisions
 
@@ -231,11 +241,10 @@ Things to decide when this is built:
 
 1. **Export and import a dataset definition** as a JSON file, in the asset file format, so a team can
    share a dataset with its data mapping and conflation rules. (Settings v2, Step 4.)
-2. **Lock the `isID` field once the user has acted on a dataset's features** (see "Feature IDs" above).
-3. **Restore the selection after a restart.** With stable IDs, Rapid could come back up with the same
+2. **Restore the selection after a restart.** With stable IDs, Rapid could come back up with the same
    external feature (or piece of a line) selected.
-4. **Accept and ignore that outlive the edit session** (see "Feature IDs" above).
-5. **Custom datasets backed by a service** (backlog).
+3. **Accept and ignore that outlive the edit session** (see "Feature IDs" above).
+4. **Custom datasets backed by a service** (backlog).
 
 ## Known rough edges
 

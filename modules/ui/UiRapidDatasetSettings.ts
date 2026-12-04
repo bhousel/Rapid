@@ -516,7 +516,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
       ds.thumbnailUrl = detailsInfo.thumbnailUrl ?? ds.getThumbnail();
 
       // update data dictionary, create/delete if needed
-      const prevIDField = ds.idField;
+      // (The features' ids come from the dataset's `idField`, which the data mapping can't change.)
       if (transformInfo.transforms.length > 0) {
         ds.dictionary ||= new RapidDataDictionary(context);
         // assume dictionary is valid, for now
@@ -524,10 +524,6 @@ export class UiRapidDatasetSettings extends EventEmitter {
       } else {
         ds.dictionary = null;
       }
-
-      // The features' ids come from the `isID` field (see `RapidDataset._gotData`), so if that changed,
-      // load the data again to give them their new ids, then match them again.
-      needsLoad ||= (ds.idField !== prevIDField && !ds.serviceID);
     }
 
     if (needsLoad) {

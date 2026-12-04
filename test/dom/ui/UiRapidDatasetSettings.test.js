@@ -390,6 +390,21 @@ describe('UiRapidDatasetSettings', () => {
       assert.deepEqual(ds.dictionary.transforms.map(row => row.order), [5, 2, 3]);   // the dataset's own aren't touched
     });
 
+    it('marks the row of the dataset\'s ID field, which it can\'t change', () => {
+      const ds = dataset({ idField: 'OBJECTID' });
+      ds.dictionary.transforms = [
+        { order: 0, function: 'copy', source: 'name', target: 'name', isID: true },   // (from an older mapping)
+        { order: 1, function: 'ignore', source: 'OBJECTID' }
+      ];
+      const Transform = step(Rapid.UiRapidDatasetTransform, ds);
+      const info = Transform.check();
+      assert.deepEqual(info.transforms.map(row => [row.source, row.isID]), [['name', false], ['OBJECTID', true]]);
+
+      $container.call(Transform.render);
+      const $boxes = $container.selectAll('.transform-isid input');
+      assert.deepEqual($boxes.nodes().map(node => [node.checked, node.disabled]), [[false, true], [true, true]]);
+    });
+
     it('is off without transforms, and offers to make some', () => {
       const Transform = step(Rapid.UiRapidDatasetTransform, dataset({ dictionary: null }));
       Transform.on('change', () => $container.call(Transform.render));   // as the screen does

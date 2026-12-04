@@ -295,6 +295,25 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
       .classed('disabled', true)
       .property('value', ds.id || '');
 
+    /* ID field (picked when the dataset was added, see `RapidDataset.idField`) */
+    const $$idField: D3EnterSelection = $$wrap
+      .append('div')
+      .attr('class', 'field-row row-idfield')
+      .classed('hide', !!ds.serviceID);   // a service's data has ids of its own
+
+    $$idField
+      .append('label')
+      .attr('for', `idfield-${uuid}`)
+      .attr('class', 'field-label');
+    $$idField
+      .append('input')
+      .attr('id', `idfield-${uuid}`)
+      .attr('class', 'field-input')
+      .call(utilNoAuto)
+      .property('disabled', true)
+      .classed('disabled', true)
+      .property('value', ds.idField ?? '');
+
     /* Name */
     const $$name: D3EnterSelection = $$wrap
       .append('div')
@@ -385,6 +404,8 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
       .text(l10n.t(`${prefix}.fields.sourcefileid.label`));
     $wrap.selectAll('.row-datasetid .field-label')
       .text(l10n.t(`${prefix}.fields.datasetid.label`));
+    $wrap.selectAll('.row-idfield .field-label')
+      .text(l10n.t(`${prefix}.fields.idfield.label`));
     $wrap.selectAll('.row-name .field-label')
       .text(l10n.t(`${prefix}.fields.name.label`));
     $wrap.selectAll('.row-thumbnailurl .field-label')
@@ -409,6 +430,8 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
       .attr('placeholder', l10n.t(`${prefix}.fields.description.placeholder`));
     $wrap.selectAll(`#thumbnailurl-${uuid}`)
       .attr('placeholder', l10n.t(`${prefix}.fields.thumbnailurl.placeholder`));
+    $wrap.selectAll(`#idfield-${uuid}`)
+      .attr('placeholder', l10n.t(`${prefix}.fields.idfield.placeholder`));
   }
 
 
