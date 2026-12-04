@@ -1,4 +1,12 @@
 /* Provider presentation, scoped to the Fotoshi viewer and legend. */
+li.list-item-photos.list-item-fotoshi.active::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    width: 8px;
+    background: linear-gradient(180deg, #ffb52b, #ffd400);
+}
 .photoviewer.fotoshi-card,
 .fotoshi-hud {
     color-scheme: light;
