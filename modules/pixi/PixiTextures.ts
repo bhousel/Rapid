@@ -760,6 +760,11 @@ export class PixiTextures {
       .fill({ color: 0xffffff, alpha: 1 })
       .stroke({ color: 0x444444, width: 2 });
 
+    const mediumSquare = new PIXI.Graphics()   // the size of a mediumCircle (an area's result, in the debug layer)
+      .rect(-6, -6, 12, 12)
+      .fill({ color: 0xffffff, alpha: 1 })
+      .stroke({ color: 0x444444, width: 1 });
+
     const xlargeCircle = new PIXI.Graphics()   // used as an "unknown" detection
       .circle(0, 0, 12)
       .fill({ color: 0xffffff, alpha: 1 })
@@ -791,6 +796,7 @@ export class PixiTextures {
     this.createTexture('symbol', 'boldPin', boldPin);
     this.createTexture('symbol', 'xlargeSquare', xlargeSquare);
     this.createTexture('symbol', 'largeSquare', largeSquare);
+    this.createTexture('symbol', 'mediumSquare', mediumSquare);
     this.createTexture('symbol', 'xlargeCircle', xlargeCircle);
     this.createTexture('symbol', 'largeCircle', largeCircle);
     this.createTexture('symbol', 'mediumCircle', mediumCircle);

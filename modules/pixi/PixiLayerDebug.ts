@@ -4,7 +4,7 @@ import { GeometryPart } from '../lib/GeometryPart.ts';
 import { geomStrokeMesh } from '../geo/stroke.ts';
 import { LineMesh } from './lib/LineMesh.ts';
 import { PixiFeaturePoint } from './PixiFeaturePoint.ts';
-import { projWorldToWgs84, vecAngle, vecInterp, vecLength, WORLD_ZOOM } from '@rapid-sdk/math';
+import { projWorldToWgs84, vecAdd, vecAngle, vecInterp, vecLength, vecRotate, vecScale, WORLD_ZOOM } from '@rapid-sdk/math';
 
 import type { AbstractData } from '../data/AbstractData.ts';
 import type { AbstractPixiFeature } from './AbstractPixiFeature.ts';
@@ -58,6 +58,20 @@ const BAR_OFFSET = 12;
 /** The color of the bar's empty part */
 export const BAR_BACKGROUND = 0x333333;
 
+/** Whether to draw the bar (the percentage says the same, for now) */
+const SHOW_BAR = false;
+
+/**
+ * The tiny font that an area's share covered is written in: digits in a monospace font, in the
+ * color of the result, outlined in black, so it reads as a debug readout and not as a label (which
+ * is white, in the UI's font). Installed at the device's resolution, so it's crisp at 10 px.
+ */
+const PERCENT_FONT = 'rapid-debug-percent';
+const PERCENT_SIZE = 10;
+
+/** How far right of an area's square its percentage starts, in pixels */
+const PERCENT_OFFSET = 9;
+
 /** The textures that shapes are drawn with: a 100 px filled circle and square, scaled to size (see `PixiTextures`) */
 const CIRCLE_TEXTURE = 'filled-circle';
 const SQUARE_TEXTURE = 'filled-square';
@@ -94,8 +108,8 @@ type MarkerKind = ConflationStatus | 'join' | 'cut' | 'target';
  * - a line: across each sample along it, a line as far as it looks for OSM features to each side.
  *   The sample is where it crosses the line: there's no dot there. A line too short to have a
  *   heading looks all around: a circle.
- * - an area, matched as a whole: a larger dot inside it, and under the dot a bar, how much of it
- *   OSM's areas cover, together (the result's `score`)
+ * - an area, matched as a whole: a square inside it, and beside the square how much of it OSM's
+ *   areas cover, together (the result's `score`), written as a percentage (none when it's 0)
  *
  * **Match results**, the color of each test's shape: green matched, red unmatched, gray unknown (OSM
  * data isn't loaded there). Yellow instead, for a sample of a line that didn't match but isn't added
@@ -110,10 +124,10 @@ type MarkerKind = ConflationStatus | 'join' | 'cut' | 'target';
  *   as far as it looked (and at the two ends of a short line that's already mapped because of
  *   what's in reach of them). What the end of a new line joins isn't shown: it's found when the
  *   line is accepted.
- * - a line from a point or an area to each OSM feature that it matched, or nearly matched (an
- *   area): for a point, to the place on the feature that its distance is measured to (none when
- *   that's the point itself: on it, or inside an area); for an area, to a small blue dot inside
- *   the OSM area. An area's line is fainter the less that OSM area covers of it.
+ * - a line from a point to each OSM feature that it matched, to the place on the feature that its
+ *   distance is measured to (none when that's the point itself: on it, or inside an area). (An
+ *   area drew one too, to a small blue dot inside each OSM area it nearly matched, fainter the less
+ *   that area covered of it. It's off while we try the percentage instead.)
  *
  * It shows what's left to decide: nothing for a feature that the user accepted or ignored, nor for
  * the stretch of a line that they did (`BoxMatch.acted`).
@@ -125,8 +139,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
   /** What each marker was last drawn as (its kind and location). When this changes, the marker is rebuilt. */
   protected _drawnAs: WeakMap<AbstractPixiFeature, string>;
 
-  /** The lines and circles that show where conflation looks, by id, with what each was drawn as */
-  protected _shapes: Map<string, { sprite: PIXI.Sprite | LineMesh, drawnAs: string }>;
+  /** The lines, circles and text that show where conflation looks, by id, with what each was drawn as */
+  protected _shapes: Map<string, { sprite: PIXI.Sprite | LineMesh | PIXI.BitmapText, drawnAs: string }>;
 
   /** The container for the shapes, under the markers in the `debug-over` group */
   protected _shapeContainer: PIXI.Container | null;
@@ -139,8 +153,21 @@ export class PixiLayerDebug extends AbstractPixiLayer {
     super(scene);
     this.id = 'debug';
     this._drawnAs = new WeakMap<AbstractPixiFeature, string>();
-    this._shapes = new Map<string, { sprite: PIXI.Sprite | LineMesh, drawnAs: string }>();
+    this._shapes = new Map<string, { sprite: PIXI.Sprite | LineMesh | PIXI.BitmapText, drawnAs: string }>();
     this._shapeContainer = null;
+
+    PIXI.BitmapFont.install({
+      name: PERCENT_FONT,
+      chars: '0123456789%',
+      resolution: globalThis.devicePixelRatio ?? 1,
+      style: {
+        fontFamily: 'Menlo, Consolas, "DejaVu Sans Mono", monospace',
+        fontSize: PERCENT_SIZE,
+        fontWeight: 'bold',
+        fill: 0xffffff,                          // white, so a tint colors it..
+        stroke: { color: 0x000000, width: 3 }    // ..and leaves the outline black
+      }
+    });
   }
 
 
@@ -316,9 +343,11 @@ export class PixiLayerDebug extends AbstractPixiLayer {
     }
 
     // What it matched, or nearly matched.
+    // (Not for an area, for now: Bryan, Dec 4 2026, trying its percentage instead. Its lines all
+    // went to one spot inside the OSM building, so several buildings in one made a fan of lines.)
     result.candidates.slice(0, MAX_LINKS).forEach((candidate, i) => {
       const coord = candidate.coord;
-      if (!coord) return;
+      if (!coord || isArea) return;
       const length = vecLength(center, coord);
       if (length > pixel) {
         const alpha = isArea ? SHAPE_OPACITY * (0.3 + 0.7 * candidate.measures.overlap) : SHAPE_OPACITY;
@@ -327,13 +356,21 @@ export class PixiLayerDebug extends AbstractPixiLayer {
           rotation: vecAngle(center, coord), color: color, alpha: alpha
         }, seenShapes);
       }
-      if (isArea) {   // (a point's line ends at what it matched: a dot there would cover it)
-        this._renderMarker(`${prefix}-target${i}`, projWorldToWgs84(coord), 'target', frame, viewport);
-      }
+      // if (isArea) {   // (a point's line ends at what it matched: a dot there would cover it)
+      //   this._renderMarker(`${prefix}-target${i}`, projWorldToWgs84(coord), 'target', frame, viewport);
+      // }
     });
 
-    // How much of an area OSM's areas cover.
-    if (isArea && result.status !== 'unknown') {
+    // How much of an area OSM's areas cover, written beside its square: "92%". Rounded down, so
+    // "50%" is enough for a `minOverlap` of 0.5, and "100%" is all of it. Nothing for an area that
+    // nothing covers: most new buildings, where "0%" everywhere hid the near misses.
+    const percent = Math.floor(100 * Math.min(1, Math.max(0, result.score)));
+    if (isArea && result.status !== 'unknown' && percent > 0) {
+      this._renderText(`${prefix}-percent`, `${percent}%`, center, [PERCENT_OFFSET, 0], STATUS_COLORS[result.status], pixel, viewport, seenShapes);
+    }
+
+    // (The bar that said this before the percentage did.)
+    if (isArea && result.status !== 'unknown' && SHOW_BAR) {
       const width = BAR_WIDTH * pixel;
       const height = BAR_HEIGHT * pixel;
       const y = center[1] + BAR_OFFSET * pixel;   // (below: world coordinates go down the map)
@@ -350,7 +387,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
       }
     }
 
-    // (A point's ring says its status: a dot would cover the point's own marker.)
+    // An area's square, colored by its status. (A point's ring says its status: a marker would cover the point's own.)
     if (isArea) {
       this._renderMarker(`${prefix}-whole`, projWorldToWgs84(center), result.status, frame, viewport);
     }
@@ -443,6 +480,46 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
 
   /**
+   * Writes a little text, such as an area's percentage, upright and the same size at every zoom.
+   * It's a `BitmapText` in the shapes' container: its glyphs are quads of the font's atlas, so
+   * they batch with the sprites there, and changing the text doesn't draw anything new.
+   * @param textID - Unique id for the text
+   * @param text - What to write
+   * @param coord - Where it's anchored, in world coordinates
+   * @param offset - How far from there it starts, in pixels on screen (its left edge, at its middle)
+   * @param color - Its color (its outline stays black)
+   * @param pixel - A pixel, in world units
+   * @param viewport - Pixi viewport to use for rendering (for its rotation)
+   * @param seen - The shapes drawn in this render, which this one is added to
+   */
+  protected _renderText(textID: string, text: string, coord: Vec2, offset: Vec2, color: number, pixel: number, viewport: Viewport, seen: Set<string>): void {
+    seen.add(textID);
+
+    // The scene is rotated with the map: turn the text back, and its offset with it.
+    const r = viewport.transform.r;
+    const drawnAs = `text:${text}@${coord[0]},${coord[1]}/${pixel}/${r}/${color}`;
+    const existing = this._shapes.get(textID);
+    if (existing?.drawnAs === drawnAs) return;
+
+    let bitmap = existing?.sprite as PIXI.BitmapText | undefined;
+    if (!bitmap) {
+      bitmap = new PIXI.BitmapText({ text: text, style: { fontFamily: PERCENT_FONT, fontSize: PERCENT_SIZE } });
+      bitmap.label = 'text';
+      bitmap.eventMode = 'none';
+      bitmap.anchor.set(0, 0.5);
+      this._getShapeContainer().addChild(bitmap);
+    }
+    bitmap.text = text;
+    bitmap.position.set(...vecAdd(coord, vecRotate(vecScale(offset, pixel), -r, [0, 0])));
+    bitmap.scale.set(pixel, pixel);
+    bitmap.rotation = -r;
+    bitmap.tint = color;
+
+    this._shapes.set(textID, { sprite: bitmap, drawnAs: drawnAs });
+  }
+
+
+  /**
    * Returns the container for the shapes, making it if needed (a reset of the scene
    * may have destroyed it). It's in the `debug-over` group, under the markers.
    * @return The container
@@ -479,7 +556,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
    * Draws one debug marker.
    * @param featureID - Unique id for the marker
    * @param loc - Where to draw it (WGS84)
-   * @param kind - A conflation status (an area's dot, colored by its status), `'join'`, `'cut'` or
+   * @param kind - A conflation status (an area's square, colored by its status), `'join'`, `'cut'` or
    *   `'target'` (where an area's match is)
    * @param frame - The frame being rendered
    * @param viewport - Pixi viewport to use for rendering
@@ -508,8 +585,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
         marker = { color: CUT_COLOR, image: 'largeSquare', opacity: 1 };
       } else if (kind === 'target') {
         marker = { color: JOIN_COLOR, image: 'smallCircle', opacity: 1 };
-      } else {
-        marker = { color: STATUS_COLORS[kind], image: 'mediumCircle', opacity: SHAPE_OPACITY };
+      } else {   // an area's result
+        marker = { color: STATUS_COLORS[kind], image: 'mediumSquare', opacity: SHAPE_OPACITY };
       }
       feature.style = { marker: marker } as Partial<StyleProps>;
     }

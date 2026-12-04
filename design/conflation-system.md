@@ -1467,18 +1467,21 @@ debug layer now shows how conflation sees each enabled dataset that has conflati
 A point or an area is matched as a whole (Dec 3 2026), so it gets:
 - around a point, a ring colored by its status, as far as it looks (the largest `sameDist`, the
   result's `queryRadius`). Nothing is drawn on the point itself: a dot there covered the point's own
-  marker, which matters more. Rings are lines 3 pixels wide at 0.6 opacity, like the line across a
+  marker, which matters more. Rings are lines 3 pixels wide at 0.9 opacity, like the line across a
   sample (a `LineMesh` of a unit circle, scaled), not scaled sprites: an address dataset's 50 m rings
   overlap everywhere, and filled circles, or a ring whose edge grew with it, hid the map at zoom 19.
   Points in one place (an address's units) get one ring;
-- inside an area (at its pole of inaccessibility), a larger dot colored by its status;
-- a line to each OSM feature that it matched, or that an area nearly matched, to
-  `ConflationCandidate.coord`: for a point, the place on the feature that the distance is measured
-  to (no line when that's the point itself, inside an area), with no dot at its end, which would
-  cover what it matched; for an area, a small blue dot inside the OSM area. An area's
-  line is fainter the less of it that feature covers, and it draws at most four;
-- under an area's dot, a bar: how much of it OSM's areas cover together (its `score`), so a near miss
-  (a third covered, red) reads at a glance.
+- inside an area (at its pole of inaccessibility), a square colored by its status, and beside it
+  how much of it OSM's areas cover together (its `score`), as a number: "92%", rounded down so
+  "50%" passes a `minOverlap` of 0.5. Nothing is written for 0%, most new buildings, so a near miss
+  ("31%", red) stands out. The number is a `BitmapText` in a tiny bold monospace font of its own,
+  in the result's color with a black outline, so it doesn't read as a label (Bryan, Dec 4 2026).
+  Until then an area had a dot, a bar for its score, and a line to each OSM area it nearly matched;
+  where a dataset splits one OSM building in 22 (Lansdale), the lines made a fan that said little.
+  The lines and the bar are off in the code, not gone, while we try this;
+- a line from a point to each OSM feature that it matched, to `ConflationCandidate.coord`: the
+  place on the feature that the distance is measured to (no line when that's the point itself,
+  inside an area), with no dot at its end, which would cover what it matched.
 
 **It shows what's left to decide.** A feature that the user accepted or ignored has nothing drawn
 for it, and a line that they acted on part of has nothing drawn along that part: its samples are
@@ -1499,9 +1502,9 @@ The layer is on while the `conflation` debug flag is (`context.setDebug('conflat
 Debugging card (`UiDebuggingCard`, ⌘⇧D, or "Show Debugging Panel" in the Map Data pane) turns on one
 debug view at a time, conflation or label placement, and shows a legend for it. The conflation
 legend is in three parts (Bryan, Dec 3 2026): **Match tests**, the shape of the test each kind of
-feature gets (a point's ring, a line's lines across it, an area's dot and bar); **Match results**,
+feature gets (a point's ring, a line's lines across it, an area's square and percentage); **Match results**,
 the colors those shapes take (matched, unmatched, too short to count as new, untested); and
-**Other details** (joins, cuts, where a cut looks to join, what a point or area matched). The
+**Other details** (joins, cuts, where a cut looks to join, what a point matched). The
 shapes and the colors are explained once each, not once for every combination.
 
 ## Prior art: JOSM's Conflation plugin

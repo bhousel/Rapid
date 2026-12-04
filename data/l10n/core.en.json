@@ -973,7 +973,7 @@
               "title": "Match tests",
               "point": "Point: the circle shows how far it looks for a match",
               "line": "Line: the lines across it show how far it looks, to each side",
-              "area": "Area: the bar under its dot shows how much of it OSM covers"
+              "area": "Area: the number beside its square is how much of it OSM covers"
             },
             "results": {
               "title": "Match results",
@@ -987,7 +987,7 @@
               "join": "Join point, where a line connects to an OSM way",
               "cut": "Cut point, where a line is split into stretches",
               "search": "How far a cut looks for somewhere to join",
-              "link": "What a point or area matched (an area's line is fainter the less OSM covers)"
+              "link": "What a point matched"
             }
           },
           "label": {

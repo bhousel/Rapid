@@ -4529,13 +4529,6 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
   border: 2px solid currentColor;
   background-color: transparent !important;
 }
-.card-content-debugging .debugging-swatch-area {   /* a dot over a bar, partly filled */
-  width: 16px;
-  height: 16px;
-  background:
-    radial-gradient(circle at 50% 30%, currentColor 4px, transparent 4.5px),
-    linear-gradient(to right, currentColor 60%, #333 60%) bottom / 100% 4px no-repeat !important;
-}
 
 
 /* Map Footer

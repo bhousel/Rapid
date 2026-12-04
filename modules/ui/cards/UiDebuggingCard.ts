@@ -18,9 +18,9 @@ interface LegendItem {
   id: string;
   /**
    * `dot`: a small marker; `circle`: a translucent disc; `ring`: a circle's edge; `line`: a translucent
-   * line; `square`: a marker; `chip`: a color; `box`: a translucent box; `area`: a dot over a bar, partly filled
+   * line; `square`: a marker; `chip`: a color; `box`: a translucent box
    */
-  shape: 'dot' | 'circle' | 'ring' | 'line' | 'square' | 'chip' | 'box' | 'area';
+  shape: 'dot' | 'circle' | 'ring' | 'line' | 'square' | 'chip' | 'box';
   color: number;
   alpha?: number;
 }
@@ -41,7 +41,7 @@ const LEGENDS: Record<DebugView, LegendSection[]> = {
     { id: 'tests', items: [         // the shape of each kind of feature's test..
       { id: 'point',     shape: 'ring',   color: TEST_COLOR, alpha: SHAPE_OPACITY },
       { id: 'line',      shape: 'line',   color: TEST_COLOR, alpha: SHAPE_OPACITY },
-      { id: 'area',      shape: 'area',   color: TEST_COLOR }
+      { id: 'area',      shape: 'square', color: TEST_COLOR }
     ]},
     { id: 'results', items: [       // ..and its color, for what it found
       { id: 'matched',   shape: 'chip',   color: STATUS_COLORS.matched },
@@ -240,7 +240,7 @@ export class UiDebuggingCard extends AbstractUiCard {
       .append('span')
       .attr('class', d => `debugging-swatch debugging-swatch-${d.shape}`)
       .style('background-color', d => colorCSS(d.color, d.alpha))
-      .style('color', d => colorCSS(d.color, d.alpha));   // (a ring's edge, an area's dot and bar)
+      .style('color', d => colorCSS(d.color, d.alpha));   // (a ring's edge)
 
     $$items
       .append('span')
