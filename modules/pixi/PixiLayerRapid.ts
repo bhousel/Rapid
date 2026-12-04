@@ -318,8 +318,9 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 //this._uniforms.u_time = frame/10;
 
     const datasets = [...rapid.datasets.values()].filter(ds => rapid.enabledDatasetIDs.has(ds.id));   // (on the menu, and checked)
+    const view = viewport.visibleExtent();
     for (const ds of datasets) {
-      this._loadTiles(ds, viewZoom);
+      this._loadTiles(ds, viewZoom, view);
     }
 
     const extents = this._gatherExtents(frame, viewport);
@@ -332,14 +333,22 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
 
   /**
-   * Asks a dataset's service for the tiles of data that cover the view (on every frame).
+   * Asks a dataset's service for the tiles of data that cover the view (on every frame), or starts
+   * loading a dataset that Rapid loads itself, if the view reaches it (`RapidDataset.loadIfInView`).
+   * Neither happens while the map is zoomed out too far to show the data (see `render`).
    * @param ds - RapidDataset Object
    * @param viewZoom - The view's zoom
+   * @param view - The view, in WGS84 coordinates
    */
-  protected _loadTiles(ds: RapidDataset, viewZoom: number): void {
+  protected _loadTiles(ds: RapidDataset, viewZoom: number, view: Extent): void {
     const context = this.context;
+    if (!ds.serviceID) {
+      ds.loadIfInView(view);
+      return;
+    }
+
     const service = context.services[ds.serviceID] as any;  // 'mapwithai', 'esri', 'overture'
-    if (!ds.serviceID || !service?.started) return;
+    if (!service?.started) return;
 
     if (viewZoom >= 15) {  // avoid firing off too many API requests
       service.loadTiles(ds.id);

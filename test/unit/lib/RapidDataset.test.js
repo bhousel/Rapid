@@ -418,6 +418,82 @@ describe('RapidDataset', () => {
   });
 
 
+  describe('loading where the map is', () => {
+    const fc = { type: 'FeatureCollection', features: [
+      { type: 'Feature', properties: { OBJECTID: 1 }, geometry: { type: 'Point', coordinates: [-75.28, 40.24] } },
+      { type: 'Feature', properties: { OBJECTID: 2 }, geometry: { type: 'Point', coordinates: [-75.27, 40.25] } }
+    ]};
+    const lansdale = new Rapid.sdk.Extent([-75.3, 40.2], [-75.2, 40.3]);
+    const albany = new Rapid.sdk.Extent([-123.2, 44.6], [-123.0, 44.7]);
+
+    // A dataset whose file is in a stand-in `DatabaseSystem`
+    function makeDataset(id, props = {}) {
+      context.systems.database = {
+        getFileAsync: () => Promise.resolve({ blob: new Blob([JSON.stringify(fc)]), extension: '.geojson', type: 'application/geo+json', size: 1 })
+      };
+      return new Rapid.RapidDataset(context, { id: id, sourceFileID: 'f1', idField: 'OBJECTID', ...props });
+    }
+    const settle = async ds => {
+      for (let i = 0; i < 50 && ds.loadState === 'loading'; i++) {
+        await new Promise(resolve => { setTimeout(resolve, 0); });
+      }
+    };
+
+    it('loads a dataset whose extent the view reaches, or whose extent isn\'t known, once', async () => {
+      try {
+        const known = makeDataset('known', { extent: [[-75.29, 40.23], [-75.26, 40.26]] });
+        known.loadIfInView(albany);
+        assert.strictEqual(known.loadState, 'none');   // it's somewhere else
+
+        known.loadIfInView(lansdale);
+        assert.strictEqual(known.loadState, 'loading');
+        await settle(known);
+        assert.strictEqual(known.loadState, 'loaded');
+        assert.lengthOf(context.systems.spatial.getAllItems(known.spatialID), 2);
+
+        const unknown = makeDataset('unknown');
+        unknown.loadIfInView(albany);
+        await settle(unknown);
+        assert.strictEqual(unknown.loadState, 'loaded');
+        assert.deepEqual(unknown.extent.min, [-75.28, 40.24]);   // now it's known
+        assert.deepEqual(unknown.toJSON().extent, [[-75.28, 40.24], [-75.27, 40.25]]);
+      } finally {
+        delete context.systems.database;
+      }
+    });
+
+    it('keeps the extent it learns with a custom dataset\'s saved definition', async () => {
+      const rapid = context.systems.rapid;
+      const saved = [];
+      const save = rapid.saveDatasetSettings;
+      rapid.saveDatasetSettings = ds => { saved.push(ds.toJSON().extent); return Promise.resolve(); };
+      try {
+        const ds = makeDataset('mine', { custom: true });
+        rapid.catalog.set(ds.id, ds);
+        ds.loadIfInView(lansdale);
+        await settle(ds);
+        assert.deepEqual(saved, [[[-75.28, 40.24], [-75.27, 40.25]]]);
+
+        await ds.setupCustomDatasetAsync();   // the same extent again: nothing to save
+        assert.lengthOf(saved, 1);
+
+        const again = Rapid.RapidDataset.fromJSON(context, ds.toJSON());
+        assert.isOk(again.extent.equals(ds.extent));
+      } finally {
+        rapid.saveDatasetSettings = save;
+        rapid.catalog.delete('mine');
+        delete context.systems.database;
+      }
+    });
+
+    it('leaves a service\'s dataset to the service', () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'svc', serviceID: 'esri' });
+      ds.loadIfInView(lansdale);
+      assert.strictEqual(ds.loadState, 'none');
+    });
+  });
+
+
   describe('reading a GeoJSON file as a stream', () => {
     // (No WorkerSystem here: the stream's listeners run on the main thread.)
     const point = i => ({ type: 'Feature', properties: { OBJECTID: i, name: `p${i}` }, geometry: { type: 'Point', coordinates: [10 + i * 1e-4, 40] } });

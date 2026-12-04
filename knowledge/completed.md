@@ -32,6 +32,11 @@ All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not rea
   buildings take 826 MB instead of 1.13 GB. What drawing and matching computed (+2.2 KB a building)
   used to stay forever; now `PixiLayerRapid` trims a feature's geometry once the layer has forgotten
   it. Design: "Memory" in `design/dataset-flow.md`.
+- **A dataset loads only where the map shows it** (Dec 4) — a dataset that Rapid loads itself loads
+  once it's enabled, the map is zoomed in to z12, and the view reaches its extent
+  (`RapidDataset.loadIfInView`, from `PixiLayerRapid`), instead of every custom dataset at startup. A
+  load learns the extent, and a custom dataset saves it. At Lansdale, Albany's datasets don't load.
+  Design: `design/rapid-system.md` (Decisions).
 - **A dataset's features keep their coordinates once, and share repeated values** (Dec 4) — a
   `compact` `GeoJSONData` keeps its GeoJSON without the geometry, and makes it from its `Geometry` when
   asked; a load keeps one string for each repeated property value. The county's buildings take 525 MB,

@@ -190,8 +190,6 @@ export class RapidSystem extends AbstractSystem {
   protected _shownAddedIDs: Set<DatasetID>;
   /** The datasets checked last seen, to find what the user changed */
   protected _shownEnabledIDs: Set<DatasetID>;
-  /** Datasets from asset files whose data has started loading */
-  protected _setupDatasets: WeakSet<RapidDataset>;
   /** What the user saved about each dataset, as last read from or written to `DatabaseSystem` */
   protected _datasetRecords: Map<DatasetID, DatasetRecord>;
   /** The ranges of each line that the user accepted or ignored, as fractions of its length (see `actedRanges`) */
@@ -221,7 +219,6 @@ export class RapidSystem extends AbstractSystem {
     this._isApplyingUrl = false;
     this._shownAddedIDs = new Set<DatasetID>();
     this._shownEnabledIDs = new Set<DatasetID>();
-    this._setupDatasets = new WeakSet<RapidDataset>();
     this._datasetRecords = new Map<DatasetID, DatasetRecord>();
 
     // The addition of "custom" datasets means that RapidSystem needs more dependencies
@@ -1140,18 +1137,9 @@ export class RapidSystem extends AbstractSystem {
       }
 
       // Instantiate the custom dataset and add it to the catalog.
+      // (Its data loads once it's enabled and the map is near it: see `RapidDataset.loadIfInView`.)
       ds = RapidDataset.fromJSON(context, { ...record.dataset, id: datasetID, custom: true });
       this.catalog.set(ds.id, ds);
-      if (ds.serviceID) continue;   // a service will load its data, not Rapid
-
-      ds.setupCustomDatasetAsync()
-        .then(() => {
-          // everything looks ok
-        })
-        .catch((err: any) => {
-          if (err.name === 'AbortError') return;   // ok, a newer load replaced it, or the dataset was deleted
-          console.error(`Dataset setup failed for ${ds.id}:  `, err);  // eslint-disable-line no-console
-        });
     }
   }
 
@@ -1260,19 +1248,8 @@ export class RapidSystem extends AbstractSystem {
       }
     }
 
-    // Start loading the data for datasets from asset files, once they're added to the Rapid menu.
-    // (A custom dataset that the user added loads its data at startup, see `_loadDatasetSettings`.)
-    for (const datasetID of this.addedDatasetIDs) {
-      const ds = this.catalog.get(datasetID);
-      if (!ds?.assetID || ds.serviceID || this._setupDatasets.has(ds)) continue;
-
-      this._setupDatasets.add(ds);
-      ds.setupCustomDatasetAsync()
-        .catch((err: any) => {
-          if (err.name === 'AbortError') return;   // ok, a newer load replaced it
-          console.error(`Dataset setup failed for ${ds.id}:  `, err);  // eslint-disable-line no-console
-        });
-    }
+    // (The data of a dataset that Rapid loads itself loads once it's enabled and the map is near it:
+    // see `RapidDataset.loadIfInView`.)
 
     gfx?.immediateRedraw('rapid');
     this.emit('datasetchange');

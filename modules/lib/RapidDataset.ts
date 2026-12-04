@@ -101,8 +101,12 @@ export interface RapidDatasetProps {
   color: string;
   /** Data usage information */
   dataUsed: string[];
-  /** Geographic extent of the dataset */
-  extent: Extent;
+  /**
+   * Geographic extent of the dataset (in an asset file or a saved definition, `[[minLon, minLat],
+   * [maxLon, maxLat]]`). Data that Rapid loads itself is loaded only where the view reaches it
+   * (see `RapidDataset.loadIfInView`).
+   */
+  extent: Extent | Vec2[];
 
   /** URL for the data. */
   sourceUrl: string;
@@ -176,7 +180,11 @@ export class RapidDataset {
   public color: string;
   /** Source attribution strings shown in the changeset */
   public dataUsed: string[];
-  /** Geographic bounding extent of this dataset, if known */
+  /**
+   * Geographic bounding extent of this dataset, if known. A dataset that Rapid loads itself learns it
+   * when its data loads, and a custom one saves it, so that it's known before the next load
+   * (see `loadIfInView`).
+   */
   public extent: Extent | undefined;
 
   /** URL for the data */
@@ -229,6 +237,10 @@ export class RapidDataset {
   protected _loadGeneration: number;
   /** The ID field the dataset was given or picked, if any (see `idField`) */
   protected _idField: string | undefined;
+  /** Whether the data that Rapid loads itself is loaded, being loaded, or failed to load (see `loadIfInView`) */
+  protected _loadState: 'none' | 'loading' | 'loaded' | 'failed';
+  /** The extent that the dataset's saved definition has, as far as this session knows (see `_saveExtent`) */
+  protected _savedExtent: Extent | undefined;
 
 
   /**
@@ -247,7 +259,9 @@ export class RapidDataset {
     this.categories = new Set<string>(props.categories ?? []);
     this.color = props.color ?? RAPID_MAGENTA;
     this.dataUsed = props.dataUsed ?? [];
-    this.extent = props.extent;
+    // (A definition in JSON gives `[[minLon, minLat], [maxLon, maxLat]]`.)
+    const extent = props.extent;
+    this.extent = Array.isArray(extent) ? new Extent(extent[0], extent[1]) : extent;
 
     // For custom datasets, we can retrieve them from a URL or a File.
     this.sourceUrl = props.sourceUrl ?? '';
@@ -267,6 +281,8 @@ export class RapidDataset {
     this.conflation = conflationSettings(props.conflation);   // a definition may leave settings out (even `rules`)
     this.clean = cleanSettings(props.clean);
     this._idField = props.idField || undefined;
+    this._loadState = 'none';
+    this._savedExtent = this.extent && new Extent(this.extent);
 
     this.labelStringID = props.labelStringID;
     this.descriptionStringID = props.descriptionStringID;
@@ -380,6 +396,9 @@ export class RapidDataset {
     if (this.licenseUrl)           result.licenseUrl = this.licenseUrl;
     if (this.labelStringID)        result.labelStringID = this.labelStringID;
     if (this.descriptionStringID)  result.descriptionStringID = this.descriptionStringID;
+    if (this.extent && isFinite(this.extent.min[0])) {
+      result.extent = [[...this.extent.min], [...this.extent.max]];
+    }
     if (this.idField)              result.idField = this.idField;
 
     result.beta = this.beta;
@@ -458,6 +477,7 @@ export class RapidDataset {
     // reset
     const generation = ++this._loadGeneration;
     spatial.clearCache(this.spatialID);
+    this._loadState = 'loading';
     options.onProgress?.({ stage: 'read', done: 0, total: 0 });
 
     let promise: Promise<void>;
@@ -510,7 +530,69 @@ export class RapidDataset {
       return Promise.reject(new Error('No source url or file'));
     }
 
-    return promise;
+    return promise.then(
+      () => {
+        if (generation !== this._loadGeneration) return;
+        this._loadState = 'loaded';
+        this._saveExtent();
+      },
+      (err: Error) => {
+        if (generation === this._loadGeneration) {
+          this._loadState = (err?.name === 'AbortError') ? 'none' : 'failed';
+        }
+        throw err;
+      }
+    );
+  }
+
+
+  /**
+   * Starts loading the data, if Rapid loads it itself, it isn't loaded or being loaded, and the view
+   * reaches the dataset's extent (or the extent isn't known yet). `PixiLayerRapid` calls this on every
+   * frame for each enabled dataset, while the map is zoomed in far enough to show data, the way it asks a
+   * service for the tiles in view. So a dataset somewhere else, or one that the user has checked but
+   * isn't looking at, isn't loaded (Bryan, Dec 4 2026: the Rapid menu had datasets in Lansdale, PA and
+   * in Albany, OR, and only the ones near the map are worked with). Once loaded, its data stays.
+   * A load that failed isn't tried again this way.
+   * @param view - The view, in WGS84 coordinates
+   */
+  public loadIfInView(view: Extent): void {
+    if (this.serviceID || this._loadState !== 'none') return;
+    if (!this.sourceUrl && !this.sourceFileID) return;
+    if (this.extent && isFinite(this.extent.min[0]) && !this.extent.intersects(view)) return;
+
+    this.setupCustomDatasetAsync()
+      .catch((err: Error) => {
+        if (err?.name === 'AbortError') return;   // ok, a newer load replaced it, or the dataset was deleted
+        console.error(`Dataset setup failed for ${this.id}:  `, err);  // eslint-disable-line no-console
+      });
+  }
+
+
+  /**
+   * Whether the data that Rapid loads itself has loaded, is loading, failed to load, or hasn't been
+   * asked for (`none`: it loads when the view reaches it, see `loadIfInView`).
+   * @return The state
+   * @readonly
+   */
+  public get loadState(): 'none' | 'loading' | 'loaded' | 'failed' {
+    return this._loadState;
+  }
+
+
+  /**
+   * Saves the extent that a load learned with a custom dataset's definition, if it's new, so that the
+   * next session knows where the dataset is before loading it (see `loadIfInView`).
+   */
+  protected _saveExtent(): void {
+    const context = this.context;
+    const rapid = context.systems.rapid;   // optional (not in some tests)
+
+    if (!this.custom || rapid?.catalog.get(this.id) !== this) return;   // (a dataset being added is saved by its screen)
+    const extent = this.extent;
+    if (!extent || !isFinite(extent.min[0]) || this._savedExtent?.equals(extent)) return;
+    this._savedExtent = new Extent(extent);
+    rapid.saveDatasetSettings(this);
   }
 
 
@@ -558,6 +640,7 @@ export class RapidDataset {
    */
   public cancelLoad(): void {
     this._loadGeneration++;
+    if (this._loadState === 'loading') this._loadState = 'none';
   }
 
 
@@ -749,7 +832,7 @@ export class RapidDataset {
     const spatial = context.systems.spatial!;
 
     // this._dataUsed = `${extension} data file`;
-    const datasetExtent = this.extent = new Extent();
+    const datasetExtent = new Extent();   // (it's the dataset's once all the features are made)
 
     // Each feature gets a stable id, so that what the user accepted or ignored still matches it
     // after the data is loaded again (see `featureKey`). It's worked out before the feature is
@@ -912,6 +995,8 @@ export class RapidDataset {
         makeUntil(Infinity);
       }
     }
+
+    this.extent = datasetExtent;
   }
 
 

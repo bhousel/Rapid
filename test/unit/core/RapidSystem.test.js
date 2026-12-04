@@ -773,7 +773,7 @@ describe('RapidSystem', () => {
       });
     });
 
-    it('starts loading the data for an asset dataset only once it is added', () => {
+    it('doesn\'t load an asset dataset\'s data when it\'s added: the map does, where it shows it', () => {
       const rapid = makeRapid();
       return rapid.initAsync()
         .then(() => rapid.startAsync())
@@ -782,12 +782,9 @@ describe('RapidSystem', () => {
           const ds = rapid.catalog.get('my-sidewalks');
           ds.setupCustomDatasetAsync = mock(() => Promise.resolve());
 
-          rapid.toggleDatasets('overture-places');   // some other change
-          assert.strictEqual(ds.setupCustomDatasetAsync.mock.calls.length, 0);
-
           rapid.addDatasets('my-sidewalks');
           rapid.enableDatasets('my-sidewalks');
-          assert.strictEqual(ds.setupCustomDatasetAsync.mock.calls.length, 1);
+          assert.strictEqual(ds.setupCustomDatasetAsync.mock.calls.length, 0);   // (see `RapidDataset.loadIfInView`)
         });
     });
 

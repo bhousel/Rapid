@@ -526,7 +526,8 @@ export class UiRapidDatasetSettings extends EventEmitter {
       }
     }
 
-    if (needsLoad) {
+    // (A dataset whose data hasn't been asked for yet loads with the new settings when the map reaches it.)
+    if (needsLoad && ds.loadState !== 'none') {
       ds.setupCustomDatasetAsync()
         .then(() => conflation?.invalidate(ds.id))
         .catch((err: any) => {

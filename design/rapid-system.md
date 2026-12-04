@@ -198,9 +198,22 @@ Things to decide when this is built:
   settings v2 moves state out.
 - **An asset file can replace or delete a service's dataset.** That's what an embedding app needs to
   hide datasets that don't apply to its users, the same way it can delete imagery today.
-- **Datasets from asset files load their data only once added to the Rapid menu.** That lets an
-  asset file list many datasets without fetching them all. (The user's custom datasets still load at
-  startup; that should probably become lazy too.)
+- **A dataset that Rapid loads itself loads its data only where the map shows it** (Dec 4 2026,
+  Bryan: the Rapid menu had datasets in Lansdale, PA and in Albany, OR, and only the ones near the map
+  are worked with). It loads once it's enabled, the map is zoomed in far enough to show data (z12,
+  `PixiLayerRapid`'s `MINZOOM`), and the view reaches its `extent` (`RapidDataset.loadIfInView`, which
+  the layer calls on every frame, the way it asks a service for tiles). Once loaded, its data stays.
+  This replaced loading every custom dataset at startup, and an asset file's datasets once added.
+  - **Where a dataset is:** a load learns its extent, and a custom dataset saves it with its
+    definition (`toJSON` writes `extent`), so the next session knows before loading it. An asset file
+    can give one in the definition. A dataset whose extent isn't known yet loads wherever the map is,
+    once. Esri's datasets have their ArcGIS item's extent, and MapWithAI's and Overture's cover the
+    world; services load by tile anyway.
+  - **Measured at Lansdale:** the county's buildings and trails load, and Albany's ODOT sidewalks and
+    crossings don't (they load when the map moves there). Reloaded at z10, nothing loads until the map
+    zooms in.
+  - A load that failed isn't tried again this way (until the next session). Changing a dataset's
+    settings loads it again only if it was loaded (or loading).
 - **A user dataset whose datasetID an asset also uses** is hidden while that asset is loaded, but
   its saved definition is kept, since the asset may not be loaded next time.
 - **What the user saved about a dataset is one record** in the `DatabaseSystem` `datasets` store,
@@ -245,20 +258,6 @@ Things to decide when this is built:
    external feature (or piece of a line) selected.
 3. **Accept and ignore that outlive the edit session** (see "Feature IDs" above).
 4. **Custom datasets backed by a service** (backlog).
-5. **Load a dataset's data only where the map is** (Bryan, Dec 4 2026: the Rapid menu has datasets
-   in Lansdale, PA and in Albany, OR, and only the ones near the map are worked with). Today every
-   enabled custom dataset loads at startup, wherever the map is. A dataset's `extent` would say
-   whether it's worth loading:
-   - **A file's extent** is worked out as it loads (`_makeFeaturesAsync`), but `toJSON` leaves it
-     out, so after a restart it isn't known until the file has loaded again. Save it with the
-     dataset (and work it out again when the file changes).
-   - **An asset file** can give a dataset's `extent` in its definition (`RapidSystem.merge`).
-   - **Esri** gives one for each dataset (its ArcGIS item's extent). MapWithAI's and Overture's
-     datasets cover the world, so they have none and always load where the map is (they load by
-     tile anyway).
-   - Then `setupCustomDatasetAsync` waits until the map is near the dataset's extent, and the
-     Rapid menu can say that a dataset is somewhere else (it uses `extent` only for "zoom to" now,
-     in `UiRapidDatasetToggle`). A dataset without an extent loads as now.
 
 ## Known rough edges
 
