@@ -57,7 +57,12 @@ export function createFotoshiIdActions({ t, uiFotoshiTagAction }) {
     $$panel.append('div').attr('class', 'fotoshi-reference-id-rows');
     $$panel.append('span').attr('role', 'status');
     const $merged = $$menu.merge($menu);
-    $merged.select('summary').text(t('fotoshi.viewer.ids'));
+    // Host viewer handlers may cancel the native details default action.
+    $merged.select('summary').text(t('fotoshi.viewer.ids')).on('click', function(event) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.parentNode.open = !this.parentNode.open;
+    });
     const $rows = $merged.select('.fotoshi-reference-id-rows').selectAll('.fotoshi-reference-id-row')
       .data([{ id: 'photo_id', value: image.id }, { id: 'place_id', value: image.place.fid }].filter(d => d.value), d => d.id);
     $rows.exit().remove();
