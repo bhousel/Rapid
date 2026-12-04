@@ -1,7 +1,7 @@
 import { selection } from 'd3-selection';
 
 import { AbstractUiCard } from './AbstractUiCard.ts';
-import { ABSORBED_COLOR, ACROSS_ALPHA, CIRCLE_ALPHA, CUT_COLOR, JOIN_COLOR, LINK_ALPHA, RING_ALPHA, STATUS_COLORS } from '../../pixi/PixiLayerDebug.ts';
+import { ABSORBED_COLOR, CIRCLE_ALPHA, CUT_COLOR, JOIN_COLOR, SHAPE_OPACITY, STATUS_COLORS } from '../../pixi/PixiLayerDebug.ts';
 import { uiIcon } from '../icon.ts';
 import { utilCmd } from '../../util/cmd.ts';
 
@@ -18,35 +18,51 @@ interface LegendItem {
   id: string;
   /**
    * `dot`: a small marker; `circle`: a translucent disc; `ring`: a circle's edge; `line`: a translucent
-   * line; `square`: a marker; `box`: a translucent box; `bar`: a bar, partly filled
+   * line; `square`: a marker; `chip`: a color; `box`: a translucent box; `area`: a dot over a bar, partly filled
    */
-  shape: 'dot' | 'circle' | 'ring' | 'line' | 'square' | 'box' | 'bar';
+  shape: 'dot' | 'circle' | 'ring' | 'line' | 'square' | 'chip' | 'box' | 'area';
   color: number;
   alpha?: number;
 }
 
+/** A part of a legend, with a heading (or none, for a legend of one part) */
+interface LegendSection {
+  id: string | null;
+  items: LegendItem[];
+}
+
+/** The color of a test's shape in the legend: its color on the map says the result, explained below it */
+const TEST_COLOR = 0xffffff;
+
 /** What each debug view draws, in the order to explain it */
-const LEGENDS: Record<DebugView, LegendItem[]> = {
+const LEGENDS: Record<DebugView, LegendSection[]> = {
   none: [],
   conflation: [   // (see `PixiLayerDebug`)
-    { id: 'matched',   shape: 'line',   color: STATUS_COLORS.matched, alpha: ACROSS_ALPHA },
-    { id: 'unmatched', shape: 'line',   color: STATUS_COLORS.unmatched, alpha: ACROSS_ALPHA },
-    { id: 'absorbed',  shape: 'line',   color: ABSORBED_COLOR, alpha: ACROSS_ALPHA },
-    { id: 'unknown',   shape: 'line',   color: STATUS_COLORS.unknown, alpha: ACROSS_ALPHA },
-    { id: 'across',    shape: 'line',   color: STATUS_COLORS.matched, alpha: ACROSS_ALPHA },
-    { id: 'cut',       shape: 'square', color: CUT_COLOR },
-    { id: 'search',    shape: 'circle', color: JOIN_COLOR, alpha: CIRCLE_ALPHA },
-    { id: 'join',      shape: 'dot',    color: JOIN_COLOR },
-    { id: 'whole',     shape: 'dot',    color: STATUS_COLORS.matched },
-    { id: 'reach',     shape: 'ring',   color: STATUS_COLORS.matched, alpha: RING_ALPHA },
-    { id: 'link',      shape: 'line',   color: STATUS_COLORS.matched, alpha: LINK_ALPHA },
-    { id: 'covered',   shape: 'bar',    color: STATUS_COLORS.matched }
+    { id: 'tests', items: [         // the shape of each kind of feature's test..
+      { id: 'point',     shape: 'ring',   color: TEST_COLOR, alpha: SHAPE_OPACITY },
+      { id: 'line',      shape: 'line',   color: TEST_COLOR, alpha: SHAPE_OPACITY },
+      { id: 'area',      shape: 'area',   color: TEST_COLOR }
+    ]},
+    { id: 'results', items: [       // ..and its color, for what it found
+      { id: 'matched',   shape: 'chip',   color: STATUS_COLORS.matched },
+      { id: 'unmatched', shape: 'chip',   color: STATUS_COLORS.unmatched },
+      { id: 'absorbed',  shape: 'chip',   color: ABSORBED_COLOR },
+      { id: 'unknown',   shape: 'chip',   color: STATUS_COLORS.unknown }
+    ]},
+    { id: 'details', items: [
+      { id: 'join',      shape: 'dot',    color: JOIN_COLOR },
+      { id: 'cut',       shape: 'square', color: CUT_COLOR },
+      { id: 'search',    shape: 'circle', color: JOIN_COLOR, alpha: CIRCLE_ALPHA },
+      { id: 'link',      shape: 'line',   color: STATUS_COLORS.matched, alpha: SHAPE_OPACITY }
+    ]}
   ],
   label: [        // (see `PixiLayerLabels`, which tints its debug boxes these colors)
-    { id: 'ok',        shape: 'box', color: 0x00ff00, alpha: 0.65 },
-    { id: 'collision', shape: 'box', color: 0xff0000, alpha: 0.65 },
-    { id: 'short',     shape: 'box', color: 0xffff33, alpha: 0.65 },
-    { id: 'bendy',     shape: 'box', color: 0xff33ff, alpha: 0.65 }
+    { id: null, items: [
+      { id: 'ok',        shape: 'box', color: 0x00ff00, alpha: 0.65 },
+      { id: 'collision', shape: 'box', color: 0xff0000, alpha: 0.65 },
+      { id: 'short',     shape: 'box', color: 0xffff33, alpha: 0.65 },
+      { id: 'bendy',     shape: 'box', color: 0xff33ff, alpha: 0.65 }
+    ]}
   ]
 };
 
@@ -138,7 +154,7 @@ export class UiDebuggingCard extends AbstractUiCard {
       .attr('class', 'debugging-views');
 
     $$content
-      .append('ul')
+      .append('div')
       .attr('class', 'debugging-legend');
 
 
@@ -182,9 +198,36 @@ export class UiDebuggingCard extends AbstractUiCard {
       .property('checked', d => d === view);
 
 
-    // .debugging-legend-item (what the chosen view draws)
-    let $items: D3Selection = $content.selectAll('.debugging-legend').selectAll('.debugging-legend-item')
+    // .debugging-legend-section (what the chosen view draws, in parts)
+    let $sections: D3Selection = $content.selectAll('.debugging-legend').selectAll('.debugging-legend-section')
       .data(LEGENDS[view], d => `${view}-${d.id}`);
+
+    $sections.exit()
+      .remove();
+
+    const $$sections = $sections.enter()
+      .append('div')
+      .attr('class', 'debugging-legend-section');
+
+    $$sections
+      .filter(d => d.id)
+      .append('h4');
+
+    $$sections
+      .append('ul');
+
+    $sections = $sections.merge($$sections).order();
+
+    $sections.selectAll('h4')
+      .text(d => l10n.t(`info_panels.debugging.legend.${view}.${d.id}.title`));
+
+
+    // .debugging-legend-item (a swatch, and what it means)
+    let $items: D3Selection = $sections.selectAll('ul').selectAll('.debugging-legend-item')
+      .data(d => {
+        const section = d as LegendSection;
+        return section.items.map(item => ({ ...item, section: section.id }));
+      }, d => (d as LegendItem).id);
 
     $items.exit()
       .remove();
@@ -197,7 +240,7 @@ export class UiDebuggingCard extends AbstractUiCard {
       .append('span')
       .attr('class', d => `debugging-swatch debugging-swatch-${d.shape}`)
       .style('background-color', d => colorCSS(d.color, d.alpha))
-      .style('color', d => colorCSS(d.color, d.alpha));   // (a ring's edge, a bar's filled part)
+      .style('color', d => colorCSS(d.color, d.alpha));   // (a ring's edge, an area's dot and bar)
 
     $$items
       .append('span')
@@ -206,7 +249,10 @@ export class UiDebuggingCard extends AbstractUiCard {
     $items = $items.merge($$items).order();
 
     $items.selectAll('.debugging-legend-label')
-      .text(d => l10n.t(`info_panels.debugging.legend.${view}.${d.id}`));
+      .text(d => {
+        const key = d.section ? `${view}.${d.section}.${d.id}` : `${view}.${d.id}`;
+        return l10n.t(`info_panels.debugging.legend.${key}`);
+      });
   }
 
 

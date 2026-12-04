@@ -1497,7 +1497,12 @@ don't hide them.
 
 The layer is on while the `conflation` debug flag is (`context.setDebug('conflation')`). The
 Debugging card (`UiDebuggingCard`, ⌘⇧D, or "Show Debugging Panel" in the Map Data pane) turns on one
-debug view at a time, conflation or label placement, and shows a legend for it.
+debug view at a time, conflation or label placement, and shows a legend for it. The conflation
+legend is in three parts (Bryan, Dec 3 2026): **Match tests**, the shape of the test each kind of
+feature gets (a point's ring, a line's lines across it, an area's dot and bar); **Match results**,
+the colors those shapes take (matched, unmatched, too short to count as new, untested); and
+**Other details** (joins, cuts, where a cut looks to join, what a point or area matched). The
+shapes and the colors are explained once each, not once for every combination.
 
 ## Prior art: JOSM's Conflation plugin
 

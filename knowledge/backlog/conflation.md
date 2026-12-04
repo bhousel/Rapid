@@ -8,6 +8,9 @@ Rapid datasets, the Dataset Settings screen, matching against OSM, and joining w
   on the map at the same time.
 - Explore: a separate, non-modal panel for conflation tuning (sidebar or docked pane, live counts of
   "Already mapped" / "New" in view), or rethink the modals-on-modals design overall.
+- Counts for the whole dataset were turned down for the settings screen (Bryan, Dec 3): they change
+  with what OSM data is loaded. Counts in view, in a panel beside the map, don't have that problem
+  as much, but check with Bryan before adding them.
 
 ## Stable IDs for external data: follow-ups
 Done (Oct 22): `${datasetID}:${isID value ?? content hash}:${partIndex}` for features, `${dataID}@${start}-${end}`

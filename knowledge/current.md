@@ -74,8 +74,9 @@ ready for the PR, still iterating on "bring your own data" and conflation). What
   preview what an accept will do".
 - **Open, for Bryan:** the 10 ends in 349 lines that stop short of a road (the accept doesn't join
   a path to a road, `sameKind`; left to the Issues pane for now); what else Filter filters.
-- **Step 6, settings UI, still to do:** live counts in the flow chart's boxes, live tuning (see
-  "Rapid dataset UI: live tuning" in `backlog/conflation.md`).
+- **Step 6, settings UI, still to do:** live tuning (see "Rapid dataset UI: live tuning" in
+  `backlog/conflation.md`). No counts in the flow chart's boxes (Bryan, Dec 3: they'd change with
+  what OSM data is loaded; `design/dataset-flow.md`).
 - **Known bugs:** a rare remnant of bug-hunt item 9, under "Known bugs" in the design doc.
 - **Open questions** (in the doc): require a data mapping or only warn; lock `isID` once the user has
   acted on a dataset (`design/rapid-system.md`). Stable IDs and acted ranges haven't been tried in

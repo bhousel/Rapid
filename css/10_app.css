@@ -4478,20 +4478,24 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
   padding-top: 6px;
   border-top: 1px solid rgba(255, 255, 255, 0.2);
 }
-.card-content-debugging .debugging-legend-item {
-  display: flex;
+.card-content-debugging .debugging-legend h4 {
+  margin: 6px 0 4px 0;
+  font-weight: bold;
+}
+.card-content-debugging .debugging-legend-item {   /* the swatches in a column 16px wide, so the labels line up */
+  display: grid;
+  grid-template-columns: 16px 1fr;
   align-items: center;
-  gap: 8px;
+  column-gap: 8px;
   margin-bottom: 4px;
 }
 .card-content-debugging .debugging-swatch {
-  flex: 0 0 auto;
+  justify-self: center;
   box-sizing: border-box;
 }
 .card-content-debugging .debugging-swatch-dot {    /* a marker, like the map's small circles */
   width: 10px;
   height: 10px;
-  margin: 0 3px;
   border-radius: 50%;
   border: 1px solid #444;
 }
@@ -4507,8 +4511,12 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
 .card-content-debugging .debugging-swatch-square { /* a marker, like the map's squares */
   width: 12px;
   height: 12px;
-  margin: 0 2px;
   border: 2px solid #444;
+}
+.card-content-debugging .debugging-swatch-chip {   /* a color */
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
 }
 .card-content-debugging .debugging-swatch-box {    /* a translucent box */
   width: 16px;
@@ -4521,10 +4529,12 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
   border: 2px solid currentColor;
   background-color: transparent !important;
 }
-.card-content-debugging .debugging-swatch-bar {    /* a bar, partly filled */
+.card-content-debugging .debugging-swatch-area {   /* a dot over a bar, partly filled */
   width: 16px;
-  height: 5px;
-  background: linear-gradient(to right, currentColor 60%, #333 60%) !important;
+  height: 16px;
+  background:
+    radial-gradient(circle at 50% 30%, currentColor 4px, transparent 4.5px),
+    linear-gradient(to right, currentColor 60%, #333 60%) bottom / 100% 4px no-repeat !important;
 }
 
 

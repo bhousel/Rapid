@@ -232,6 +232,11 @@ switches, two tables of rules, the data mapping table), in an order that wasn't 
   is turned off (there's nothing known to be mapped, and nothing is joined), and Accept when there
   is no Transform (nothing can be accepted).
 - **Nothing is saved until OK**, for every step at once. Each step keeps a working copy.
+- **No counts in the boxes** (Bryan, Dec 3 2026). An ETL tool shows how many rows left each box,
+  and it was an open question whether this chart should. But Match can only judge a feature where
+  OSM data is loaded, and the whole map never is: of the 15,868 ODOT sidewalks, 10,461 were
+  "unknown" at the time. A count that changes with what's loaded would mislead. (Source, Clean and
+  Transform don't depend on it: all 15,868 features take 24 ms to transform, and 0.7 s to match.)
 
 The code is one component for each part: the screen (`UiRapidDatasetSettings`), the chart, a base
 class for a step (`UiRapidDatasetStep`) and the six steps (`UiRapidDatasetSource`, `…Clean`, `…Transform`,
@@ -271,9 +276,6 @@ that a summary is cut short with an ellipsis.
   one a warning. A dataset turns all of its crossing joins off with the Accept step's switch; it
   can't say "crossings of paths only" anymore. (Bryan, Dec 2, on the default: sidewalks should join
   only paths at their ends, and every highway that they cross.)
-- **Does every stage want a count?** An ETL tool shows how many rows left each box. Here: features
-  loaded, features with tags after the mapping, already mapped, new, new with a join. The same
-  numbers would tell a user which table to fix.
 - **Where a schema of the dataset's own fits.** A dataset that isn't in OSM's vocabulary (Overture
   places) wants Transform to say what kind of thing a feature is, not only its tags. See "What kind
   of thing a feature is" in `conflation-system.md`.

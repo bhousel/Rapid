@@ -15,12 +15,19 @@ import type { StyleProps } from '../lib/Style.ts';
 import type { Vec2, Viewport } from '@rapid-sdk/math';
 
 
+/** The opacity for the debug shapes */
+export const SHAPE_OPACITY = 0.9;
+
 /** Marker colors for each conflation status */
 export const STATUS_COLORS: Record<ConflationStatus, number> = {
   matched:   0x00cc44,   // green
   unmatched: 0xff3333,   // red
   unknown:   0x999999    // gray
 };
+
+/** Line width for the debug shapes, in pixels */
+const SHAPE_WIDTH = 3;
+
 
 /** Color for a sample that didn't match, but counts as already mapped (`BoxMatch.absorbed`) */
 export const ABSORBED_COLOR = 0xffcc00;   // yellow
@@ -31,35 +38,14 @@ export const JOIN_COLOR = 0x3399ff;   // blue
 /** Marker color for cuts, where a line is cut in two */
 export const CUT_COLOR = 0xff33ff;    // magenta
 
-/** How opaque a sample's dot is, so the line under it shows through */
-const SAMPLE_ALPHA = 0.5;
-
-/** How opaque the line across a sample is */
-export const ACROSS_ALPHA = 0.6;
-
-/** How wide the line across a sample is, in pixels */
-const ACROSS_WIDTH = 3;
-
 /** How opaque a circle is. Circles overlap where lines meet: each of their ends looks for a join there. */
 export const CIRCLE_ALPHA = 0.25;
-
-/** How opaque the ring around a point is, as far as it looks (like the line across a sample) */
-export const RING_ALPHA = 0.6;
-
-/** How wide the ring is, in pixels (at every zoom: a ring is a line, not a scaled picture) */
-const RING_WIDTH = 3;
 
 /** A ring is drawn from this circle of radius 1, scaled to size, so every ring shares its stroke mesh */
 const UNIT_RING = geomStrokeMesh(
   Array.from({ length: 64 }, (_, i) => [Math.cos(i * Math.PI / 32), Math.sin(i * Math.PI / 32)]).flat(),
   { closed: true, cap: 'butt', join: 'miter' }
 );
-
-/** How opaque the line from a point or an area to what it matched is (an area's is fainter the less it overlaps) */
-export const LINK_ALPHA = 0.8;
-
-/** How wide that line is, in pixels */
-const LINK_WIDTH = 2;
 
 /** An area draws at most this many lines to what it matched, the ones that cover most of it */
 const MAX_LINKS = 4;
@@ -91,37 +77,43 @@ interface DebugShape {
 }
 
 /** The kinds of marker this layer draws */
-type MarkerKind = ConflationStatus | 'join' | 'cut' | 'absorbed' | 'target';
+type MarkerKind = ConflationStatus | 'join' | 'cut' | 'target';
 
 
 /**
  * This class renders debug map data.
  * It's on while the `conflation` debug flag is (`context.setDebug('conflation')`, or the Debugging card).
  *
- * It currently shows how conflation sees each Rapid dataset that has conflation turned on:
- * - across each sample along a line, a line as far as it looks for OSM features to each side,
- *   colored by its status (green matched, red unmatched, gray unknown). The sample is where it
- *   crosses the line: there's no dot there. A line too short to have a heading looks all around: a circle.
- * - yellow instead, for a sample that didn't match but isn't added either (`BoxMatch.absorbed`):
- *   it's in a stretch too short to be new, beside an already-mapped one, or on the end of a run
- *   that goes on a little past the way it joins at a cut, which the join trims off
+ * It shows how conflation sees each Rapid dataset that has conflation turned on. It's organized
+ * like the Debugging card's legend (`UiDebuggingCard`):
+ *
+ * **Match tests**, the shape of the test that each kind of feature gets:
+ * - a point: a ring around it, as far as it looks for a match (the largest `sameDist`). Nothing is
+ *   drawn on the point itself, so its own marker shows. Points in one place (an address's units)
+ *   share one ring.
+ * - a line: across each sample along it, a line as far as it looks for OSM features to each side.
+ *   The sample is where it crosses the line: there's no dot there. A line too short to have a
+ *   heading looks all around: a circle.
+ * - an area, matched as a whole: a larger dot inside it, and under the dot a bar, how much of it
+ *   OSM's areas cover, together (the result's `score`)
+ *
+ * **Match results**, the color of each test's shape: green matched, red unmatched, gray unknown (OSM
+ * data isn't loaded there). Yellow instead, for a sample of a line that didn't match but isn't added
+ * either (`BoxMatch.absorbed`): it's in a stretch too short to be new, beside an already-mapped one,
+ * or on the end of a run that goes on a little past the way it joins at a cut, which the join trims off.
+ *
+ * **Other details:**
+ * - a larger blue dot where each run would join an existing OSM way
+ * - a magenta square at each cut, where the line is cut in two: the match changes there, or a
+ *   stretch that the user accepted or ignored was cut out
  * - a blue circle at a cut that joins a junction it found nearby, not the point straight across,
  *   as far as it looked (and at the two ends of a short line that's already mapped because of
  *   what's in reach of them). What the end of a new line joins isn't shown: it's found when the
  *   line is accepted.
- * - a magenta square at each cut, where the line is cut in two: the match changes there, or a
- *   stretch that the user accepted or ignored was cut out
- * - a larger blue dot where each run would join an existing OSM way
- *
- * A point or an area is matched as a whole, so it gets:
- * - around a point, a ring as far as it looks for a match (the largest `sameDist`), colored by its
- *   status. Nothing is drawn on the point itself, so its own marker shows.
- * - inside an area, a larger dot, colored by its status
- * - a line to each OSM feature that it matched, or nearly matched (an area): for a point, to the
- *   place on the feature that its distance is measured to (none when that's the point itself: on
- *   it, or inside an area); for an area, to a small blue dot inside the OSM area. An area's line is
- *   fainter the less that OSM area covers of it.
- * - under an area's dot, a bar: how much of it OSM's areas cover, together (the result's `score`)
+ * - a line from a point or an area to each OSM feature that it matched, or nearly matched (an
+ *   area): for a point, to the place on the feature that its distance is measured to (none when
+ *   that's the point itself: on it, or inside an area); for an area, to a small blue dot inside
+ *   the OSM area. An area's line is fainter the less that OSM area covers of it.
  *
  * It shows what's left to decide: nothing for a feature that the user accepted or ignored, nor for
  * the stretch of a line that they did (`BoxMatch.acted`).
@@ -225,14 +217,13 @@ export class PixiLayerDebug extends AbstractPixiLayer {
         result.boxes?.forEach((box, i) => {
           if (box.acted) return;   // in a stretch that the user accepted or ignored: no run covers it
 
-          const kind: MarkerKind = box.absorbed ? 'absorbed' : box.status;
-          const color = (kind === 'absorbed') ? ABSORBED_COLOR : STATUS_COLORS[box.status];
+          const color = box.absorbed ? ABSORBED_COLOR : STATUS_COLORS[box.status];
           if (r) {
             // Where the sample looks for OSM features: to each side, across the line..
             box.headings.forEach((heading, j) => {
               this._renderShape(`${prefix}-across${i}-${j}`, {
-                texture: SQUARE_TEXTURE, coord: box.coord, width: 2 * r, height: ACROSS_WIDTH * pixel,
-                rotation: heading + Math.PI / 2, color: color, alpha: ACROSS_ALPHA
+                texture: SQUARE_TEXTURE, coord: box.coord, width: 2 * r, height: SHAPE_WIDTH * pixel,
+                rotation: heading + Math.PI / 2, color: color, alpha: SHAPE_OPACITY
               }, seenShapes);
             });
             // ..or all around, for a line too short to have a heading.
@@ -243,8 +234,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
               }, seenShapes);
             }
           }
-          // (No dot at the sample itself: its lines cross there, and a dot covered the line. Trying it without.)
-          // this._renderMarker(`${prefix}-box${i}`, projWorldToWgs84(box.coord), kind, frame, viewport);
+          // (No dot at the sample itself: its lines cross there, and a dot covered the line.)
         });
 
         // Where something to join was looked for, all around (see `ConflationResult.joinSearches`).
@@ -321,7 +311,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
       seenRings.add(ringKey);
       this._renderShape(`${prefix}-reach`, {
         texture: RING, coord: center, width: 2 * r, height: 2 * r,
-        rotation: 0, color: color, alpha: RING_ALPHA, lineWidth: RING_WIDTH * pixel
+        rotation: 0, color: color, alpha: SHAPE_OPACITY, lineWidth: SHAPE_WIDTH * pixel
       }, seenShapes);
     }
 
@@ -331,9 +321,9 @@ export class PixiLayerDebug extends AbstractPixiLayer {
       if (!coord) return;
       const length = vecLength(center, coord);
       if (length > pixel) {
-        const alpha = isArea ? LINK_ALPHA * (0.3 + 0.7 * candidate.measures.overlap) : LINK_ALPHA;
+        const alpha = isArea ? SHAPE_OPACITY * (0.3 + 0.7 * candidate.measures.overlap) : SHAPE_OPACITY;
         this._renderShape(`${prefix}-link${i}`, {
-          texture: SQUARE_TEXTURE, coord: vecInterp(center, coord, 0.5), width: length, height: LINK_WIDTH * pixel,
+          texture: SQUARE_TEXTURE, coord: vecInterp(center, coord, 0.5), width: length, height: SHAPE_WIDTH * pixel,
           rotation: vecAngle(center, coord), color: color, alpha: alpha
         }, seenShapes);
       }
@@ -349,7 +339,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
       const y = center[1] + BAR_OFFSET * pixel;   // (below: world coordinates go down the map)
       this._renderShape(`${prefix}-bar`, {
         texture: SQUARE_TEXTURE, coord: [center[0], y], width: width, height: height,
-        rotation: 0, color: BAR_BACKGROUND, alpha: LINK_ALPHA
+        rotation: 0, color: BAR_BACKGROUND, alpha: SHAPE_OPACITY
       }, seenShapes);
       const covered = width * Math.min(1, Math.max(0, result.score));
       if (covered > 0) {
@@ -362,7 +352,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
     // (A point's ring says its status: a dot would cover the point's own marker.)
     if (isArea) {
-      this._renderMarker(`${prefix}-whole`, projWorldToWgs84(center), result.status, frame, viewport, true);
+      this._renderMarker(`${prefix}-whole`, projWorldToWgs84(center), result.status, frame, viewport);
     }
   }
 
@@ -489,13 +479,12 @@ export class PixiLayerDebug extends AbstractPixiLayer {
    * Draws one debug marker.
    * @param featureID - Unique id for the marker
    * @param loc - Where to draw it (WGS84)
-   * @param kind - A conflation status, `'absorbed'` (a sample, see `BoxMatch.absorbed`), `'join'`,
-   *   `'cut'` or `'target'` (where a point or an area's match is)
+   * @param kind - A conflation status (an area's dot, colored by its status), `'join'`, `'cut'` or
+   *   `'target'` (where an area's match is)
    * @param frame - The frame being rendered
    * @param viewport - Pixi viewport to use for rendering
-   * @param isWhole - Whether it's the marker of a point or an area, matched as a whole (larger than a sample's)
    */
-  protected _renderMarker(featureID: string, loc: Vec2, kind: MarkerKind, frame: RenderFrame, viewport: Viewport, isWhole: boolean = false): void {
+  protected _renderMarker(featureID: string, loc: Vec2, kind: MarkerKind, frame: RenderFrame, viewport: Viewport): void {
     let feature = this.features.get(featureID) as PixiFeaturePoint | undefined;
     if (!feature) {
       feature = new PixiFeaturePoint(this, featureID);
@@ -504,7 +493,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
     }
 
     // Box locations change when the buffer changes, and statuses change after edits.
-    const drawnAs = `${kind}${isWhole ? '+' : ''}@${loc[0]},${loc[1]}`;
+    const drawnAs = `${kind}@${loc[0]},${loc[1]}`;
     if (this._drawnAs.get(feature) !== drawnAs) {
       this._drawnAs.set(feature, drawnAs);
 
@@ -519,12 +508,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
         marker = { color: CUT_COLOR, image: 'largeSquare', opacity: 1 };
       } else if (kind === 'target') {
         marker = { color: JOIN_COLOR, image: 'smallCircle', opacity: 1 };
-      } else if (kind === 'absorbed') {
-        marker = { color: ABSORBED_COLOR, image: 'smallCircle', opacity: SAMPLE_ALPHA };
-      } else if (isWhole) {
-        marker = { color: STATUS_COLORS[kind], image: 'mediumCircle', opacity: 0.9 };
       } else {
-        marker = { color: STATUS_COLORS[kind], image: 'smallCircle', opacity: SAMPLE_ALPHA };
+        marker = { color: STATUS_COLORS[kind], image: 'mediumCircle', opacity: SHAPE_OPACITY };
       }
       feature.style = { marker: marker } as Partial<StyleProps>;
     }

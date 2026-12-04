@@ -763,18 +763,23 @@ en:
         label: Label placement
       legend:
         conflation:
-          matched: A sample that matches an OSM feature (already mapped)
-          unmatched: A sample with no match (new)
-          absorbed: A sample with no match, in a stretch too short to count as new, or cut off by a join
-          unknown: "A sample where OSM data isn't loaded yet"
-          across: How far each sample looks for a match, to each side of the line (a line under 1 m looks all around)
-          cut: A cut, where a line is split into stretches
-          search: How far the end of a line, or a cut, looks for somewhere to join an OSM way
-          join: A join, where a stretch connects to an OSM way
-          whole: An area, matched as a whole (colored like a sample)
-          reach: How far a point looks for a match, all around (colored like a sample)
-          link: "What a point or an area matched (or an area nearly matched). An area's ends in a small blue dot, and is fainter the less of the area that OSM feature covers"
-          covered: How much of an area OSM's areas cover, together
+          tests:
+            title: Match tests
+            point: "Point: the circle shows how far it looks for a match"
+            line: "Line: the lines across it show how far it looks, to each side"
+            area: "Area: the bar under its dot shows how much of it OSM covers"
+          results:
+            title: Match results
+            matched: Matched existing OSM data
+            unmatched: Did not match (the data is new)
+            absorbed: Did not match (too short to count as new)
+            unknown: "Untested (OSM data isn't loaded)"
+          details:
+            title: Other details
+            join: Join point, where a line connects to an OSM way
+            cut: Cut point, where a line is split into stretches
+            search: How far a cut looks for somewhere to join
+            link: "What a point or area matched (an area's line is fainter the less OSM covers)"
         label:
           ok: Room for a label
           collision: Taken by another label, or by something labels avoid
