@@ -507,7 +507,7 @@ export class VectorTileService extends AbstractSystem {
           geojson:    part
         };
 
-        const d = new GeoJSONData(context, props);
+        const d = new GeoJSONData(context, props, true);   // (adopts the part: nothing else holds the decoded tile)
         newFeatures.push(d);
         this._considerForMerge(cache, d, tile.worldExtent);
       }
@@ -883,7 +883,7 @@ export class VectorTileService extends AbstractSystem {
           datasetID:   survivor.props.datasetID,
           geojson:     part
         };
-        const d = new GeoJSONData(context, props);
+        const d = new GeoJSONData(context, props, true);   // (adopts the part: the merge just made it)
         newData.push(d);
 
         const area = d.geoms.parts[0].world!.area as number;

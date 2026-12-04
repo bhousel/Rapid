@@ -39,9 +39,11 @@ export class GeoJSONData<P extends GeoJSONProps = GeoJSONProps> extends Abstract
    * They can also accept an optional properties object.
    * @param otherOrContext - copy another data element, or pass application context
    * @param props - Properties to assign to the data element
+   * @param adopt - `true` to keep `props` as they are instead of copying them, when nothing else holds them
+   *   (data just parsed or made, see `RapidDataset._gotData`)
    */
-  public constructor(otherOrContext: GeoJSONData<P> | Context, props: Partial<P> = {}) {
-    super(otherOrContext, props);
+  public constructor(otherOrContext: GeoJSONData<P> | Context, props: Partial<P> = {}, adopt: boolean = false) {
+    super(otherOrContext, props, adopt);
 
     if (!this.props.id) {  // no ID provided - generate one
       this.props.id = GENERATED_ID_PREFIX + this.context.next('geojson');

@@ -27,6 +27,14 @@ describe('MarkerData', () => {
       assert.strictEqual(a.id, 'note1');
     });
 
+    it('keeps the props it was given when it adopts them', () => {
+      const props = { id: 'note1', loc: [0, 0] };
+      const a = new Rapid.MarkerData(context, props, true);
+      assert.strictEqual(a.props, props);
+      assert.strictEqual(a.props.loc, props.loc);
+      assert.strictEqual(a.id, 'note1');
+    });
+
     it('constructs a MarkerData from another MarkerData', () => {
       const a = new Rapid.MarkerData(context);
       const b = new Rapid.MarkerData(a);

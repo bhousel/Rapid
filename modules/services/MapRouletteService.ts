@@ -640,7 +640,7 @@ export class MapRouletteService extends AbstractSystem {
     props.spatialID = 'maproulette';
 
     // Create a MarkerData for the task
-    task = new MarkerData<MapRouletteTaskProps>(context, props as Partial<MapRouletteTaskProps>);
+    task = new MarkerData<MapRouletteTaskProps>(context, props as Partial<MapRouletteTaskProps>, true);   // (adopts them: nothing else holds the response)
     spatial.addData('maproulette', task);
 
     return task;

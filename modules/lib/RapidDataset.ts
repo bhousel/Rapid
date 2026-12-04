@@ -544,7 +544,7 @@ export class RapidDataset {
           geojson:    part
         };
 
-        const d = new GeoJSONData(this.context, props);
+        const d = new GeoJSONData(this.context, props, true);   // (adopts the part: nothing else holds the parsed data)
         newFeatures.push(d);
         this.extent.extendSelf(extent);
       }

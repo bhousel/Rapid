@@ -246,7 +246,7 @@ export class OsmoseService extends AbstractSystem {
         props.elems = [];
       }
 
-      spatial.addData(spatialID, new MarkerData(context, props));
+      spatial.addData(spatialID, new MarkerData(context, props, true));   // (adopts them: they're made for it)
     }
 
   }

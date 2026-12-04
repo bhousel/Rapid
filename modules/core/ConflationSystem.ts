@@ -2229,7 +2229,7 @@ export class ConflationSystem extends AbstractSystem {
           properties: datum.properties,
           geometry: { type: 'LineString', coordinates: run.coords }
         }
-      });
+      }, true);   // (adopts them: the run and the line share them, but data is never changed in place)
       pieces.push(run.datum);
     }
     if (pieces.length) {

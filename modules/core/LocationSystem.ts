@@ -127,7 +127,7 @@ export class LocationSystem extends AbstractSystem {
       feature.properties.id = result.id;
       Object.assign(feature.properties, block);
 
-      return new GeoJSONData(this.context, { geojson: feature });
+      return new GeoJSONData(this.context, { geojson: feature }, true);   // (adopts the copy made above)
     } catch (err) {
       console.error(err);   // eslint-disable-line no-console
       return undefined;
