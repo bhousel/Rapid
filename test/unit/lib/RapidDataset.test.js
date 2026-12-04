@@ -175,12 +175,18 @@ describe('RapidDataset', () => {
     }
 
     // Loads features into the dataset, the way it loads a data file, and returns the loaded data.
+    // (Without a scheduler, `_gotData` makes them all before it returns.)
     function load(ds, features) {
       const spatial = context.systems.spatial;
       spatial.clearCache(ds.spatialID);
       ds._gotData({ type: 'FeatureCollection', features: features }, '.geojson');
+      return loaded(ds);
+    }
+
+    // The data in the dataset's cache
+    function loaded(ds) {
       const all = { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity };
-      return spatial.getItemsAtBox(ds.spatialID, all).map(item => item.contents);
+      return context.systems.spatial.getItemsAtBox(ds.spatialID, all).map(item => item.contents);
     }
 
     // The data ID of the loaded data with the given `name` property.
@@ -284,6 +290,69 @@ describe('RapidDataset', () => {
         geometry: { type: 'MultiLineString', coordinates: [[[10, 40], [10, 40.000001]], [[10.001, 40], [10.001, 40.001]]] }
       };
       assert.deepEqual(load(ds, [multi]).map(d => d.dataID), ['parts:m1:1']);
+    });
+
+    describe('with a scheduler', () => {
+      // Runs each task in a task of its own, as the scheduler would in a later tick
+      const scheduler = {
+        schedule: fn => new Promise(resolve => {
+          setTimeout(() => { fn(); resolve(); }, 0);
+        }),
+        timeRemaining: () => 0
+      };
+      const lines = Array.from({ length: 300 }, (_, i) => line(i, { name: `l${i}`, GID: i }));
+      const fc = { type: 'FeatureCollection', features: lines };
+
+      function makeDataset(id) {
+        const ds = new Rapid.RapidDataset(context, { id: id });
+        ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
+        return ds;
+      }
+
+      it('makes the features as the scheduler has time, saying how far it has got', async () => {
+        context.systems.scheduler = scheduler;
+        try {
+          const ds = makeDataset('sliced');
+          const progress = [];
+          await ds._gotData(fc, '.geojson', undefined, p => progress.push(p));
+
+          assert.lengthOf(loaded(ds), 300);
+          assert.strictEqual(context.systems.spatial.getData('sliced:7').properties.name, 'l7');
+          assert.deepEqual(progress[0], { stage: 'load', done: 0, total: 300 });
+          assert.deepEqual(progress.at(-1), { stage: 'load', done: 300, total: 300 });
+          const done = progress.map(p => p.done);
+          assert.deepEqual(done, done.toSorted((a, b) => a - b));
+        } finally {
+          delete context.systems.scheduler;
+        }
+      });
+
+      it('stops, and says so, when the load is cancelled or another one starts', async () => {
+        context.systems.scheduler = scheduler;
+        try {
+          const ds = makeDataset('stopped');
+          const loading = ds._gotData(fc, '.geojson');
+          ds.cancelLoad();
+          try {
+            await loading;
+            assert.fail('Promise was fulfilled but should have been rejected');
+          } catch (err) {
+            assert.strictEqual(err.name, 'AbortError');
+          }
+          assert.lengthOf(loaded(ds), 0);   // (its first slice hadn't run yet)
+
+          // A load for an older generation stops before it makes anything
+          try {
+            await ds._gotData(fc, '.geojson', 0);
+            assert.fail('Promise was fulfilled but should have been rejected');
+          } catch (err) {
+            assert.strictEqual(err.name, 'AbortError');
+          }
+          assert.lengthOf(loaded(ds), 0);
+        } finally {
+          delete context.systems.scheduler;
+        }
+      });
     });
   });
 

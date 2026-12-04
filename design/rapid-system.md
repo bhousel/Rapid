@@ -54,7 +54,8 @@ API.md, "Rapid Datasets"). Datasets aren't specific to a scope yet; use the `'*'
   edit or delete those; everything else is locked except a few settings like the color.
 - **`serviceID`: who loads the data.** If set, that service loads it. If not, Rapid loads the file
   itself (`RapidDataset.setupCustomDatasetAsync()`, despite the name) into the dataset's spatial cache,
-  and `PixiLayerRapid` draws it from there.
+  a slice at a time (see "Load makes the features a slice at a time" in `dataset-flow.md`), and
+  `PixiLayerRapid` draws it from there.
 
 These are independent. Datasets from asset files are `custom: false`, with or without a `serviceID`.
 Later we want custom datasets *with* a `serviceID`: the user's own Esri FeatureServer, or another

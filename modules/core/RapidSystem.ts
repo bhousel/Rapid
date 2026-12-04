@@ -885,6 +885,7 @@ export class RapidSystem extends AbstractSystem {
     const ds = this.catalog.get(datasetID);
     if (!ds?.custom) return Promise.resolve();   // only the user's own datasets can be deleted
 
+    ds.cancelLoad();   // (if its data is still loading)
     this.catalog.delete(datasetID);
     this.removeDatasets(datasetID);
 
@@ -1148,6 +1149,7 @@ export class RapidSystem extends AbstractSystem {
           // everything looks ok
         })
         .catch((err: any) => {
+          if (err.name === 'AbortError') return;   // ok, a newer load replaced it, or the dataset was deleted
           console.error(`Dataset setup failed for ${ds.id}:  `, err);  // eslint-disable-line no-console
         });
     }
@@ -1267,6 +1269,7 @@ export class RapidSystem extends AbstractSystem {
       this._setupDatasets.add(ds);
       ds.setupCustomDatasetAsync()
         .catch((err: any) => {
+          if (err.name === 'AbortError') return;   // ok, a newer load replaced it
           console.error(`Dataset setup failed for ${ds.id}:  `, err);  // eslint-disable-line no-console
         });
     }

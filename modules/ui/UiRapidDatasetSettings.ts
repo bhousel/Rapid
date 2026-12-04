@@ -534,6 +534,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
       ds.setupCustomDatasetAsync()
         .then(() => conflation?.invalidate(ds.id))
         .catch((err: any) => {
+          if (err.name === 'AbortError') return;   // ok, a newer load replaced it
           console.error(`Dataset setup failed for ${ds.id}:  `, err);  // eslint-disable-line no-console
         });
     }

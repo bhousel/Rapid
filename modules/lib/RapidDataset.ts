@@ -21,11 +21,32 @@ import type { Vec2 } from '@rapid-sdk/math';
 const RAPID_MAGENTA = '#da26d3';
 
 /**
+ * `_gotData` makes a dataset's features a slice at a time, each slice as long as what's left of the
+ * tick allows, within these many milliseconds. (In one task, a 448 MB file of 440,099 buildings took
+ * 2.6 s, and Rapid froze for all of it.)
+ */
+const LOAD_SLICE_MIN_MS = 4;
+const LOAD_SLICE_MAX_MS = 12;
+/** How many features `_gotData` makes between looks at the clock */
+const LOAD_CHECK_EVERY = 64;
+
+/**
  * The start of every datasetID the user adds. Nothing that Rapid ships (datasets, services, cache
  * IDs) may use it, so the user's datasets can't collide with Rapid's, now or in a later release.
  * A datasetID is also the spatial ID of the dataset's data (see `design/data-ids.md`).
  */
 export const USER_DATASET_PREFIX = 'user-';
+
+
+/** How far a dataset has got with loading its data (see `setupCustomDatasetAsync`) */
+export interface DatasetLoadProgress {
+  /** `read`: getting the data and parsing it; `load`: making its features */
+  stage: 'read' | 'load';
+  /** How many of the features have been made */
+  done: number;
+  /** How many features there are (0 while reading) */
+  total: number;
+}
 
 
 /**
@@ -165,6 +186,8 @@ export class RapidDataset {
   protected _label: string | undefined;
   /** Fallback description from props, used when no localized string is available */
   protected _description: string | undefined;
+  /** Counts the loads of the data: a load that isn't the latest stops (see `cancelLoad`) */
+  protected _loadGeneration: number;
 
 
   /**
@@ -174,6 +197,7 @@ export class RapidDataset {
   public constructor(context: Context, props: Partial<RapidDatasetProps>) {
     this.context = context;
     this.dictionary = null;    // set up if the dataset is added to Rapid.
+    this._loadGeneration = 0;
 
     this.id = props.id ?? '';
     this.serviceID = props.serviceID ?? '';
@@ -365,10 +389,14 @@ export class RapidDataset {
   /**
    * This checks the url that was entered in the url field.
    * It decides whether the url looks like a single file to load or a vector tile template url.
+   * The features are made a slice at a time (see `_gotData`), so they appear on the map as they're made.
+   * A load that's started while another is going stops the other one, and so does `cancelLoad`.
    * NOTE: CODE COPIED FROM `PixiLayerCustomData` !!!
+   * @param onProgress - Optional, called as the load goes, with how far it has got
    * @return  Promise resolved when this custom source is ready, or rejected if errors
+   *   (with an `AbortError` if the load was stopped)
    */
-  public setupCustomDatasetAsync(): Promise<void> {
+  public setupCustomDatasetAsync(onProgress?: (progress: DatasetLoadProgress) => void): Promise<void> {
     if (this.serviceID) {   // the service provides the data
       return Promise.reject(new Error('Not a custom source'));
     }
@@ -379,7 +407,9 @@ export class RapidDataset {
     const spatial = context.systems.spatial!;
 
     // reset
+    const generation = ++this._loadGeneration;
     spatial.clearCache(this.spatialID);
+    onProgress?.({ stage: 'read', done: 0, total: 0 });
 
     let promise: Promise<void>;
 
@@ -392,7 +422,7 @@ export class RapidDataset {
 
       if (extension) {   // Looks like a gpx, kml, geojson file.. load it!
         promise = network.fetch<string | XmlDocument | GeoJSON.GeoJsonObject | null>(url)
-          .then(data => this._gotData(data, extension));
+          .then(data => this._gotData(data, extension, generation, onProgress));
 
       } else {   // Looks like a vector tile url template
         return Promise.reject(new Error('Unsupported type (currently only .geojson, .json, .gpx, .kml)'));
@@ -420,7 +450,7 @@ export class RapidDataset {
             return Promise.resolve(response);
           })
           .then(response => utilFetchResponse(response))
-          .then(data => this._gotData(data, extension));
+          .then(data => this._gotData(data, extension, generation, onProgress));
       }
 
     } else {
@@ -470,23 +500,53 @@ export class RapidDataset {
 
 
   /**
+   * Stops loading the data, if it's being loaded (see `setupCustomDatasetAsync`). What has been
+   * loaded stays in the cache.
+   */
+  public cancelLoad(): void {
+    this._loadGeneration++;
+  }
+
+
+  /**
    * This function is either called from setupCustomDatasetAsync().
    * It can accept:
    *  - a `string` of text data, in which case it will be parsed according to the given extension.
    *  - a `Document` parsed by `xmldom.DOMParser` (like we would receive from `utilFetchResponse`),
    *  - an `Object`, in the case of JSON/GeoJSON.
    * All files get converted to GeoJSON.
+   * The features are made and added to the cache a slice at a time, as `SchedulerSystem` has time
+   * for them, so Rapid keeps drawing while a big file loads. (Without a scheduler, all at once.)
    * NOTE: CODE COPIED FROM `PixiLayerCustomData` !!!
    * @param data - The file data
    * @param extension - The file extension
+   * @param generation - The load that this is for: if another one starts, this one stops (see `cancelLoad`)
+   * @param onProgress - Optional, called after each slice, with how far the load has got
+   * @return Promise resolved when all the features have been made, or rejected if errors
+   *   (with an `AbortError` if the load was stopped)
    */
-  protected _gotData(data: string | XmlDocument | GeoJSON.GeoJsonObject | null, extension: string | null | undefined): void {
+  protected async _gotData(
+    data: string | XmlDocument | GeoJSON.GeoJsonObject | null,
+    extension: string | null | undefined,
+    generation: number = this._loadGeneration,
+    onProgress?: (progress: DatasetLoadProgress) => void
+  ): Promise<void> {
+    const context = this.context;
+    const scheduler = context.systems.scheduler;   // optional
+    const spatial = context.systems.spatial!;
+
+    const checkCurrent = (): void => {
+      if (generation !== this._loadGeneration) {
+        const err = new Error(`Loading dataset ${this.id} was stopped`);
+        err.name = 'AbortError';
+        throw err;
+      }
+    };
+
+    checkCurrent();   // (a newer load may have started while this one was getting its data)
     if (!data) {
       throw new Error('No data');
     }
-
-    const context = this.context;
-    const spatial = context.systems.spatial!;
 
     const isString = (typeof data === 'string');
     let geojson: GeoJSON.GeoJsonObject | undefined;
@@ -510,8 +570,7 @@ export class RapidDataset {
     }
 
     // this._dataUsed = `${extension} data file`;
-    const newFeatures = [];
-    this.extent = new Extent();
+    const datasetExtent = this.extent = new Extent();
 
     // Each feature gets a stable id, so that what the user accepted or ignored still matches it
     // after the data is loaded again (see `featureKey`). It's worked out before the feature is
@@ -522,36 +581,67 @@ export class RapidDataset {
     const usedKeys = new Set<string>();
 
     // We may have a Feature or a FeatureCollection, coax it to an array of Features.
+    // (The features are made in order: which of two features with the same key gets it as it is
+    // depends on which comes first.)
     const features = geojsonFeatures(geojson as GeoJSON.Feature | GeoJSON.FeatureCollection);
-    for (const feature of features) {
-      const key = featureKey(feature, idField, usedKeys);
+    const total = features.length;
+    let next = 0;
+    onProgress?.({ stage: 'load', done: 0, total: total });
 
-      // We may have a MultiPolygon/MultiLineString/MultiPoint..
-      // For our purposes, we really want to work with them as single part features..
-      const parts = this._toSingleFeatures(feature);
-      for (let partIndex = 0; partIndex < parts.length; partIndex++) {
-        const part = geoCleanFeature(parts[partIndex], clean);
-        if (!part) continue;   // too small
+    // Makes the features from `next` on, until the deadline, and adds them to the cache.
+    const makeUntil = (deadline: number): void => {
+      const newFeatures: GeoJSONData[] = [];
+      while (next < total) {
+        const feature = features[next++];
+        const key = featureKey(feature, idField, usedKeys);
 
-        const extent = this._calcExtent(part);   // sanity check
-        if (!isFinite(extent.min[0])) continue;  // invalid - no coordinates?
+        // We may have a MultiPolygon/MultiLineString/MultiPoint..
+        // For our purposes, we really want to work with them as single part features..
+        const parts = this._toSingleFeatures(feature);
+        for (let partIndex = 0; partIndex < parts.length; partIndex++) {
+          const part = geoCleanFeature(parts[partIndex], clean);
+          if (!part) continue;   // too small
 
-        const props: GeoJSONProps = {
-          id:         parts.length > 1 ? `${key}:${partIndex}` : key,
-          spatialID:  this.spatialID,
-          serviceID:  this.serviceID,
-          datasetID:  this.id,
-          geojson:    part
-        };
+          const extent = this._calcExtent(part);   // sanity check
+          if (!isFinite(extent.min[0])) continue;  // invalid - no coordinates?
 
-        const d = new GeoJSONData(this.context, props, true);   // (adopts the part: nothing else holds the parsed data)
-        newFeatures.push(d);
-        this.extent.extendSelf(extent);
+          const props: GeoJSONProps = {
+            id:         parts.length > 1 ? `${key}:${partIndex}` : key,
+            spatialID:  this.spatialID,
+            serviceID:  this.serviceID,
+            datasetID:  this.id,
+            geojson:    part
+          };
+
+          const d = new GeoJSONData(this.context, props, true);   // (adopts the part: nothing else holds the parsed data)
+          newFeatures.push(d);
+          datasetExtent.extendSelf(extent);
+        }
+
+        if (next % LOAD_CHECK_EVERY === 0 && performance.now() >= deadline) break;
       }
-    }
 
-    if (newFeatures.length) {
-      spatial.addData(this.spatialID, newFeatures);
+      if (newFeatures.length) {
+        spatial.addData(this.spatialID, newFeatures);
+      }
+      onProgress?.({ stage: 'load', done: next, total: total });
+    };
+
+    // The scheduler makes them a slice at a time; without it, make them all now.
+    if (scheduler) {
+      const slice = (): void => {
+        if (generation !== this._loadGeneration) return;   // stopped (`checkCurrent` says so, below)
+        const ms = Math.min(LOAD_SLICE_MAX_MS, Math.max(LOAD_SLICE_MIN_MS, scheduler.timeRemaining()));
+        makeUntil(performance.now() + ms);
+      };
+      const go = (): Promise<void> => scheduler.schedule(slice)
+        .then(() => {
+          checkCurrent();
+          return (next < total) ? go() : undefined;
+        });
+      await go();
+    } else {
+      makeUntil(Infinity);
     }
 
 

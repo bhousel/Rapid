@@ -80,24 +80,31 @@ data that Rapid loads itself, from a file or a URL: a service's data isn't clean
 (buildings) and points (addresses, things of a kind) are matched. Only lines are joined: a polygon
 or a point is new or already mapped as a whole.
 
-**Load is one long task, for now.** `RapidDataset._gotData` makes every feature at once. Measured
-Dec 4 2026 with a county's building outlines (a 448 MB GeoJSON file, 440,099 buildings, ID field
-`OBJECTID`), loaded from the database at startup, Rapid froze for 8.5 s. That was 1.2 s to parse
-the file, 3.7 s to key the features, 0.7 s to split and clean them, 2.7 s to make their data and
-1.0 s to index them. Two fixes took the long task from 7.5 s to 2.6 s:
+**Load makes the features a slice at a time** (Dec 4 2026). Measured with a county's building
+outlines (a 448 MB GeoJSON file, 440,099 buildings, ID field `OBJECTID`), loaded from the database
+at startup, Rapid used to freeze for 8.5 s: 1.2 s to parse the file, 3.7 s to key the features,
+0.7 s to split and clean them, 2.7 s to make their data and 1.0 s to index them. Now:
 - `featureKey` hashes a feature only when the hash is needed: when there's no ID value, or a
   repeated one. The keys are the same.
 - `_gotData` makes each `GeoJSONData` with the part it was given, instead of copying it (`adopt`).
   Most of what making one cost was the copy.
+- `_gotData` makes the features as `SchedulerSystem` has time, 4 to 12 ms a tick, and adds each
+  slice to the cache, so they appear on the map as they're made. The buildings take 3.1 s, in 178
+  slices of about 2,500, and while they stream in no frame takes longer than 74 ms. Only the parse is
+  still a long task (0.8 to 1.8 s).
+- `setupCustomDatasetAsync` says how far it has got (`onProgress`), and the Add Dataset screen shows
+  it as a progress bar. Closing the screen stops the load, and forgets what was loaded and stored.
+- A load that's started while another is going stops the other one (`cancelLoad`, which deleting the
+  dataset calls too). The stopped load's promise rejects with an `AbortError`.
+- At startup there's no spinner: the data streams in.
 
 Still to do:
-- Make the features a slice at a time with `SchedulerSystem`, adding each slice to the cache, so
-  the data streams in and the Add Dataset screen can show progress.
 - Adding a file loads it twice when the user then picks its ID field. That first load also has to
   hash every feature.
 - The data takes 1.13 GB of memory, about 2.6 KB a building.
 - `Response.json()` can't read a file over about 512 MB (2²⁹ characters): it fails with "Unexpected
-  end of JSON input". Getting past that limit means reading the file as a stream, in a worker.
+  end of JSON input". Getting past that limit, and the parse's long task, means reading the file as
+  a stream, in a worker.
 
 ## Clean
 

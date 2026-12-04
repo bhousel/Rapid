@@ -1386,6 +1386,9 @@ en:
       example_xyz: "https://example.com/{z}/{x}/{y}.mvt?access_token=123"
       example_pmtiles: "https://example.com/buildings.pmtiles"
       placeholder: Enter a url
+    progress:     # shown after pressing "Next", while the dataset's data loads
+      read: Reading the data…
+      load: "Loading features: {done} of {total}"
 
   rapid_dataset_settings:
     heading: Dataset Settings
