@@ -32,6 +32,10 @@ All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not rea
   buildings take 826 MB instead of 1.13 GB. What drawing and matching computed (+2.2 KB a building)
   used to stay forever; now `PixiLayerRapid` trims a feature's geometry once the layer has forgotten
   it. Design: "Memory" in `design/dataset-flow.md`.
+- **A dataset's features keep their coordinates once, and share repeated values** (Dec 4) — a
+  `compact` `GeoJSONData` keeps its GeoJSON without the geometry, and makes it from its `Geometry` when
+  asked; a load keeps one string for each repeated property value. The county's buildings take 525 MB,
+  from 1.13 GB that morning (about 1.2 KB a building, from 2.6 KB).
 
 - **Points are matched** (Dec 3, rollout step 8) — four default rules: an address is mapped if OSM
   has the same number and street within 50 m, on a node or an area; anything else if OSM has the

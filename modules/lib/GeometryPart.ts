@@ -525,6 +525,7 @@ class WorldFrame implements GeometryPartWorldData {
  * - `local` - Projected local coordinate data (relative to `world.origin`)
  * - `worldExtent` - The world frame's extent, without making the frame
  *
+ * (A frame is a coordinate frame: the same shape in another coordinate system.)
  * A LineString's or a Polygon's `world` and `local` frames are made the first time either is read,
  * and kept until `trim()`: most of a big dataset is never drawn or matched, and the frames were
  * about 500 bytes of a building's 1.2 KB `Geometry` (Dec 2026). Only the world extent is made with

@@ -4,6 +4,7 @@ import { Geometry } from '../lib/Geometry.ts';
 
 import type { Context } from '../Context.ts';
 import type { GeoJSONObject } from '../lib/types.ts';
+import type { GeometryPart } from '../lib/GeometryPart.ts';
 
 
 /**
@@ -14,6 +15,14 @@ export interface GeoJSONProps extends AbstractDataProps {
   geojson: GeoJSONObject;
   /** Associated serviceID (e.g. 'mapillary', 'keepright') */
   serviceID: ServiceID;
+  /**
+   * Keep the coordinates only in `geoms`: `geojson` keeps the feature without its geometry
+   * (`geometry: null`), and `asGeoJSON()` makes the geometry from the original coordinates when it's
+   * asked for. For a dataset's features, whose coordinates were kept three times (nested here, and
+   * flat twice in `geoms`): about 400 bytes of a building (Dec 2026). Only for data whose geometry
+   * nobody reads from `props.geojson`.
+   */
+  compact?: boolean;
 }
 
 
@@ -52,7 +61,18 @@ export class GeoJSONData<P extends GeoJSONProps = GeoJSONProps> extends Abstract
     // For consistency, offer a `this.id` property.
     this.id = this.props.id;
 
-    this.updateGeometry();
+    // A compact copy that isn't given new GeoJSON keeps its shape (`AbstractData` shares it): its
+    // GeoJSON has no geometry to make it from again.
+    const keepsShape = (otherOrContext instanceof GeoJSONData) && this.props.compact && props.geojson === undefined;
+    if (!keepsShape) {
+      this.updateGeometry();
+    }
+
+    // Once the shape is made, a compact feature's GeoJSON lets go of its geometry.
+    const geojson = this.props.geojson as GeoJSON.Feature | undefined;
+    if (this.props.compact && geojson?.type === 'Feature' && geojson.geometry) {
+      this.props.geojson = { ...geojson, geometry: null } as GeoJSONObject;
+    }
   }
 
   /**
@@ -71,11 +91,15 @@ export class GeoJSONData<P extends GeoJSONProps = GeoJSONProps> extends Abstract
 
   /**
    * We expect to find the original GeoJSON source in a `geojson` property.
+   * A compact feature's geometry is made from its original coordinates (see `GeoJSONProps.compact`).
    * @returns GeoJSON representation of this data element
    */
   public asGeoJSON(): GeoJSONObject {
     const geojson = this.props.geojson;
     if (geojson) {
+      if (this.props.compact && geojson.type === 'Feature' && !geojson.geometry && this._geoms?.parts.length) {
+        return Object.assign({}, geojson, { id: this.id, geometry: geometryOfParts(this._geoms.parts) });
+      }
       return Object.assign({}, geojson, { id: this.id });
 
     } else {  // fallback
@@ -108,4 +132,22 @@ export class GeoJSONData<P extends GeoJSONProps = GeoJSONProps> extends Abstract
     return (geojson as any)?.properties ?? {};
   }
 
+}
+
+
+/**
+ * The GeoJSON geometry of some parts, from their original coordinates: the part's own for one part,
+ * a Multi… for parts of one type, or else a GeometryCollection.
+ * @param parts - The parts
+ * @return The geometry
+ */
+function geometryOfParts(parts: GeometryPart[]): GeoJSON.Geometry {
+  const geometries = parts.map(part => part.orig!.geojson as GeoJSON.Point | GeoJSON.LineString | GeoJSON.Polygon);
+  if (geometries.length === 1) return geometries[0];
+
+  const type = geometries[0].type;
+  if (geometries.every(g => g.type === type)) {
+    return { type: `Multi${type}`, coordinates: geometries.map(g => g.coordinates) } as GeoJSON.Geometry;
+  }
+  return { type: 'GeometryCollection', geometries: geometries };
 }

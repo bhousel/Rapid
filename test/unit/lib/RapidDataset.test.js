@@ -298,12 +298,12 @@ describe('RapidDataset', () => {
 
       ds.clean = Rapid.cleanSettings({ mergeMeters: 0 });
       const raw = await load(ds, [jog, short]);
-      assert.lengthOf(raw.find(d => d.properties.name === 'jog').props.geojson.geometry.coordinates, 4);
+      assert.lengthOf(raw.find(d => d.properties.name === 'jog').asGeoJSON().geometry.coordinates, 4);
 
       ds.clean = Rapid.cleanSettings({ mergeMeters: 0.1, minLineMeters: 1 });
       const cleaned = await load(ds, [jog, short]);
       assert.lengthOf(cleaned, 1);   // the short line is left out
-      assert.lengthOf(cleaned[0].props.geojson.geometry.coordinates, 3);   // the 1 cm jog is merged
+      assert.lengthOf(cleaned[0].asGeoJSON().geometry.coordinates, 3);   // the 1 cm jog is merged
       assert.strictEqual(idOf(cleaned, 'jog'), idOf(raw, 'jog'));
     });
 
@@ -380,6 +380,40 @@ describe('RapidDataset', () => {
           delete context.systems.scheduler;
         }
       });
+    });
+  });
+
+
+  describe('what a loaded feature keeps', () => {
+    it('keeps its coordinates once, in its geometry, and gives its GeoJSON back whole', async () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'kept' });
+      context.systems.spatial.clearCache(ds.spatialID);
+      const feature = { type: 'Feature', properties: { name: 'a', kind: 'shed' }, geometry: { type: 'LineString', coordinates: [[10, 40], [10, 40.001]] } };
+      await ds._gotData({ type: 'FeatureCollection', features: [feature] }, '.geojson');
+
+      const d = context.systems.spatial.getAllItems(ds.spatialID)[0];
+      assert.isNull(d.props.geojson.geometry);
+      assert.deepEqual(d.properties, { name: 'a', kind: 'shed' });
+      assert.deepEqual(d.asGeoJSON().geometry, feature.geometry);
+      assert.deepEqual(d.geoms.parts[0].orig.coords, feature.geometry.coordinates);
+
+      // A copy keeps its shape
+      const copy = d.update({ selected: true });
+      assert.strictEqual(copy.geoms, d.geoms);
+      assert.deepEqual(copy.asGeoJSON().geometry, feature.geometry);
+    });
+
+    it('keeps property values as they were, when it shares a string for one that repeats', async () => {
+      // (Which string a value is can't be told apart in JavaScript; the memory it saves was measured.)
+      const ds = new Rapid.RapidDataset(context, { id: 'shared' });
+      context.systems.spatial.clearCache(ds.spatialID);
+      // (Parsed, as a file is: each value is a string of its own.)
+      const text = JSON.stringify({ type: 'FeatureCollection', features: [0, 1].map(i => ({ type: 'Feature', properties: { id: i, kind: 'Residential' }, geometry: { type: 'Point', coordinates: [10 + i * 1e-4, 40] } })) });
+      await ds._gotData(text, '.geojson');
+      const data = context.systems.spatial.getAllItems(ds.spatialID);
+      assert.lengthOf(data, 2);
+      assert.strictEqual(data[0].properties.kind, 'Residential');
+      assert.strictEqual(data[1].properties.kind, 'Residential');
     });
   });
 

@@ -98,9 +98,11 @@ at startup, Rapid used to freeze for 8.5 s: 1.2 s to parse the file, 3.7 s to ke
   dataset calls too). The stopped load's promise rejects with an `AbortError`.
 - At startup there's no spinner: the data streams in.
 
-Still to do: memory (below).
+### Memory (measured Dec 4 2026; built the same day)
 
-### Memory (measured Dec 4 2026; 1 and 2 built)
+(Here a *frame* is a coordinate frame, as in `GeometryPart`: the same shape in another coordinate
+system. A part has three: `orig` in WGS84, `world` in Web Mercator at z16, and `local` relative to an
+origin near the shape, where the renderer draws. Not the renderer's frames.)
 
 The 448 MB file's 440,096 buildings took 1.13 GB, about 2.6 KB each; 880,192 took 3.8 GB of the tab's
 4.4 GB. Measured on 81,713 of them in Chrome (heap after a GC, per building; a building has 7.8
@@ -154,6 +156,17 @@ keeps what drawing and matching add from growing without end.
   belongs to their graph). A building that was drawn and matched, then trimmed, is back to 1,806
   bytes (from 3.6 KB). After loading, 4,767 of the buildings had frames (the ones near the view);
   after panning 40 screens east, 860.
+
+**Built, 3 and 4** (Dec 4 2026):
+- A `GeoJSONData` can be `compact` (`GeoJSONProps.compact`): once its `Geometry` is made, its
+  `props.geojson` keeps the feature with `geometry: null`, and `asGeoJSON()` makes the geometry from
+  the parts' original coordinates when it's asked for (the measurement card, for one). A compact copy
+  that isn't given new GeoJSON keeps its shape. `RapidDataset` makes its features compact; services'
+  data isn't (vector tiles, the photo services' sequences and others read `props.geojson`).
+- A load keeps one string for each property value that repeats, up to 100,000 different values of up
+  to 64 characters: 0.66 µs a feature (0.3 s of the buildings' load, about as much as loads vary by).
+- The 440,096 buildings and their cache items: 525 MB, from 826 MB after 1 and 2, and 1.13 GB before
+  (about 1.2 KB a building, from 2.6 KB).
 
 ### A GeoJSON file is read as a stream, in a worker (Dec 4 2026)
 
