@@ -245,6 +245,20 @@ Things to decide when this is built:
    external feature (or piece of a line) selected.
 3. **Accept and ignore that outlive the edit session** (see "Feature IDs" above).
 4. **Custom datasets backed by a service** (backlog).
+5. **Load a dataset's data only where the map is** (Bryan, Dec 4 2026: the Rapid menu has datasets
+   in Lansdale, PA and in Albany, OR, and only the ones near the map are worked with). Today every
+   enabled custom dataset loads at startup, wherever the map is. A dataset's `extent` would say
+   whether it's worth loading:
+   - **A file's extent** is worked out as it loads (`_makeFeaturesAsync`), but `toJSON` leaves it
+     out, so after a restart it isn't known until the file has loaded again. Save it with the
+     dataset (and work it out again when the file changes).
+   - **An asset file** can give a dataset's `extent` in its definition (`RapidSystem.merge`).
+   - **Esri** gives one for each dataset (its ArcGIS item's extent). MapWithAI's and Overture's
+     datasets cover the world, so they have none and always load where the map is (they load by
+     tile anyway).
+   - Then `setupCustomDatasetAsync` waits until the map is near the dataset's extent, and the
+     Rapid menu can say that a dataset is somewhere else (it uses `extent` only for "zoom to" now,
+     in `UiRapidDatasetToggle`). A dataset without an extent loads as now.
 
 ## Known rough edges
 

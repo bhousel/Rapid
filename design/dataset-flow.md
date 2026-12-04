@@ -98,8 +98,49 @@ at startup, Rapid used to freeze for 8.5 s: 1.2 s to parse the file, 3.7 s to ke
   dataset calls too). The stopped load's promise rejects with an `AbortError`.
 - At startup there's no spinner: the data streams in.
 
-Still to do:
-- The data takes 1.13 GB of memory, about 2.6 KB a building.
+Still to do: memory (below).
+
+### Memory (measured Dec 4 2026, not built yet)
+
+The 448 MB file's 440,096 buildings took 1.13 GB, about 2.6 KB each; 880,192 took 3.8 GB of the tab's
+4.4 GB. Measured on 81,713 of them in Chrome (heap after a GC, per building; a building has 7.8
+points and 28 properties):
+
+| What a building holds | Bytes |
+|---|---|
+| A `GeoJSONData`, as it's loaded | 2,179 |
+| - its `props.geojson`, the parsed feature | 742 (properties 305, coordinates about 400) |
+| - its `Geometry` | 1,237 (4 `Extent`s 444, 2 flat rings 388, the part and its frames about 400) |
+| - the data element and its props | about 200 |
+| Its item in the spatial cache (the rest of the 2.6 KB) | about 400 |
+| More, once it has been drawn (local flat rings, surrounding rectangle, inradius) | +1,424 |
+| More, once conflation has looked at it (world flat rings, pole of inaccessibility, area) | +833 |
+
+So a building that has been drawn and matched takes about 4.4 KB, and those caches are never
+dropped: panning over the whole county would add about 1 GB. And the coordinates are kept three
+times: nested in the GeoJSON, flat in the original frame (both longitude and latitude), and flat
+in the world frame.
+
+What could be done, the most first:
+1. **Make a part's frames when they're first read.** `GeometryPart.update()` makes the world frame
+   (flat rings, extent, origin) and the local frame (and its extent) for every feature as it's
+   loaded. The spatial cache only needs the world extent, which is the original extent projected
+   (Web Mercator keeps its corners). About 500 bytes a building that's never drawn. It's code that
+   OSM ways use too, so `test/unit/lib/graph_model.test.js` covers it.
+2. **Drop the caches that can be worked out again, when a feature leaves the view.**
+   `AbstractPixiLayer` destroys a feature that has gone unseen for a while; that's when its data's
+   derived products (local flat rings, surrounding rectangle, pole of inaccessibility) could go,
+   keeping the core data. That bounds the +1.4 KB and +0.8 KB to what's near the view. (They're
+   replaced, not changed: a renderer that still holds an array keeps it.)
+3. **Keep the longitudes and latitudes once.** Accepting reads `geoms.orig`, not the GeoJSON, so
+   `props.geojson` could keep only the properties, with `asGeoJSON()` making the geometry from the
+   original frame when it's asked for. About 400 bytes. Vector tiles, Mapillary's and Kartaview's
+   sequences and others read `props.geojson` too, so this could start with the datasets' data.
+4. **Share repeated property values.** Of the sample's 2.3 million values, 127,000 are different;
+   keeping one string for each took the properties from 305 to 216 bytes. A `Map` while loading.
+
+1, 3 and 4 together would take a building as it's loaded from about 2.2 KB to about 1.1 KB, and 2
+keeps what drawing and matching add from growing without end.
 
 ### A GeoJSON file is read as a stream, in a worker (Dec 4 2026)
 
@@ -161,8 +202,7 @@ Measured in Chrome, after it was built:
 - An 896 MB file (the buildings twice) loads through the Add Dataset screen: 880,192 features in 15.5
   s, with no frame over 124 ms. It took 3.8 GB of the tab's heap.
 
-What it doesn't change: memory. A `GeoJSONData` keeps the nested GeoJSON and flat copies of its
-coordinates, so the 880,192 buildings above took 3.8 GB of the tab's 4.4 GB. That's next after this.
+What it doesn't change: memory (see "Memory" above).
 The URL path fetches in the worker directly, so `NetworkSystem` doesn't count or time that request.
 
 ## Clean
