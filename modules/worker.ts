@@ -1,4 +1,5 @@
 import { coreListeners } from './core/index.worker.ts';
+import { libListeners } from './lib/index.worker.ts';
 import { serviceListeners } from './services/index.worker.ts';
 import { TRANSFER } from './util/transfer.ts';
 
@@ -55,7 +56,7 @@ registerListener('ping', (data: unknown) => data);
 // -------------------------------------------------------
 // Imported listeners (from *.worker.ts companion files)
 // -------------------------------------------------------
-const available = { ...coreListeners, ...serviceListeners };
+const available = { ...coreListeners, ...libListeners, ...serviceListeners };
 for (const [listenerID, listener] of Object.entries(available)) {
   registerListener(listenerID, listener);
 }

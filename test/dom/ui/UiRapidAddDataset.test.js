@@ -40,9 +40,18 @@ describe('UiRapidAddDataset', () => {
       modal._renderProgress($container);
 
       const $bar = $container.select('progress');
-      assert.strictEqual($bar.attr('value'), '1200');
-      assert.strictEqual($bar.attr('max'), '4000');
+      assert.strictEqual($bar.attr('value'), '0.3');
+      assert.strictEqual($bar.attr('max'), '1');
       assert.strictEqual($container.select('.progress-label').text(), context.systems.l10n.t('rapid_add_dataset.progress.load', { done: '1,200', total: '4,000' }));
+    });
+
+    it('counts the features of a file that\'s read as a stream, and fills the bar by what\'s read', () => {
+      const modal = new Rapid.UiRapidAddDataset(context);
+      modal._progress = { stage: 'load', done: 1500, total: 0, fraction: 0.25 };
+      modal._renderProgress($container);
+
+      assert.strictEqual($container.select('progress').attr('value'), '0.25');
+      assert.strictEqual($container.select('.progress-label').text(), context.systems.l10n.t('rapid_add_dataset.progress.load_count', { done: '1,500' }));
     });
   });
 

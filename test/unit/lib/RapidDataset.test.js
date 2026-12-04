@@ -175,11 +175,10 @@ describe('RapidDataset', () => {
     }
 
     // Loads features into the dataset, the way it loads a data file, and returns the loaded data.
-    // (Without a scheduler, `_gotData` makes them all before it returns.)
-    function load(ds, features) {
+    async function load(ds, features) {
       const spatial = context.systems.spatial;
       spatial.clearCache(ds.spatialID);
-      ds._gotData({ type: 'FeatureCollection', features: features }, '.geojson');
+      await ds._gotData({ type: 'FeatureCollection', features: features }, '.geojson');
       return loaded(ds);
     }
 
@@ -231,44 +230,44 @@ describe('RapidDataset', () => {
       assert.strictEqual(ds.idField, 'GID');
     });
 
-    it('uses the `isID` field\'s value, so ids survive changes to the data', () => {
+    it('uses the `isID` field\'s value, so ids survive changes to the data', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'keyed' });
       ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
-      const data = load(ds, [line(0, { name: 'a', GID: 7 }), line(10, { name: 'b', GID: 'x-8' })]);
+      const data = await load(ds, [line(0, { name: 'a', GID: 7 }), line(10, { name: 'b', GID: 'x-8' })]);
       assert.strictEqual(idOf(data, 'a'), 'keyed:7');
       assert.strictEqual(idOf(data, 'b'), 'keyed:x-8');
     });
 
-    it('replaces `:` and `,` in the `isID` field\'s value', () => {
+    it('replaces `:` and `,` in the `isID` field\'s value', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'punct' });
       ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
-      const data = load(ds, [line(0, { name: 'a', GID: 'x:1,2' })]);
+      const data = await load(ds, [line(0, { name: 'a', GID: 'x:1,2' })]);
       assert.strictEqual(idOf(data, 'a'), 'punct:x_1_2');
     });
 
-    it('the data can be found by its data ID', () => {
+    it('the data can be found by its data ID', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'found' });
-      const data = load(ds, [line(0, { name: 'a' })]);
+      const data = await load(ds, [line(0, { name: 'a' })]);
       const d = data[0];
       assert.strictEqual(d.props.spatialID, 'found');
       assert.strictEqual(context.systems.spatial.getData(d.dataID), d);
     });
 
-    it('without an `isID` field, hashes the feature, so the same data always gets the same ids, in any order', () => {
+    it('without an `isID` field, hashes the feature, so the same data always gets the same ids, in any order', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'hashed' });
-      const first = load(ds, [line(0, { name: 'a', width: 2 }), line(10, { name: 'b' })]);
+      const first = await load(ds, [line(0, { name: 'a', width: 2 }), line(10, { name: 'b' })]);
       assert.match(idOf(first, 'a'), /^hashed:[0-9a-z]+$/);
       assert.notStrictEqual(idOf(first, 'a'), idOf(first, 'b'));
 
-      const again = load(ds, [line(10, { name: 'b' }), line(0, { width: 2, name: 'a' })]);
+      const again = await load(ds, [line(10, { name: 'b' }), line(0, { width: 2, name: 'a' })]);
       assert.strictEqual(idOf(again, 'a'), idOf(first, 'a'));
       assert.strictEqual(idOf(again, 'b'), idOf(first, 'b'));
     });
 
-    it('gives each feature its own id when `isID` values repeat, or features are identical', () => {
+    it('gives each feature its own id when `isID` values repeat, or features are identical', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'dupes' });
       ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
-      const data = load(ds, [
+      const data = await load(ds, [
         line(0, { name: 'a', GID: 7 }),
         line(10, { name: 'b', GID: 7 }),    // same GID, different feature
         line(20, { name: 'c' }),            // no GID, so hashed
@@ -280,7 +279,7 @@ describe('RapidDataset', () => {
       assert.include(ids, 'dupes:7');
     });
 
-    it('numbers the parts of a multi-part feature, and only those', () => {
+    it('numbers the parts of a multi-part feature, and only those', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'multi' });
       ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
       const multi = {
@@ -288,27 +287,27 @@ describe('RapidDataset', () => {
         properties: { GID: 'm1' },
         geometry: { type: 'MultiLineString', coordinates: [[[10, 40], [10, 40.001]], [[10.001, 40], [10.001, 40.001]]] }
       };
-      const ids = load(ds, [multi]).map(d => d.dataID).sort();
+      const ids = (await load(ds, [multi])).map(d => d.dataID).sort();
       assert.deepEqual(ids, ['multi:m1:0', 'multi:m1:1']);
     });
 
-    it('cleans each feature as it\'s loaded, without changing its id', () => {
+    it('cleans each feature as it\'s loaded, without changing its id', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'cleaned' });
       const jog = { type: 'Feature', properties: { name: 'jog' }, geometry: { type: 'LineString', coordinates: [[10, 40], [10, 40.001], [10.0000001, 40.001], [10, 40.002]] } };
       const short = { type: 'Feature', properties: { name: 'short' }, geometry: { type: 'LineString', coordinates: [[10.01, 40], [10.01, 40.000001]] } };
 
       ds.clean = Rapid.cleanSettings({ mergeMeters: 0 });
-      const raw = load(ds, [jog, short]);
+      const raw = await load(ds, [jog, short]);
       assert.lengthOf(raw.find(d => d.properties.name === 'jog').props.geojson.geometry.coordinates, 4);
 
       ds.clean = Rapid.cleanSettings({ mergeMeters: 0.1, minLineMeters: 1 });
-      const cleaned = load(ds, [jog, short]);
+      const cleaned = await load(ds, [jog, short]);
       assert.lengthOf(cleaned, 1);   // the short line is left out
       assert.lengthOf(cleaned[0].props.geojson.geometry.coordinates, 3);   // the 1 cm jog is merged
       assert.strictEqual(idOf(cleaned, 'jog'), idOf(raw, 'jog'));
     });
 
-    it('a part keeps its number when another part is left out', () => {
+    it('a part keeps its number when another part is left out', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'parts' });
       ds.clean = Rapid.cleanSettings({ minLineMeters: 1 });
       ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
@@ -317,7 +316,7 @@ describe('RapidDataset', () => {
         properties: { GID: 'm1' },
         geometry: { type: 'MultiLineString', coordinates: [[[10, 40], [10, 40.000001]], [[10.001, 40], [10.001, 40.001]]] }
       };
-      assert.deepEqual(load(ds, [multi]).map(d => d.dataID), ['parts:m1:1']);
+      assert.deepEqual((await load(ds, [multi])).map(d => d.dataID), ['parts:m1:1']);
     });
 
     describe('with a scheduler', () => {
@@ -346,8 +345,8 @@ describe('RapidDataset', () => {
 
           assert.lengthOf(loaded(ds), 300);
           assert.strictEqual(context.systems.spatial.getData('sliced:7').properties.name, 'l7');
-          assert.deepEqual(progress[0], { stage: 'load', done: 0, total: 300 });
-          assert.deepEqual(progress.at(-1), { stage: 'load', done: 300, total: 300 });
+          assert.deepEqual(progress[0], { stage: 'load', done: 0, total: 300, fraction: 0 });
+          assert.deepEqual(progress.at(-1), { stage: 'load', done: 300, total: 300, fraction: 1 });
           const done = progress.map(p => p.done);
           assert.deepEqual(done, done.toSorted((a, b) => a - b));
         } finally {
@@ -381,6 +380,52 @@ describe('RapidDataset', () => {
           delete context.systems.scheduler;
         }
       });
+    });
+  });
+
+
+  describe('reading a GeoJSON file as a stream', () => {
+    // (No WorkerSystem here: the stream's listeners run on the main thread.)
+    const point = i => ({ type: 'Feature', properties: { OBJECTID: i, name: `p${i}` }, geometry: { type: 'Point', coordinates: [10 + i * 1e-4, 40] } });
+    const blobOf = obj => new Blob([JSON.stringify(obj)], { type: 'application/geo+json' });
+
+    it('makes every feature, a batch at a time, saying how much of the file it has read', async () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'streamed' });
+      context.systems.spatial.clearCache(ds.spatialID);
+      const fc = { type: 'FeatureCollection', features: Array.from({ length: 1700 }, (_, i) => point(i)) };
+      const progress = [];
+      await ds._streamAsync({ blob: blobOf(fc) }, ds._loadGeneration, { detectIDField: true, onProgress: p => progress.push(p) });
+
+      const data = context.systems.spatial.getAllItems(ds.spatialID);
+      assert.lengthOf(data, 1700);
+      assert.strictEqual(ds.idField, 'OBJECTID');
+      assert.strictEqual(context.systems.spatial.getData('streamed:1234').properties.name, 'p1234');
+      assert.strictEqual(progress.at(-1).done, 1700);
+      assert.strictEqual(progress.at(-1).fraction, 1);
+      const fractions = progress.map(p => p.fraction);
+      assert.deepEqual(fractions, fractions.toSorted((a, b) => a - b));
+    });
+
+    it('makes a file that isn\'t a FeatureCollection as it is', async () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'lone' });
+      context.systems.spatial.clearCache(ds.spatialID);
+      await ds._streamAsync({ blob: blobOf(point(7)) }, ds._loadGeneration);
+      assert.lengthOf(context.systems.spatial.getAllItems(ds.spatialID), 1);
+    });
+
+    it('stops when the load is cancelled', async () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'stopped-stream' });
+      context.systems.spatial.clearCache(ds.spatialID);
+      const fc = { type: 'FeatureCollection', features: Array.from({ length: 1700 }, (_, i) => point(i)) };
+      const loading = ds._streamAsync({ blob: blobOf(fc) }, ds._loadGeneration);
+      ds.cancelLoad();
+      try {
+        await loading;
+        assert.fail('Promise was fulfilled but should have been rejected');
+      } catch (err) {
+        assert.strictEqual(err.name, 'AbortError');
+      }
+      assert.isBelow(context.systems.spatial.getAllItems(ds.spatialID).length, 1700);
     });
   });
 

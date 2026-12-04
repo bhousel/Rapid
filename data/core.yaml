@@ -1389,6 +1389,7 @@ en:
     progress:     # shown after pressing "Next", while the dataset's data loads
       read: Reading the data…
       load: "Loading features: {done} of {total}"
+      load_count: "Loading features: {done}"    # while a file is read, before there's telling how many it has
 
   rapid_dataset_settings:
     heading: Dataset Settings

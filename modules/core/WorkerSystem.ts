@@ -51,6 +51,13 @@ export interface DispatchOptions {
    * Callers should treat this as an expected cancellation path.
    */
   resultPriority?: PriorityLevel;
+  /**
+   * Sends the task to the same worker as every other task with this key, for a job whose state lives
+   * in a worker between tasks (a file being read a batch at a time). The first task with a key picks a
+   * worker as any task does, and the key keeps it until `releaseAffinity(key)`. If that worker is
+   * terminated, the key picks again.
+   */
+  affinity?: string;
 }
 
 /** Default max worker pool size */
@@ -62,7 +69,8 @@ const DEFAULT_MAX_WORKERS = 2;
  *
  * Responsibilities:
  * - **Worker pool** — Spawns module-type workers lazily (on first task),
- *   round-robins tasks across them, terminates on reset.
+ *   round-robins tasks across them, terminates on reset. A task with an `affinity` key goes to
+ *   the worker that the key's first task went to (see `DispatchOptions.affinity`).
  * - **listeners** — Code can register listener functions.
  *   These functions can run either in the worker or on the main thread as a fallback.
  *
@@ -87,6 +95,8 @@ export class WorkerSystem extends AbstractSystem {
   protected _maxWorkers: number;
   /** Round-robin index for dispatching tasks to workers */
   protected _workerIndex: number;
+  /** The worker that each affinity key's tasks go to (see `DispatchOptions.affinity`) */
+  protected _affinities: Map<string, Worker>;
   /** Monotonically increasing request ID for correlating responses */
   protected _nextRequestID: number;
   /** Pending requests awaiting worker responses, keyed by request ID */
@@ -122,6 +132,7 @@ export class WorkerSystem extends AbstractSystem {
     this._workers = [];
     this._maxWorkers = DEFAULT_MAX_WORKERS;
     this._workerIndex = 0;
+    this._affinities = new Map<string, Worker>();
     this._nextRequestID = 1;
     this._pendingRequests = new Map<number, PendingWorkerRequest>();
     this._listeners = new Map<ListenerID, Listener>();
@@ -267,7 +278,7 @@ export class WorkerSystem extends AbstractSystem {
       return Promise.reject(err);
     }
 
-    const worker = this._getOrSpawnWorker();
+    const worker = this._getOrSpawnWorker(options?.affinity);
     const id = this._nextRequestID++;
 
     return new Promise<T>((resolve, reject) => {
@@ -315,6 +326,7 @@ export class WorkerSystem extends AbstractSystem {
     }
     this._workers.length = 0;
     this._workerIndex = 0;
+    this._affinities.clear();
 
     // Reject all pending requests and clean up signal listeners
     for (const [, pending] of this._pendingRequests) {
@@ -355,11 +367,29 @@ export class WorkerSystem extends AbstractSystem {
 
 
   /**
+   * Forgets which worker an affinity key's tasks go to, once its job is done (see `DispatchOptions.affinity`).
+   * @param key - The affinity key
+   */
+  public releaseAffinity(key: string): void {
+    this._affinities.delete(key);
+  }
+
+
+  /**
    * Returns the next worker from the pool (round-robin), spawning
    * a new one if the pool isn't full yet.
+   * @param affinity - Optional, a key whose tasks all go to the same worker
    * @return  The worker to use for the next request
    */
-  protected _getOrSpawnWorker(): Worker {
+  protected _getOrSpawnWorker(affinity?: string): Worker {
+    if (affinity !== undefined) {
+      const worker = this._affinities.get(affinity);
+      if (worker && this._workers.includes(worker)) return worker;
+      const picked = this._getOrSpawnWorker();
+      this._affinities.set(affinity, picked);
+      return picked;
+    }
+
     // Spawn if pool not full
     if (this._workers.length < this._maxWorkers) {
       const worker = this._spawnWorker();

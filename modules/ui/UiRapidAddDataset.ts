@@ -698,20 +698,25 @@ export class UiRapidAddDataset extends EventEmitter {
 
     if (!progress) return;
 
-    // While the data is read there's no telling how long it'll take: the bar is indeterminate (no value).
+    // Until there's telling how much is done, the bar is indeterminate (no value). A file that's read
+    // as a stream has no count of its features yet, but says how much of it has been read.
     const isLoading = progress.stage === 'load';
+    const fraction = progress.fraction ?? (progress.total ? progress.done / progress.total : undefined);
+    const done = progress.done.toLocaleString(localeCode);
+    let label: string;
+    if (!isLoading) {
+      label = l10n.t('rapid_add_dataset.progress.read');
+    } else if (progress.total) {
+      label = l10n.t('rapid_add_dataset.progress.load', { done: done, total: progress.total.toLocaleString(localeCode) });
+    } else {
+      label = l10n.t('rapid_add_dataset.progress.load_count', { done: done });
+    }
     $progress.selectAll('.progress-label')
-      .text(isLoading ?
-        l10n.t('rapid_add_dataset.progress.load', {
-          done: progress.done.toLocaleString(localeCode),
-          total: progress.total.toLocaleString(localeCode)
-        }) :
-        l10n.t('rapid_add_dataset.progress.read')
-      );
+      .text(label);
 
     $progress.selectAll('.progress-bar')
-      .attr('max', isLoading ? Math.max(1, progress.total) : null)
-      .attr('value', isLoading ? progress.done : null);
+      .attr('max', (isLoading && fraction !== undefined) ? 1 : null)
+      .attr('value', (isLoading && fraction !== undefined) ? fraction : null);
   }
 
 

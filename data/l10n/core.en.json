@@ -1702,7 +1702,8 @@
       },
       "progress": {
         "read": "Reading the data…",
-        "load": "Loading features: {done} of {total}"
+        "load": "Loading features: {done} of {total}",
+        "load_count": "Loading features: {done}"
       }
     },
     "rapid_dataset_settings": {

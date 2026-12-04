@@ -6,6 +6,7 @@ import { featureKey } from '../data/dataID.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
 import { geojsonFeatures } from '../util/util.ts';
 import { gpx, kml } from '@tmcw/togeojson';
+import { rapidDatasetListeners } from './RapidDataset.worker.ts';
 import { RapidDataDictionary } from './RapidDataDictionary.ts';
 import { TreeStore } from '../lib/TreeStore.ts';
 import { utilFetchResponse } from '../util/fetch_response.ts';
@@ -16,6 +17,7 @@ import type { Context } from '../Context.ts';
 import type { Document as XmlDocument } from '@xmldom/xmldom';
 import type { FileRecord } from '../core/DatabaseSystem.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
+import type { GeoJSONStreamNextResult, GeoJSONStreamOpenResult } from './RapidDataset.worker.ts';
 import type { Vec2 } from '@rapid-sdk/math';
 
 const RAPID_MAGENTA = '#da26d3';
@@ -29,6 +31,13 @@ const LOAD_SLICE_MIN_MS = 4;
 const LOAD_SLICE_MAX_MS = 12;
 /** How many features `_gotData` makes between looks at the clock */
 const LOAD_CHECK_EVERY = 64;
+/**
+ * How many features a GeoJSON file's stream gives back at a time (see `_streamAsync`). Parsing 500
+ * of the 448 MB file's buildings took about 1 ms (Dec 2026).
+ */
+const STREAM_BATCH_SIZE = 500;
+/** How many batches of features wait to be made, at most (see `_makeFeaturesAsync`) */
+const QUEUE_AHEAD = 4;
 
 /**
  * The names of properties that usually identify features, most likely first, matched without case.
@@ -60,8 +69,10 @@ export interface DatasetLoadProgress {
   stage: 'read' | 'load';
   /** How many of the features have been made */
   done: number;
-  /** How many features there are (0 while reading) */
+  /** How many features there are (0 while reading, or while a file is read as a stream) */
   total: number;
+  /** How much of the whole load is done, 0 to 1, if that's known (a stream counts the bytes read) */
+  fraction?: number;
 }
 
 
@@ -452,7 +463,10 @@ export class RapidDataset {
       const testUrl = url.toLowerCase().split(/[?#]/)[0];
       const extension = this._getExtension(testUrl);
 
-      if (extension) {   // Looks like a gpx, kml, geojson file.. load it!
+      if (extension === '.geojson' || extension === '.json') {   // read it a batch of features at a time
+        promise = this._streamAsync({ url: new URL(url, globalThis.location?.href).href }, generation, options);
+
+      } else if (extension) {   // Looks like a gpx, kml file.. load it!
         promise = network.fetch<string | XmlDocument | GeoJSON.GeoJsonObject | null>(url)
           .then(data => this._gotData(data, extension, generation, options));
 
@@ -465,13 +479,15 @@ export class RapidDataset {
       if (!database) {
         return Promise.reject(new Error('No database'));
       } else {
-        let extension: string | undefined;
         promise = database.getFileAsync(this.sourceFileID)
-          .then((result: FileRecord | undefined): Promise<Response> => {
+          .then((result: FileRecord | undefined): Promise<void> => {
             if (!result) {
               return Promise.reject(new Error('File not found'));
             }
-            extension = result.extension;
+            const extension = result.extension;
+            if (extension === '.geojson' || extension === '.json') {   // read it a batch of features at a time
+              return this._streamAsync({ blob: result.blob }, generation, options);
+            }
             const response = new Response(result.blob, {
               status: 200,
               headers: new Headers({
@@ -479,10 +495,9 @@ export class RapidDataset {
                 'Content-Length': result.size.toString()
               })
             });
-            return Promise.resolve(response);
-          })
-          .then(response => utilFetchResponse(response))
-          .then(data => this._gotData(data, extension, generation, options));
+            return Promise.resolve(utilFetchResponse(response))
+              .then(data => this._gotData(data, extension, generation, options));
+          });
       }
 
     } else {
@@ -541,14 +556,14 @@ export class RapidDataset {
 
 
   /**
-   * This function is either called from setupCustomDatasetAsync().
+   * This function is called from setupCustomDatasetAsync(), for a file that isn't read as a stream
+   * (GPX, KML; GeoJSON is read by `_streamAsync`).
    * It can accept:
    *  - a `string` of text data, in which case it will be parsed according to the given extension.
    *  - a `Document` parsed by `xmldom.DOMParser` (like we would receive from `utilFetchResponse`),
    *  - an `Object`, in the case of JSON/GeoJSON.
    * All files get converted to GeoJSON.
-   * The features are made and added to the cache a slice at a time, as `SchedulerSystem` has time
-   * for them, so Rapid keeps drawing while a big file loads. (Without a scheduler, all at once.)
+   * The features are one batch for `_makeFeaturesAsync`, which makes them a slice at a time.
    * NOTE: CODE COPIED FROM `PixiLayerCustomData` !!!
    * @param data - The file data
    * @param extension - The file extension
@@ -564,19 +579,7 @@ export class RapidDataset {
     generation: number = this._loadGeneration,
     options: DatasetLoadOptions = {}
   ): Promise<void> {
-    const context = this.context;
-    const scheduler = context.systems.scheduler;   // optional
-    const spatial = context.systems.spatial!;
-
-    const checkCurrent = (): void => {
-      if (generation !== this._loadGeneration) {
-        const err = new Error(`Loading dataset ${this.id} was stopped`);
-        err.name = 'AbortError';
-        throw err;
-      }
-    };
-
-    checkCurrent();   // (a newer load may have started while this one was getting its data)
+    this._checkCurrent(generation);   // (a newer load may have started while this one was getting its data)
     if (!data) {
       throw new Error('No data');
     }
@@ -602,6 +605,143 @@ export class RapidDataset {
       throw new Error('Empty geojson');
     }
 
+    // We may have a Feature or a FeatureCollection, coax it to an array of Features.
+    // They're one batch.
+    let features: GeoJSON.Feature[] | null = geojsonFeatures(geojson as GeoJSON.Feature | GeoJSON.FeatureCollection);
+    const total = features.length;
+    const nextBatch = (): Promise<GeoJSON.Feature[] | null> => {
+      const batch = features;
+      features = null;
+      return Promise.resolve(batch);
+    };
+    return this._makeFeaturesAsync(nextBatch, total, generation, options);
+
+
+    /**
+     * Create a DOMParser and parse the given string as an XML Document.
+     * @param text
+     */
+    function _parseXML(text: string): XmlDocument {
+      return (new DOMParser()).parseFromString(text.trimStart(), 'text/xml');
+    }
+  }
+
+
+  /**
+   * Reads a GeoJSON file a batch of features at a time, in a worker if there is one, and makes them.
+   * The worker splits the file into features as it reads it (`GeoJSONStreamSplitter`), so there's no
+   * long task to parse it, and no limit to its size from the longest string a browser can make (about
+   * 512 MB). Each batch's bytes are transferred, and parsed here (500 features take about 1 ms). A few
+   * batches are asked for ahead, while others are made, so the worker and the main thread work at once,
+   * and the worker waits when the main thread falls behind. A file that turns out not to be a
+   * FeatureCollection comes back whole, and is made as `_gotData` would.
+   * See "a GeoJSON file is read as a stream, in a worker" in `design/dataset-flow.md`.
+   * @param source - The file (from the `DatabaseSystem`), or its absolute URL
+   * @param generation - The load that this is for: if another one starts, this one stops (see `cancelLoad`)
+   * @param options - Optional: a progress callback, and whether to pick the ID field from the data first
+   * @return Promise resolved when all the features have been made, or rejected if errors
+   *   (with an `AbortError` if the load was stopped)
+   */
+  protected async _streamAsync(
+    source: { blob?: Blob, url?: string },
+    generation: number,
+    options: DatasetLoadOptions = {}
+  ): Promise<void> {
+    const context = this.context;
+    const worker = context.systems.worker;   // optional
+
+    const streamID = `${this.id}:${generation}`;
+    const decoder = new TextDecoder();
+    let isFirst = true;
+    let isDone = false;
+    let fraction: number | undefined;
+
+    const open = await this._runListener<GeoJSONStreamOpenResult>('geojson:streamOpen', { streamID: streamID, ...source }, streamID);
+    const totalBytes = open.totalBytes;
+
+    const nextBatch = async (): Promise<GeoJSON.Feature[] | null> => {
+      if (isDone) return null;
+      // (The first batch has enough features for `detectIDField`.)
+      const maxFeatures = isFirst ? ID_SAMPLE_SIZE : STREAM_BATCH_SIZE;
+      isFirst = false;
+      const result = await this._runListener<GeoJSONStreamNextResult>('geojson:streamNext', { streamID: streamID, maxFeatures: maxFeatures }, streamID);
+      isDone = result.done;
+      if (totalBytes > 0) {
+        fraction = Math.min(1, result.bytesRead / totalBytes);
+      }
+
+      if (result.whole) {   // not a FeatureCollection: the whole file
+        const geojson = JSON.parse(decoder.decode(result.whole));
+        return geojsonFeatures(geojson);
+      }
+      return result.bytes ? JSON.parse(decoder.decode(result.bytes)) : [];
+    };
+
+    try {
+      await this._makeFeaturesAsync(nextBatch, 0, generation, options, () => fraction);
+    } finally {
+      this._runListener('geojson:streamClose', { streamID: streamID }, streamID).catch(() => {});
+      worker?.releaseAffinity(streamID);
+    }
+  }
+
+
+  /**
+   * Runs a listener of `RapidDataset.worker.ts`: in a worker if there is one, or here.
+   * @param listenerID - The listener
+   * @param data - What to send it
+   * @param affinity - The key that keeps a stream's requests in one worker (its ID)
+   * @return Promise resolved with what the listener gives back
+   */
+  protected _runListener<T>(listenerID: ListenerID, data: unknown, affinity: string): Promise<T> {
+    const context = this.context;
+    const worker = context.systems.worker;   // optional
+
+    if (worker?.workerURL) {
+      return worker.dispatch<T>(listenerID, data, undefined, { affinity: affinity });
+    }
+    const listener = rapidDatasetListeners[listenerID];
+    return Promise.resolve().then(() => listener(data, new AbortController().signal) as T | Promise<T>);
+  }
+
+
+  /**
+   * Throws an `AbortError` if a newer load has started since this one did (see `cancelLoad`).
+   * @param generation - The load to check
+   * @throws Error (an `AbortError`) if it was stopped
+   */
+  protected _checkCurrent(generation: number): void {
+    if (generation !== this._loadGeneration) {
+      const err = new Error(`Loading dataset ${this.id} was stopped`);
+      err.name = 'AbortError';
+      throw err;
+    }
+  }
+
+
+  /**
+   * Makes the features, as `nextBatch` gives them, and adds them to the cache a slice at a time, as
+   * `SchedulerSystem` has time for them, so Rapid keeps drawing while a big file loads. (Without a
+   * scheduler, as the batches come.) A few batches are asked for ahead, while others are made.
+   * @param nextBatch - Gives the next batch of features, or `null` when there are no more
+   * @param total - How many features there are, if it's known (or 0)
+   * @param generation - The load that this is for: if another one starts, this one stops (see `cancelLoad`)
+   * @param options - Optional: a progress callback, and whether to pick the ID field from the data first
+   * @param getFraction - Optional, says how much of the load is done (0 to 1), if `total` isn't known
+   * @return Promise resolved when all the features have been made, or rejected if errors
+   *   (with an `AbortError` if the load was stopped)
+   */
+  protected async _makeFeaturesAsync(
+    nextBatch: () => Promise<GeoJSON.Feature[] | null>,
+    total: number,
+    generation: number,
+    options: DatasetLoadOptions,
+    getFraction?: () => number | undefined
+  ): Promise<void> {
+    const context = this.context;
+    const scheduler = context.systems.scheduler;   // optional
+    const spatial = context.systems.spatial!;
+
     // this._dataUsed = `${extension} data file`;
     const datasetExtent = this.extent = new Extent();
 
@@ -609,29 +749,71 @@ export class RapidDataset {
     // after the data is loaded again (see `featureKey`). It's worked out before the feature is
     // cleaned, and a part keeps its number when another is left out, so changing how the data is
     // cleaned doesn't change the ids.
+    // (The features are made in order: which of two features with the same key gets it as it is
+    // depends on which comes first.)
     const clean = this.clean;
     const onProgress = options.onProgress;
     const usedKeys = new Set<string>();
+    let idField: string | undefined;
+    let made = 0;      // features made so far, in all the batches
+    let isFirst = true;
 
-    // We may have a Feature or a FeatureCollection, coax it to an array of Features.
-    // (The features are made in order: which of two features with the same key gets it as it is
-    // depends on which comes first.)
-    const features = geojsonFeatures(geojson as GeoJSON.Feature | GeoJSON.FeatureCollection);
+    const progress = (): void => {
+      const fraction = total ? made / total : getFraction?.();
+      onProgress?.({ stage: 'load', done: made, total: total, fraction: fraction });
+    };
 
-    // A dataset that's being added gets its ID field from its data, before any ids are made.
-    if (options.detectIDField) {
-      this._idField = detectIDField(features);
-    }
-    const idField = this.idField;
-    const total = features.length;
-    let next = 0;
-    onProgress?.({ stage: 'load', done: 0, total: total });
+    // The batches wait in a queue, a few ahead, so that a slice can go on from one batch into the
+    // next: one batch a slice, a stream of 500-feature batches took 16.7 s instead of 3 s. Batches
+    // are asked for one at a time, in order, as the queue empties.
+    const queue: GeoJSON.Feature[][] = [];
+    let head = 0;              // the next feature in `queue[0]`
+    let isFetching = false;
+    let isEnded = false;       // `nextBatch` has given `null`
+    let failure: unknown = null;
+    let wake: (() => void) | null = null;
 
-    // Makes the features from `next` on, until the deadline, and adds them to the cache.
+    const fetchMore = (): void => {
+      if (isFetching || isEnded || failure || queue.length >= QUEUE_AHEAD) return;
+      isFetching = true;
+      nextBatch().then(
+        features => {
+          isFetching = false;
+          if (!features) {
+            isEnded = true;
+          } else if (features.length) {
+            queue.push(features);
+          }
+          wake?.();
+          fetchMore();
+        },
+        err => {
+          isFetching = false;
+          failure = err;
+          wake?.();
+        }
+      );
+    };
+    const waitForMore = (): Promise<void> => new Promise<void>(resolve => {
+      wake = () => {
+        wake = null;
+        resolve();
+      };
+    });
+
+    // Makes the queued features, until the deadline, and adds them to the cache.
     const makeUntil = (deadline: number): void => {
       const newFeatures: GeoJSONData[] = [];
-      while (next < total) {
-        const feature = features[next++];
+      let count = 0;
+      while (queue.length) {
+        const batch = queue[0];
+        const feature = batch[head++];
+        if (head >= batch.length) {
+          queue.shift();
+          head = 0;
+          fetchMore();
+        }
+        count++;
         const key = featureKey(feature, idField, usedKeys);
 
         // We may have a MultiPolygon/MultiLineString/MultiPoint..
@@ -657,39 +839,52 @@ export class RapidDataset {
           datasetExtent.extendSelf(extent);
         }
 
-        if (next % LOAD_CHECK_EVERY === 0 && performance.now() >= deadline) break;
+        if (count % LOAD_CHECK_EVERY === 0 && performance.now() >= deadline) break;
       }
 
       if (newFeatures.length) {
         spatial.addData(this.spatialID, newFeatures);
       }
-      onProgress?.({ stage: 'load', done: next, total: total });
+      made += count;
+      progress();
     };
 
-    // The scheduler makes them a slice at a time; without it, make them all now.
-    if (scheduler) {
-      const slice = (): void => {
-        if (generation !== this._loadGeneration) return;   // stopped (`checkCurrent` says so, below)
-        const ms = Math.min(LOAD_SLICE_MAX_MS, Math.max(LOAD_SLICE_MIN_MS, scheduler.timeRemaining()));
-        makeUntil(performance.now() + ms);
-      };
-      const go = (): Promise<void> => scheduler.schedule(slice)
-        .then(() => {
-          checkCurrent();
-          return (next < total) ? go() : undefined;
-        });
-      await go();
-    } else {
-      makeUntil(Infinity);
-    }
+    // Each slice makes what fits in what's left of the tick. (A stopped load makes nothing more:
+    // `_checkCurrent` says so, below.)
+    const slice = (): void => {
+      if (generation !== this._loadGeneration || !scheduler) return;
+      const ms = Math.min(LOAD_SLICE_MAX_MS, Math.max(LOAD_SLICE_MIN_MS, scheduler.timeRemaining()));
+      makeUntil(performance.now() + ms);
+    };
 
+    fetchMore();
+    for (;;) {
+      if (failure) throw failure;
+      this._checkCurrent(generation);
 
-    /**
-     * Create a DOMParser and parse the given string as an XML Document.
-     * @param text
-     */
-    function _parseXML(text: string): XmlDocument {
-      return (new DOMParser()).parseFromString(text.trimStart(), 'text/xml');
+      if (!queue.length) {
+        if (isEnded) break;
+        await waitForMore();
+        continue;
+      }
+
+      // A dataset that's being added gets its ID field from its data, before any ids are made.
+      // (The first batch has enough features to tell.)
+      if (isFirst) {
+        if (options.detectIDField) {
+          this._idField = detectIDField(queue[0]);
+        }
+        idField = this.idField;
+        isFirst = false;
+        progress();
+      }
+
+      // The scheduler makes them a slice at a time; without it, make what's queued now.
+      if (scheduler) {
+        await scheduler.schedule(slice);
+      } else {
+        makeUntil(Infinity);
+      }
     }
   }
 

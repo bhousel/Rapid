@@ -279,6 +279,40 @@ describe('WorkerSystem', () => {
         });
       });
 
+      describe('affinity', () => {
+        it('sends every task with a key to the worker that its first task went to', async () => {
+          _worker.workerURL = workerURL;
+          _worker.maxWorkers = 2;
+
+          // A stream's state lives in the worker that opened it: without affinity, round-robin
+          // would send the next request for one of these streams to the other worker.
+          // (A data: URL, since a Blob reaches a Bun worker without its `stream()`.)
+          const url = 'data:application/json,' + encodeURIComponent('{"type":"FeatureCollection","features":[{"id":1},{"id":2},{"id":3}]}');
+          await _worker.dispatch('geojson:streamOpen', { streamID: 'a', url }, undefined, { affinity: 'a' });
+          await _worker.dispatch('geojson:streamOpen', { streamID: 'b', url }, undefined, { affinity: 'b' });
+          assert.strictEqual(_worker.numWorkers, 2);
+
+          for (const streamID of ['a', 'b', 'a', 'b']) {
+            const result = await _worker.dispatch('geojson:streamNext', { streamID, maxFeatures: 1 }, undefined, { affinity: streamID });
+            assert.strictEqual(result.count, 1);
+            assert.instanceOf(result.bytes, Uint8Array);   // (transferred)
+          }
+          _worker.releaseAffinity('a');
+          _worker.releaseAffinity('b');
+        });
+
+        it('picks a worker again after it\'s released, or its worker is gone', () => {
+          _worker.workerURL = workerURL;
+          _worker.maxWorkers = 2;
+          const first = _worker._getOrSpawnWorker('k');
+          assert.strictEqual(_worker._getOrSpawnWorker('k'), first);
+          _worker.releaseAffinity('k');
+          assert.notStrictEqual(_worker._getOrSpawnWorker('k'), first);   // (the next one, round-robin)
+          _worker.terminateWorkers();
+          assert.strictEqual(_worker._affinities.size, 0);
+        });
+      });
+
       describe('worker pool sizing', () => {
         it('does not exceed maxWorkers', async () => {
           _worker.workerURL = workerURL;

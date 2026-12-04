@@ -100,9 +100,70 @@ at startup, Rapid used to freeze for 8.5 s: 1.2 s to parse the file, 3.7 s to ke
 
 Still to do:
 - The data takes 1.13 GB of memory, about 2.6 KB a building.
-- `Response.json()` can't read a file over about 512 MB (2²⁹ characters): it fails with "Unexpected
-  end of JSON input". Getting past that limit, and the parse's long task, means reading the file as
-  a stream, in a worker.
+
+### A GeoJSON file is read as a stream, in a worker (Dec 4 2026)
+
+`Response.json()` can't read a file over about 512 MB (2²⁹ characters): it fails with "Unexpected
+end of JSON input". And parsing the 448 MB file was the last long task of a load (0.8 to 1.8 s).
+
+A prototype in Chrome, on the same 448 MB file (and on a 896 MB file of the buildings twice):
+
+| | Main thread | Longest on the main thread | Wall |
+|---|---|---|---|
+| `Response.json()` on the main thread, as it was | 1.3 s | 1.3 s | 1.3 s |
+| A worker parses each feature and posts batches of objects | 1.48 s | 197 ms | 2.9 s |
+| A worker posts each batch's text, and the main thread parses it | 0.93 s | 134 ms | 1.4 s |
+| A worker transfers each batch's bytes (500 features), and the main thread parses it | 0.97 s | 36 ms | 1.2 s |
+| The same, on 896 MB (`Response.json()` fails on it) | 1.9 s | 41 ms | 2.4 s |
+
+The worker walks the file's bytes as they're read (`blob.stream()`), keeping track of depth and
+strings, so it never builds one big string. It finds the top-level `"features"` array, and copies
+each feature's bytes into a batch, `[f,f,…]`. Posting parsed objects is the slowest: the main thread
+rebuilds every object in the message, which cost more than parsing the whole file there (the OSM
+loader learned the same, see `packElements.ts`). Bytes are transferred, not copied, and parsing 500
+features takes about 1 ms, which fits in a slice.
+
+How it's built (planned, then built the same day):
+1. **`GeoJSONStreamSplitter`** (`modules/data/parsers/`): takes the file's bytes a chunk at a time and
+   gives back batches of whole features, as the bytes of a JSON array. It doesn't depend on a worker,
+   so it's tested directly, with the input cut at every byte: a key, a string or an escape across
+   chunks, `"features"` only at the top level, members after the array, a BOM, multi-byte UTF-8. A
+   file that isn't a FeatureCollection (a lone Feature or geometry) is kept whole and parsed as now,
+   and GPX and KML stay as they are (they need an XML parser, and are usually small).
+2. **Worker listeners** next to `RapidDataset` (`RapidDataset.worker.ts`, with a barrel for
+   `modules/lib`): open a stream on a `Blob` (from the `DatabaseSystem`; it's passed by reference) or
+   a URL (the worker fetches it and reads `response.body`), give back the next batch, and close it.
+   Without a worker (tests, a CLI) the same listeners run on the main thread; they still read a
+   chunk at a time.
+3. **Affinity in `WorkerSystem`**: a stream's state lives in one worker, so every request about it
+   must go there. `dispatch()` takes an `affinity` key: the first request with a key picks a worker
+   (round-robin, as now), and the rest with that key go to the same one, until it's released. No job
+   needed this before: every one so far was a single request. With two workers, two datasets that
+   load at once (the county's buildings and its trails) are read side by side.
+4. **Pull, not push**: the main thread asks for the next batch while it makes the features of the ones
+   before (up to `QUEUE_AHEAD` batches wait, so the worker and the main thread work at the same time).
+   If the main thread falls behind, the worker waits, so batches don't pile up in memory. Stopping a
+   load closes its stream.
+5. **`RapidDataset`** feeds the batches to the slices it already has, in the file's order, so the
+   keys are the same as before; `detectIDField` waits for the first 1,000 features. The whole-file
+   path (GPX, KML, not a FeatureCollection) becomes one batch through the same code.
+6. **Progress** counts the bytes read against the file's size, so the Add Dataset screen's bar
+   fills while the file is read ("Loading features: 375,500"), instead of sweeping.
+
+One thing the plan missed: at first each batch got a scheduler task of its own, so the 448 MB file
+took 16.7 s at startup (500 features a frame). Now a few batches wait in a queue (`QUEUE_AHEAD`), and
+a slice goes on from one into the next.
+
+Measured in Chrome, after it was built:
+- Loading the 448 MB file after startup takes 4.7 s, as before, but the first buildings are on the
+  map after 20 ms instead of 1.6 s, and the longest frame is 89 ms instead of 1.6 s.
+- At startup, the buildings start to show at 2.3 s, and the only long frames left are NSI's steps.
+- An 896 MB file (the buildings twice) loads through the Add Dataset screen: 880,192 features in 15.5
+  s, with no frame over 124 ms. It took 3.8 GB of the tab's heap.
+
+What it doesn't change: memory. A `GeoJSONData` keeps the nested GeoJSON and flat copies of its
+coordinates, so the 880,192 buildings above took 3.8 GB of the tab's 4.4 GB. That's next after this.
+The URL path fetches in the worker directly, so `NetworkSystem` doesn't count or time that request.
 
 ## Clean
 
