@@ -4295,6 +4295,11 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
   z-index: 10;
   pointer-events: none;
   overflow: hidden;
+  margin-right: 40px;  /* avoid map-controls */
+}
+.ideditor[dir='rtl'] .info-cards {
+  margin-right: unset;
+  margin-left: 40px;
 }
 
 .card-container h1,
