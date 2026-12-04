@@ -6,6 +6,16 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not ready for the PR).
 
+- **Big datasets and startup don't freeze Rapid** (Dec 4) — a 448 MB file of 440,099 buildings
+  froze Rapid for 8.5 s at every startup. `featureKey` only hashes when it must, data just parsed
+  is adopted instead of copied (`GeoJSONData`/`MarkerData` take `adopt`, as OSM entities did), and
+  `RapidDataset` makes the features in scheduler slices, so they stream in; the Add Dataset screen
+  shows a progress bar and Cancel stops the load. At startup, the dev build no longer loads Spector
+  (a 1 s GLSL parser) until its panel opens, NSI's setup runs as five idle tasks instead of one of
+  1.5 s, and the preset search index is built in idle slices (or on the first search) instead of
+  after every schema merge. Design: "Load makes the features a slice at a time" in
+  `design/dataset-flow.md`.
+
 - **Points are matched** (Dec 3, rollout step 8) — four default rules: an address is mapped if OSM
   has the same number and street within 50 m, on a node or an area; anything else if OSM has the
   same kind within 3 m, or an area of that kind around it. Most point datasets in the catalog are

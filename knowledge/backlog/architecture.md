@@ -13,6 +13,21 @@ Systems, startup, workers, the upload flow, and what a validator is. Items plann
 - Longer term: index generic features (`{ kind, tags, coords }`) rather than OSM ways, so conflation (and
   maybe validation) can work against non-OSM targets. See `design/conflation-system.md`.
 
+## Startup: what's still a long task (Dec 4 2026)
+Measured on reloads of the dev build, with NSI split into idle tasks (see `completed.md`):
+- `Matcher.buildMatchIndex` (name-suggestion-index) is one pass over all 50,394 items, 0.3 to 0.7 s.
+  It can't be split from outside (it returns early once built); NSI's `Matcher` would need a way to
+  add categories to the index a batch at a time.
+- Location sets: every locationSet is resolved as it's registered, with polygon unions (polyclip,
+  BigNumber): 0.13 s for the core presets, about 0.3 s in `buildLocationIndex` and more in NSI's
+  `schema.merge`. Resolving them lazily would be a change in location-conflation.
+- NSI's `schema.merge` is still 0.43 s (constructing 41,333 presets, `_schemaChanged`).
+- The core schema merge, 0.2 to 0.3 s, and the NSI files arriving from the worker (structured clone
+  of about 22 MB of JSON), 0.3 to 0.55 s.
+- A big dataset's memory (1.13 GB for 440k buildings) makes the garbage collector pause 0.2 to
+  0.9 s now and then while it loads. Dropping the nested GeoJSON coordinates once the geometry has
+  its flat copy would cut it.
+
 ## Debugging loop
 `bun run start:chrome` and `bun run cdp` are done (documented in `AGENTS.md`, "Testing in a Real
 Browser"). Still to do: one command that also starts the server, and maybe a project skill for the

@@ -145,6 +145,7 @@ export class NsiService extends AbstractSystem {
     super(context);
     this.id = 'nsi';
     this.requiredDependencies = new Set<SystemID>(['assets', 'schema', 'locations']);
+    this.optionalDependencies = new Set<SystemID>(['scheduler']);
 
     this.status = 'loading';  // 'loading', 'ok', 'failed'
 
@@ -513,6 +514,7 @@ export class NsiService extends AbstractSystem {
    *
    * Generating presets locally avoids downloading the ~20MB `nsi-id-presets.min.json` file
    * that NSI used to ship.
+   * Making the presets and merging them are a task each (see `_runStepAsync`).
    *
    * @return Promise fulfilled when the generated presets have been merged into Rapid.
    */
@@ -521,16 +523,19 @@ export class NsiService extends AbstractSystem {
     const assets = context.systems.assets!;
     const schema = context.systems.schema!;
 
+    let result: ReturnType<typeof buildIDPresets>;
+
     return (
       assets.loadAssetAsync('id_tagging_schema')
-      .then((val: any) => {
+      .then((val: any) => this._runStepAsync(() => {
         // Generate the NSI presets from data already in hand.
-        const result = buildIDPresets(this._nsi.data!, {
+        result = buildIDPresets(this._nsi.data!, {
           sourcePresets:  val.presets as Record<string, IDPreset>,
           wikidata:       this._nsi.wikidata,
           dissolved:      this._nsi.dissolved
         });
-
+      }))
+      .then(() => this._runStepAsync(() => {
         // Add `suggestion=true` to all the generated presets.
         // The preset json schema doesn't include it, but the Rapid code still uses it.
         for (const preset of Object.values(result.presets)) {
@@ -556,13 +561,14 @@ export class NsiService extends AbstractSystem {
           }],
           featureCollection: this._nsi.features
         });
-      })
+      }))
     );
   }
 
 
   /**
-   * Loads the NSI-related assets.
+   * Loads the NSI-related assets, then indexes them: its lookup tables, then the matcher's name
+   * index, then its location index, each in a task of its own (see `_runStepAsync`).
    * @return Promise fulfilled when the other data have been downloaded and processed
    */
   protected _loadNsiDataAsync(): Promise<void> {
@@ -580,7 +586,7 @@ export class NsiService extends AbstractSystem {
         assets.loadAssetAsync('nsi_wikidata')
 
       ])
-      .then((vals: any[]) => {
+      .then((vals: any[]) => this._runStepAsync(() => {
         this._nsi = {
           data:          (vals[0] as NsiJSON).nsi,                        // the raw name-suggestion-index data
           dissolved:     (vals[1] as NsiDissolved).dissolved,             // list of dissolved items
@@ -592,13 +598,6 @@ export class NsiService extends AbstractSystem {
           qids:          new Map<string, string>(),
           ids:           new Map<string, NsiItem>()
         } as NsiServiceCache;
-
-        const matcher = this._nsi.matcher = new Matcher();
-        matcher.buildMatchIndex(this._nsi.data!);
-
-        // Share Rapid's LocationConflation instance so the matcher and the rest of the app
-        // use a single registry and spatial index (no duplicate resolution or indexing).
-        matcher.buildLocationIndex(this._nsi.data!, locations.resolver());
 
         for (const tkv of Object.keys(this._nsi.data!) as NsiPath[]) {
           const category = this._nsi.data![tkv];
@@ -631,8 +630,39 @@ export class NsiService extends AbstractSystem {
             if (wd) this._nsi.qids!.set(wd, wd);
           }
         }
-      })
+      }))
+      .then(() => this._runStepAsync(() => {
+        const matcher = this._nsi.matcher = new Matcher();
+        matcher.buildMatchIndex(this._nsi.data!);
+      }))
+      .then(() => this._runStepAsync(() => {
+        // Share Rapid's LocationConflation instance so the matcher and the rest of the app
+        // use a single registry and spatial index (no duplicate resolution or indexing).
+        this._nsi.matcher!.buildLocationIndex(this._nsi.data!, locations.resolver());
+      }))
     );
+  }
+
+
+  /**
+   * Runs a step of NSI's setup in a task of its own: an idle task, if there's a scheduler. Run
+   * back to back, the steps were one task of 1.5 s (Dec 2026); as idle tasks, they wait for the
+   * map to be drawn, and for each other.
+   * @param fn - The step
+   * @return Promise fulfilled when the step has run, or rejected if it throws
+   */
+  protected _runStepAsync(fn: () => void): Promise<void> {
+    const context = this.context;
+    const scheduler = context.systems.scheduler;   // optional
+
+    if (!scheduler) {
+      return Promise.resolve().then(fn);
+    }
+    return scheduler.schedule(fn, { priority: 'idle' })
+      .catch((err: Error) => {
+        if (err?.name === 'AbortError') return this._runStepAsync(fn);   // a reset cancelled it: queue it again
+        throw err;
+      });
   }
 
 

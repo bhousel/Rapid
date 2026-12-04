@@ -23,6 +23,16 @@ const VERBOSE = true;        // warn about 'id-tagging-schema' features we don't
 const MAXRECENTS = 30;       // how many recents to store in localstorage
 const MAXRECENTS_SHOW = 6;   // how many recents to show on the preset list
 
+/**
+ * A search index is built a slice at a time, in idle tasks, each slice as long as what's left of the
+ * tick allows, within these many milliseconds. (Built in one go after the name-suggestion-index's
+ * 41,333 presets were merged, it took 0.2 to 0.35 s, Dec 2026.)
+ */
+const SEARCH_SLICE_MIN_MS = 4;
+const SEARCH_SLICE_MAX_MS = 12;
+/** How many presets go in the search index between looks at the clock */
+const SEARCH_CHECK_EVERY = 64;
+
 
 /** Field types supported by Rapid's UI */
 export type FieldType =
@@ -31,6 +41,19 @@ export type FieldType =
   | 'multiCombo' | 'networkCombo' | 'number' | 'onewayCheck' | 'radio' | 'restrictions'
   | 'semiCombo' | 'structureRadio' | 'tel' | 'text' | 'textarea' | 'typeCombo' | 'url'
   | 'wikidata' | 'wikipedia';
+
+
+/** A search index that's being built a slice at a time */
+interface SearchIndexBuild {
+  /** The index (not searched until it's complete) */
+  index: MiniSearch;
+  /** The locale whose strings go in it */
+  localeCode: LocaleCode;
+  /** The presets and categories to put in it */
+  items: Array<Preset | Category>;
+  /** How many of them are in it so far */
+  next: number;
+}
 
 
 /**
@@ -94,8 +117,10 @@ export interface SchemaScope {
   matchIndex: Map<GeometryType, Record<string, Record<string, Preset[]>>>;
   /** Full-text search indexes cached per locale */
   searchIndexes: Map<LocaleCode, MiniSearch>;
-  /** Currently active full-text search index for the active locale */
+  /** Currently active full-text search index for the active locale (`null` until it's built) */
   currSearchIndex: MiniSearch | null;
+  /** The search index being built for the active locale, a slice at a time (see `_prepareSearchIndex`) */
+  searchBuild: SearchIndexBuild | null;
 
   /** Tag deprecation rules: `{ old: { key: value }, replace: { key: value } }` */
   deprecated: DeprecationRule[];
@@ -216,7 +241,7 @@ export class SchemaSystem extends AbstractSystem {
   public constructor(context: Context) {
     super(context);
     this.id = 'schema';
-    this.optionalDependencies = new Set<SystemID>(['assets', 'gfx', 'l10n', 'locations', 'settings', 'urlhash']);
+    this.optionalDependencies = new Set<SystemID>(['assets', 'gfx', 'l10n', 'locations', 'scheduler', 'settings', 'urlhash']);
 
     this.geometryTypes = new Set<GeometryType>(['point', 'vertex', 'line', 'area', 'relation']);
 
@@ -779,6 +804,7 @@ gfx?.scene?.reset();  // throw it all away
         matchIndex: new Map<GeometryType, Record<string, Record<string, Preset[]>>>(),
         searchIndexes: new Map<LocaleCode, MiniSearch>(),
         currSearchIndex: null,
+        searchBuild: null,
 
         deprecated: [],
         discarded: {},
@@ -826,9 +852,7 @@ gfx?.scene?.reset();  // throw it all away
   ): SearchResult[] {
 
     const scope = this.getScope(scopeID);
-    if (!scope.currSearchIndex) {   // shouldn't happen
-      throw new Error('Search index not ready');
-    }
+    const searchIndex = this._finishSearchIndex(scope);
 
     if (!query) return [];   // no query
 
@@ -867,7 +891,7 @@ gfx?.scene?.reset();  // throw it all away
     // For example:   query = "shop"
     //   "Shop" should be the top result.  "Shoe Shop" should never outrank it.
     //
-    const exactResults = scope.currSearchIndex.search(query, {
+    const exactResults = searchIndex.search(query, {
       boost: { primary: 20, alternate: 10 },
       boostDocument: _boostDocument,
       combineWith: 'AND',
@@ -876,7 +900,7 @@ gfx?.scene?.reset();  // throw it all away
       prefix: false   // no prefix (partial match beginning of a string)
     }) as SearchResult[];
 
-    const fuzzyResults = scope.currSearchIndex.search(query, {
+    const fuzzyResults = searchIndex.search(query, {
       boost: { primary: 2, alternate: 1 },
       boostDocument: _boostDocument,
       combineWith: 'AND',
@@ -1403,55 +1427,112 @@ gfx?.scene?.reset();  // throw it all away
   /**
    * Prepares a MiniSearch index for the current locale code, per scope.
    * These are cached, so switching back to an already-seen locale should be fast.
+   * An index that isn't cached is built a slice at a time, in idle tasks (or now, without a scheduler),
+   * and `search()` finishes it if it's asked for before then.
    */
   protected _prepareSearchIndex(): void {
-    const l10n = this.context.systems.l10n;
+    const context = this.context;
+    const l10n = context.systems.l10n;
+    const scheduler = context.systems.scheduler;   // optional
 
     // Ensure that we have a current locale code.
     this._currLocaleCode ||= l10n?.localeCode || 'en-US';
+    const localeCode = this._currLocaleCode;
 
     // Prepare/switch search index for each scope
     for (const scope of this._scopes.values()) {
-      scope.currSearchIndex = scope.searchIndexes.get(this._currLocaleCode) ?? null;
-
-      if (!scope.currSearchIndex) {
-        scope.currSearchIndex = new MiniSearch({
-          autoVacuum: false,
-          idField: 'id',
-          fields: ['primary', 'alternate'],
-          storeFields: ['type', 'suggestion'],
-          extractField: (item: any, fieldName: string) => item._currStrings[fieldName]
-        });
-
-        scope.searchIndexes.set(this._currLocaleCode, scope.currSearchIndex);
-        this._rebuildSearchIndex(scope);
+      scope.currSearchIndex = scope.searchIndexes.get(localeCode) ?? null;
+      if (scope.currSearchIndex) {
+        scope.searchBuild = null;
+        continue;
       }
+      if (scope.searchBuild?.localeCode === localeCode) continue;   // building it already
+
+      this._prepareSearchIndexBuild(scope, localeCode);
+      const build = scope.searchBuild!;
+
+      if (!scheduler) {
+        this._finishSearchIndex(scope);
+        continue;
+      }
+
+      // Each slice adds what fits in what's left of the tick. A newer build (after a schema or
+      // locale change) replaces this one, and then this one stops.
+      const slice = (): void => {
+        if (scope.searchBuild !== build) return;
+        const ms = Math.min(SEARCH_SLICE_MAX_MS, Math.max(SEARCH_SLICE_MIN_MS, scheduler.timeRemaining()));
+        const deadline = performance.now() + ms;
+        while (build.next < build.items.length) {
+          build.index.add(build.items[build.next++]);
+          if (build.next % SEARCH_CHECK_EVERY === 0 && performance.now() >= deadline) break;
+        }
+        if (build.next >= build.items.length) {
+          this._finishSearchIndex(scope);
+        }
+      };
+      const go = (): Promise<void> => scheduler.schedule(slice, { priority: 'idle' })
+        .then(() => (scope.searchBuild === build) ? go() : undefined);
+      go().catch(() => {});   // (a reset cancels idle tasks; `search()` builds the index if it's needed)
     }
   }
 
 
   /**
-   * Rebuild the MiniSearch full-text search index for a given scope.
-   * This happens when we switch to a new search index for the first time.
-   * This may be a bit slow, so consider making this async.
-   * @param scope - The scope to rebuild the search index for
+   * Returns a scope's search index for the current locale, finishing it (or building it) now if it
+   * isn't ready yet.
+   * @param scope - The scope
+   * @return The search index
    */
-  protected _rebuildSearchIndex(scope: SchemaScope): void {
-    if (!scope.currSearchIndex) {
-      this._prepareSearchIndex();  // sets up currSearchIndex for all scopes
+  protected _finishSearchIndex(scope: SchemaScope): MiniSearch {
+    if (scope.currSearchIndex) return scope.currSearchIndex;
+
+    const localeCode = this._currLocaleCode ||= this.context.systems.l10n?.localeCode || 'en-US';
+    let build = scope.searchBuild;
+    if (build?.localeCode !== localeCode) {   // (no build, or one for another locale)
+      this._prepareSearchIndexBuild(scope, localeCode);
+      build = scope.searchBuild!;
     }
-    if (!scope.currSearchIndex) return;  // still null — bail
 
-    scope.currSearchIndex.removeAll();
+    while (build.next < build.items.length) {
+      build.index.add(build.items[build.next++]);
+    }
 
+    scope.searchBuild = null;
+    scope.currSearchIndex = build.index;
+    scope.searchIndexes.set(localeCode, build.index);
+    return build.index;
+  }
+
+
+  /**
+   * Starts a scope's search index for a locale, with nothing in it yet.
+   * @param scope - The scope
+   * @param localeCode - The locale whose strings go in it
+   */
+  protected _prepareSearchIndexBuild(scope: SchemaScope, localeCode: LocaleCode): void {
+    const items: Array<Preset | Category> = [];
     for (const preset of scope.presets.values()) {
-      if (!preset.props.searchable) continue;
-      scope.currSearchIndex.add(preset);
+      if (preset.props.searchable) items.push(preset);
     }
     for (const category of scope.categories.values()) {
-      if (!category.props.searchable) continue;
-      scope.currSearchIndex.add(category);
+      if (category.props.searchable) items.push(category);
     }
+    scope.searchBuild = { index: this._newSearchIndex(), localeCode: localeCode, items: items, next: 0 };
+  }
+
+
+  /**
+   * Makes an empty MiniSearch full-text search index, for presets and categories.
+   * @return The index
+   */
+  protected _newSearchIndex(): MiniSearch {
+    return new MiniSearch({
+      autoVacuum: false,
+      idField: 'id',
+      fields: ['primary', 'alternate'],
+      storeFields: ['type', 'suggestion'],
+      extractField: (item: any, fieldName: string) => item._currStrings[fieldName]
+    });
   }
 
 
@@ -1484,6 +1565,7 @@ gfx?.scene?.reset();  // throw it all away
       // Reset search indexes for this scope
       scope.searchIndexes.clear();
       scope.currSearchIndex = null;
+      scope.searchBuild = null;
 
       // Gather "universal" fields
       scope.universal.clear();
