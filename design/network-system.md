@@ -192,7 +192,8 @@ network.fetch(url, { requestID, timeout, listenerID, ... })
 │       ├── worker available?           → worker.dispatch('network:fetchAndParse', ...)
 │       └── main thread                 → fetchEnvelope(fetchFn, url, init, parse)
 │
-├── _trackAndDispatch(requestID, controller, dispatch, track):
+├── _trackAndDispatch(requestID, controller, signal, dispatch, track):
+│   ├── On reject after the timeout fired:  becomes a FetchTimeoutError (an AbortError)
 │   ├── On envelope resolve:  if (track) _completed.set(id, env.status); return env
 │   ├── On reject (non-abort): if (track) _completed.set(id, err.status ?? 0); rethrow
 │   └── On AbortError:  rethrow WITHOUT recording  ← critical invariant
@@ -301,6 +302,12 @@ When `numActive >= maxInflight`, new requests enter a FIFO queue.  Queued reques
 ### Worker-Side Abort
 
 `WorkerSystem.dispatch()` accepts an `AbortSignal`.  When the signal fires, WorkerSystem sends `{ type: 'cancel', id }` to the worker, which aborts the active `fetch()`.  No wasted bandwidth, no worker starvation when the viewport changes.
+
+### Timeouts, and trying again (Dec 4 2026)
+
+A request that runs out of time rejects with a `FetchTimeoutError`, whichever way it ran (`fetch` rejects with the signal's `TimeoutError`, `WorkerSystem` with a plain `AbortError`). Its `name` is `AbortError`, so code that ignores cancellations ignores timeouts as before, and it isn't recorded in `_completed`. But nobody asked for it, so code that should try again can tell (`instanceof FetchTimeoutError`).
+
+`AssetSystem` is that code. Startup needs its assets, and on Nov 27 one timed-out request on the Surface's Wi-Fi left the page blank for good: every system that waited on it rejected its `initAsync()`. Now an asset request that times out, loses its connection, or gets a 5xx (or a 408 or 429) is tried again after 2 s and after 5 s (`AssetSystem.retryWaits`). If startup still fails, `Context` asks `UiSystem.showStartupError()` to say so, with a button that reloads the page, and rejects as before for the page that started Rapid. The message needs only the container, and uses English when l10n's strings are what failed.
 
 ## Implementation Status
 

@@ -43,4 +43,41 @@ describe('UiSystem', () => {
       assert.isFalse(editor.canRestoreBackup);
     });
   });
+
+
+  describe('showStartupError', () => {
+    let context, $container, ui;
+
+    beforeEach(() => {
+      $container = d3.select(document.createElement('div'));
+      context = new Rapid.MockContext();
+      context.container = () => $container;
+      context.systems = {
+        l10n: new Rapid.LocalizationSystem(context)   // with no strings: they may be what failed
+      };
+      ui = Object.assign(Object.create(Rapid.UiSystem.prototype), { context: context, _started: false });
+    });
+
+    it('says that a file took too long, with the English text when no strings loaded, and offers to try again', () => {
+      ui.showStartupError(new Rapid.FetchTimeoutError('asset-l10n_core_en'));
+      assert.strictEqual($container.select('.startup-error-title').text(), `Rapid couldn't start`);
+      assert.match($container.select('.startup-error-message').text(), /took too long/);
+      assert.strictEqual($container.select('.startup-error-detail').text(), 'asset-l10n_core_en timed out');
+      assert.strictEqual($container.select('.startup-error-retry').text(), 'Try again');
+    });
+
+    it('shows one message, the latest, when startup fails more than once', () => {
+      ui.showStartupError(new Error('first'));
+      ui.showStartupError(new Error('second'));
+      assert.strictEqual($container.selectAll('.startup-error').size(), 1);
+      assert.strictEqual($container.select('.startup-error-detail').text(), 'second');
+      assert.match($container.select('.startup-error-message').text(), /Something went wrong/);
+    });
+
+    it('shows nothing once the UI has started', () => {
+      ui._started = true;
+      ui.showStartupError(new Error('a service failed'));
+      assert.strictEqual($container.selectAll('.startup-error').size(), 0);
+    });
+  });
 });

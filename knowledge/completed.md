@@ -41,6 +41,11 @@ All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not rea
   `compact` `GeoJSONData` keeps its GeoJSON without the geometry, and makes it from its `Geometry` when
   asked; a load keeps one string for each repeated property value. The county's buildings take 525 MB,
   from 1.13 GB that morning (about 1.2 KB a building, from 2.6 KB).
+- **A lost startup request is tried again, and a failed startup says so** (Dec 4) — an asset request
+  that times out, loses its connection or gets a 5xx is tried again after 2 s and 5 s; a timeout
+  rejects with `FetchTimeoutError` (still an `AbortError`) so `AssetSystem` can tell it from a cancel.
+  If startup still fails, `UiSystem.showStartupError` shows a message with a Try again button (the
+  page was left blank). From the Surface, Nov 27. Design: `design/network-system.md`.
 
 - **Points are matched** (Dec 3, rollout step 8) — four default rules: an address is mapped if OSM
   has the same number and street within 50 m, on a node or an area; anything else if OSM has the

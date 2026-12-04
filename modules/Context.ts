@@ -364,7 +364,8 @@ export class Context extends EventEmitter {
             return (osm && this._preauth) ? osm.switchAsync(this._preauth) : Promise.resolve();
           });
       })
-      .then(() => {});  // void return
+      .then(() => {})  // void return
+      .catch(err => this._startupFailed(err));
   }
 
 
@@ -384,7 +385,23 @@ export class Context extends EventEmitter {
         return Promise.all( allSystems.map(s => s.autoStart ? s.startAsync() : Promise.resolve()) )
           .then(() => Promise.all( allServices.map(s => s.autoStart ? s.startAsync() : Promise.resolve()) ));
       })
-      .then(() => {});  // void return
+      .then(() => {})  // void return
+      .catch(err => this._startupFailed(err));
+  }
+
+
+  /**
+   * Says on screen that Rapid couldn't start (if there's a UI to say it), then rejects with the
+   * error as before, for the page that started Rapid. Without it, a startup that fails (such as one
+   * whose request was lost) leaves the page blank.
+   * @param err - Why startup failed
+   * @throws The same error, always
+   */
+  protected _startupFailed(err: unknown): never {
+    const ui = this.systems.ui;  // optional
+
+    ui?.showStartupError(err);
+    throw err;
   }
 
 

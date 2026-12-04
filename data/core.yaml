@@ -649,6 +649,11 @@ en:
   login: Log In
   logout: Log Out
   loading_auth: "Connecting to OpenStreetMap..."
+  startup_error:
+    title: "Rapid couldn't start"
+    timeout: A file that Rapid needs took too long to arrive. Check your internet connection, then try again.
+    failed: Something went wrong while Rapid was starting. Check your internet connection, then try again.
+    retry: Try again
   report_a_bug: Report a bug
   help_translate: Help translate
   example: "Example:"

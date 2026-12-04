@@ -4963,6 +4963,15 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
 .loading-modal {
   text-align: center;
 }
+.startup-error .modal-section p {
+  padding-bottom: 10px;
+}
+.startup-error .startup-error-detail {
+  font-family: monospace;
+  font-size: 12px;
+  color: #666;
+  overflow-wrap: anywhere;
+}
 .modal-actions {
   display: flex;
   width: 100%;

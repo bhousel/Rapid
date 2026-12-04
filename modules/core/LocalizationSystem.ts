@@ -539,6 +539,10 @@ export class LocalizationSystem extends AbstractSystem {
     }
     const locale = searchLocales.shift();  // remove first one
     if (!locale) {
+      // (No locale yet: its strings may have failed to load, and the caller's default is all there is.)
+      if (replacements && ('default' in replacements) && (replacements.default !== undefined)) {
+        return { text: replacements.default, locale: null };
+      }
       const missing = `Missing translation: ${origStringID}`;
       if (!isTestEnvironment) {
         console.error(missing);  // eslint-disable-line

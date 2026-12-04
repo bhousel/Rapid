@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, it, mock } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it, mock } from 'bun:test';
 import { assert } from 'chai';
 import fetchMock from 'fetch-mock';
 import * as Rapid from '../../../modules/headless.js';
@@ -289,6 +289,75 @@ describe('AssetSystem', () => {
             assert.lengthOf(spyError.mock.calls, 0);   // console.error not called
           })
           .finally(() => fetchMock.hardReset());
+      });
+
+      describe('trying again', () => {
+        const origFetch = globalThis.fetch;
+        const network = context.systems.network;
+        const origTimeout = network.defaultTimeout;
+        let origWaits;
+
+        beforeEach(() => {
+          origWaits = _assets.retryWaits;
+          _assets.retryWaits = [0, 0];
+          _assets.registerAsset('flaky', { preferred: 'https://example.com/flaky.json' });
+        });
+
+        afterEach(() => {
+          globalThis.fetch = origFetch;
+          network.defaultTimeout = origTimeout;
+          _assets.retryWaits = origWaits;
+          delete _assets._loaded.flaky;
+        });
+
+        // Answers with each of `results` in turn: an Error is thrown, a number is an HTTP status
+        const fetchAnswering = (results) => {
+          const calls = [];
+          globalThis.fetch = (url, init) => {
+            const result = results[calls.length];
+            calls.push(url);
+            if (result instanceof Error) return Promise.reject(result);
+            if (result === 'hang') {
+              return new Promise((resolve, reject) => {
+                init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+              });
+            }
+            return Promise.resolve(new Response(JSON.stringify({ value: 'success' }), {
+              status: result,
+              headers: { 'Content-Type': 'application/json' }
+            }));
+          };
+          return calls;
+        };
+
+        it('tries again after the connection fails, or the server has an error', async () => {
+          const calls = fetchAnswering([new TypeError('Failed to fetch'), 503, 200]);
+          const data = await _assets.loadAssetAsync('flaky');
+          assert.deepEqual(data, { value: 'success' });
+          assert.lengthOf(calls, 3);
+          assert.lengthOf(spyError.mock.calls, 0);
+        });
+
+        it('tries again after a request times out, and logs it once it gives up', async () => {
+          network.defaultTimeout = 5;
+          const calls = fetchAnswering(['hang', 'hang', 'hang']);
+          const err = await _assets.loadAssetAsync('flaky').then(() => null, e => e);
+          assert.instanceOf(err, Rapid.FetchTimeoutError);
+          assert.lengthOf(calls, 3);   // the first try, and one after each of `retryWaits`
+          assert.lengthOf(spyError.mock.calls, 1);
+        });
+
+        it('doesn\'t try again after the server refuses the request, or it\'s cancelled', async () => {
+          let calls = fetchAnswering([404, 200]);
+          const err = await _assets.loadAssetAsync('flaky').then(() => null, e => e);
+          assert.strictEqual(err.status, 404);
+          assert.lengthOf(calls, 1);
+
+          calls = fetchAnswering([new DOMException('The operation was aborted.', 'AbortError'), 200]);
+          const abort = await _assets.loadAssetAsync('flaky').then(() => null, e => e);
+          assert.strictEqual(abort.name, 'AbortError');
+          assert.lengthOf(calls, 1);
+        });
       });
 
       it('returns a promise to fetch data if we do not already have the data', () => {

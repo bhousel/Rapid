@@ -40,6 +40,24 @@ describe('Context', () => {
     });
   });
 
+  describe('initAsync', () => {
+    it('shows that startup failed, and still rejects for the page that started Rapid', async () => {
+      const context = new Rapid.Context();
+      const failure = new Error('l10n failed');
+      const shown = [];
+      context._preparePromise = Promise.resolve();
+      context.systems = {
+        l10n: { initAsync: () => Promise.reject(failure) },
+        ui: { initAsync: () => Promise.resolve(), showStartupError: err => shown.push(err) }
+      };
+      context.services = {};
+
+      const err = await context.initAsync().then(() => null, e => e);
+      assert.strictEqual(err, failure);
+      assert.deepEqual(shown, [failure]);
+    });
+  });
+
   describe('resetAsync', () => {
     it('returns to browse mode before the systems reset, so nothing stays selected', async () => {
       const context = new Rapid.Context();

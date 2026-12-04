@@ -50,12 +50,9 @@ allows one at a time). Of the flags, only `tile`, `label` and `conflation` draw 
   destination is durable (`database.isAvailable`).
 
 ## Startup and recovery on slow machines (seen on the Surface Pro 4, Nov 27)
-- **A startup request that times out leaves the page blank for good.** One reload on the Surface
-  never started: `l10n`, `imagery`, `map`, `schema`, `ui`, `validator` and others had their
-  `initAsync()` rejected with `AbortError` from `WorkerSystem.dispatch` (NetworkSystem's 30 s
-  timeout), and nothing said so on screen. The next reloads started in 10 s. The Surface was on Wi-Fi
-  (the Mac on Ethernet), so likely a Wi-Fi hiccup. Startup should retry, or at least show an error.
-  (Still so on Dec 4: the startup work made startup less busy, not more robust to a lost request.)
+- ✅ **A startup request that times out left the page blank for good** (Nov 27, on the Surface's
+  Wi-Fi). Done Dec 4: assets are tried again, and a failed startup says so (see `completed.md`).
+  Still possible: a request that hangs takes 30 s before its first retry, and only assets retry.
 - **Measured Dec 4** on the Surface, at Albany with no Rapid datasets, the build from before the day's
   startup work (`f3c0a194`) against `99df5221`, served side by side, alternated, four reloads each (the
   first two were disturbed: one froze for 24 s, one started at 18 s). In the clean ones:
