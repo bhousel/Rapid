@@ -580,12 +580,9 @@ describe('ConflationSystem', () => {
       assert.strictEqual(result.score, 1);
       assert.lengthOf(result.runs, 1);
 
-      const best = result.candidates[0];
-      assert.strictEqual(best.entityID, 'w1');
-      assert.closeTo(best.measures.distance, 1.5, 0.05);
-      assert.closeTo(best.measures.angle, 0, 0.01);
-      assert.strictEqual(best.measures.overlap, 1);
-      assert.isFalse(best.measures.intersects);
+      assert.isEmpty(result.candidates);   // a line's samples say what matched
+      assert.isTrue(result.samples.every(sample => sample.entityIDs.length === 1 && sample.entityIDs[0] === 'w1'));
+      assert.isTrue(result.samples.every(sample => sample.wayIDs[0] === 'w1'));
     });
 
     it('the same sidewalk is new at sameDist 1', () => {
@@ -594,7 +591,7 @@ describe('ConflationSystem', () => {
       const result = conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK));
       assert.strictEqual(result.status, 'unmatched');
       assert.strictEqual(result.score, 0);
-      assert.isEmpty(result.candidates);
+      assert.isTrue(result.samples.every(sample => !sample.entityIDs.length));
     });
 
     it('lines never match OSM areas unless the target asks for them, like building edges along a sidewalk', () => {
@@ -630,9 +627,7 @@ describe('ConflationSystem', () => {
       conflation.invalidate();
       const result = conflation.getResult(ds, a);
       assert.strictEqual(result.status, 'matched');
-      assert.lengthOf(result.candidates, 1);   // both outers count as one feature, the relation
-      assert.strictEqual(result.candidates[0].entityID, 'r1');
-      assert.strictEqual(result.candidates[0].measures.overlap, 1);
+      assert.deepEqual([...new Set(result.samples.flatMap(b => b.entityIDs))], ['r1']);   // both outers count as one feature, the relation
       assert.sameMembers([...new Set(result.samples.flatMap(b => b.wayIDs))], ['w1', 'w2']);
     });
 
@@ -677,7 +672,7 @@ describe('ConflationSystem', () => {
 
       const result = conflation.getResult(ds, feature('x', [[50, -10], [50, 10]], CROSSING));
       assert.strictEqual(result.status, 'unmatched');
-      assert.isEmpty(result.candidates);
+      assert.isTrue(result.samples.every(sample => !sample.entityIDs.length));
     });
 
     it('a partly mapped sidewalk splits into runs, and the new run joins the existing way', () => {
@@ -816,8 +811,6 @@ describe('ConflationSystem', () => {
       const result = conflation.getResult(ds, feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK));
       assert.isAbove(result.score, 0.3);
       assert.isBelow(result.score, 0.5);
-      assert.isAbove(result.candidates[0].measures.overlap, 0.35);
-      assert.isBelow(result.candidates[0].measures.overlap, 0.5);
     });
   });
 
@@ -1726,7 +1719,7 @@ describe('ConflationSystem', () => {
       const a = withEndJoins(feature('a', [[-0.4, -1.1], [2.2, 1.0]], SIDEWALK));
       assert.strictEqual(a.status, 'matched');
       assert.deepEqual(a.runs.map(r => r.status), ['matched']);
-      assert.strictEqual(a.candidates[0]?.entityID, 'w1');
+      assert.isTrue(a.samples.every(sample => sample.entityIDs[0] === 'w1'));
 
       // With one end at its node, the line leaves from there, and is new: it keeps that join only.
       const b = withEndJoins(feature('b', [[0.1, -0.3], [2.2, 1.6]], SIDEWALK));
@@ -1876,7 +1869,7 @@ describe('ConflationSystem', () => {
 
       const tiny = withEndJoins(feature('t', [[-0.04, 0], [0, 0]], SIDEWALK));
       assert.strictEqual(tiny.status, 'matched');
-      assert.strictEqual(tiny.candidates[0]?.entityID, 'w1');
+      assert.isTrue(tiny.samples.every(sample => sample.entityIDs[0] === 'w1'));
 
       // A meter or more is a line of its own, which continues the way.
       const longer = withEndJoins(feature('l', [[-1.2, 0], [0, 0]], SIDEWALK));

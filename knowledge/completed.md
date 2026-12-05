@@ -11,8 +11,11 @@ All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not rea
   `Geometry`; the accept action reads a piece's joins from its props (`getJoins` and `LineJoins` are
   gone); the debug layer's bar and area links are gone; small duplicates went. Words settled, in
   "Words" in `design/conflation-system.md`: sample (not box), trim (not cut off), piece
-  (`ConflationPieceProps`, `_makePieces`), `_meetsSide` / `_tagsAgree`. The rest is in
-  `backlog/conflation.md`, "Conflation: simpler".
+  (`ConflationPieceProps`, `_makePieces`), `_meetsSide` / `_tagsAgree`. Coverage boxes are gone
+  (`GeometryPart.computeCoverage`, `geomCoverageBoxes`): a line is sampled with `geomSamplesAlong`,
+  and has no candidates (its samples say what matched). The accept-chain replay on 336 lines around
+  Albany is the same, line for line, before and after. The rest is in `backlog/conflation.md`,
+  "Conflation: simpler".
 - **Big datasets and startup don't freeze Rapid** (Dec 4) — a 448 MB file of 440,099 buildings
   froze Rapid for 8.5 s at every startup. `featureKey` only hashes when it must, data just parsed
   is adopted instead of copied (`GeoJSONData`/`MarkerData` take `adopt`, as OSM entities did), and

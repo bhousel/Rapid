@@ -1,10 +1,8 @@
 import { Extent, geomGetDominantSurroundingRectangle, geomToOrigin, projWgs84ToWorld, vecAdd, vecInterp } from '@rapid-sdk/math';
-import { geoMetersToWorld, geomCoverageBoxes } from '../geo/geom.ts';
 import { polygonCentroid, polygonHull } from 'd3-polygon';
 import polylabel from '@mapbox/polylabel';
 
 import type { Context } from '../Context.ts';
-import type { CoverageBox } from '../geo/geom.ts';
 import type { SurroundingRectangle, Vec2 } from '@rapid-sdk/math';
 import type { SingularGeometry, SingularGeometryType } from './types.ts';
 
@@ -554,10 +552,6 @@ export class GeometryPart {
 
   /** One of 'Point', 'LineString', 'Polygon' (kept so asking doesn't make `orig.geojson`) */
   protected _type: SingularGeometryType | undefined;
-  /** Coverage boxes from the last `computeCoverage()` call */
-  protected _coverage: CoverageBox[] | null;
-  /** The radius (meters) that `_coverage` was computed for */
-  protected _coverageRadius: number;
 
 
   /**
@@ -570,8 +564,6 @@ export class GeometryPart {
     this._local = null;
     this._worldExtent = null;
     this._type = undefined;
-    this._coverage = null;
-    this._coverageRadius = 0;
   }
 
 
@@ -594,8 +586,6 @@ export class GeometryPart {
     this._local = null;
     this._worldExtent = null;
     this._type = undefined;
-    this._coverage = null;
-    this._coverageRadius = 0;
   }
 
 
@@ -669,8 +659,8 @@ export class GeometryPart {
 
   /**
    * Forgets what can be worked out again from the original coordinates: the world and local frames
-   * and everything derived from them (pole of inaccessability, surrounding rectangle, …), the
-   * coverage boxes, and the original GeoJSON form. They're made again when they're next read.
+   * and everything derived from them (pole of inaccessability, surrounding rectangle, …), and the
+   * original GeoJSON form. They're made again when they're next read.
    * For a feature that has gone out of view, so that what drawing and matching added doesn't stay
    * forever (+1.4 KB and +0.8 KB for a building, Dec 2026). Nothing is changed: whoever still holds
    * a frame or an array keeps it.
@@ -680,8 +670,6 @@ export class GeometryPart {
     this.orig.trim();
     this._world = null;
     this._local = null;
-    this._coverage = null;
-    this._coverageRadius = 0;
   }
 
 
@@ -857,58 +845,6 @@ export class GeometryPart {
     const local = new LocalFrame(type, worldFlat, worldOrigin, localExtent);
     this._local = local;
     this._world = new WorldFrame(type, worldFlat, worldExtent, worldOrigin, local);
-  }
-
-
-
-  /**
-   * Covers this geometry with axis-aligned boxes, in world coordinates. This is a fast,
-   * approximate buffer that conflation uses as RBush query boxes.
-   *
-   * The shape of the coverage depends on the geometry type:
-   * - **Point**: one box of half-size `radius`, centered on the point.
-   * - **LineString**: boxes of half-size `radius`, evenly spaced at most `radius` apart along the
-   *   whole line, including both ends (see `geomCoverageBoxes`). Each box is a separate unit, so
-   *   conflation can tell which parts of a line already exist.
-   * - **Polygon**: one box, the outer ring's extent grown by `radius`. Filling a 2D area with
-   *   boxes would be wasteful, so precise polygon overlap tests happen later, in the refine step.
-   *
-   * The radius is a recompute parameter: users can tune it, so it is not part of `setData()`.
-   * The result for the most recent radius is cached, so repeated calls are cheap.
-   * @param  radius - Buffer distance, in meters
-   * @return Coverage boxes in world coordinates (empty if there is no data or `radius <= 0`)
-   */
-  public computeCoverage(radius: number): CoverageBox[] {
-    if (!this.orig || !this.world || radius <= 0) return [];
-    if (this._coverage && this._coverageRadius === radius) return this._coverage;
-
-    // Convert meters to world units at this geometry's latitude.
-    const lat = this.orig.extent.center()[1];
-    const r = geoMetersToWorld(radius, lat);
-    const type = this.type;
-    let boxes: CoverageBox[];
-
-    if (type === 'Point') {
-      boxes = geomCoverageBoxes([this.world.coords as Vec2], r);
-    } else if (type === 'LineString') {
-      boxes = geomCoverageBoxes(this.world.outer!, r);
-    } else {
-      const extent = this.world.extent;
-      boxes = [{
-        minX: extent.min[0] - r,
-        minY: extent.min[1] - r,
-        maxX: extent.max[0] + r,
-        maxY: extent.max[1] + r,
-        coord: extent.center(),
-        angle: 0,
-        index: 0,
-        t: 0
-      }];
-    }
-
-    this._coverage = boxes;
-    this._coverageRadius = radius;
-    return boxes;
   }
 
 }

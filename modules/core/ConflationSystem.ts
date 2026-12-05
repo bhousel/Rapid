@@ -1,8 +1,8 @@
 import { AbstractSystem } from './AbstractSystem.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
-import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong } from '../geo/geom.ts';
+import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong, geomSamplesAlong } from '../geo/geom.ts';
 import { geomAreaOverlap, geomEdgeDistance } from '../geo/overlap.ts';
-import { geomPathIntersections, geomPathLength, geomPointInPolygon, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
+import { geomPathLength, geomPointInPolygon, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
 import { distanceBeside, findEndJoin, headingDiff, isPastEndOfWay, joinCost, joinPointOnWay, JOIN_SNAP_METERS } from '../lib/end_join.ts';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
 import { OsmEntity } from '../data/OsmEntity.ts';
@@ -325,7 +325,10 @@ export interface ConflationResult {
   score: number;
   /** Lines: some stretches are already mapped and some are not */
   partial: boolean;
-  /** Existing OSM features that may be the same, best first */
+  /**
+   * Points and areas: existing OSM features that may be the same, best first. A line has none: its
+   * samples say what matched where (`samples`).
+   */
   candidates: ConflationCandidate[];
   /** Lines: one entry per sample, in order along the line */
   samples?: SampleMatch[];
@@ -371,16 +374,8 @@ interface SampleHit {
   entityID: EntityID;   // the feature
   wayID: EntityID;      // the way that the segment is on
   distance: number;     // meters
-  angle: number;        // degrees
 }
 
-/** Running totals for one candidate feature (internal). */
-interface FeatureTally {
-  count: number;        // samples where it's the same
-  distance: number;
-  angle: number;
-  wayIDs: Set<EntityID>;   // the feature's ways that matched (more than one for a multipolygon)
-}
 
 
 /** Pieces of lines go in a cache named after their line's spatial ID, with this suffix (`fbRoads.pieces`). */
@@ -1247,11 +1242,11 @@ export class ConflationSystem extends AbstractSystem {
     // Samples are spaced by the smallest `sameDist`, so runs have that resolution.
     // Each query box reaches out to the largest `sameDist`, so every rule's targets are found.
     const spacing = Math.max(MIN_SAMPLE_METERS, Math.min(...rules.map(rule => rule.sameDist)));
-    const samples = part.computeCoverage(spacing);
     const source = part.world!.outer!;
     const sourceMeters = geomPathLength(source) * metersPerWorld;
     const dist = geomLineDistances(source);
     const window = geoMetersToWorld(spacing, lat);   // the stretch of the line that says how bendy it is, and which way an end is heading
+    const samples = geomSamplesAlong(source, dist, window);
     const distOf = (pos: { index: number; t: number }) => dist[pos.index] + pos.t * (dist[pos.index + 1] - dist[pos.index]);
     const endEpsilon = geoMetersToWorld(BOUNDARY_METERS, lat);   // this close to an end of the line is at it
 
@@ -1291,7 +1286,6 @@ export class ConflationSystem extends AbstractSystem {
     const sameKind = new Map<EntityID, boolean>();             // by feature entityID
     const allowedBySome = new Map<EntityID, boolean>();        // by feature entityID
     const wayCoords = new Map<EntityID, Vec2[] | null>();      // by wayID; `null` if a node of the way is missing
-    const tallies = new Map<EntityID, FeatureTally>();         // by feature entityID
     const sampleMatches: SampleMatch[] = [];
     const joinSearches: Vec2[] = [];                           // where something to join was looked for
 
@@ -1467,7 +1461,7 @@ export class ConflationSystem extends AbstractSystem {
 
           const prev = best.get(entityID);
           if (!prev || distance < prev.distance) {
-            best.set(entityID, { entityID: entityID, wayID: wayID, distance: distance, angle: angle });
+            best.set(entityID, { entityID: entityID, wayID: wayID, distance: distance });
           }
         }
       }
@@ -1647,19 +1641,9 @@ export class ConflationSystem extends AbstractSystem {
       return isInReach ? wayID : undefined;
     };
 
+    // Triage each sample by its best target features.
     for (const sample of samples) {
-      const best = hitsAt(sample);
-
-      // Tally the candidates, then triage the sample by its best target features.
-      for (const h of best.values()) {
-        const tally = tallies.get(h.entityID) ?? { count: 0, distance: 0, angle: 0, wayIDs: new Set<EntityID>() };
-        tally.count++;
-        tally.distance += h.distance;
-        tally.angle += h.angle;
-        tally.wayIDs.add(h.wayID);
-        tallies.set(h.entityID, tally);
-      }
-      sampleMatches.push(matchOf(sample, best));
+      sampleMatches.push(matchOf(sample, hitsAt(sample)));
     }
 
     // A line whose two ends would join one existing node, with nothing of the line left between the
@@ -1697,7 +1681,6 @@ export class ConflationSystem extends AbstractSystem {
             match.entityIDs = [entityID];
             match.wayIDs = [wayID];
           }
-          tallies.set(entityID, { count: sampleMatches.length, distance: (startMeters + endMeters) / 2 * sampleMatches.length, angle: 0, wayIDs: new Set<EntityID>([wayID]) });
           joinSearches.push(source[0], source.at(-1)!);   // what its two ends found is why it's already mapped
         }
       }
@@ -1706,31 +1689,6 @@ export class ConflationSystem extends AbstractSystem {
     // Score: the share of samples that are already mapped.
     const n = sampleMatches.length;
     const score = n ? sampleMatches.filter(bm => bm.status === 'matched').length / n : 0;
-
-    // Candidates, with their measures.
-    const candidates: ConflationCandidate[] = [];
-    for (const [entityID, tally] of tallies) {
-      const count = tally.count;
-      const intersects = [...tally.wayIDs].some(wayID => {
-        const wayCoords = (graph.hasEntity(wayID) as OsmWay | undefined)?.nodes
-          .map(nodeID => coordOf(nodeID))
-          .filter((c): c is Vec2 => !!c) ?? [];
-        return geomPathIntersections(source, wayCoords).length > 0;
-      });
-
-      candidates.push({
-        entityID: entityID,
-        score: n ? count / n : 0,
-        measures: {
-          distance: tally.distance / count,
-          angle: tally.angle / count,
-          overlap: count / n,
-          intersects: intersects,
-          tags: true
-        }
-      });
-    }
-    candidates.sort((a, b) => b.score - a.score);
 
     // Samples are a spacing apart, so where the status changes between two of them, find where it
     // changes more precisely: test points in between, halving the gap until it is under BOUNDARY_METERS.
@@ -1934,7 +1892,7 @@ export class ConflationSystem extends AbstractSystem {
       status: status,
       score: score,
       partial: statuses.has('matched') && statuses.size > 1,
-      candidates: candidates,
+      candidates: [],
       samples: sampleMatches,
       queryRadius: queryR,
       joinRadius: geoMetersToWorld(endJoinMeters, lat),

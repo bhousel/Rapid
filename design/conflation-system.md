@@ -15,8 +15,7 @@ doc is that module's design.
 > Since Dec 2 2026 joining is apart from matching: the validators join an accepted line, at its
 > ends (almost junction) and where it crosses (crossing ways), and this system only says what a
 > run joins where it was cut (see [Joining](#joining) and "Joining, what's next").
-> It builds on `SpatialSystem` box queries, the `editor_*` caches with their `segments` index, and
-> `GeometryPart.computeCoverage(radius)`. The scoring model is provisional until it is aligned with
+> It builds on `SpatialSystem` box queries and the `editor_*` caches with their `segments` index. The scoring model is provisional until it is aligned with
 > the external matching tools (see [Scoring](#scoring)).
 
 ## Match → Score → Triage → Act
@@ -443,11 +442,11 @@ function, or when the tile is read). What it would take, hardest first:
 
 ### Stage 1: candidates and measures
 
-Each source line is sampled with `part.computeCoverage(spacing)` (cached for each radius), where the
-spacing is the smallest `sameDist` among the line rules (at least 1 m). Each sample's query box
+Each source line is sampled with `geomSamplesAlong(coords, dist, spacing)`, where the spacing is the
+smallest `sameDist` among the line rules (at least 1 m). Each sample's query box
 reaches out to the largest `sameDist`, so every rule's targets are found.
 
-**Samples are evenly spaced along the whole line** (`geomCoverageBoxes`), at most `spacing` apart and
+**Samples are evenly spaced along the whole line**, at most `spacing` apart and
 including both ends, however many vertices the line has. (An earlier version sampled each segment
 separately, with a sample at every vertex, so curves drawn with many short segments were sampled two
 or three times as densely as straight stretches, and counted for more in the measures.) Each sample's
@@ -465,19 +464,23 @@ kind (`samePreset`) are checked per rule (cached per target feature).
 | **LineString** | `segments` index, **one query per sample** | for each OSM way, the closest segment that crosses the perpendicular to the line through the sample (the distance along that perpendicular, see "beside the line" below) and that segment's heading difference from the segment of the line that the sample is on. Opposite directions count as the same heading. |
 | **Polygon** | `entitiesInBox`, the polygon's extent grown by `sameDist` | each OSM area that a rule allows (tags first, then within `sameDist`), with how much of the polygon it covers (`geomAreaOverlap`, by Clipper2), and how much they all cover together |
 
-Each candidate pair (new feature, OSM entity) gets these **measures**:
+For a point or an area, each candidate pair (new feature, OSM entity) gets these **measures**:
 
-| Measure | Lines | Polygons | Points |
-|---|---|---|---|
-| `distance` (m) | mean distance from matched samples to the OSM way, across the line | 0 if they overlap or touch, otherwise the gap between their edges (`geomEdgeDistance`) | distance to the node or line, or to the area's edge (0 inside it) |
-| `angle` (°) | mean heading difference over matched samples | n/a | n/a |
-| `overlap` (0–1) | share of the new line's length whose samples match this OSM way | share of the new area that this OSM area covers | n/a |
-| `intersects` | the two geometries cross | the two areas intersect | inside the area |
-| `tags` | some rule's conditions passed (always true for kept candidates) | same | same |
+| Measure | Polygons | Points |
+|---|---|---|
+| `distance` (m) | 0 if they overlap or touch, otherwise the gap between their edges (`geomEdgeDistance`) | distance to the node or line, or to the area's edge (0 inside it) |
+| `angle` (°) | n/a | n/a |
+| `overlap` (0–1) | share of the new area that this OSM area covers | n/a |
+| `intersects` | the two areas intersect | inside the area |
+| `tags` | some rule's conditions passed (always true for kept candidates) | same |
+
+A line has no candidates (since Dec 5 2026): each sample records what matched there
+(`SampleMatch.entityIDs`, `wayIDs`), and that's all the runs and their joins need. The candidates
+that lines had, with a mean distance, angle and share of the line for each OSM way, were read by
+nothing but tests.
 
 **The angle test matters for sidewalks.** At a corner, the crossing sidewalk lies within `sameDist` of
 every sidewalk that meets it. Without the angle test, the end of every sidewalk would look matched.
-Each `CoverageBox` already carries its `angle` for this reason.
 
 **A target is the same where it's beside the line, not anywhere near it** (Dec 1 2026). The distance
 to a target is measured across the line: along the perpendicular through the sample, to where the
@@ -643,7 +646,7 @@ connected to each other within a few meters, so no accepted sidewalk has a hole 
 What's left is in Open Questions ("Accepting line after line: what's left").
 
 Distances are converted from meters to world units with `geoMetersToWorld` at the feature's latitude,
-the same conversion `computeCoverage` uses.
+the same conversion for every distance in a feature's matching.
 
 ### Areas (buildings)
 
@@ -794,7 +797,7 @@ interface ConflationResult {
   status: ConflationStatus;
   score: number;                      // feature score, 0–1
   partial: boolean;                   // LineString: some runs matched, some not
-  candidates: ConflationCandidate[];  // sorted best first
+  candidates: ConflationCandidate[];  // points and areas: sorted best first (a line has none)
   samples?: SampleMatch[];            // LineString only: one entry per sample, in order
   runs?: LineRun[];                   // LineString only: every run, in order along the line
 }
@@ -854,8 +857,8 @@ range, so acting on the run covers it too. A line acted on in full has no runs a
 status is triaged from the runs that are left.
 
 **Cutting runs out of a line.** A run is cut from the original geometry, not rebuilt from samples.
-`CoverageBox` carries the segment `index` and parameter `t` of its center, so the start and end of a
-run map to exact positions on the source line.
+Each sample is a `LinePosition`, with the segment `index` and parameter `t` it's at, so the start and
+end of a run map to exact positions on the source line.
 
 **Run boundaries are refined.** Samples are about one sample spacing apart, so where two neighboring samples
 differ in status, the point where the status changes is found by testing points in between, halving the

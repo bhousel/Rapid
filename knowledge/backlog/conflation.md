@@ -53,11 +53,6 @@ the order people are likely to ask:
 
 ## Conflation: simpler (the rest of the Dec 5 sharpen pass)
 Picked and done on Dec 5: see `completed.md`. Left, in the order suggested:
-- **Samples instead of coverage boxes, and no line candidates.** Matching reads only a coverage
-  box's position along the line, so `GeometryPart.computeCoverage` (its Point and Polygon branches,
-  the `_coverage` cache on every part), `CoverageBox` and `geomCoverageBoxes` can become one function
-  that returns sample positions. Line results also tally candidates that nothing reads, with a
-  `geomPathIntersections` for each, and the short-line check makes one up (`FeatureTally`).
 - **One set of end-join rules.** The conflation's short-line check and the almost junction
   validator each have the 3 m reach, the path/road lists (`END_JOIN_KINDS` vs `kindOf`),
   `STUB_METERS`, the 10 cm "at the end" and the coordinate callbacks. Move them into
@@ -68,7 +63,7 @@ Picked and done on Dec 5: see `completed.md`. Left, in the order suggested:
   modules, 180 in tests). Whether the path/road sense of "kind" becomes "class" (`sameClass`,
   `END_JOIN_CLASSES`, about 30 references).
 - **Split the design doc** into the current design and a `-log.md`, like graphics, once the words
-  have settled; its status note still cites `computeCoverage` and "Steps 1–5".
+  have settled; its status note still says "Steps 1–5".
 - **With the accept preview:** the change grid as `lib/ChangeGrid.ts`, and `_conflateLine` split into
   its phases (sample and triage, cuts and ranges, runs with their joins and trims).
 
@@ -139,4 +134,4 @@ not worth much time: Bryan expects Meta to shut the roads service down at some p
 
 ## Conflation / buffers follow-ups (beyond Step 3)
 - **`lineToPoly` is gone** (Nov 22): `geomStrokeOutline()` in `modules/geo/stroke.ts` gives the rings at a distance from a line, for halos and labels. It doesn't clean up where an outline crosses itself, so it isn't a buffer polygon yet; that was step 5 of `design/graphics-system-log.md` section 15 (try Clipper2 first), and conflation's buffers want the same answer.
-- **Precise buffer polygons** — only if a consumer needs the actual buffer polygon rather than coverage boxes + a distance/overlap predicate. Likely unnecessary given the two-phase query.
+- **Precise buffer polygons** — only if a consumer needs the actual buffer polygon rather than samples along a line + a distance/overlap predicate. Likely unnecessary given the two-phase query.
