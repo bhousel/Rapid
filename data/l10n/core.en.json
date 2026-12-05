@@ -1874,7 +1874,7 @@
       },
       "match": {
         "heading": "Match",
-        "about": "Compare the incoming data against what is already on the map, to tell what is new from what is already mapped.  Lines will be tested along their length and cut into new or already mapped sections",
+        "about": "Compare the incoming data against what is already on the map, to tell what is new from what is already mapped. Lines will be tested along their length and cut into new or already mapped sections.",
         "conflated": {
           "label": "Enable matching (conflation)",
           "help": "When enabled, data from this dataset will be matched against data already on the base map."
@@ -1933,7 +1933,7 @@
           },
           "samedist": {
             "term": "Same Distance",
-            "help": "How far apart the two featurs may be, in meters. For a line, it is how far to the side."
+            "help": "How far apart the two features may be, in meters. For a line, it is how far to the side."
           },
           "sameangle": {
             "term": "Same Angle",
@@ -1941,7 +1941,7 @@
           },
           "minoverlap": {
             "term": "Overlap",
-            "help": "For areas, how much of the their surface must overlap, in percent."
+            "help": "For areas, how much of their surface must overlap, in percent."
           }
         }
       },

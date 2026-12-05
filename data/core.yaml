@@ -1520,7 +1520,7 @@ en:
           help: "Marks this attribute as a unique identifier (for example OBJECTID or GUID). Only one attribute can be the identifier. Rapid uses this identifier to remember which data is accepted or ignored."
     match:
       heading: Match
-      about: "Compare the incoming data against what is already on the map, to tell what is new from what is already mapped.  Lines will be tested along their length and cut into new or already mapped sections"
+      about: "Compare the incoming data against what is already on the map, to tell what is new from what is already mapped. Lines will be tested along their length and cut into new or already mapped sections."
       conflated:
         label: Enable matching (conflation)
         help: "When enabled, data from this dataset will be matched against data already on the base map."
@@ -1564,13 +1564,13 @@ en:
           help: "Both are the same kind of thing, such as a footway or a cafe. A sidewalk and a crossing are both footways; a path is not."
         samedist:
           term: Same Distance
-          help: "How far apart the two featurs may be, in meters. For a line, it is how far to the side."
+          help: "How far apart the two features may be, in meters. For a line, it is how far to the side."
         sameangle:
           term: Same Angle
           help: "For lines, how much their directions may differ, in degrees."
         minoverlap:
           term: Overlap
-          help: "For areas, how much of the their surface must overlap, in percent."
+          help: "For areas, how much of their surface must overlap, in percent."
     filter:
       heading: Filter
       about: "Choose which features of this dataset are shown on the map."
