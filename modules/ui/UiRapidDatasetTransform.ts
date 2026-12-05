@@ -512,7 +512,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
   /**
    * Detect the transforms by scanning the data to look for whatever attributes are present.
    * Add a transform row for each source data attribute that we find.
-   * By default, each source attribute will be copied directly to a target tag.
+   * By default, each source attribute will be ignored, and users can choose to keep
+   * only the fields that contain useful data.
    * (The row of the dataset's ID field is marked `isID` by `check`.)
    * Note that this currently only works with "GeoJSON"-like data.
    */
@@ -542,7 +543,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
         const transform: RapidDataTransform = {
           order: counter++,
-          function: 'copy',
+          function: 'ignore',
           source: k,
           target: k
         };

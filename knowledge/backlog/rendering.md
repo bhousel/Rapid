@@ -7,11 +7,12 @@ Measured on the Surface Pro 4 (Core m3-6Y30, Intel HD 515, 4 GB, Windows 10; tou
 for ghost touches), driven from the Mac. Setup: AGENTS.md, "Testing on Other Devices". Numbers:
 `design/graphics-system-log.md` section 22. A tester runs on weak hardware, so these count as stability.
 - **Startup: 10 s before the UI starts and 18 s to the first view drawn** on the Surface, unchanged by
-  PR #15. Next to look at.
+  PR #15. Measured again Dec 4, after NSI moved to idle tasks: the UI starts at about 5 s and the map
+  draws at 7.5 s, with tasks of up to 2 s after it ("Startup" in `backlog/architecture.md`).
 - **What a merge still costs** ("What's left of a merge, again"): the spatial writes (about 50 ms, many
   of them RBush loads), the `merge` listeners, making entities.
-- **Data arriving:** `structuredClone` of fresh props in `AbstractData` (`GeoJSONData` and `MarkerData`
-  don't pass `adopt` on yet: thread it through when a service's loader shows up in a profile),
+- **Data arriving:** `structuredClone` of fresh props in `AbstractData` (done Dec 4 where props are
+  made fresh: `GeoJSONData` and `MarkerData` take `adopt`, and the services and layers pass it),
   `FilterSystem` matching new entities, labels, the pass over a batch's items after a change, and a
   style miss's cost (presets, every selector).
 - **The `AnimationPacer` on a hover**: still not seen slowing an animation down on the Surface.

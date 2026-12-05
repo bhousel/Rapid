@@ -13,8 +13,20 @@ Systems, startup, workers, the upload flow, and what a validator is. Items plann
 - Longer term: index generic features (`{ kind, tags, coords }`) rather than OSM ways, so conflation (and
   maybe validation) can work against non-OSM targets. See `design/conflation-system.md`.
 
-## Startup: what's still a long task (Dec 4 2026)
-Measured on reloads of the dev build, with NSI split into idle tasks (see `completed.md`):
+## Startup: what's still slow (Dec 4 2026)
+**On the Surface Pro 4**, at Albany with no Rapid datasets: the build from before the day's startup
+work (`f3c0a194`) against `99df5221`, served side by side, alternated, four reloads each (the first two
+were disturbed: one froze for 24 s, one started at 18 s). In the clean ones:
+- The UI starts at about 5 s in both, and the map has drawn OSM at 7.3 to 7.6 s.
+- Before, NSI's setup was one task of 6.4 to 7.2 s right then, and in one reload it held the first
+  view back to 14.2 s. Now it runs as idle tasks after the map is drawn: the longest 2.0 s
+  (`buildMatchIndex`), and NSI is ready at 19 s instead of 14 s. Long frames add up to about 15 s in
+  both: the work moved, it didn't shrink.
+- Still a 1.4 to 1.5 s task at about 2.4 s, before the UI starts, in both: the core schema merge.
+- November's numbers (UI 10.6 s, first view 18.2 s, at Seattle, measured differently) can't be
+  compared directly.
+
+**The long tasks left** (reloads of the dev build on the M4):
 - `Matcher.buildMatchIndex` (name-suggestion-index) is one pass over all 50,394 items, 0.3 to 0.7 s.
   It can't be split from outside (it returns early once built); NSI's `Matcher` would need a way to
   add categories to the index a batch at a time. osmlab/name-suggestion-index#13266.
@@ -24,9 +36,13 @@ Measured on reloads of the dev build, with NSI split into idle tasks (see `compl
 - NSI's `schema.merge` is still 0.43 s (constructing 41,333 presets, `_schemaChanged`).
 - The core schema merge, 0.2 to 0.3 s, and the NSI files arriving from the worker (structured clone
   of about 22 MB of JSON), 0.3 to 0.55 s.
-- A big dataset's memory (1.13 GB for 440k buildings) makes the garbage collector pause 0.2 to
-  0.9 s now and then while it loads. Dropping the nested GeoJSON coordinates once the geometry has
-  its flat copy would cut it.
+- A big dataset's garbage collector pauses (0.2 to 0.9 s while 440k buildings loaded at 1.13 GB)
+  should be smaller now that they take 525 MB, and a dataset loads only where the map shows it.
+  Not measured again.
+
+**A lost request:** on Nov 27 one timed-out request on the Surface's Wi-Fi left the page blank for
+good. Since Dec 4, assets are tried again and a failed startup says so (`completed.md`). Still
+possible: a request that hangs takes 30 s before its first retry, and only assets retry.
 
 ## Debugging loop
 `bun run start:chrome` and `bun run cdp` are done (documented in `AGENTS.md`, "Testing in a Real
@@ -48,23 +64,6 @@ allows one at a time). Of the flags, only `tile`, `label` and `conflation` draw 
   version wants to upgrade, and a `blocked` handler that tells the user to close their other Rapid tabs.
 - Lesson from the dropped `rapid.custom.*` migration: never delete the source data unless the
   destination is durable (`database.isAvailable`).
-
-## Startup and recovery on slow machines (seen on the Surface Pro 4, Nov 27)
-- ✅ **A startup request that times out left the page blank for good** (Nov 27, on the Surface's
-  Wi-Fi). Done Dec 4: assets are tried again, and a failed startup says so (see `completed.md`).
-  Still possible: a request that hangs takes 30 s before its first retry, and only assets retry.
-- **Measured Dec 4** on the Surface, at Albany with no Rapid datasets, the build from before the day's
-  startup work (`f3c0a194`) against `99df5221`, served side by side, alternated, four reloads each (the
-  first two were disturbed: one froze for 24 s, one started at 18 s). In the clean ones:
-  - The UI starts at about 5 s in both, and the map has drawn OSM at 7.3 to 7.6 s.
-  - Before, NSI's setup was one task of 6.4 to 7.2 s right then, and in one reload it held the first
-    view back to 14.2 s. Now it runs as idle tasks after the map is drawn: the longest 2.0 s
-    (`buildMatchIndex`, osmlab/name-suggestion-index#13266), and NSI is ready at 19 s instead of 14 s.
-    Long frames add up to about 15 s in both: the work moved, it didn't shrink.
-  - Still a 1.4 to 1.5 s task at about 2.4 s, before the UI starts, in both: the core schema merge
-    (0.2 to 0.3 s on the M4; location sets are part of it, rapideditor/location-conflation#89).
-  - November's numbers (UI 10.6 s, first view 18.2 s, at Seattle, measured differently) can't be
-    compared directly.
 
 ## The upload flow as promises
 - The upload is callback code across `OsmService.sendChangeset`, `UploaderSystem._uploadCallback` and

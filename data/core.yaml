@@ -1451,7 +1451,7 @@ en:
         title: "The tags a feature must have for this rule, such as: highway=footway,path & foot!=no & !tunnel"    # tooltip for the conditions on one side of a rule; the example is in the form that the field reads, and shouldn't be translated
     clean:
       heading: Clean
-      about: "Fix what is wrong with the shapes of this dataset's features as they are loaded, before anything else is done with them. Changing these settings loads the data again. What you have already accepted or ignored is kept."
+      about: "Fix issues with the data before anything else sees it. Changing these settings loads the data again. What you have already accepted or ignored is kept."
       locked: "This step is not available because this dataset is provided by {name}. Rapid only cleans data that it loads from a file or a URL."
       summary:    # the line under Clean in the flow chart
         unavailable: Not available    # the dataset comes from a service, so its data is not cleaned
@@ -1464,20 +1464,20 @@ en:
           label: Merge points closer than
           help: "Points of a line or an area that are this close to the point before them are merged into it, so the feature has no tiny segments that point the wrong way. The ends of a line stay where they are. Rapid's validator warns about points on a path closer than 0.1 m. Leave it empty or 0 to merge nothing."
         minline:
-          label: Leave out lines shorter than
+          label: Exclude lines shorter than
           help: "Leave it empty or 0 to keep every line. Some very short lines are real: a short connector between a sidewalk and a curb ramp can carry information about the ramp."
         minarea:
-          label: Leave out areas smaller than
+          label: Exclude areas smaller than
           help: "Leave it empty or 0 to keep every area."
     transform:
       heading: Transform
-      about: "Turn the attributes of this dataset into OpenStreetMap tags. The steps after this one look at a feature's tags, not its attributes, and they are the tags the feature gets when you add it to the map."
+      about: "Convert the attributes of this data into OpenStreetMap tags. The steps after this one use the target tags, not the source attributes. These will be the tags that the feature gets when you add it to the map."
       locked: This step is locked because this dataset is provided by {name}.
       is_missing: There is no transform for this dataset. Rapid can still show the data, but you will not be able to accept it.
       add_transform:  "To get started, you can:"
-      default_transform: Copy every attribute as it is
-      detect_transform: Detect the attributes present in the data, and make a row for each
-      is_default: This transform copies every attribute as it is. That only works for data that already uses OpenStreetMap's tags.
+      default_transform: Copy every attribute as-is (for source data that already uses OpenStreetMap tags).
+      detect_transform: Detect the attributes present in the data, and make a row for each.
+      is_default: This transform copies every attribute as-is. This is the default setting for source data that already uses OpenStreetMap's tags.
       add_more: Add More
       remove_all: Remove All
       summary:    # the line under Transform in the flow chart
@@ -1505,28 +1505,28 @@ en:
       help:
         copy:
           term: copy
-          help: "Keeps the attribute as a tag. The target tag can have another name than the attribute."
+          help: "Copies the tag value from the source. The target tag can have a different name than the source."
         constant:
           term: constant
-          help: "Gives every feature the target tag, with the value typed under Parameters."
+          help: "Assigns a constant tag to every feature. Enter the tag value in the Parameters field."
         ignore:
           term: ignore
           help: "Leaves the attribute out."
         order:
           term: Order
-          help: "The rows are applied from the top. A later row can replace a tag that an earlier one set."
+          help: "Rows are applied in order. A later row can override a tag that an earlier one set."
         isid:
           term: ID?
-          help: "Marks the attribute that tells one feature from another. Rapid picks it when the dataset is added (an ID that every feature has, like OBJECTID), and uses it to remember what you have already accepted or ignored, so it can't be changed."
+          help: "Marks this attribute as a unique identifier (for example OBJECTID or GUID). Only one attribute can be the identifier. Rapid uses this identifier to remember which data is accepted or ignored."
     match:
       heading: Match
-      about: "Compare each feature with what is already on the map, to tell what is new from what is already mapped. A line can be both: only its stretches that are not mapped yet are offered."
+      about: "Compare the incoming data against what is already on the map, to tell what is new from what is already mapped.  Lines will be tested along their length and cut into new or already mapped sections"
       conflated:
-        label: Match this dataset against the map
-        help: "Turn this off to see the data as it is, with nothing compared. The rules below are kept."
+        label: Enable matching (conflation)
+        help: "When enabled, data from this dataset will be matched against data already on the base map."
       rules_heading: Rules
-      rules_instruction: "Each row says when a feature of this dataset (the source) is the same thing as a feature on the map (the target). Everything in a row must hold, and one row saying so is enough."
-      no_rules: There are no rules, so nothing will be matched (all data will be considered new).
+      rules_instruction: "If the conditions on a row are met, the source and target are considered the same feature. Rule testing stops after any one rule matches."
+      no_rules: There are no match rules, so nothing will be matched (all incoming data will be considered new).
       summary:    # the line under Match in the flow chart
         off: "Off"
         none: No rules
@@ -1564,13 +1564,13 @@ en:
           help: "Both are the same kind of thing, such as a footway or a cafe. A sidewalk and a crossing are both footways; a path is not."
         samedist:
           term: Same Distance
-          help: "How far apart the two may be, in meters. For a line, it is how far to the side."
+          help: "How far apart the two featurs may be, in meters. For a line, it is how far to the side."
         sameangle:
           term: Same Angle
           help: "For lines, how much their directions may differ, in degrees."
         minoverlap:
           term: Overlap
-          help: "For areas, how much of the dataset's area OpenStreetMap's areas must cover, in percent."
+          help: "For areas, how much of the their surface must overlap, in percent."
     filter:
       heading: Filter
       about: "Choose which features of this dataset are shown on the map."
@@ -1583,13 +1583,13 @@ en:
         everything: Shows all
     accept:
       heading: Accept
-      about: "What happens when you add a feature to the map. A new line is connected to the lines around it, so that it becomes part of the network and is not left lying beside it."
+      about: "What happens when you add a feature to the map. New lines can be connected to existing lines, so that they form a complete network."
       no_transform: "This dataset has no Transform yet, so its features can not be accepted."
       joinends:
         label: Connect the ends of a new line
         help: "An end of the new line that stops within 3 meters of a line of its own kind is moved onto it: a path joins paths (a sidewalk, a crossing, a cycleway, steps), and a road joins roads. It joins a line that it arrives at, not one that it runs beside, and it uses a point that is already there before it makes a new one."
       joincrossings:
-        label: Connect a new line where it crosses another
+        label: Connect a new line where it crosses another line
         help: "The two lines get a shared point where they cross, and a crossing where a path crosses a street. This is the fix that the Crossing Ways issue offers, so a bridge or a tunnel is left alone."
       summary:    # the line under Accept in the flow chart
         no_transform: Needs a transform

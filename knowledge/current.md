@@ -36,7 +36,8 @@ Still to do:
 ## Rendering: what's next
 `pixi-8.23` (PR #10), `label-avoids` (PR #11), `linebuilder_refactor` (PR #12), `graphics-sharpen`
 (PR #13, Nov 25) and `weak-hardware` (PR #15, Nov 28) are merged (`completed.md`). What's left from
-the weak-hardware work is under "Weak hardware: what's left" in `backlog/rendering.md`; startup time is first. How the renderer works is in
+the weak-hardware work is under "Weak hardware: what's left" in `backlog/rendering.md`; startup time is first
+(measured again Dec 4: "Startup" in `backlog/architecture.md`). How the renderer works is in
 [`design/graphics-system.md`](../design/graphics-system.md), and the measurements and plans behind it in
 [`design/graphics-system-log.md`](../design/graphics-system-log.md). What's left is under "Pixi rendering
 follow-ups" in `backlog/rendering.md`, for Bryan to pick. Nothing is active.
@@ -52,9 +53,11 @@ follow-ups" in `backlog/rendering.md`, for Bryan to pick. Nothing is active.
 Top priority. Design: [`design/conflation-system.md`](../design/conflation-system.md), with
 [`design/dataset-flow.md`](../design/dataset-flow.md) for the whole flow of a dataset. Guiding use
 case: *accept the part of the sidewalk that is missing, and join it to the part that exists.*
-Everything since Nov 30 is on `conflation-followups` (35 commits, not pushed; Bryan, Dec 2: not
-ready for the PR, still iterating on "bring your own data" and conflation). What's done is in
-`completed.md` (December 2026).
+Everything since Nov 30 is on `conflation-followups` (64 commits by Dec 4, the last 15 not pushed;
+Bryan, Dec 2: not ready for the PR, still iterating on "bring your own data" and conflation). Dec 4
+went to big datasets and startup: streaming a file in a worker, memory, loading only where the map
+is, NSI in idle tasks, and retrying a lost startup request. What's done is in `completed.md`
+(December 2026).
 - **Where it is:** the validators join an accepted line (almost junction at its ends, crossing
   ways where it crosses), for every dataset, matched or not, by its two switches. The conflation
   only matches, and says what a run joins at a cut. The poweruser autoconnect is retired (Dec 2).
@@ -78,9 +81,9 @@ ready for the PR, still iterating on "bring your own data" and conflation). What
   `backlog/conflation.md`). No counts in the flow chart's boxes (Bryan, Dec 3: they'd change with
   what OSM data is loaded; `design/dataset-flow.md`).
 - **Known bugs:** a rare remnant of bug-hunt item 9, under "Known bugs" in the design doc.
-- **Open questions** (in the doc): require a data mapping or only warn; lock `isID` once the user has
-  acted on a dataset (`design/rapid-system.md`). Stable IDs and acted ranges haven't been tried in
-  the browser yet. More demo feedback is expected; likely requests are in `backlog/conflation.md`
+- **Open questions** (in the doc): require a data mapping or only warn. (The ID field is settled:
+  picked when a dataset is added, then read-only; `design/rapid-system.md`.) Stable IDs and acted
+  ranges haven't been tried in the browser yet. More demo feedback is expected; likely requests are in `backlog/conflation.md`
   ("Conflation: what JOSM users will ask for").
 
 ## Active: what an edit records (`EditSystem`)
