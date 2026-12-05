@@ -241,7 +241,7 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
     function distanceToNode(nodeID: EntityID, coord: Vec2): number {
       const node = graph.hasEntity(nodeID) as OsmNode | undefined;
       if (!node?.loc) return Infinity;
-      const nodeCoord = graph.geometry(node).parts[0].world?.coords as Vec2 | undefined;  // A node should have a single world coord
+      const nodeCoord = node.worldCoord();
       if (!nodeCoord) return Infinity;
       return vecLength(nodeCoord, coord) / geoMetersToWorld(1, node.loc[1]);
     }
@@ -257,8 +257,8 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
       const a = graph.hasEntity(edge[0]) as OsmNode | undefined;
       const b = graph.hasEntity(edge[1]) as OsmNode | undefined;
       if (!a?.loc || !b?.loc) return Infinity;
-      const coordA = graph.geometry(a).parts[0].world?.coords as Vec2 | undefined;  // A node should have a single world coord
-      const coordB = graph.geometry(b).parts[0].world?.coords as Vec2 | undefined;
+      const coordA = a.worldCoord();
+      const coordB = b.worldCoord();
       if (!coordA || !coordB) return Infinity;
       const closest = vecProject(coord, [coordA, coordB]);
       return closest ? closest.distance / geoMetersToWorld(1, a.loc[1]) : Infinity;

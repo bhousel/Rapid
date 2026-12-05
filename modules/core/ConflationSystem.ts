@@ -1306,8 +1306,7 @@ export class ConflationSystem extends AbstractSystem {
     const coordOf = (nodeID: EntityID): Vec2 | undefined => {
       let coord = nodeCoords.get(nodeID);
       if (!coord) {
-        const node = graph.hasEntity(nodeID);
-        coord = node && graph.geometry(node).parts[0]?.world?.coords as Vec2 | undefined;  // A node should have a single world coord
+        coord = (graph.hasEntity(nodeID) as OsmNode | undefined)?.worldCoord();
         if (!coord) return undefined;
         nodeCoords.set(nodeID, coord);
       }

@@ -481,8 +481,7 @@ export function validateAlmostJunction(context: Context, options: Partial<Almost
       if (!tipNode?.loc || !midNode?.loc) return null;
 
       const coordOf = (nodeID: EntityID): Vec2 | undefined => {
-        const node = graph.hasEntity(nodeID);
-        return node && graph.geometry(node).parts[0]?.world?.coords as Vec2 | undefined;   // A node should have a single world coord
+        return (graph.hasEntity(nodeID) as OsmNode | undefined)?.worldCoord();
       };
       const tip = coordOf(tipNodeID);
       const mid = coordOf(midNodeID);

@@ -8,7 +8,6 @@ import type { D3Selection } from 'd3-selection';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmEntity, OsmNode, OsmWay } from '../data/types.ts';
 import type { ValidatorFunction, ValidatorResult } from './types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
 
 
 /**
@@ -176,9 +175,9 @@ export function validateYShapedConnection(context: Context, options: Partial<YSh
     const otherNode = graph.entity(otherNodeID) as OsmNode;
 
     // World coordinates of the nodes involved.
-    const conn = graph.geometry(connNode).parts[0].world?.coords as Vec2;
-    const edge = graph.geometry(edgeNode).parts[0].world?.coords as Vec2;
-    const other = graph.geometry(otherNode).parts[0].world?.coords as Vec2;
+    const conn = connNode.worldCoord();
+    const edge = edgeNode.worldCoord();
+    const other = otherNode.worldCoord();
     if (!conn || !edge || !other) return false;
 
     let prevEdgeAngle;

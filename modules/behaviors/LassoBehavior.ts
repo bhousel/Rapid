@@ -217,7 +217,7 @@ export class LassoBehavior extends AbstractBehavior {
       if (entity.type !== 'node') continue;
       const node = entity as OsmNode;
 
-      const coord = graph.geometry(node).parts[0].world?.coords as Vec2;  // A node should have a single world coord
+      const coord = node.worldCoord();
       if (!coord) continue;
 
       if (!geomPointInPolygon(coord, this._coords)) continue;

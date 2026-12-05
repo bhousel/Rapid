@@ -839,7 +839,9 @@ Then, each measured on its own:
 - **Slim nodes.** *Partly done (Nov 19):* a node's `Geometry` is built only when asked for
   (`OsmEntity.geoms`), and what visits every node asks for `node.extent()`, `node.worldCoord()` or
   `node.loc` instead. In Užice 49,153 of 243,565 nodes have one after a load, and the heap is 200 MB
-  smaller. `GeometryPart`'s lazy products are getters on classes now, which halved a way's part (3.1
+  smaller. Since Dec 5, the 34 places that read a node's world coordinates through
+  `graph.geometry(node).parts[0].world.coords` ask `node.worldCoord()` (the lasso, the move, rotate,
+  scale, straighten and orthogonalize actions, the validators, conflation, midpoints). `GeometryPart`'s lazy products are getters on classes now, which halved a way's part (3.1
   to 1.5 KB for five coordinates). Not done: coordinates on the node, and Pixi building point parts
   from them. The plan was:
   World coordinates live on the node; a full `Geometry` is built only when asked for,
