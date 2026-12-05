@@ -137,13 +137,13 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await panel.getByLabel('Merge points closer than').fill('');
   await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Drops small ones');
   await panel.getByLabel('Merge points closer than').fill('0.1');
-  await panel.getByLabel('Leave out lines shorter than').fill('0.5');
+  await panel.getByLabel('Exclude lines shorter than').fill('0.5');
   await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges, drops');
 
   // Match: turn matching on. Its box, and the boxes after it, say so.
   await flow.getByRole('tab', { name: /Match/ }).click();
   await expect(panel.getByRole('heading', { name: 'Match' })).toBeVisible();
-  await panel.getByLabel('Match this dataset against the map').check();
+  await panel.getByLabel('Enable matching (conflation)').check();
   await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('6 rules');   // lines, buildings, and four for points
   await expect(flow.getByRole('tab', { name: /Filter/ })).toContainText('New only');
   await expect(flow.getByRole('tab', { name: /Accept/ })).toContainText('Ends, crossings');
