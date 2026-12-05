@@ -4,7 +4,7 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## December 2026
 
-All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not ready for the PR).
+All on `conflation-followups`, in PR #19 (opened Dec 5), not merged into `main` yet.
 
 - **Conflation, made simpler** (Dec 5, a sharpen pass) — a node's world coordinates come from
   `node.worldCoord()` in 34 places (lasso, actions, validators, conflation) instead of building its
