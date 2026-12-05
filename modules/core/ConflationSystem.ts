@@ -265,13 +265,13 @@ export interface SampleMatch {
 }
 
 /**
- * Props for the data element that stands for one run of a partly mapped line.
+ * Props for a piece: the data element that stands for one run of a partly mapped line.
  * The run can be selected and accepted on its own, and carries where it joins the way that it
  * was cut from, which `actionRapidAcceptFeature` reads. Only the ends of a run that are cuts have
  * one: what an end of the line itself connects to is found when it's accepted, by the almost
  * junction validator.
  */
-export interface ConflationRunProps extends GeoJSONProps {
+export interface ConflationPieceProps extends GeoJSONProps {
   /** The source feature that this run is part of */
   sourceID: DataID;
   /** Join for the run's first node, if the run begins at a cut */
@@ -308,11 +308,11 @@ export interface LineRun {
   /** The stretch that `endJoin` trims off the end of this run (see `trimmedStart`) */
   trimmedEnd?: Vec2[];
   /**
-   * A data element for just this stretch, so it can be drawn, selected, accepted and ignored on its own.
+   * A data element for just this stretch (a piece), so it can be drawn, selected, accepted and ignored on its own.
    * Its data ID is `pieceID(dataID, range)`. Every run has one, unless it is the source line itself
    * (the whole line, with no joins).
    */
-  datum?: GeoJSONData<ConflationRunProps>;
+  datum?: GeoJSONData<ConflationPieceProps>;
 }
 
 /** The result of matching one new feature against OSM. */
@@ -1267,14 +1267,14 @@ export class ConflationSystem extends AbstractSystem {
 
       const total = dist.at(-1)!;
       const runs: LineRun[] = [];
-      for (const piece of subtractRanges([0, 1], acted)) {
-        if ((piece[1] - piece[0]) * sourceMeters < spacing) continue;
-        const start = geomPositionAlong(source, dist, piece[0] * total);
-        const end = geomPositionAlong(source, dist, piece[1] * total);
+      for (const span of subtractRanges([0, 1], acted)) {
+        if ((span[1] - span[0]) * sourceMeters < spacing) continue;
+        const start = geomPositionAlong(source, dist, span[0] * total);
+        const end = geomPositionAlong(source, dist, span[1] * total);
         const coords = subLine(source, start, end).map(coord => projWorldToWgs84(coord));
-        runs.push({ status: 'unknown', range: piece, coords: coords });
+        runs.push({ status: 'unknown', range: span, coords: coords });
       }
-      this._makeRunData(datum, runs, sourceMeters);
+      this._makePieces(datum, runs, sourceMeters);
       return { dataID: dataID, status: 'unknown', score: 0, partial: false, candidates: [], runs: runs };
     }
 
@@ -1818,31 +1818,31 @@ export class ConflationSystem extends AbstractSystem {
       const end = boundaries[i]?.pos ?? samples[range.end];
       const whole: [number, number] = [fracOf(start), fracOf(end)];
 
-      for (const piece of subtractRanges(whole, acted)) {
-        const isStart = piece[0] === whole[0];
-        const isEnd = piece[1] === whole[1];
-        const pieceMeters = (piece[1] - piece[0]) * total * metersPerWorld;
+      for (const span of subtractRanges(whole, acted)) {
+        const isStart = span[0] === whole[0];
+        const isEnd = span[1] === whole[1];
+        const spanMeters = (span[1] - span[0]) * total * metersPerWorld;
         // A stretch shorter than the boundaries' precision is a sliver too, even a whole one: e.g. where
         // only a line's first sample matches, the boundary can land right on it, for a run of no length,
-        // whose piece ID can't be parsed back (bug hunt 2, item 24). The line itself always stays.
-        const isLine = piece[0] === 0 && piece[1] === 1;
-        const isTiny = !isLine && pieceMeters < BOUNDARY_METERS;
-        if (isTiny || (!(isStart && isEnd) && pieceMeters < spacing)) {
-          slivers.push(piece);
+        // whose span ID can't be parsed back (bug hunt 2, item 24). The line itself always stays.
+        const isLine = span[0] === 0 && span[1] === 1;
+        const isTiny = !isLine && spanMeters < BOUNDARY_METERS;
+        if (isTiny || (!(isStart && isEnd) && spanMeters < spacing)) {
+          slivers.push(span);
           continue;
         }
 
-        const pieceStart = isStart ? start : geomPositionAlong(source, dist, piece[0] * total);
-        const pieceEnd = isEnd ? end : geomPositionAlong(source, dist, piece[1] * total);
+        const spanStart = isStart ? start : geomPositionAlong(source, dist, span[0] * total);
+        const spanEnd = isEnd ? end : geomPositionAlong(source, dist, span[1] * total);
         if (range.status === 'matched') {
-          runs.push({ status: range.status, range: piece, coords: toWgs84(subLine(source, pieceStart, pieceEnd)) });
+          runs.push({ status: range.status, range: span, coords: toWgs84(subLine(source, spanStart, spanEnd)) });
           continue;
         }
 
         // A run that isn't already mapped reaches to where a neighboring already-mapped stretch ends,
         // and joins the OSM way that matched there (if that way is a line, not an area's edge).
-        let coords = subLine(source, pieceStart, pieceEnd);
-        const run: LineRun = { status: range.status, range: piece, coords: [] };
+        let coords = subLine(source, spanStart, spanEnd);
+        const run: LineRun = { status: range.status, range: span, coords: [] };
 
         if (isStart && prev?.status === 'matched') {
           run.startJoin = cutJoinAt(lineWayOf(boundaries[i - 1].match), start, 'start');
@@ -1876,7 +1876,7 @@ export class ConflationSystem extends AbstractSystem {
           const trimmedOff = trimmedPart(coords, kept);
           if (trimmedOff && geomPathLength(trimmedOff) * metersPerWorld >= BOUNDARY_METERS) {
             run.trimmedEnd = toWgs84(trimmedOff);
-            markTrimmed(distOf(pieceStart) + geomPathLength(kept) + endEpsilon, distOf(pieceEnd) + endEpsilon);
+            markTrimmed(distOf(spanStart) + geomPathLength(kept) + endEpsilon, distOf(spanEnd) + endEpsilon);
           }
           coords = kept;
         }
@@ -1886,7 +1886,7 @@ export class ConflationSystem extends AbstractSystem {
           const trimmedOff = trimmedPart(reversed, [...kept].reverse());
           if (kept !== coords && trimmedOff && geomPathLength(trimmedOff) * metersPerWorld >= BOUNDARY_METERS) {
             run.trimmedStart = toWgs84(trimmedOff.reverse());
-            markTrimmed(distOf(pieceStart) - endEpsilon, distOf(pieceStart) + geomPathLength(trimmedOff) - endEpsilon);
+            markTrimmed(distOf(spanStart) - endEpsilon, distOf(spanStart) + geomPathLength(trimmedOff) - endEpsilon);
           }
           coords = kept;
         }
@@ -1922,7 +1922,7 @@ export class ConflationSystem extends AbstractSystem {
     const isSource = runs.length === 1 && runs[0].range[0] === 0 && runs[0].range[1] === 1 &&
       !runs[0].startJoin && !runs[0].endJoin;
     if (!isSource) {
-      this._makeRunData(datum, runs, sourceMeters);
+      this._makePieces(datum, runs, sourceMeters);
     }
 
     // Triage what's left for the user to act on (all of it, if they've acted on all of it).
@@ -2170,15 +2170,15 @@ export class ConflationSystem extends AbstractSystem {
    * @param runs - Its runs, which get their `datum`
    * @param sourceMeters - The source line's length, in meters (see `pieceID`)
    */
-  protected _makeRunData(datum: GeoJSONData, runs: LineRun[], sourceMeters: number): void {
+  protected _makePieces(datum: GeoJSONData, runs: LineRun[], sourceMeters: number): void {
     const context = this.context;
     const spatial = context.systems.spatial!;
 
     const dataID = datum.dataID;
-    const pieces: GeoJSONData<ConflationRunProps>[] = [];
+    const pieces: GeoJSONData<ConflationPieceProps>[] = [];
     for (const run of runs) {
       const [spatialID, localID] = splitDataID(pieceID(dataID, run.range, sourceMeters));
-      run.datum = new GeoJSONData<ConflationRunProps>(context, {
+      run.datum = new GeoJSONData<ConflationPieceProps>(context, {
         id: localID,
         spatialID: spatialID,
         datasetID: datum.props.datasetID,
@@ -2439,23 +2439,23 @@ function absorbSlivers(runs: LineRun[], slivers: Array<[number, number]>): void 
 
 
 /**
- * Removes ranges from a range, leaving the pieces that none of them cover.
- * Pieces that nothing is removed from keep their exact ends.
+ * Removes ranges from a range, leaving the spans that none of them cover.
+ * Spans that nothing is removed from keep their exact ends.
  * @param range - The range, `[start, end]`
  * @param removed - The ranges to remove
- * @return The pieces left, in order
+ * @return The spans left, in order
  */
 function subtractRanges(range: [number, number], removed: Array<[number, number]>): Array<[number, number]> {
-  let pieces: Array<[number, number]> = [range];
+  let spans: Array<[number, number]> = [range];
   for (const [c0, c1] of removed) {
-    pieces = pieces.flatMap(([p0, p1]): Array<[number, number]> => {
+    spans = spans.flatMap(([p0, p1]): Array<[number, number]> => {
       if (c1 <= p0 || c0 >= p1) return [[p0, p1]];
       const left: Array<[number, number]> = (c0 > p0) ? [[p0, c0]] : [];
       const right: Array<[number, number]> = (c1 < p1) ? [[c1, p1]] : [];
       return [...left, ...right];
     });
   }
-  return pieces;
+  return spans;
 }
 
 

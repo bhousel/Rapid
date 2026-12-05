@@ -792,12 +792,12 @@ interface LineRun {
   coords: Vec2[];                     // WGS84 sub-line of the original geometry
   startJoin?: JoinPoint;              // set when this end meets a matched run, or an allowed target line
   endJoin?: JoinPoint;
-  datum?: GeoJSONData<ConflationRunProps>;   // every run, unless it is the source line itself (the whole
+  datum?: GeoJSONData<ConflationPieceProps>;   // every run, unless it is the source line itself (the whole
                                              // line, with no joins to trim it to): just this stretch, to
                                              // draw, select, accept and ignore on its own
 }
 
-interface ConflationRunProps extends GeoJSONProps {   // plus id, datasetID, serviceID, geojson
+interface ConflationPieceProps extends GeoJSONProps {   // plus id, datasetID, serviceID, geojson
   sourceID: DataID;                   // the source feature this run is part of
   startJoin?: JoinPoint;
   endJoin?: JoinPoint;

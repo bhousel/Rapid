@@ -9,7 +9,7 @@ import { validateCrossingWays } from '../validators/crossing_ways.ts';
 
 import type { Action } from './types.ts';
 import type { AlmostJunctionOptions } from '../validators/almost_junction.ts';
-import type { ConflationRunProps } from '../core/ConflationSystem.ts';
+import type { ConflationPieceProps } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { EntityType, OsmRelationMember, OsmTags } from '../data/types.ts';
 import type { JoinPoint } from '../lib/end_join.ts';
@@ -39,7 +39,7 @@ export interface RapidAcceptAction extends Action {
 /**
  * Accepts a Rapid feature from an external dataset into the main graph.
  * Handles nodes, ways, and relations, including connection points to existing ways.
- * A piece of a partly mapped line (see `ConflationRunProps`) connects to the existing way that it
+ * A piece of a partly mapped line (see `ConflationPieceProps`) connects to the existing way that it
  * was cut from, where its props say (`startJoin`, `endJoin`): only the matcher knows which way
  * matched next to a cut. A join that no longer fits the graph is skipped. What the line's other
  * ends connect to, and where it crosses a way, is found here (see `joinEnds`, `joinCrossings`).
@@ -104,7 +104,7 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData): RapidA
     newID = newEntity?.id;
 
     if (newEntity instanceof OsmWay) {
-      const piece = datum.props as Partial<ConflationRunProps>;
+      const piece = datum.props as Partial<ConflationPieceProps>;
       if (piece.startJoin) applyJoin(newEntity.id, 'start', piece.startJoin);
       if (piece.endJoin) applyJoin(newEntity.id, 'end', piece.endJoin);
       joinEnds(newEntity.id);
