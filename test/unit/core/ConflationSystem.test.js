@@ -633,7 +633,7 @@ describe('ConflationSystem', () => {
       assert.lengthOf(result.candidates, 1);   // both outers count as one feature, the relation
       assert.strictEqual(result.candidates[0].entityID, 'r1');
       assert.strictEqual(result.candidates[0].measures.overlap, 1);
-      assert.sameMembers([...new Set(result.boxes.flatMap(b => b.wayIDs))], ['w1', 'w2']);
+      assert.sameMembers([...new Set(result.samples.flatMap(b => b.wayIDs))], ['w1', 'w2']);
     });
 
     it('does not join a new run to the edge of an area', () => {
@@ -656,13 +656,13 @@ describe('ConflationSystem', () => {
       const a = feature('a', [[40, 0.5], [46, 0.5 + dy]], SIDEWALK);
       let result = conflation.getResult(ds, a);
       assert.strictEqual(result.status, 'unmatched');
-      assert.isFalse(result.boxes.some(b => b.status === 'matched'));
+      assert.isFalse(result.samples.some(b => b.status === 'matched'));
 
       // A looser sameAngle makes the part within 3 m the same.
       enable([lineRule({ sameAngle: 60 })]);
       conflation.invalidate();
       result = conflation.getResult(ds, a);
-      assert.isTrue(result.boxes.some(b => b.status === 'matched'));
+      assert.isTrue(result.samples.some(b => b.status === 'matched'));
     });
 
     it('matches regardless of line direction', () => {
@@ -801,12 +801,12 @@ describe('ConflationSystem', () => {
       const newRun = result.runs[1];
       assert.closeTo(meters(newRun.coords[0], newRun.coords.at(-1)), 4.5, 0.3);
       assert.strictEqual(newRun.startJoin?.wayID, 'w1');
-      assert.notInclude(result.boxes.map(b => !!b.absorbed), true);
+      assert.notInclude(result.samples.map(b => !!b.absorbed), true);
 
       // One sample past the end can stand for much less: here 1.5 m, which isn't worth a piece.
       const short = conflation.getResult(ds, feature('b', [[0, 1], [21.5, 1]], SIDEWALK));
       assert.deepEqual(short.runs.map(r => r.status), ['matched']);
-      assert.isTrue(short.boxes.at(-1).absorbed);
+      assert.isTrue(short.samples.at(-1).absorbed);
     });
 
     it('scores a partial line by the share of its samples that are already mapped', () => {
@@ -1312,7 +1312,7 @@ describe('ConflationSystem', () => {
       const a = feature('a', [[0, 1], [29, 1], [29, 30]], SIDEWALK);
       const result = withEndJoins(a);
       const fromCorner = b => meters(Rapid.sdk.projWorldToWgs84(b.coord), loc(29, 1));
-      const corner = result.boxes.reduce((best, b) => (fromCorner(b) < fromCorner(best) ? b : best));
+      const corner = result.samples.reduce((best, b) => (fromCorner(b) < fromCorner(best) ? b : best));
       assert.isBelow(fromCorner(corner), 0.5, 'a sample at the corner');
       assert.strictEqual(corner.status, 'matched');
       assert.isNotOk(corner.absorbed);
@@ -1329,7 +1329,7 @@ describe('ConflationSystem', () => {
       editor.merge([new Rapid.OsmNode(context, { id: 'n2-1', loc: loc(0, -30) }), w2]);
 
       const result = withEndJoins(feature('a', [[-60, 1], [1, 1], [1, -0.7]], SIDEWALK));
-      const tip = result.boxes.at(-1);
+      const tip = result.samples.at(-1);
       assert.strictEqual(tip.status, 'matched');
       assert.isNotOk(tip.absorbed);
       assert.include(tip.wayIDs, 'w2');
@@ -1347,13 +1347,13 @@ describe('ConflationSystem', () => {
       osmWay(1, [[0, -10], [0, 60]], SIDEWALK);
       const a = withEndJoins(feature('a', [[-2.89, 0], [-1, 2.7], [-1, 60]], SIDEWALK));
       assert.deepEqual(a.runs.map(r => r.status), ['matched']);
-      assert.strictEqual(a.boxes[1].status, 'matched');
-      assert.isNotOk(a.boxes[1].absorbed);
+      assert.strictEqual(a.samples[1].status, 'matched');
+      assert.isNotOk(a.samples[1].absorbed);
 
       // The same segment, on a line that doesn't bend, is 35° off, and new. (A parallel 5 m off keeps
       // the rest of this line from matching anything.)
       const b = withEndJoins(feature('b', [[-2.89, 0], [-1, 2.7], [0.89, 5.4], [6, 12.7]], SIDEWALK));
-      assert.strictEqual(b.boxes[1].status, 'unmatched');
+      assert.strictEqual(b.samples[1].status, 'unmatched');
     });
 
     it('a bendy line still doesn\'t match a way that runs across it', () => {
@@ -1362,7 +1362,7 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       osmWay(1, [[3.92, -8.4], [-2.92, 10.4]], SIDEWALK);
       const result = withEndJoins(feature('a', [[-30, 0], [0, 0], [23, 19.3]], SIDEWALK));
-      assert.notInclude(result.boxes.map(b => b.status), 'matched');
+      assert.notInclude(result.samples.map(b => b.status), 'matched');
       assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
     });
 
@@ -1373,7 +1373,7 @@ describe('ConflationSystem', () => {
       osmWay(1, [[-20, 0], [20, 0]], SIDEWALK);
       const a = feature('a', [[0, -30], [0, -1]], SIDEWALK);
       const result = withEndJoins(a);
-      assert.strictEqual(result.boxes.at(-1).status, 'unmatched');
+      assert.strictEqual(result.samples.at(-1).status, 'unmatched');
       assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
     });
 
@@ -1550,7 +1550,7 @@ describe('ConflationSystem', () => {
       const a = feature('a', [[-20, 0], [20, 0]], SIDEWALK);
       const result = withEndJoins(a);
       assert.deepEqual(result.runs.map(r => r.status), ['matched']);
-      assert.isTrue(result.boxes.every(b => b.status === 'matched'));
+      assert.isTrue(result.samples.every(b => b.status === 'matched'));
     });
 
     it('where two OSM ways meet at a corner, a line around the outside of it still matches', () => {
@@ -1562,7 +1562,7 @@ describe('ConflationSystem', () => {
       const a = feature('a', [[-30, -1], [1, -1], [1, 30]], SIDEWALK);
       const result = withEndJoins(a);
       assert.deepEqual(result.runs.map(r => r.status), ['matched']);
-      assert.notInclude(result.boxes.map(b => b.status), 'unmatched');
+      assert.notInclude(result.samples.map(b => b.status), 'unmatched');
     });
 
     it('a way that\'s only ahead of a line\'s end isn\'t beside it, even a corner in the middle of the way', () => {
@@ -1576,7 +1576,7 @@ describe('ConflationSystem', () => {
       const result = withEndJoins(a);
       assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
       assert.deepEqual(result.runs[0].range, [0, 1]);
-      assert.notInclude(result.boxes.map(b => b.status), 'matched');
+      assert.notInclude(result.samples.map(b => b.status), 'matched');
       assert.strictEqual(result.runs[0].endJoin?.nodeID, w1.nodes[1]);   // its end joins the corner
       assert.isUndefined(result.runs[0].cutOffEnd);
     });
@@ -1598,25 +1598,25 @@ describe('ConflationSystem', () => {
 
       // A straight line heading east: every sample looks across it, to the north and south.
       const straight = withEndJoins(feature('a', [[-20, 1], [40, 1]], SIDEWALK));
-      for (const box of straight.boxes) {
-        assert.lengthOf(box.headings, 1);
-        assert.closeTo(Math.abs(Math.sin(box.headings[0])), 0, 1e-6);   // east or west, in world coordinates
+      for (const sample of straight.samples) {
+        assert.lengthOf(sample.headings, 1);
+        assert.closeTo(Math.abs(Math.sin(sample.headings[0])), 0, 1e-6);   // east or west, in world coordinates
       }
       // (Its start is new. What that end joins isn't looked for until the line is accepted.)
       assert.lengthOf(straight.joinSearches, 0);
 
       // At a sharp turn, the sample at the corner looks across both legs too.
       const bent = withEndJoins(feature('b', [[60, 21], [89, 21], [89, 50]], SIDEWALK));
-      assert.isAbove(Math.max(...bent.boxes.map(box => box.headings.length)), 1);
+      assert.isAbove(Math.max(...bent.samples.map(sample => sample.headings.length)), 1);
 
       // A segment of a few millimeters at the end of a line doesn't say which way it goes.
       const hooked = withEndJoins(feature('h', [[60, 30], [80, 30], [80.005, 30.005]], SIDEWALK));
-      assert.lengthOf(hooked.boxes.at(-1).headings, 1);
-      assert.closeTo(Math.abs(Math.sin(hooked.boxes.at(-1).headings[0])), 0, 1e-6);   // east or west, like the line
+      assert.lengthOf(hooked.samples.at(-1).headings, 1);
+      assert.closeTo(Math.abs(Math.sin(hooked.samples.at(-1).headings[0])), 0, 1e-6);   // east or west, like the line
 
       // A stub has no heading, so it looks all around.
       const stub = withEndJoins(feature('s', [[50, 0.3], [50, 0.31]], SIDEWALK));
-      assert.isTrue(stub.boxes.every(box => box.headings.length === 0));
+      assert.isTrue(stub.samples.every(sample => sample.headings.length === 0));
     });
 
     it('a line end joins a junction of OSM ways in reach, even where another way is closer', () => {
@@ -2216,7 +2216,7 @@ describe('ConflationSystem', () => {
       const join = (j) => (j ? `${j.nodeID ?? 'new'}@${j.wayID}@${j.coord.map(v => v.toFixed(6))}` : '-');
       return [
         result.status, result.partial,
-        (result.boxes ?? []).map(b => b.status[0] + (b.absorbed ? 'a' : '') + (b.acted ? 'x' : '') + b.entityIDs.join(',')).join('|'),
+        (result.samples ?? []).map(b => b.status[0] + (b.absorbed ? 'a' : '') + (b.acted ? 'x' : '') + b.entityIDs.join(',')).join('|'),
         (result.runs ?? []).map(r => `${r.status[0]}${r.range.map(v => v.toFixed(6))}:${join(r.startJoin)}:${join(r.endJoin)}:${r.datum?.id ?? ''}`).join(' ')
       ].join(' ; ');
     }
@@ -2740,16 +2740,16 @@ describe('ConflationSystem', () => {
       enable([lineRule()]);
       const a = feature('a', [[0, 0], [100, 0]], SIDEWALK);
       const before = conflation.getResult(ds, a);
-      assert.isFalse(before.boxes.some(box => box.acted));
+      assert.isFalse(before.samples.some(sample => sample.acted));
 
       acted.set('test:a', [[0.5, 1]]);
       conflation.invalidate();
 
       const after = conflation.getResult(ds, a);
-      for (const box of after.boxes) {
-        const x = meters(loc(0, 0), Rapid.sdk.projWorldToWgs84(box.coord));
+      for (const sample of after.samples) {
+        const x = meters(loc(0, 0), Rapid.sdk.projWorldToWgs84(sample.coord));
         // (the sample at 50 m is where the run that's left ends, so it stays)
-        assert.strictEqual(!!box.acted, x > 50.01, `sample at ${x.toFixed(1)} m`);
+        assert.strictEqual(!!sample.acted, x > 50.01, `sample at ${x.toFixed(1)} m`);
       }
     });
 
@@ -2759,9 +2759,9 @@ describe('ConflationSystem', () => {
       const a = feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK);
       acted.set('test:a', [[0, 1]]);
 
-      const boxes = conflation.getResult(ds, a).boxes;
-      assert.isAbove(boxes.length, 10);
-      assert.isTrue(boxes.every(box => box.acted));
+      const samples = conflation.getResult(ds, a).samples;
+      assert.isAbove(samples.length, 10);
+      assert.isTrue(samples.every(sample => sample.acted));
     });
 
     it('marks the samples in a sliver left beside a stretch the user acted on', () => {
@@ -2771,7 +2771,7 @@ describe('ConflationSystem', () => {
 
       const result = conflation.getResult(ds, a);
       assert.lengthOf(result.runs, 0);
-      assert.isTrue(result.boxes.every(box => box.acted));
+      assert.isTrue(result.samples.every(sample => sample.acted));
     });
 
     it('a line acted on in full has no runs, matched or not', () => {

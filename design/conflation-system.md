@@ -93,7 +93,7 @@ street grid:
 2. **Triage.** Matches are hidden, and the rest is offered as new data. (An earlier goal had a third
    outcome, "needs review", with a review queue; it was dropped after the first demo, see Resolved
    Decisions.)
-3. **Partial line matching.** Matching is decided for each coverage box, so the matched and unmatched
+3. **Partial line matching.** Matching is decided for each sample, so the matched and unmatched
    stretches of a line are known separately.
 4. **Joining on accept.** The ends of any accepted line connect to the existing network: to the
    matched way where a partial run begins, and to nearby pedestrian ways at the other ends.
@@ -436,16 +436,16 @@ kind (`samePreset`) are checked per rule (cached per target feature).
 | Third-party | Phase 1: query boxes vs. | Phase 2: kept per box or feature |
 |---|---|---|
 | **Point** | `entitiesInBox`, a box of the largest `sameDist` around the point | each OSM node with tags of its own, line and area that a rule allows (tags first), within `sameDist`: the distance to the node (`vecLength`), to the line, or to the area's edge, and 0 inside the area (`geomPointInPolygon`, holes left out) |
-| **LineString** | `segments` index, **one query per box** | for each OSM way, the closest segment that crosses the perpendicular to the line through the box center (the distance along that perpendicular, see "beside the line" below) and that segment's heading difference from the segment of the line that the box is on. Opposite directions count as the same heading. |
+| **LineString** | `segments` index, **one query per sample** | for each OSM way, the closest segment that crosses the perpendicular to the line through the sample (the distance along that perpendicular, see "beside the line" below) and that segment's heading difference from the segment of the line that the sample is on. Opposite directions count as the same heading. |
 | **Polygon** | `entitiesInBox`, the polygon's extent grown by `sameDist` | each OSM area that a rule allows (tags first, then within `sameDist`), with how much of the polygon it covers (`geomAreaOverlap`, by Clipper2), and how much they all cover together |
 
 Each candidate pair (new feature, OSM entity) gets these **measures**:
 
 | Measure | Lines | Polygons | Points |
 |---|---|---|---|
-| `distance` (m) | mean distance from matched box centers to the OSM way, across the line | 0 if they overlap or touch, otherwise the gap between their edges (`geomEdgeDistance`) | distance to the node or line, or to the area's edge (0 inside it) |
-| `angle` (°) | mean heading difference over matched boxes | n/a | n/a |
-| `overlap` (0–1) | share of the new line's length whose boxes match this OSM way | share of the new area that this OSM area covers | n/a |
+| `distance` (m) | mean distance from matched samples to the OSM way, across the line | 0 if they overlap or touch, otherwise the gap between their edges (`geomEdgeDistance`) | distance to the node or line, or to the area's edge (0 inside it) |
+| `angle` (°) | mean heading difference over matched samples | n/a | n/a |
+| `overlap` (0–1) | share of the new line's length whose samples match this OSM way | share of the new area that this OSM area covers | n/a |
 | `intersects` | the two geometries cross | the two areas intersect | inside the area |
 | `tags` | some rule's conditions passed (always true for kept candidates) | same | same |
 
@@ -706,40 +706,40 @@ so a building that gets an address far from its edges makes the points in it sta
 > anything: until we have them, Rapid uses the simple formula below, behind a single function, so it
 > can be swapped out.
 
-**"Same".** Each coverage box is triaged across all rules:
+**"Same".** Each sample is triaged across all rules:
 
-| Box status | Condition (some rule whose other conditions hold, for the closest segment of a target) |
+| Sample status | Condition (some rule whose other conditions hold, for the closest segment of a target) |
 |---|---|
 | `matched` | distance ≤ `sameDist` **and** heading difference ≤ `sameAngle` |
 | `unmatched` | otherwise |
 
-There used to be a "near" band too (`nearDist`, `nearAngle`), for boxes a little beyond "same" that
+There used to be a "near" band too (`nearDist`, `nearAngle`), for samples a little beyond "same" that
 needed review. It was removed after the first demo; see Resolved Decisions.
 
 ```text
-box score       = 1 (matched), 0 (unmatched)
-feature score   = mean box score: the share of the line that is already mapped
-candidate score = its matched boxes ÷ all boxes
+sample score    = 1 (matched), 0 (unmatched)
+feature score   = mean sample score: the share of the line that is already mapped
+candidate score = its matched samples ÷ all samples
 ```
 
-The score is for ranking and reporting. Triage comes from the box statuses, not from a threshold on
+The score is for ranking and reporting. Triage comes from the sample statuses, not from a threshold on
 the score.
 
 *Why not a threshold on a combined score?* An earlier draft used `overlap × (1 − distance/sameDist)`
 with "matched above 0.8" and "review above 0.3". With agency sidewalks running 1–2 m off OSM and a
 3 m buffer, true matches scored about 0.5 and would all have gone to review. A sidewalk that is half
-mapped would also have gone to review, instead of showing its missing half as new. Limits per box
+mapped would also have gone to review, instead of showing its missing half as new. Limits per sample
 avoid both problems and are easy to explain: "within 3 m and 30° is already mapped."
 
 ### Stage 3: triage status
 
 | Status | UI label | Feature condition | Shown as |
 |---|---|---|---|
-| `matched` | Already mapped | every box is matched | hidden (muted if `showMatched` is on) |
-| `unmatched` | New | otherwise: some boxes are unmatched | shown as today (partial lines as their runs), offered for accept |
-| `unknown` | — | OSM data isn't loaded at one of the boxes | shown as today (less what the user acted on), and not cached |
+| `matched` | Already mapped | every sample is matched | hidden (muted if `showMatched` is on) |
+| `unmatched` | New | otherwise: some samples are unmatched | shown as today (partial lines as their runs), offered for accept |
+| `unknown` | — | OSM data isn't loaded at one of the samples | shown as today (less what the user acted on), and not cached |
 
-**Partial lines are about geometry, not confidence.** Consecutive boxes with the same status form
+**Partial lines are about geometry, not confidence.** Consecutive samples with the same status form
 **runs**. A line with matched runs and unmatched runs is **partial**: its status is `unmatched` (there is
 new data to offer), its unmatched runs are offered as new, and its matched runs are treated like an
 already-mapped feature.
@@ -769,7 +769,7 @@ interface ConflationResult {
   score: number;                      // feature score, 0–1
   partial: boolean;                   // LineString: some runs matched, some not
   candidates: ConflationCandidate[];  // sorted best first
-  boxes?: BoxMatch[];                 // LineString only: one entry per coverage box, in order
+  samples?: SampleMatch[];            // LineString only: one entry per sample, in order
   runs?: LineRun[];                   // LineString only: every run, in order along the line
 }
 
@@ -779,10 +779,10 @@ interface ConflationCandidate {
   measures: { distance: number; angle: number; overlap: number; intersects: boolean; tags: boolean };
 }
 
-interface BoxMatch {
-  coord: Vec2;                        // box center, world coordinates
+interface SampleMatch {
+  coord: Vec2;                        // where the sample is, world coordinates
   status: ConflationStatus;           // matched or unmatched
-  entityIDs: EntityID[];              // OSM features that matched this box, closest first
+  entityIDs: EntityID[];              // OSM features that matched this sample, closest first
   wayIDs: EntityID[];                 // for each feature, the way whose segment matched (what a run can join)
 }
 
@@ -827,11 +827,11 @@ its piece ID would round to a range of no length. A run next to a dropped sliver
 range, so acting on the run covers it too. A line acted on in full has no runs at all. The result's
 status is triaged from the runs that are left.
 
-**Cutting runs out of a line.** A run is cut from the original geometry, not rebuilt from box centers.
+**Cutting runs out of a line.** A run is cut from the original geometry, not rebuilt from samples.
 `CoverageBox` carries the segment `index` and parameter `t` of its center, so the start and end of a
 run map to exact positions on the source line.
 
-**Run boundaries are refined.** Boxes are about one sample spacing apart, so where two neighboring boxes
+**Run boundaries are refined.** Samples are about one sample spacing apart, so where two neighboring samples
 differ in status, the point where the status changes is found by testing points in between, halving the
 gap until it is under 10 cm (`BOUNDARY_METERS`; about 5 extra tests at 3 m spacing). Neighboring runs
 meet exactly at that boundary, with no gap. Where one side is matched, the boundary is its last (or
@@ -1135,7 +1135,7 @@ node to a junction 1.1 to 2.4 m away, and nothing else changed.
 stretch past that point isn't added. It's still in the run's range, so acting on the run settles
 it, and the run carries it (`LineRun.cutOffStart`, `cutOffEnd`, when it's 10 cm or more):
 `PixiLayerRapid` draws it like an already-mapped stretch when `showMatched` is on, and its samples
-in the debug view are yellow, not red (`BoxMatch.absorbed`). Before, that stretch was drawn
+in the debug view are yellow, not red (`SampleMatch.absorbed`). Before, that stretch was drawn
 nowhere, and which part of a short line could be seen changed with each accept nearby. (Making it a
 run of its own was considered: accepting the new run would leave it behind, to be matched again
 later, and a long one could come back as new.)
@@ -1447,13 +1447,13 @@ Later kinds of matching, beyond what's matched now (Steps 8 and later):
 
 `PixiLayerDebug`'s Microsoft-buildings check is gone; the area matcher (Step 8) replaces it. The
 debug layer now shows how conflation sees each enabled dataset that has conflation on:
-- across each coverage box, a line colored by status (green matched, red unmatched, gray unknown,
-  and yellow for a box that didn't match but isn't offered as new: absorbed into a matched run, or
-  in a stretch that a join cuts off, `BoxMatch.absorbed`), as far as it looks for OSM features to each side (the
+- across each sample, a line colored by status (green matched, red unmatched, gray unknown,
+  and yellow for a sample that didn't match but isn't offered as new: absorbed into a matched run, or
+  in a stretch that a join cuts off, `SampleMatch.absorbed`), as far as it looks for OSM features to each side (the
   largest `sameDist`, the result's `queryRadius`, so with one rule it's exactly the test). Its
-  direction comes from `BoxMatch.headings`: straight across the segment the sample is on, across
+  direction comes from `SampleMatch.headings`: straight across the segment the sample is on, across
   both segments for a sample on a vertex, and a circle for a stub, which looks all around. There's no
-  dot at the box itself (Dec 3 2026): the box is where its line crosses the source line, and a dot
+  dot at the sample itself (Dec 3 2026): the sample is where its line crosses the source line, and a dot
   there covered the line;
 - a translucent blue circle at each end of a line that looked for something to join
   (`ConflationResult.joinSearches`), as far as it looked, and a larger blue dot at every join it found.
@@ -1483,7 +1483,7 @@ A point or an area is matched as a whole (Dec 3 2026), so it gets:
 
 **It shows what's left to decide.** A feature that the user accepted or ignored has nothing drawn
 for it, and a line that they acted on part of has nothing drawn along that part: its samples are
-marked `BoxMatch.acted` (the ones that no remaining run covers, which takes in a sliver left beside
+marked `SampleMatch.acted` (the ones that no remaining run covers, which takes in a sliver left beside
 an acted stretch). Before Dec 1 2026 an accepted line kept its samples, now green because they
 matched the way that the accept had just made.
 

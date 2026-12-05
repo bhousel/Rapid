@@ -301,8 +301,8 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
         const result = conflation.getResult(line.ds, line.datum);
         const newRuns = (result?.runs ?? []).filter((r: any) => r.status === 'unmatched');
         const offered = newRuns.reduce((sum: number, r: any) => sum + (r.range[1] - r.range[0]), 0);
-        const samples = (result?.boxes ?? []).map((b: any) => (b.absorbed ? 'y' : b.status[0])).join('');
-        const matchedTo = [...new Set<string>((result?.boxes ?? []).flatMap((b: any) => b.wayIDs ?? []))]
+        const samples = (result?.samples ?? []).map((b: any) => (b.absorbed ? 'y' : b.status[0])).join('');
+        const matchedTo = [...new Set<string>((result?.samples ?? []).flatMap((b: any) => b.wayIDs ?? []))]
           .map(wayID => made.get(wayID)?.name ?? wayID).join(', ');
 
         if (offered <= 0) {

@@ -29,7 +29,7 @@ export const STATUS_COLORS: Record<ConflationStatus, number> = {
 const SHAPE_WIDTH = 3;
 
 
-/** Color for a sample that didn't match, but counts as already mapped (`BoxMatch.absorbed`) */
+/** Color for a sample that didn't match, but counts as already mapped (`SampleMatch.absorbed`) */
 export const ABSORBED_COLOR = 0xffcc00;   // yellow
 
 /** Marker color for join points */
@@ -102,7 +102,7 @@ type MarkerKind = ConflationStatus | 'join' | 'cut';
  *
  * **Match results**, the color of each test's shape: green matched, red unmatched, gray unknown (OSM
  * data isn't loaded there). Yellow instead, for a sample of a line that didn't match but isn't added
- * either (`BoxMatch.absorbed`): it's in a stretch too short to be new, beside an already-mapped one,
+ * either (`SampleMatch.absorbed`): it's in a stretch too short to be new, beside an already-mapped one,
  * or on the end of a run that goes on a little past the way it joins at a cut, which the join trims off.
  *
  * **Other details:**
@@ -119,7 +119,7 @@ type MarkerKind = ConflationStatus | 'join' | 'cut';
  *   that area covered of it. It's off while we try the percentage instead.)
  *
  * It shows what's left to decide: nothing for a feature that the user accepted or ignored, nor for
- * the stretch of a line that they did (`BoxMatch.acted`).
+ * the stretch of a line that they did (`SampleMatch.acted`).
  *
  * This is useful when tuning a dataset's matching rules.
  */
@@ -230,22 +230,22 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
         const prefix = `${this.layerID}-${ds.id}-${d.id}`;
         const r = result.queryRadius;
-        result.boxes?.forEach((box, i) => {
-          if (box.acted) return;   // in a stretch that the user accepted or ignored: no run covers it
+        result.samples?.forEach((sample, i) => {
+          if (sample.acted) return;   // in a stretch that the user accepted or ignored: no run covers it
 
-          const color = box.absorbed ? ABSORBED_COLOR : STATUS_COLORS[box.status];
+          const color = sample.absorbed ? ABSORBED_COLOR : STATUS_COLORS[sample.status];
           if (r) {
             // Where the sample looks for OSM features: to each side, across the line..
-            box.headings.forEach((heading, j) => {
+            sample.headings.forEach((heading, j) => {
               this._renderShape(`${prefix}-across${i}-${j}`, {
-                texture: SQUARE_TEXTURE, coord: box.coord, width: 2 * r, height: SHAPE_WIDTH * pixel,
+                texture: SQUARE_TEXTURE, coord: sample.coord, width: 2 * r, height: SHAPE_WIDTH * pixel,
                 rotation: heading + Math.PI / 2, color: color, alpha: SHAPE_OPACITY
               }, seenShapes);
             });
             // ..or all around, for a line too short to have a heading.
-            if (!box.headings.length) {
+            if (!sample.headings.length) {
               this._renderShape(`${prefix}-around${i}`, {
-                texture: CIRCLE_TEXTURE, coord: box.coord, width: 2 * r, height: 2 * r,
+                texture: CIRCLE_TEXTURE, coord: sample.coord, width: 2 * r, height: 2 * r,
                 rotation: 0, color: color, alpha: CIRCLE_ALPHA
               }, seenShapes);
             }
@@ -273,7 +273,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
           if (run.endJoin)   this._renderMarker(`${prefix}-run${i}-end`, projWorldToWgs84(run.endJoin.coord), 'join', frame, viewport);
         });
 
-        if (!result.boxes) {
+        if (!result.samples) {
           this._renderWhole(prefix, d, result, pixel, seenShapes, seenRings, frame, viewport);
         }
       }

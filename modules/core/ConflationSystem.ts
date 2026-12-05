@@ -205,11 +205,11 @@ export type ConflationStatus = 'matched' | 'unmatched' | 'unknown';
 
 /** Measures for one candidate pair (new feature, existing OSM feature). */
 export interface ConflationMeasures {
-  /** Mean distance over the boxes this candidate matched, in meters */
+  /** Mean distance over the samples this candidate matched, in meters */
   distance: number;
-  /** Mean heading difference over the boxes this candidate matched, in degrees */
+  /** Mean heading difference over the samples this candidate matched, in degrees */
   angle: number;
-  /** Share of the new feature's boxes that this candidate matched, 0–1 */
+  /** Share of the new feature's samples that this candidate matched, 0–1 */
   overlap: number;
   /** Whether the two geometries cross */
   intersects: boolean;
@@ -233,31 +233,31 @@ export interface ConflationCandidate {
   coord?: Vec2;
 }
 
-/** Triage of one coverage box along a new line. */
-export interface BoxMatch {
-  /** Box center, in world coordinates */
+/** Triage of one sample along a new line. */
+export interface SampleMatch {
+  /** Where the sample is, in world coordinates */
   coord: Vec2;
   /** `matched` or `unmatched` */
   status: ConflationStatus;
-  /** OSM features that matched this box at its status, closest first */
+  /** OSM features that matched this sample at its status, closest first */
   entityIDs: EntityID[];
   /** For each of `entityIDs`, the OSM way whose segment matched (the way that a run can join) */
   wayIDs: EntityID[];
   /**
-   * The directions of the line that this box was tested across, in radians: a target is looked for
-   * to each side, perpendicular to each. Usually one, the direction of the segment that the box is
+   * The directions of the line that this sample was tested across, in radians: a target is looked for
+   * to each side, perpendicular to each. Usually one, the direction of the segment that the sample is
    * on. Both segments' where it's on a vertex. None for a stub (a line too short to have a
    * direction), which is tested all around. The debug layer draws these.
    */
   headings: number[];
   /**
-   * Set on a box that didn't match on its own, but isn't offered as new either: it's in a stretch too
+   * Set on a sample that didn't match on its own, but isn't offered as new either: it's in a stretch too
    * short to be a run of its own, beside an already-mapped one (see `_lineRanges`), or in a stretch
    * that a join cuts off the end of a run (see `LineRun.cutOffStart`).
    */
   absorbed?: boolean;
   /**
-   * Set on a box in a stretch that the user already accepted or ignored, or in a sliver left
+   * Set on a sample in a stretch that the user already accepted or ignored, or in a sliver left
    * beside one that's too short to offer. No run covers it, so there's nothing left to decide
    * there, and the debug layer leaves it out.
    */
@@ -280,7 +280,7 @@ export interface ConflationRunProps extends GeoJSONProps {
   endJoin?: JoinPoint;
 }
 
-/** A maximal stretch of a new line whose boxes share a status. */
+/** A maximal stretch of a new line whose samples share a status. */
 export interface LineRun {
   /** `matched` or `unmatched`, or `unknown` for what's left of a line the user acted on before OSM data loaded there */
   status: ConflationStatus;
@@ -327,10 +327,10 @@ export interface ConflationResult {
   partial: boolean;
   /** Existing OSM features that may be the same, best first */
   candidates: ConflationCandidate[];
-  /** Lines: one entry per coverage box, in order along the line */
-  boxes?: BoxMatch[];
+  /** Lines: one entry per sample, in order along the line */
+  samples?: SampleMatch[];
   /**
-   * Lines: how far each box looks for targets, to each side of the line, in world units (the largest
+   * Lines: how far each sample looks for targets, to each side of the line, in world units (the largest
    * `sameDist` of the rules whose source conditions the line meets). Points: how far the point
    * looks, all around. The debug layer draws it.
    */
@@ -353,21 +353,21 @@ export interface ConflationResult {
 }
 
 
-/** A contiguous range of boxes that share a status (internal). */
-interface BoxRange {
+/** A contiguous range of samples that share a status (internal). */
+interface SampleRange {
   status: ConflationStatus;
-  start: number;   // first box index
-  end: number;     // last box index
+  start: number;   // first sample index
+  end: number;     // last sample index
 }
 
 /** Where one run ends and the next begins, along the source line (internal). */
 interface RunBoundary {
   pos: LinePosition;     // the boundary
-  match?: BoxMatch;      // what matched there, if one side is already mapped (its last or first matched point)
+  match?: SampleMatch;   // what matched there, if one side is already mapped (its last or first matched point)
 }
 
-/** The best match of one feature to one box, across all rules (internal). */
-interface BoxHit {
+/** The best match of one feature at one sample, across all rules (internal). */
+interface SampleHit {
   entityID: EntityID;   // the feature
   wayID: EntityID;      // the way that the segment is on
   distance: number;     // meters
@@ -376,7 +376,7 @@ interface BoxHit {
 
 /** Running totals for one candidate feature (internal). */
 interface FeatureTally {
-  count: number;        // boxes where it's the same
+  count: number;        // samples where it's the same
   distance: number;
   angle: number;
   wayIDs: Set<EntityID>;   // the feature's ways that matched (more than one for a multipolygon)
@@ -1200,10 +1200,10 @@ export class ConflationSystem extends AbstractSystem {
    * The segment index holds OSM ways; each one is resolved to the feature it represents
    * (`OsmWay.asFeature`), so an untagged multipolygon edge counts as its relation.
    *
-   * The source is sampled at points along its length, and each sample (coverage box) is triaged on
+   * The source is sampled at points along its length, and each sample is triaged on
    * its own: *matched* if some rule says a target feature is the same there (beside the line within
    * `sameDist`, heading the same way within `sameAngle`, and all the rule's conditions hold), and
-   * *unmatched* otherwise. Consecutive boxes with the same status form runs.
+   * *unmatched* otherwise. Consecutive samples with the same status form runs.
    *
    * "Beside" is measured across the line: along the perpendicular to the segment that the sample is
    * on, to where the target crosses it. A target that's only ahead of the line's end, or behind its
@@ -1247,7 +1247,7 @@ export class ConflationSystem extends AbstractSystem {
     // Samples are spaced by the smallest `sameDist`, so runs have that resolution.
     // Each query box reaches out to the largest `sameDist`, so every rule's targets are found.
     const spacing = Math.max(MIN_SAMPLE_METERS, Math.min(...rules.map(rule => rule.sameDist)));
-    const boxes = part.computeCoverage(spacing);
+    const samples = part.computeCoverage(spacing);
     const source = part.world!.outer!;
     const sourceMeters = geomPathLength(source) * metersPerWorld;
     const dist = geomLineDistances(source);
@@ -1259,7 +1259,7 @@ export class ConflationSystem extends AbstractSystem {
     // already accepted or ignored still drop out (e.g. right after a session is restored), so what's
     // left of the line is its runs, and accepting it doesn't add the accepted stretches again.
     // Slivers are dropped as they are for a triaged line, below.
-    if (!this._isLoaded(boxes.map(box => box.coord))) {
+    if (!this._isLoaded(samples.map(sample => sample.coord))) {
       const acted = rapid.actedRanges(dataID);
       if (!acted.length) {
         return { dataID: dataID, status: 'unknown', score: 0, partial: false, candidates: [] };
@@ -1292,7 +1292,7 @@ export class ConflationSystem extends AbstractSystem {
     const allowedBySome = new Map<EntityID, boolean>();        // by feature entityID
     const wayCoords = new Map<EntityID, Vec2[] | null>();      // by wayID; `null` if a node of the way is missing
     const tallies = new Map<EntityID, FeatureTally>();         // by feature entityID
-    const boxMatches: BoxMatch[] = [];
+    const sampleMatches: SampleMatch[] = [];
     const joinSearches: Vec2[] = [];                           // where something to join was looked for
 
     const coordOf = (nodeID: EntityID): Vec2 | undefined => {
@@ -1400,13 +1400,13 @@ export class ConflationSystem extends AbstractSystem {
     // count as the line itself, and the last `sameDist` of the line as already mapped.)
     // The line's direction at the position is that of the segment it's on (of both segments, on a
     // vertex): what's drawn there, not an average over a stretch of the line.
-    const hitsAt = (pos: LinePosition): Map<EntityID, BoxHit> => {
+    const hitsAt = (pos: LinePosition): Map<EntityID, SampleHit> => {
       const coord = pos.coord;
       const d = distOf(pos);
       const local = localAt(pos);    // the directions of the line's own segments there
       const bend = bendAt(d);        // how much the line's direction changes around the position, in degrees
       const atLineEnd = d <= endEpsilon || d >= dist.at(-1)! - endEpsilon;
-      const best = new Map<EntityID, BoxHit>();
+      const best = new Map<EntityID, SampleHit>();
       const query = {
         minX: coord[0] - queryR, minY: coord[1] - queryR,
         maxX: coord[0] + queryR, maxY: coord[1] + queryR
@@ -1475,7 +1475,7 @@ export class ConflationSystem extends AbstractSystem {
     };
 
     // Triages a position on the line by its best target features there.
-    const matchOf = (pos: LinePosition, best: Map<EntityID, BoxHit>): BoxMatch => {
+    const matchOf = (pos: LinePosition, best: Map<EntityID, SampleHit>): SampleMatch => {
       const hits = [...best.values()];
       const status: ConflationStatus = hits.length ? 'matched' : 'unmatched';
       hits.sort((a, b) => a.distance - b.distance);
@@ -1647,10 +1647,10 @@ export class ConflationSystem extends AbstractSystem {
       return isInReach ? wayID : undefined;
     };
 
-    for (const box of boxes) {
-      const best = hitsAt(box);
+    for (const sample of samples) {
+      const best = hitsAt(sample);
 
-      // Tally the candidates, then triage the box by its best target features.
+      // Tally the candidates, then triage the sample by its best target features.
       for (const h of best.values()) {
         const tally = tallies.get(h.entityID) ?? { count: 0, distance: 0, angle: 0, wayIDs: new Set<EntityID>() };
         tally.count++;
@@ -1659,7 +1659,7 @@ export class ConflationSystem extends AbstractSystem {
         tally.wayIDs.add(h.wayID);
         tallies.set(h.entityID, tally);
       }
-      boxMatches.push(matchOf(box, best));
+      sampleMatches.push(matchOf(sample, best));
     }
 
     // A line whose two ends would join one existing node, with nothing of the line left between the
@@ -1671,7 +1671,7 @@ export class ConflationSystem extends AbstractSystem {
     // The same goes for a line whose ends would join the two nodes of one segment of an OSM way,
     // within reach of that segment all along (`segmentBetween`): it's that segment, already mapped,
     // unless just one of its ends is at its node.
-    if (source.length >= 2 && boxMatches.every(match => match.status === 'unmatched')) {
+    if (source.length >= 2 && sampleMatches.every(match => match.status === 'unmatched')) {
       const startJoin = endJoinAt('start');
       const endJoin = endJoinAt('end');
       if (startJoin?.nodeID && endJoin?.nodeID) {
@@ -1692,20 +1692,20 @@ export class ConflationSystem extends AbstractSystem {
         if (mappedAs && isAtStart === isAtEnd) {
           const wayID = mappedAs;
           const entityID = featureOf(wayID)?.entity.id ?? wayID;
-          for (const match of boxMatches) {
+          for (const match of sampleMatches) {
             match.status = 'matched';
             match.entityIDs = [entityID];
             match.wayIDs = [wayID];
           }
-          tallies.set(entityID, { count: boxMatches.length, distance: (startMeters + endMeters) / 2 * boxMatches.length, angle: 0, wayIDs: new Set<EntityID>([wayID]) });
+          tallies.set(entityID, { count: sampleMatches.length, distance: (startMeters + endMeters) / 2 * sampleMatches.length, angle: 0, wayIDs: new Set<EntityID>([wayID]) });
           joinSearches.push(source[0], source.at(-1)!);   // what its two ends found is why it's already mapped
         }
       }
     }
 
-    // Score: the share of boxes that are already mapped.
-    const n = boxMatches.length;
-    const score = n ? boxMatches.filter(bm => bm.status === 'matched').length / n : 0;
+    // Score: the share of samples that are already mapped.
+    const n = sampleMatches.length;
+    const score = n ? sampleMatches.filter(bm => bm.status === 'matched').length / n : 0;
 
     // Candidates, with their measures.
     const candidates: ConflationCandidate[] = [];
@@ -1741,12 +1741,12 @@ export class ConflationSystem extends AbstractSystem {
       let boundary = found.get(i);
       if (boundary) return boundary;
 
-      const beforeStatus = boxMatches[i].status;
-      const afterStatus = boxMatches[i + 1].status;
-      let lo = distOf(boxes[i]);
-      let hi = distOf(boxes[i + 1]);
-      let loMatch = boxMatches[i];
-      let hiMatch = boxMatches[i + 1];
+      const beforeStatus = sampleMatches[i].status;
+      const afterStatus = sampleMatches[i + 1].status;
+      let lo = distOf(samples[i]);
+      let hi = distOf(samples[i + 1]);
+      let loMatch = sampleMatches[i];
+      let hiMatch = sampleMatches[i + 1];
 
       while ((hi - lo) * metersPerWorld > BOUNDARY_METERS) {
         const mid = (lo + hi) / 2;
@@ -1775,21 +1775,21 @@ export class ConflationSystem extends AbstractSystem {
     // Runs. A stretch is measured between its boundaries, not between its samples: one sample that
     // didn't match can stand for a few centimeters at the end of the line, or for several meters.
     const total = dist.at(-1)!;
-    const lengthOf = (range: BoxRange): number => {
+    const lengthOf = (range: SampleRange): number => {
       const start = (range.start > 0) ? distOf(boundaryAfter(range.start - 1).pos) : 0;
-      const end = (range.end < boxes.length - 1) ? distOf(boundaryAfter(range.end).pos) : total;
+      const end = (range.end < samples.length - 1) ? distOf(boundaryAfter(range.end).pos) : total;
       return (end - start) * metersPerWorld;
     };
-    const ranges = this._lineRanges(boxMatches, lengthOf, spacing);
+    const ranges = this._lineRanges(sampleMatches, lengthOf, spacing);
     for (const range of ranges) {
       for (let i = range.start; i <= range.end; i++) {
-        if (boxMatches[i].status !== range.status) boxMatches[i].absorbed = true;
+        if (sampleMatches[i].status !== range.status) sampleMatches[i].absorbed = true;
       }
     }
     const boundaries = ranges.slice(0, -1).map(range => boundaryAfter(range.end));   // `boundaries[i]` is between `ranges[i]` and `ranges[i + 1]`
 
     const toWgs84 = (coords: Vec2[]) => coords.map(coord => projWorldToWgs84(coord));
-    const lineWayOf = (match: BoxMatch | undefined): EntityID | undefined =>
+    const lineWayOf = (match: SampleMatch | undefined): EntityID | undefined =>
       match?.wayIDs.find(wayID => features.get(wayID)?.geometry === 'line');
 
     // The stretches of the line that the user already accepted or ignored are left out of the runs,
@@ -1801,10 +1801,10 @@ export class ConflationSystem extends AbstractSystem {
 
     // Marks the samples in a stretch that a join cuts off (between two distances along the line).
     const markCutOff = (from: number, to: number): void => {
-      boxes.forEach((box, i) => {
-        const d = distOf(box);
-        if (d >= from && d <= to && boxMatches[i].status === 'unmatched') {
-          boxMatches[i].absorbed = true;
+      samples.forEach((sample, i) => {
+        const d = distOf(sample);
+        if (d >= from && d <= to && sampleMatches[i].status === 'unmatched') {
+          sampleMatches[i].absorbed = true;
         }
       });
     };
@@ -1814,8 +1814,8 @@ export class ConflationSystem extends AbstractSystem {
     ranges.forEach((range, i) => {
       const prev = ranges[i - 1];
       const next = ranges[i + 1];
-      const start = boundaries[i - 1]?.pos ?? boxes[range.start];
-      const end = boundaries[i]?.pos ?? boxes[range.end];
+      const start = boundaries[i - 1]?.pos ?? samples[range.start];
+      const end = boundaries[i]?.pos ?? samples[range.end];
       const whole: [number, number] = [fracOf(start), fracOf(end)];
 
       for (const piece of subtractRanges(whole, acted)) {
@@ -1904,10 +1904,10 @@ export class ConflationSystem extends AbstractSystem {
     // The samples outside them are in the stretches acted on, or in a sliver beside one that was
     // too short to offer. (A sample right where a run begins or ends still belongs to the run.)
     if (acted.length) {
-      boxes.forEach((box, i) => {
-        const at = fracOf(box);
+      samples.forEach((sample, i) => {
+        const at = fracOf(sample);
         const isInRun = runs.some(run => at >= run.range[0] && at <= run.range[1]);
-        if (!isInRun) boxMatches[i].acted = true;
+        if (!isInRun) sampleMatches[i].acted = true;
       });
     }
 
@@ -1935,7 +1935,7 @@ export class ConflationSystem extends AbstractSystem {
       score: score,
       partial: statuses.has('matched') && statuses.size > 1,
       candidates: candidates,
-      boxes: boxMatches,
+      samples: sampleMatches,
       queryRadius: queryR,
       joinRadius: geoMetersToWorld(endJoinMeters, lat),
       joinSearches: joinSearches,
@@ -2201,23 +2201,23 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Groups consecutive boxes with the same status into ranges.
+   * Groups consecutive samples with the same status into ranges.
    * A stretch shorter than `minLength` that isn't already mapped, next to an already-mapped one,
    * is treated as already mapped. These are usually misalignment noise at the ends of a match,
    * and a gap that short is closed by the join of whatever continues from it.
-   * @param boxMatches - Triage for each box
+   * @param sampleMatches - Triage for each sample
    * @param lengthOf - Returns the length of a range's stretch of the line, in meters
    * @param minLength - Minimum length of a stretch that isn't already mapped, in meters
    * @return The ranges, in order
    */
   protected _lineRanges(
-    boxMatches: BoxMatch[],
-    lengthOf: (range: BoxRange) => number,
+    sampleMatches: SampleMatch[],
+    lengthOf: (range: SampleRange) => number,
     minLength: number
-  ): BoxRange[] {
-    const group = (statusOf: (i: number) => ConflationStatus): BoxRange[] => {
-      const ranges: BoxRange[] = [];
-      for (let i = 0; i < boxMatches.length; i++) {
+  ): SampleRange[] {
+    const group = (statusOf: (i: number) => ConflationStatus): SampleRange[] => {
+      const ranges: SampleRange[] = [];
+      for (let i = 0; i < sampleMatches.length; i++) {
         const status = statusOf(i);
         const last = ranges.at(-1);
         if (last?.status === status) {
@@ -2229,7 +2229,7 @@ export class ConflationSystem extends AbstractSystem {
       return ranges;
     };
 
-    const ranges = group(i => boxMatches[i].status);
+    const ranges = group(i => sampleMatches[i].status);
     if (ranges.length < 2) return ranges;
 
     const absorbed = new Set<number>();
@@ -2245,7 +2245,7 @@ export class ConflationSystem extends AbstractSystem {
     }
 
     if (!absorbed.size) return ranges;
-    return group(i => (absorbed.has(i) ? 'matched' : boxMatches[i].status));
+    return group(i => (absorbed.has(i) ? 'matched' : sampleMatches[i].status));
   }
 
 }
@@ -2287,7 +2287,7 @@ function pointDistance(point: Vec2, feature: ConflationTarget, graph: Graph): { 
 
 
 /**
- * Returns the point at a position along a line (a box center, or a run boundary).
+ * Returns the point at a position along a line (a sample, or a run boundary).
  * @param source - The line, in world coordinates
  * @param pos - The position: a segment index, and how far along it
  * @return World coordinate
@@ -2300,7 +2300,7 @@ function positionOf(source: Vec2[], pos: { index: number; t: number }): Vec2 {
 
 
 /**
- * Cuts the stretch of a line between two positions along it (box centers, or run boundaries).
+ * Cuts the stretch of a line between two positions along it (samples, or run boundaries).
  * @param source - The line, in world coordinates
  * @param from - The position where the stretch starts
  * @param to - The position where the stretch ends
