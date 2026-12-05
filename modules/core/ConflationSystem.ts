@@ -1084,28 +1084,28 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Whether a target feature meets the target conditions of a rule, or is of a kind that an end
-   * may join (geometry and props).
-   * @param target - The rule's target side, or the kind of line (see `END_JOIN_KINDS`)
+   * Whether a target feature meets the conditions of one side (geometry and props): a rule's
+   * target side, or a kind of line that an end may join.
+   * @param side - The rule's target side, or the kind of line (see `END_JOIN_KINDS`)
    * @param feature - The target feature (see `ConflationTarget`)
-   * @return `true` if the feature is the kind of target the rule is about
+   * @return `true` if the feature meets all of the side's conditions
    */
-  protected _targetAllowed(target: ConflationSide, feature: ConflationTarget): boolean {
-    if (!TARGET_GEOMETRY[target.geometry].includes(feature.geometry)) return false;
-    return PropMatcher.matchAll(this._propMatchers(target), feature.tags);
+  protected _meetsSide(side: ConflationSide, feature: ConflationTarget): boolean {
+    if (!TARGET_GEOMETRY[side.geometry].includes(feature.geometry)) return false;
+    return PropMatcher.matchAll(this._propMatchers(side), feature.tags);
   }
 
 
   /**
-   * Whether a target feature meets a rule's target conditions, and agrees with the source on `sameKeys`.
+   * Whether a target feature meets a rule's target side (`_meetsSide`), and agrees with the source on `sameKeys`.
    * To be the same thing as the target, a rule with `samePreset` needs the same kind too (see `_isSameKind`).
    * @param rule - The rule
    * @param feature - The target feature (see `ConflationTarget`)
    * @param sourceTags - The source feature's tags, after the data mapping
    * @return `true` if the rule's conditions on tags allow the two to be the same thing
    */
-  protected _targetAgrees(rule: ConflationRule, feature: ConflationTarget, sourceTags: Record<string, unknown>): boolean {
-    if (!this._targetAllowed(rule.target, feature)) return false;
+  protected _tagsAgree(rule: ConflationRule, feature: ConflationTarget, sourceTags: Record<string, unknown>): boolean {
+    if (!this._meetsSide(rule.target, feature)) return false;
 
     for (const k of rule.sameKeys ?? []) {
       const sourceVal = sourceTags[k];
@@ -1343,7 +1343,7 @@ export class ConflationSystem extends AbstractSystem {
       const entityID = feature.entity.id;
       let reach = joinReaches.get(entityID);
       if (reach === undefined) {
-        reach = kinds.some(kind => this._targetAllowed(kind, feature)) ? END_JOIN_METERS : -1;
+        reach = kinds.some(kind => this._meetsSide(kind, feature)) ? END_JOIN_METERS : -1;
         joinReaches.set(entityID, reach);
       }
       return reach;
@@ -1356,11 +1356,11 @@ export class ConflationSystem extends AbstractSystem {
 
     // Whether this target's tags let the rule `active[r]` say it's the same thing as the line: the
     // rule's target conditions and `sameKeys` (cached).
-    const ruleAgrees = (r: number, feature: OsmFeature): boolean => {
+    const tagsAgree = (r: number, feature: OsmFeature): boolean => {
       const key = `${r}:${feature.entity.id}`;
       let ok = agrees.get(key);
       if (ok === undefined) {
-        ok = this._targetAgrees(active[r], feature, sourceTags);
+        ok = this._tagsAgree(active[r], feature, sourceTags);
         agrees.set(key, ok);
       }
       return ok;
@@ -1369,7 +1369,7 @@ export class ConflationSystem extends AbstractSystem {
     // Whether the rule `active[r]` allows this target to be the same thing as the line: all of the
     // above, and the same kind of thing if the rule has `samePreset` (cached).
     const ruleAllows = (r: number, feature: OsmFeature): boolean => {
-      if (!ruleAgrees(r, feature)) return false;
+      if (!tagsAgree(r, feature)) return false;
       if (!active[r].samePreset) return true;
 
       const entityID = feature.entity.id;
@@ -1640,7 +1640,7 @@ export class ConflationSystem extends AbstractSystem {
       // Only a way whose tags some rule would take for the line's: a line may join a way that it
       // could never be (a sidewalk beside a short path, with an end at each end of it).
       const feature = featureOf(wayID);
-      if (!feature || !active.some((rule, r) => ruleAgrees(r, feature))) return undefined;
+      if (!feature || !active.some((rule, r) => tagsAgree(r, feature))) return undefined;
 
       const segment = [startJoin.coord, endJoin.coord];
       const isInReach = coords.every(c => (vecProject(c, segment)?.distance ?? Infinity) * metersPerWorld <= queryMeters);
@@ -2013,7 +2013,7 @@ export class ConflationSystem extends AbstractSystem {
 
       // Most of what's near an area is something that no rule allows. That's known from its tags,
       // before any geometry.
-      const allowing = active.filter(rule => this._targetAgrees(rule, feature, sourceTags) && (!rule.samePreset || isSameKind(feature)));
+      const allowing = active.filter(rule => this._tagsAgree(rule, feature, sourceTags) && (!rule.samePreset || isSameKind(feature)));
       if (!allowing.length) continue;
 
       const target = graph.geometry(feature.entity).parts
@@ -2131,7 +2131,7 @@ export class ConflationSystem extends AbstractSystem {
 
       // Most of what's near a point is something that no rule allows. That's known from its tags,
       // before any geometry.
-      const allowing = active.filter(rule => this._targetAgrees(rule, feature, sourceTags) && (!rule.samePreset || isSameKind(feature)));
+      const allowing = active.filter(rule => this._tagsAgree(rule, feature, sourceTags) && (!rule.samePreset || isSameKind(feature)));
       if (!allowing.length) continue;
 
       const measured = pointDistance(point, feature, graph);
