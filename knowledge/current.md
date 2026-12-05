@@ -53,7 +53,7 @@ follow-ups" in `backlog/rendering.md`, for Bryan to pick. Nothing is active.
 Top priority. Design: [`design/conflation-system.md`](../design/conflation-system.md), with
 [`design/dataset-flow.md`](../design/dataset-flow.md) for the whole flow of a dataset. Guiding use
 case: *accept the part of the sidewalk that is missing, and join it to the part that exists.*
-Everything since Nov 30 is on `conflation-followups` (64 commits by Dec 4, the last 15 not pushed;
+Everything since Nov 30 is on `conflation-followups` (81 commits by Dec 5, the last 32 not pushed;
 Bryan, Dec 2: not ready for the PR, still iterating on "bring your own data" and conflation). Dec 4
 went to big datasets and startup: streaming a file in a worker, memory, loading only where the map
 is, NSI in idle tasks, and retrying a lost startup request. Dec 5: a sharpen pass made it simpler

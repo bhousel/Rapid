@@ -109,8 +109,8 @@ Only MapWithAI's datasets do (`fbRoads`, `msBuildings`, and the walkthrough's); 
 arrive as GeoJSON and can be matched already. Looked at Dec 2 2026, when autoconnect was retired
 (which didn't need this: the joins on accept apply to unmatched datasets too). Not started, and
 not worth much time: Bryan expects Meta to shut the roads service down at some point.
-- **The code is the small part.** `ConflationSystem` reads a source's geometry and tags in four
-  places (`_compute`, `_cellsOf`, `_makeRunData`), and for an `OsmWay` they'd come from the
+- **The code is the small part.** `ConflationSystem` reads a source's geometry and tags in three
+  places (`_compute`, `_cellsOf`, `_makePieces`), and for an `OsmWay` they'd come from the
   service's graph (`mapwithai.graph(ds.id).geometry(way)`, `way.tags`). `PixiLayerRapid` already
   asks for a result for each fbRoads line. A run's piece would be GeoJSON, accepted as new nodes,
   and connected by the joins on accept.

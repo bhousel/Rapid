@@ -100,8 +100,8 @@ All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not rea
   98. On the way: a table of join rules per dataset was built and removed the same day (its
   crossing rows filtered nothing), and the conflation's end joins went with step 4: a run has a
   join only where it was cut. The crossing ways fix no longer reuses nodes so that two ways share a
-  segment, and the conflation's lists for "a path" and "a road" are `END_JOIN_KINDS` (Bryan:
-  "network" means a route in OSM).
+  segment, and "a path" and "a road" are kinds, not networks (Bryan: "network" means a route in OSM; the
+  lists are `endJoinKind` in `lib/end_join.ts` since Dec 5).
 - **Validators take options** (Dec 2, `design/validation-system.md`, "Options") —
   `validateX(context, options?)`, plain data, fixed when the validator is made. `almost_junction`
   (`reachDist`, `sameKind`), `close_nodes`, `crossing_ways`, `unsquare_way` (the user's threshold,

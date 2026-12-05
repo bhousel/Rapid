@@ -106,7 +106,7 @@ The driving use case is **conflation**: take arbitrary data from an external sou
 
 (There is hacky proof-of-concept code in `PixiLayerDebug` already doing the building case; Step 3 makes it real.)
 
-**Minkowski sum vs. offset curves vs. coverage boxes.** A mathematically exact buffer is the Minkowski sum of the geometry with a disk. We don't need exactness — we need *speed*. Neither Turf nor JTS actually compute a Minkowski convolution: `@turf/buffer` wraps `jsts`, and JTS `BufferOp` is an offset-curve + noding + polygonization pipeline (the same family as `PIXI.buildLine`, which we already repurpose in `lineToPoly` for halos). For conflation we go simpler still: **cover the geometry in boxes** (a quantization), the same trick the rope-label placement uses (`getLineSegments` in `PixiLayerLabels`).
+**Minkowski sum vs. offset curves vs. coverage boxes.** A mathematically exact buffer is the Minkowski sum of the geometry with a disk. We don't need exactness — we need *speed*. Neither Turf nor JTS actually compute a Minkowski convolution: `@turf/buffer` wraps `jsts`, and JTS `BufferOp` is an offset-curve + noding + polygonization pipeline (the same family as `PIXI.buildLine`, which Rapid once repurposed in `lineToPoly` for halos; `geomStrokeOutline` does that now). For conflation we go simpler still: **cover the geometry in boxes** (a quantization), the same trick the rope-label placement uses (`geomLineSegments`).
 
 **Buffer representation is per geometry type** — don't force everything into box-fills:
 

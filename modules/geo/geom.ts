@@ -61,7 +61,6 @@ export function geomPositionAlong(coords: Vec2[], dist: number[], d: number): Li
 }
 
 
-
 /**
  * Returns positions evenly spaced along the whole of a line, at most `step` apart, including both
  * ends. The spacing doesn't depend on where the vertices are, so a curve drawn with many short
@@ -87,6 +86,7 @@ export function geomSamplesAlong(coords: Vec2[], dist: number[], step: number): 
   }
   return positions;
 }
+
 
 /**
  * Returns the heading of a line around a distance along it: the direction from the point half a
@@ -142,7 +142,7 @@ export interface LineSegment {
 /**
  * Walks a line and breaks it up into segments containing evenly-spaced positions
  * that share a heading.  Used to position things along a line — oneway arrows,
- * sided markers, or (historically) rope-label placement boxes.
+ * sided markers, or the positions of rope labels.
  * For example:
  * ```
  *   a --- b       [{ coords: [>,>,>,>], angle: 0     },
