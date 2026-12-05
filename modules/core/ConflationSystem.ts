@@ -253,7 +253,7 @@ export interface SampleMatch {
   /**
    * Set on a sample that didn't match on its own, but isn't offered as new either: it's in a stretch too
    * short to be a run of its own, beside an already-mapped one (see `_lineRanges`), or in a stretch
-   * that a join cuts off the end of a run (see `LineRun.cutOffStart`).
+   * that a join trims off the end of a run (see `LineRun.trimmedStart`).
    */
   absorbed?: boolean;
   /**
@@ -300,13 +300,13 @@ export interface LineRun {
   /** Set when the end of this run meets an already-mapped stretch (see `startJoin`) */
   endJoin?: JoinPoint;
   /**
-   * The stretch that `startJoin` cuts off the start of this run (WGS84), if it's more than a few
+   * The stretch that `startJoin` trims off the start of this run (WGS84), if it's more than a few
    * centimeters: the run is trimmed to end where it joins. It's in the run's `range`, so acting on
    * the run settles it, but not in `coords`: it isn't added when the run is accepted.
    */
-  cutOffStart?: Vec2[];
-  /** The stretch that `endJoin` cuts off the end of this run (see `cutOffStart`) */
-  cutOffEnd?: Vec2[];
+  trimmedStart?: Vec2[];
+  /** The stretch that `endJoin` trims off the end of this run (see `trimmedStart`) */
+  trimmedEnd?: Vec2[];
   /**
    * A data element for just this stretch, so it can be drawn, selected, accepted and ignored on its own.
    * Its data ID is `pieceID(dataID, range)`. Every run has one, unless it is the source line itself
@@ -1682,8 +1682,8 @@ export class ConflationSystem extends AbstractSystem {
 
         let mappedAs: EntityID | undefined;   // the way that the line is already mapped as
         if (startJoin.nodeID === endJoin.nodeID) {
-          const from = geomPathLength(source) - cutDistance([...source].reverse(), startJoin.coord);
-          const to = cutDistance(source, endJoin.coord);
+          const from = geomPathLength(source) - trimDistance([...source].reverse(), startJoin.coord);
+          const to = trimDistance(source, endJoin.coord);
           if ((to - from) * metersPerWorld < BOUNDARY_METERS) mappedAs = startJoin.wayID;
         } else {
           mappedAs = segmentBetween(source, startJoin, endJoin);
@@ -1794,13 +1794,13 @@ export class ConflationSystem extends AbstractSystem {
 
     // The stretches of the line that the user already accepted or ignored are left out of the runs,
     // so they drop out even when the line matches again afterward (it now matches what was accepted).
-    // A run cut this way doesn't join anything where it was cut, and a sliver left over shorter than
+    // A run that loses a stretch this way doesn't join anything there, and a sliver left over shorter than
     // the sample spacing is dropped, like the short runs in `_lineRanges`.
     const fracOf = (pos: { index: number; t: number }) => (total > 0 ? distOf(pos) / total : 0);
     const acted = rapid.actedRanges(dataID);
 
-    // Marks the samples in a stretch that a join cuts off (between two distances along the line).
-    const markCutOff = (from: number, to: number): void => {
+    // Marks the samples in a stretch that a join trims off (between two distances along the line).
+    const markTrimmed = (from: number, to: number): void => {
       samples.forEach((sample, i) => {
         const d = distOf(sample);
         if (d >= from && d <= to && sampleMatches[i].status === 'unmatched') {
@@ -1855,8 +1855,8 @@ export class ConflationSystem extends AbstractSystem {
         // that both join one junction. Accepting that would add a loop, or nothing at all. The
         // end farther from what it joins gives up its join.
         if (run.startJoin && run.endJoin) {
-          const from = geomPathLength(coords) - cutDistance([...coords].reverse(), run.startJoin.coord);
-          const to = cutDistance(coords, run.endJoin.coord);
+          const from = geomPathLength(coords) - trimDistance([...coords].reverse(), run.startJoin.coord);
+          const to = trimDistance(coords, run.endJoin.coord);
           if ((to - from) * metersPerWorld < BOUNDARY_METERS) {
             if (vecLength(coords[0], run.startJoin.coord) > vecLength(coords.at(-1)!, run.endJoin.coord)) {
               delete run.startJoin;
@@ -1869,24 +1869,24 @@ export class ConflationSystem extends AbstractSystem {
         // Trim the run to its joins: it ends at the point on the source line nearest each join.
         // The extension above, or a join that snapped to a nearby node, can otherwise leave the run
         // reaching past where it connects (e.g. around a corner), which would add a hook on accept.
-        // What a join cuts off stays in the run's range, and is kept to be drawn: it's the part of the
+        // What a join trims off stays in the run's range, and is kept to be drawn: it's the part of the
         // line that won't be added. Its samples aren't offered as new, whatever they matched.
         if (run.endJoin) {
           const kept = trimEnd(coords, run.endJoin.coord);
-          const cutOff = cutOffOf(coords, kept);
-          if (cutOff && geomPathLength(cutOff) * metersPerWorld >= BOUNDARY_METERS) {
-            run.cutOffEnd = toWgs84(cutOff);
-            markCutOff(distOf(pieceStart) + geomPathLength(kept) + endEpsilon, distOf(pieceEnd) + endEpsilon);
+          const trimmedOff = trimmedPart(coords, kept);
+          if (trimmedOff && geomPathLength(trimmedOff) * metersPerWorld >= BOUNDARY_METERS) {
+            run.trimmedEnd = toWgs84(trimmedOff);
+            markTrimmed(distOf(pieceStart) + geomPathLength(kept) + endEpsilon, distOf(pieceEnd) + endEpsilon);
           }
           coords = kept;
         }
         if (run.startJoin) {
           const reversed = [...coords].reverse();
           const kept = trimStart(coords, run.startJoin.coord);
-          const cutOff = cutOffOf(reversed, [...kept].reverse());
-          if (kept !== coords && cutOff && geomPathLength(cutOff) * metersPerWorld >= BOUNDARY_METERS) {
-            run.cutOffStart = toWgs84(cutOff.reverse());
-            markCutOff(distOf(pieceStart) - endEpsilon, distOf(pieceStart) + geomPathLength(cutOff) - endEpsilon);
+          const trimmedOff = trimmedPart(reversed, [...kept].reverse());
+          if (kept !== coords && trimmedOff && geomPathLength(trimmedOff) * metersPerWorld >= BOUNDARY_METERS) {
+            run.trimmedStart = toWgs84(trimmedOff.reverse());
+            markTrimmed(distOf(pieceStart) - endEpsilon, distOf(pieceStart) + geomPathLength(trimmedOff) - endEpsilon);
           }
           coords = kept;
         }
@@ -2323,19 +2323,19 @@ function subLine(source: Vec2[], from: { index: number; t: number }, to: { index
 
 
 /**
- * Finds where to cut a line so it ends near `point`: walking back from the line's end, the first place
+ * Finds where to trim a line so it ends near `point`: walking back from the line's end, the first place
  * where the line stops getting closer to `point`. That's not always the point on the line nearest to
- * it: a run that leaves a node and comes back to it passes the node twice, and its end must be cut on
- * its way back, not on its way out.
+ * it: a run that leaves a node and comes back to it passes the node twice, and its end must be trimmed
+ * on its way back, not on its way out.
  * @param coords - The line, in world coordinates
- * @param point - The point to cut near
- * @return The index of the end of the segment to cut in, and the point to cut at
+ * @param point - The point to trim near
+ * @return The index of the end of the segment to trim in, and the point to trim at
  */
-function cutFromEnd(coords: Vec2[], point: Vec2): { index: number; point: Vec2 } | undefined {
+function trimPoint(coords: Vec2[], point: Vec2): { index: number; point: Vec2 } | undefined {
   for (let i = coords.length - 1; i > 0; i--) {
     const closest = vecProject(point, [coords[i - 1], coords[i]]);
     if (!closest) continue;   // a segment with no length
-    // Still getting closer at the segment's start, so the cut is further back.
+    // Still getting closer at the segment's start, so the trim is further back.
     if (i > 1 && vecEqual(closest.point, coords[i - 1], 1e-12)) continue;
     return { index: i, point: closest.point };
   }
@@ -2344,12 +2344,12 @@ function cutFromEnd(coords: Vec2[], point: Vec2): { index: number; point: Vec2 }
 
 
 /**
- * Returns the stretch that trimming a line's end cut off.
+ * Returns the stretch that trimming a line's end took off.
  * @param coords - The line before it was trimmed
  * @param kept - The line after (from `trimEnd`)
- * @return The stretch from where `kept` ends to where `coords` ends, or `undefined` if nothing was cut off
+ * @return The stretch from where `kept` ends to where `coords` ends, or `undefined` if nothing was trimmed off
  */
-function cutOffOf(coords: Vec2[], kept: Vec2[]): Vec2[] | undefined {
+function trimmedPart(coords: Vec2[], kept: Vec2[]): Vec2[] | undefined {
   if (kept === coords || !kept.length) return undefined;
   const last = kept.at(-1)!;
   const rest = coords.slice(kept.length - 1);
@@ -2359,41 +2359,41 @@ function cutOffOf(coords: Vec2[], kept: Vec2[]): Vec2[] | undefined {
 
 
 /**
- * Returns how far along a line `cutFromEnd` would cut it.
+ * Returns how far along a line `trimPoint` would trim it.
  * @param coords - The line, in world coordinates
- * @param point - The point to cut near
- * @return The distance from the line's start to the cut, in world units (the line's length if it can't be cut)
+ * @param point - The point to trim near
+ * @return The distance from the line's start to the trim, in world units (the line's length if it can't be trimmed)
  */
-function cutDistance(coords: Vec2[], point: Vec2): number {
-  const cut = cutFromEnd(coords, point);
-  if (!cut) return geomPathLength(coords);
-  return geomPathLength([...coords.slice(0, cut.index), cut.point]);
+function trimDistance(coords: Vec2[], point: Vec2): number {
+  const trim = trimPoint(coords, point);
+  if (!trim) return geomPathLength(coords);
+  return geomPathLength([...coords.slice(0, trim.index), trim.point]);
 }
 
 
 /**
- * Cuts a line so it ends at `point`, projected onto its last stretch (see `cutFromEnd`).
- * Leaves the line as it is if cutting would leave nothing of it.
+ * Trims a line so it ends at `point`, projected onto its last stretch (see `trimPoint`).
+ * Leaves the line as it is if trimming would leave nothing of it.
  * @param coords - The line, in world coordinates
- * @param point - The point to cut at
+ * @param point - The point to trim at
  * @return The trimmed line, in world coordinates
  */
 function trimEnd(coords: Vec2[], point: Vec2): Vec2[] {
-  const cut = cutFromEnd(coords, point);
-  if (!cut) return coords;
-  const trimmed = coords.slice(0, cut.index);   // the points before the cut segment's end
-  if (!vecEqual(trimmed.at(-1)!, cut.point, 1e-9)) {
-    trimmed.push(cut.point);
+  const trim = trimPoint(coords, point);
+  if (!trim) return coords;
+  const trimmed = coords.slice(0, trim.index);   // the points before the trimmed segment's end
+  if (!vecEqual(trimmed.at(-1)!, trim.point, 1e-9)) {
+    trimmed.push(trim.point);
   }
   return (trimmed.length >= 2 && geomPathLength(trimmed) > 0) ? trimmed : coords;
 }
 
 
 /**
- * Cuts a line so it starts at `point`, projected onto its first stretch (see `cutFromEnd`).
- * Leaves the line as it is if cutting would leave nothing of it.
+ * Trims a line so it starts at `point`, projected onto its first stretch (see `trimPoint`).
+ * Leaves the line as it is if trimming would leave nothing of it.
  * @param coords - The line, in world coordinates
- * @param point - The point to cut at
+ * @param point - The point to trim at
  * @return The trimmed line, in world coordinates
  */
 function trimStart(coords: Vec2[], point: Vec2): Vec2[] {
@@ -2440,14 +2440,14 @@ function absorbSlivers(runs: LineRun[], slivers: Array<[number, number]>): void 
 
 /**
  * Removes ranges from a range, leaving the pieces that none of them cover.
- * Pieces that aren't cut keep their exact ends.
+ * Pieces that nothing is removed from keep their exact ends.
  * @param range - The range, `[start, end]`
- * @param cuts - The ranges to remove
+ * @param removed - The ranges to remove
  * @return The pieces left, in order
  */
-function subtractRanges(range: [number, number], cuts: Array<[number, number]>): Array<[number, number]> {
+function subtractRanges(range: [number, number], removed: Array<[number, number]>): Array<[number, number]> {
   let pieces: Array<[number, number]> = [range];
-  for (const [c0, c1] of cuts) {
+  for (const [c0, c1] of removed) {
     pieces = pieces.flatMap(([p0, p1]): Array<[number, number]> => {
       if (c1 <= p0 || c0 >= p1) return [[p0, p1]];
       const left: Array<[number, number]> = (c0 > p0) ? [[p0, c0]] : [];

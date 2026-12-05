@@ -413,8 +413,8 @@ describe('actionRapidAcceptFeature, joining what it adds', () => {
     });
 
     it('joins the ends first: an end that was put on a way doesn\'t cross it', () => {
-      // The line starts about 30 cm past the road, so its start joins the road (the join cuts those
-      // 30 cm off: see `LineRun.cutOffStart`, the piece it's accepted as starts on the road).
+      // The line starts about 30 cm past the road, so its start joins the road (the join trims those
+      // 30 cm off: see `LineRun.trimmedStart`, the piece it's accepted as starts on the road).
       const coord = Rapid.sdk.projWgs84ToWorld([0, 0]);
       const piece = lineOf([[0, 0], [0.0003, 0]], footway, { startJoin: { wayID: 'w1', coord: coord, edge: ['n1', 'n2'] } });
       const { graph, way } = acceptLine(piece);

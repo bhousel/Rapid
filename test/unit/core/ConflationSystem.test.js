@@ -1578,7 +1578,7 @@ describe('ConflationSystem', () => {
       assert.deepEqual(result.runs[0].range, [0, 1]);
       assert.notInclude(result.samples.map(b => b.status), 'matched');
       assert.strictEqual(result.runs[0].endJoin?.nodeID, w1.nodes[1]);   // its end joins the corner
-      assert.isUndefined(result.runs[0].cutOffEnd);
+      assert.isUndefined(result.runs[0].trimmedEnd);
     });
 
     it('a mapped stretch begins beside where the way does, not where the line comes within reach of it', () => {
@@ -1830,7 +1830,7 @@ describe('ConflationSystem', () => {
       assert.isBelow(meters(a.runs[0].coords[0], loc(0, 0)), 0.01);   // and it isn't trimmed to that join either
     });
 
-    it('what goes past the way that an end joins is cut off when the line is accepted', () => {
+    it('what goes past the way that an end joins is trimmed off when the line is accepted', () => {
       // A new crossing runs over an OSM sidewalk and stops 1.5 m past it. Its end joins the sidewalk
       // there, so that last 1.5 m isn't added.
       setupAccept();
@@ -1841,7 +1841,7 @@ describe('ConflationSystem', () => {
       const run = withEndJoins(x).runs[0];
       assert.deepEqual(run.range, [0, 1]);
       assert.strictEqual(run.endJoin?.wayID, 'w1');
-      assert.isUndefined(run.cutOffEnd);   // (the run is the whole line until then)
+      assert.isUndefined(run.trimmedEnd);   // (the run is the whole line until then)
 
       const way = accept(x);
       const last = editor.stable.graph.entity(way.nodes.at(-1));

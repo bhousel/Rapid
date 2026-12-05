@@ -1043,8 +1043,8 @@ When conflation is on for a dataset:
   selected, accepted and ignored on its own. That includes an already-mapped run (when `showMatched`
   is on): until November 3, 2026 it was bound to the whole line, so Add put in the whole line on top of
   what was mapped and accepted, and Ignore hid the line's new stretches too.
-- With `showMatched` on, what a run's joins cut off its ends is drawn too, styled like an
-  already-mapped stretch and bound to the run's data (see "What a join at a cut cuts off"). So every part of
+- With `showMatched` on, what a run's joins trim off its ends is drawn too, styled like an
+  already-mapped stretch and bound to the run's data (see "What a join at a cut trims off"). So every part of
   a line can be seen then, whatever was accepted around it.
 - Already-mapped areas and points are hidden the same way (each is matched as a whole).
 
@@ -1131,9 +1131,9 @@ node on the crossing 1.1 m from the junction where the crossing meets the mapped
 lines around Albany (571 joins of new runs, about 190 of them at cuts): 7 joins moved from a new
 node to a junction 1.1 to 2.4 m away, and nothing else changed.
 
-**What a join at a cut cuts off** (Dec 1 2026). A run is trimmed to end where it joins, so the
+**What a join at a cut trims off** (Dec 1 2026). A run is trimmed to end where it joins, so the
 stretch past that point isn't added. It's still in the run's range, so acting on the run settles
-it, and the run carries it (`LineRun.cutOffStart`, `cutOffEnd`, when it's 10 cm or more):
+it, and the run carries it (`LineRun.trimmedStart`, `trimmedEnd`, when it's 10 cm or more):
 `PixiLayerRapid` draws it like an already-mapped stretch when `showMatched` is on, and its samples
 in the debug view are yellow, not red (`SampleMatch.absorbed`). Before, that stretch was drawn
 nowhere, and which part of a short line could be seen changed with each accept nearby. (Making it a
@@ -1449,7 +1449,7 @@ Later kinds of matching, beyond what's matched now (Steps 8 and later):
 debug layer now shows how conflation sees each enabled dataset that has conflation on:
 - across each sample, a line colored by status (green matched, red unmatched, gray unknown,
   and yellow for a sample that didn't match but isn't offered as new: absorbed into a matched run, or
-  in a stretch that a join cuts off, `SampleMatch.absorbed`), as far as it looks for OSM features to each side (the
+  in a stretch that a join trims off, `SampleMatch.absorbed`), as far as it looks for OSM features to each side (the
   largest `sameDist`, the result's `queryRadius`, so with one rule it's exactly the test). Its
   direction comes from `SampleMatch.headings`: straight across the segment the sample is on, across
   both segments for a sample on a vertex, and a circle for a stub, which looks all around. There's no
@@ -1640,7 +1640,7 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   before a junction further on; a short line with one junction in reach of both ends joins it once;
   a line whose far end is the nearest thing to its near end joins at the far end only; a line of a
   few centimeters at an existing node is that node; a short connector that passes a junction with
-  both ends in reach of it is that junction, and a longer loop there is not; what a join cuts off
+  both ends in reach of it is that junction, and a longer loop there is not; what a join trims off
   is kept on the run, with its samples marked.
 
 ## Resolved Decisions (from review)

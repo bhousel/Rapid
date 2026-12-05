@@ -716,37 +716,37 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
       this.retainFeature(feature, frame);
 
-      // What the run's joins cut off its ends isn't added with it, so it's drawn like an already-mapped
+      // What the run's joins trim off its ends isn't added with it, so it's drawn like an already-mapped
       // stretch, when the dataset shows those: all of the line can be seen then. It belongs to the run
       // (it's in its range), so it selects the run. It gets no halo or glow of its own, though: those
       // go around what accepting the run would add, and they end where the run joins.
       if (!showMatched) continue;
-      const cutOffs = [run.cutOffStart, run.cutOffEnd];
-      for (let j = 0; j < cutOffs.length; j++) {
-        const coords = cutOffs[j];
+      const trimmedOffs = [run.trimmedStart, run.trimmedEnd];
+      for (let j = 0; j < trimmedOffs.length; j++) {
+        const coords = trimmedOffs[j];
         if (!coords) continue;
 
-        const cutOffID = `${featureID}-cutoff${j}`;
-        let cutOff = this.features.get(cutOffID) as PixiFeatureLine | undefined;
-        if (!cutOff) {
-          cutOff = new PixiFeatureLine(this, cutOffID);
+        const trimmedID = `${featureID}-trimmed${j}`;
+        let trimmed = this.features.get(trimmedID) as PixiFeatureLine | undefined;
+        if (!trimmed) {
+          trimmed = new PixiFeatureLine(this, trimmedID);
         }
 
-        if (this._drawnFrom.get(cutOff) !== run) {
-          this._drawnFrom.set(cutOff, run);
+        if (this._drawnFrom.get(trimmed) !== run) {
+          this._drawnFrom.set(trimmed, run);
           const part = new GeometryPart(context);
           part.setData({ type: 'LineString', coordinates: coords });
-          cutOff.geometry = part;
-          cutOff.data = run.datum ?? d;
-          cutOff.dirty = true;
+          trimmed.geometry = part;
+          trimmed.data = run.datum ?? d;
+          trimmed.dirty = true;
         }
 
-        if (cutOff.dirty) {
-          cutOff.style = this._lineStyle(colorNum, 'matched');
-          this.updateFeature(cutOff, frame, viewport, parentContainer);
+        if (trimmed.dirty) {
+          trimmed.style = this._lineStyle(colorNum, 'matched');
+          this.updateFeature(trimmed, frame, viewport, parentContainer);
         }
 
-        this.retainFeature(cutOff, frame);
+        this.retainFeature(trimmed, frame);
       }
     }
   }
