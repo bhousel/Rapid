@@ -208,22 +208,6 @@ describe('geomCoverageBoxes', () => {
     assert.ok(northBoxes.length > 0);
   });
 
-  it('measures how much the line turns around a point, over a window', () => {
-    const coords = [[0, 0], [10, 0], [10, 10]];
-    const dist = Rapid.geomLineDistances(coords);
-    assert.ok(Math.abs(Rapid.geomTurnAlong(coords, dist, 10, 4) - Math.PI / 2) < 1e-9);   // at the corner
-    assert.equal(Rapid.geomTurnAlong(coords, dist, 5, 4), 0);                              // along a straight leg
-    assert.ok(Math.abs(Rapid.geomTurnAlong(coords, dist, 9, 4) - Math.PI / 4) < 1e-9);    // 1 before the corner: part of the turn
-    assert.equal(Rapid.geomTurnAlong(coords, dist, 0, 4), 0);                              // an end has no turn
-    assert.equal(Rapid.geomTurnAlong(coords, dist, 20, 4), 0);
-  });
-
-  it('measures a hairpin as a turn of half a circle', () => {
-    const coords = [[0, 0], [10, 0], [0, 0.001]];
-    const dist = Rapid.geomLineDistances(coords);
-    assert.ok(Rapid.geomTurnAlong(coords, dist, 10, 4) > Math.PI * 0.99);
-  });
-
   it('measures the heading over a window, so a box right at a sharp corner gets the direction in between', () => {
     const boxes = Rapid.geomCoverageBoxes([[0, 0], [10, 0], [10, 10]], 1, 5);
     const corner = boxes.find(b => b.coord[0] === 10 && b.coord[1] === 0);

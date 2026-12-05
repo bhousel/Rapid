@@ -2,7 +2,7 @@ import { AbstractSystem } from './AbstractSystem.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
 import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong } from '../geo/geom.ts';
 import { geomAreaOverlap, geomEdgeDistance } from '../geo/overlap.ts';
-import { geomPathIntersections, geomPointInPolygon, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
+import { geomPathIntersections, geomPathLength, geomPointInPolygon, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
 import { distanceBeside, findEndJoin, headingDiff, isPastEndOfWay, joinCost, joinPointOnWay, JOIN_SNAP_METERS } from '../lib/end_join.ts';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
 import { OsmEntity } from '../data/OsmEntity.ts';
@@ -564,6 +564,28 @@ export function conflationDefaults(): ConflationSettings {
 
 
 /**
+ * Returns the target that an OSM entity stands for: what a way or a multipolygon stands for (see
+ * `OsmWay.asFeature`), or a node with tags of its own.
+ * @param entity - The OSM entity
+ * @param graph - The graph it's in
+ * @return The target, or `undefined` for a node of a way (the most of what's near) or a relation
+ *   that isn't a multipolygon
+ */
+function targetOf(entity: OsmEntity, graph: Graph): ConflationTarget | undefined {
+  if (entity.type === 'node') {
+    const node = entity as OsmNode;
+    if (!node.hasInterestingTags()) return undefined;
+    return { entity: node, geometry: node.geometry(graph), tags: node.tags };
+  } else if (entity.type === 'way') {
+    return (entity as OsmWay).asFeature(graph);
+  } else if (entity.type === 'relation' && (entity as OsmRelation).isMultipolygon()) {
+    return { entity: entity, geometry: 'area', tags: entity.tags };
+  }
+  return undefined;
+}
+
+
+/**
  * Returns conflation settings with nothing left out: what's given, over the defaults.
  * Settings saved before a setting existed, or written by hand in a dataset's definition, can be
  * missing some.
@@ -999,7 +1021,8 @@ export class ConflationSystem extends AbstractSystem {
    */
   public invalidate(datasetID?: DatasetID): void {
     // A data mapping may have changed, or the schema: what kind of thing each feature is goes too,
-    // and the lists of the schema's that the rules' conditions name.
+    // and the lists of the schema's that the rules' conditions name. Rules may have been edited in
+    // place, so their property matchers are compiled again too (it's cheap).
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     this._matchers = new WeakMap<ConflationSide, PropMatcher[]>();
     this._flush(datasetID);
@@ -1008,7 +1031,7 @@ export class ConflationSystem extends AbstractSystem {
 
   /**
    * Flushes cached results, and emits `conflationchange`. What was worked out from the datasets
-   * alone (`_kinds`) is kept: this is for a change to the OSM data that's too big to follow (see
+   * alone (`_kinds`, `_matchers`) is kept: this is for a change to the OSM data that's too big to follow (see
    * `_stableChanged`), as well as the first half of `invalidate`.
    * @param datasetID - Flush only this dataset's results (default: all datasets)
    */
@@ -1028,8 +1051,6 @@ export class ConflationSystem extends AbstractSystem {
       this._cellChanges.clear();   // (nothing is left that was computed before them)
       spatial.clearMatching(spatialID => spatialID.endsWith(PIECES_SUFFIX));
     }
-    // Rules may have been edited in place, so recompile their property matchers too (it's cheap).
-    this._matchers = new WeakMap<ConflationSide, PropMatcher[]>();
     this.emit('conflationchange');
   }
 
@@ -1242,7 +1263,8 @@ export class ConflationSystem extends AbstractSystem {
     // is accepted: see `actionRapidAcceptFeature`.)
     const kinds = joinEnds ? END_JOIN_KINDS.filter(kind => PropMatcher.matchAll(this._propMatchers(kind), sourceTags)) : [];
 
-    const lat = part.orig!.extent.center()[1];
+    const loc = part.orig!.extent.center();
+    const lat = loc[1];
     const metersPerWorld = 1 / geoMetersToWorld(1, lat);
     const queryMeters = Math.max(0, ...active.map(rule => rule.sameDist));
     const queryR = geoMetersToWorld(queryMeters, lat);
@@ -1252,7 +1274,7 @@ export class ConflationSystem extends AbstractSystem {
     const spacing = Math.max(MIN_SAMPLE_METERS, Math.min(...rules.map(rule => rule.sameDist)));
     const boxes = part.computeCoverage(spacing);
     const source = part.world!.outer!;
-    const sourceMeters = lineLength(source) * metersPerWorld;
+    const sourceMeters = geomPathLength(source) * metersPerWorld;
     const dist = geomLineDistances(source);
     const window = geoMetersToWorld(spacing, lat);   // the stretch of the line that says how bendy it is, and which way an end is heading
     const distOf = (pos: { index: number; t: number }) => dist[pos.index] + pos.t * (dist[pos.index + 1] - dist[pos.index]);
@@ -1294,8 +1316,6 @@ export class ConflationSystem extends AbstractSystem {
     const sameKind = new Map<EntityID, boolean>();             // by feature entityID
     const allowedBySome = new Map<EntityID, boolean>();        // by feature entityID
     const wayCoords = new Map<EntityID, Vec2[] | null>();      // by wayID; `null` if a node of the way is missing
-    let sourceKind: Nullable<Preset>;                          // what kind of thing the line is (see `_sourceKind`)..
-    let hasSourceKind = false;                                 // ..worked out when a target first needs it
     const tallies = new Map<EntityID, FeatureTally>();         // by feature entityID
     const boxMatches: BoxMatch[] = [];
     const joinSearches: Vec2[] = [];                           // where something to join was looked for
@@ -1380,11 +1400,7 @@ export class ConflationSystem extends AbstractSystem {
       const entityID = feature.entity.id;
       let ok = sameKind.get(entityID);
       if (ok === undefined) {
-        if (!hasSourceKind) {
-          sourceKind = this._sourceKind(datum, sourceTags, 'line', part.orig!.extent.center());
-          hasSourceKind = true;
-        }
-        ok = this._isSameKind(sourceKind, feature, graph);
+        ok = this._isSameKind(this._sourceKind(datum, sourceTags, 'line', loc), feature, graph);
         sameKind.set(entityID, ok);
       }
       return ok;
@@ -1691,7 +1707,7 @@ export class ConflationSystem extends AbstractSystem {
 
         let mappedAs: EntityID | undefined;   // the way that the line is already mapped as
         if (startJoin.nodeID === endJoin.nodeID) {
-          const from = lineLength(source) - cutDistance([...source].reverse(), startJoin.coord);
+          const from = geomPathLength(source) - cutDistance([...source].reverse(), startJoin.coord);
           const to = cutDistance(source, endJoin.coord);
           if ((to - from) * metersPerWorld < BOUNDARY_METERS) mappedAs = startJoin.wayID;
         } else {
@@ -1864,7 +1880,7 @@ export class ConflationSystem extends AbstractSystem {
         // that both join one junction. Accepting that would add a loop, or nothing at all. The
         // end farther from what it joins gives up its join.
         if (run.startJoin && run.endJoin) {
-          const from = lineLength(coords) - cutDistance([...coords].reverse(), run.startJoin.coord);
+          const from = geomPathLength(coords) - cutDistance([...coords].reverse(), run.startJoin.coord);
           const to = cutDistance(coords, run.endJoin.coord);
           if ((to - from) * metersPerWorld < BOUNDARY_METERS) {
             if (vecLength(coords[0], run.startJoin.coord) > vecLength(coords.at(-1)!, run.endJoin.coord)) {
@@ -1883,9 +1899,9 @@ export class ConflationSystem extends AbstractSystem {
         if (run.endJoin) {
           const kept = trimEnd(coords, run.endJoin.coord);
           const cutOff = cutOffOf(coords, kept);
-          if (cutOff && lineLength(cutOff) * metersPerWorld >= BOUNDARY_METERS) {
+          if (cutOff && geomPathLength(cutOff) * metersPerWorld >= BOUNDARY_METERS) {
             run.cutOffEnd = toWgs84(cutOff);
-            markCutOff(distOf(pieceStart) + lineLength(kept) + endEpsilon, distOf(pieceEnd) + endEpsilon);
+            markCutOff(distOf(pieceStart) + geomPathLength(kept) + endEpsilon, distOf(pieceEnd) + endEpsilon);
           }
           coords = kept;
         }
@@ -1893,9 +1909,9 @@ export class ConflationSystem extends AbstractSystem {
           const reversed = [...coords].reverse();
           const kept = trimStart(coords, run.startJoin.coord);
           const cutOff = cutOffOf(reversed, [...kept].reverse());
-          if (kept !== coords && cutOff && lineLength(cutOff) * metersPerWorld >= BOUNDARY_METERS) {
+          if (kept !== coords && cutOff && geomPathLength(cutOff) * metersPerWorld >= BOUNDARY_METERS) {
             run.cutOffStart = toWgs84(cutOff.reverse());
-            markCutOff(distOf(pieceStart) - endEpsilon, distOf(pieceStart) + lineLength(cutOff) - endEpsilon);
+            markCutOff(distOf(pieceStart) - endEpsilon, distOf(pieceStart) + geomPathLength(cutOff) - endEpsilon);
           }
           coords = kept;
         }
@@ -2005,14 +2021,8 @@ export class ConflationSystem extends AbstractSystem {
       maxX: world.extent.max[0] + queryR, maxY: world.extent.max[1] + queryR
     };
 
-    let sourceKind: Nullable<Preset>;    // what kind of thing the area is (see `_sourceKind`)..
-    let hasSourceKind = false;           // ..worked out when a rule first needs it
-    const isSameKind = (feature: OsmFeature): boolean => {
-      if (!hasSourceKind) {
-        sourceKind = this._sourceKind(datum, sourceTags, 'area', loc);
-        hasSourceKind = true;
-      }
-      return this._isSameKind(sourceKind, feature, graph);
+    const isSameKind = (feature: ConflationTarget): boolean => {
+      return this._isSameKind(this._sourceKind(datum, sourceTags, 'area', loc), feature, graph);
     };
 
     const seen = new Set<EntityID>();
@@ -2021,12 +2031,8 @@ export class ConflationSystem extends AbstractSystem {
     let sourceArea = 0;
 
     for (const entity of editor.entitiesInBox(box, graph)) {
-      let feature: OsmFeature | undefined;
-      if (entity.type === 'way') {
-        feature = (entity as OsmWay).asFeature(graph);
-      } else if (entity.type === 'relation' && (entity as OsmRelation).isMultipolygon()) {
-        feature = { entity: entity, geometry: 'area', tags: entity.tags };
-      }
+      if (entity.type === 'node') continue;
+      const feature = targetOf(entity, graph);
       if (!feature || feature.geometry !== 'area' || seen.has(feature.entity.id)) continue;
       seen.add(feature.entity.id);
 
@@ -2136,30 +2142,15 @@ export class ConflationSystem extends AbstractSystem {
       return { dataID: dataID, status: 'unmatched', score: 0, partial: false, candidates: [] };
     }
 
-    let sourceKind: Nullable<Preset>;    // what kind of thing the point is (see `_sourceKind`)..
-    let hasSourceKind = false;           // ..worked out when a rule first needs it
     const isSameKind = (feature: ConflationTarget): boolean => {
-      if (!hasSourceKind) {
-        sourceKind = this._sourceKind(datum, sourceTags, 'point', loc);
-        hasSourceKind = true;
-      }
-      return this._isSameKind(sourceKind, feature, graph);
+      return this._isSameKind(this._sourceKind(datum, sourceTags, 'point', loc), feature, graph);
     };
 
     const seen = new Set<EntityID>();
     const candidates: ConflationCandidate[] = [];
 
     for (const entity of editor.entitiesInBox(box, graph)) {
-      let feature: ConflationTarget | undefined;
-      if (entity.type === 'node') {
-        const node = entity as OsmNode;
-        if (!node.hasInterestingTags()) continue;   // (the most of what's near: the nodes of ways)
-        feature = { entity: node, geometry: node.geometry(graph), tags: node.tags };
-      } else if (entity.type === 'way') {
-        feature = (entity as OsmWay).asFeature(graph);
-      } else if (entity.type === 'relation' && (entity as OsmRelation).isMultipolygon()) {
-        feature = { entity: entity, geometry: 'area', tags: entity.tags };
-      }
+      const feature = targetOf(entity, graph);
       if (!feature || seen.has(feature.entity.id)) continue;
       seen.add(feature.entity.id);
 
@@ -2400,8 +2391,8 @@ function cutOffOf(coords: Vec2[], kept: Vec2[]): Vec2[] | undefined {
  */
 function cutDistance(coords: Vec2[], point: Vec2): number {
   const cut = cutFromEnd(coords, point);
-  if (!cut) return lineLength(coords);
-  return lineLength([...coords.slice(0, cut.index), cut.point]);
+  if (!cut) return geomPathLength(coords);
+  return geomPathLength([...coords.slice(0, cut.index), cut.point]);
 }
 
 
@@ -2419,7 +2410,7 @@ function trimEnd(coords: Vec2[], point: Vec2): Vec2[] {
   if (!vecEqual(trimmed.at(-1)!, cut.point, 1e-9)) {
     trimmed.push(cut.point);
   }
-  return (trimmed.length >= 2 && lineLength(trimmed) > 0) ? trimmed : coords;
+  return (trimmed.length >= 2 && geomPathLength(trimmed) > 0) ? trimmed : coords;
 }
 
 
@@ -2493,15 +2484,3 @@ function subtractRanges(range: [number, number], cuts: Array<[number, number]>):
 }
 
 
-/**
- * Length of a line.
- * @param coords - The line, in world coordinates
- * @return Length in world units
- */
-function lineLength(coords: Vec2[]): number {
-  let length = 0;
-  for (let i = 1; i < coords.length; i++) {
-    length += vecLength(coords[i - 1], coords[i]);
-  }
-  return length;
-}
