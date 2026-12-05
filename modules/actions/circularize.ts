@@ -47,7 +47,7 @@ export function actionCircularize(wayID: EntityID, maxDegrees: number = 20): Act
     const interesting: Vec2[] = [];
 
     for (const node of utilArrayUniq(graph.childNodes(way))) {
-      const coord = graph.geometry(node).parts[0].world?.coords as Vec2 | undefined;
+      const coord = node.worldCoord();
       if (!coord) continue;
       const point = vecSubtract(coord, origin);  // world -> local
       origNodes.push(node);

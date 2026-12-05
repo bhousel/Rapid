@@ -213,7 +213,6 @@ export class UiSectionValidationRules extends AbstractUiSection {
   protected _changeSquare(e: FocusEvent): void {
     const context = this.context;
     const settings = context.systems.settings;
-    const validator = context.systems.validator!;
 
     const node = e.currentTarget as HTMLInputElement;
     const $input = select(node);
@@ -234,8 +233,8 @@ export class UiSectionValidationRules extends AbstractUiSection {
     $input
       .property('value', degStr);
 
+    // (`ValidationSystem` sees the setting change, and checks the buildings again with it)
     settings?.set('validator.squareDegrees', degStr);
-    validator.revalidateUnsquare();
   }
 
 

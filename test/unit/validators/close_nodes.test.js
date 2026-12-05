@@ -148,4 +148,36 @@ describe('validateCloseNodes', () => {
     // `n-1` isn't in the older graph
     assert.deepEqual(validator(before.entity('n1'), before).issues, []);
   });
+
+
+  describe('options', () => {
+    const issuesOf = (checkCloseNodes) => {
+      return [...graph.base.entities.values()].flatMap(entity => checkCloseNodes(entity, graph).issues);
+    };
+
+    it('pointDist is how near two detached points may be', () => {
+      // ~0.33m apart: beyond the default 0.2m
+      load([
+        new Rapid.OsmNode(context, { id: 'n1', loc: [0, 0], tags: { amenity: 'bench' }}),
+        new Rapid.OsmNode(context, { id: 'n2', loc: [0, 0.000003], tags: { amenity: 'bench' }})
+      ]);
+      assert.lengthOf(issuesOf(validator), 0);
+      assert.lengthOf(issuesOf(Rapid.validateCloseNodes(context, { pointDist: 0.5 })), 2);   // each finds the other
+      assert.lengthOf(issuesOf(Rapid.validateCloseNodes(context, { pointDist: 0.3 })), 0);
+    });
+
+    it('wayDist is how near two nodes in a row of a way may be, and pathDist of a path', () => {
+      // In each way, the two nodes in the middle are ~0.06m apart
+      const line = (id, lat, tags) => {
+        const nodes = [0, 0.0001, 0.0001005, 0.0003].map((lon, i) => new Rapid.OsmNode(context, { id: `${id}n${i}`, loc: [lon, lat] }));
+        return [...nodes, new Rapid.OsmWay(context, { id: id, nodes: nodes.map(node => node.id), tags: tags })];
+      };
+      load([...line('road', 0, { highway: 'residential' }), ...line('path', 0.001, { highway: 'footway' })]);
+
+      const waysOf = (issues) => [...new Set(issues.map(issue => issue.entityIds[0]))].sort();
+      assert.deepEqual(waysOf(issuesOf(validator)), ['path', 'road']);   // under 0.1m for a path, and 0.2m for a road
+      assert.deepEqual(waysOf(issuesOf(Rapid.validateCloseNodes(context, { wayDist: 0.05 }))), ['path']);
+      assert.deepEqual(waysOf(issuesOf(Rapid.validateCloseNodes(context, { pathDist: 0.05 }))), ['road']);
+    });
+  });
 });

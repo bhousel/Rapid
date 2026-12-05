@@ -171,7 +171,8 @@ export function validateImpossibleOneway(context: Context): ValidatorFunction {
 
       // Bail out if map not fully loaded here - we won't know all the node's parentWays.
       // Don't worry, as more map tiles are loaded, we'll have additional chances to validate it.
-      if (!node || !osm.isDataLoaded(node.loc!)) return [];
+      // (Merged, not only downloaded: see `EditSystem.isDataMergedAt`.)
+      if (!node || !editor.isDataMergedAtLoc(node.loc!)) return [];
 
       // Some tags imply that the node is connected and we can stop here.
       if (isNodeTaggedAsConnected(way, node, isHead)) return [];

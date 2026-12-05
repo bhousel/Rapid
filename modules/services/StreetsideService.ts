@@ -444,7 +444,7 @@ export class StreetsideService extends AbstractSystem {
         isPano: true
       };
 
-      toLoad.push(new MarkerData(context, props));
+      toLoad.push(new MarkerData(context, props, true));   // (adopts them: they're made for it)
       cache.unattachedBubbles.add(bubbleID);
     }
 

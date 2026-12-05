@@ -100,6 +100,14 @@
       "description": "Settings for matching this dataset against OpenStreetMap in the browser.",
       "$ref": "#/definitions/conflation"
     },
+    "clean": {
+      "description": "How the features are cleaned as they're loaded, before they're transformed. Only data that Rapid loads itself, from a file or a URL.",
+      "$ref": "#/definitions/clean"
+    },
+    "idField": {
+      "description": "The source attribute that identifies features: Rapid remembers what the user accepted or ignored by its values. It's picked when the dataset is added, and doesn't change. A definition without one takes the dictionary's isID attribute.",
+      "type": "string"
+    },
     "dictionary": {
       "description": "Data dictionary: how the source attributes become OpenStreetMap tags.",
       "$ref": "#/definitions/dictionary"
@@ -108,6 +116,30 @@
   "additionalProperties": false,
 
   "definitions": {
+    "clean": {
+      "type": "object",
+      "properties": {
+        "mergeMeters": {
+          "description": "Points of a line or an area closer than this to the one before are merged into it, in meters. A line's ends stay. 0 merges nothing. Left out: 0.1.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0.1
+        },
+        "minLineMeters": {
+          "description": "Lines shorter than this are left out, in meters. 0 leaves none out. Left out: 0.2.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0.2
+        },
+        "minAreaMeters": {
+          "description": "Areas smaller than this are left out, in square meters. 0 leaves none out. Left out: 0.04.",
+          "type": "number",
+          "minimum": 0,
+          "default": 0.04
+        }
+      },
+      "additionalProperties": false
+    },
     "conflation": {
       "type": "object",
       "properties": {
@@ -119,6 +151,16 @@
           "description": "Rules for when a source feature is the same as an OpenStreetMap feature. Any one rule is enough.",
           "type": "array",
           "items": { "$ref": "#/definitions/conflationRule" }
+        },
+        "joinEnds": {
+          "description": "Whether an end of a new source line connects to a line of its own kind that it stops at: a path to a path, a road to a road, within 3 meters. Left out: true.",
+          "type": "boolean",
+          "default": true
+        },
+        "joinCrossings": {
+          "description": "Whether a new source line connects to the lines that it crosses, as the fix of the crossing ways validator would connect them. Left out: true.",
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false
@@ -137,9 +179,13 @@
           "$ref": "#/definitions/conflationSide"
         },
         "sameKeys": {
-          "description": "Tag keys whose values must be the same on both features.",
+          "description": "Tag keys whose values must be the same on both features. A value that is a list (`9;11;13`) agrees with any of its items.",
           "type": "array",
           "items": { "type": "string" }
+        },
+        "samePreset": {
+          "description": "Whether both features must be the same kind of thing: the presets that their tags match are the same, or forms of the same preset. The source's tags are the ones it gets from the data mapping.",
+          "type": "boolean"
         },
         "sameDist": {
           "description": "Distance in meters within which the features are the same.",
@@ -151,6 +197,12 @@
           "type": "number",
           "minimum": 0,
           "maximum": 180
+        },
+        "minOverlap": {
+          "description": "Least overlap for areas: the share (0-1) of the source's area that the targets cover together.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "required": ["source", "target", "sameDist"],
@@ -212,7 +264,7 @@
           "type": "string"
         },
         "isID": {
-          "description": "Whether this source attribute identifies the feature.",
+          "description": "Whether this source attribute identifies the feature. The dataset's idField takes its place: a definition without an idField takes this attribute as its idField.",
           "type": "boolean"
         }
       },

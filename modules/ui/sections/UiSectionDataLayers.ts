@@ -502,7 +502,7 @@ export class UiSectionDataLayers extends AbstractUiSection {
 
 
   /**
-   * Draws the History/Measurement/Rendering panel toggle checkboxes.
+   * Draws the History/Measurement/Rendering/Debugging panel toggle checkboxes.
    * @param $selection - d3-selection to render the list into
    */
   protected _drawPanelItems($selection: D3Selection): void {
@@ -510,6 +510,7 @@ export class UiSectionDataLayers extends AbstractUiSection {
     const l10n = context.systems.l10n!;
     const ui = context.systems.ui!;
 
+    const DebuggingCard = ui.InfoCards.DebuggingCard;
     const HistoryCard = ui.InfoCards.HistoryCard;
     const MeasurementCard = ui.InfoCards.MeasurementCard;
     const RenderingCard = ui.InfoCards.RenderingCard;
@@ -577,6 +578,25 @@ export class UiSectionDataLayers extends AbstractUiSection {
     $$renderingPanelLabel
       .append('span');
 
+    const $$debuggingPanelLabel = $$panelsList
+      .append('li')
+      .attr('class', 'debugging-panel-toggle-item')
+      .append('label')
+      .call(new UiTooltip(context)
+        .title(l10n.t('map_data.debugging_panel.tooltip'))
+        .shortcut(utilCmd('⌘⇧' + l10n.t('shortcuts.command.toggle_debugging_card.key')))
+        .placement('top')
+        .attach
+      );
+
+    $$debuggingPanelLabel
+      .append('input')
+      .attr('type', 'checkbox')
+      .on('change', DebuggingCard.toggle);
+
+    $$debuggingPanelLabel
+      .append('span');
+
 
     // update
     // Set localized titles on the update selection so they re-localize on language change.
@@ -586,6 +606,8 @@ export class UiSectionDataLayers extends AbstractUiSection {
       .text(l10n.t('map_data.measurement_panel.title'));
     $selection.selectAll('.rendering-panel-toggle-item span')
       .text(l10n.t('map_data.rendering_panel.title'));
+    $selection.selectAll('.debugging-panel-toggle-item span')
+      .text(l10n.t('map_data.debugging_panel.title'));
 
     $selection.selectAll('.history-panel-toggle-item')
       .classed('active', HistoryCard.visible)
@@ -601,6 +623,11 @@ export class UiSectionDataLayers extends AbstractUiSection {
       .classed('active', RenderingCard.visible)
       .selectAll('input')
       .property('checked', RenderingCard.visible);
+
+    $selection.selectAll('.debugging-panel-toggle-item')
+      .classed('active', DebuggingCard.visible)
+      .selectAll('input')
+      .property('checked', DebuggingCard.visible);
   }
 
 

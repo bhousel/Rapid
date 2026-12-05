@@ -16,6 +16,7 @@
     "dist"
   ],
   "scripts": {
+    "accept-chain": "bun ./scripts/accept_chain.ts",
     "all": "bun run --sequential clean check build",
     "build": "bun run --sequential 'build:*'",
     "build:css": "bun ./scripts/build_css.ts",

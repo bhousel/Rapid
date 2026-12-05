@@ -1764,7 +1764,7 @@ export class OsmService extends AbstractSystem {
       const isBlocked = corners.every(loc => locations.isBlockedAt(loc));
       if (isBlocked) {
         network.markCompleted(requestID);  // don't try again (blocked region)
-        callback?.(null, { data: [] });
+        callback?.(null, { data: [], tile: tile });   // (a tile with nothing on it, as far as anyone will know)
         return;
       }
     }
@@ -1836,6 +1836,9 @@ export class OsmService extends AbstractSystem {
 
   /**
    * Is OSM data loaded at the given [lon,lat] coordinate?
+   * This goes by the request: it's `true` once the tile's request has completed, which is before
+   * its data has been parsed and merged into the editor. Code that decides something from what's
+   * missing there should ask `EditSystem.isDataMergedAt`.
    * @param   loc - the search location (WGS84 [lon,lat])
    * @return  `true` if data exists there, `false` if not
    */

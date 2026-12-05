@@ -1,4 +1,5 @@
 import { AbstractSystem } from './AbstractSystem.ts';
+import { FetchTimeoutError } from '../util/fetch_response.ts';
 import { select } from 'd3-selection';
 import { utilDetect } from '../util/detect.ts';
 import { vecAdd } from '@rapid-sdk/math';
@@ -8,6 +9,7 @@ import {
   UiSplash, UiRestore, UiShortcuts, UiSidebar, UiWhatsNew
 } from '../ui/index.ts';
 
+import type { AssetError } from './AssetSystem.ts';
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { KeyBindingScope } from './KeyboardSystem.ts';
@@ -366,6 +368,82 @@ export class UiSystem extends AbstractSystem {
     }
 
     return Promise.resolve();
+  }
+
+
+  /**
+   * Says on screen that Rapid couldn't start, and offers to try again (it reloads the page).
+   * Startup can fail before the rest of the UI exists, so this needs only the container, and uses
+   * l10n's strings only if they loaded. Nothing is shown once the UI has started: Rapid is usable.
+   * @param err - Why startup failed
+   */
+  public showStartupError(err: unknown): void {
+    const context = this.context;
+    const l10n = context.systems.l10n;  // its strings may be what failed to load
+    const $container: D3Selection = context.container();
+
+    if (this._started || !$container.size()) return;
+
+    const t = (stringID: string, text: string): string => l10n?.t(stringID, { default: text }) ?? text;
+    const timedOut = err instanceof FetchTimeoutError;
+    const message = (err as Error)?.message ?? String(err);
+    const assetURL = (err as AssetError)?.assetURL;   // which file failed, if it was an asset
+    const detail = assetURL ? `${message} (${assetURL})` : message;
+
+    let $shaded: D3Selection = $container.selectAll('.startup-error')
+      .data([0]);
+
+    // enter
+    const $$shaded: D3EnterSelection = $shaded.enter()
+      .append('div')
+      .attr('class', 'shaded startup-error');
+
+    const $$modal: D3EnterSelection = $$shaded
+      .append('div')
+      .attr('class', 'modal fillL')
+      .append('div')
+      .attr('class', 'content');
+
+    const $$message: D3EnterSelection = $$modal
+      .append('div')
+      .attr('class', 'modal-section');
+
+    $$message
+      .append('h3')
+      .attr('class', 'startup-error-title');
+
+    $$message
+      .append('p')
+      .attr('class', 'startup-error-message');
+
+    $$message
+      .append('p')
+      .attr('class', 'startup-error-detail');
+
+    $$modal
+      .append('div')
+      .attr('class', 'modal-section buttons')
+      .append('button')
+      .attr('class', 'action startup-error-retry')
+      .on('click', () => globalThis.location?.reload());
+
+    // update
+    $shaded = $shaded.merge($$shaded);
+
+    $shaded.select('.startup-error-title')
+      .text(t('startup_error.title', `Rapid couldn't start`));
+
+    $shaded.select('.startup-error-message')
+      .text(timedOut ?
+        t('startup_error.timeout', 'A file that Rapid needs took too long to arrive. Check your internet connection, then try again.') :
+        t('startup_error.failed', 'Something went wrong while Rapid was starting. Check your internet connection, then try again.')
+      );
+
+    $shaded.select('.startup-error-detail')
+      .text(detail);
+
+    $shaded.select('.startup-error-retry')
+      .text(t('startup_error.retry', 'Try again'));
   }
 
 

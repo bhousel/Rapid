@@ -297,10 +297,9 @@ export class UiRapidCatalog extends EventEmitter {
     const context = this.context;
     const l10n = context.systems.l10n!;
     const rapid = context.systems.rapid!;
-    const settings = context.systems.settings;
     const $content = this.Modal.$content!;
 
-    const showPreview = rapid.isPoweruser() && settings?.get('poweruser.previewDatasets') === 'true';
+    const showPreview = rapid.isPoweruserFeatureEnabled('previewDatasets');
 
     const $status: D3Selection = $selection.selectAll('.rapid-catalog-datasets-status');
     const $results: D3Selection = $selection.selectAll('.rapid-catalog-datasets');

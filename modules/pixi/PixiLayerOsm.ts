@@ -2350,8 +2350,8 @@ export class PixiLayerOsm extends AbstractPixiLayer {
         const node2 = nodes[i + 1];
 
         // gather world coordinates of the nodes
-        const coord1 = graph.geometry(node1).parts[0].world?.coords as Vec2;
-        const coord2 = graph.geometry(node2).parts[0].world?.coords as Vec2;
+        const coord1 = node1.worldCoord();
+        const coord2 = node2.worldCoord();
         if (!coord1 || !coord2) continue;
 
         const dist = vecLength(coord1, coord2);
@@ -2413,7 +2413,7 @@ export class PixiLayerOsm extends AbstractPixiLayer {
       // segment can belong to another way, or have other nodes: then it's a new midpoint.)
       const prev = prevMidpoints.get(props.id);
       const isSame = (prev?.props.wayID === props.wayID && prev?.props.edge[0] === props.edge[0] && prev?.props.edge[1] === props.edge[1]);
-      const midpoint = (prev && isSame) ? prev : new MarkerData<MidpointProps>(context, props);
+      const midpoint = (prev && isSame) ? prev : new MarkerData<MidpointProps>(context, props, true);   // (adopts them: they're made for it)
       this._midpoints.set(props.id, midpoint);
 
       // Check that this part has coordinates and is a Point

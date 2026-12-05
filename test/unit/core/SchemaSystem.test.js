@@ -802,9 +802,16 @@ describe('SchemaSystem', () => {
         assert.isEmpty(results);
       });
 
-      it('throws if no search index available', () => {  // run this test last!
-        _schema.getScope('osm').currSearchIndex = null;
-        assert.throws(() => _schema.search('grass'), /not ready/i);
+      it('builds the search index if it isn\'t ready', () => {
+        const scope = _schema.getScope('osm');
+        scope.searchIndexes.clear();
+        scope.currSearchIndex = null;
+        scope.searchBuild = null;
+
+        const results = _schema.search('park', ['area']);
+        assert.strictEqual(results[0].id, 'leisure/park');
+        assert.instanceOf(scope.currSearchIndex, Object);
+        assert.isNull(scope.searchBuild);
       });
 
     });  // search
@@ -1220,32 +1227,100 @@ describe('SchemaSystem', () => {
     });
 
 
-    describe('_rebuildSearchIndex', () => {
-      it(`calls '_prepareSearchIndex' if needed`, () => {
-        _schema.getScope('osm').searchIndexes.clear();
-        _schema.getScope('osm').currSearchIndex = null;
+    describe('_finishSearchIndex', () => {
+      it(`builds the search index now, if it isn't ready`, () => {
+        const scope = _schema.getScope('osm');
+        scope.searchIndexes.clear();
+        scope.currSearchIndex = null;
+        scope.searchBuild = null;
         _schema._currLocaleCode = null;
 
-        _schema._rebuildSearchIndex(_schema.getScope('osm'));
+        const index = _schema._finishSearchIndex(scope);
 
         assert.strictEqual(_schema._currLocaleCode, 'en-US');
-        const index = _schema.getScope('osm').currSearchIndex;
         assert.strictEqual(index.constructor.name, 'MiniSearch');
+        assert.isAbove(index.documentCount, 0);
+        assert.strictEqual(scope.currSearchIndex, index);
+        assert.strictEqual(scope.searchIndexes.get('en-US'), index);
       });
 
-      it(`rebuilds the search index`, () => {
-        _schema.getScope('osm').searchIndexes.clear();
-        _schema.getScope('osm').currSearchIndex = null;
-
+      it(`finishes a search index that's partly built`, () => {
+        const scope = _schema.getScope('osm');
+        scope.searchIndexes.clear();
+        scope.currSearchIndex = null;
         _schema._currLocaleCode = 'en-US';
-        _schema._prepareSearchIndex();
+        _schema._prepareSearchIndexBuild(scope, 'en-US');
+        const build = scope.searchBuild;
+        build.index.add(build.items[build.next++]);   // one of them is in already
 
-        const index = _schema.getScope('osm').currSearchIndex;
-        index.removeAll();  // clear it
-        assert.strictEqual(index.documentCount, 0);  // has no documents
+        const index = _schema._finishSearchIndex(scope);
+        assert.strictEqual(index, build.index);
+        assert.strictEqual(index.documentCount, build.items.length);
+        assert.isNull(scope.searchBuild);
+      });
+    });
 
-        _schema._rebuildSearchIndex(_schema.getScope('osm'));
-        assert.isAbove(index.documentCount, 0);  // has documents
+
+    describe('search index, with a scheduler', () => {
+      // Runs each task in a task of its own, as the scheduler would in a later tick
+      const scheduler = {
+        schedule: fn => new Promise(resolve => {
+          setTimeout(() => { fn(); resolve(); }, 0);
+        }),
+        timeRemaining: () => 0
+      };
+
+      it('is built in idle tasks, and used once it\'s complete', async () => {
+        context.systems.scheduler = scheduler;
+        try {
+          const scope = _schema.getScope('osm');
+          scope.searchIndexes.clear();
+          scope.currSearchIndex = null;
+          scope.searchBuild = null;
+          _schema._currLocaleCode = 'en-US';
+
+          _schema._prepareSearchIndex();
+          assert.isNull(scope.currSearchIndex);   // not yet
+          const build = scope.searchBuild;
+          assert.isOk(build);
+
+          for (let i = 0; i < 100 && scope.searchBuild; i++) {
+            await new Promise(resolve => {
+              setTimeout(resolve, 0);
+            });
+          }
+          assert.isNull(scope.searchBuild);
+          assert.strictEqual(scope.currSearchIndex, build.index);
+          assert.strictEqual(build.index.documentCount, build.items.length);
+        } finally {
+          delete context.systems.scheduler;
+        }
+      });
+
+      it('a newer build replaces one that isn\'t done', () => {
+        context.systems.scheduler = scheduler;
+        try {
+          const scope = _schema.getScope('osm');
+          scope.searchIndexes.clear();
+          scope.currSearchIndex = null;
+          scope.searchBuild = null;
+
+          _schema._currLocaleCode = 'en-US';
+          _schema._prepareSearchIndex();
+          const first = scope.searchBuild;
+          _schema._prepareSearchIndex();
+          assert.strictEqual(scope.searchBuild, first);   // same locale: it carries on
+
+          _schema._currLocaleCode = 'de';
+          _schema._prepareSearchIndex();
+          assert.notStrictEqual(scope.searchBuild, first);
+          assert.strictEqual(scope.searchBuild.localeCode, 'de');
+
+          _schema._finishSearchIndex(scope);   // (leave it done, for the tests after this one)
+        } finally {
+          _schema._currLocaleCode = 'en-US';
+          delete context.systems.scheduler;
+        }
       });
     });
 

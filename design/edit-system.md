@@ -49,6 +49,13 @@ that an edit has to record more than changes to the OSM graph, and records where
   checkpoints and transactions (see the class JSDoc for the API).
 - The OSM spatial indexes: `editor_base`, and the local indexes `editor_stable` and `editor_staging`,
   kept in step with the graphs, and searches of them for any graph (`entitiesInBox`, `segmentsInBox`).
+- Where downloaded data has been merged: the `editor_base-tiles` cache, one tile for each whose
+  entities are all in the base graph, and `isDataMergedAt(coords)`. A tile's request completes
+  well before that (see `mergeAsync` below), so "the request is complete" (`OsmService.isDataLoaded`)
+  isn't "the data is here". Conflation asks it before calling a line new, and the operations that
+  could break what a feature connects to (move, rotate, reflect, delete, disconnect, straighten,
+  square, circularize) before they're enabled, and the six validators that give up where the map
+  isn't loaded (December 2026).
   See [`graph-geometry.md`](graph-geometry.md) section 7.
 - Bringing graphs up to date after a merge or a schema change (`graph.syncWithBase()`): stable and
   staging at once, a graph from the history when it becomes current.
@@ -56,7 +63,7 @@ that an edit has to record more than changes to the OSM graph, and records where
 - Backing up the history to a session and restoring it.
 - The return view (`returnEdit`).
 - Events: `stagingchange`, `stablechange`, `historyjump` (undo, redo, restore), `returnview`, `merge`,
-  and `backupstatuschange`.
+  `tilemerged`, and `backupstatuschange`.
 - The session difference (`difference()`, base to stable), updated in place as `stable` changes.
 
 **How it emits** (October 2026, [`graph-geometry.md`](graph-geometry.md) step 1): every graph keeps a
@@ -97,6 +104,10 @@ That assumption didn't hold up, and comments about it are scattered around the c
   slice's `merge` event), as a tile repeats the nodes of a way from another tile, so that it's
   drawn again for its new way. Relations go last. A reset drops what's left. `merge()` stays
   synchronous for everything else (an entity loaded on its own, the uploader, tests).
+  Each slice's `merge` event says which tile it's a slice of, and `tilemerged` fires once the tile
+  is recorded (`isDataMergedAt`), with everything its slices' events had (Dec 2026). The layers
+  draw each slice as it comes; validation waits for the whole tile, so that a validator never sees
+  part of a tile's data as if it were all of it.
 - **Three graphs, not one.** `base`, `stable` and `staging` each have a spatial cache, and the system
   works hard to keep the right things redrawn after edits, undo, redo and merges. (Since graph-geometry
   step 9, one base index plus small local indexes for stable and staging, searchable for any graph.)

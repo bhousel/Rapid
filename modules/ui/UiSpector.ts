@@ -81,6 +81,16 @@ export class UiSpector {
    */
   public toggle(e?: Event): void {
     e?.preventDefault();
+
+    // The dev build loads Spector the first time it's needed (see `main_dev.js`).
+    const loadSpectorAsync = (globalThis as any).Rapid?.loadSpectorAsync;
+    if (!(globalThis as any).SPECTOR && loadSpectorAsync) {
+      loadSpectorAsync()
+        .then(() => this.toggle())
+        .catch((err: unknown) => console.error('Could not load Spector: ', err));  // eslint-disable-line no-console
+      return;
+    }
+
     this._initSpectorUI();
 
     const $wrap = this.$wrap;

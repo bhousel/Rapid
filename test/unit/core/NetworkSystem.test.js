@@ -272,6 +272,30 @@ describe('NetworkSystem', () => {
 
   // -- abort --
 
+  describe('timeout', () => {
+    // Like `fetch`: rejects with the signal's reason (a `TimeoutError`, for a timeout)
+    const hangingFetch = (url, init) => new Promise((resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+    });
+
+    it('rejects a request that runs out of time with a `FetchTimeoutError`, an `AbortError` that isn\'t recorded', async () => {
+      const prom = _network.fetch('https://example.com/slow.json', { requestID: 'slow', timeout: 10, fetchFn: hangingFetch });
+      const err = await prom.then(() => null, e => e);
+      assert.instanceOf(err, Rapid.FetchTimeoutError);
+      assert.strictEqual(err.name, 'AbortError');
+      assert.isFalse(_network.isCompleted('slow'));   // so it can be tried again
+    });
+
+    it('rejects a request that is cancelled with a plain `AbortError`', async () => {
+      const prom = _network.fetch('https://example.com/slow.json', { requestID: 'slow', timeout: 10_000, fetchFn: hangingFetch });
+      _network.abort('slow');
+      const err = await prom.then(() => null, e => e);
+      assert.strictEqual(err.name, 'AbortError');
+      assert.notInstanceOf(err, Rapid.FetchTimeoutError);
+    });
+  });
+
+
   describe('abort', () => {
     it('aborts a specific inflight request by requestID', async () => {
       const mockFetch = mock((url, init) => {

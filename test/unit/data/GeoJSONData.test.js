@@ -26,6 +26,15 @@ describe('GeoJSONData', () => {
       assert.notStrictEqual(data.props.geojson, sample.point);  // cloned, not ===
     });
 
+    it('keeps the props it was given when it adopts them', () => {
+      const props = { id: 'a', geojson: structuredClone(sample.point) };
+      const geojson = props.geojson;
+      const data = new Rapid.GeoJSONData(context, props, true);
+      assert.strictEqual(data.props, props);
+      assert.strictEqual(data.props.geojson, geojson);
+      assert.lengthOf(data.geoms.parts, 1);
+    });
+
     it('constructs a Point from a Feature', () => {
       const data = new Rapid.GeoJSONData(context, { geojson: sample.point });
       assert.instanceOf(data, Rapid.GeoJSONData);

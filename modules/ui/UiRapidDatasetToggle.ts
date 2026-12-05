@@ -312,10 +312,9 @@ export class UiRapidDatasetToggle extends EventEmitter {
     const map = context.systems.map!;
     const rapid = context.systems.rapid!;
     const scene = context.systems.gfx!.scene!;
-    const settings = context.systems.settings;
 
     const isRapidEnabled = scene.layers.get('rapid')?.enabled;
-    const showPreview = rapid.isPoweruser() && settings?.get('poweruser.previewDatasets') === 'true';
+    const showPreview = rapid.isPoweruserFeatureEnabled('previewDatasets');
     const datasets = [...rapid.datasets.values()]
       .filter(d => (showPreview || !d.beta));    // exclude preview datasets unless user has opted into them
 

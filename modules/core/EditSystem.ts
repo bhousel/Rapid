@@ -16,7 +16,7 @@ import type { EditProps, EditSources, LegacyEditSelection } from '../lib/Edit.ts
 import type { OsmEntityProps, OsmNode, OsmTags, OsmWay, Segment } from '../data/types.ts';
 import type { ParsedElement } from '../data/parsers/types.ts';
 import type { SpatialItem } from './SpatialSystem.ts';
-import type { TransformProps, Vec2 } from '@rapid-sdk/math';
+import type { Tile, TransformProps, Vec2 } from '@rapid-sdk/math';
 
 
 /** How often (ms) the active tab refreshes its session's liveness heartbeat while open. */
@@ -43,6 +43,8 @@ const MERGE_SLICE_MAX_MS = 12;
 /** The fewest and the most entities in a slice of `mergeAsync` */
 const MERGE_SLICE_MIN = 64;
 const MERGE_SLICE_MAX = 4000;
+/** The spatial cache of the tiles whose downloaded data has been merged (see `mergeAsync`, `isDataMergedAt`) */
+const MERGED_TILES = 'editor_base-tiles';
 
 
 /**
@@ -327,7 +329,11 @@ interface EntityCopy {
  * - 'returnview' - Fires when redo takes the user back to where they were before they started
  *      undoing (see `returnEdit`).  Receives the return Edit, with its `transform` and `selectionAfter`.
  * - 'merge'  - Fires when new base entities are merged into the base graph.
- *      Receives the IDs on the merged tile, plus the IDs whose shape changed because of it.
+ *      Receives the IDs on the merged tile, plus the IDs whose shape changed because of it, and
+ *      the tile, if they're a slice of one (`mergeAsync` merges a tile's data a slice at a time).
+ * - 'tilemerged' - Fires when all of a tile's data has been merged (`mergeAsync`), after the tile
+ *      is recorded for `isDataMergedAt`. Receives the tile, and the IDs that its slices' `merge`
+ *      events had. For code that should look at a tile's data only once it's all here.
  * - 'backupstatuschange' - Fires when backup status changes, receives `true` if ok, `false` if failed
  *
  * Backups (v4) save each edit's props and changed entities, and the OSM version that every base entity
@@ -1098,16 +1104,39 @@ export class EditSystem extends AbstractSystem {
    * too, so that it's drawn again for its new way. Relations go last, after their members.)
    * What's left is dropped if the editor is reset meanwhile.
    * Without a scheduler it merges them all at once.
+   *
+   * When everything a tile brought has been merged, the tile is recorded in the `editor_base-tiles`
+   * spatial cache (also a tile that brought nothing). That's what `isDataMergedAt` answers from:
+   * until then, the tile's data is downloaded and not here yet. Then `tilemerged` fires, with all
+   * the IDs that its slices' `merge` events had, for code that should look at a tile's data only
+   * once it's all here (validation).
    * @param toMerge - Entities (or props, which are kept as they are: see `merge`)
+   * @param tile - The tile that the entities are the data of, if they came as one
    * @return Promise settled when they're merged (or dropped)
    */
-  public mergeAsync(toMerge: (OsmEntity | OsmEntityProps)[]): Promise<void> {
-    const scheduler = this.context.systems.scheduler;
+  public mergeAsync(toMerge: (OsmEntity | OsmEntityProps)[], tile?: Tile): Promise<void> {
+    const context = this.context;
+    const scheduler = context.systems.scheduler;
+    const spatial = context.systems.spatial!;
+
+    const generation = this._mergeGeneration;
+    const tileIDs = new Set<EntityID>();   // what the slices' `merge` events had
+    const done = (): void => {
+      if (tile && this._mergeGeneration === generation) {   // (not if a reset dropped what was left)
+        spatial.replaceTiles(MERGED_TILES, tile);
+        this.emit('tilemerged', tile, tileIDs);
+      }
+    };
+
     if (!scheduler) {
-      this.merge(toMerge);
+      for (const entityID of this._mergeEntities(toMerge, false, tile)) tileIDs.add(entityID);
+      done();
       return Promise.resolve();
     }
-    if (!toMerge.length) return Promise.resolve();
+    if (!toMerge.length) {
+      done();
+      return Promise.resolve();
+    }
 
     // The pieces: ways with their nodes, nodes on no way, then relations with their members
     type Datum = OsmEntity | OsmEntityProps;
@@ -1145,7 +1174,6 @@ export class EditSystem extends AbstractSystem {
     }
     const pieces = [...others, ...ways, ...relations];
 
-    const generation = this._mergeGeneration;
     let next = 0;
 
     const slice = (): void => {
@@ -1168,7 +1196,7 @@ export class EditSystem extends AbstractSystem {
         if (d.id && !baseGraph.hasEntity(d.id)) fresh++;
       }
       const t0 = performance.now();
-      this.merge(entities);
+      for (const entityID of this._mergeEntities(entities, false, tile)) tileIDs.add(entityID);
       const msEach = (performance.now() - t0) / fresh;
       if (fresh && msEach > 0) {   // (a slice can take no time measurable at all)
         this._mergeMsEach += (msEach - this._mergeMsEach) / 4;
@@ -1177,7 +1205,60 @@ export class EditSystem extends AbstractSystem {
 
     const go = (): Promise<void> => scheduler.schedule(slice)
       .then(() => (next < pieces.length) ? go() : undefined);
-    return go();
+    return go().then(done);
+  }
+
+
+  /**
+   * How many tiles of downloaded data have been merged (see `mergeAsync`). While this number is
+   * the same, so is every answer of `isDataMergedAt`.
+   * @return The number of tiles
+   * @readonly
+   */
+  public get mergedTileCount(): number {
+    const spatial = this.context.systems.spatial!;
+    return spatial.getCache(MERGED_TILES).items.size;
+  }
+
+
+  /**
+   * Whether the downloaded data at every one of some places has been merged into the base graph:
+   * each place is on a tile that `mergeAsync` has finished with.
+   * A tile's data arrives a while before that (its request completes, then it's parsed, then
+   * merged a slice at a time), so code that decides something from what's missing, such as
+   * "nothing is mapped here", should ask this, and not whether the request is complete.
+   * @param coords - The places, in world coordinates
+   * @return `true` if the data is merged at all of them (and if there are none)
+   */
+  public isDataMergedAt(coords: Vec2[]): boolean {
+    const spatial = this.context.systems.spatial!;
+    if (!coords.length) return true;
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [x, y] of coords) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+    const tiles = spatial.getItemsAtBox(MERGED_TILES, { minX: minX, minY: minY, maxX: maxX, maxY: maxY });
+    if (!tiles.length) return false;
+
+    return coords.every(([x, y]) => tiles.some(tile => x >= tile.minX && x <= tile.maxX && y >= tile.minY && y <= tile.maxY));
+  }
+
+
+  /**
+   * Whether the downloaded data at a location has been merged into the base graph.
+   * This is the WGS84 convenience for `isDataMergedAt`.
+   * @param loc - The location (WGS84 lon/lat)
+   * @return `true` if the data there is merged
+   */
+  public isDataMergedAtLoc(loc: Vec2): boolean {
+    return this.isDataMergedAt([projWgs84ToWorld(loc)]);
   }
 
 
@@ -1201,8 +1282,10 @@ export class EditSystem extends AbstractSystem {
    * Merge entities into the Base Graph (shared by `merge` and `updateBase`).
    * @param toMerge - Entities (or props) to merge into base graph
    * @param force - If `true`, replace entities already in the base graph
+   * @param tile - The tile that these entities are a slice of, if they are (see `mergeAsync`)
+   * @return The IDs that the `merge` event was given
    */
-  protected _mergeEntities(toMerge: (OsmEntity | OsmEntityProps)[], force: boolean): void {
+  protected _mergeEntities(toMerge: (OsmEntity | OsmEntityProps)[], force: boolean, tile?: Tile): Set<EntityID> {
     const context = this.context;
     const baseGraph = this.base.graph!;
     const stagingGraph = this.staging.graph!;
@@ -1237,7 +1320,7 @@ export class EditSystem extends AbstractSystem {
       newIDs.add(entity.id);
       mergedIDs.add(entity.id);
     }
-    if (!entities.length) return;  // nothing to do
+    if (!entities.length) return new Set<EntityID>();  // nothing to do (and no `merge` event)
 
     // (A relation whose members arrive is on the tile, so it's in `mergedIDs`: listeners of 'merge'
     // redraw it and drop what they cached about it. It used to be touched here, which changed the
@@ -1305,12 +1388,14 @@ export class EditSystem extends AbstractSystem {
     this._syncLocalIndex('editor_stable', stableGraph);
     this._syncLocalIndex('editor_staging', stagingGraph);
 
-    this.emit('merge', mergedIDs.union(reshapedIDs).union(stableReshapedIDs).union(stagingReshapedIDs));
+    const emittedIDs = mergedIDs.union(reshapedIDs).union(stableReshapedIDs).union(stagingReshapedIDs);
+    this.emit('merge', emittedIDs, tile);
 
     // A restore changed stable and staging, so tell the listeners now (indexes included).
     if (restored.size) {
       this._emitChanges();
     }
+    return emittedIDs;
   }
 
 

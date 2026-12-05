@@ -591,7 +591,7 @@ export class MapillaryService extends AbstractSystem {
             type: 'sequence',
             geojson: geojson
           };
-          sequence = new GeoJSONData(context, props as Partial<GeoJSONProps>);
+          sequence = new GeoJSONData(context, props as Partial<GeoJSONProps>, true);   // (adopts them: nothing else holds the tile)
         }
         spatial.replaceData('mapillary-sequences', sequence);
 
@@ -1319,7 +1319,7 @@ export class MapillaryService extends AbstractSystem {
         loc:        loc,
         isPano:     false,
         ...changes
-      });
+      }, true);   // (adopts them: they're made for it)
     }
 
     spatial.replaceData('mapillary-images', image);

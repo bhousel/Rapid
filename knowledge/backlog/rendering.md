@@ -1,40 +1,18 @@
-# Backlog / Future Ideas
+# Backlog: Rendering
 
-Items planned but not yet started.
-
-## Editing a multiselection
-Designed in `design/multiselection.md` (proposed Oct 2026): a selection pane (the list plus commands)
-that slides to a command pane, like `UiInspector`; replace geometry first. It follows the data IDs work,
-which made any mix of data selectable. Bryan wants to land the current branch for testers first.
-
-## Remappable keyboard shortcuts (KeyboardSystem phases 2 & 3)
-Phase 1 (the `KeyboardSystem` conversion + command scaffolding) is done — see
-[`design/keyboard-system.md`](../design/keyboard-system.md) and
-[facebook/Rapid#1076](https://github.com/facebook/Rapid/issues/1076). Remaining phases:
-
-- **Phase 2 — persistence via SettingsSystem.** Make `settings` an optional dependency of
-  `KeyboardSystem`. On start, hydrate a user overrides map (e.g. under a `keyboard.bindings`
-  settings path: `{ [commandID]: combo }`) by calling `keyboard.rebind(commandID, combo)`; persist
-  back on change. Resolution order is `userOverride ?? default`. Absent `SettingsSystem`
-  (CLI/tests), fall back to defaults. Then start migrating existing `keyboard.global.on('⌘Z', …)`
-  call sites to pass a `commandID` so their combos become remappable/persistable (incremental).
-- **Phase 3 — UI.** Extend `UiShortcuts` (and/or a preferences pane) to capture a new combo,
-  detect conflicts, reset-to-default, and call `keyboard.rebind(commandID, combo)`. Reflect changes
-  live via the `bindingschange` event `KeyboardSystem` already emits.
-- **Possible enhancement:** layout-independent matching via `KeyboardEvent.code` (physical key),
-  for non-Latin keyboard layouts — the `event.key`-only matching dropped the old `keyCode`
-  physical-key fallback.
+The renderer, styles and measuring frames. Design: `design/graphics-system.md`, with the measurements in `design/graphics-system-log.md`. Items planned but not yet started.
 
 ## Weak hardware: what's left (after PR #15)
 Measured on the Surface Pro 4 (Core m3-6Y30, Intel HD 515, 4 GB, Windows 10; touchscreen disabled
 for ghost touches), driven from the Mac. Setup: AGENTS.md, "Testing on Other Devices". Numbers:
 `design/graphics-system-log.md` section 22. A tester runs on weak hardware, so these count as stability.
 - **Startup: 10 s before the UI starts and 18 s to the first view drawn** on the Surface, unchanged by
-  PR #15. Next to look at.
+  PR #15. Measured again Dec 4, after NSI moved to idle tasks: the UI starts at about 5 s and the map
+  draws at 7.5 s, with tasks of up to 2 s after it ("Startup" in `backlog/architecture.md`).
 - **What a merge still costs** ("What's left of a merge, again"): the spatial writes (about 50 ms, many
   of them RBush loads), the `merge` listeners, making entities.
-- **Data arriving:** `structuredClone` of fresh props in `AbstractData` (`GeoJSONData` and `MarkerData`
-  don't pass `adopt` on yet: thread it through when a service's loader shows up in a profile),
+- **Data arriving:** `structuredClone` of fresh props in `AbstractData` (done Dec 4 where props are
+  made fresh: `GeoJSONData` and `MarkerData` take `adopt`, and the services and layers pass it),
   `FilterSystem` matching new entities, labels, the pass over a batch's items after a change, and a
   style miss's cost (presets, every selector).
 - **The `AnimationPacer` on a hover**: still not seen slowing an animation down on the Surface.
@@ -211,23 +189,11 @@ especially, which are hard to check today.
 - Related to the deferred styling work above: move `PixiLayerRapid`'s hardcoded styles into style data, so
   these treatments go through `StyleSystem`.
 
-## Rapid dataset UI: live tuning instead of nested modals
-- `UiRapidDatasetToggle` → `UiRapidDatasetSettings` (→ colorpicker, etc.) is a stack of modals, a holdover from
-  earlier designs. The modals cover the map, so a user can't tweak conflation parameters and watch the result
-  on the map at the same time.
-- Explore: a separate, non-modal panel for conflation tuning (sidebar or docked pane, live counts of
-  "Already mapped" / "New" in view), or rethink the modals-on-modals design overall.
-
-## One "what is this way, really?" answer (`OsmWay.asFeature`)
-- An untagged way that belongs to a multipolygon really is that relation (an area, with the relation's
-  tags). At least 7 places work this out on their own, each slightly differently: `PixiLayerOsm`
-  (styling), `FilterSystem` (filter matches), and the validators `crossing_ways` (`getTaggedEntityForWay`),
-  `close_nodes`, `unsquare_way`, `disconnected_way`, `impossible_oneway`.
-- `OsmWay.asFeature(graph)` now exists, and `ConflationSystem` uses it. Next, move the others over one at a
-  time, watching for their small differences (untagged-only or not, inner roles, more than one parent
-  multipolygon).
-- Longer term: index generic features (`{ kind, tags, coords }`) rather than OSM ways, so conflation (and
-  maybe validation) can work against non-OSM targets. See `design/conflation-system.md`.
+## Renderer: keep the node answers in the layer, not in graph memos
+The OSM layer's pass asks every visible entity for point, vertex, line or area, and vertices for their
+kind (`OsmNode.vertexKind()`, memoized on the graph). Passes are rare now (a filter, a style change), so
+this matters less than it did. Keeping the answers in the layer, recomputed when `dirtyData` names the
+entity, would let the graph memos (and the lineage's set) go. Not measured.
 
 ## Benchmark suite and plan
 Until late October 2026, performance work was manual profiling in Chrome. The graph work
@@ -245,180 +211,7 @@ its harnesses lived in a session's scratch folder and are gone. Make it a suite:
 - A drag frame, not only a full pass: a full pass is mostly restyling, which hides per-frame costs
   (graph step 7 measured 5.7 vs 9.4 ms per drag frame where the full pass showed no difference).
 
-## Renderer: keep the node answers in the layer, not in graph memos
-The OSM layer's pass asks every visible entity for point, vertex, line or area, and vertices for their
-kind (`OsmNode.vertexKind()`, memoized on the graph). Passes are rare now (a filter, a style change), so
-this matters less than it did. Keeping the answers in the layer, recomputed when `dirtyData` names the
-entity, would let the graph memos (and the lineage's set) go. Not measured.
-
-## Debugging loop
-`bun run start:chrome` and `bun run cdp` are done (documented in `AGENTS.md`, "Testing in a Real
-Browser"). Still to do: one command that also starts the server, and maybe a project skill for the
-`run` skill to find.
-
-## Stable IDs for external data: follow-ups
-Done (Oct 22): `${datasetID}:${isID value ?? content hash}:${partIndex}` for features, `${dataID}@${start}-${end}`
-for pieces of lines, and acted ranges. See "Feature IDs" in `design/rapid-system.md`. Still to do:
-- **Lock the `isID` field** of a dataset with accepted or ignored features in the current edit session
-  (proposed in the design doc; otherwise earlier accepts are orphaned under the old IDs).
-- **Warn about repeated `isID` values** in the dataset settings (they're numbered, so IDs stay unique,
-  but the data probably isn't keyed the way the user thinks).
-- **Restore the selection after a restart**, now that the IDs are stable.
-- An `isID` row in a data mapping should normally use `ignore`, not `copy`, so the source ID
-  isn't copied into OSM tags on accept. The settings UI could warn about `copy` + `isID`.
-- Service datasets (Esri, Overture, MapWithAI) bring their own IDs; check that they're stable too.
-
-## Custom datasets backed by a service
-People have asked to point Rapid at their own data on a server, not just a file: a `sourceUrl` to an
-Esri FeatureServer (`serviceID: 'esri'`, and `EsriService` walks the server's layers and loads tiles), or
-to another OSM-like API (`serviceID: 'osm'`, to conflate it against the main OSM API, or an
-OpenStreetMap ↔ OpenHistoricalMap bridge).
-- The model already allows it: `custom` says who owns the definition (the user can edit or delete
-  it), `serviceID` says who loads the data (a service, or Rapid itself from the file). They're independent.
-- Done: `_loadDatasetSettings` doesn't call `setupCustomDatasetAsync()` for a custom dataset that has a
-  `serviceID`. `setupCustomDatasetAsync()` and `PixiLayerRapid` test `serviceID`, not `custom`.
-- Still assumes custom means no service: `_datasetsChanged` skips custom datasets when fetching a data
-  dictionary from the service (a custom Esri dataset may want the service's dictionary as a start);
-  the services find datasets by `datasetID` in their own catalogs, so they'd need to take a `sourceUrl`;
-  `UiRapidAddDataset` only makes file and URL datasets.
-
-## DatabaseSystem: schema upgrades with other tabs open
-- `openDB` is called without `blocked` / `blocking` handlers. A schema bump (v2 → v3 added
-  `datasets`) can't run while another tab still holds the older version open: the open waits, or
-  fails over to the in-memory mock, and the session's data isn't durable.
-- Add a `blocking` handler that closes our connection (and tells the user to reload) when a newer
-  version wants to upgrade, and a `blocked` handler that tells the user to close their other Rapid tabs.
-- Lesson from the dropped `rapid.custom.*` migration: never delete the source data unless the
-  destination is durable (`database.isAvailable`).
-
-## More end-to-end tests
-`test/e2e` landed Nov 18 and has 23 tests now (`test/e2e/README.md`). Next, each its own PR:
-- **Saving**, with the upload stubbed (tests never log in to OSM).
-- **The issues panel** showing a validation warning for an edit.
-- **Startup with the OSM API unreachable.** Rapid can't start today (see "Startup can't survive a slow
-  CDN" below); a test would show it, then confirm the fix.
-- **The modal stack and Esc/Backspace routing** (`UiSystem`, `KeyboardSystem` document listeners), which
-  happy-dom can't cover: the nested Rapid dataset modals (catalog, add custom data, color picker).
-- **The QA and photo layers**, which the pre.4 release check didn't cover either.
-- **A test that presses a shortcut has to ask the page which key is bound.** Headless Chromium doesn't
-  say it's a Mac, so `utilCmd()` binds `⌃Z` where Playwright's `ControlOrMeta` presses `⌘` on a Mac
-  (`draw.test.js` does it right). Left over: `UiPresetList`'s own undo handler, which the binding's
-  `inEmptyFields` now covers, could go.
-- **CI speed, if it starts to matter:** the e2e job builds Rapid again after `build.yml` did (inside its
-  95 s test step; not measured apart). Caching Playwright's Chromium would save only 10–15 s, and Playwright advises
-  against it.
-
-## Startup and recovery on slow machines (seen on the Surface Pro 4, Nov 27)
-- **A startup request that times out leaves the page blank for good.** One reload on the Surface
-  never started: `l10n`, `imagery`, `map`, `schema`, `ui`, `validator` and others had their
-  `initAsync()` rejected with `AbortError` from `WorkerSystem.dispatch` (NetworkSystem's 30 s
-  timeout), and nothing said so on screen. The next reloads started in 10 s. The Surface was on Wi-Fi
-  (the Mac on Ethernet), so likely a Wi-Fi hiccup. Startup should retry, or at least show an error.
-
-## Flaky tests
-- `EditSystem` › `toBackup returns the structured object that toJSON stringifies`: builds two backups
-  and expects them to be identical, so it fails when the clock ticks between the two calls.
-- `DatabaseSystem` blob tests fail when that file runs alone (Blob through the in-memory clone),
-  but pass in the full suite.
-
-## The upload flow as promises
-- The upload is callback code across `OsmService.sendChangeset`, `UploaderSystem._uploadCallback` and
-  `SaveMode`, with two 2.5 s waits for postgres replication (iD#1646 iD#2678): the service waits before
-  calling back, and the success screen waits before the reset. Hard to follow.
-- Bryan's idea (Nov 10 2026): a promise chain the uploader owns, e.g. `osm.sendChangeset(...)` → clear
-  the backup right away → wait → what `_uploadCallback` does now. Services shouldn't know about
-  `EditSystem`, so the clearing belongs in the uploader, not the service.
-- Bug-hunt item 35 closed the gap for now: Rapid stays in save mode until the reset, and
-  `clearBackup` stops backups until then.
-
-## MapRoulette authentication
-- Rapid read the user's MapRoulette API key from the `maproulette_apikey_v2` OSM user preference.
-  After a security incident (October 2026:
-  https://community.openstreetmap.org/t/maproulette-security-incident-october-2026)
-  MapRoulette stopped storing keys there and expired all the existing keys, so that can't work.
-- **All MapRoulette auth is commented out (Nov 10 2026)**, marked "MapRoulette auth is turned off":
-  the key fields and fetches in `UiMapRouletteEditor` and `UiMapRouletteMenu` (the menu's
-  `_getApiKey` never worked anyway: it called `osm.loadMapRouletteKey`, which doesn't exist), the
-  `mapRouletteApiKey` task prop, and the `apiKey` headers in `MapRouletteService.postUpdate`.
-  The editor's action buttons still need the user to be logged in to OSM.
-- Assumptions for now: MapRoulette works unauthenticated, and will soon give Rapid users a proper way
-  to log in. When it does, wire that in (auth should probably move from the UI into
-  `MapRouletteService`) and take out the commented-out code.
-
-## Conflation: what JOSM users will ask for
-From reading JOSM's Conflation plugin (see "Prior art" in `design/conflation-system.md`). Roughly in
-the order people are likely to ask:
-- **What's left, with counts:** a per-status count for the dataset and next/previous through it.
-- **Tag merging into already-mapped features** (e.g. `surface` onto an existing sidewalk), with per-key
-  policies (fill in missing / overwrite / keep existing), not a dialog per feature.
-- **Batch accept** in one undo step.
-- **"Why is this already mapped?"**: show the matching OSM way, distance and angle.
-- Later: an "OSM only" view, a tag-difference badge on matched features, value normalization for
-  `sameKeys`, mutual-best pairing for points and areas.
-- "Needs review" and the review queue were removed (Oct 26). If they come back, a candidate source is
-  a `sameKeys` disagreement (same place and direction, different tags).
-
-## Conflation / buffers follow-ups (beyond Step 3)
-- **`lineToPoly` is gone** (Nov 22): `geomStrokeOutline()` in `modules/geo/stroke.ts` gives the rings at a distance from a line, for halos and labels. It doesn't clean up where an outline crosses itself, so it isn't a buffer polygon yet; that was step 5 of `design/graphics-system-log.md` section 15 (try Clipper2 first), and conflation's buffers want the same answer.
-- **Precise buffer polygons** — only if a consumer needs the actual buffer polygon rather than coverage boxes + a distance/overlap predicate. Likely unnecessary given the two-phase query.
-
 ## Performer-inspired statistics display
 - Now frame stats and a rendering info card (`UiRenderingCard`, ⌘⇧F) in [`design/graphics-system.md`](../design/graphics-system.md) ("Frame stats"). The card shows the scheduler's queue, pressure and dropped frames too.
 - Also worth showing: texture usage, vertices per layer.
 - Inspiration: SGI Performer's `pfStats`/`pfFrameStats` system (Chapter 23 of Performer Programmer's Guide)
-
-## Validator class lifecycle
-- Convert validators from factory functions to proper classes
-- Subscribe to `schemachange` events, refresh cached prerequisites on change
-- Current state: time-of-use lookups for rulesets/variables (done); full class lifecycle (future)
-
-## Worker offloading — remaining opportunities
-- **PMTiles fetch+parse on worker** — PMTiles library owns its own HTTP Range requests via `Source.getBytes()`. Moving the `PMTiles` instance to the worker requires thinking through lifecycle (header caching, archive identity). Could write a custom `Source` adapter that delegates to `network.fetchRaw()` with Range headers. VectorTileService PMTiles path currently decodes protobuf on the main thread.
-- Esri, MapWithAI, KartaView, Streetside — remaining services with complex post-processing or graph integration
-- Use `resultPriority: 'normal'` on any fetch that triggers `editor.merge()`
-
-## d3-transition / d3-timer migration
-- 49 `.transition()` call sites in UI code spin up a competing rAF loop via d3-timer
-- Goal: replace with `scheduler.tween(workID, fn, { duration, easing })` or CSS transitions
-- `d3-transition`: large surface area, best done alongside the UI TypeScript conversion
-
-## Deferred test cleanup
-- Replace non-assertive smoke tests like `assert.isTrue(true)` / bare rejection catches with stronger state or error assertions where practical
-
-## Smaller follow-ups (moved from `current.md`, Nov 2026)
-- **Validator tests:** one `it.skip` is left in `almost_junction.test.js` ("horizontal and tilted road").
-  See `design/validation-system.md` for the rest.
-- **Stored-files management UI** (`DatabaseSystem` Phase 4 design): list stored files with sizes so users
-  can free space when `canStoreAsync()` says no. Only `UiRapidAddDataset` calls `canStoreAsync` today.
-- **Custom-data consumer ownership**: move the `DragAndDropSystem` consumer registration out of
-  `PixiLayerCustomData` (rendering layer, mild smell) into a proper system.
-- **Stretch: images → EXIF → photo markers** (future local-photos consumer, wires into `PhotoSystem`).
-- Open questions in `design/database-system.md` (DB name/scoping, graceful-degradation doc).
-- **agent-practices:** consider adding the "folder-specific `AGENTS.md`" convention to the shared template.
-- **Report upstream to Bun:** the transpiler cache key ignores whether a file was compiled as a test (see `quirks.md`).
-- **`CycleHighwayTagOperation`'s module-level `_lastSelectedIDs`.** The one remaining module-level
-  mutable global in `operations/`. Consider moving it onto a system per the system-ownership rule.
-- **Imagery customizations, like the dataset ones.** The imagery offset is for the session only (Nov 9).
-  Some sources always need the same offset, so Bryan could see saving an offset per source in a synced
-  setting, the way `RapidSystem` keeps the user's changes to each dataset.
-- **Open question:** delete the quarantined `sections/*.jsx` React demo files + `section.ts`/`uiSection`?
-- **`design/network-system.md` has its original pre-implementation design appended** after "Implementation
-  Status" (a second "Problem", "Goals", "Design", about half the 38 KB), some of it stale (`fetchFn` for
-  OAuth, where interceptors are used now). Fold what's still true into the first half and delete the rest.
-
-## From the pre.4 release check (Nov 2026)
-Not covered by the check: the QA and photo layers.
-- **Startup can't survive a slow CDN.** An asset fetch that hits `NetworkSystem`'s 30 s timeout rejects
-  `l10n.initAsync()`, that rejects the rest of startup, and the user gets a blank grey page with no message
-  and no retry. Seen when the debug Chrome was worn out; a slow connection would do the same. This used to
-  happen with the big NSI files until their fetch was deferred. Known weakness, not fixing now; ideas: retry
-  the core asset fetches, show an error with a reload button when `startAsync()` rejects, keep startup going
-  without optional assets.
-- **Overture IDs aren't stable across loads** (`overture-places:geojson-3159` is numbered as it loads), so
-  accept/ignore records and `id=` links to Overture features don't survive a reload. Open question 3 in
-  `design/data-ids.md`; the GERS ID is already kept as `props.stableID`, so the local ID could be built
-  from it. `API.md` carries a caveat until then.
-- **Overture place viewer shows `names:[object Object]`** for nested values (e.g. Brand). Render nested
-  objects as their own rows, or JSON.
-- **Saved conflation rules still carry `nearDist`/`nearAngle`**, which nothing reads any more. Drop them on
-  load (and on save) so old settings stop carrying them around.

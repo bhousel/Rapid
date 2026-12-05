@@ -9,7 +9,7 @@ Read `current.md` at the start of a session, and the other files when they're re
 | File | What goes in it | Updated |
 |------|-----------------|---------|
 | `current.md` | Work in progress right now | Every session |
-| `backlog.md` | Planned work and ideas that haven't started | When an idea comes up |
+| `backlog/` | Planned work and ideas that haven't started, by topic (below) | When an idea comes up |
 | `completed.md` | Finished work, newest first, grouped by month | When work lands |
 | `decisions/` | Choices that aren't obvious from the code, and why they were made, by topic (below) | When a decision is made |
 | `lessons/` | Patterns and gotchas learned in this project, by topic (below) | When something goes wrong once |
@@ -21,6 +21,11 @@ Create a file only when there's something to put in it. A small project may only
 `runtime.md`, `osm-data.md`, `pixi.md`, `measuring.md` (frames, memory, garbage) and `build.md`.
 Read the ones for the area you're working in.
 
+`backlog/` was split by topic (Dec 2026), when it passed 40 KB: `conflation.md` (third-party
+data, Dataset Settings, matching and joining), `rendering.md` (the renderer, styles, frames),
+`architecture.md` (systems, startup, workers, validators), `editing.md` (editing and the UI),
+`testing.md` and `follow-ups.md` (small items, and what the pre.4 release check left).
+
 `decisions/` was split by topic too (Nov 2026): `rendering.md` (the scene, batches, shaders, frame
 pacing, styles, textures), `data.md` (graphs, spatial indexes, actions, settings, the url),
 `architecture.md` (systems, workers, operations, the UI's structure) and `tooling.md` (tests, the
@@ -29,7 +34,7 @@ build, dependencies, agent instructions).
 ## Conventions
 
 - **`current.md` stays small**: under about 8 KB, active work only. It's read at the start of every session. When work lands, add a summary to `completed.md`, move the "why" to `decisions/` and anything learned to `lessons/`, then delete the rest.
-- **`backlog.md`**: delete an item once it starts (move it to `current.md`) or is dropped. Work that others should see or discuss belongs in a GitHub issue; link the issue instead of repeating it here.
+- **`backlog/`**: delete an item once it starts (move it to `current.md`) or is dropped. Work that others should see or discuss belongs in a GitHub issue; link the issue instead of repeating it here.
 - **`completed.md`**: newest first, under `## Month YYYY` headings. Write an executive summary: what changed and why it matters, in a sentence or two per item. It isn't a copy of `git log`. Condense older months as they stop mattering.
 - **`decisions/`**: what was decided, why, and what was rejected. Update an entry when the decision is revisited.
 - **`lessons/`**: only lessons about this project. A lesson that would help any project using the same tools belongs in agent-practices' shared [`lessons/`](https://github.com/rapideditor/agent-practices/tree/main/lessons); `/reflect` offers to send it there.

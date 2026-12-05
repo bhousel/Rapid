@@ -59,6 +59,7 @@ This module contains a mix of data structures, schema classes, and utility funct
 
 | File | Description |
 |------|-------------|
+| `end_join.ts` | What the end of a line joins: a node or a way in reach (`findEndJoin`), and the rules for it (`mayJoinEnd`, `END_JOIN_METERS`), for `ConflationSystem` and the almost junction validator |
 | `intersection.ts` | Intersection analysis for roads |
 | `lanes.ts` | Lane tagging utilities |
 | `multipolygon.ts` | Multipolygon relation handling |

@@ -1,6 +1,6 @@
 import { AbstractSystem } from './AbstractSystem.ts';
 import { networkListeners } from './NetworkSystem.worker.ts';
-import { FetchError, fetchEnvelope, utilFetchResponse } from '../util/fetch_response.ts';
+import { FetchError, FetchTimeoutError, fetchEnvelope, utilFetchResponse } from '../util/fetch_response.ts';
 
 import type { Context } from '../Context.ts';
 import type { FetchEnvelope } from '../util/fetch_response.ts';
@@ -350,7 +350,7 @@ export class NetworkSystem extends AbstractSystem {
    *
    * Rejection behavior:
    * - `AbortError` for expected cancellation paths (manual abort, timeout,
-   *   or reset-related cancellation)
+   *   or reset-related cancellation). A timeout's is a `FetchTimeoutError`.
    * - `FetchError` for HTTP errors (carries `status`/`statusText`/`body`)
    * - Other errors for true failures (transport, parse, missing listener, etc.)
    *
@@ -428,7 +428,7 @@ export class NetworkSystem extends AbstractSystem {
       return { ok: true, status: response.status, value: response };
     };
 
-    return this._trackAndDispatch<Response>(requestID, controller, dispatch, trackCompleted)
+    return this._trackAndDispatch<Response>(requestID, controller, signal, dispatch, trackCompleted)
       .then(env => (env as { value: Response }).value);
   }
 
@@ -455,7 +455,7 @@ export class NetworkSystem extends AbstractSystem {
     const dispatch = (): Promise<FetchEnvelope<T>> => this._dispatchFetch<T>(url, signal, options);
     const trackCompleted = options?.requestID !== undefined;
 
-    return this._trackAndDispatch<T>(requestID, controller, dispatch, trackCompleted);
+    return this._trackAndDispatch<T>(requestID, controller, signal, dispatch, trackCompleted);
   }
 
 
@@ -590,6 +590,7 @@ export class NetworkSystem extends AbstractSystem {
    *
    * @param requestID - The dedup/cancellation identifier
    * @param controller - The AbortController for this request
+   * @param signal - The request's signal: the controller's, combined with its timeout
    * @param dispatch - Callback that performs the actual fetch, producing an envelope
    * @param trackCompleted - If true, record the outcome in `_completed`
    * @return  A promise that resolves with the request's `FetchEnvelope`
@@ -597,9 +598,16 @@ export class NetworkSystem extends AbstractSystem {
   protected _trackAndDispatch<T>(
     requestID: RequestID,
     controller: AbortController,
+    signal: AbortSignal,
     dispatch: () => Promise<FetchEnvelope<T>>,
     trackCompleted: boolean,
   ): Promise<FetchEnvelope<T>> {
+    // A timeout aborts the request, but nobody cancelled it: say so with a `FetchTimeoutError`, whichever
+    // way it ran (`fetch` rejects with the signal's `TimeoutError`, `WorkerSystem` with an `AbortError`).
+    const run = (): Promise<FetchEnvelope<T>> => dispatch().catch(err => {
+      if (signal.aborted && !controller.signal.aborted) throw new FetchTimeoutError(requestID);
+      throw err;
+    });
     const onResolve = trackCompleted
       ? (env: FetchEnvelope<T>) => this._recordSettled(requestID, env)
       : (env: FetchEnvelope<T>) => env;
@@ -612,7 +620,7 @@ export class NetworkSystem extends AbstractSystem {
     if (this._numActive < this._maxInflight) {
       // Dispatch immediately
       this._numActive++;
-      promise = dispatch()
+      promise = run()
         .then(onResolve, onReject)
         .finally(() => {
           this._numActive--;
@@ -634,7 +642,7 @@ export class NetworkSystem extends AbstractSystem {
           controller,
           run: () => {
             this._numActive++;
-          dispatch()
+            run()
               .then(onResolve, onReject)
               .finally(() => {
                 this._numActive--;

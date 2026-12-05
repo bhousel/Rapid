@@ -665,10 +665,10 @@ describe('SettingsSystem', () => {
 
     it('throws when a settings path is declared in two ways', () => {
       const settings = new Rapid.SettingsSystem(context);
-      settings.registerSync('poweruser.autoConnect');
-      settings.registerSync('poweruser.autoConnect');   // the same way again is fine
+      settings.registerSync('poweruser.tagSources');
+      settings.registerSync('poweruser.tagSources');   // the same way again is fine
       assert.throws(() => settings.registerLocal('poweruser'), /overlaps/);
-      assert.throws(() => settings.unregister('poweruser.autoConnect.old'), /overlaps/);
+      assert.throws(() => settings.unregister('poweruser.tagSources.old'), /overlaps/);
       settings.registerLocal('poweruser.was');          // a sibling is fine
       assert.throws(() => settings.registerLocal('meta.foo'), /reserved/);
     });

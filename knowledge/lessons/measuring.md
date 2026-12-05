@@ -56,3 +56,15 @@ How to measure frames, memory and garbage without fooling yourself. See also "Me
 - **Check an estimate against a count before it's written down.** "A small building is about 45
   triangles" came from dividing a difference by a guess at how many there were. A snippet that
   walked the batch said 17, and that most were parking spaces, not buildings.
+- **Measure a replacement against the old way in one build, behind a switch.** Moving the end
+  joins from the conflation to a validator took several pieces. A switch on the system (not
+  saved: `ConflationSystem.endJoinsBy`, and a flag on `accept-chain`) let each piece be measured
+  against the old way in the same tab, from the same tape, minutes apart; between builds, the
+  loaded data and the code under it both change. Take the switch out once the new way matches.
+  A table with a column per piece, each added to the ones before, showed which piece fixed or
+  broke what (`design/conflation-system.md`, "Step 3, as measured").
+- **To compare startup with an older build on another device, serve both side by side and alternate.**
+  Build the old commit in a scratch worktree, copy its `dist/` to `dist/before/` for the session, and
+  reload the two in turn (Dec 4, the Surface: four each). Throw out the first runs of a device that has
+  just woken: one froze for 24 s and one took 18 s to start, and neither happened again. Remove
+  `dist/before/` and the worktree afterwards.

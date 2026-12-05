@@ -85,15 +85,14 @@ describe('validateAlmostJunction', () => {
       type:     'almost_junction',
       subtype:  'highway-highway',
       entityIds: ['w1', 'n1', 'w2'],
-      loc:       [22.42357, 0],
-      data: {
-        midId:     'n2',
-        edge:      ['n3', 'n4'],
-        cross_loc: [22.42356, 0]
-      }
+      loc:       [22.42357, 0]
     };
 
     assert.deepInclude(issues[0], expected);
+    assert.strictEqual(issues[0].data.midId, 'n2');
+    assert.deepEqual(issues[0].data.edge, ['n3', 'n4']);
+    assert.closeTo(issues[0].data.cross_loc[0], 22.42356, 1e-9);   // straight across, on `w2`
+    assert.closeTo(issues[0].data.cross_loc[1], 0, 1e-9);
   });
 
 
@@ -192,14 +191,14 @@ describe('validateAlmostJunction', () => {
   });
 
 
-  it('joins close endpoints if insignificant angle change', () => {
+  it('flags an end that stops near the end of another way, at any angle to it', () => {
     const entities = [
       // Vertical path
       new Rapid.OsmNode(context, { id: 'n1', loc: [0.0003247, 22.4423866] }),
       new Rapid.OsmNode(context, { id: 'n2', loc: [0.0003060, 22.4432671] }),
       new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: { highway: 'path' }}),
 
-      // Angled path with end node within 4.25m and change of angle <9°
+      // Angled path with its end node about 1.5 m from the end of the vertical path
       new Rapid.OsmNode(context, { id: 'n3', loc: [0.0003379, 22.4423861] }),
       new Rapid.OsmNode(context, { id: 'n4', loc: [0.0004354, 22.4421312] }),
       new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n4'], tags: { highway: 'path' }})
@@ -207,50 +206,32 @@ describe('validateAlmostJunction', () => {
 
     load(entities);
 
+    // Each end is in reach of the other way, so each is an almost junction
     const issues = validate();
-    assert.isArray(issues);
-    assert.lengthOf(issues, 1);
-
-    const expected = {
-      type:     'almost_junction',
-      subtype:  'highway-highway',
-      entityIds: ['w2', 'n3', 'w1']
-    };
-    assert.deepInclude(issues[0], expected);
+    assert.sameDeepMembers(issues.map(issue => issue.entityIds), [['w1', 'n1', 'w2'], ['w2', 'n3', 'w1']]);
   });
 
 
-  it('won\'t join close endpoints if significant angle change', () => {
+  it('ignores an end that is further from another way than it reaches', () => {
     const entities = [
-      // Vertical path
-      new Rapid.OsmNode(context, { id: 'n1', loc: [0, 22.4427453] }),
-      new Rapid.OsmNode(context, { id: 'n2', loc: [0, 22.4429806] }),
+      new Rapid.OsmNode(context, { id: 'n1', loc: [0.0003247, 22.4423866] }),
+      new Rapid.OsmNode(context, { id: 'n2', loc: [0.0003060, 22.4432671] }),
       new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: { highway: 'path' }}),
 
-      // Horizontal path with end node within 4.25m and change of angle >9°
-      new Rapid.OsmNode(context, { id: 'n3', loc: [0.0000199, 22.4427801] }),
-      new Rapid.OsmNode(context, { id: 'n4', loc: [0.0002038, 22.4427801] }),
+      // An end node about 4.3 m from the end of the vertical path
+      new Rapid.OsmNode(context, { id: 'n3', loc: [0.0003630, 22.4423861] }),
+      new Rapid.OsmNode(context, { id: 'n4', loc: [0.0004354, 22.4421312] }),
       new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n4'], tags: { highway: 'path' }})
     ];
 
     load(entities);
-
-    const issues = validate();
-    assert.isArray(issues);
-    assert.lengthOf(issues, 1);
-
-    const expected = {
-      type:     'almost_junction',
-      subtype:  'highway-highway',
-      entityIds: ['w2', 'n3', 'w1']
-    };
-    assert.deepInclude(issues[0], expected);
+    assert.deepEqual(validate(), []);
   });
 
 
-  it('joins close endpoints of the same way', () => {
+  it('flags the end of a way that comes back around to its own start', () => {
     const entities = [
-      // Square path that ends within 4.25m of itself and change of angle <9°
+      // Square path that ends about 1.7 m from where it starts
       new Rapid.OsmNode(context, { id: 'n1', loc: [0, 22.4427453] }),
       new Rapid.OsmNode(context, { id: 'n2', loc: [0, 22.4429811] }),
       new Rapid.OsmNode(context, { id: 'n3', loc: [0.0001923, 22.4429811] }),
@@ -261,46 +242,50 @@ describe('validateAlmostJunction', () => {
 
     load(entities);
 
+    // One issue, from one of its ends: the two would connect at the same spot
     const issues = validate();
-    assert.isArray(issues);
     assert.lengthOf(issues, 1);
-
-    const expected = {
-      type:     'almost_junction',
-      subtype:  'highway-highway',
-      entityIds: ['w1', 'n5', 'w1']
-    };
-    assert.deepInclude(issues[0], expected);
+    assert.strictEqual(issues[0].entityIds[0], 'w1');
+    assert.strictEqual(issues[0].entityIds[2], 'w1');
+    assert.include(['n1', 'n5'], issues[0].entityIds[1]);
   });
 
 
-  it('joins to close endpoint with smaller angle change', () => {
+  it('doesn\'t connect an end to the stretch of its own way that it is the end of', () => {
+    // A path with a short last segment: its end is within reach of its own second-to-last segment
     const entities = [
-      // Square path with both endpoints near each other
-      new Rapid.OsmNode(context, { id: 'n1', loc: [0, 22.4427453] }),
-      new Rapid.OsmNode(context, { id: 'n2', loc: [0, 22.4429810] }),
-      new Rapid.OsmNode(context, { id: 'n3', loc: [0.0000063, 22.4429810] }),
-      new Rapid.OsmNode(context, { id: 'n4', loc: [0.0000063, 22.4427483] }),
-      new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2', 'n3', 'n4'], tags: { highway: 'path' }}),
-
-      // Horizontal path with end node within 4.25m and change of angle >9° (to both endpoints)
-      new Rapid.OsmNode(context, { id: 'n5', loc: [0.0000124, 22.4427458] }),
-      new Rapid.OsmNode(context, { id: 'n6', loc: [0.0000445, 22.4427449] }),
-      new Rapid.OsmWay(context, { id: 'w2', nodes: ['n5', 'n6'], tags: { highway: 'path' }}),
+      new Rapid.OsmNode(context, { id: 'n1', loc: [0, 0] }),
+      new Rapid.OsmNode(context, { id: 'n2', loc: [0.001, 0] }),
+      new Rapid.OsmNode(context, { id: 'n3', loc: [0.00101, 0.00001] }),
+      new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2', 'n3'], tags: { highway: 'path' }})
     ];
 
     load(entities);
+    assert.deepEqual(validate(), []);
+  });
 
-    const issues = validate();
-    assert.isArray(issues);
-    assert.lengthOf(issues, 1);
 
-    const expected = {
-      type:     'almost_junction',
-      subtype:  'highway-highway',
-      entityIds: ['w2', 'n5', 'w1']
-    };
-    assert.deepInclude(issues[0], expected);
+  it('gives up at an end where the map\'s data isn\'t merged yet, not only downloaded', async () => {
+    // The road and the end that stops 1 m short of it, as above
+    load([
+      new Rapid.OsmNode(context, { id: 'n1', loc: [22.42357, 0] }),
+      new Rapid.OsmNode(context, { id: 'n2', loc: [22.42367, 0] }),
+      new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: { highway: 'residential' }}),
+      new Rapid.OsmNode(context, { id: 'n3', loc: [22.42356, 0.001] }),
+      new Rapid.OsmNode(context, { id: 'n4', loc: [22.42356, -0.001] }),
+      new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n4'], tags: { highway: 'residential' }})
+    ]);
+    const services = context.services;
+    context.services = { ...services, osm: {} };   // there's an OSM service, so where its data is merged matters
+    try {
+      assert.deepEqual(validate(), [], 'no tile is merged');
+
+      const editor = context.systems.editor;
+      await editor.mergeAsync([], { id: 'tile', worldExtent: new Rapid.sdk.Extent([-1e9, -1e9], [1e9, 1e9]) });
+      assert.lengthOf(validate(), 1);
+    } finally {
+      context.services = services;
+    }
   });
 
 
@@ -394,12 +379,12 @@ describe('validateAlmostJunction', () => {
         new Rapid.OsmNode(context, { id: 'n1', loc: [0.0003247, 22.4423866] }),
         new Rapid.OsmNode(context, { id: 'n2', loc: [0.0003060, 22.4432671] }),
         new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: { highway: 'path' }}),
-        // Angled path with end node within 4.25m and change of angle <9°
+        // Angled path with its end node about 1.5 m from the end of the vertical path
         new Rapid.OsmNode(context, { id: 'n3', loc: [0.0003379, 22.4423861] }),
         new Rapid.OsmNode(context, { id: 'n4', loc: [0.0004354, 22.4421312] }),
         new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n4'], tags: { highway: 'path' }})
       ]);
-      const issues = validate();
+      const issues = validator(graph.entity('w2'), graph).issues;
       assert.lengthOf(issues, 1);
 
       const [action] = issues[0].autoArgs;
@@ -408,6 +393,240 @@ describe('validateAlmostJunction', () => {
       const w2 = result.entity('w2');
       assert.strictEqual(w1.first(), w2.first());   // merged, not a new vertex on `w1`
       assert.lengthOf(w1.nodes, 2);
+    });
+
+    it('trims the stretch of a way that goes past what its end connects to', () => {
+      // A path from the east that crosses a path running north, and goes on 1.1 m past it and
+      // then 0.6 m back north-east: two nodes are past the way that it should end on.
+      load([
+        new Rapid.OsmNode(context, { id: 'n1', loc: [0, 0.001] }),
+        new Rapid.OsmNode(context, { id: 'n2', loc: [0, -0.001] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: { highway: 'path' }}),
+        new Rapid.OsmNode(context, { id: 'n3', loc: [0.001, 0] }),
+        new Rapid.OsmNode(context, { id: 'n4', loc: [-0.00001, 0] }),
+        new Rapid.OsmNode(context, { id: 'n5', loc: [-0.000006, 0.000004] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n4', 'n5'], tags: { highway: 'path' }})
+      ]);
+      const issues = validator(graph.entity('w2'), graph).issues;
+      assert.lengthOf(issues, 1);
+      assert.deepEqual(issues[0].entityIds, ['w2', 'n5', 'w1']);
+      assert.deepEqual(issues[0].data.trimIDs, ['n4']);
+      assert.strictEqual(issues[0].data.midId, 'n3');
+
+      const result = issues[0].autoArgs[0](new Rapid.Graph(graph));
+      assert.deepEqual(result.entity('w2').nodes, ['n3', 'n5']);          // the node past `w1` is gone
+      assert.isUndefined(result.hasEntity('n4'));
+      assert.deepEqual(result.entity('w1').nodes, ['n1', 'n5', 'n2']);    // and the end is on `w1`
+      assert.closeTo(result.entity('n5').loc[0], 0, 1e-9);
+    });
+
+    it('doesn\'t trim a node that something else uses, or that says something', () => {
+      load([
+        new Rapid.OsmNode(context, { id: 'n1', loc: [0, 0.001] }),
+        new Rapid.OsmNode(context, { id: 'n2', loc: [0, -0.001] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: { highway: 'path' }}),
+        new Rapid.OsmNode(context, { id: 'n3', loc: [0.001, 0] }),
+        new Rapid.OsmNode(context, { id: 'n4', loc: [-0.00001, 0], tags: { barrier: 'gate' } }),
+        new Rapid.OsmNode(context, { id: 'n5', loc: [-0.000006, 0.000004] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n4', 'n5'], tags: { highway: 'path' }})
+      ]);
+      assert.deepEqual(validator(graph.entity('w2'), graph).issues, []);   // a mapper's call
+    });
+  });
+
+  describe('options', () => {
+    // A horizontal road `w1` whose west end `n1` stops short of a vertical road `w2`, which has a
+    // vertex `n5` a little north of where `w1` would meet it.
+    // (At the equator, 0.00001 degrees is about 1.1 m.)
+    function roads(gap, vertexOffset) {
+      load([
+        new Rapid.OsmNode(context, { id: 'n1', loc: [22.4236 + gap, 0] }),
+        new Rapid.OsmNode(context, { id: 'n2', loc: [22.4246, 0] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: { highway: 'residential' }}),
+        new Rapid.OsmNode(context, { id: 'n3', loc: [22.4236, 0.001] }),
+        new Rapid.OsmNode(context, { id: 'n5', loc: [22.4236, vertexOffset] }),
+        new Rapid.OsmNode(context, { id: 'n4', loc: [22.4236, -0.001] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n5', 'n4'], tags: { highway: 'residential' }})
+      ]);
+    }
+    const issuesOf = (checkAlmostJunction) => {
+      return [...graph.base.entities.values()].flatMap(entity => checkAlmostJunction(entity, graph).issues);
+    };
+
+    it('has the same defaults with no options, and with empty ones', () => {
+      roads(0.00002, 0.0005);   // 2.2 m short
+      assert.lengthOf(issuesOf(Rapid.validateAlmostJunction(context)), 1);
+      assert.lengthOf(issuesOf(Rapid.validateAlmostJunction(context, {})), 1);
+      assert.lengthOf(issuesOf(Rapid.validateAlmostJunction(context, { reachDist: undefined })), 1);
+    });
+
+    it('reachDist is how far an end reaches for another way', () => {
+      roads(0.00002, 0.0005);   // 2.2 m short
+      assert.lengthOf(issuesOf(Rapid.validateAlmostJunction(context, { reachDist: 2 })), 0);
+    });
+
+    it('reachDist: a way straight ahead is found from as far as it says', () => {
+      roads(0.00004, 0.0005);   // 4.4 m short: beyond the default 3 m
+      assert.lengthOf(issuesOf(validator), 0);
+
+      const issues = issuesOf(Rapid.validateAlmostJunction(context, { reachDist: 5 }));
+      assert.lengthOf(issues, 1);
+      assert.deepEqual(issues[0].entityIds, ['w1', 'n1', 'w2']);
+    });
+
+    it('connects to a node of the other way that is near where the end would meet it, before making a new one', () => {
+      roads(0.00002, 0.000005);   // 2.2 m short, and `n5` is 0.55 m from where the roads would meet
+      const [merge] = issuesOf(validator)[0].autoArgs;
+      const merged = merge(new Rapid.Graph(graph));
+      assert.lengthOf(merged.entity('w2').nodes, 3);
+      assert.include(merged.entity('w2').nodes, merged.entity('w1').first());
+    });
+  });
+
+
+  describe('what an end connects to', () => {
+    const issuesOf = (checkAlmostJunction, wayID) => checkAlmostJunction(graph.entity(wayID), graph).issues;
+    const footway = { highway: 'footway' };
+    const residential = { highway: 'residential' };
+
+    // A way `w1` from the east whose west end `n1` stops 2.2 m short of a way `w2` that runs north.
+    // (At the equator, 0.00001 degrees is about 1.1 m.)
+    function endAt(endTags, wayTags, extra = []) {
+      load([
+        new Rapid.OsmNode(context, { id: 'n1', loc: [0.00002, 0] }),
+        new Rapid.OsmNode(context, { id: 'n2', loc: [0.001, 0] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: endTags }),
+        new Rapid.OsmNode(context, { id: 'n3', loc: [0, 0.001] }),
+        new Rapid.OsmNode(context, { id: 'n4', loc: [0, -0.001] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n4'], tags: wayTags }),
+        ...extra
+      ]);
+    }
+
+    it('sameKind: a path connects to paths, and not to a road', () => {
+      const sameKind = Rapid.validateAlmostJunction(context, { sameKind: true });
+
+      endAt(footway, residential);
+      assert.lengthOf(issuesOf(validator, 'w1'), 1);      // by default it's a warning: a mapper's call
+      assert.lengthOf(issuesOf(sameKind, 'w1'), 0);
+    });
+
+    it('sameKind: a path still connects to a path of another kind', () => {
+      const sameKind = Rapid.validateAlmostJunction(context, { sameKind: true });
+
+      endAt(footway, { highway: 'cycleway' });
+      assert.lengthOf(issuesOf(sameKind, 'w1'), 1);
+    });
+
+    it('an end connects to the node where ways meet beside it, not only to what is ahead', () => {
+      // `w1` runs east from `n1`. Nothing is ahead of that end (to the west), and 1.6 m to its
+      // north-west two footways meet at `j`.
+      load([
+        new Rapid.OsmNode(context, { id: 'n1', loc: [0, 0] }),
+        new Rapid.OsmNode(context, { id: 'n2', loc: [0.001, 0] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: footway }),
+        new Rapid.OsmNode(context, { id: 'j', loc: [-0.00001, 0.00001] }),
+        new Rapid.OsmNode(context, { id: 'n3', loc: [-0.00001, 0.001] }),
+        new Rapid.OsmNode(context, { id: 'n4', loc: [-0.001, 0.00001] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'j'], tags: footway }),
+        new Rapid.OsmWay(context, { id: 'w3', nodes: ['n4', 'j'], tags: footway })
+      ]);
+      const issues = issuesOf(validator, 'w1');
+      assert.lengthOf(issues, 1);
+      assert.strictEqual(issues[0].entityIds[1], 'n1');
+
+      const result = issues[0].autoArgs[0](new Rapid.Graph(graph));
+      const end = result.entity('w1').first();
+      assert.include(result.entity('w2').nodes, end);   // one node for all three
+      assert.include(result.entity('w3').nodes, end);
+      assert.lengthOf(result.entity('w1').nodes, 2);
+    });
+
+    it('an end doesn\'t connect to a way that it runs along', () => {
+      // `w2` runs east too, 1.6 m north of `w1`, from west of its end to east of it
+      load([
+        new Rapid.OsmNode(context, { id: 'n1', loc: [0, 0] }),
+        new Rapid.OsmNode(context, { id: 'n2', loc: [0.001, 0] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: footway }),
+        new Rapid.OsmNode(context, { id: 'n3', loc: [-0.001, 0.000015] }),
+        new Rapid.OsmNode(context, { id: 'n4', loc: [0.002, 0.000015] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n4'], tags: { highway: 'cycleway' } })
+      ]);
+      assert.lengthOf(issuesOf(validator, 'w1'), 0);
+    });
+
+    it('an end doesn\'t connect to a way on another level', () => {
+      endAt(footway, { highway: 'footway', bridge: 'yes', layer: '1' });
+      assert.lengthOf(issuesOf(validator, 'w1'), 0);
+    });
+
+    it('only the nearer end of a short way connects to a node that both its ends are in reach of', () => {
+      // A way `w2` that runs north from its end `v`, and a stub `w1` of 2.3 m that comes up from
+      // the south and goes 0.4 m past `v`, beside the first step of `w2`: its north end `n` is
+      // 0.4 m from `v`, and its south end `s` 1.9 m from it. (ODOT sidewalk `7860_1` in Albany.)
+      load([
+        new Rapid.OsmNode(context, { id: 'v', loc: [0, 0.0000161] }),
+        new Rapid.OsmNode(context, { id: 'b', loc: [0, 0.001] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['v', 'b'], tags: footway }),
+        new Rapid.OsmNode(context, { id: 's', loc: [0.0000099, 0] }),
+        new Rapid.OsmNode(context, { id: 'n', loc: [-0.0000003, 0.0000193] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['s', 'n'], tags: footway })
+      ]);
+      const issues = issuesOf(validator, 'w1');
+      assert.lengthOf(issues, 1);
+      assert.strictEqual(issues[0].entityIds[1], 'n');   // the north end, not the south end
+
+      // Connected there, the south end stays where it is: it isn't an almost junction anymore
+      graph = issues[0].autoArgs[0](new Rapid.Graph(graph));
+      const w1 = graph.entity('w1');
+      assert.strictEqual(w1.first(), 's');
+      assert.strictEqual(w1.last(), graph.entity('w2').first());
+      assert.deepEqual(graph.entity('s').loc, [0.0000099, 0]);
+      assert.lengthOf(issuesOf(validator, 'w1'), 0);
+    });
+
+    it('an end doesn\'t connect to a spot that the other end of its way is nearer to', () => {
+      // The same stub beside the middle of a way: its north end runs along the way, and connects
+      // to nothing. Its south end isn't sent back past it to the vertex `v`.
+      load([
+        new Rapid.OsmNode(context, { id: 'a', loc: [0, -0.001] }),
+        new Rapid.OsmNode(context, { id: 'v', loc: [0, 0.0000161] }),
+        new Rapid.OsmNode(context, { id: 'b', loc: [0, 0.001] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['a', 'v', 'b'], tags: footway }),
+        new Rapid.OsmNode(context, { id: 's', loc: [0.0000199, 0] }),
+        new Rapid.OsmNode(context, { id: 'n', loc: [0.0000097, 0.0000193] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['s', 'n'], tags: footway })
+      ]);
+      assert.deepEqual(issuesOf(validator, 'w1').map(issue => issue.entityIds[1]).filter(nodeID => nodeID === 's'), []);
+    });
+
+    it('both ends of a longer way connect to one way, where they stop at it further apart', () => {
+      // A U-shaped path whose two ends stop 1.1 m short of a path, 22 m apart
+      load([
+        new Rapid.OsmNode(context, { id: 'a', loc: [-0.001, 0] }),
+        new Rapid.OsmNode(context, { id: 'b', loc: [0.001, 0] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['a', 'b'], tags: footway }),
+        new Rapid.OsmNode(context, { id: 'n1', loc: [-0.0001, 0.00001] }),
+        new Rapid.OsmNode(context, { id: 'n2', loc: [-0.0001, 0.0002] }),
+        new Rapid.OsmNode(context, { id: 'n3', loc: [0.0001, 0.0002] }),
+        new Rapid.OsmNode(context, { id: 'n4', loc: [0.0001, 0.00001] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2', 'n3', 'n4'], tags: footway })
+      ]);
+      assert.sameMembers(issuesOf(validator, 'w1').map(issue => issue.entityIds[1]), ['n1', 'n4']);
+    });
+
+    it('is no almost junction where connecting the end would double a segment', () => {
+      // A short way `w1` from `a` whose other end stops 0.5 m short of `b`, along the way `w2` that
+      // has `a` and `b` next to each other: connected at `b`, it would be a second way from `a` to `b`.
+      load([
+        new Rapid.OsmNode(context, { id: 'a', loc: [0, 0] }),
+        new Rapid.OsmNode(context, { id: 'b', loc: [0.00003, 0] }),
+        new Rapid.OsmNode(context, { id: 'c', loc: [0.001, 0] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['a', 'b', 'c'], tags: footway }),
+        new Rapid.OsmNode(context, { id: 'n1', loc: [0.000025, 0.000001] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['a', 'n1'], tags: footway })
+      ]);
+      assert.lengthOf(issuesOf(validator, 'w1'), 0);
     });
   });
 });

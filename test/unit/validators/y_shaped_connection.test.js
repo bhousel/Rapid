@@ -94,4 +94,23 @@ describe('validateYShapedConnection', () => {
     assert.deepEqual(result.entity('w-1').nodes, ['n-1', 'c', 'n-3']);
   });
 
+  describe('options', () => {
+    it('shortEdgeDist is how long an edge next to a connection may be and still be short', () => {
+      const graph = makeYShape();   // `n-2` is about 8 m from the connection
+      const issuesOf = (checkYShaped) => checkYShaped(graph.entity('n-2'), graph).issues;
+
+      assert.lengthOf(issuesOf(validator), 1);
+      assert.lengthOf(issuesOf(Rapid.validateYShapedConnection(context, { shortEdgeDist: 5 })), 0);
+      assert.lengthOf(issuesOf(Rapid.validateYShapedConnection(context, { shortEdgeDist: 9 })), 1);
+    });
+
+    it('flatAngle is how much the road may bend at the connection and still be straight', () => {
+      const graph = makeYShape();   // the new road turns by about 130° at the connection
+      const issuesOf = (checkYShaped) => checkYShaped(graph.entity('n-2'), graph).issues;
+
+      assert.lengthOf(issuesOf(Rapid.validateYShapedConnection(context, { flatAngle: 120 })), 1);
+      assert.lengthOf(issuesOf(Rapid.validateYShapedConnection(context, { flatAngle: 140 })), 0);
+    });
+  });
+
 });

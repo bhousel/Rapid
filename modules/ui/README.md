@@ -101,7 +101,15 @@ The data, note, QA and detection editors are composed from smaller `…Header`, 
 | `UiRapidAddDataset.ts` | Add a custom dataset |
 | `UiRapidCatalog.ts` | Browse the catalog of Rapid datasets |
 | `UiRapidColorpicker.ts` | Dataset color swatch and picker |
-| `UiRapidDatasetSettings.ts` | Change a dataset's settings |
+| `UiRapidDatasetSettings.ts` | Change a dataset's settings: a flow chart of the steps its data goes through, and the panel of the chosen step |
+| `UiRapidDatasetFlow.ts` | The flow chart on that screen: a box for each step, which are its tabs |
+| `UiRapidDatasetStep.ts` | Base class for a step's panel on that screen |
+| `UiRapidDatasetSource.ts` | Source step: where a dataset comes from, its name, thumbnail and color |
+| `UiRapidDatasetTransform.ts` | Transform step: how a dataset's attributes become OSM tags (its data dictionary) |
+| `UiRapidDatasetMatch.ts` | Match step: the switch for matching against OSM, and the rules for "the same thing" |
+| `UiRapidDatasetFilter.ts` | Filter step: which features are shown |
+| `UiRapidDatasetAccept.ts` | Accept step: whether a new line connects at its ends, and where it crosses another |
+| `UiRapidRulesTable.ts` | A table of rules with a source side and a target side, for the Match step |
 | `UiRapidDatasetToggle.ts` | Toggle datasets on and off (the main "Rapid" button) |
 | `UiRapidFirstEditDialog.ts` | Shown after the user's first Rapid edit (currently disabled) |
 | `UiRapidPowerUserFeatures.ts` | Toggle power-user features (`&poweruser=true`) |
@@ -110,7 +118,7 @@ The data, note, QA and detection editors are composed from smaller `…Header`, 
 
 | Folder | Description |
 |--------|-------------|
-| `cards/` | Info cards (background, history, location, measurement, rendering), extending `AbstractUiCard` |
+| `cards/` | Info cards (background, debugging, history, location, measurement, rendering), extending `AbstractUiCard` |
 | `controls/` | Map control buttons (bearing, zoom, zoom to selection, geolocate) |
 | `fields/` | Form field types (text, combo, address, etc.), extending `AbstractUiField`. `createUiField()` picks the class from the preset field's `type` |
 | `intro/` | Tutorial walkthrough: `UiIntro` orchestrator, `UiCurtain`, and chapters extending `AbstractIntroChapter` |

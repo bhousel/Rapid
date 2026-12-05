@@ -760,6 +760,11 @@ export class PixiTextures {
       .fill({ color: 0xffffff, alpha: 1 })
       .stroke({ color: 0x444444, width: 2 });
 
+    const mediumSquare = new PIXI.Graphics()   // the size of a mediumCircle (an area's result, in the debug layer)
+      .rect(-6, -6, 12, 12)
+      .fill({ color: 0xffffff, alpha: 1 })
+      .stroke({ color: 0x444444, width: 1 });
+
     const xlargeCircle = new PIXI.Graphics()   // used as an "unknown" detection
       .circle(0, 0, 12)
       .fill({ color: 0xffffff, alpha: 1 })
@@ -791,6 +796,7 @@ export class PixiTextures {
     this.createTexture('symbol', 'boldPin', boldPin);
     this.createTexture('symbol', 'xlargeSquare', xlargeSquare);
     this.createTexture('symbol', 'largeSquare', largeSquare);
+    this.createTexture('symbol', 'mediumSquare', mediumSquare);
     this.createTexture('symbol', 'xlargeCircle', xlargeCircle);
     this.createTexture('symbol', 'largeCircle', largeCircle);
     this.createTexture('symbol', 'mediumCircle', mediumCircle);
@@ -884,18 +890,12 @@ export class PixiTextures {
       .fill({ color: 0xffffff, alpha: 0.6 })
       .stroke({ color: 0xffffff, width: 1 });
 
-    const lowresEll = new PIXI.Graphics()
-      .poly([-5,-5, 5,-5, 5,5, 1,5, 1,1, -5,1, -5,-5])
-      .fill({ color: 0xffffff, alpha: 0.6 })
-      .stroke({ color: 0xffffff, width: 1 });
-
     const lowresCircle = new PIXI.Graphics()
       .circle(0, 0, 5)
       .fill({ color: 0xffffff, alpha: 0.6 })
       .stroke({ color: 0xffffff, width: 1 });
 
     this.createTexture('symbol', 'lowres-square', lowresSquare);
-    this.createTexture('symbol', 'lowres-ell', lowresEll);
     this.createTexture('symbol', 'lowres-circle', lowresCircle);
 
     //
@@ -906,17 +906,29 @@ export class PixiTextures {
       .rect(-5, -5, 10, 10)
       .stroke({ color: 0xffffff, width: 1 });
 
-    const lowresUnfilledEll = new PIXI.Graphics()
-      .poly([-5,-5, 5,-5, 5,5, 1,5, 1,1, -5,1, -5,-5])
-      .stroke({ color: 0xffffff, width: 1 });
-
     const lowresUnfilledCircle = new PIXI.Graphics()
       .circle(0, 0, 5)
       .stroke({ color: 0xffffff, width: 1 });
 
     this.createTexture('symbol', 'lowres-unfilled-square', lowresUnfilledSquare);
-    this.createTexture('symbol', 'lowres-unfilled-ell', lowresUnfilledEll);
     this.createTexture('symbol', 'lowres-unfilled-circle', lowresUnfilledCircle);
+
+    //
+    // Filled shapes
+    // A plain opaque fill and no outline, so a sprite's `tint` and `alpha` say how it looks.
+    // The debug layer scales these to show areas (e.g. how far conflation searches), often large,
+    // so they're 100x100: scaled down they stay smooth, where a 10x10 one scaled up is jagged.
+    //
+    const filledSquare = new PIXI.Graphics()
+      .rect(-50, -50, 100, 100)
+      .fill({ color: 0xffffff, alpha: 1 });
+
+    const filledCircle = new PIXI.Graphics()
+      .circle(0, 0, 50)
+      .fill({ color: 0xffffff, alpha: 1 });
+
+    this.createTexture('symbol', 'filled-square', filledSquare);
+    this.createTexture('symbol', 'filled-circle', filledCircle);
   }
 
 }

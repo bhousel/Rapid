@@ -127,8 +127,8 @@ export class OvertureService extends VectorTileService {
   public getAvailableDatasets(): RapidDataset[] {
     // TODO:  spatialID is a problem here.
     // We are leveraging the VectorTileService, which has spatialID and cache per zoom.
-    // This won't break anything obvious, but could cause issues when attempting to
-    // autoconnect on accept, if we ever unlock that feature for the Overture data.
+    // This won't break anything obvious, but could cause issues for code that looks up a
+    // dataset's features by its spatialID (autoconnect on accept did, until it was retired).
 
     const places = new RapidDataset(this.context, {
       id: 'overture-places',

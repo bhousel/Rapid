@@ -52,4 +52,75 @@ describe('UiMeasurementCard', () => {
     assert.isNotEmpty($container.selectAll('.card-content li').nodes());
   });
 
+
+  function itemText($container, key) {
+    const li = $container.selectAll('.card-content li').nodes()
+      .find(node => node.firstChild.textContent === `info_panels.measurement.${key}:`);
+    return li ? Array.from(li.querySelectorAll('span'), span => span.textContent) : null;
+  }
+
+  function makeData(context, id, geometry) {
+    return new Rapid.GeoJSONData(context, {
+      id: id,
+      datasetID: 'test',
+      geojson: { type: 'Feature', properties: {}, geometry: geometry }
+    });
+  }
+
+
+  it('measures a line of a dataset', () => {
+    const graph = new Rapid.Graph(new Rapid.MockContext());
+    const context = makeContext(graph, ['test:1']);
+    // 0.001° of latitude is about 111 m
+    const line = makeData(context, 'test:1', { type: 'LineString', coordinates: [[0, 0], [0, 0.0005], [0, 0.001]] });
+    context.selectedData = () => new Map([['test:1', line]]);
+
+    const card = new Rapid.UiMeasurementCard(context);
+    card._isVisible = true;
+    card.render($container);
+
+    assert.equal($container.select('.measurement-heading').text(), 'test:1');
+    assert.deepEqual(itemText($container, 'geometry'), ['geometry.line']);
+    assert.deepEqual(itemText($container, 'points'), ['3']);
+    assert.closeTo(Number(itemText($container, 'length')[0]), 111.2, 0.5);
+    assert.isNull(itemText($container, 'area'));
+  });
+
+
+  it('measures an area of a dataset, wound either way', () => {
+    const graph = new Rapid.Graph(new Rapid.MockContext());
+    const context = makeContext(graph, ['test:1']);
+    // Counterclockwise: D3 would measure the rest of the globe, unless it's rewound
+    const ring = [[0, 0], [0.0001, 0], [0.0001, 0.0001], [0, 0.0001], [0, 0]];
+    const polygon = makeData(context, 'test:1', { type: 'Polygon', coordinates: [ring] });
+    context.selectedData = () => new Map([['test:1', polygon]]);
+
+    const card = new Rapid.UiMeasurementCard(context);
+    card._isVisible = true;
+    card.render($container);
+
+    assert.deepEqual(itemText($container, 'geometry'), ['info_panels.measurement.closed_area']);
+    assert.deepEqual(itemText($container, 'points'), ['4']);
+    assert.closeTo(Number(itemText($container, 'area')[0]), 123.6, 1);    // 11.1 m by 11.1 m
+    assert.closeTo(Number(itemText($container, 'perimeter')[0]), 44.5, 0.5);
+    assert.deepEqual(polygon.props.geojson.geometry.coordinates[0], ring);   // not rewound in place
+  });
+
+
+  it('measures the distance between a point of a dataset and an OSM node', () => {
+    const graph = new Rapid.Graph(new Rapid.MockContext(), [
+      new Rapid.OsmNode(new Rapid.MockContext(), { id: 'n1', loc: [0, 0] })
+    ]);
+    const context = makeContext(graph, ['n1', 'test:1']);
+    const point = makeData(context, 'test:1', { type: 'Point', coordinates: [0, 0.001] });
+    context.selectedData = () => new Map([['test:1', point]]);
+
+    const card = new Rapid.UiMeasurementCard(context);
+    card._isVisible = true;
+    card.render($container);
+
+    assert.equal($container.select('.measurement-heading').text(), 'info_panels.selected');
+    assert.closeTo(Number(itemText($container, 'distance')[0]), 111.2, 0.5);
+  });
+
 });

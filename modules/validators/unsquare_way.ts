@@ -15,21 +15,38 @@ import type { Vec2 } from '@rapid-sdk/math';
 
 
 /**
+ * What the unsquare way validator goes by.
+ */
+export interface UnsquareWayOptions {
+  /**
+   * A corner counts as meant to be square if it's within this many degrees of 90 (default 5).
+   * The user can change it: `ValidationSystem` makes the validator with their setting
+   * (`validator.squareDegrees`, see also `UiSectionValidationRules`).
+   */
+  degreeThreshold: number;
+  /** A building with more nodes than this isn't checked: it's likely mapped in detail (default 10) */
+  maxNodes: number;
+}
+
+
+/**
  * Factory that creates a validator for detecting building outlines that have
  * near-right angles that should be squared. Uses orthogonalization to
  * determine if corners deviate from 90 degrees beyond a configurable threshold.
- * @param context
+ * @param context - Global shared application context
+ * @param options - The threshold, and which buildings to check (see `UnsquareWayOptions`)
  * @returns Validator function
  */
-export function validateUnsquareWay(context: Context): ValidatorFunction {
+export function validateUnsquareWay(context: Context, options: Partial<UnsquareWayOptions> = {}): ValidatorFunction {
   const type = 'unsquare_way' as ValidatorID;
   const editor = context.systems.editor!;
   const l10n = context.systems.l10n!;
-  const DEFAULT_DEG_THRESHOLD = 5;   // see also `ui/sections/validation_rules.js`
+
+  const degreeThreshold = options.degreeThreshold ?? 5;
+  const nodeThreshold = options.maxNodes ?? 10;
 
   // use looser epsilon for detection to reduce warnings of buildings that are essentially square already
   const epsilon = 0.05;
-  const nodeThreshold = 10;
 
   /**
    * Tests whether the entity is a building area.
@@ -70,8 +87,9 @@ export function validateUnsquareWay(context: Context): ValidatorFunction {
 
     // Bail out if map not fully loaded here - we won't know all the node's parentWays.
     // Don't worry, as more map tiles are loaded, we'll have additional chances to validate it.
+    // (Merged, not only downloaded: see `EditSystem.isDataMergedAt`.)
     const osm = context.services.osm;
-    if (!osm || nodes.some(node => !osm.isDataLoaded(node.loc!))) return result;
+    if (!osm || nodes.some(node => !editor.isDataMergedAtLoc(node.loc!))) return result;
 
     // don't flag connected ways to avoid unresolvable unsquare loops
     const hasConnectedSquarableWays = nodes.some(node => {
@@ -88,12 +106,6 @@ export function validateUnsquareWay(context: Context): ValidatorFunction {
     });
     if (hasConnectedSquarableWays) return result;
 
-
-    // user-configurable square threshold
-    const settings = context.systems.settings;
-    const storedStr = settings?.get('validator.squareDegrees');
-    const parsed = storedStr != null ? parseFloat(storedStr) : NaN;  // eslint-disable-line no-eq-null
-    const degreeThreshold = isNaN(parsed) ? DEFAULT_DEG_THRESHOLD : parsed;
 
     if (!geoOrthoCanOrthogonalize(points, isClosed, epsilon, degreeThreshold, true)) return result;
 

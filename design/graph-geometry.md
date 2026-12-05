@@ -839,7 +839,9 @@ Then, each measured on its own:
 - **Slim nodes.** *Partly done (Nov 19):* a node's `Geometry` is built only when asked for
   (`OsmEntity.geoms`), and what visits every node asks for `node.extent()`, `node.worldCoord()` or
   `node.loc` instead. In Užice 49,153 of 243,565 nodes have one after a load, and the heap is 200 MB
-  smaller. `GeometryPart`'s lazy products are getters on classes now, which halved a way's part (3.1
+  smaller. Since Dec 5, the 34 places that read a node's world coordinates through
+  `graph.geometry(node).parts[0].world.coords` ask `node.worldCoord()` (the lasso, the move, rotate,
+  scale, straighten and orthogonalize actions, the validators, conflation, midpoints). `GeometryPart`'s lazy products are getters on classes now, which halved a way's part (3.1
   to 1.5 KB for five coordinates). Not done: coordinates on the node, and Pixi building point parts
   from them. The plan was:
   World coordinates live on the node; a full `Geometry` is built only when asked for,
@@ -855,7 +857,7 @@ Then, each measured on its own:
 - **Classify a node only when it's dirty** (from step 7's measurements): `PixiLayerOsm` asks every
   visible node for point or vertex, `isEndpoint` and `isIntersection` on every frame. Keeping those
   answers in the layer for staging, recomputed when `dirtyData` names the node, could let the graph
-  memos (and the lineage's `topologyChanged` set) go. In `knowledge/backlog.md`.
+  memos (and the lineage's `topologyChanged` set) go. In `knowledge/backlog/rendering.md`.
 - **Lineages for GeoJSON and markers**, only once one of them needs versions (section 9).
 
 ## Testing
@@ -896,7 +898,10 @@ Then, each measured on its own:
   rings are plain arrays: V8 makes a small `Float64Array` about twice as slowly as the pairs, and
   most ways have a handful of nodes. On the Surface, after a glide in Seattle, 4 MB less heap for
   32,600 way coordinates (about 130 B each); the merge wasn't measurably faster (see
-  `graphics-system-log.md`, "Way shapes, flat").
+  `graphics-system-log.md`, "Way shapes, flat"). *Dec 4:* a LineString's or Polygon's part makes its
+  world and local frames when either is first read (its `worldExtent` is made with it, from the
+  original extent), and `trim()` lets a dataset's feature forget them once it's out of view (see
+  "Memory" in `dataset-flow.md`).
 - **Which graphs to validate, now that step 9 has landed:** since any graph is answered correctly, should validation
   check the graph captured when a round starts, instead of following the current stable? That graph
   would live through rebases, so step 8's rule (section 5) would need it brought up to date too, or

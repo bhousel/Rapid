@@ -8,7 +8,17 @@ import type { D3Selection } from 'd3-selection';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmEntity, OsmNode, OsmWay } from '../data/types.ts';
 import type { ValidatorFunction, ValidatorResult } from './types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+
+
+/**
+ * What the Y-shaped connection validator goes by.
+ */
+export interface YShapedConnectionOptions {
+  /** An edge next to a connection is short if it's no longer than this, in meters (default 12) */
+  shortEdgeDist: number;
+  /** The road bends at the node if its two edges there differ by more than this, in degrees (default 5) */
+  flatAngle: number;
+}
 
 
 /**
@@ -16,10 +26,11 @@ import type { Vec2 } from '@rapid-sdk/math';
  * that may appear in ML-generated roads. Flags excessive non-connection nodes
  * that create short edges around connection points, where a cleaner T-shaped
  * connection would be preferable.
- * @param context
+ * @param context - Global shared application context
+ * @param options - What counts as a short edge, and as a bend (see `YShapedConnectionOptions`)
  * @returns Validator function
  */
-export function validateYShapedConnection(context: Context): ValidatorFunction {
+export function validateYShapedConnection(context: Context, options: Partial<YShapedConnectionOptions> = {}): ValidatorFunction {
   /* We want to catch and warn about the following "shapes of connections"
    * that may appear in ML-generated roads:
    * (1) Two short edges around a connection node, causing a "Y-shaped" connection
@@ -47,8 +58,8 @@ export function validateYShapedConnection(context: Context): ValidatorFunction {
   const l10n = context.systems.l10n!;
   const schema = context.systems.schema!;
 
-  const SHORT_EDGE_THD_METERS = 12;       // (THD means "threshold")
-  const NON_FLAT_ANGLE_THD_DEGREES = 5;
+  const SHORT_EDGE_THD_METERS = options.shortEdgeDist ?? 12;       // (THD means "threshold")
+  const NON_FLAT_ANGLE_THD_DEGREES = options.flatAngle ?? 5;
 
 
   /**
@@ -164,9 +175,9 @@ export function validateYShapedConnection(context: Context): ValidatorFunction {
     const otherNode = graph.entity(otherNodeID) as OsmNode;
 
     // World coordinates of the nodes involved.
-    const conn = graph.geometry(connNode).parts[0].world?.coords as Vec2;
-    const edge = graph.geometry(edgeNode).parts[0].world?.coords as Vec2;
-    const other = graph.geometry(otherNode).parts[0].world?.coords as Vec2;
+    const conn = connNode.worldCoord();
+    const edge = edgeNode.worldCoord();
+    const other = otherNode.worldCoord();
     if (!conn || !edge || !other) return false;
 
     let prevEdgeAngle;

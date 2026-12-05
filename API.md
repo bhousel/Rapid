@@ -624,9 +624,13 @@ to the Rapid menu.  The user can change its color, but not its definition.
             source: { geometry: 'line' },
             target: { geometry: 'line', props: [{ key: 'highway', value: 'footway' }] },
             sameKeys: ['highway'],
+            samePreset: true,
             sameDist: 3,
             sameAngle: 30
-          }]
+          }],
+          // Whether a new line is connected to what's there. Left out: both are on.
+          joinEnds: true,            // an end that stops within 3 m of a line of its own network joins it (a path joins paths, a road joins roads)
+          joinCrossings: true        // where the line crosses another, the two share a node (the fix of the crossing ways validator)
         }
       },
       "fbRoads": null            // delete a dataset (wildcards are allowed)

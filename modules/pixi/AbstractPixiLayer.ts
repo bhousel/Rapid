@@ -460,7 +460,7 @@ export class AbstractPixiLayer {
 
       // Haven't seen it in a while, remove completely
       if (seenPass !== undefined && pass - seenPass > KEEP_UNSEEN_PASSES) {
-        feature.destroy();
+        this._forgetFeature(feature);
       }
     }
 
@@ -553,9 +553,36 @@ export class AbstractPixiLayer {
     for (const [featureID, hiddenAt] of this._hiddenAt) {
       if (this._moves - hiddenAt <= KEEP_HIDDEN_MOVES) continue;
       this._hiddenAt.delete(featureID);    // (deleting from a Map while iterating over it is safe)
-      this.features.get(featureID)?.destroy();
+      const feature = this.features.get(featureID);
+      if (feature) this._forgetFeature(feature);
     }
   }
+
+
+  /**
+   * Destroys a feature that has gone unseen for a while (`cull`, `_forgetHidden`). If it was the last
+   * of its data's features in this layer, `_trimData()` can let the data's geometry forget what it can
+   * work out again.
+   * @param feature - The feature
+   */
+  protected _forgetFeature(feature: AbstractPixiFeature): void {
+    const data = feature.data;
+    const dataID = this._featureHasData.get(feature.id);
+    feature.destroy();
+    if (data && dataID && !this._dataHasFeature.has(dataID)) {
+      this._trimData(data);
+    }
+  }
+
+
+  /**
+   * Called when the last feature of some data in this layer has gone unseen for a while and been
+   * destroyed. A layer whose data's geometry is its own (not shared with an OSM graph) can trim it
+   * here (`Geometry.trim`), so that what drawing and matching computed doesn't stay forever.
+   * By default it does nothing.
+   * @param _data - The data
+   */
+  protected _trimData(_data: AbstractData): void {}
 
 
   /**

@@ -7,12 +7,18 @@ Validation rules that check map data for errors, warnings, and suggestions. Thes
 Each validator is a function that examines entities and returns a `ValidatorResult` containing
 detected issues. Validators are run by the `ValidationSystem` and results are displayed in the issues panel.
 
+A validator is made by a factory, `validateX(context, options?)`. Some take options: the distances,
+angles and counts that their checks and fixes go by (`AlmostJunctionOptions`, `CloseNodesOptions`,
+`CrossingWaysOptions`, `UnsquareWayOptions`, `YShapedConnectionOptions`). The options are plain
+data, fixed when the validator is made, and what's left out keeps its default. See "Options" in
+[`design/validation-system.md`](../../design/validation-system.md).
+
 ## Key Files
 
 | File | Description |
 |------|-------------|
 | `index.ts` | Barrel exports - every validator exported here is registered by the `ValidationSystem` |
-| `types.ts` | `ValidatorFactory`, `ValidatorFunction`, and `ValidatorResult` types |
+| `types.ts` | `ValidatorFactory` (which says how options work), `ValidatorFunction`, and `ValidatorResult` types |
 | `almost_junction.ts` | Roads that almost connect but don't |
 | `ambiguous_crossing_tags.ts` | Crossings with unclear tagging |
 | `close_nodes.ts` | Nodes that are very close together |

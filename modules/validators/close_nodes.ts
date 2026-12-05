@@ -15,18 +15,41 @@ type WayType = 'boundary' | 'indoor' | 'building' | 'path' | 'other';
 
 
 /**
+ * What the close nodes validator goes by: how near two nodes may be before they're reported,
+ * in meters. Some features are mapped in more detail than others.
+ */
+export interface CloseNodesOptions {
+  /** Two detached points (default 0.2) */
+  pointDist: number;
+  /** Two nodes in a row of an indoor feature (default 0.01) */
+  indoorDist: number;
+  /** Two nodes in a row of a building, or a part of one (default 0.05) */
+  buildingDist: number;
+  /** Two nodes in a row of a path (default 0.1) */
+  pathDist: number;
+  /** Two nodes in a row of any other way (default 0.2). Boundaries are never checked. */
+  wayDist: number;
+}
+
+
+/**
  * Factory that creates a validator for detecting nodes that are very close
  * together — either adjacent vertices within a way, or nearby detached points.
- * @param context
+ * @param context - Global shared application context
+ * @param options - How near two nodes may be (see `CloseNodesOptions`)
  * @returns Validator function
  */
-export function validateCloseNodes(context: Context): ValidatorFunction {
+export function validateCloseNodes(context: Context, options: Partial<CloseNodesOptions> = {}): ValidatorFunction {
   const type = 'close_nodes' as ValidatorID;
   const editor = context.systems.editor!;
   const l10n = context.systems.l10n!;
   const schema = context.systems.schema;
 
-  const pointThresholdMeters = 0.2;
+  const pointThresholdMeters = options.pointDist ?? 0.2;
+  const indoorThresholdMeters = options.indoorDist ?? 0.01;
+  const buildingThresholdMeters = options.buildingDist ?? 0.05;
+  const pathThresholdMeters = options.pathDist ?? 0.1;
+  const wayThresholdMeters = options.wayDist ?? 0.2;
 
   // helpers
   /**
@@ -183,11 +206,11 @@ export function validateCloseNodes(context: Context): ValidatorFunction {
       if (wayType === 'boundary') return 0;
 
       // expect some features to be mapped with higher levels of detail
-      if (wayType === 'indoor')   return 0.01;
-      if (wayType === 'building') return 0.05;
-      if (wayType === 'path')     return 0.1;
+      if (wayType === 'indoor')   return indoorThresholdMeters;
+      if (wayType === 'building') return buildingThresholdMeters;
+      if (wayType === 'path')     return pathThresholdMeters;
 
-      return 0.2;
+      return wayThresholdMeters;
     }
 
 

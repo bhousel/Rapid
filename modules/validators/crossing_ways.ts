@@ -4,6 +4,7 @@ import {
 } from '@rapid-sdk/math';
 
 import { actionAddMidpoint, actionChangeTags, actionMergeNodes, actionSplit, actionSyncCrossingTags } from '../actions/index.ts';
+import { Graph } from '../lib/Graph.ts';
 import { OsmNode } from '../data/OsmNode.ts';
 import { ValidationIssue } from '../lib/ValidationIssue.ts';
 import { ValidationFix } from '../lib/ValidationFix.ts';
@@ -12,7 +13,6 @@ import type { Action } from '../actions/types.ts';
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { EditLabel } from '../lib/Edit.ts';
-import type { Graph } from '../lib/Graph.ts';
 import type { Midpoint } from '../actions/add_midpoint.ts';
 import type { OsmEntity, OsmRelation, OsmTags, OsmWay } from '../data/types.ts';
 import type { ValidatorFunction, ValidatorResult } from './types.ts';
@@ -31,16 +31,34 @@ interface CrossingInfo {
 }
 
 /**
+ * What the crossing ways validator goes by. Both are about its fix that connects two ways.
+ */
+export interface CrossingWaysOptions {
+  /** A node of either way this near to where they cross is used for the connection, and not a new node, in meters (default 0.75) */
+  mergeDist: number;
+  /**
+   * The same, for a crossing that's mapped as a node of the road with no path through it yet, in
+   * meters (default 3, about the width of a crossing): connecting beside it would map the crossing twice.
+   */
+  crossingDist: number;
+}
+
+
+/**
  * Factory that creates a validator for detecting ways that cross each other
  * without proper connections (bridges, tunnels, fords, or shared nodes).
- * @param context
+ * @param context - Global shared application context
+ * @param options - How near a node must be for the connecting fix to reuse it (see `CrossingWaysOptions`)
  * @returns Validator function
  */
-export function validateCrossingWays(context: Context): ValidatorFunction {
+export function validateCrossingWays(context: Context, options: Partial<CrossingWaysOptions> = {}): ValidatorFunction {
   const type = 'crossing_ways' as ValidatorID;
   const editor = context.systems.editor!;
   const l10n = context.systems.l10n!;
   const schema = context.systems.schema!;
+
+  const mergeThresholdInMeters = options.mergeDist ?? 0.75;
+  const crossingThresholdInMeters = options.crossingDist ?? 3;
 
 
   /**
@@ -545,8 +563,10 @@ export function validateCrossingWays(context: Context): ValidatorFunction {
     const uniqueID = crossingKey(edges[0], edges[1]);
 
     // Support autofix for some kinds of connections
+    // (A path over a service road isn't much of a crossing, unless the path is mapped as one.
+    // Then the node is a crossing too: left untagged, `ambiguous_crossing_tags` would report it next.)
     let autoArgs: any = null;
-    if (isMinorCrossing) {
+    if (isMinorCrossing && !crossingWayID) {
       autoArgs = getConnectWaysAction(crossing.crossPoint, edges, null, {});  // untagged connection
     } else if (connectionTags && !connectionTags.ford) {
       autoArgs = getConnectWaysAction(crossing.crossPoint, edges, crossingWayID, connectionTags); // suggested tagged connection
@@ -689,10 +709,10 @@ export function validateCrossingWays(context: Context): ValidatorFunction {
           if (!edgeNode0 || !edgeNode1 || !crossedNode0 || !crossedNode1 || !crossedWay) return graph;
 
           // World coordinates of the nodes involved.
-          const edge0 = graph.geometry(edgeNode0).parts[0].world?.coords as Vec2;
-          const edge1 = graph.geometry(edgeNode1).parts[0].world?.coords as Vec2;
-          const crossed0 = graph.geometry(crossedNode0).parts[0].world?.coords as Vec2;
-          const crossed1 = graph.geometry(crossedNode1).parts[0].world?.coords as Vec2;
+          const edge0 = edgeNode0.worldCoord();
+          const edge1 = edgeNode1.worldCoord();
+          const crossed0 = crossedNode0.worldCoord();
+          const crossed1 = crossedNode1.worldCoord();
           if (!edge0 || !edge1 || !crossed0 || !crossed1) return graph;
 
 
@@ -876,16 +896,20 @@ export function validateCrossingWays(context: Context): ValidatorFunction {
     tags: OsmTags
   ): [Action, EditLabel] {
 
-    const actionConnectCrossingWays = (graph: Graph): Graph => {
+    // Connects the ways in `graph`, and returns the node that connects them.
+    // `mayReuse` says, for each of `edges`, whether a node of it that's close by may be reused.
+    const connect = (graph: Graph, mayReuse: boolean[]): EntityID => {
       // Create a new candidate junction node which will be inserted at the connection location..
       const newNode = new OsmNode(context, { loc: loc, tags: tags });
       graph = graph.replace(newNode);
 
       const mergeNodeIDs: EntityID[] = [newNode.id];
-      const mergeThresholdInMeters = 0.75;
+      // A node within `mergeThresholdInMeters` is reused. And a crossing that's mapped as a node of
+      // the road, with no path through it yet, is this crossing if it's within the width of one
+      // (`crossingThresholdInMeters`): connecting beside it would map the crossing twice.
 
       // Insert the new node along the edges (or reuse one already there)..
-      for (const edge of edges) {
+      for (const [i, edge] of edges.entries()) {
         const n0 = graph.hasEntity(edge[0]) as OsmNode | undefined;
         const n1 = graph.hasEntity(edge[1]) as OsmNode | undefined;
         if (!n0 || !n1) continue;  // graph has changed and these nodes are no longer there?
@@ -894,10 +918,12 @@ export function validateCrossingWays(context: Context): ValidatorFunction {
         let canReuse = false;
         const edgeNodes = [n0, n1];
         const closest = geoSphericalClosestPoint([n0.loc!, n1.loc!], loc);
-        if (closest && closest.distance < mergeThresholdInMeters) {
-          const closeNode = edgeNodes[closest.index];
+        const closeNode = closest ? edgeNodes[closest.index] : undefined;
+        if (closest && closeNode && mayReuse[i]) {
+          const isLoneCrossing = tags.highway === 'crossing' && closeNode.tags.highway === 'crossing' && graph.parentWays(closeNode).length === 1;
+          const threshold = isLoneCrossing ? crossingThresholdInMeters : mergeThresholdInMeters;
           // Reuse the close node if it has no interesting tags or if it is already a crossing - iD#8326
-          if (!closeNode.hasInterestingTags() || isCrossingNode(closeNode.tags)) {
+          if (closest.distance < threshold && (!closeNode.hasInterestingTags() || isCrossingNode(closeNode.tags))) {
             canReuse = true;
             mergeNodeIDs.push(closeNode.id);
           }
@@ -909,15 +935,67 @@ export function validateCrossingWays(context: Context): ValidatorFunction {
       }
 
       // If we're reusing nearby nodes, merge them with the new node.
+      let connectionID = newNode.id;
       if (mergeNodeIDs.length > 1) {
         graph = actionMergeNodes(mergeNodeIDs, loc)(graph);
+        connectionID = mergeNodeIDs.find(nodeID => graph.hasEntity(nodeID)) ?? newNode.id;   // the one that's left
       }
 
-      // If the parent way is tagged as a crossing, sync its crossing tags to the node we just added.
+      // If the parent way is tagged as a crossing, keep its crossing tags and the connection node's the same.
+      // The way's tags go to a node that says nothing about the crossing (a new node never does).
+      // A node that was there may say more than the way does (`crossing=marked`): then the way
+      // gets the node's. If both say something, neither is overwritten: `ambiguous_crossing_tags`
+      // reports a difference, for the user to settle.
       if (crossingWayID) {
-        graph = actionSyncCrossingTags(crossingWayID)(graph);
+        const crossingKeys = schema.getScope('osm').variables.get('crossing_sync_keys')?.asSet() ?? new Set<string>();
+        const saysCrossing = (entityID: EntityID): boolean => {
+          const entity = graph.hasEntity(entityID);
+          return !!entity && [...crossingKeys].some(k => entity.tags[k as string] !== undefined);
+        };
+        if (!saysCrossing(connectionID)) {
+          graph = actionSyncCrossingTags(crossingWayID)(graph);
+        } else if (!saysCrossing(crossingWayID)) {
+          graph = actionSyncCrossingTags(connectionID)(graph);
+        }
       }
 
+      return connectionID;
+    };
+
+    // Whether two ways run along each other from the connection node: both have it next to the
+    // same node. Reusing a node next to it in one way, and one next to it in the other, does
+    // that: two ways that leave one junction and cross just after it would both run from the
+    // junction to the merged node (and so would a way of a few centimeters, merged at both ends).
+    const sharesSegment = (graph: Graph, nodeID: EntityID): boolean => {
+      const node = graph.hasEntity(nodeID) as OsmNode | undefined;
+      if (!node) return false;
+      const parents = graph.parentWays(node);
+      for (const way of parents) {
+        for (let k = 0; k < way.nodes.length; k++) {
+          if (way.nodes[k] !== nodeID) continue;
+          for (const neighborID of [way.nodes[k - 1], way.nodes[k + 1]]) {
+            if (!neighborID || neighborID === nodeID) continue;
+            if (parents.some(other => other !== way && other.isAdjacent(nodeID, neighborID))) return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    const actionConnectCrossingWays = (graph: Graph): Graph => {
+      // Reuse the nodes that are close by, unless that makes two ways share a segment. Then reuse
+      // fewer of them: one, or none (the connection is a new node on both ways). Each try is made
+      // on a copy of the graph, and the one that works is made on the graph itself.
+      const tries: boolean[][] = [
+        edges.map(() => true),
+        ...edges.map((_, i) => edges.map((__, k) => k === i)),
+        edges.map(() => false)
+      ];
+      const mayReuse = tries.find(t => {
+        const copy = new Graph(graph);
+        return !sharesSegment(copy, connect(copy, t));
+      }) ?? tries.at(-1)!;
+      connect(graph, mayReuse);
       return graph;
     };
 

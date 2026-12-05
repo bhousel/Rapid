@@ -34,7 +34,7 @@ callable-with-expandos idiom scaled badly for their ~10 props and derived state.
 is **not** an `EventEmitter` (operations are one-shot and emit nothing), and it's one superset class with
 optional hooks rather than per-op interfaces, because the menu uses them through one array.
 `CycleHighwayTagOperation`'s module-level `_lastSelectedIDs` stays (a per-click instance can't remember
-the previous cycle); moving it onto a system is in `backlog.md`.
+the previous cycle); moving it onto a system is in `backlog/follow-ups.md`.
 
 ## Network and workers
 
@@ -120,3 +120,28 @@ system because it's runtime state, and a CLI build without `ui` has no modals.
 - **Do not install a document-wide Trusted Types default policy.** Rapid's registries and embedding model let extensions own their rendering. A global policy rewrites those extension sinks, and DOMPurify's assumptions did not hold in live Chrome. Keep sanitization local to the core trust boundaries instead.
 - **Keep CSP inline scripts hash-based and extension-aware.** `script-src` has no `unsafe-inline`; exact SHA-256 hashes authorize the bootstraps and `strict-dynamic` propagates that trust to registered service scripts. HTTPS styles and fonts remain available to extension assets. The editor documents explicitly opt into `unsafe-eval` because Mapillary JS 4 unconditionally compiles filters with `new Function`; the OAuth callback does not. Core Pixi and event emitters use their no-eval implementations.
 - **Refresh CSP hashes after deploy-time rewriting.** The predeploy step regenerates the policy after embedding build data, and `check:csp` catches stale committed policies with the capability options for each document.
+
+## Joins on accept: the validators say what may connect (Dec 2026)
+- **Decided** (Bryan, Dec 2): a dataset doesn't carry rules about what its lines may connect to.
+  It has two switches (`joinEnds`, `joinCrossings`). When a line is accepted, the crossing ways
+  validator's fix joins it where it crosses a way, unfiltered, and the almost junction validator's
+  fix joins its ends (with `sameKind`: a path joins paths, a road joins roads). Whether or not
+  the dataset is matched against the map: only a join at a cut needs matching. That's what let
+  the poweruser autoconnect go (Dec 2).
+- **Why**: a second place that says "may these connect, and how" drifts from the validators, and
+  the user sees the difference as warnings on what they just accepted. The validators already
+  know about levels, bridges and tunnels, and read the same lists of the schema. And the Issues
+  pane's "connect" fix and the join on accept are one piece of code.
+- **Improve the validator, don't work around it** (Bryan: "I'm already open to the idea of
+  improving the validators"; behavior for mappers may change if the new heuristic is better).
+  The almost junction validator took over the conflation's end finder (`findEndJoin` in
+  `lib/end_join.ts`): it reaches all around and trims overshoots, where iD's looked straight
+  ahead. The conflation still calls the finder, only to tell that a short line is a node already
+  there: that has to be known before anything is accepted.
+- **Rejected, after building it**: a table of join rules per dataset (source, target, at an end or
+  a crossing, a distance). Measured on 349 accepted lines around Albany: its crossing rows
+  filtered nothing, and the only end rules that worked were its defaults.
+- **Rejected**: the two validators as they were. Close (most end joins were welds of two ends at
+  one point), but the almost-junction fix pulled 5 ends onto a street's centerline, left 13 more
+  touching pairs with two nodes, and 13 lines of under a meter became spurs. What it took is in
+  `design/conflation-system.md`, "Joining, what's next".

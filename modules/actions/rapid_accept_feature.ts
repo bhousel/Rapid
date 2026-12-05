@@ -3,19 +3,26 @@ import { actionAutofix } from './autofix.ts';
 import { GeoJSONData, OsmEntity, OsmNode, OsmRelation, OsmWay } from '../data/index.ts';
 import { geoMetersToWorld } from '../geo/geom.ts';
 import { Graph } from '../lib/Graph.ts';
-import { projWorldToWgs84, vecProject } from '@rapid-sdk/math';
+import { Extent, geoMetersToLat, geoMetersToLon, projWorldToWgs84, vecAdd, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
 import { validateAlmostJunction } from '../validators/almost_junction.ts';
 import { validateCrossingWays } from '../validators/crossing_ways.ts';
 
 import type { Action } from './types.ts';
+import type { AlmostJunctionOptions } from '../validators/almost_junction.ts';
+import type { ConflationPieceProps } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
-import type { JoinPoint, LineJoins } from '../core/ConflationSystem.ts';
 import type { EntityType, OsmRelationMember, OsmTags } from '../data/types.ts';
+import type { JoinPoint } from '../lib/end_join.ts';
 import type { RapidDataDictionary } from '../lib/index.ts';
+import type { ValidationIssue } from '../lib/ValidationIssue.ts';
 import type { Vec2 } from '@rapid-sdk/math';
 
 /** How close a join's location must be to a segment of the target way to be inserted there, in meters */
 const ON_EDGE_METERS = 0.5;
+/** How far around an accepted line to look for ways whose ends may stop at it, in meters (see `joinEnds`) */
+const END_SEARCH_METERS = 5;
+/** The almost junction validator's options, for the ends of an accepted line (see `joinEnds`) */
+const ACCEPT_END_OPTIONS: Partial<AlmostJunctionOptions> = { sameKind: true };
 
 
 /**
@@ -32,12 +39,14 @@ export interface RapidAcceptAction extends Action {
 /**
  * Accepts a Rapid feature from an external dataset into the main graph.
  * Handles nodes, ways, and relations, including connection points to existing ways.
+ * A piece of a partly mapped line (see `ConflationPieceProps`) connects to the existing way that it
+ * was cut from, where its props say (`startJoin`, `endJoin`): only the matcher knows which way
+ * matched next to a cut. A join that no longer fits the graph is skipped. What the line's other
+ * ends connect to, and where it crosses a way, is found here (see `joinEnds`, `joinCrossings`).
  * @param   datum  - Data to accept - should be OSMEntity-like or GeoJSONData-like.
- * @param   joins  - Optional: where the ends of an accepted line should connect to existing ways
- *                   (see `ConflationSystem.getJoins`). A join that no longer fits the graph is skipped.
  * @return  An Action function that adds the given Rapid feature to the main graph
  */
-export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?: LineJoins): RapidAcceptAction {
+export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData): RapidAcceptAction {
 
   // Mapping of oldid -> newid.  Not all old ids will be in here!
   // (e.g. In the case of a GeoJSON line, we will create a lot of new OsmNodes for the coordinates.)
@@ -63,7 +72,6 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
     const spatialID = dataset?.spatialID;
     if (!dataset || !dictionary || !spatialID) return graph;
 
-    // If we end up accepting a new way, trigger the autoconnect code below.
     let newEntities: OsmEntity[] | undefined | null;
 
     // Data is "GeoJSON-like".  Convert it to OSM Entities.
@@ -96,19 +104,75 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
     newID = newEntity?.id;
 
     if (newEntity instanceof OsmWay) {
-      if (joins?.start) applyJoin(newEntity.id, 'start', joins.start);
-      if (joins?.end) applyJoin(newEntity.id, 'end', joins.end);
-      attemptAutoconnect(graph.entity(newEntity.id) as OsmWay, graph);
+      const piece = datum.props as Partial<ConflationPieceProps>;
+      if (piece.startJoin) applyJoin(newEntity.id, 'start', piece.startJoin);
+      if (piece.endJoin) applyJoin(newEntity.id, 'end', piece.endJoin);
+      joinEnds(newEntity.id);
+      joinCrossings(newEntity.id);
     }
 
     return graph.commit();
 
 
     /**
+     * Connects the ends of the newly accepted way to what they stop at, with the fix of the
+     * almost junction validator, if its dataset says that its ends join (`ConflationSettings.joinEnds`),
+     * whether or not the dataset is matched against the map. A piece's own joins come first: where
+     * the way was cut from a longer line, only the matcher knows what it joins.
+     *
+     * Then the same from the other side: an end of a way nearby that stops at the new way joins
+     * it. The validator checks the ends of the way it's given, so it's given those ways too, and
+     * only what they'd connect to the new way is fixed.
+     * @param  wayID - The newly accepted way
+     */
+    function joinEnds(wayID: EntityID): void {
+      const editor = context.systems.editor;
+      if (!dataset!.conflation.joinEnds || !editor) return;
+
+      graph.commit();
+      const validator = validateAlmostJunction(context, ACCEPT_END_OPTIONS);
+      actionAutofix([{ entityID: wayID, validator: validator }])(graph);
+
+      const way = graph.hasEntity(wayID) as OsmWay | undefined;
+      const extent = way && graph.extent(way);
+      if (!extent) return;
+      const lat = extent.center()[1];
+      const pad: Vec2 = [geoMetersToLon(END_SEARCH_METERS, lat), geoMetersToLat(END_SEARCH_METERS)];
+      const around = new Extent(vecSubtract(extent.min, pad), vecAdd(extent.max, pad));
+      const nearbyIDs = new Set<EntityID>(editor.waySegments(around, graph).map(segment => segment.wayID));
+      nearbyIDs.delete(wayID);
+
+      // (An issue lists the way, its end node, and the way that the end would connect to.)
+      const reachesNewWay = (issue: ValidationIssue): boolean => issue.entityIds?.[2] === wayID;
+      const targets = [...nearbyIDs].map(nearbyID => ({ entityID: nearbyID, validator: validator }));
+      actionAutofix(targets, reachesNewWay)(graph);
+    }
+
+
+    /**
+     * Connects the newly accepted way to the ways that it crosses, if its dataset says that its
+     * lines join where they cross (`ConflationSettings.joinCrossings`), whether or not the dataset is
+     * matched against the map.
+     * The crossing ways validator finds the crossings and its fix connects them, every one that it
+     * can fix without asking. So a join is what the validator would have asked the user for: it
+     * leaves a bridge over a road alone, tags the node where a path crosses a street as a crossing,
+     * and reuses a node that's close by. Nothing else says what may connect.
+     * The ends are joined first: an end that was put on a way doesn't cross it.
+     * @param  wayID - The newly accepted way
+     */
+    function joinCrossings(wayID: EntityID): void {
+      if (!dataset!.conflation.joinCrossings) return;
+
+      graph.commit();
+      actionAutofix([{ entityID: wayID, validator: validateCrossingWays(context) }])(graph);
+    }
+
+
+    /**
      * Connects one end of the newly accepted way to an existing way.
      * Either the end reuses an existing node of that way, or the end node moves onto the way's
      * segment and is inserted there. If the graph no longer matches the join (the way or node is
-     * gone, or the segment was changed), the join is skipped and the end stays where it is.
+     * gone, the node moved, or the segment was changed), the join is skipped and the end stays where it is.
      * @param  wayID - The newly accepted way
      * @param  which - Which end of it to connect
      * @param  join  - Where to connect it
@@ -121,7 +185,9 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
       const endNodeID = (which === 'start' ? way.first() : way.last())!;
       if (way.isClosed()) return;   // don't join the ends of a ring
 
-      if (join.nodeID && target.nodes.includes(join.nodeID)) {
+      // A node that moved since the join was found is no longer where the run connects, so it's
+      // treated like a node that's gone: the run joins the segment at `coord`, if there still is one.
+      if (join.nodeID && target.nodes.includes(join.nodeID) && distanceToNode(join.nodeID, join.coord) <= ON_EDGE_METERS) {
         // The other end may have joined this same node already (both ends near one corner):
         // joining this end there too would close the way, so this end stays where it is.
         if (way.nodes.includes(join.nodeID)) return;
@@ -144,19 +210,39 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
 
 
     /**
-     * Finds the segment of a way that a point lies on.
+     * Finds the segment of a way that a point lies on: the closest one, since a way that doubles back
+     * (a thin ring, a hairpin) can have more than one within `ON_EDGE_METERS`.
      * @param  way - The way to search
      * @param  coord - The point, in world coordinates
      * @return The segment's node ids, or `undefined` if `coord` isn't on the way (within `ON_EDGE_METERS`)
      */
     function edgeAt(way: OsmWay, coord: Vec2): [EntityID, EntityID] | undefined {
+      let best: [EntityID, EntityID] | undefined;
+      let bestDistance = ON_EDGE_METERS;
       for (let i = 0; i < way.nodes.length - 1; i++) {
         const edge: [EntityID, EntityID] = [way.nodes[i], way.nodes[i + 1]];
-        if (distanceToEdge(edge, coord) <= ON_EDGE_METERS) {
-          return edge;
+        const distance = distanceToEdge(edge, coord);
+        if (distance <= bestDistance) {
+          best = edge;
+          bestDistance = distance;
         }
       }
-      return undefined;
+      return best;
+    }
+
+
+    /**
+     * Returns how far a point is from a node, as the graph has it now.
+     * @param  nodeID - The node's id
+     * @param  coord - The point, in world coordinates
+     * @return The distance in meters, or `Infinity` if the node is missing
+     */
+    function distanceToNode(nodeID: EntityID, coord: Vec2): number {
+      const node = graph.hasEntity(nodeID) as OsmNode | undefined;
+      if (!node?.loc) return Infinity;
+      const nodeCoord = node.worldCoord();
+      if (!nodeCoord) return Infinity;
+      return vecLength(nodeCoord, coord) / geoMetersToWorld(1, node.loc[1]);
     }
 
 
@@ -170,8 +256,8 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
       const a = graph.hasEntity(edge[0]) as OsmNode | undefined;
       const b = graph.hasEntity(edge[1]) as OsmNode | undefined;
       if (!a?.loc || !b?.loc) return Infinity;
-      const coordA = graph.geometry(a).parts[0].world?.coords as Vec2 | undefined;  // A node should have a single world coord
-      const coordB = graph.geometry(b).parts[0].world?.coords as Vec2 | undefined;
+      const coordA = a.worldCoord();
+      const coordB = b.worldCoord();
       if (!coordA || !coordB) return Infinity;
       const closest = vecProject(coord, [coordA, coordB]);
       return closest ? closest.distance / geoMetersToWorld(1, a.loc[1]) : Infinity;
@@ -262,58 +348,6 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
       return newEntities;
     }
 
-
-    /**
-     * After adding a way, automatically connect it to existing features.
-     * @param  way   - the newly accepted OsmWay
-     * @param  graph - the current Graph
-     */
-    function attemptAutoconnect(way: OsmWay, graph: Graph): void {
-      const context = graph.context;
-      const rapid = context.systems.rapid;
-      const spatial = context.systems.spatial;
-      const settings = context.systems.settings;
-
-      const doAutoconnect = settings?.get('poweruser.autoConnect') === 'true';
-      if (!doAutoconnect || !rapid || !spatial) return;
-
-      graph = graph.commit();
-
-      // 1. If there are unaccepted nodes in the external dataset at the same location as
-      // the node that we just added, mark them accepted also and import their tags.
-      for (const nodeID of way.nodes) {
-        const coord = graph.geometry(graph.entity(nodeID)).parts[0].world?.coords as Vec2;  // A node should have a single world coord
-        if (!coord) continue;
-
-        const extHits = spatial.getItemsAtCoord(spatialID!, coord);
-        for (const hit of extHits) {
-          const other = hit.contents as OsmEntity | GeoJSONData;
-          const otherID = other.dataID;
-          // TODO this should work for geojson-like data too
-          if (other.type !== 'node') continue;
-          if (rapid.isAcceptedOrIgnored(otherID) || acceptedIDs.has(otherID)) continue;
-
-          // Treat this node as accepted, but not actually accept it into the graph.
-          // We only really want it for its tags.
-          const extNode = other as OsmNode;
-          acceptedIDs.add(extNode.dataID);
-          const copy = new OsmNode(extNode);
-          copy.props.tags = dictionary!.applyTransforms(extNode.tags);
-          removeMetadata(copy);
-          // merge the external node's tags into the existing node (a new node, entities aren't changed in place)
-          const node = graph.entity(nodeID) as OsmNode;
-          graph.replace(node.update({ tags: { ...node.tags, ...copy.tags } }));
-        }
-      }
-
-      // 2. Run the validator for almost junction and autofix whatever it found,
-      // 3. then the validator for crossing ways, on the way as the first fixes left it.
-      actionAutofix([
-        { entityID: way.id, validator: validateAlmostJunction(context) },
-        { entityID: way.id, validator: validateCrossingWays(context) }
-      ])(graph);
-    }
-
   }) as RapidAcceptAction;
 
 
@@ -321,7 +355,6 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
    * Accessor to get _all_ the ids that were accepted by the action.
    * When accepting a way, we also accept child nodes.
    * When accepting a relation, we also accept child members.
-   * When autoconnecting, we also try to accept other nodes that are in the same place as the accepted nodes.
    * @return  Set of all ids that were accepted (not just the Entity that the user clicked on)
    */
   action.getAcceptedIDs = () => acceptedIDs;

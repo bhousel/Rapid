@@ -162,7 +162,7 @@ What that says:
   into an array), and each vertex asks all of its parent ways. It runs only when some feature is hidden,
   as in this profile. (Both fixed on Nov 19: section 8, "What the steps cost".) The rest is
   `renderPolygons()`, `renderVertices()` and `entitiesInBox()`. See
-  "Renderer: classify a node only when it's dirty" in `backlog.md`.
+  "Renderer: classify a node only when it's dirty" in `backlog/rendering.md`.
 - **Moving the view makes Pixi rebuild everything it knows about the scene.** A pan frame's APP phase
   costs about what a redraw's does, but its DRAW phase goes from under 1 ms to about 2 µs per visible
   feature: 7 ms in Seattle, 23 at Staten Island, 28 at Golmud, 109 in Užice (where a pan frame takes
@@ -226,7 +226,7 @@ Since Rapid can't plan the frame ahead, the frame itself is the unit we gather s
 `RenderFrame` (`modules/pixi/RenderFrame.ts`) is passed from `_app()` through `PixiScene.render()`
 into every layer's `render()` and `cull()`: the frame number plus whatever the frame gathers as it's
 made, compared against the frame budget (`scheduler.targetTickTime`, 16.7 ms by default). This is
-the same idea as SGI Performer's `pfFrameStats`, which `backlog.md` already cites.
+the same idea as SGI Performer's `pfFrameStats`, which `backlog/rendering.md` already cites.
 
 What a frame holds now (the class has the details):
 
@@ -352,7 +352,7 @@ for line hit areas, select halos, area outline hit areas, and the label layer's 
 (It was, until Nov 22: section 15, step 4.)
 
 One line builder of our own, producing offset outlines, would replace all of those, give us the
-partial-fill band, and later the precise buffers that conflation may want (`backlog.md`, "Conflation /
+partial-fill band, and later the precise buffers that conflation may want (`backlog/conflation.md`, "Conflation /
 buffers follow-ups"). Section 5 adds dashes to its list. It also lets us choose how finely to divide
 round caps and joins, by screen size instead of world units (section 2).
 
@@ -469,7 +469,7 @@ Each step is measured with frame stats on the same set of places.
    - The always-on part costs little: reading the instruction list takes about 0.1 ms per DRAW.
    - **The OSM layer spends about 8 ms of every redraw even when nothing changed** (APP 9.5 ms with no
      dirty features, against 89 ms when everything is restyled). Worth its own look: see "Renderer:
-     classify a node only when it's dirty" in `backlog.md`.
+     classify a node only when it's dirty" in `backlog/rendering.md`.
 2. **A set of difficult places. Done (Nov 18).** Saved views that stress different things (Bryan's
    list, Nov 18). `bun run measure` (`scripts/measure.ts`) visits them in the debug Chrome and prints
    each one's frame stats, so every change below is compared the same way; `--fresh` reloads before each
@@ -1750,7 +1750,7 @@ no more than two loads of one build differ from each other (dashes start at anot
   MB; a way's part keeps its coordinates three times as arrays of pairs, where `Float64Array`s
   would take a quarter), and what Pixi built for drawing (235 MB).
 - **V8 marks in idle time when there is any.** After a load the scheduler's queues keep every
-  tick busy for another 25 s (`backlog.md`). Whether that keeps collections from happening at
+  tick busy for another 25 s (`backlog/rendering.md`). Whether that keeps collections from happening at
   the quiet moments wasn't measured.
 - `design/profiling.md` has the plan for a profile of the heap by kind of object, which this
   section didn't do (a snapshot of 2 GB is a risk to the tab).
@@ -2179,7 +2179,7 @@ Two tiers and one builder. It's hot and cold with the three problems above left 
   don't need per-feature state in a shader.
 - **The pointer finds features through the spatial index** (`editor.waySegments()`, and the
   distance from the pointer to a segment), since a static feature has no display object to hit.
-  That's in `backlog.md` already, and the static tier can't be built before it.
+  That's in `backlog/rendering.md` already, and the static tier can't be built before it.
 - **Pixi stays** for what it's good at: the WebGL state, textures and the atlas, sprites, text,
   the UI overlays, and the editing tier. A `Mesh` with our own shader is drawn on its own, which is
   what we want for a tile's mesh: Užice's 61,000 features were 2,056 draw calls and 7 ms of GPU
@@ -3164,7 +3164,7 @@ sprites. A hundred and one ways of breaking the new code were each caught by a t
   also stop them leaning on color alone (colorblind users), and would do better than the dashed
   halos around lines. It means frames at regular intervals while something is hovered or
   selected, not only when something changed, "but this should be ok, as our passes are a lot
-  faster now". Not built: `backlog.md`.
+  faster now". Not built: `backlog/rendering.md`.
 
 **The markers along a line are drawn by the lines' shader.** Oneway arrows, arrows with two
 heads (a way that alternates) and the triangles on the right of a line with sides were sprites:
@@ -3480,7 +3480,7 @@ settles how typed arrays reach Pixi before the hard geometry starts.
 
 - **Strokes first, then bands.** Strokes are simpler, and a band is a stroke with an offset.
 - **Try Clipper2 for the band's offsetting,** and measure its size and time before deciding
-  between it and code of our own. Conflation's buffers (`backlog.md`) want the same answer.
+  between it and code of our own. Conflation's buffers (`backlog/conflation.md`) want the same answer.
   *The trial's outcome (Nov 23, step 5): `clipper2-ts`, 18 KB gzipped. Bryan agreed (Nov 23):
   it works well on our data. `clipper2-wasm` is worth keeping in mind, but not at the cost of
   relaxing the CSP now.*
