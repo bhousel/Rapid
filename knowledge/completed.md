@@ -6,6 +6,13 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not ready for the PR).
 
+- **Conflation, made simpler** (Dec 5, a sharpen pass) — a node's world coordinates come from
+  `node.worldCoord()` in 34 places (lasso, actions, validators, conflation) instead of building its
+  `Geometry`; the accept action reads a piece's joins from its props (`getJoins` and `LineJoins` are
+  gone); the debug layer's bar and area links are gone; small duplicates went. Words settled, in
+  "Words" in `design/conflation-system.md`: sample (not box), trim (not cut off), piece
+  (`ConflationPieceProps`, `_makePieces`), `_meetsSide` / `_tagsAgree`. The rest is in
+  `backlog/conflation.md`, "Conflation: simpler".
 - **Big datasets and startup don't freeze Rapid** (Dec 4) — a 448 MB file of 440,099 buildings
   froze Rapid for 8.5 s at every startup. `featureKey` only hashes when it must, data just parsed
   is adopted instead of copied (`GeoJSONData`/`MarkerData` take `adopt`, as OSM entities did), and

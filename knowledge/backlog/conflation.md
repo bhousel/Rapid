@@ -51,6 +51,27 @@ the order people are likely to ask:
 - "Needs review" and the review queue were removed (Oct 26). If they come back, a candidate source is
   a `sameKeys` disagreement (same place and direction, different tags).
 
+## Conflation: simpler (the rest of the Dec 5 sharpen pass)
+Picked and done on Dec 5: see `completed.md`. Left, in the order suggested:
+- **Samples instead of coverage boxes, and no line candidates.** Matching reads only a coverage
+  box's position along the line, so `GeometryPart.computeCoverage` (its Point and Polygon branches,
+  the `_coverage` cache on every part), `CoverageBox` and `geomCoverageBoxes` can become one function
+  that returns sample positions. Line results also tally candidates that nothing reads, with a
+  `geomPathIntersections` for each, and the short-line check makes one up (`FeatureTally`).
+- **One set of end-join rules.** The conflation's short-line check and the almost junction
+  validator each have the 3 m reach, the path/road lists (`END_JOIN_KINDS` vs `kindOf`),
+  `STUB_METERS`, the 10 cm "at the end" and the coordinate callbacks. Move them into
+  `lib/end_join.ts`, so the check can't disagree with what accept does.
+- **For Bryan:** whether scoring still waits to line up with the external matching tools. If not,
+  keep an area's coverage, drop `measures.angle` / `intersects` / `tags` (never read) and the
+  candidate scores. Whether `matched` / `unmatched` become `mapped` / `new` (29 references in
+  modules, 180 in tests). Whether the path/road sense of "kind" becomes "class" (`sameClass`,
+  `END_JOIN_CLASSES`, about 30 references).
+- **Split the design doc** into the current design and a `-log.md`, like graphics, once the words
+  have settled; its status note still cites `computeCoverage` and "Steps 1–5".
+- **With the accept preview:** the change grid as `lib/ChangeGrid.ts`, and `_conflateLine` split into
+  its phases (sample and triage, cuts and ranges, runs with their joins and trims).
+
 ## Conflation: preview what an accept will do
 Deferred by Bryan (Dec 2 2026): other "bring your own data" features come first. Since the
 validators join an accepted line, nothing shows beforehand where its ends will connect (the line

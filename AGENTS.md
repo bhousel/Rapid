@@ -78,6 +78,7 @@ Fetch the raw files with `curl -fsSL` (or `gh api`), so you get the exact text. 
 - [`design/`](design/README.md) holds design docs for the core systems and cross-cutting designs (graphs and their geometry, data IDs, conflation, editing, validation, spatial indexes, settings, and more). [`design/README.md`](design/README.md) lists each one with its status.
 - **When you make a substantial change to a system that has no design doc yet, start one** (what it owns, the decisions behind it, where it's heading), and point to it from the class JSDoc. These docs are a running record of where each system is going.
 - **Before changing one of those systems, read its design doc.** The class JSDoc of each system points to it. If your change alters the design, update the doc in the same change.
+- **Conflation has words of its own** (sample, run, cut, join, trim, piece, and more), in "Words" near the top of [`design/conflation-system.md`](design/conflation-system.md). Use them with those meanings in the conflation code, its tests and docs (`ConflationSystem`, `lib/end_join.ts`, the accept action, the debug layer), and settle a new word there before using it.
 
 ### Folder-specific instructions
 - Some folders have their own `AGENTS.md` with rules that apply only there (currently [`modules/ui/`](modules/ui/AGENTS.md) and [`modules/pixi/`](modules/pixi/AGENTS.md)). Agents that support nested `AGENTS.md` files load them automatically when working in that folder. If yours doesn't, read the folder's `AGENTS.md` before editing files there.

@@ -55,6 +55,32 @@ So Rapid computes the **same measures as the external tools, with the same names
 "3 m buffer" or "30° angle variance" should mean the same thing everywhere. Rapid can also take
 precomputed scores as input (see [Inputs](#inputs)).
 
+## Words
+
+Each of these words means one thing, in the code, its comments, the tests and this doc. Please use
+them that way. A line goes through them in this order:
+
+```text
+source line → samples → a status for each → runs, with a cut between two → joins at the cuts, and trims → a piece for each run
+```
+
+| Word | Meaning |
+|---|---|
+| **source / target** | The dataset's feature / an OSM feature it's compared with (`ConflationTarget`: a way, a multipolygon, or a node with tags of its own). |
+| **rule** | One row of a dataset's settings, saying when a source and a target are the same thing (`ConflationRule`). Its two **sides** are the conditions on each (`ConflationSide`). |
+| **same** | A rule says the source and a target are one thing: all of its conditions hold (`sameDist`, `sameAngle`, `sameKeys`, `samePreset`, `minOverlap`). |
+| **sample** | A point along a source line where it's tested (`SampleMatch`, `ConflationResult.samples`). A **query box** is only the box searched in the spatial index. |
+| **status** | What triage says about a sample or a feature: `matched` (already mapped), `unmatched` (new), or `unknown` (OSM isn't loaded there). The UI says Already mapped and New. |
+| **run** | A longest stretch of a line whose samples share a status (`LineRun`). |
+| **cut** | Where one run ends and the next begins. Only that. |
+| **join** | Where an accepted line connects to an existing way (`JoinPoint`). At a cut, the matcher knows it (`startJoin`, `endJoin`). At the line's own ends and where it crosses a way, the validators find it when the line is accepted. The UI says "connect". |
+| **trim** | What a join takes off the end of a run, so that it ends where it joins (`trimmedStart`, `trimmedEnd`, `trimPoint`). |
+| **piece** | The data element made for a run, which is drawn, selected, accepted and ignored on its own (`ConflationPieceProps`, `pieceID`, the `.pieces` cache). |
+| **span** | What's left of a range once the acted ranges are taken out (`subtractRanges`). |
+| **sliver** | A stretch too short to be a run, absorbed into the run beside it (`absorbSlivers`, `SampleMatch.absorbed`). |
+| **acted** | Accepted or ignored by the user (`RapidSystem.actedRanges`, `SampleMatch.acted`). |
+| **kind** | What the presets say a feature is (`samePreset`, `_sourceKind`, `_isSameKind`). The almost junction validator's `sameKind` option and `END_JOIN_KINDS` still use the word for the highway class (path or road) that an end may join: not settled yet. |
+
 ## Guiding use case
 
 > *Accept the part of the sidewalk that is missing, and join it to the part of the sidewalk that exists.*
