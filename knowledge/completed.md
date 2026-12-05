@@ -13,7 +13,9 @@ All on `conflation-followups`, not merged into `main` yet (Bryan, Dec 2: not rea
   "Words" in `design/conflation-system.md`: sample (not box), trim (not cut off), piece
   (`ConflationPieceProps`, `_makePieces`), `_meetsSide` / `_tagsAgree`. Coverage boxes are gone
   (`GeometryPart.computeCoverage`, `geomCoverageBoxes`): a line is sampled with `geomSamplesAlong`,
-  and has no candidates (its samples say what matched). The accept-chain replay on 336 lines around
+  and has no candidates (its samples say what matched). The end-join rules are in `lib/end_join.ts`
+  once (`END_JOIN_METERS`, `mayJoinEnd`, `STUB_METERS`, `END_AT_METERS`), for the conflation's
+  short-line check and the almost junction validator; the check gained the validator's level test. The accept-chain replay on 336 lines around
   Albany is the same, line for line, before and after. The rest is in `backlog/conflation.md`,
   "Conflation: simpler".
 - **Big datasets and startup don't freeze Rapid** (Dec 4) — a 448 MB file of 440,099 buildings

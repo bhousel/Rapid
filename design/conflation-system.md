@@ -78,7 +78,7 @@ source line → samples → a status for each → runs, with a cut between two �
 | **span** | What's left of a range once the acted ranges are taken out (`subtractRanges`). |
 | **sliver** | A stretch too short to be a run, absorbed into the run beside it (`absorbSlivers`, `SampleMatch.absorbed`). |
 | **acted** | Accepted or ignored by the user (`RapidSystem.actedRanges`, `SampleMatch.acted`). |
-| **kind** | What the presets say a feature is (`samePreset`, `_sourceKind`, `_isSameKind`). The almost junction validator's `sameKind` option and `END_JOIN_KINDS` still use the word for the highway class (path or road) that an end may join: not settled yet. |
+| **kind** | What the presets say a feature is (`samePreset`, `_sourceKind`, `_isSameKind`). The almost junction validator's `sameKind` option and `endJoinKind` in `lib/end_join.ts` still use the word for the highway class (path or road) that an end may join: not settled yet. |
 
 ## Guiding use case
 
@@ -307,8 +307,11 @@ Both are on by default: accepting a line shouldn't leave a warning that a join c
   match and put them on the run, which was drawn trimmed to them; it still asks the same
   function one thing (whether a short line is a node or a segment that's already there).
   The rest of this list is what `ConflationSystem` goes by for that, and what the validator goes
-  by with `sameKind`:
-  - *An end joins a line of its own kind, within 3 m* (`END_JOIN_KINDS`, `END_JOIN_METERS`, and
+  by with `sameKind`. Since Dec 5 2026 both read it from `lib/end_join.ts`, so they can't disagree:
+  the reach (`END_JOIN_METERS`), which ways an end may join (`mayJoinEnd`), what's too short to have
+  a direction (`STUB_METERS`) and what's at an end (`END_AT_METERS`). Before, each had its own copy,
+  and the conflation's left out the level test below.
+  - *An end joins a line of its own kind, within 3 m* (`endJoinKind`, `END_JOIN_METERS`, and
     `sameKind` in the validator). A line that's walked on joins lines that are walked on (`highway`
     in `var(path_highway_values)`: a sidewalk joins a path, a cycleway, steps), and a road joins
     roads (`var(major_highway_values, minor_highway_values)`). **Not the other kind:** a sidewalk's end
@@ -316,10 +319,10 @@ Both are on by default: accepting a line shouldn't leave a warning that a join c
     a street, not at one (the table in `dataset-flow.md`).
   - *A line that's in neither* (a stream, a power line, a line with no data mapping yet) joins
     nothing: when Rapid doesn't know, it leaves the line alone.
-  - *The lists are `osm_rulesets.json5`'s*, read from `SchemaSystem` when the conditions are
-    compiled, and again after a `schemachange`. **Without a schema there are no lists**, and no end
-    joins anything. They're the lists that the validators read (`connected_highway` is the three of
-    them), so conflation and a validator mean the same ways by "a path" and "a road".
+  - *The kinds are `osm_rulesets.json5`'s*: `path_highway` is a path, and the rest of
+    `connected_highway` a road. **Without a schema there are no kinds**, and no end joins anything.
+  - *Only on the same level*: a bridge only joins a bridge, a tunnel only a tunnel, and the two have
+    the same `layer` and `level` (`mayJoinEnd`).
   - *The reach isn't `sameDist`.* One is how far to the side a way may be and still be the same
     sidewalk; the other is how far a mapper would drag an end to connect it. Results depend on the
     OSM data within the larger of the two.
@@ -1280,7 +1283,7 @@ anymore.)
 
 What's in reach of a line's two ends also says whether the line is new at all, and that has to be
 known before anyone accepts it. So `ConflationSystem` asks `findEndJoin` about the ends of a line
-that matched nothing, with the same kinds of line (`END_JOIN_KINDS`), and doesn't keep the answer as
+that matched nothing, with the same rule for what it may join (`mayJoinEnd`), and doesn't keep the answer as
 a join: it only decides whether the line is already mapped.
 - *A line whose two ends would join one node, with nothing of the line between them* (under 10 cm):
   - *The line passes the node, with neither end within 1 m of it*: a 4.7 m connector that passes
@@ -1819,7 +1822,8 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   4. ✅ The conflation's own way of joining ends is gone (Dec 2): the switch that kept it
      (`endJoinsBy`), the end joins on runs, and the trimming of a whole line to them. **The
      conflation keeps calling `findEndJoin` for one thing** (below), so the kinds of line
-     (`END_JOIN_KINDS`) stay too, as a matching rule. Its tests that ask what an end joins now accept the line on a scratch graph
+     (`END_JOIN_KINDS`) stay too, as a matching rule. (Since Dec 5 they're `mayJoinEnd` in
+     `lib/end_join.ts`, which the validator reads too.) Its tests that ask what an end joins now accept the line on a scratch graph
      and look at what its ends got connected to (`withEndJoins` in the test file).
 
   **What changed for someone accepting lines** (Dec 2, with step 3):

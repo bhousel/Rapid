@@ -6,7 +6,7 @@ import {
 import { actionAddMidpoint } from '../actions/add_midpoint.ts';
 import { actionChangeTags } from '../actions/change_tags.ts';
 import { actionMergeNodes } from '../actions/merge_nodes.ts';
-import { findEndJoin } from '../lib/end_join.ts';
+import { END_JOIN_METERS, findEndJoin, mayJoinEnd, STUB_METERS } from '../lib/end_join.ts';
 import { geoHasSelfIntersections, geoMetersToWorld } from '../geo/geom.ts';
 import { ValidationIssue } from '../lib/ValidationIssue.ts';
 import { ValidationFix } from '../lib/ValidationFix.ts';
@@ -17,7 +17,7 @@ import type { D3Selection } from 'd3-selection';
 import type { EditLabel } from '../lib/Edit.ts';
 import type { EndJoinQuery } from '../lib/end_join.ts';
 import type { Graph } from '../lib/Graph.ts';
-import type { OsmEntity, OsmNode, OsmTags, OsmWay } from '../data/types.ts';
+import type { OsmEntity, OsmNode, OsmWay } from '../data/types.ts';
 import type { ValidatorFunction, ValidatorResult } from './types.ts';
 import type { Vec2 } from '@rapid-sdk/math';
 
@@ -56,15 +56,15 @@ interface ExtendPlan {
 export interface AlmostJunctionOptions {
   /**
    * How far the end of a way reaches for something to connect to, all around it, in meters
-   * (default 3). What it connects to of the things in reach is `findEndJoin`'s to say (see
+   * (default `END_JOIN_METERS`, 3). What it connects to of the things in reach is `findEndJoin`'s to say (see
    * `lib/end_join.ts`): a node before a new one, and what the way arrives at, not what it runs along.
    */
   reachDist: number;
   /**
    * Whether an end only connects to a way of its own kind (default `false`): a way that's
    * walked on to ways that are walked on, and a road to roads, by the highway classes in
-   * `osm_rulesets.json5`. (Not "the same kind" as the presets have it, which tells a sidewalk
-   * from a path: see `ConflationRule.samePreset`. A sidewalk connects to a path.)
+   * `osm_rulesets.json5` (see `endJoinKind`). (Not "the same kind" as the presets have it, which
+   * tells a sidewalk from a path: see `ConflationRule.samePreset`. A sidewalk connects to a path.)
    * With it, the end of a sidewalk isn't put on the driveway or the street that it stops short
    * of. That's a call for a mapper to make, so it's a warning by default, and it's left alone
    * when the fix runs without asking (see `actionRapidAcceptFeature`).
@@ -74,8 +74,6 @@ export interface AlmostJunctionOptions {
 
 /** A way within this many degrees of the last segment of another runs along it (see `waysAlongEnd`) */
 const ALONG_ANGLE_DEGREES = 30;
-/** A way shorter than this has no direction worth comparing, in meters */
-const STUB_METERS = 1;
 /** A node of the segment that an end connects to is merged with the end if it's this near to where the end connects, in meters */
 const WELD_METERS = 0.75;
 
@@ -92,7 +90,7 @@ export function validateAlmostJunction(context: Context, options: Partial<Almost
   const l10n = context.systems.l10n!;
   const schema = context.systems.schema;
 
-  const reachDist = options.reachDist ?? 3;
+  const reachDist = options.reachDist ?? END_JOIN_METERS;
   const sameKind = options.sameKind ?? false;
 
   /**
@@ -102,16 +100,6 @@ export function validateAlmostJunction(context: Context, options: Partial<Almost
   function isHighway(entity: OsmEntity): boolean {
     if (entity.type !== 'way') return false;
     return !!schema!.getScope('osm').rulesets.get('connected_highway')?.match({ highway: entity.tags.highway });
-  }
-
-  /**
-   * Returns the kind of highway that a way is, for what it connects to: a way that's walked on, or a road.
-   * @param entity - A routable highway (see `isHighway`)
-   * @returns `path` or `road`
-   */
-  function kindOf(entity: OsmEntity): 'path' | 'road' {
-    const isPath = !!schema!.getScope('osm').rulesets.get('path_highway')?.match({ highway: entity.tags.highway });
-    return isPath ? 'path' : 'road';
   }
 
   /**
@@ -429,45 +417,6 @@ export function validateAlmostJunction(context: Context, options: Partial<Almost
 
 
     /**
-     * Tests whether a tag value is defined and not `'no'`.
-     * @param tags
-     * @param key
-     */
-    function hasTag(tags: OsmTags, key: string): boolean {
-      return tags[key] !== undefined && tags[key] !== 'no';
-    }
-
-
-    /**
-     * Tests whether two ways can be connected based on bridge/tunnel status and layer/level compatibility.
-     * @param way - The first way
-     * @param way2 - The second way
-     * @returns `true` if the ways are compatible for connection
-     */
-    function canConnectWays(way: OsmWay, way2: OsmWay): boolean {
-      // allow self-connections
-      if (way.id === way2.id) return true;
-
-      // if one is bridge or tunnel, both must be bridge or tunnel
-      if ((hasTag(way.tags, 'bridge') || hasTag(way2.tags, 'bridge')) &&
-        !(hasTag(way.tags, 'bridge') && hasTag(way2.tags, 'bridge'))) return false;
-      if ((hasTag(way.tags, 'tunnel') || hasTag(way2.tags, 'tunnel')) &&
-        !(hasTag(way.tags, 'tunnel') && hasTag(way2.tags, 'tunnel'))) return false;
-
-      // must have equivalent layers and levels
-      const layer1 = way.tags.layer || '0';
-      const layer2 = way2.tags.layer || '0';
-      if (layer1 !== layer2) return false;
-
-      const level1 = way.tags.level || '0';
-      const level2 = way2.tags.level || '0';
-      if (level1 !== level2) return false;
-
-      return true;
-    }
-
-
-    /**
      * Finds what a way's endpoint could connect to within `reachDist` of it, in any direction.
      * @param   way - The way to connect
      * @param   endIndex - Index of the endpoint node (0 or last)
@@ -493,21 +442,12 @@ export function validateAlmostJunction(context: Context, options: Partial<Almost
       const queryExtent = new Extent([lon - lonRange, lat - latRange], [lon + lonRange, lat + latRange]);
 
       // How far the end may be from a way and still connect to it: not at all, for a way that it
-      // may not connect to.
+      // may not connect to (see `mayJoinEnd`).
+      const rulesets = schema!.getScope('osm').rulesets;
       const reachOf = (wayID: EntityID): number => {
         const way2 = graph.hasEntity(wayID) as OsmWay | undefined;
-        if (!way2 || !isHighway(way2)) return -1;
-        if (way2.geometry(graph) !== 'line') return -1;   // not the edge of an area
-        if (!canConnectWays(way, way2)) return -1;
-        if (sameKind && kindOf(way) !== kindOf(way2)) return -1;
-        return reachDist;
-      };
-
-      const openWayCoordsOf = (wayID: EntityID): Vec2[] | null => {
-        const way2 = graph.hasEntity(wayID) as OsmWay | undefined;
-        if (!way2 || way2.isClosed() || way2.nodes.length < 2) return null;
-        const coords = way2.nodes.map(nodeID => coordOf(nodeID));
-        return coords.every(coord => coord) ? coords as Vec2[] : null;
+        if (!way2 || way2.geometry(graph) !== 'line') return -1;   // not the edge of an area
+        return mayJoinEnd(way.tags, way2.tags, rulesets, sameKind) ? reachDist : -1;
       };
 
       // An end may connect to its own way, where the way comes back around to it (a ring that was
@@ -542,9 +482,7 @@ export function validateAlmostJunction(context: Context, options: Partial<Almost
         metersPerWorld: 1 / geoMetersToWorld(1, lat),
         segments: editor.waySegments(queryExtent, graph).filter(segment => !isOwnEnd(segment)),
         reachOf: reachOf,
-        coordOf: (nodeID: EntityID) => (ownEndIDs.has(nodeID) ? undefined : coordOf(nodeID)),   // (its own end isn't there to connect to)
-        openWayCoordsOf: openWayCoordsOf,
-        ownNodeID: tipNodeID
+        ignoreNodeIDs: ownEndIDs   // (its own end isn't there to connect to)
       };
       const join = findEndJoin(query);
       const target = join && graph.hasEntity(join.wayID) as OsmWay | undefined;

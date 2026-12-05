@@ -1875,6 +1875,12 @@ describe('ConflationSystem', () => {
       const longer = withEndJoins(feature('l', [[-1.2, 0], [0, 0]], SIDEWALK));
       assert.strictEqual(longer.status, 'unmatched');
       assert.strictEqual(longer.runs[0].endJoin?.nodeID, 'n1-0');
+
+      // A line on a bridge isn't the node of a way that isn't: its end wouldn't join it, by the rule
+      // that the almost junction validator goes by when the line is accepted (`mayJoinEnd`).
+      const onBridge = withEndJoins(feature('b', [[-0.04, 0], [0, 0]], { ...SIDEWALK, bridge: 'yes', layer: '1' }));
+      assert.strictEqual(onBridge.status, 'unmatched');
+      assert.isUndefined(onBridge.runs[0].endJoin);
     });
 
     it('line ends only join target lines that some rule allows', () => {

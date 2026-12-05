@@ -3,7 +3,7 @@ import { GeoJSONData } from '../data/GeoJSONData.ts';
 import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong, geomSamplesAlong } from '../geo/geom.ts';
 import { geomAreaOverlap, geomEdgeDistance } from '../geo/overlap.ts';
 import { geomPathLength, geomPointInPolygon, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
-import { distanceBeside, findEndJoin, headingDiff, isPastEndOfWay, joinCost, joinPointOnWay, JOIN_SNAP_METERS } from '../lib/end_join.ts';
+import { distanceBeside, END_AT_METERS, END_JOIN_METERS, endJoinKind, findEndJoin, headingDiff, isPastEndOfWay, joinCost, joinPointOnWay, JOIN_SNAP_METERS, mayJoinEnd, openWayCoords, STUB_METERS } from '../lib/end_join.ts';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
 import { OsmEntity } from '../data/OsmEntity.ts';
 import { PropMatcher } from '../lib/PropMatcher.ts';
@@ -39,8 +39,6 @@ const ADDRESS_KEYS = ['addr:housenumber', 'addr:street'];
  * 100 m, 99% are within this, on 1,900 addresses in four US cities, Dec 3 2026.)
  */
 const ADDRESS_METERS = 50;
-/** How far an end of a new line reaches for something to join, all around, in meters. */
-const END_JOIN_METERS = 3;
 /**
  * Where a source line is bendy (its direction changes by more than `sameAngle` around a sample), the
  * direction at the sample says less, and a target may differ from it by this many times `sameAngle`.
@@ -48,11 +46,6 @@ const END_JOIN_METERS = 3;
 const BENDY_ANGLE_FACTOR = 2;
 /** Lines are sampled at least this far apart (meters), so a `sameDist` of 0 still gives a usable spacing. */
 const MIN_SAMPLE_METERS = 1;
-/**
- * A source line shorter than this (meters) is a stub: it has no heading worth comparing, so it's
- * judged by distance alone. (Shorter than a rule's `sameDist`, if that's smaller still.)
- */
-const STUB_METERS = 1;
 /** Where the status changes along a line, the boundary between runs is found to within this distance (meters). */
 const BOUNDARY_METERS = 0.1;
 /**
@@ -132,26 +125,6 @@ export interface ConflationRule {
    */
   minOverlap?: number;
 }
-
-/**
- * The kinds of line that the end of a new line may join, each as the conditions that put a line in
- * it: a line that's walked on joins lines that are walked on, and a road joins roads.
- * The almost junction validator joins the ends when a line is accepted (with `sameKind`, by the
- * same lists). This system uses these only to tell that a short new line adds nothing: both its
- * ends are in reach of one node, or of the two nodes of one segment, of a line that it may join
- * (see `_conflateLine`).
- * - A line that's in neither (a stream, a line with no data mapping yet) joins nothing: when Rapid
- *   doesn't know, it leaves the line alone.
- * - The lists are the highway classes in `osm_rulesets.json5`, which the validators read too, so
- *   there's nothing to join without a schema to read them from.
- *
- * These aren't a dataset's to change. A dataset says whether its ends join at all
- * (`ConflationSettings.joinEnds`).
- */
-const END_JOIN_KINDS: ConflationSide[] = [
-  { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }] },
-  { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(major_highway_values, minor_highway_values)' }] }
-];
 
 /**
  * Per-dataset conflation settings, stored on `RapidDataset.conflation`.
@@ -1079,9 +1052,8 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Whether a target feature meets the conditions of one side (geometry and props): a rule's
-   * target side, or a kind of line that an end may join.
-   * @param side - The rule's target side, or the kind of line (see `END_JOIN_KINDS`)
+   * Whether a target feature meets the conditions of one side of a rule (geometry and props).
+   * @param side - The rule's target side
    * @param feature - The target feature (see `ConflationTarget`)
    * @return `true` if the feature meets all of the side's conditions
    */
@@ -1207,7 +1179,7 @@ export class ConflationSystem extends AbstractSystem {
    * where the line is bendy.
    * @param datum - The source feature
    * @param rules - The rules whose source geometry is 'line'
-   * @param joinEnds - Whether the line's ends join lines of its own kind (see `END_JOIN_KINDS`)
+   * @param joinEnds - Whether the line's ends join lines of its own kind (see `mayJoinEnd`)
    * @param sourceTags - The source feature's tags, after the data mapping
    * @param part - The source feature's geometry
    * @return The result
@@ -1222,16 +1194,21 @@ export class ConflationSystem extends AbstractSystem {
     const context = this.context;
     const editor = context.systems.editor!;
     const rapid = context.systems.rapid!;
+    const schema = context.systems.schema;   // optional
 
     const dataID = datum.dataID;
     const graph = editor.stable.graph!;
+    const rulesets = schema?.getScope('osm').rulesets;
 
     // Rules whose source conditions this feature fails can't say "same" for it.
     const active = rules.filter(rule => PropMatcher.matchAll(this._propMatchers(rule.source), sourceTags));
-    // The kinds that the line is of: its ends may join the lines of those. (What it joins where
-    // it crosses a way isn't found here. The crossing ways validator's fix does that when the line
-    // is accepted: see `actionRapidAcceptFeature`.)
-    const kinds = joinEnds ? END_JOIN_KINDS.filter(kind => PropMatcher.matchAll(this._propMatchers(kind), sourceTags)) : [];
+    // Whether the line's ends join anything: a line that's walked on joins lines that are walked
+    // on, a road joins roads (see `endJoinKind`), and a line of neither kind (a stream, a line with
+    // no data mapping yet) joins nothing. When Rapid doesn't know, it leaves the line alone, and
+    // without a schema there are no kinds to read. (What it joins where it crosses a way isn't
+    // found here. The crossing ways validator's fix does that when the line is accepted: see
+    // `actionRapidAcceptFeature`.)
+    const endsJoin = joinEnds && !!endJoinKind(sourceTags, rulesets);
 
     const loc = part.orig!.extent.center();
     const lat = loc[1];
@@ -1248,7 +1225,7 @@ export class ConflationSystem extends AbstractSystem {
     const window = geoMetersToWorld(spacing, lat);   // the stretch of the line that says how bendy it is, and which way an end is heading
     const samples = geomSamplesAlong(source, dist, window);
     const distOf = (pos: { index: number; t: number }) => dist[pos.index] + pos.t * (dist[pos.index + 1] - dist[pos.index]);
-    const endEpsilon = geoMetersToWorld(BOUNDARY_METERS, lat);   // this close to an end of the line is at it
+    const endEpsilon = geoMetersToWorld(END_AT_METERS, lat);   // this close to an end of the line is at it
 
     // Where OSM data isn't loaded all along the line, it can't be triaged yet. The stretches the user
     // already accepted or ignored still drop out (e.g. right after a session is restored), so what's
@@ -1303,9 +1280,7 @@ export class ConflationSystem extends AbstractSystem {
     const openWayCoordsOf = (wayID: EntityID): Vec2[] | null => {
       let coords = wayCoords.get(wayID);
       if (coords === undefined) {
-        const way = graph.hasEntity(wayID) as OsmWay | undefined;
-        const found = (way && !way.isClosed() && way.nodes.length >= 2) ? way.nodes.map(nodeID => coordOf(nodeID)) : [];
-        coords = (found.length && found.every(c => c)) ? found as Vec2[] : null;
+        coords = openWayCoords(graph, wayID);
         wayCoords.set(wayID, coords);
       }
       return coords;
@@ -1332,12 +1307,13 @@ export class ConflationSystem extends AbstractSystem {
     };
 
     // How far an end of the line may be from this target and still join it, in meters: -1 if the
-    // target isn't of a kind that the line is of (cached).
+    // line may not join it (cached). By the rule that the almost junction validator goes by when the
+    // line is accepted (`mayJoinEnd`, with `sameKind`, as `actionRapidAcceptFeature` asks).
     const joinReach = (feature: OsmFeature): number => {
       const entityID = feature.entity.id;
       let reach = joinReaches.get(entityID);
       if (reach === undefined) {
-        reach = kinds.some(kind => this._meetsSide(kind, feature)) ? END_JOIN_METERS : -1;
+        reach = (endsJoin && mayJoinEnd(sourceTags, feature.tags, rulesets, true)) ? END_JOIN_METERS : -1;
         joinReaches.set(entityID, reach);
       }
       return reach;
@@ -1482,7 +1458,8 @@ export class ConflationSystem extends AbstractSystem {
       };
     };
 
-    // Whether the line is a stub for a rule: too short to have a direction (see `hitsAt`).
+    // Whether the line is a stub for a rule: too short to have a direction (see `hitsAt`), shorter than
+    // `STUB_METERS`, or than the rule's `sameDist` if that's smaller still.
     const isStubFor = (rule: ConflationRule): boolean => sourceMeters < Math.min(rule.sameDist, STUB_METERS);
 
     // How bendy the line is around a distance along it: the most that the directions of two of its
@@ -1520,14 +1497,14 @@ export class ConflationSystem extends AbstractSystem {
       return dirs.length ? dirs : [vecAngle(source[i], source[i + 1])];
     };
 
-    // What an end of the line would join, within `END_JOIN_METERS` and at any angle: a line of a kind
-    // that the line is of (see `END_JOIN_KINDS`). The ends aren't joined here: the almost
+    // What an end of the line would join, within `END_JOIN_METERS` and at any angle: a line that it
+    // may join (see `joinReach`). The ends aren't joined here: the almost
     // junction validator does that when the line is accepted, with the same function
     // (`findEndJoin`). This is asked only to tell that a short line adds nothing (below).
     // (A way that is the same as the line and runs along its end never gets there: the end is
     // already mapped, and isn't looking. One that's further off than `sameDist` does: the sidewalk
     // across the verge.)
-    const endJoinMeters = kinds.length ? END_JOIN_METERS : 0;
+    const endJoinMeters = endsJoin ? END_JOIN_METERS : 0;
 
     const endJoinAt = (which: 'start' | 'end'): JoinPoint | undefined => {
       if (endJoinMeters <= 0) return undefined;
@@ -1550,8 +1527,6 @@ export class ConflationSystem extends AbstractSystem {
         metersPerWorld: metersPerWorld,
         segments: editor.segmentsInBox(box, graph),
         reachOf: reachOf,
-        coordOf: coordOf,
-        openWayCoordsOf: openWayCoordsOf
       };
       return findEndJoin(query);
     };
@@ -1569,7 +1544,7 @@ export class ConflationSystem extends AbstractSystem {
     // onto its own far end.
     const cutJoinAt = (wayID: EntityID | undefined, pos: LinePosition, which: 'start' | 'end'): JoinPoint | undefined => {
       const coord = positionOf(source, pos);
-      const across = joinPointOnWay(wayID, coord, graph, coordOf, metersPerWorld);
+      const across = joinPointOnWay(wayID, coord, graph, metersPerWorld);
       if (!wayID || !across || across.nodeID) return across;
 
       const way = graph.hasEntity(wayID) as OsmWay | undefined;

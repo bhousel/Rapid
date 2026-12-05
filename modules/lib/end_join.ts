@@ -1,7 +1,9 @@
 import { vecAngle, vecDot, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
 
 import type { Graph } from './Graph.ts';
+import type { OsmNode } from '../data/OsmNode.ts';
 import type { OsmWay } from '../data/OsmWay.ts';
+import type { Ruleset } from './Ruleset.ts';
 import type { Segment } from '../data/types.ts';
 import type { Vec2 } from '@rapid-sdk/math';
 
@@ -17,14 +19,25 @@ import type { Vec2 } from '@rapid-sdk/math';
 //   that a short line adds nothing (both its ends would join one node, or one segment).
 //
 // So this works on coordinates and a graph, and its caller says what the line is: where its end is,
-// which way it's heading, and which ways it may join (`EndJoinQuery`).
+// which way it's heading, and which ways it may join (`EndJoinQuery`). The rules that both go by
+// are here too, so that the two can't disagree: how far an end reaches (`END_JOIN_METERS`), which
+// ways it may join (`mayJoinEnd`), what's too short to have a direction (`STUB_METERS`), and
+// what's at an end (`END_AT_METERS`).
 // Coordinates are world coordinates throughout.
 //
 
+/** How far the end of a line reaches for something to join, all around it, in meters. */
+export const END_JOIN_METERS = 3;
 /** An end joins a node this close before it makes a new one, and a way's end this close is where ways meet, in meters. */
 export const JOIN_SNAP_METERS = 1;
 /** This close to an end of a line or a way is at it, in meters. */
 export const END_AT_METERS = 0.1;
+/** A line shorter than this has no direction worth comparing, in meters: it's judged by distance alone. */
+export const STUB_METERS = 1;
+
+
+/** The kinds of line that an end joins: a line that's walked on joins lines that are walked on, and a road joins roads. */
+export type EndJoinKind = 'path' | 'road';
 
 
 /** Where the end of a line should connect to an existing OSM way. */
@@ -60,14 +73,77 @@ export interface EndJoinQuery {
   metersPerWorld: number;
   /** The way segments in a box around the end, as far as an end reaches */
   segments: Segment[];
-  /** Returns how far the end may be from a way and still join it, in meters, or a negative number if it may not join that way */
+  /** Returns how far the end may be from a way and still join it, in meters, or a negative number if it may not join that way (see `mayJoinEnd`) */
   reachOf: (wayID: EntityID) => number;
-  /** Returns a node's coordinate */
-  coordOf: (nodeID: EntityID) => Vec2 | undefined;
-  /** Returns the coordinates of a way's nodes, or `null` for a way that's closed or missing some (see `isPastEndOfWay`) */
-  openWayCoordsOf: (wayID: EntityID) => Vec2[] | null;
-  /** A node to leave out: the line's own end node, when the line is a way of the graph */
-  ownNodeID?: EntityID;
+  /** Nodes that aren't there to join: the line's own end, when the line is a way of the graph */
+  ignoreNodeIDs?: Set<EntityID>;
+}
+
+
+/**
+ * Returns the kind of line that a line with these tags is, for what its end may join: a way that's
+ * walked on, or a road, by the highway classes in `osm_rulesets.json5` (`path_highway`, and
+ * `connected_highway` for the rest).
+ * @param tags - The line's tags (a dataset's, after the data mapping, or a way's)
+ * @param rulesets - The `osm` scope's rulesets
+ * @return The kind, or `undefined` for a line that's neither (a stream, a raceway), or with no rulesets to read
+ */
+export function endJoinKind(tags: Record<string, unknown>, rulesets?: Map<RulesetID, Ruleset>): EndJoinKind | undefined {
+  const highway = { highway: tags.highway };
+  if (!rulesets?.get('connected_highway')?.match(highway)) return undefined;
+  return rulesets.get('path_highway')?.match(highway) ? 'path' : 'road';
+}
+
+
+/**
+ * Whether the end of a line may join a way, by their tags: both are highways (see `endJoinKind`),
+ * on the same level (a bridge only joins a bridge, a tunnel only a tunnel, and their layers and
+ * levels are the same), and, with `sameKind`, of the same kind.
+ * @param lineTags - The line's tags
+ * @param wayTags - The way's tags
+ * @param rulesets - The `osm` scope's rulesets
+ * @param sameKind - Whether the two must be of the same kind (the almost junction validator's option)
+ * @return `true` if the end may join the way
+ */
+export function mayJoinEnd(lineTags: Record<string, unknown>, wayTags: Record<string, unknown>, rulesets: Map<RulesetID, Ruleset> | undefined, sameKind: boolean): boolean {
+  const lineKind = endJoinKind(lineTags, rulesets);
+  const wayKind = endJoinKind(wayTags, rulesets);
+  if (!lineKind || !wayKind) return false;
+  if (sameKind && lineKind !== wayKind) return false;
+
+  const has = (tags: Record<string, unknown>, k: string) => tags[k] !== undefined && tags[k] !== null && tags[k] !== 'no';
+  if (has(lineTags, 'bridge') !== has(wayTags, 'bridge')) return false;
+  if (has(lineTags, 'tunnel') !== has(wayTags, 'tunnel')) return false;
+  if (String(lineTags.layer || '0') !== String(wayTags.layer || '0')) return false;
+  if (String(lineTags.level || '0') !== String(wayTags.level || '0')) return false;
+  return true;
+}
+
+
+/**
+ * Returns a node's coordinate.
+ * @param graph - The graph the node is in
+ * @param nodeID - The node
+ * @param ignoreNodeIDs - Nodes to leave out
+ * @return The coordinate, or `undefined` for a node that's missing or left out
+ */
+function nodeCoord(graph: Graph, nodeID: EntityID, ignoreNodeIDs?: Set<EntityID>): Vec2 | undefined {
+  if (ignoreNodeIDs?.has(nodeID)) return undefined;
+  return (graph.hasEntity(nodeID) as OsmNode | undefined)?.worldCoord();
+}
+
+
+/**
+ * Returns the coordinates of a way's nodes, for `isPastEndOfWay`.
+ * @param graph - The graph the way is in
+ * @param wayID - The way
+ * @return The coordinates, or `null` for a way that's closed, or missing, or missing some of its nodes
+ */
+export function openWayCoords(graph: Graph, wayID: EntityID): Vec2[] | null {
+  const way = graph.hasEntity(wayID) as OsmWay | undefined;
+  if (!way || way.isClosed() || way.nodes.length < 2) return null;
+  const coords = way.nodes.map(nodeID => nodeCoord(graph, nodeID));
+  return coords.every(coord => coord) ? coords as Vec2[] : null;
 }
 
 
@@ -175,23 +251,29 @@ export function isPastEndOfWay(coords: Vec2[], coord: Vec2, atLineEnd: boolean, 
  * @param wayID - The OSM way
  * @param coord - The point (the end of a line or of a run)
  * @param graph - The graph the way belongs to
- * @param coordOf - Returns a node's coordinate
  * @param metersPerWorld - Meters per world unit at this latitude
+ * @param ignoreNodeIDs - Nodes of the way to leave out
  * @return The join point, or `undefined` if the way can't be resolved
  */
 export function joinPointOnWay(
   wayID: EntityID | undefined,
   coord: Vec2,
   graph: Graph,
-  coordOf: (nodeID: EntityID) => Vec2 | undefined,
-  metersPerWorld: number
+  metersPerWorld: number,
+  ignoreNodeIDs?: Set<EntityID>
 ): JoinPoint | undefined {
   if (!wayID) return undefined;
   const way = graph.hasEntity(wayID) as OsmWay | undefined;
   if (!way) return undefined;
 
-  const nodeIDs = way.nodes.filter(nodeID => !!coordOf(nodeID));
-  const points = nodeIDs.map(nodeID => coordOf(nodeID)!);
+  const nodeIDs: EntityID[] = [];
+  const points: Vec2[] = [];
+  for (const nodeID of way.nodes) {
+    const point = nodeCoord(graph, nodeID, ignoreNodeIDs);
+    if (!point) continue;
+    nodeIDs.push(nodeID);
+    points.push(point);
+  }
   const closest = vecProject(coord, points);
   if (!closest) return undefined;
 
@@ -233,7 +315,8 @@ export function joinPointOnWay(
  * @return The IDs of the ways that run along the line at its end
  */
 export function waysAlongEnd(query: EndJoinQuery): Set<EntityID> {
-  const { coord, local, maxAngle, isStub, metersPerWorld, segments, reachOf, coordOf, openWayCoordsOf } = query;
+  const { graph, coord, local, maxAngle, isStub, metersPerWorld, segments, reachOf, ignoreNodeIDs } = query;
+  const coordOf = (nodeID: EntityID) => nodeCoord(graph, nodeID, ignoreNodeIDs);
 
   const along = new Set<EntityID>();
   for (const seg of segments) {
@@ -247,7 +330,7 @@ export function waysAlongEnd(query: EndJoinQuery): Set<EntityID> {
     const b = coordOf(seg.edge[1]);
     if (!a || !b) continue;
 
-    const wayCoords = openWayCoordsOf(wayID);
+    const wayCoords = openWayCoords(graph, wayID);
     if (wayCoords && isPastEndOfWay(wayCoords, coord, true, metersPerWorld)) continue;   // the line ends at the way's end, or goes on from it
     if (wayCoords && [wayCoords[0], wayCoords.at(-1)!].some(end => vecLength(coord, end) * metersPerWorld <= JOIN_SNAP_METERS)) continue;   // the two meet there
 
@@ -287,7 +370,8 @@ export function waysAlongEnd(query: EndJoinQuery): Set<EntityID> {
  * @return Where the end joins, or `undefined` if there's nothing in reach that it may join
  */
 export function findEndJoin(query: EndJoinQuery): JoinPoint | undefined {
-  const { graph, coord, outward, metersPerWorld, segments, reachOf, coordOf, ownNodeID } = query;
+  const { graph, coord, outward, metersPerWorld, segments, reachOf, ignoreNodeIDs } = query;
+  const coordOf = (nodeID: EntityID) => nodeCoord(graph, nodeID, ignoreNodeIDs);
 
   const along = waysAlongEnd(query);
 
@@ -300,7 +384,6 @@ export function findEndJoin(query: EndJoinQuery): JoinPoint | undefined {
     const reach = reachOf(seg.wayID);
     if (reach < 0) continue;
     if (along.has(seg.wayID)) continue;
-    if (ownNodeID && seg.edge.includes(ownNodeID)) continue;   // the line's own last segment
 
     const a = coordOf(seg.edge[0]);
     const b = coordOf(seg.edge[1]);
@@ -332,7 +415,7 @@ export function findEndJoin(query: EndJoinQuery): JoinPoint | undefined {
     bestWayID = seg.wayID;
   }
 
-  const across = joinPointOnWay(bestWayID, coord, graph, coordOf, metersPerWorld);
+  const across = joinPointOnWay(bestWayID, coord, graph, metersPerWorld, ignoreNodeIDs);
   if (!bestNode) return across;
   if (bestNode.isMeeting || !across) return bestNode.join;
   if (bestNode.cost - joinCost(coord, outward, across.coord, metersPerWorld) <= JOIN_SNAP_METERS) return bestNode.join;
