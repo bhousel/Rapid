@@ -145,8 +145,7 @@ export interface ConflationRule {
  * - The lists are the highway classes in `osm_rulesets.json5`, which the validators read too, so
  *   there's nothing to join without a schema to read them from.
  *
- * These aren't a dataset's to change (they were for a few hours, as a table of join rules:
- * see "Joining" in `design/conflation-system.md`). A dataset says whether its ends join at all
+ * These aren't a dataset's to change. A dataset says whether its ends join at all
  * (`ConflationSettings.joinEnds`).
  */
 const END_JOIN_KINDS: ConflationSide[] = [
@@ -567,14 +566,12 @@ export function conflationDefaults(): ConflationSettings {
 /**
  * Returns conflation settings with nothing left out: what's given, over the defaults.
  * Settings saved before a setting existed, or written by hand in a dataset's definition, can be
- * missing some. Settings saved while a dataset had a table of join rules (`joins`) lose it here.
+ * missing some.
  * @param settings - Some conflation settings, or none
  * @return Complete settings (a copy)
  */
 export function conflationSettings(settings?: Partial<ConflationSettings> | null): ConflationSettings {
-  const complete: ConflationSettings & { joins?: unknown } = { ...conflationDefaults(), ...structuredClone(settings ?? {}) };
-  delete complete.joins;
-  return complete;
+  return { ...conflationDefaults(), ...structuredClone(settings ?? {}) };
 }
 
 

@@ -320,8 +320,8 @@ measuring what it bought (the table under "Joining, what's next"):
 - *Two places that say what may connect will drift apart*, and the user sees the difference as
   warnings on what they just accepted.
 
-So the defaults became constants, and settings saved with a `joins` table lose it when they're
-read (`conflationSettings`). What a dataset can no longer do: narrow what its lines connect to, or
+So the defaults became constants. (Settings saved with a `joins` table, which never reached `main`,
+keep it unread.) What a dataset can no longer do: narrow what its lines connect to, or
 give a line that isn't a highway (a stream) ends that join. If that's needed, the place for it is
 probably the validator that makes the join, not a table here (see "Joining, what's next").
 

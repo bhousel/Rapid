@@ -305,13 +305,6 @@ describe('ConflationSystem', () => {
       assert.deepEqual(Rapid.conflationSettings().rules, Rapid.conflationDefaults().rules);
     });
 
-    it('conflationSettings drops the table of join rules that settings once had', () => {
-      const side = { geometry: 'line' };
-      const settings = Rapid.conflationSettings({ joins: [{ source: side, target: side, at: 'end', joinDist: 5 }] });
-      assert.notProperty(settings, 'joins');
-      assert.deepEqual(settings, Rapid.conflationDefaults());
-    });
-
     it('returns undefined when conflation is disabled', () => {
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       assert.isUndefined(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK)));
