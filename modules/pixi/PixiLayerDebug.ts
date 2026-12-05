@@ -47,19 +47,8 @@ const UNIT_RING = geomStrokeMesh(
   { closed: true, cap: 'butt', join: 'miter' }
 );
 
-/** An area draws at most this many lines to what it matched, the ones that cover most of it */
+/** A point draws at most this many lines to what it matched or nearly matched, the nearest first */
 const MAX_LINKS = 4;
-
-/** The bar that shows how much of an area OSM covers: its size and how far below the area's middle, in pixels */
-const BAR_WIDTH = 24;
-const BAR_HEIGHT = 5;
-const BAR_OFFSET = 12;
-
-/** The color of the bar's empty part */
-export const BAR_BACKGROUND = 0x333333;
-
-/** Whether to draw the bar (the percentage says the same, for now) */
-const SHOW_BAR = false;
 
 /**
  * The tiny font that an area's share covered is written in: digits in a monospace font, in the
@@ -91,7 +80,7 @@ interface DebugShape {
 }
 
 /** The kinds of marker this layer draws */
-type MarkerKind = ConflationStatus | 'join' | 'cut' | 'target';
+type MarkerKind = ConflationStatus | 'join' | 'cut';
 
 
 /**
@@ -302,8 +291,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
   /**
    * Draws the result of a point or an area, which is matched as a whole: the ring that a point looks
-   * in, or a dot inside an area, colored by its status; a line to each OSM feature that it matched or
-   * nearly matched; and the bar that says how much of an area is covered.
+   * in, or a square inside an area, colored by its status; a line from a point to each OSM feature
+   * that it matched or nearly matched; and how much of an area is covered.
    * @param prefix - The start of the ids of what's drawn for the feature
    * @param d - The feature
    * @param result - Its conflation result
@@ -342,24 +331,21 @@ export class PixiLayerDebug extends AbstractPixiLayer {
       }, seenShapes);
     }
 
-    // What it matched, or nearly matched.
-    // (Not for an area, for now: Bryan, Dec 4 2026, trying its percentage instead. Its lines all
-    // went to one spot inside the OSM building, so several buildings in one made a fan of lines.)
-    result.candidates.slice(0, MAX_LINKS).forEach((candidate, i) => {
-      const coord = candidate.coord;
-      if (!coord || isArea) return;
-      const length = vecLength(center, coord);
-      if (length > pixel) {
-        const alpha = isArea ? SHAPE_OPACITY * (0.3 + 0.7 * candidate.measures.overlap) : SHAPE_OPACITY;
-        this._renderShape(`${prefix}-link${i}`, {
-          texture: SQUARE_TEXTURE, coord: vecInterp(center, coord, 0.5), width: length, height: SHAPE_WIDTH * pixel,
-          rotation: vecAngle(center, coord), color: color, alpha: alpha
-        }, seenShapes);
-      }
-      // if (isArea) {   // (a point's line ends at what it matched: a dot there would cover it)
-      //   this._renderMarker(`${prefix}-target${i}`, projWorldToWgs84(coord), 'target', frame, viewport);
-      // }
-    });
+    // What a point matched, or nearly matched. (Not an area: its lines all went to one spot inside
+    // the OSM building, so several buildings in one made a fan of lines. Its percentage says more.)
+    if (!isArea) {
+      result.candidates.slice(0, MAX_LINKS).forEach((candidate, i) => {
+        const coord = candidate.coord;
+        if (!coord) return;
+        const length = vecLength(center, coord);
+        if (length > pixel) {
+          this._renderShape(`${prefix}-link${i}`, {
+            texture: SQUARE_TEXTURE, coord: vecInterp(center, coord, 0.5), width: length, height: SHAPE_WIDTH * pixel,
+            rotation: vecAngle(center, coord), color: color, alpha: SHAPE_OPACITY
+          }, seenShapes);
+        }
+      });
+    }
 
     // How much of an area OSM's areas cover, written beside its square: "92%". Rounded down, so
     // "50%" is enough for a `minOverlap` of 0.5, and "100%" is all of it. Nothing for an area that
@@ -367,24 +353,6 @@ export class PixiLayerDebug extends AbstractPixiLayer {
     const percent = Math.floor(100 * Math.min(1, Math.max(0, result.score)));
     if (isArea && result.status !== 'unknown' && percent > 0) {
       this._renderText(`${prefix}-percent`, `${percent}%`, center, [PERCENT_OFFSET, 0], STATUS_COLORS[result.status], pixel, viewport, seenShapes);
-    }
-
-    // (The bar that said this before the percentage did.)
-    if (isArea && result.status !== 'unknown' && SHOW_BAR) {
-      const width = BAR_WIDTH * pixel;
-      const height = BAR_HEIGHT * pixel;
-      const y = center[1] + BAR_OFFSET * pixel;   // (below: world coordinates go down the map)
-      this._renderShape(`${prefix}-bar`, {
-        texture: SQUARE_TEXTURE, coord: [center[0], y], width: width, height: height,
-        rotation: 0, color: BAR_BACKGROUND, alpha: SHAPE_OPACITY
-      }, seenShapes);
-      const covered = width * Math.min(1, Math.max(0, result.score));
-      if (covered > 0) {
-        this._renderShape(`${prefix}-covered`, {
-          texture: SQUARE_TEXTURE, coord: [center[0] - (width - covered) / 2, y], width: covered, height: height,
-          rotation: 0, color: color, alpha: 1
-        }, seenShapes);
-      }
     }
 
     // An area's square, colored by its status. (A point's ring says its status: a marker would cover the point's own.)
@@ -556,8 +524,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
    * Draws one debug marker.
    * @param featureID - Unique id for the marker
    * @param loc - Where to draw it (WGS84)
-   * @param kind - A conflation status (an area's square, colored by its status), `'join'`, `'cut'` or
-   *   `'target'` (where an area's match is)
+   * @param kind - A conflation status (an area's square, colored by its status), `'join'` or `'cut'`
    * @param frame - The frame being rendered
    * @param viewport - Pixi viewport to use for rendering
    */
@@ -583,8 +550,6 @@ export class PixiLayerDebug extends AbstractPixiLayer {
         marker = { color: JOIN_COLOR, image: 'mediumCircle', opacity: 1 };
       } else if (kind === 'cut') {
         marker = { color: CUT_COLOR, image: 'largeSquare', opacity: 1 };
-      } else if (kind === 'target') {
-        marker = { color: JOIN_COLOR, image: 'smallCircle', opacity: 1 };
       } else {   // an area's result
         marker = { color: STATUS_COLORS[kind], image: 'mediumSquare', opacity: SHAPE_OPACITY };
       }

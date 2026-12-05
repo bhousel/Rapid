@@ -1478,7 +1478,7 @@ A point or an area is matched as a whole (Dec 3 2026), so it gets:
   in the result's color with a black outline, so it doesn't read as a label (Bryan, Dec 4 2026).
   Until then an area had a dot, a bar for its score, and a line to each OSM area it nearly matched;
   where a dataset splits one OSM building in 22 (Lansdale), the lines made a fan that said little.
-  The lines and the bar are off in the code, not gone, while we try this;
+  the percentage replaced both (the code for them went on Dec 5);
 - a line from a point to each OSM feature that it matched, to `ConflationCandidate.coord`: the
   place on the feature that the distance is measured to (no line when that's the point itself,
   inside an area), with no dot at its end, which would cover what it matched.
