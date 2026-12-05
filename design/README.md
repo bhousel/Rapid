@@ -7,7 +7,8 @@ They record the "why" that the code alone doesn't show.
 
 | Doc | Covers | Status |
 |-----|--------|--------|
-| [`conflation-system.md`](conflation-system.md) | `ConflationSystem`: client-side matching of third-party data against OSM, partial-line accept | In progress: Steps 1–5 done (line matching, drawing, partial accept with joins); joining apart from matching: the almost junction and crossing ways validators join an accepted line, a switch for each (Dec 2026); Step 6 (settings UI) is the Match, Filter and Accept steps of the settings screen's flow chart |
+| [`conflation-system.md`](conflation-system.md) | `ConflationSystem`: client-side matching of third-party data against OSM (lines stretch by stretch, areas, points), its rules, the pieces of a line, and what accepting one joins | Built (Oct to Dec 2026): lines, buildings and points matched; the almost junction and crossing ways validators join an accepted line, a switch for each; the rules are the Match step of the settings screen's flow chart. What's left is under its Open Questions and in `backlog/conflation.md` |
+| [`conflation-system-log.md`](conflation-system-log.md) | The record behind `conflation-system.md`: accept chains, measurements on Albany, Bellevue and five cities' addresses, what was tried and dropped, and the plan as it was built, by date | A log (Oct to Dec 2026); add to it, don't keep it up to date |
 | [`data-ids.md`](data-ids.md) | How data is named across sources: data IDs that start with their cache's spatial ID, looking data up, selecting any mix of data | Steps 1–5 done: `SpatialSystem.getData()`, caches renamed to be the start of data IDs, deterministic IDs (file datasets, pieces, Esri, custom data), selections and scene classes by `DataID`, one `SelectMode` for any mix of data, `id=` takes data IDs. Step 6 moved to `multiselection.md` |
 | [`dataset-flow.md`](dataset-flow.md) | How a third-party dataset moves through Rapid, as one flow chart: source, load, map, match, join, review, act, upload, and which system does each | The flow as built (Dec 2026), with joining at ends and crossings; the Dataset Settings screen is a flow chart of it, one panel per stage |
 | [`database-system.md`](database-system.md) | `DatabaseSystem`: IndexedDB wrapper with `sessions` and `files` stores | Phases 0–4 done; files-management UI + worker offload open |
@@ -35,5 +36,5 @@ New system designs go here as `thing-system.md`. Add a row to this table when yo
 An older system gets a design doc when we make a substantial change to it, so the doc becomes a
 running record of where that system is heading.
 A doc whose record of measurements and experiments outgrows its design can move that record to a
-log beside it (`graphics-system-log.md`): the doc then says how the system works now, and the log
+log beside it (`graphics-system-log.md`, `conflation-system-log.md`): the doc then says how the system works now, and the log
 is added to, by date, and not kept up to date.

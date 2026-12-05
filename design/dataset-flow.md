@@ -307,9 +307,9 @@ what the source's network is.
 ### What joins what
 
 Built Dec 2 2026, as a table of join rules per dataset; the same day the table became two switches,
-and what may connect to what stopped being a dataset's to say. The details, the reasons and what's
-measured are under "Joining" and "Accepting and joining" in
-[`conflation-system.md`](conflation-system.md).
+and what may connect to what stopped being a dataset's to say. The details and the reasons are under
+"Joining" and "Accepting and joining" in [`conflation-system.md`](conflation-system.md), and what was
+measured in section 12 of [`conflation-system-log.md`](conflation-system-log.md).
 
 ```ts
 interface ConflationSettings {
@@ -343,7 +343,7 @@ interface ConflationSettings {
   way that matched there.
 - **The validators make the joins** (Bryan, Dec 2): crossing ways where a line crosses, almost
   junction at its ends, with the finder that was the conflation's (see "Joining, what's next" in
-  `conflation-system.md`, and "Where this is heading" in [`validation-system.md`](validation-system.md)).
+  `conflation-system-log.md`, and "Where this is heading" in [`validation-system.md`](validation-system.md)).
 - **Later, a point that belongs on a line** (a kerb or a crossing node joins the way it's on) is a
   join too. It has no home yet.
 

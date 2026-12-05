@@ -73,8 +73,6 @@ Picked and done on Dec 5: see `completed.md`. Left, in the order suggested:
     Accept setting. Options: a matching rule instead (both ends within `sameDist` of one node or one
     segment of a target that a rule allows; measure with the replay), or ask the accept itself on a
     scratch graph (the accept preview, below).
-- **Split the design doc** into the current design and a `-log.md`, like graphics, once the words
-  have settled; its status note still says "Steps 1–5".
 - **With the accept preview:** the change grid as `lib/ChangeGrid.ts`, and `_conflateLine` split into
   its phases (sample and triage, cuts and ranges, runs with their joins and trims).
 

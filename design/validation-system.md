@@ -239,7 +239,7 @@ Discussed Dec 2 2026, nothing built beyond the first item. Bryan: the validators
 the thing to run on data as it's accepted, so the effort goes into making them a little better,
 not into a second set of rules per dataset about what may connect. They aren't tunable: they do
 what they do from their own code and the schema. The measurements behind this are in
-[`conflation-system.md`](conflation-system.md), under "Joining, what's next".
+[`conflation-system-log.md`](conflation-system-log.md), section 12, "Joining, what's next".
 
 - ✅ **`crossing_ways` makes the joins where an accepted line crosses a way**, unfiltered (above).
 - ✅ **`almost_junction` makes the joins at the ends of an accepted line** (Dec 2 2026), and of
@@ -249,7 +249,7 @@ what they do from their own code and the schema. The measurements behind this ar
   the way arrives at and not what it runs along, and what's past the join is trimmed off. Looking
   straight ahead (`canConnectByExtend`, from iD) is gone. So the Issues pane's "connect" fix and
   the join on accept are one piece of code, and a line that a mapper draws a little past its
-  target is caught too. How it was measured is in `conflation-system.md`, "Step 3".
+  target is caught too. How it was measured is in `conflation-system-log.md`, "Step 3, as measured".
 - ✅ **Options, so that accept can be bolder than the Issues pane** (the mechanism, Dec 2 2026:
   see [Options](#options)). A validator has two jobs: to warn (on everything edited, where a false
   warning costs every mapper), and to fix without asking when data is accepted (where it should be

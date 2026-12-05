@@ -5,8 +5,8 @@ import { parseArgs, styleText } from 'node:util';
 
 //
 // Accepts many new lines one after another, as a user does with the Rapid inspector, and reports what
-// that did to the lines still waiting and to the ways that were made (see "Measured by accepting lines
-// one after another" in `design/conflation-system.md`).
+// that did to the lines still waiting and to the ways that were made (see "Testing" in
+// `design/conflation-system.md`, and the measurements in `design/conflation-system-log.md`).
 // It attaches to a Chrome started with `bun run start:chrome`, like `bun run cdp`.
 //
 //   bun run accept-chain                               Use what the tab has loaded, around the middle of the view
