@@ -176,28 +176,17 @@ interface CachedResult {
  */
 export type ConflationStatus = 'matched' | 'unmatched' | 'unknown';
 
-/** Measures for one candidate pair (new feature, existing OSM feature). */
-export interface ConflationMeasures {
-  /** Mean distance over the samples this candidate matched, in meters */
-  distance: number;
-  /** Mean heading difference over the samples this candidate matched, in degrees */
-  angle: number;
-  /** Share of the new feature's samples that this candidate matched, 0–1 */
-  overlap: number;
-  /** Whether the two geometries cross */
-  intersects: boolean;
-  /** Whether the candidate satisfies the rule's tag conditions (always true for kept candidates) */
-  tags: boolean;
-}
-
-/** An existing OSM feature that may be the same as the new feature. */
+/** An existing OSM feature that may be the same as a new point or area. */
 export interface ConflationCandidate {
-  /** The OSM feature: a way, or a relation such as a multipolygon (see `OsmWay.asFeature`) */
+  /** The OSM feature: a node, a way, or a relation such as a multipolygon (see `OsmWay.asFeature`) */
   entityID: EntityID;
-  /** Score for this pair, 0–1 */
-  score: number;
-  /** Measures for this pair */
-  measures: ConflationMeasures;
+  /**
+   * How far apart the two are, in meters. For a point: to the node, to the line, or to the area's
+   * edge (0 inside it). For an area: 0 if they overlap or touch, otherwise the gap between their edges.
+   */
+  distance: number;
+  /** Areas: the share of the new area that this OSM area covers, 0–1 */
+  overlap?: number;
   /**
    * Points and areas: where the candidate is, in world coordinates, for the debug layer to draw a
    * line to. For a point, the place on the target that its distance is measured to (the point
@@ -294,8 +283,11 @@ export interface ConflationResult {
   dataID: DataID;
   /** Triage status for the whole feature */
   status: ConflationStatus;
-  /** Feature score, 0–1 */
-  score: number;
+  /**
+   * Areas: the share of the new area that the OSM areas within one rule's limits cover together, 0–1
+   * (the most of any rule). Triage compares it with each rule's `minOverlap`.
+   */
+  covered?: number;
   /** Lines: some stretches are already mapped and some are not */
   partial: boolean;
   /**
@@ -557,9 +549,8 @@ export function conflationSettings(settings?: Partial<ConflationSettings> | null
 
 /**
  * The `ConflationSystem` compares features from a Rapid dataset with the OSM data loaded in the
- * editor. For each new feature it runs the four stages: **match** (find nearby OSM features and
- * measure them), **score**, **triage** (already mapped or new), and it prepares what the
- * **act** stage needs, such as the runs of a partly mapped line and where they join existing ways.
+ * editor. For each new feature it **matches** (finds nearby OSM features and measures them against
+ * the rules), **triages** (already mapped or new), and prepares what the **act** stage needs, such as the runs of a partly mapped line and where they join existing ways.
  *
  * It compares against the stable graph's spatial index, so results only change when the user
  * finishes an edit. Results are computed lazily and cached per feature. An edit (`stablechange`) or
@@ -1234,7 +1225,7 @@ export class ConflationSystem extends AbstractSystem {
     if (!this._isLoaded(samples.map(sample => sample.coord))) {
       const acted = rapid.actedRanges(dataID);
       if (!acted.length) {
-        return { dataID: dataID, status: 'unknown', score: 0, partial: false, candidates: [] };
+        return { dataID: dataID, status: 'unknown', partial: false, candidates: [] };
       }
 
       const total = dist.at(-1)!;
@@ -1247,13 +1238,13 @@ export class ConflationSystem extends AbstractSystem {
         runs.push({ status: 'unknown', range: span, coords: coords });
       }
       this._makePieces(datum, runs, sourceMeters);
-      return { dataID: dataID, status: 'unknown', score: 0, partial: false, candidates: [], runs: runs };
+      return { dataID: dataID, status: 'unknown', partial: false, candidates: [], runs: runs };
     }
 
     // A line with no length (its points are all in one place) has no stretches to cut it into.
     // It's new, as a whole: accepting or ignoring it acts on the feature itself.
     if (!(sourceMeters > 0)) {
-      return { dataID: dataID, status: 'unmatched', score: 0, partial: false, candidates: [] };
+      return { dataID: dataID, status: 'unmatched', partial: false, candidates: [] };
     }
 
     const nodeCoords = new Map<EntityID, Vec2>();
@@ -1661,10 +1652,6 @@ export class ConflationSystem extends AbstractSystem {
       }
     }
 
-    // Score: the share of samples that are already mapped.
-    const n = sampleMatches.length;
-    const score = n ? sampleMatches.filter(bm => bm.status === 'matched').length / n : 0;
-
     // Samples are a spacing apart, so where the status changes between two of them, find where it
     // changes more precisely: test points in between, halving the gap until it is under BOUNDARY_METERS.
     // Each boundary is on the already-mapped side, if there is one, so that a run that isn't mapped
@@ -1865,7 +1852,6 @@ export class ConflationSystem extends AbstractSystem {
     return {
       dataID: dataID,
       status: status,
-      score: score,
       partial: statuses.has('matched') && statuses.size > 1,
       candidates: [],
       samples: sampleMatches,
@@ -1890,7 +1876,7 @@ export class ConflationSystem extends AbstractSystem {
    *
    * The candidates are the targets that some rule allows, each with the share of the source that it
    * covers, best first: the ones that cover too little are there too, so the debug layer can show
-   * what nearly matched. The score is the most of the source that one rule's targets cover.
+   * what nearly matched. `covered` is the most of the source that one rule's targets cover.
    * @param datum - The source feature
    * @param rules - The rules whose source geometry is 'area'
    * @param sourceTags - The source feature's tags, after the data mapping
@@ -1912,13 +1898,13 @@ export class ConflationSystem extends AbstractSystem {
     const source = [world.coords as Vec2[][]];
 
     if (!this._isLoaded(world.outer!)) {
-      return { dataID: dataID, status: 'unknown', score: 0, partial: false, candidates: [] };
+      return { dataID: dataID, status: 'unknown', partial: false, candidates: [] };
     }
 
     // Rules whose source conditions this feature fails can't say "same" for it.
     const active = rules.filter(rule => PropMatcher.matchAll(this._propMatchers(rule.source), sourceTags));
     if (!active.length) {
-      return { dataID: dataID, status: 'unmatched', score: 0, partial: false, candidates: [] };
+      return { dataID: dataID, status: 'unmatched', partial: false, candidates: [] };
     }
 
     const loc = part.orig!.extent.center();
@@ -1971,29 +1957,29 @@ export class ConflationSystem extends AbstractSystem {
       }
       candidates.push({
         entityID: feature.entity.id,
-        score: overlap,
-        measures: { distance: distance, angle: 0, overlap: overlap, intersects: intersects, tags: true },
+        distance: distance,
+        overlap: overlap,
         coord: graph.geometry(feature.entity).parts.find(p => p.type === 'Polygon')?.world?.poi
       });
     }
 
-    candidates.sort((a, b) => (b.score - a.score) || (a.measures.distance - b.measures.distance));
+    candidates.sort((a, b) => (b.overlap! - a.overlap!) || (a.distance - b.distance));
 
     // How much of the source each rule's targets cover, together. (With one target, that's its own
     // share: the targets are measured together only when there are more.)
-    let score = 0;
+    let mostCovered = 0;
     let isMatched = false;
     for (const [rule, targets] of nearBy) {
       const covered = (targets.overlaps.length === 1) ? targets.overlaps[0]
         : (sourceArea > 0 ? Math.min(1, geomAreaOverlap(source, targets.areas).intersection / sourceArea) : 0);
-      score = Math.max(score, covered);
+      mostCovered = Math.max(mostCovered, covered);
       if (covered >= (rule.minOverlap ?? 0)) isMatched = true;
     }
 
     return {
       dataID: dataID,
       status: isMatched ? 'matched' : 'unmatched',
-      score: score,
+      covered: mostCovered,
       partial: false,
       candidates: candidates
     };
@@ -2010,9 +1996,7 @@ export class ConflationSystem extends AbstractSystem {
    * if OSM has that address on a node nearby or on the building that it's in. A point is matched or
    * not as a whole: it has no runs.
    *
-   * The candidates are the targets within some allowing rule's `sameDist`, nearest first, each
-   * scored by how close it is for the rule that allows it most loosely (1 on the point or inside,
-   * 0 at `sameDist`). The score is 1 for a point that's mapped, 0 for one that isn't.
+   * The candidates are the targets within some allowing rule's `sameDist`, nearest first.
    * @param datum - The source feature
    * @param rules - The rules whose source geometry is 'point'
    * @param sourceTags - The source feature's tags, after the data mapping
@@ -2044,10 +2028,10 @@ export class ConflationSystem extends AbstractSystem {
     // Everywhere it looks must be loaded: a target just over a tile's edge counts too.
     const corners: Vec2[] = [[box.minX, box.minY], [box.maxX, box.minY], [box.maxX, box.maxY], [box.minX, box.maxY]];
     if (!this._isLoaded([point, ...corners])) {
-      return { dataID: dataID, status: 'unknown', score: 0, partial: false, candidates: [] };
+      return { dataID: dataID, status: 'unknown', partial: false, candidates: [] };
     }
     if (!active.length) {
-      return { dataID: dataID, status: 'unmatched', score: 0, partial: false, candidates: [] };
+      return { dataID: dataID, status: 'unmatched', partial: false, candidates: [] };
     }
 
     const isSameKind = (feature: ConflationTarget): boolean => {
@@ -2072,23 +2056,19 @@ export class ConflationSystem extends AbstractSystem {
       const near = allowing.filter(rule => distance <= rule.sameDist);
       if (!near.length) continue;
 
-      const reach = Math.max(...near.map(rule => rule.sameDist));
-      const closeness = (reach > 0) ? Math.max(0, 1 - distance / reach) : 1;
       candidates.push({
         entityID: feature.entity.id,
-        score: closeness,
-        measures: { distance: distance, angle: 0, overlap: 0, intersects: distance === 0, tags: true },
+        distance: distance,
         coord: measured.coord
       });
     }
 
-    candidates.sort((a, b) => (a.measures.distance - b.measures.distance) || (b.score - a.score));
+    candidates.sort((a, b) => a.distance - b.distance);
 
     const isMatched = candidates.length > 0;
     return {
       dataID: dataID,
       status: isMatched ? 'matched' : 'unmatched',
-      score: isMatched ? 1 : 0,
       partial: false,
       candidates: candidates,
       queryRadius: queryR - geoMetersToWorld(REACH_MARGIN_METERS, loc[1])

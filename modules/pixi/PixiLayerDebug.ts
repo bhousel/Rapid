@@ -98,7 +98,7 @@ type MarkerKind = ConflationStatus | 'join' | 'cut';
  *   The sample is where it crosses the line: there's no dot there. A line too short to have a
  *   heading looks all around: a circle.
  * - an area, matched as a whole: a square inside it, and beside the square how much of it OSM's
- *   areas cover, together (the result's `score`), written as a percentage (none when it's 0)
+ *   areas cover, together (the result's `covered`), written as a percentage (none when it's 0)
  *
  * **Match results**, the color of each test's shape: green matched, red unmatched, gray unknown (OSM
  * data isn't loaded there). Yellow instead, for a sample of a line that didn't match but isn't added
@@ -350,7 +350,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
     // How much of an area OSM's areas cover, written beside its square: "92%". Rounded down, so
     // "50%" is enough for a `minOverlap` of 0.5, and "100%" is all of it. Nothing for an area that
     // nothing covers: most new buildings, where "0%" everywhere hid the near misses.
-    const percent = Math.floor(100 * Math.min(1, Math.max(0, result.score)));
+    const percent = Math.floor(100 * Math.min(1, Math.max(0, result.covered ?? 0)));
     if (isArea && result.status !== 'unknown' && percent > 0) {
       this._renderText(`${prefix}-percent`, `${percent}%`, center, [PERCENT_OFFSET, 0], STATUS_COLORS[result.status], pixel, viewport, seenShapes);
     }

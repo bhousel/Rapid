@@ -577,7 +577,6 @@ describe('ConflationSystem', () => {
       const result = conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK));
       assert.strictEqual(result.status, 'matched');
       assert.isFalse(result.partial);
-      assert.strictEqual(result.score, 1);
       assert.lengthOf(result.runs, 1);
 
       assert.isEmpty(result.candidates);   // a line's samples say what matched
@@ -590,7 +589,6 @@ describe('ConflationSystem', () => {
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       const result = conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK));
       assert.strictEqual(result.status, 'unmatched');
-      assert.strictEqual(result.score, 0);
       assert.isTrue(result.samples.every(sample => !sample.entityIDs.length));
     });
 
@@ -804,13 +802,15 @@ describe('ConflationSystem', () => {
       assert.isTrue(short.samples.at(-1).absorbed);
     });
 
-    it('scores a partial line by the share of its samples that are already mapped', () => {
+    it('a partial line has the share of its samples that are already mapped', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
 
       const result = conflation.getResult(ds, feature('a', [[0, 1.5], [150, 1.5]], SIDEWALK));
-      assert.isAbove(result.score, 0.3);
-      assert.isBelow(result.score, 0.5);
+      const share = result.samples.filter(sample => sample.status === 'matched').length / result.samples.length;
+      assert.isTrue(result.partial);
+      assert.isAbove(share, 0.3);
+      assert.isBelow(share, 0.5);
     });
   });
 
@@ -842,10 +842,9 @@ describe('ConflationSystem', () => {
 
       const best = result.candidates[0];
       assert.strictEqual(best.entityID, 'w1');
-      assert.closeTo(best.measures.overlap, (19 * 19) / (20 * 20), 0.001);
-      assert.strictEqual(best.measures.distance, 0);
-      assert.isTrue(best.measures.intersects);
-      assert.strictEqual(result.score, best.score);
+      assert.closeTo(best.overlap, (19 * 19) / (20 * 20), 0.001);
+      assert.strictEqual(best.distance, 0);
+      assert.strictEqual(result.covered, best.overlap);
       assert.isBelow(meters(Rapid.sdk.projWorldToWgs84(best.coord), loc(10, 10)), 1);   // inside the OSM building, for the debug layer
     });
 
@@ -855,7 +854,7 @@ describe('ConflationSystem', () => {
       const result = conflation.getResult(ds, area('a', [square(16, 0, 20)], BUILDING));   // 4 m of 20 overlap
       assert.strictEqual(result.status, 'unmatched');
       assert.lengthOf(result.candidates, 1);
-      assert.closeTo(result.candidates[0].measures.overlap, 0.2, 0.001);
+      assert.closeTo(result.candidates[0].overlap, 0.2, 0.001);
     });
 
     it('the overlap is the share of the source that OSM covers: a building around a shed is new', () => {
@@ -866,7 +865,7 @@ describe('ConflationSystem', () => {
       assert.strictEqual(conflation.getResult(ds, area('a', [square(5, 5, 10)], BUILDING)).status, 'matched');
       const around = conflation.getResult(ds, area('b', [square(95, -5, 20)], BUILDING));
       assert.strictEqual(around.status, 'unmatched');
-      assert.closeTo(around.candidates[0].measures.overlap, 0.25, 0.001);
+      assert.closeTo(around.candidates[0].overlap, 0.25, 0.001);
     });
 
     it('a building that OSM has as several buildings is mapped, by what they cover together', () => {
@@ -879,9 +878,9 @@ describe('ConflationSystem', () => {
       assert.strictEqual(result.status, 'matched');
       assert.lengthOf(result.candidates, 3);
       for (const candidate of result.candidates) {
-        assert.closeTo(candidate.measures.overlap, 1 / 3, 0.001);
+        assert.closeTo(candidate.overlap, 1 / 3, 0.001);
       }
-      assert.closeTo(result.score, 1, 0.001);
+      assert.closeTo(result.covered, 1, 0.001);
     });
 
     it('a building beside one that OSM has is new: touching is no overlap, and a gap is too far', () => {
@@ -890,8 +889,8 @@ describe('ConflationSystem', () => {
       const touching = conflation.getResult(ds, area('a', [square(20, 0, 20)], BUILDING));
       assert.strictEqual(touching.status, 'unmatched');
       assert.lengthOf(touching.candidates, 1);   // within `sameDist` (0: touching)
-      assert.strictEqual(touching.candidates[0].measures.overlap, 0);
-      assert.isFalse(touching.candidates[0].measures.intersects);
+      assert.strictEqual(touching.candidates[0].overlap, 0);
+      assert.strictEqual(touching.candidates[0].distance, 0);
 
       const apart = conflation.getResult(ds, area('b', [square(22, 0, 20)], BUILDING));
       assert.strictEqual(apart.status, 'unmatched');
@@ -903,7 +902,7 @@ describe('ConflationSystem', () => {
       osmWay(1, square(0, 0, 20), BUILDING);
       const result = conflation.getResult(ds, area('a', [square(22, 0, 20)], BUILDING));
       assert.strictEqual(result.status, 'matched');
-      assert.closeTo(result.candidates[0].measures.distance, 2, 0.01);
+      assert.closeTo(result.candidates[0].distance, 2, 0.01);
     });
 
     it('only buildings match buildings: not a building part, grounds, or building=no', () => {
@@ -940,12 +939,12 @@ describe('ConflationSystem', () => {
       const whole = conflation.getResult(ds, area('a', [square(0, 0, 40), square(10, 10, 20)], BUILDING));
       assert.strictEqual(whole.status, 'matched');
       assert.deepEqual(whole.candidates.map(c => c.entityID), ['r1']);
-      assert.closeTo(whole.candidates[0].measures.overlap, 1, 0.001);
+      assert.closeTo(whole.candidates[0].overlap, 1, 0.001);
 
       // Drawn without its courtyard, three quarters of it are OSM's.
       const solid = conflation.getResult(ds, area('b', [square(0, 0, 40)], BUILDING));
       assert.strictEqual(solid.status, 'matched');
-      assert.closeTo(solid.score, 0.75, 0.001);
+      assert.closeTo(solid.covered, 0.75, 0.001);
 
       // A building in the courtyard only touches it.
       const inside = conflation.getResult(ds, area('c', [square(12, 12, 16)], BUILDING));
@@ -1016,12 +1015,10 @@ describe('ConflationSystem', () => {
 
       const near = conflation.getResult(ds, point('a', [2, 0], TREE));
       assert.strictEqual(near.status, 'matched');
-      assert.strictEqual(near.score, 1);
       assert.isFalse(near.partial);
       assert.isUndefined(near.runs);
       assert.deepEqual(near.candidates.map(c => c.entityID), ['n1']);
-      assert.closeTo(near.candidates[0].measures.distance, 2, 0.01);
-      assert.closeTo(near.candidates[0].score, 1 / 3, 0.01);
+      assert.closeTo(near.candidates[0].distance, 2, 0.01);
 
       // For the debug layer: where the tree is, and how far the point looked (the largest sameDist, 50 m)
       assert.closeTo(meters(Rapid.sdk.projWorldToWgs84(near.candidates[0].coord), loc(0, 0)), 0, 0.01);
@@ -1029,7 +1026,6 @@ describe('ConflationSystem', () => {
 
       const far = conflation.getResult(ds, point('b', [5, 0], TREE));
       assert.strictEqual(far.status, 'unmatched');
-      assert.strictEqual(far.score, 0);
       assert.lengthOf(far.candidates, 0);
 
       // A bench is another kind of thing.
@@ -1042,8 +1038,7 @@ describe('ConflationSystem', () => {
       const inside = conflation.getResult(ds, point('a', [50, 50], SCHOOL));
       assert.strictEqual(inside.status, 'matched');
       assert.strictEqual(inside.candidates[0].entityID, 'w1');
-      assert.strictEqual(inside.candidates[0].measures.distance, 0);
-      assert.isTrue(inside.candidates[0].measures.intersects);
+      assert.strictEqual(inside.candidates[0].distance, 0);
       assert.closeTo(meters(Rapid.sdk.projWorldToWgs84(inside.candidates[0].coord), loc(50, 50)), 0, 0.01);   // inside: the point itself
 
       assert.strictEqual(conflation.getResult(ds, point('b', [101, 50], SCHOOL)).status, 'unmatched');
@@ -1076,7 +1071,7 @@ describe('ConflationSystem', () => {
       // At the door, or on the lot: OSM's may be some way off
       const onLot = conflation.getResult(ds, point('b', [10, 50], ADDRESS));
       assert.strictEqual(onLot.status, 'matched');
-      assert.closeTo(onLot.candidates[0].measures.distance, 30, 0.5);
+      assert.closeTo(onLot.candidates[0].distance, 30, 0.5);
       assert.strictEqual(conflation.getResult(ds, point('c', [200, 0], { 'addr:housenumber': '20', 'addr:street': 'Main Street' })).status, 'matched');
 
       // Too far, another number, or another street
@@ -1114,7 +1109,7 @@ describe('ConflationSystem', () => {
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       const result = conflation.getResult(ds, point('a', [50, 2], TREE));
       assert.strictEqual(result.status, 'matched');
-      assert.closeTo(result.candidates[0].measures.distance, 2, 0.01);
+      assert.closeTo(result.candidates[0].distance, 2, 0.01);
       assert.closeTo(meters(Rapid.sdk.projWorldToWgs84(result.candidates[0].coord), loc(50, 0)), 0, 0.05);   // straight across, on the line
     });
 
@@ -1695,7 +1690,6 @@ describe('ConflationSystem', () => {
       const result = withEndJoins(a);
       assert.strictEqual(result.status, 'matched');
       assert.deepEqual(result.runs.map(r => r.status), ['matched']);
-      assert.strictEqual(result.score, 1);
 
       // A longer line that leaves the junction's reach and comes back is a loop, and new.
       const loop = feature('l', [[0, 0], [0, -20], [3.6, -20], [3.6, 2.91]], SIDEWALK);

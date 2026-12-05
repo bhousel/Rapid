@@ -9,14 +9,14 @@ Step 3d of the spatial design, which said the match semantics would live in a de
 doc is that module's design.
 
 > **Status:** In progress. Steps 1–5 are done: `ConflationSystem` matches LineStrings from
-> GeoJSON-backed datasets, with measures, scoring, triage, runs and join points; `PixiLayerRapid`
+> GeoJSON-backed datasets, with measures, triage, runs and join points; `PixiLayerRapid`
 > draws the results; and the missing part of a line can be accepted and joined to what exists.
 > Step 6 (the Conflation Settings UI) has a first version (see [Rollout Plan](#rollout-plan)).
 > Since Dec 2 2026 joining is apart from matching: the validators join an accepted line, at its
 > ends (almost junction) and where it crosses (crossing ways), and this system only says what a
 > run joins where it was cut (see [Joining](#joining) and "Joining, what's next").
-> It builds on `SpatialSystem` box queries and the `editor_*` caches with their `segments` index. The scoring model is provisional until it is aligned with
-> the external matching tools (see [Scoring](#scoring)).
+> It builds on `SpatialSystem` box queries and the `editor_*` caches with their `segments` index.
+> Since Dec 5 2026 there is no score (see [Scoring](#scoring)).
 
 ## Match → Score → Triage → Act
 
@@ -25,8 +25,8 @@ stages, and uses these names everywhere instead:
 
 | Stage | Question | Output |
 |---|---|---|
-| **1. Match** | Which existing features could each new feature be the same as? | Candidate pairs, plus **measures**: distance, angle, overlap, intersection, tags |
-| **2. Score** | How confident are we that a pair is the same thing? | A score from 0 to 1 for each pair and each feature |
+| **1. Match** | Which existing features could each new feature be the same as? | For a line, what matched at each sample. For a point or an area, its **candidates**, with their distance (and for an area, how much of it each covers) |
+| **2. Score** | How confident are we that a pair is the same thing? | *Not in Rapid* (since Dec 5 2026): triage goes by each rule's limits. A score from an external tool would come in here (see [Inputs](#inputs)) |
 | **3. Triage** | Hide it or offer it? | A **status**: `matched` or `unmatched` (plus *partial* geometry for lines) |
 | **4. Act** | What does the user do about it? | Accept new data (maybe part of a line, joined to what exists), skip duplicates, and later merge attributes |
 
@@ -467,15 +467,15 @@ kind (`samePreset`) are checked per rule (cached per target feature).
 | **LineString** | `segments` index, **one query per sample** | for each OSM way, the closest segment that crosses the perpendicular to the line through the sample (the distance along that perpendicular, see "beside the line" below) and that segment's heading difference from the segment of the line that the sample is on. Opposite directions count as the same heading. |
 | **Polygon** | `entitiesInBox`, the polygon's extent grown by `sameDist` | each OSM area that a rule allows (tags first, then within `sameDist`), with how much of the polygon it covers (`geomAreaOverlap`, by Clipper2), and how much they all cover together |
 
-For a point or an area, each candidate pair (new feature, OSM entity) gets these **measures**:
+For a point or an area, each candidate (an OSM feature that a rule allows, within its `sameDist`)
+has these **measures**:
 
 | Measure | Polygons | Points |
 |---|---|---|
 | `distance` (m) | 0 if they overlap or touch, otherwise the gap between their edges (`geomEdgeDistance`) | distance to the node or line, or to the area's edge (0 inside it) |
-| `angle` (°) | n/a | n/a |
 | `overlap` (0–1) | share of the new area that this OSM area covers | n/a |
-| `intersects` | the two areas intersect | inside the area |
-| `tags` | some rule's conditions passed (always true for kept candidates) | same |
+
+(Until Dec 5 2026 a candidate also had `angle`, `intersects` and `tags`, which nothing read, and a score.)
 
 A line has no candidates (since Dec 5 2026): each sample records what matched there
 (`SampleMatch.entityIDs`, `wayIDs`), and that's all the runs and their joins need. The candidates
@@ -691,7 +691,7 @@ an OSM feature that it allows is within `sameDist` of the point. The targets are
 have tags of their own (the bare nodes of ways are no targets), and the features that ways and
 multipolygons stand for (`OsmWay.asFeature`). The distance is to a node, to a line, or to an area's
 edge, and 0 inside an area. The candidates are those within some allowing rule's `sameDist`, nearest
-first. The result's score is 1 if the point is mapped and 0 if not. The point is `unknown` until OSM data
+first. The point is `unknown` until OSM data
 is merged at it and at the corners of the box that its rules look in: an address's building may
 be over a tile's edge.
 
@@ -732,11 +732,12 @@ so a building that gets an address far from its edges makes the points in it sta
 
 ### Scoring
 
-> **Provisional.** The external, server-side matching tools already compute a score from these same
-> parameters. The goal is for Rapid to offer the same capabilities and use the **same formula**, so
-> the same data gets the same result everywhere. We're gathering the details. This doesn't block
-> anything: until we have them, Rapid uses the simple formula below, behind a single function, so it
-> can be swapped out.
+> **No score, since Dec 5 2026.** There was one, provisional until it was aligned with the external
+> matching tools' formula: the share of a line's samples that matched, an area's most coverage, 1 or
+> 0 for a point, and a score for each candidate. It decided nothing (triage goes by each rule's
+> limits, below), and only the debug layer's percentage for an area read it, which is `covered`
+> now. So it went, with the candidates' `angle`, `intersects` and `tags`, which nothing read. If an
+> external tool's score is wanted, it comes in as an input (see [Inputs](#inputs)).
 
 **"Same".** Each sample is triaged across all rules:
 
@@ -748,14 +749,9 @@ so a building that gets an address far from its edges makes the points in it sta
 There used to be a "near" band too (`nearDist`, `nearAngle`), for samples a little beyond "same" that
 needed review. It was removed after the first demo; see Resolved Decisions.
 
-```text
-sample score    = 1 (matched), 0 (unmatched)
-feature score   = mean sample score: the share of the line that is already mapped
-candidate score = its matched samples ÷ all samples
-```
-
-The score is for ranking and reporting. Triage comes from the sample statuses, not from a threshold on
-the score.
+Points and areas are triaged the same way, by limits: a point is matched if a target is within
+`sameDist`, and an area if the targets within `sameDist` cover at least `minOverlap` of it together
+(`ConflationResult.covered`).
 
 *Why not a threshold on a combined score?* An earlier draft used `overlap × (1 − distance/sameDist)`
 with "matched above 0.8" and "review above 0.3". With agency sidewalks running 1–2 m off OSM and a
@@ -798,7 +794,7 @@ type ConflationStatus = 'unknown' | 'unmatched' | 'matched';
 interface ConflationResult {
   dataID: DataID;
   status: ConflationStatus;
-  score: number;                      // feature score, 0–1
+  covered?: number;                   // Polygon only: how much of it the OSM areas cover, 0–1
   partial: boolean;                   // LineString: some runs matched, some not
   candidates: ConflationCandidate[];  // points and areas: sorted best first (a line has none)
   samples?: SampleMatch[];            // LineString only: one entry per sample, in order
@@ -806,9 +802,10 @@ interface ConflationResult {
 }
 
 interface ConflationCandidate {
-  entityID: EntityID;                 // the OSM feature: a way, or e.g. a multipolygon relation
-  score: number;
-  measures: { distance: number; angle: number; overlap: number; intersects: boolean; tags: boolean };
+  entityID: EntityID;                 // the OSM feature: a node, a way, or e.g. a multipolygon relation
+  distance: number;                   // meters
+  overlap?: number;                   // Polygon only: how much of the new area it covers, 0–1
+  coord?: Vec2;                       // for the debug layer's line to it
 }
 
 interface SampleMatch {
@@ -893,7 +890,8 @@ Conflation has to work no matter what the dataset already went through:
   and re-matching still catches anything mapped in OSM since the data was prepared, including the
   user's own accepts.
 - **Data with scores already attached:** a feature property (configured for each dataset, for
-  example `match_score` and `match_osm_id`) can supply the score and candidate. Rapid uses it as long
+  example `match_score` and `match_osm_id`) could supply the score and candidate (Rapid has no
+  score of its own since Dec 5 2026). Rapid uses it as long
   as the referenced OSM entity is unchanged in the current graph, and otherwise falls back to its own
   measures. This is a later phase. The input format should come from the external tools' output.
 
@@ -1502,7 +1500,7 @@ A point or an area is matched as a whole (Dec 3 2026), so it gets:
   overlap everywhere, and filled circles, or a ring whose edge grew with it, hid the map at zoom 19.
   Points in one place (an address's units) get one ring;
 - inside an area (at its pole of inaccessibility), a square colored by its status, and beside it
-  how much of it OSM's areas cover together (its `score`), as a number: "92%", rounded down so
+  how much of it OSM's areas cover together (its `covered`), as a number: "92%", rounded down so
   "50%" passes a `minOverlap` of 0.5. Nothing is written for 0%, most new buildings, so a near miss
   ("31%", red) stands out. The number is a `BitmapText` in a tiny bold monospace font of its own,
   in the result's color with a black outline, so it doesn't read as a label (Bryan, Dec 4 2026).

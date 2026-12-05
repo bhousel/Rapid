@@ -53,11 +53,26 @@ the order people are likely to ask:
 
 ## Conflation: simpler (the rest of the Dec 5 sharpen pass)
 Picked and done on Dec 5: see `completed.md`. Left, in the order suggested:
-- **For Bryan:** whether scoring still waits to line up with the external matching tools. If not,
-  keep an area's coverage, drop `measures.angle` / `intersects` / `tags` (never read) and the
-  candidate scores. Whether `matched` / `unmatched` become `mapped` / `new` (29 references in
-  modules, 180 in tests). Whether the path/road sense of "kind" becomes "class" (`sameClass`,
-  `endJoinClass`, `EndJoinClass`).
+- **Words, not now** (Bryan, Dec 5: agrees, but no churn for now): `matched` / `unmatched` →
+  `mapped` / `new` (29 references in modules, 180 in tests), and the path/road sense of "kind" →
+  "class" (`sameKind`, `endJoinKind`, `EndJoinKind`).
+- **The join logic that's still in `ConflationSystem`** (Dec 5, Bryan thinking it over). The validators
+  own joining on accept (the Accept step's `joinEnds` and `joinCrossings`), but two pieces are left,
+  both reading the rules in `lib/end_join.ts` since Dec 5:
+  - *Joins at a cut* (`cutJoinAt`, the trims, "two joins can't use up the run"). Only the matcher
+    knows which way matched next to a cut: the run's end there is beside that way and parallel to
+    it, which is what `waysAlongEnd` makes the validator skip (the shared-path case). But it also
+    picks a junction on that way within 3 m over a new node, a small copy of `findEndJoin`'s choice.
+    Accept applies cut joins whatever `joinEnds` says. Open: should they follow `joinEnds`? Should
+    the junction preference move to the accept action (the conflation reporting only the way and
+    the point straight across), and what does that do to the trims, which are drawn?
+  - *The short-line check* (`endJoinAt`, `segmentBetween`). A short line that matched nothing is
+    already mapped if both its ends would join one node (a hub of connectors where OSM has one
+    junction, or a segment of a few centimeters) or the two nodes of one segment. It predicts joins
+    with `findEndJoin` to decide a status, and only when `joinEnds` is on, so Match depends on an
+    Accept setting. Options: a matching rule instead (both ends within `sameDist` of one node or one
+    segment of a target that a rule allows; measure with the replay), or ask the accept itself on a
+    scratch graph (the accept preview, below).
 - **Split the design doc** into the current design and a `-log.md`, like graphics, once the words
   have settled; its status note still says "Steps 1–5".
 - **With the accept preview:** the change grid as `lib/ChangeGrid.ts`, and `_conflateLine` split into

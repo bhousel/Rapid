@@ -13,10 +13,10 @@ in the order the data meets them, the way an ETL tool draws a job.
 
 ```
   ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌───────────┐  ┌──────────────────────┐  ┌─────────┐
-  │ 1 Source │─▶│ 2 Load   │─▶│ 3 Clean  │─▶│4 Transform│─▶│5 Match ▶ Score ▶     │─▶│ 6 Join  │
-  │ a file,  │  │ parse,   │  │ merge    │  │ source    │  │  Triage              │  │ what the│
-  │ a URL, a │  │ give IDs,│  │ points,  │  │ fields →  │  │ is it the same thing │  │ new part│
-  │ service  │  │ index    │  │ drop tiny│  │ OSM tags  │  │ as something in OSM? │  │ connects│
+  │ 1 Source │─▶│ 2 Load   │─▶│ 3 Clean  │─▶│4 Transform│─▶│5 Match ▶ Triage      │─▶│ 6 Join  │
+  │ a file,  │  │ parse,   │  │ merge    │  │ source    │  │ is it the same thing │  │ what the│
+  │ a URL, a │  │ give IDs,│  │ points,  │  │ fields →  │  │ as something in OSM? │  │ new part│
+  │ service  │  │ index    │  │ drop tiny│  │ OSM tags  │  │                      │  │ connects│
   └──────────┘  └──────────┘  └──────────┘  └───────────┘  └──────────────────────┘  │ to      │
                                                                  ▲                  └────┬────┘
                                                                  │ the accepted way is   │
@@ -40,7 +40,7 @@ is done by `ConflationSystem`.
 | 2 | **Load** | What are the features, what is each one called, where is it? | `RapidDataset.setupCustomDatasetAsync()` or the dataset's service; `SpatialSystem` holds the result | (nothing to set: the ID field is picked when the dataset is added, see `rapid-system.md`) |
 | 3 | **Clean** | Is its shape fit to use? Is it too small to keep? | `geoCleanFeature()`, as `RapidDataset._gotData()` loads each feature | Dataset Settings: Clean |
 | 4 | **Transform** | What would this feature's tags be in OSM? | `RapidDataDictionary.applyTransforms()` | Dataset Settings: Transform |
-| 5 | **Match → Score → Triage** | Is it the same thing as something that's mapped? All of it, or only stretches? | `ConflationSystem` | Dataset Settings: Match |
+| 5 | **Match → Triage** | Is it the same thing as something that's mapped? All of it, or only stretches? | `ConflationSystem` | Dataset Settings: Match |
 | 6 | **Join** | Where does a new piece connect to what's mapped? | `actionRapidAcceptFeature`, with the fixes of two validators: almost junction for its ends, crossing ways for where it crosses. `ConflationSystem` says what a run joins where it was cut from a longer line | Dataset Settings: Accept, a switch for each (`conflation.joinEnds`, `joinCrossings`) |
 | 7 | **Filter** | What does the mapper see and select? | `PixiLayerRapid`, `UiRapidInspector` | Dataset Settings: Filter ("Show features that are already mapped") |
 | 8 | **Accept** | Add it or skip it? | `UiRapidInspector`: accepting is `actionRapidAcceptFeature`, ignoring is an edit that only says so (`rapid_ignore_feature`). `EditSystem` keeps both in the history, and `RapidSystem` reads what was acted on from there | Dataset Settings: Accept (its two switches apply whether or not the dataset is matched) |
