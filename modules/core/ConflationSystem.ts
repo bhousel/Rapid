@@ -265,21 +265,11 @@ export interface BoxMatch {
 }
 
 /**
- * Where a run that's being accepted connects to the way it was cut from (see
- * `ConflationSystem.getJoins`). Only the ends of a run that are cuts have one: what an end of the
- * line itself connects to is found when it's accepted, by the almost junction validator.
- */
-export interface LineJoins {
-  /** Join for the run's first node, if the run begins at a cut */
-  start?: JoinPoint;
-  /** Join for the run's last node, if the run ends at a cut */
-  end?: JoinPoint;
-}
-
-/**
  * Props for the data element that stands for one run of a partly mapped line.
  * The run can be selected and accepted on its own, and carries where it joins the way that it
- * was cut from.
+ * was cut from, which `actionRapidAcceptFeature` reads. Only the ends of a run that are cuts have
+ * one: what an end of the line itself connects to is found when it's accepted, by the almost
+ * junction validator.
  */
 export interface ConflationRunProps extends GeoJSONProps {
   /** The source feature that this run is part of */
@@ -996,21 +986,6 @@ export class ConflationSystem extends AbstractSystem {
       }
     }
     this.emit('conflationchange');
-  }
-
-
-  /**
-   * Returns where a run should connect to the way that it was cut from, when it is accepted.
-   * Only the data element of a run has joins (see `LineRun.datum`), and only for its ends that are
-   * cuts: a source line has none.
-   * @param ds - The dataset that the data belongs to
-   * @param datum - A source feature, or the data element of one run
-   * @return The joins, or `undefined` if there are none to make
-   */
-  public getJoins(ds: RapidDataset, datum: AbstractData): LineJoins | undefined {
-    const props = datum.props as Partial<ConflationRunProps>;
-    if (!props.sourceID || (!props.startJoin && !props.endJoin)) return undefined;
-    return { start: props.startJoin, end: props.endJoin };
   }
 
 

@@ -9,10 +9,10 @@ import { validateCrossingWays } from '../validators/crossing_ways.ts';
 
 import type { Action } from './types.ts';
 import type { AlmostJunctionOptions } from '../validators/almost_junction.ts';
+import type { ConflationRunProps } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { EntityType, OsmRelationMember, OsmTags } from '../data/types.ts';
 import type { JoinPoint } from '../lib/end_join.ts';
-import type { LineJoins } from '../core/ConflationSystem.ts';
 import type { RapidDataDictionary } from '../lib/index.ts';
 import type { ValidationIssue } from '../lib/ValidationIssue.ts';
 import type { Vec2 } from '@rapid-sdk/math';
@@ -39,16 +39,14 @@ export interface RapidAcceptAction extends Action {
 /**
  * Accepts a Rapid feature from an external dataset into the main graph.
  * Handles nodes, ways, and relations, including connection points to existing ways.
+ * A piece of a partly mapped line (see `ConflationRunProps`) connects to the existing way that it
+ * was cut from, where its props say (`startJoin`, `endJoin`): only the matcher knows which way
+ * matched next to a cut. A join that no longer fits the graph is skipped. What the line's other
+ * ends connect to, and where it crosses a way, is found here (see `joinEnds`, `joinCrossings`).
  * @param   datum  - Data to accept - should be OSMEntity-like or GeoJSONData-like.
- * @param   joins  - Optional: where an end of the accepted line should connect to the existing way
- *                   that it was cut from: the line is a run of a longer line, and the stretch next
- *                   to it is already mapped (see `ConflationSystem.getJoins`). A join that no
- *                   longer fits the graph is skipped. (What the other ends connect to isn't
- *                   passed in: see `joinEnds`.)
- *                   (Where the line crosses a way isn't passed in: see `joinCrossings`.)
  * @return  An Action function that adds the given Rapid feature to the main graph
  */
-export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?: LineJoins): RapidAcceptAction {
+export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData): RapidAcceptAction {
 
   // Mapping of oldid -> newid.  Not all old ids will be in here!
   // (e.g. In the case of a GeoJSON line, we will create a lot of new OsmNodes for the coordinates.)
@@ -106,8 +104,9 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
     newID = newEntity?.id;
 
     if (newEntity instanceof OsmWay) {
-      if (joins?.start) applyJoin(newEntity.id, 'start', joins.start);
-      if (joins?.end) applyJoin(newEntity.id, 'end', joins.end);
+      const piece = datum.props as Partial<ConflationRunProps>;
+      if (piece.startJoin) applyJoin(newEntity.id, 'start', piece.startJoin);
+      if (piece.endJoin) applyJoin(newEntity.id, 'end', piece.endJoin);
       joinEnds(newEntity.id);
       joinCrossings(newEntity.id);
     }
@@ -118,8 +117,8 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData, joins?:
     /**
      * Connects the ends of the newly accepted way to what they stop at, with the fix of the
      * almost junction validator, if its dataset says that its ends join (`ConflationSettings.joinEnds`),
-     * whether or not the dataset is matched against the map. The joins that were handed in come
-     * first: where the way was cut from a longer line, only the matcher knows what it joins.
+     * whether or not the dataset is matched against the map. A piece's own joins come first: where
+     * the way was cut from a longer line, only the matcher knows what it joins.
      *
      * Then the same from the other side: an end of a way nearby that stops at the new way joins
      * it. The validator checks the ends of the way it's given, so it's given those ways too, and

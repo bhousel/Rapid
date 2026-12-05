@@ -317,16 +317,15 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
         for (const newRun of newRuns) {
           const graph = editor.staging.graph;
           const datum = newRun.datum ?? line.datum;
-          const joins = conflation.getJoins(line.ds, datum);
           const joinName = (join: any) => {
             if (!join) return 'nothing';
             const owner = made.get(join.wayID)?.name ?? join.wayID;
             const isJunction = join.nodeID && graph.parentWays(graph.entity(join.nodeID)).length > 1;
             return `${join.nodeID ?? 'a new node'}${isJunction ? ' (junction)' : ''} on ${owner}`;
           };
-          line.joins = `start joins ${joinName(joins?.start)}, end joins ${joinName(joins?.end)}`;
+          line.joins = `start joins ${joinName(datum.props.startJoin)}, end joins ${joinName(datum.props.endJoin)}`;
 
-          const action = Rapid.actionRapidAcceptFeature(datum, joins);
+          const action = Rapid.actionRapidAcceptFeature(datum);
           editor.perform(action);
           editor.commit({
             type: 'rapid_accept_feature',

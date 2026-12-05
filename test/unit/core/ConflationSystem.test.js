@@ -170,7 +170,7 @@ describe('ConflationSystem', () => {
 
     try {
       const graph = new Rapid.Graph(stable);
-      const action = Rapid.actionRapidAcceptFeature(datum, conflation.getJoins(ds, datum));
+      const action = Rapid.actionRapidAcceptFeature(datum);
       action(graph);
       const way = graph.hasEntity(action.getNewID());
       if (!way) return {};
@@ -1160,7 +1160,7 @@ describe('ConflationSystem', () => {
 
     // Accepts a datum the way the Rapid inspector does, and returns the new way.
     function accept(datum) {
-      const action = Rapid.actionRapidAcceptFeature(datum, conflation.getJoins(ds, datum));
+      const action = Rapid.actionRapidAcceptFeature(datum);
       editor.perform(action);
       editor.commit({ stringID:'accepted' });
       return editor.stable.graph.entity(action.getNewID());
@@ -1179,14 +1179,17 @@ describe('ConflationSystem', () => {
       assert.strictEqual(context.systems.spatial.getData(newRun.datum.dataID), newRun.datum);
       assert.strictEqual(newRun.datum.props.datasetID, 'test');
       assert.deepEqual(newRun.datum.properties, SIDEWALK);
-      assert.deepEqual(conflation.getJoins(ds, newRun.datum), { start: newRun.startJoin, end: newRun.endJoin });
+      assert.deepEqual(newRun.datum.props.startJoin, newRun.startJoin);
+      assert.deepEqual(newRun.datum.props.endJoin, newRun.endJoin);
 
       // The already-mapped run has its own data too, with no joins: when the dataset shows already-mapped
       // stretches, selecting one and pressing Add or Ignore acts on that stretch, not the whole line.
       assert.instanceOf(matchedRun.datum, Rapid.GeoJSONData);
       assert.strictEqual(matchedRun.datum.dataID, Rapid.pieceID('test:a', matchedRun.range));
-      assert.isUndefined(conflation.getJoins(ds, matchedRun.datum));
-      assert.isUndefined(conflation.getJoins(ds, a), 'the source line has no joins of its own');
+      assert.isUndefined(matchedRun.datum.props.startJoin);
+      assert.isUndefined(matchedRun.datum.props.endJoin);
+      assert.isUndefined(a.props.startJoin, 'the source line has no joins of its own');
+      assert.isUndefined(a.props.endJoin);
     });
 
     it('accepting or ignoring an already-mapped stretch acts on that stretch only', () => {
@@ -2181,7 +2184,7 @@ describe('ConflationSystem', () => {
       assert.strictEqual(context.systems.spatial.getData(run.datum.dataID), run.datum);
 
       // so Add accepts that stretch, not the whole line again
-      const action = Rapid.actionRapidAcceptFeature(run.datum, conflation.getJoins(ds, run.datum));
+      const action = Rapid.actionRapidAcceptFeature(run.datum);
       editor.perform(action);
       editor.commit({ stringID: 'accepted' });
       const way = editor.stable.graph.entity(action.getNewID());

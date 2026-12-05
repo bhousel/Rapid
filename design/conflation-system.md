@@ -1020,9 +1020,6 @@ class ConflationSystem extends AbstractSystem {
   getResult(ds: RapidDataset, datum: AbstractData): ConflationResult | undefined;
   isEnabled(ds: RapidDataset): boolean;
 
-  // accepting
-  getJoins(ds: RapidDataset, datum: AbstractData): LineJoins | undefined;   // where an accepted line's ends connect
-
   // invalidation
   invalidate(datasetID?: DatasetID): void;          // flush one dataset, or all
 
@@ -1066,8 +1063,9 @@ the user clicks **Add This Feature**. For a line it does four things, in this or
 
 1. **Builds a way** from what's selected: a run's own data (`LineRun.datum`), or the source line
    itself, or a copy of a dataset's OSM way (MapWithAI).
-2. **Joins it where it was cut** from a longer line: the joins that `ConflationSystem` found there
-   (`getJoins`, passed in as `joins`). Only the matcher knows which way matched next to a cut.
+2. **Joins it where it was cut** from a longer line: the joins that `ConflationSystem` found there,
+   which the piece carries in its props (`startJoin`, `endJoin`). Only the matcher knows which way
+   matched next to a cut.
 3. **Joins its ends** to what they stop at, with the almost junction validator's fix, if the
    dataset's `joinEnds` is on. Then the same fix runs for the ways around the new one, for the ends
    of theirs that stop at it.
@@ -1385,10 +1383,10 @@ of the accept on a scratch graph would show both, and the warnings an accept wou
 
 #### Plumbing and bookkeeping
 
-**Plumbing.** `ConflationSystem.getJoins(ds, datum)` returns `{ start, end }` for a run's data,
-only for its ends that are cuts (a source line has none). `UiRapidInspector` passes that to
-`actionRapidAcceptFeature(datum, joins)`. Without `ConflationSystem`, features are accepted the same
-way, with no joins at cuts.
+**Plumbing.** A run's data carries its joins in its props (`startJoin`, `endJoin`), only for its
+ends that are cuts (a source line has none), and `actionRapidAcceptFeature(datum)` reads them there.
+(Until Dec 5 the inspector asked `ConflationSystem.getJoins` for them and passed them in.) Without
+`ConflationSystem` there are no pieces, so features are accepted the same way, with no joins at cuts.
 
 **Bookkeeping.** The run's id goes into `acceptIDs` (as with any accepted feature); the source
 feature's own id goes in only when it is accepted whole. `RapidSystem` turns these into acted ranges,
@@ -1947,8 +1945,8 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   - *Cuts stay a hint from the matcher.* A scratch entity isn't what's missing (a dry run makes
     one already: the run becomes a way in a scratch graph). At a cut, the run's end sits beside
     the matched way and runs parallel to it, so looking ahead never finds it, and only the matcher
-    knows which way matched there. So the cut joins are still passed into the accept action
-    (`LineJoins`), and applied before the validators run.
+    knows which way matched there. So the cut joins are still handed to the accept action (in the
+    piece's props, since Dec 5), and applied before the validators run.
   - *A dry run is cheap, and is the preview.* The accept action on a scratch graph
     (`new Graph(stable)`, as `EditSystem.changes(action)` does) took 0.1 ms a line (median; 30 ms
     for 358 runs), and running every validator on what it changed 0.2 ms. Stable isn't touched; it

@@ -356,16 +356,17 @@ describe('actionRapidAcceptFeature, joining what it adds', () => {
       line = lineOf([[-0.001, 0], [0.001, 0]], footway);
     });
 
-    // A line of the mock dataset, as a custom dataset would load it
-    function lineOf(coordinates, properties) {
+    // A line of the mock dataset, as a custom dataset would load it. A piece of a partly mapped line
+    // carries its joins too (`startJoin`, `endJoin`).
+    function lineOf(coordinates, properties, joins = {}) {
       const geojson = { type: 'Feature', id: 'a', properties: properties, geometry: { type: 'LineString', coordinates: coordinates } };
-      return new Rapid.GeoJSONData(context, { id: 'a', spatialID: 'mock', datasetID: 'mock', serviceID: 'mock', geojson: geojson });
+      return new Rapid.GeoJSONData(context, { id: 'a', spatialID: 'mock', datasetID: 'mock', serviceID: 'mock', geojson: geojson, ...joins });
     }
 
     // Accept a line, the way the Rapid inspector does, and return the new way
-    function acceptLine(datum, joins) {
+    function acceptLine(datum) {
       const editor = context.systems.editor;
-      const action = Rapid.actionRapidAcceptFeature(datum, joins);
+      const action = Rapid.actionRapidAcceptFeature(datum);
       editor.perform(action);
       const graph = editor.staging.graph;
       return { graph: graph, way: graph.entity(action.getNewID()) };
@@ -414,9 +415,9 @@ describe('actionRapidAcceptFeature, joining what it adds', () => {
     it('joins the ends first: an end that was put on a way doesn\'t cross it', () => {
       // The line starts about 30 cm past the road, so its start joins the road (the join cuts those
       // 30 cm off: see `LineRun.cutOffStart`, the piece it's accepted as starts on the road).
-      const piece = lineOf([[0, 0], [0.0003, 0]], footway);
       const coord = Rapid.sdk.projWgs84ToWorld([0, 0]);
-      const { graph, way } = acceptLine(piece, { start: { wayID: 'w1', coord: coord, edge: ['n1', 'n2'] } });
+      const piece = lineOf([[0, 0], [0.0003, 0]], footway, { startJoin: { wayID: 'w1', coord: coord, edge: ['n1', 'n2'] } });
+      const { graph, way } = acceptLine(piece);
 
       assert.deepEqual(graph.entity('w1').nodes, ['n1', way.first(), 'n2']);   // one node, not a join and a crossing beside it
       assert.lengthOf(way.nodes, 2);
@@ -431,9 +432,9 @@ describe('actionRapidAcceptFeature, joining what it adds', () => {
         new Rapid.OsmNode(context, { id: 'n6', loc: [-0.000003, 0] }),
         new Rapid.OsmWay(context, { id: 'w3', nodes: ['n5', 'n6'], tags: footway })
       ]);
-      const piece = lineOf([[-0.000003, 0], [0.0003, 0]], footway);
       const coord = Rapid.sdk.projWgs84ToWorld([-0.000003, 0]);
-      const { graph, way } = acceptLine(piece, { start: { wayID: 'w3', coord: coord, nodeID: 'n6' } });
+      const piece = lineOf([[-0.000003, 0], [0.0003, 0]], footway, { startJoin: { wayID: 'w3', coord: coord, nodeID: 'n6' } });
+      const { graph, way } = acceptLine(piece);
 
       assert.strictEqual(way.first(), 'n6');
       assert.deepEqual(graph.entity('w1').nodes, ['n1', 'n6', 'n2']);
