@@ -9,6 +9,7 @@ const LIVE = /^https?:\/\/(127\.0\.0\.1|localhost|cdn\.jsdelivr\.net)[:/]/;
 const RECORDED = new RegExp('^https://(' + [
   'api\\.openstreetmap\\.org',
   'browser-update\\.org',
+  'nominatim\\.openstreetmap\\.org',
   'stac\\.overturemaps\\.org',
   'taginfo\\.openstreetmap\\.org',
   'wayback\\.maptiles\\.arcgis\\.com/arcgis/rest/services/World_Imagery/MapServer/tilemap'

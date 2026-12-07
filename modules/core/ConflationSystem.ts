@@ -543,7 +543,14 @@ function targetOf(entity: OsmEntity, graph: Graph): ConflationTarget | undefined
  * @return Complete settings (a copy)
  */
 export function conflationSettings(settings?: Partial<ConflationSettings> | null): ConflationSettings {
-  return { ...conflationDefaults(), ...structuredClone(settings ?? {}) };
+  const result = { ...conflationDefaults(), ...structuredClone(settings ?? {}) };
+
+  // Rules saved before the "near" band was dropped (Oct 26 2026) still carry it, and nothing reads it.
+  for (const rule of result.rules) {
+    Reflect.deleteProperty(rule, 'nearDist');
+    Reflect.deleteProperty(rule, 'nearAngle');
+  }
+  return result;
 }
 
 

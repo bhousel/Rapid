@@ -720,6 +720,15 @@ describe('OsmService', () => {
           });
       });
 
+      it('asks for them in id order, whatever order they were given in', () => {
+        fetchMock.route(/nodes\.json\?nodes=/, nodesResponse);
+
+        return _osm.loadEntityVersionsAsync(new Map([['n30', 1], ['n4', 2], ['n100', 3]]))
+          .then(() => {
+            assert.include(fetchMock.callHistory.lastCall().url, 'nodes=4v2,30v1,100v3');
+          });
+      });
+
       it('leaves out versions that can\'t be found', () => {
         fetchMock.route(/nodes\.json\?nodes=/, nodesResponse);
 

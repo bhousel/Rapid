@@ -1035,7 +1035,10 @@ export class ValidationSystem extends AbstractSystem {
     if (!cache.queuePromise) {
       cache.queuePromise = this._processQueue(cache)
         .then(() => this._revalidateProvisionalEntities(cache))
-        .catch((e: Error) => console.error(e))  // eslint-disable-line
+        .catch((e: Error) => {
+          if (e?.name === 'AbortError') return;   // a reset cancelled it, and dropped this cache
+          console.error(e);  // eslint-disable-line no-console
+        })
         .finally(() => cache.queuePromise = null);
     }
 

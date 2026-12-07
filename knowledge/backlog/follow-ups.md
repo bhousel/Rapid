@@ -25,7 +25,8 @@ Small items that don't belong to a bigger topic yet, and what the pre.4 release 
 
 ## From the pre.4 release check (Nov 2026)
 Not covered by the check: the QA and photo layers.
-- **Startup can't survive a slow CDN.** An asset fetch that hits `NetworkSystem`'s 30 s timeout rejects
+- **Startup can't survive a slow CDN** (mostly fixed Dec 4: assets are tried again, and a failed startup
+  says so; see "Startup" in `backlog/architecture.md` for what's left). An asset fetch that hits `NetworkSystem`'s 30 s timeout rejects
   `l10n.initAsync()`, that rejects the rest of startup, and the user gets a blank grey page with no message
   and no retry. Seen when the debug Chrome was worn out; a slow connection would do the same. This used to
   happen with the big NSI files until their fetch was deferred. Known weakness, not fixing now; ideas: retry
@@ -37,5 +38,3 @@ Not covered by the check: the QA and photo layers.
   from it. `API.md` carries a caveat until then.
 - **Overture place viewer shows `names:[object Object]`** for nested values (e.g. Brand). Render nested
   objects as their own rows, or JSON.
-- **Saved conflation rules still carry `nearDist`/`nearAngle`**, which nothing reads any more. Drop them on
-  load (and on save) so old settings stop carrying them around.

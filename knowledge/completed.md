@@ -4,7 +4,13 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## December 2026
 
-All on `conflation-followups`, in PR #19 (opened Dec 5), not merged into `main` yet.
+- **pre.5** (Dec 7) — the version is 3.0.0-pre.5, for TDEI's staging. A new e2e test accepts one
+  piece and ignores another, reloads, restores the session, and checks both stay acted on (it found
+  two things: restoring logged an `AbortError` from the validation queue that the reset cancelled,
+  and the base versions were asked for in whatever order the map had them, so the recording missed).
+  Saved conflation rules lose the `nearDist`/`nearAngle` that nothing reads since Oct 26.
+
+The rest, to Dec 5, was PR #19 (`conflation-followups`, merged Dec 5).
 
 - **Conflation, made simpler** (Dec 5, a sharpen pass) — a node's world coordinates come from
   `node.worldCoord()` in 34 places (lasso, actions, validators, conflation) instead of building its

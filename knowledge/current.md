@@ -2,8 +2,11 @@
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design
-(`backlog/editing.md`). The version is 3.0.0-pre.4 (Nov 18, `package.json` and `Context.ts`); no tag yet.
-Since Nov 30, pre.4 (with PR #15) is on TDEI's dev and stage environments, where testers use it.
+(`backlog/editing.md`). The version is 3.0.0-pre.5 (Dec 7, `package.json` and `Context.ts`); no tag yet.
+Since Nov 30, pre.4 (with PR #15) is on TDEI's dev and stage environments, where testers use it; pre.5
+(with PR #19) is to go there next. What comes after pre.5 (Dec 7): the
+data mapping, tuning the conflation rules (step 6 below), and more kinds of source data. Photo providers
+(Panoramax, Fotoshi) are for pre.6. Counts with next/previous, and batch accept, aren't asked for yet.
 Follow-ups from the release check are in `backlog/follow-ups.md`.
 
 ## Active: dependency upgrades (from the Nov 18 and Nov 20 checkups)
@@ -53,7 +56,7 @@ follow-ups" in `backlog/rendering.md`, for Bryan to pick. Nothing is active.
 Top priority. Design: [`design/conflation-system.md`](../design/conflation-system.md), with
 [`design/dataset-flow.md`](../design/dataset-flow.md) for the whole flow of a dataset. Guiding use
 case: *accept the part of the sidewalk that is missing, and join it to the part that exists.*
-Everything since Nov 30 is on `conflation-followups`, in PR #19 (opened Dec 5, 82 commits). Dec 4
+Everything from Nov 30 to Dec 5 was PR #19 (`conflation-followups`, 82 commits, merged Dec 5). Dec 4
 went to big datasets and startup: streaming a file in a worker, memory, loading only where the map
 is, NSI in idle tasks, and retrying a lost startup request. Dec 5: a sharpen pass made it simpler
 and settled its words ("Words" in the design doc). What's done is in `completed.md` (December 2026).
@@ -81,8 +84,8 @@ and settled its words ("Words" in the design doc). What's done is in `completed.
   what OSM data is loaded; `design/dataset-flow.md`).
 - **Known bugs:** a rare remnant of bug-hunt item 9, under "Known bugs" in the design doc.
 - **Open questions** (in the doc): require a data mapping or only warn. (The ID field is settled:
-  picked when a dataset is added, then read-only; `design/rapid-system.md`.) Stable IDs and acted
-  ranges haven't been tried in the browser yet. More demo feedback is expected; likely requests are in `backlog/conflation.md`
+  picked when a dataset is added, then read-only; `design/rapid-system.md`.) Acted ranges survive a reload and
+  a restored session (Bryan by hand, and an e2e test, Dec 7). More demo feedback is expected; likely requests are in `backlog/conflation.md`
   ("Conflation: what JOSM users will ask for").
 
 ## Active: what an edit records (`EditSystem`)

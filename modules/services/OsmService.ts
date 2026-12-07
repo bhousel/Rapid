@@ -825,9 +825,12 @@ export class OsmService extends AbstractSystem {
       });
     };
 
+    // In id order, so the same versions make the same requests, whatever order the map had them in
+    const byID = (a: string, b: string): number => parseInt(a, 10) - parseInt(b, 10);
+
     const promises: Promise<void>[] = [];
     for (const k of ['node', 'way', 'relation'] as const) {
-      for (const chunk of utilArrayChunk(toLoad[k] ?? [], 150)) {
+      for (const chunk of utilArrayChunk((toLoad[k] ?? []).sort(byID), 150)) {
         promises.push(_loadAsync(k, chunk));
       }
     }

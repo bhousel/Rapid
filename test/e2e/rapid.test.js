@@ -201,3 +201,127 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
 
   expect(consoleErrors).toEqual([]);
 });
+
+
+// Two streets of the test map, each a meter off what OSM has and running on 80 m past its east end
+// (into nothing), so each is a line with a stretch already mapped and a stretch that's new.
+const ROADS = {
+  assetID: 'e2e_datasets',
+  scopes: [{
+    scope: '*',
+    datasets: {
+      e2e_roads: {
+        label: 'E2E roads',
+        color: '#00ffff',
+        sourceUrl: '/test/e2e/data/roads.geojson',   // made absolute in the page
+        conflated: true,
+        dictionary: {
+          transforms: [
+            { order: 0, function: 'ignore', source: 'id', isID: true },
+            { order: 1, function: 'copy', source: 'highway', target: 'highway' },
+            { order: 2, function: 'copy', source: 'name', target: 'name' }
+          ]
+        }
+      }
+    }
+  }]
+};
+
+/** Adds a dataset's definition to the catalog, and turns it on. */
+async function addDataset(page, dataset) {
+  await page.evaluate(dataset => {
+    const rapid = rapidContext.systems.rapid;
+    for (const ds of Object.values(dataset.scopes[0].datasets)) {
+      ds.sourceUrl = new URL(ds.sourceUrl, location.origin).href;
+    }
+    rapid.merge(dataset);
+    rapid.enableDatasets(Object.keys(dataset.scopes[0].datasets));
+  }, dataset);
+}
+
+/** The pieces of the roads' lines that the Rapid layer draws, with their status. */
+async function drawnPieces(page) {
+  return page.evaluate(() => {
+    const layer = rapidContext.systems.gfx.scene.layers.get('rapid');
+    const { conflation, rapid } = rapidContext.systems;
+    const ds = rapid.catalog.get('e2e_roads');
+    return [...layer.features.values()]
+      .filter(f => f.visible && f.data?.dataID?.startsWith('e2e_roads'))
+      .map(f => ({ id: f.data.dataID, status: conflation.getResult(ds, f.data)?.status }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+  });
+}
+
+
+/** Where the middle of a new piece's first stretch is, on the page. */
+async function pieceMiddle(page, sourceID) {
+  const loc = await page.evaluate(sourceID => {
+    const { conflation, rapid, spatial } = rapidContext.systems;
+    const run = conflation.getResult(rapid.catalog.get('e2e_roads'), spatial.getData(sourceID)).runs
+      .find(run => run.status === 'unmatched');
+    const [a, b] = run.coords;
+    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  }, sourceID);
+  return locToPage(page, loc);
+}
+
+
+test('remembers the pieces that were accepted and ignored, after a reload', async ({ page, consoleErrors }) => {
+  const ACCEPTED = 'e2e_roads.pieces:1@0-0.3406';
+  const IGNORED = 'e2e_roads.pieces:2@0-0.2749';
+
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+  await addDataset(page, ROADS);
+
+  // Each street is mapped in OSM but for its east end, so only that piece of it is drawn, as new
+  const NEW_PIECES = [{ id: ACCEPTED, status: 'unmatched' }, { id: IGNORED, status: 'unmatched' }];
+  await expect.poll(() => drawnPieces(page)).toEqual(NEW_PIECES);
+  await waitForIdle(page);
+
+  // Accept the first, ignore the second
+  const sidebar = page.locator('.sidebar');
+  let point = await pieceMiddle(page, 'e2e_roads:1');
+  await page.mouse.click(point.x, point.y);
+  await expect.poll(() => page.evaluate(() => rapidContext.selectedIDs())).toEqual([ACCEPTED]);
+  await sidebar.getByRole('button', { name: 'Add This Feature' }).click();
+  await page.keyboard.press('Escape');
+  await waitForIdle(page);
+
+  point = await pieceMiddle(page, 'e2e_roads:2');
+  await page.mouse.click(point.x, point.y);
+  await expect.poll(() => page.evaluate(() => rapidContext.selectedIDs())).toEqual([IGNORED]);
+  await sidebar.getByRole('button', { name: 'Ignore This Feature' }).click();
+
+  await expect.poll(() => drawnPieces(page)).toEqual([]);
+  await waitForIdle(page);   // the backup is written a second after the last edit
+
+  // Reload. Before the session is restored, both pieces are new again
+  await page.reload();
+  await page.waitForFunction(() => globalThis.rapidContext?.systems?.editor?.started, null, { timeout: 60_000 });
+  await addDataset(page, ROADS);
+  await expect.poll(() => drawnPieces(page)).toEqual(NEW_PIECES);
+
+  // The welcome screen comes first, then the offer to restore the session
+  const splash = page.locator('.modal-splash');
+  await page.keyboard.press('Escape');
+  await expect(splash).toBeHidden({ timeout: 30_000 });
+
+  // Restoring it brings back what was accepted and ignored, and neither piece is drawn
+  await page.locator('.modal').getByText('Restore', { exact: true }).click();
+  await expect.poll(() => drawnPieces(page)).toEqual([]);
+
+  const after = await page.evaluate(() => {
+    const { editor, rapid } = rapidContext.systems;
+    const ways = editor.intersects().filter(entity => entity.type === 'way' && entity.isNew());
+    return {
+      acceptIDs: [...rapid.acceptIDs],
+      ignoreIDs: [...rapid.ignoreIDs],
+      newWays: ways.map(way => way.tags.name)
+    };
+  });
+  expect(after).toEqual({ acceptIDs: [ACCEPTED], ignoreIDs: [IGNORED], newWays: ['East Bennett Street'] });
+
+  await waitForIdle(page);
+  expect(consoleErrors).toEqual([]);
+});

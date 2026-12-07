@@ -305,6 +305,15 @@ describe('ConflationSystem', () => {
       assert.deepEqual(Rapid.conflationSettings().rules, Rapid.conflationDefaults().rules);
     });
 
+    it('conflationSettings drops the "near" band that old rules carry', () => {
+      const rule = { ...lineRule(), nearDist: 10, nearAngle: 45 };
+      const settings = Rapid.conflationSettings({ rules: [rule] });
+      assert.notProperty(settings.rules[0], 'nearDist');
+      assert.notProperty(settings.rules[0], 'nearAngle');
+      assert.strictEqual(settings.rules[0].sameDist, rule.sameDist);
+      assert.property(rule, 'nearDist');   // the given settings aren't changed
+    });
+
     it('returns undefined when conflation is disabled', () => {
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       assert.isUndefined(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK)));
