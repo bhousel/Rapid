@@ -82,7 +82,7 @@ and settled its words ("Words" in the design doc). What's done is in `completed.
 - **Step 6, settings UI, still to do:** live tuning (see "Rapid dataset UI: live tuning" in
   `backlog/conflation.md`). No counts in the flow chart's boxes (Bryan, Dec 3: they'd change with
   what OSM data is loaded; `design/dataset-flow.md`).
-- **Known bugs:** a rare remnant of bug-hunt item 9, under "Known bugs" in the design doc.
+- **Known bugs:** none (the last, a sliver at a line's end, was fixed Dec 7: "No cut within reach of a line's end").
 - **Open questions** (in the doc): require a data mapping or only warn. (The ID field is settled:
   picked when a dataset is added, then read-only; `design/rapid-system.md`.) Acted ranges survive a reload and
   a restored session (Bryan by hand, and an e2e test, Dec 7). More demo feedback is expected; likely requests are in `backlog/conflation.md`

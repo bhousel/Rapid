@@ -32,6 +32,7 @@ the numbers, and what they say. Then change `conflation-system.md` to say what's
 | 12 | Joining moves to the validators (Dec 2) |
 | 13 | Buildings and addresses (Dec 3) |
 | 14 | The sharpen pass (Dec 5) |
+| 15 | No cut within reach of a line's end (Dec 7) |
 
 ## 1. The problem it started from (October 2026)
 
@@ -830,3 +831,29 @@ before the pass: every count, every line's status and every join came out the sa
   `geomTurnAlong`, a lazy wrapper written out three times).
 - **Still open:** the join logic left in this system (the joins at a cut, and the short-line check),
   in `knowledge/backlog/conflation.md`.
+
+## 15. No cut within reach of a line's end (Dec 7)
+
+What was left of bug hunt item 9: a line that the user had acted on in full could still keep a
+stretch at one end that was never offered. A seeded test that makes random lines beside one or two
+OSM sidewalks, and acts on whatever runs are left in random order until there are none (accepting
+some, ignoring the rest, already-mapped ones too), left 8 or 9 of every 600 lines like that (three
+seeds). Every one was at an end of the line, and under 3 m: an already-mapped end, short, beside a
+new run. It was a run of its own until the new run was acted on. Then the line matched the new way
+along that run too, and what was left of the end was a sliver: too short to offer, and with no run
+beside it to take it in (`absorbSlivers`).
+
+Bryan's rule, from being puzzled by cuts near a line's end before: nothing should be cut within an
+end's reach. Now the new run takes such an end in. It's cut and joined at the same place as before,
+and the end is the first or last part of what that join trims off, so the way that's added doesn't
+change. A first try extended the run to the line's end and let the join trim it: that put the trim
+at the point of the run nearest the join, which at the hooked corner of section 9 (the test "a run
+joins a junction of the way it was cut at") added a dog-leg back toward the junction.
+
+- The seeded test: 0 of 600 lines left with a gap, on each of the three seeds. It's in the suite
+  with 300 lines ("acting on every run of a line"), and fails on the code before (6 lines).
+- On the agency sidewalk and crossing data: none of the 810 lines with OSM loaded has such an end before anything is
+  accepted. Accepting 336 lines one after another (`bun run accept-chain`, the same lines on both
+  builds), 3 lines that an earlier accept had eaten 0.5 to 2.7 m of now arrive whole (walk: 330 →
+  331 whole; shuffled: 320 → 322). Every other number, and the issues afterward, are the same.
+

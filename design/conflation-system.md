@@ -705,6 +705,15 @@ its piece ID would round to a range of no length. A run next to a dropped sliver
 range, so acting on the run covers it too. A line acted on in full has no runs at all. The result's
 status is triaged from the runs that are left.
 
+**No cut within reach of a line's end** (Bryan, Dec 7 2026). An already-mapped stretch at an end of
+the line, shorter than an end reaches (`END_JOIN_METERS`) or the sample spacing, whichever is longer,
+isn't a run of its own when the run beside it is new. That run takes it in: it's still cut and joined
+where the stretch begins, as before, and the stretch is the first or last part of what its join trims
+off (`trimmedStart`, `trimmedEnd`; its samples are `absorbed`). So the way that's added is the same,
+and acting on the run settles the line to its end. As a run of its own, the stretch was left over
+once the run beside it was acted on: too short to offer, with no run left to take it in, so the line
+never counted as acted on (bug hunt item 9, what was left of it).
+
 **Cutting runs out of a line.** A run is cut from the original geometry, not rebuilt from samples.
 Each sample is a `LinePosition`, with the segment `index` and parameter `t` it's at, so the start and
 end of a run map to exact positions on the source line.
@@ -1444,9 +1453,5 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
 Found in the second bug hunt (November 4, 2026). Items 6, 8, 9, 23, 24 and 25 were fixed on
 November 30; what's left is below. Numbers are the hunt's, so they match its notes.
 
-- **9, what's left of it. A sliver that touches no run is still a gap.** A run now takes the dropped
-  slivers next to it into its range (`absorbSlivers`), so acting on every run covers the line: in a
-  fuzz of 600 lines that accepts runs in random order (already-mapped ones too), 282 were left with a
-  gap before, and 1 after. That one is a sliver at the line's end, next to a stretch already acted on:
-  the status boundary moved after the accept. Nothing is drawn for it, but the line never counts as
-  acted on, so it's gathered and triaged again on each pass.
+- None left. The last, what was left of item 9 (a sliver at a line's end that no run could take in),
+  was fixed on Dec 7 2026: see "No cut within reach of a line's end" and the log's section 15.

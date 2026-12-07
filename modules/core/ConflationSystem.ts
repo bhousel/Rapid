@@ -1715,6 +1715,22 @@ export class ConflationSystem extends AbstractSystem {
     }
     const boundaries = ranges.slice(0, -1).map(range => boundaryAfter(range.end));   // `boundaries[i]` is between `ranges[i]` and `ranges[i + 1]`
 
+    // No cut within reach of an end of the line (Bryan, Dec 7 2026). A stretch already mapped at an
+    // end that's shorter than an end reaches, or than a sliver, isn't a run of its own: the new run
+    // beside it takes it in, as part of what its join at the cut trims off. The run is accepted as
+    // before (from the cut, joined there), and acting on it settles the whole end. As a run of its
+    // own, the stretch became a sliver once the run beside it was acted on, with nothing left to
+    // take it in, and the line never counted as acted on.
+    const endMeters = Math.max(END_JOIN_METERS, spacing);
+    const isShortEnd = (r: number): boolean => {
+      const range = ranges[r];
+      const neighbor = (r === 0) ? ranges[1] : ranges[r - 1];
+      return ranges.length > 1 && (r === 0 || r === ranges.length - 1) && range.status === 'matched' &&
+        neighbor?.status === 'unmatched' && lengthOf(range) < endMeters;
+    };
+    const dropFirst = isShortEnd(0);
+    const dropLast = isShortEnd(ranges.length - 1);
+
     const toWgs84 = (coords: Vec2[]) => coords.map(coord => projWorldToWgs84(coord));
     const lineWayOf = (match: SampleMatch | undefined): EntityID | undefined =>
       match?.wayIDs.find(wayID => features.get(wayID)?.geometry === 'line');
@@ -1736,18 +1752,39 @@ export class ConflationSystem extends AbstractSystem {
       });
     };
 
+    // Adds a dropped end (see `dropFirst`) to what a run's join trims off, as its first or last part:
+    // the stretch of it that's left, between `frac` and the cut at `cut`.
+    const trimDroppedEnd = (run: LineRun, frac: number, cut: LinePosition, which: 'start' | 'end'): void => {
+      const distinct = (coords: Vec2[]): Vec2[] => coords.filter((coord, j) => j === 0 || !vecEqual(coord, coords[j - 1]));
+      const at = geomPositionAlong(source, dist, frac * total);
+      if (which === 'start' && frac < fracOf(cut)) {
+        const dropped = toWgs84(subLine(source, at, cut));
+        run.trimmedStart = distinct(run.trimmedStart ? [...dropped, ...run.trimmedStart] : dropped);
+      } else if (which === 'end' && frac > fracOf(cut)) {
+        const dropped = toWgs84(subLine(source, cut, at));
+        run.trimmedEnd = distinct(run.trimmedEnd ? [...run.trimmedEnd, ...dropped] : dropped);
+      }
+    };
+
     const runs: LineRun[] = [];
     const slivers: Array<[number, number]> = [];
     ranges.forEach((range, i) => {
+      if ((i === 0 && dropFirst) || (i === ranges.length - 1 && dropLast)) {   // (the run beside it takes it in)
+        for (let j = range.start; j <= range.end; j++) sampleMatches[j].absorbed = true;
+        return;
+      }
       const prev = ranges[i - 1];
       const next = ranges[i + 1];
+      const toLineStart = (i === 1 && dropFirst);
+      const toLineEnd = (i === ranges.length - 2 && dropLast);
       const start = boundaries[i - 1]?.pos ?? samples[range.start];
       const end = boundaries[i]?.pos ?? samples[range.end];
-      const whole: [number, number] = [fracOf(start), fracOf(end)];
+      const whole: [number, number] = [toLineStart ? 0 : fracOf(start), toLineEnd ? 1 : fracOf(end)];
 
       for (const span of subtractRanges(whole, acted)) {
-        const isStart = span[0] === whole[0];
-        const isEnd = span[1] === whole[1];
+        // (Where the run takes in a dropped end, it still begins at the cut, if what's left of the end reaches it.)
+        const isStart = span[0] === whole[0] || (toLineStart && span[0] < fracOf(start));
+        const isEnd = span[1] === whole[1] || (toLineEnd && span[1] > fracOf(end));
         const spanMeters = (span[1] - span[0]) * total * metersPerWorld;
         // A stretch shorter than the boundaries' precision is a sliver too, even a whole one: e.g. where
         // only a line's first sample matches, the boundary can land right on it, for a run of no length,
@@ -1772,10 +1809,10 @@ export class ConflationSystem extends AbstractSystem {
         const run: LineRun = { status: range.status, range: span, coords: [] };
 
         if (isStart && prev?.status === 'matched') {
-          run.startJoin = cutJoinAt(lineWayOf(boundaries[i - 1].match), start, 'start');
+          run.startJoin = cutJoinAt(lineWayOf(boundaries[i - 1].match), boundaries[i - 1].pos, 'start');
         }
         if (isEnd && next?.status === 'matched') {
-          run.endJoin = cutJoinAt(lineWayOf(boundaries[i].match), end, 'end');
+          run.endJoin = cutJoinAt(lineWayOf(boundaries[i].match), boundaries[i].pos, 'end');
         }
 
         // The two joins can't use up the run between them: a short run between two mapped stretches
@@ -1817,6 +1854,9 @@ export class ConflationSystem extends AbstractSystem {
           }
           coords = kept;
         }
+
+        if (toLineStart && isStart) trimDroppedEnd(run, span[0], start, 'start');
+        if (toLineEnd && isEnd) trimDroppedEnd(run, span[1], end, 'end');
         run.coords = toWgs84(coords);
         runs.push(run);
       }

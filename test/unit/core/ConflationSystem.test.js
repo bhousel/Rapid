@@ -1742,6 +1742,8 @@ describe('ConflationSystem', () => {
       // where an OSM sidewalk (going west) meets a crossing (going east). The new sidewalk begins
       // just south of that node, runs east for 3 m beside the first meters of the crossing, then
       // turns south. Its first 3 m are already mapped, and the rest is cut there, beside the crossing.
+      // Those 3 m are too short to be a run of their own, so close to the line's start: the new run
+      // takes them in, as what its join at the cut trims off.
       const CORNER = [[-1.3, -1.2], [1.45, -2.05], [10.6, -64]];
       function corner(isOnStreet = false) {
         const nodes = [
@@ -1771,11 +1773,14 @@ describe('ConflationSystem', () => {
         enable([lineRule()]);
         corner();
         const result = withEndJoins(feature('a', CORNER, SIDEWALK));
-        assert.deepEqual(result.runs.map(r => r.status), ['matched', 'unmatched']);
+        assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
 
         // Straight across from the cut is a point on the crossing 1.2 m from the junction: too far to snap.
-        const run = result.runs[1];
+        const run = result.runs[0];
         assert.isBelow(meters(run.coords[0], loc(1.45, -2.05)), 0.3, 'cut where the line turns');
+        assert.deepEqual(run.range, [0, 1], 'the already-mapped start is part of the run');
+        assert.isBelow(meters(run.trimmedStart[0], loc(-1.3, -1.2)), 0.01, 'trimmed off from the line\'s start');
+        assert.isBelow(meters(run.trimmedStart.at(-1), run.coords[0]), 0.01, '...to the cut');
         assert.strictEqual(run.startJoin.nodeID, 'n-junction');
         assert.strictEqual(run.startJoin.wayID, 'w-crossing');
 
@@ -1787,8 +1792,8 @@ describe('ConflationSystem', () => {
         enable([lineRule()]);
         corner(true);
         const result = withEndJoins(feature('a', CORNER, SIDEWALK));
-        assert.deepEqual(result.runs.map(r => r.status), ['matched', 'unmatched']);
-        const run = result.runs[1];
+        assert.deepEqual(result.runs.map(r => r.status), ['unmatched']);
+        const run = result.runs[0];
         assert.strictEqual(run.startJoin.wayID, 'w-crossing');
         assert.isUndefined(run.startJoin.nodeID, 'a new node, straight across');
       });
@@ -2833,5 +2838,80 @@ describe('ConflationSystem', () => {
     });
   });
 
+
+  describe('acting on every run of a line', () => {
+    // Random lines beside one or two OSM sidewalks, partly mapped, and a user who acts on whatever
+    // runs are left, in random order (already-mapped ones too), accepting some and ignoring the rest,
+    // until there are none. Then all of the line has been acted on: nothing of it is left over, too
+    // short to offer. (Until Dec 7 2026, about 1 line in 70 here kept a stretch under 3 m at an end:
+    // a mapped end that short was a run of its own, and became a sliver once the run beside it was
+    // acted on.)
+    it('leaves nothing of the line that was never offered', () => {
+      let seed = 1;
+      const random = () => {   // mulberry32
+        seed = (seed + 0x6D2B79F5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const between = (min, max) => min + random() * (max - min);
+
+      enable([lineRule()]);
+      ds.dictionary = new Rapid.RapidDataDictionary(context);
+      ds.dictionary.transforms = [{ order: 0, function: 'copy', source: '*', target: '*' }];
+
+      const left = [];
+      for (let n = 0; n < 300; n++) {
+        // One or two OSM sidewalks along a street, each line on a street of its own, 400 m apart
+        const y = n * 400;
+        const a0 = between(0, 40);
+        const a1 = a0 + between(5, 60);
+        osmWay(`r${n}a`, [[a0, y], [a1, y]], SIDEWALK);
+        if (random() < 0.5) {
+          const b0 = a1 + between(0, 30);
+          osmWay(`r${n}b`, [[b0, y], [b0 + between(5, 60), y]], SIDEWALK);
+        }
+
+        // The line: beside them, a little off to one side, with a few wobbly vertices
+        const offset = between(-2.5, 2.5);
+        const x0 = between(-10, 50);
+        const x1 = x0 + between(10, 150);
+        const count = 2 + Math.floor(random() * 4);
+        const points = [];
+        for (let i = 0; i < count; i++) {
+          points.push([x0 + (x1 - x0) * i / (count - 1), y + offset + between(-0.8, 0.8)]);
+        }
+        const line = feature(`r${n}`, points, SIDEWALK);
+
+        for (let step = 0; step < 20; step++) {
+          const runs = conflation.getResult(ds, line)?.runs ?? [];
+          if (!runs.length) break;
+          const run = runs[Math.floor(random() * runs.length)];
+          if (run.status === 'unmatched' && random() < 0.7) {
+            editor.perform(Rapid.actionRapidAcceptFeature(run.datum ?? line));
+            editor.commit({ stringID: 'accepted' });
+          }
+          // What `RapidSystem` records: the range in the piece's ID (a new list, as it returns)
+          const range = run.datum ? Rapid.parsePieceID(run.datum.dataID).range : [0, 1];
+          acted.set(line.dataID, [...(acted.get(line.dataID) ?? []), range]);
+        }
+
+        // Merged, as `RapidSystem.actedRanges` does
+        const merged = [];
+        for (const [start, end] of [...(acted.get(line.dataID) ?? [])].sort((p, q) => p[0] - q[0])) {
+          const last = merged.at(-1);
+          if (last && start <= last[1]) {
+            last[1] = Math.max(last[1], end);
+          } else {
+            merged.push([start, end]);
+          }
+        }
+        if (!(merged.length === 1 && merged[0][0] <= 0 && merged[0][1] >= 1)) {
+          left.push(`${line.dataID}: ${JSON.stringify(merged)}`);
+        }
+      }
+      assert.deepEqual(left, []);
+    });
+  });
 
 });
