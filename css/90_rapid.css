@@ -825,10 +825,14 @@ button.overture-inspector-close svg {
 
 /* Modals that use '.modal-actions' for the button section should have big buttons */
 .modal.rapid-modal .modal-actions > button {
+  flex: unset;
   height: unset;  /* big buttons */
   margin: 20px;
+  flex-flow: column;
 }
-
+.modal.rapid-modal .modal-actions > button > div {
+  padding-bottom: 10px;
+}
 .modal.rapid-modal.modal-splash .modal-heading-text,
 .modal.rapid-modal.modal-whatsnew .modal-heading-text {
   font-weight: bold;  /* bold text looks closer to the "Rapid" logo wordmark text */

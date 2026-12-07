@@ -1520,7 +1520,7 @@
     },
     "splash": {
       "welcome": "Welcome to {rapidicon} {version}!",
-      "text": "Rapid is a friendly but powerful editor for OpenStreetMap, a free map of the world. If this is your first time here, click the button below to start the tutorial. Anyone can be a mapper!\n\nFor more information visit our [changelog](https://github.com/facebook/Rapid/blob/main/CHANGELOG.md#whats-new) and [issue tracker](https://github.com/facebook/Rapid/issues) on GitHub. Happy Mapping! 👍",
+      "text": "Rapid is a friendly but powerful editor for OpenStreetMap, a free map of the world. If this is your first time here, click the button below to start the tutorial. Anyone can be a mapper!\n\nHappy Mapping! 👍",
       "privacy_update": "*Our privacy policy has recently been updated.*",
       "privacy": "By using this software, you agree to do so in accordance with the [Rapid privacy policy](https://github.com/facebook/Rapid/blob/main/PRIVACY.md).",
       "walkthrough": "Start the Tutorial",

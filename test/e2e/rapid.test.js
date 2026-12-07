@@ -302,11 +302,6 @@ test('remembers the pieces that were accepted and ignored, after a reload', asyn
   await addDataset(page, ROADS);
   await expect.poll(() => drawnPieces(page)).toEqual(NEW_PIECES);
 
-  // The welcome screen comes first, then the offer to restore the session
-  const splash = page.locator('.modal-splash');
-  await page.keyboard.press('Escape');
-  await expect(splash).toBeHidden({ timeout: 30_000 });
-
   // Restoring it brings back what was accepted and ignored, and neither piece is drawn
   await page.locator('.modal').getByText('Restore', { exact: true }).click();
   await expect.poll(() => drawnPieces(page)).toEqual([]);

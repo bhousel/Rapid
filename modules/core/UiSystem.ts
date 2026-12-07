@@ -6,7 +6,7 @@ import { vecAdd } from '@rapid-sdk/math';
 import {
   UiApiStatus, UiDefs, UiEditMenu, UiFlash, UiFullscreen, UiIntro,
   UiLoading, UiMapFooter, UiMapToolbar, UiMapRouletteMenu, UiOvermap,
-  UiSplash, UiRestore, UiShortcuts, UiSidebar, UiWhatsNew
+  UiSplash, UiRestore, UiShortcuts, UiSidebar  // , UiWhatsNew   (turned off for the prereleases, see `startAsync`)
 } from '../ui/index.ts';
 
 import type { AssetError } from './AssetSystem.ts';
@@ -337,7 +337,7 @@ export class UiSystem extends AbstractSystem {
         // What to show first?
         const startWalkthrough = urlhash.initialHashParams.get('walkthrough') === 'true';
         const sawPrivacyVersion = parseInt(settings?.get('ui.sawPrivacyVersion') ?? '', 10) || 0;
-        const sawWhatsNewVersion = parseInt(settings?.get('ui.sawWhatsNewVersion') ?? '', 10) || 0;
+        // const sawWhatsNewVersion = parseInt(settings?.get('ui.sawWhatsNewVersion') ?? '', 10) || 0;
 
         if (startWalkthrough) {
           editor.dismissRestore();           // If restorable changes exist, ignore them this time.
@@ -346,9 +346,12 @@ export class UiSystem extends AbstractSystem {
           new UiRestore(context).render();   // Offer to restore backed up sessions.
         } else if (sawPrivacyVersion !== context.privacyVersion) {
           new UiSplash(context).render();    // Show "Welcome to Rapid" / Privacy Policy
-        } else if (sawWhatsNewVersion !== context.whatsNewVersion) {
-          new UiWhatsNew(context).render();  // Show "Whats New"
         }
+        // The "What's New" screen is turned off for the 3.0 prereleases, so its text doesn't need
+        // updating for each one (Dec 2026). Turn it back on with new text for the release.
+        // } else if (sawWhatsNewVersion !== context.whatsNewVersion) {
+        //   new UiWhatsNew(context).render();  // Show "Whats New"
+        // }
 
         this._started = true;
       });
