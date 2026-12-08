@@ -378,6 +378,20 @@ describe('geomPointInPolygonTester', () => {
     }
   });
 
+  it('tests a ring of many tall edges (a comb) the plain way, without sorting them into rows', () => {
+    // 20,000 points: sorting into rows would make 50 million entries (half a second, and hundreds of MB)
+    const n = 20000;
+    const comb = [];
+    for (let i = 0; i < n; i++) comb.push([Math.floor(i / 2), (i % 4 === 0 || i % 4 === 3) ? 0 : 100]);
+    const start = performance.now();
+    const isInside = Rapid.geomPointInPolygonTester(comb);
+    const elapsed = performance.now() - start;
+    assert.ok(elapsed < 200, `took ${elapsed} ms`);
+    for (const point of [[0.5, 50], [1.5, 50], [2.5, 50], [3.5, 50], [-1, 50], [5000.5, 99], [5000.5, 101]]) {
+      assert.equal(isInside(point), Rapid.sdk.geomPointInPolygon(point, comb), `${point}`);
+    }
+  });
+
   it('says no for a ring that goes nowhere up or down, or has no points', () => {
     assert.equal(Rapid.geomPointInPolygonTester([[0, 1], [5, 1], [9, 1]])([4, 1]), false);
     assert.equal(Rapid.geomPointInPolygonTester([])([0, 0]), false);

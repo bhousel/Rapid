@@ -1,4 +1,4 @@
-import { geoMetersToLon, geomLineIntersection, vecAdd, vecAngle, vecEqual, vecInterp, vecLength, WORLD_SIZE } from '@rapid-sdk/math';
+import { geoMetersToLon, geomLineIntersection, geomPointInPolygon, vecAdd, vecAngle, vecEqual, vecInterp, vecLength, WORLD_SIZE } from '@rapid-sdk/math';
 
 import type { OsmNode } from '../data/OsmNode.ts';
 import type { Vec2 } from '@rapid-sdk/math';
@@ -283,6 +283,8 @@ export function geoHasSelfIntersections(nodes: OsmNode[], activeID: EntityID): b
  * the polygon's edges are sorted into rows once, by how far up and down they reach, and a point
  * is tested against the edges in its row only. A multipolygon's 6,000 points of inner rings,
  * tested against its 3,900-point outer ring, took 700 ms one at a time (Rugkrog, r9152605).
+ * Sorting costs a few tests' worth, so for one or two points, or a small ring, use `geomPointInPolygon`.
+ * A ring whose edges would fill too many rows is tested the plain way instead.
  * @param polygon - The polygon's ring (its last point may repeat its first)
  * @return The test: `true` if a point is inside the polygon
  */
@@ -301,6 +303,21 @@ export function geomPointInPolygonTester(polygon: Vec2[]): (point: Vec2) => bool
   const numRows = Math.max(1, Math.min(n >> 2, 65536));
   const rowHeight = (maxY - minY) / numRows;
   const rowOf = (y: number): number => Math.min(numRows - 1, Math.floor((y - minY) / rowHeight));
+
+  // An edge goes in every row it reaches into, about 1.5 rows each in real outlines (2.4 at most in
+  // Rugkrog's rings). A ring of many tall edges, like a comb, would put most edges in most rows:
+  // n²/4 entries, 85 ms to build for 10,000 points. Past 8 a point, test each point the plain way.
+  let numEntries = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const yi = polygon[i][1];
+    const yj = polygon[j][1];
+    if (yi === yj) continue;
+    numEntries += rowOf(Math.max(yi, yj)) - rowOf(Math.min(yi, yj)) + 1;
+  }
+  if (numEntries > 8 * n) {
+    return (point: Vec2): boolean => geomPointInPolygon(point, polygon);
+  }
+
   const rows: number[][] = Array.from({ length: numRows }, () => []);
   for (let i = 0, j = n - 1; i < n; j = i++) {
     const yi = polygon[i][1];

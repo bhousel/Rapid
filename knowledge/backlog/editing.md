@@ -25,6 +25,35 @@ Phase 1 (the `KeyboardSystem` conversion + command scaffolding) is done — see
   for non-Latin keyboard layouts — the `event.key`-only matching dropped the old `keyCode`
   physical-key fallback.
 
+## Simplify way and improve way ([iD#3116](https://github.com/openstreetmap/iD/issues/3116))
+Discussed Dec 8 2026. Two operations, Simplify first:
+
+- **Simplify** removes nodes that add nothing, as the issue first asks (nodes on a straight run).
+  Douglas-Peucker measured to the segment (as in `simplifyRing` in `modules/geo/band.ts`; measuring
+  to the infinite line drops spikes, as Clipper2's simplifiers do). Tolerance in metres, by feature
+  type, with a preview slider, one undo step. Tagged nodes, nodes shared with other ways, relation
+  members and the way's ends stay put and split the way into stretches. Reject a result that makes a
+  way cross itself or another way (`editor.intersects`).
+- **Improve** changes the shape toward what was meant. The target case is a way drawn from raw GPS:
+  wobbly, and overnoded. Douglas-Peucker and Visvalingam only choose which nodes to keep, so they
+  keep the noise (Douglas-Peucker keeps the farthest point, which is often the worst outlier).
+  Improving has to fit a shape and move nodes. Candidates to test against each other:
+  - Split into straight stretches and circular arcs (roads and railways are designed that way),
+    fit each to all its nodes by least squares, write back two nodes per straight stretch and nodes
+    at a fixed angle step along an arc. It amounts to Straighten and Circularize, chosen per stretch.
+  - Approximating smoothers: a smoothing spline (P-spline, one stiffness parameter), or Gaussian or
+    Savitzky-Golay smoothing along arc length, then Simplify. Centripetal Catmull-Rom (mourner's
+    suggestion in the issue) passes through every node, so it smooths between the noisy nodes but
+    keeps them; it suits making new nodes along a cleaned curve more than removing noise.
+  - For natural features (rivers, coastlines, forest edges), smoothing and Visvalingam, not arcs.
+
+  To compare them: take well-mapped ways, add GPS-like noise and extra nodes, and measure how close
+  each method gets back to the original (mean and largest distance) and with how many nodes.
+  Move existing nodes rather than delete and add, so the history stays readable.
+- **When to offer it** has no single answer: mappers disagree on what's too many nodes, and it
+  depends on scale (163 nodes over a kilometre of stream is fine, 163 over a metre is not). Rugkrog's
+  forest (r9152605, traced tree by tree) shows how far the data can go.
+
 ## MapRoulette authentication
 - Rapid read the user's MapRoulette API key from the `maproulette_apikey_v2` OSM user preference.
   After a security incident (October 2026:

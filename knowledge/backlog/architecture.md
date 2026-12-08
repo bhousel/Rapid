@@ -13,6 +13,20 @@ Systems, startup, workers, the upload flow, and what a validator is. Items plann
 - Longer term: index generic features (`{ kind, tags, coords }`) rather than OSM ways, so conflation (and
   maybe validation) can work against non-OSM targets. See `design/conflation-system.md`.
 
+## Move `@rapid-sdk` back into this repo
+Bryan is considering it (Dec 8 2026). `@rapid-sdk/math` and `@rapid-sdk/util` were split out of iD
+years ago to rewrite them in TypeScript as modular code. Rapid is now modular TypeScript, and the
+packages have no known downstream users, so keeping them in another repo only costs a release step
+for each change. Rapid can publish a bundle that other projects could pick parts from.
+Notes for when it happens:
+- Bring the history along (`git subtree add`, or `git filter-repo` into a folder), and the tests.
+- Keep the folder free of imports from the rest of Rapid, so workers can import it cheaply and it
+  stays easy to split out again.
+- About 200 files import `@rapid-sdk/*`; tests reach it as `Rapid.sdk`. A path alias would avoid
+  touching them all at once.
+- Some code here already overlaps it (`modules/geo/geom.ts` has `geomPointInPolygonTester` next to
+  the SDK's `geomPointInPolygon`): merge those once both live here.
+
 ## Startup: what's still slow (Dec 4 2026)
 **On the Surface Pro 4**, at Albany with no Rapid datasets: the build from before the day's startup
 work (`f3c0a194`) against `99df5221`, served side by side, alternated, four reloads each (the first two
