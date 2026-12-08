@@ -14,12 +14,21 @@ Systems, startup, workers, the upload flow, and what a validator is. Items plann
   maybe validation) can work against non-OSM targets. See `design/conflation-system.md`.
 
 ## Move `@rapid-sdk` back into this repo
-Bryan is considering it (Dec 8 2026). `@rapid-sdk/math` and `@rapid-sdk/util` were split out of iD
+Decided Dec 8 2026: after pre.5 and after the Fotoshi PR (#16) merges, so it doesn't conflict with
+it. `math` goes into `modules/geo`, `util` into `modules/util`. `@rapid-sdk/math` and `@rapid-sdk/util` were split out of iD
 years ago to rewrite them in TypeScript as modular code. Rapid is now modular TypeScript, and the
 packages have no known downstream users, so keeping them in another repo only costs a release step
 for each change. Rapid can publish a bundle that other projects could pick parts from.
 Notes for when it happens:
-- Bring the history along (`git subtree add`, or `git filter-repo` into a folder), and the tests.
+- Bring the history along with `git filter-repo` (`brew install git-filter-repo`; Apple's git has no
+  `git subtree`): rewrite a clone so the files always lived at their new paths, then
+  `git merge --allow-unrelated-histories`. Land it as a merge commit: a squash or rebase drops the
+  history. Bring the tests too.
+- Names collide: the SDK's `geom.ts`, `iterable.ts` and `string.ts` meet Rapid's files of the same
+  names. Rename them during the rewrite, then merge their contents in a later commit.
+- SDK `main` is 8 commits past `v1.0.0-pre.5`, which Rapid uses. They're mostly types, but `5934b8a`
+  changes `geomLineIntersection` (null when segments share a start point), which `crossing_ways`
+  and conflation use: run `accept-chain` before and after.
 - Keep the folder free of imports from the rest of Rapid, so workers can import it cheaply and it
   stays easy to split out again.
 - About 200 files import `@rapid-sdk/*`; tests reach it as `Rapid.sdk`. A path alias would avoid
