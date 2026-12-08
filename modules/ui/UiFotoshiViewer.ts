@@ -142,7 +142,7 @@ export class UiFotoshiViewer {
         const filtered = this._gallery(place);
         if (filtered.length && !filtered.some(photo => photo.id === image.id)) photos.selectPhoto('fotoshi', filtered[0].id);
         else this.render();
-      }, !gallery.length, (key: string) => l10n.t(key));
+      }, !gallery.length, (key: string, replacements?: Record<string, string>) => l10n.t(key, replacements));
     $wrap.classed('fotoshi-no-matching-photos', !gallery.length);
     this._ui.uiFotoshiFilmstrip($wrap, current, (id: string) => photos.selectPhoto('fotoshi', id), gallery);
     $wrap.selectAll('.fotoshi-nav').classed('hide', gallery.length < 2);

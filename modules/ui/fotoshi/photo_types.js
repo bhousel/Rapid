@@ -37,7 +37,7 @@ export function uiFotoshiPhotoTypes(wrap, place, options, selected, change, empt
         row.append('span');
         return row;
     });
-    rows.select('span').text(d => d.label);
+    rows.select('span').text(d => t('fotoshi.photo_types.' + d.id, { default: d.label }));
     rows.select('input').property('checked', d => !selected || selected.has(d.id)).on('change', function() {
         const checked = new Set();
         d3_select(this.closest('.fotoshi-type-panel')).selectAll('input').each(function(d) {
