@@ -1,0 +1,183 @@
+{
+  "fotoshi": {
+    "ocr": {
+      "read": "提取文本",
+      "select": "拖动鼠标框选文字",
+      "whole": "识别整张照片中的文字",
+      "loading": "正在识别文字…",
+      "result": "照片中的文字",
+      "copy": "复制文本",
+      "copied": "已复制",
+      "retry": "重试",
+      "format": "格式化营业时间",
+      "format_failed": "无法格式化营业时间。",
+      "close": "返回照片",
+      "empty": "未检测到可辨认的文字。请尝试选择更清晰的区域。",
+      "error": "无法读取该区域。请再试一次。",
+      "limit": "已达到 OCR 限制。请稍后重试。",
+      "small": "选择较大的区域。",
+      "review": "使用前请检查文本。",
+      "clipboard": "选择文本并使用键盘复制。"
+    },
+    "title": "Fotoshi",
+    "tooltip": "来自 Fotoshi 贡献者的照片",
+    "minzoom_tooltip": "放大查看Fotoshi数据和照片",
+    "hud": {
+      "previous": "◂ 上一处",
+      "previous_title": "以前的地方",
+      "next": "下一处 ▸",
+      "next_title": "下一个位置尚未在 OSM 中",
+      "layer": "照片层",
+      "legend_hide": "隐藏照片图层键",
+      "legend_show": "Fotoshi 标记是什么意思？",
+      "all_caught_up": "都被抓到这里了",
+      "nothing_earlier": "没有更早的事情"
+    },
+    "legend": {
+      "capture": "照片及拍摄方向",
+      "osm": "已经在 OSM",
+      "fotoshi": "新数据（Fotoshi）",
+      "overture": "新数据（Overture/Fotoshi）"
+    },
+    "viewer": {
+      "unavailable": "照片不可用",
+      "minimize": "最小化",
+      "minimize_photo": "最小化照片",
+      "enlarge": "放大",
+      "enlarge_photo": "放大照片",
+      "close": "关闭",
+      "close_photo": "关闭照片",
+      "previous": "上一张照片 (←)",
+      "next": "下一张照片 (→)",
+      "linked_feature": "已关联的要素",
+      "linked_osm": "链接的 OSM 功能",
+      "load_failed": "加载失败",
+      "loading": "加载中",
+      "in_osm": "在OSM中",
+      "fotoshi_place": "Fotoshi 特点",
+      "from_fotoshi": "来自 Fotoshi",
+      "overture_place": "Overture地方",
+      "from_overture": "来自 Overture",
+      "no_place_linked": "没有链接的地方",
+      "no_tags": "这张照片还没有标签",
+      "photo_alt": "Fotoshi 照片",
+      "report": "报告",
+      "view_on_fotoshi": "查看 Fotoshi",
+      "dialog_label": "Fotoshi 照片查看器",
+      "ids": "ID",
+      "photo_id": "照片 ID",
+      "feature_id": "要素 ID",
+      "photo_id_copied": "已复制照片 ID",
+      "feature_id_copied": "已复制要素 ID",
+      "photo_number": "照片 {number}",
+      "photo_type": "照片类型",
+      "reset_photo_types": "重置",
+      "no_matching_photos": "没有相匹配的照片",
+      "feature": "要素",
+      "photo": "照片"
+    },
+    "photo_types": {
+      "indoor": "室内的",
+      "outdoor": "户外的",
+      "entrance": "入口",
+      "food": "食物",
+      "accessibility": "辅助功能",
+      "menu": "菜单",
+      "information": "信息",
+      "construction": "建设",
+      "unclassified": "未分类"
+    },
+    "actions": {
+      "link_feature": "链接到此功能",
+      "add_anyway": "无论如何添加为新内容",
+      "next_unmapped": "下一个未映射 ▸",
+      "loading": "正在加载链接功能...",
+      "retry_loading": "重试加载功能",
+      "load_linked": "加载链接的OSM功能",
+      "attach_photo": "将此照片 ID 添加到关联的 OSM 要素",
+      "attach_place": "将 Fotoshi ID 添加到关联的 OSM 要素",
+      "has_photo": "已添加照片 ID",
+      "photo_exists": "此要素已有 Fotoshi 照片标签。如需替换或添加 ID，请手动编辑标签。",
+      "has_place": "已添加要素 ID",
+      "place_annotation": "向标签添加了 Fotoshi 功能 ID",
+      "draw_line": "在OSM中画线",
+      "draw_area": "在OSM中绘制区域",
+      "add_to_osm": "添加到 OSM",
+      "cancel_linking": "取消链接",
+      "link_title": "This place is already in OSM — link the photo to it",
+      "cancel": "取消",
+      "link_existing": "关联到现有要素"
+    },
+    "notes": {
+      "duplicate": "这可能已经被映射：{label}·{distance}米远。",
+      "attached": "照片 ID 添加到该功能中。您可以调整侧边栏中的标签或继续到下一个未映射的位置。",
+      "added": "已添加到地图。您可以在侧边栏中添加其他标签或继续前往下一个未映射的位置。",
+      "load_failed": "iD 无法加载链接的 OSM 功能。检查连接并重试。",
+      "loading": "加载链接的 OSM 特征，以便可以选择和编辑它。",
+      "already_linked": "这个地方已经链接到 OSM。加载特征以选择或编辑它。",
+      "picking": "单击地图上的要素可将此照片链接到该要素。按 Esc 取消。",
+      "create_point": "使用这些标签创建一个点。",
+      "create_line": "在地图上追踪该线；将应用这些标签。",
+      "create_area": "在地图上追踪该区域；将应用这些标签。"
+    },
+    "tag_actions": {
+      "add": "添加标签",
+      "replace": "替换标签",
+      "applied": "已经存在",
+      "copied": "已复制到剪贴板",
+      "copy_failed": "无法复制。选择文本以手动复制。",
+      "current": "当前"
+    },
+    "suggestions": {
+      "title": "Fotoshi 中可能的标签",
+      "button": "Fotoshi 标签",
+      "guidance": "这些是实验性建议，不保证准确。请仅在照片可以证实时添加标签。",
+      "view_photo": "查看支持照片",
+      "missing_steps": "可能缺少的步骤",
+      "check_step_segment": "检查照片并仅重新标记有楼梯的部分。",
+      "evidence": "照片{n}：{text}",
+      "annotation": "添加了来自 Fotoshi 的可能标签"
+    },
+    "overture": {
+      "title": "Overture 标签",
+      "count": {
+        "one": "{n} 个 Overture 标签",
+        "other": "{n} 个 Overture 标签"
+      },
+      "guidance": "当照片证据支持时使用标签。",
+      "address_label": "地址",
+      "new_place": "当您将此地点添加到 OSM 时，联系人和品牌标签就会包含在内。",
+      "labels": {
+        "gers": "GERS ID",
+        "brand": "品牌",
+        "brand_wikidata": "品牌 Wikidata",
+        "website": "网站",
+        "phone": "电话",
+        "email": "电子邮件",
+        "facebook": "Facebook",
+        "instagram": "Instagram",
+        "twitter": "Twitter/X",
+        "linkedin": "LinkedIn",
+        "youtube": "YouTube",
+        "tiktok": "TikTok"
+      },
+      "annotation": "使用Overture标签"
+    },
+    "photos": {
+      "title": "Fotoshi 照片",
+      "open": "查看这张照片",
+      "unavailable": "此处未加载照片",
+      "offscreen": "？",
+      "offscreen_note": "有些照片位于加载区域之外。平移到带有 Fotoshi 图层的要素即可查看它们。"
+    },
+    "attach_annotation": "添加了 Fotoshi 参考。"
+  },
+  "fotoshi_existing": {
+    "title": "OSM 匹配",
+    "tooltip": "Fotoshi 照片与现有 OSM 功能相匹配"
+  },
+  "fotoshi_new": {
+    "title": "新地点",
+    "tooltip": "Fotoshi 尚未链接到 OSM 的功能"
+  }
+}

@@ -4,7 +4,6 @@ import { numClamp, numWrap } from '@rapid-sdk/math';
 import { utilDate } from '../util/date.ts';
 import { utilDetect } from '../util/detect.ts';
 import { utilExtractValues } from '../util/string.ts';
-import fotoshiSpanish from '../fotoshi/locales/es.json';
 
 import type { D3Selection } from 'd3-selection';
 import type { Context } from '../Context.ts';
@@ -454,9 +453,7 @@ export class LocalizationSystem extends AbstractSystem {
         .then((data) => {
           const resourceStrings = (data as Record<string, any>)[locale];
           if (resourceStrings !== undefined) {
-            const strings = normalizeTxDotKeys(resourceStrings);
-            store.set([locale, resource], resource === 'core' && locale.split('-')[0] === 'es'
-              ? { ...strings, ...fotoshiSpanish } : strings);
+            store.set([locale, resource], normalizeTxDotKeys(resourceStrings));
           }
         });
 

@@ -8,39 +8,10 @@ export function createFotoshiHud(context, { t, prefs }) {
 
   function uiFotoshiHud(context) {
       _context = context;
-      return { enabled: enabled, update: update, toast: toast };
+      return { enabled: enabled, update: update };
   }
 
 
-  // A transient provider note, in the layer's own voice. Used to
-  // say that the Fotoshi layers came on by themselves, so nobody wonders
-  // where the orange marks came from.
-  let _toastTimer;
-
-  function toast(message) {
-      const $hud = ensureDom();
-      if (!$hud) return;
-
-      const $note = $hud.selectAll('.fotoshi-toast')
-          .data([message]);
-
-      const $$note = $note.enter()
-          .append('div')
-          .attr('class', 'fotoshi-toast')
-          .attr('role', 'status');
-
-      $$note.merge($note)
-          .text(message)
-          .classed('fade-out', false);
-
-      window.clearTimeout(_toastTimer);
-      _toastTimer = window.setTimeout(() => {
-          $hud.selectAll('.fotoshi-toast').classed('fade-out', true);
-          _toastTimer = window.setTimeout(() => {
-              $hud.selectAll('.fotoshi-toast').remove();
-          }, 600);
-      }, 4200);
-  }
 
 
   function anyEnabled() {

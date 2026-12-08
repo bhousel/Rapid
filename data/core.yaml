@@ -1847,6 +1847,16 @@ en:
       no_matching_photos: "No photos match"
       feature: "Feature"
       photo: "Photo"
+    photo_types:
+      indoor: "Indoor"
+      outdoor: "Outdoor"
+      entrance: "Entrance"
+      food: "Food"
+      accessibility: "Accessibility"
+      menu: "Menu"
+      information: "Information"
+      construction: "Construction"
+      unclassified: "Unclassified"
     actions:
       link_feature: "Link to this feature"
       add_anyway: "Add as new anyway"
@@ -1895,7 +1905,7 @@ en:
     overture:
       title: "Overture Tags"
       count:
-        one: "1 Overture Tag"
+        one: "{n} Overture Tag"
         other: "{n} Overture Tags"
       guidance: "Use tags when photo evidence supports them."
       address_label: "Address"

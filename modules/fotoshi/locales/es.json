@@ -140,7 +140,10 @@
     },
     "overture": {
       "title": "Etiquetas de Overture",
-      "count": { "one": "1 etiqueta de Overture", "other": "{n} etiquetas de Overture" },
+      "count": {
+        "one": "{n} etiqueta de Overture",
+        "other": "{n} etiquetas de Overture"
+      },
       "guidance": "Usa estas etiquetas cuando la foto las respalde.",
       "address_label": "Dirección",
       "new_place": "Las etiquetas de contacto y marca se incluyen al añadir este lugar a OSM.",

@@ -4,6 +4,7 @@ import stringify from 'json-stringify-pretty-compact';
 import { styleText } from 'node:util';
 
 import * as CLDR from './cldr.ts';
+import { fotoshiTranslationsFor } from '../modules/fotoshi/locales/resolve.js';
 
 import type { ImageryInput } from '../modules/core/ImagerySystem.ts';
 import type { SchemaInput } from '../modules/core/SchemaSystem.ts';
@@ -173,8 +174,28 @@ async function buildData() {
   for (const filepath of glob.scanSync()) {
     await minifyJSON(filepath);
   }
+  await writeFotoshiLocales();
 
   console.timeEnd(END);
+}
+
+
+async function writeFotoshiLocales(): Promise<void> {
+  const packs = new Map();
+  for (const path of new Glob('modules/fotoshi/locales/*.json').scanSync()) {
+    const code = path.split('/').at(-1)!.slice(0, -5).toLowerCase();
+    packs.set(code, await Bun.file(path).json());
+  }
+  for (const path of new Glob('dist/data/l10n/core.*.min.json').scanSync()) {
+    const code = path.split('/').at(-1)!.slice(5, -9);
+    const provider = fotoshiTranslationsFor(code, packs);
+    if (!provider) continue;
+    const locale = await Bun.file(path).json();
+    if (locale[code]) {
+      Object.assign(locale[code], provider);
+      await Bun.write(path, JSON.stringify(locale));
+    }
+  }
 }
 
 

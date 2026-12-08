@@ -753,41 +753,6 @@ button.fotoshi-button-link {
 .fotoshi-hud.hide {
     display: none;
 }
-/* transient provider note */
-.fotoshi-toast {
-    position: absolute;
-    top: 60px;
-    left: 10px;
-    max-width: 320px;
-    padding: 10px 14px;
-    background: var(--bg-color-2);
-    border: 1px solid var(--border-color);
-    border-left: 3px solid var(--fotoshi-orange);
-    border-radius: 8px;
-    box-shadow: var(--fotoshi-shadow);
-    font-family: var(--fotoshi-font);
-    font-size: 13px;
-    line-height: 18px;
-    color: var(--fotoshi-ink);
-    pointer-events: none;
-    opacity: 1;
-    transform: translateY(0);
-    transition: opacity 600ms linear, transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
-    z-index: 100;
-}
-.fotoshi-toast.fade-out {
-    opacity: 0;
-    transform: translateY(-6px);
-}
-@media (prefers-reduced-motion: reduce) {
-    .fotoshi-toast {
-        transition: opacity 600ms linear;
-        transform: none;
-    }
-    .fotoshi-toast.fade-out {
-        transform: none;
-    }
-}
 
 .fotoshi-legend {
     /* left side of the map, clear of the map-data sidebar and panes on
@@ -953,9 +918,10 @@ button.fotoshi-sidebar-photo img {
 .fotoshi-wrapper .fotoshi-place-nav { order: 2; }
 .fotoshi-wrapper .fotoshi-tag-panel { order: 1; }
 .fotoshi-wrapper .fotoshi-create-hint { width: calc(50% - 4px); font-size: 11px; line-height: 1.35; }
-.fotoshi-wrapper .fotoshi-reference-ids { position: relative; font-size: 12px; }
-.fotoshi-wrapper .fotoshi-reference-row { display: grid; grid-template-columns: 46px minmax(0, 1fr) 64px; align-items: center; gap: 8px; border-top: 1px solid var(--fotoshi-divider); padding: 3px 0; }
-.fotoshi-wrapper .fotoshi-reference-label { font-weight: 600; }
+.fotoshi-wrapper .fotoshi-reference-ids { position: relative; font-size: 12px; display: grid; grid-template-columns: fit-content(30%) minmax(0, 1fr) 64px; column-gap: 8px; }
+.fotoshi-wrapper .fotoshi-reference-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; border-top: 1px solid var(--fotoshi-divider); padding: 3px 0; }
+.fotoshi-wrapper .fotoshi-reference-label { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.fotoshi-wrapper .fotoshi-reference-ids > .fotoshi-photo-reference-warning { grid-column: 1 / -1; }
 .fotoshi-wrapper .fotoshi-reference-link { display: flex; min-width: 0; white-space: nowrap; color: var(--text-color); font: 12px/16px ui-monospace, monospace; text-decoration: none; }
 .fotoshi-wrapper .fotoshi-reference-link:is(:hover, :focus-visible) { text-decoration: underline; }
 .fotoshi-wrapper .fotoshi-reference-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
