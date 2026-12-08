@@ -2200,6 +2200,39 @@ describe('ConflationSystem', () => {
       assert.isBelow(meters(last, loc(100, 1.5)), 0.01);
     });
 
+    it('has unknown samples, as far as each would look, so the debug layer shows where the line is untested', () => {
+      enable([lineRule()]);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+      withOsmService();
+
+      const result = conflation.getResult(ds, a);
+      assert.strictEqual(result.status, 'unknown');
+      assert.isAbove(result.samples.length, 10);
+      assert.isTrue(result.samples.every(sample => sample.status === 'unknown' && !sample.acted));
+      assert.isTrue(result.samples.every(sample => sample.headings.length && Math.abs(sample.headings[0]) < 1e-6), 'across the line, which heads east');
+      assert.closeTo(result.queryRadius / Rapid.geoMetersToWorld(1, ORIGIN[1]), 3, 1e-6);
+    });
+
+    it('leaves out the samples in the stretches the user acted on, while OSM data is not loaded', () => {
+      enable([lineRule()]);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+      acted.set('test:a', [[0, 0.6]]);
+      withOsmService();
+
+      const samples = conflation.getResult(ds, a).samples;
+      const x = sample => meters(Rapid.sdk.projWorldToWgs84(sample.coord), loc(0, 1.5));
+      assert.isTrue(samples.filter(s => x(s) < 59.9).every(s => s.acted));
+      assert.isTrue(samples.filter(s => x(s) > 60.1).every(s => !s.acted));
+    });
+
+    it('a point is drawn with how far it would look, while OSM data is not loaded', () => {
+      enable([{ source: { geometry: 'point' }, target: { geometry: 'point' }, sameDist: 10 }]);
+      withOsmService();
+      const result = conflation.getResult(ds, point('p', [0, 0], {}));
+      assert.strictEqual(result.status, 'unknown');
+      assert.closeTo(result.queryRadius / Rapid.geoMetersToWorld(1, ORIGIN[1]), 10, 1e-6);
+    });
+
     it('drops a sliver left over by what the user acted on, while OSM data is not loaded', () => {
       enable([lineRule()]);
       const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);

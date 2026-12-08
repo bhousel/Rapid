@@ -199,7 +199,7 @@ export interface ConflationCandidate {
 export interface SampleMatch {
   /** Where the sample is, in world coordinates */
   coord: Vec2;
-  /** `matched` or `unmatched` */
+  /** `matched` or `unmatched`, or `unknown` on a line that can't be tested yet (OSM data isn't loaded all along it) */
   status: ConflationStatus;
   /** OSM features that matched this sample at its status, closest first */
   entityIDs: EntityID[];
@@ -295,7 +295,7 @@ export interface ConflationResult {
    * samples say what matched where (`samples`).
    */
   candidates: ConflationCandidate[];
-  /** Lines: one entry per sample, in order along the line */
+  /** Lines: one entry per sample, in order along the line (`unknown` ones, for a line that can't be tested yet) */
   samples?: SampleMatch[];
   /**
    * Lines: how far each sample looks for targets, to each side of the line, in world units (the largest
@@ -1225,27 +1225,61 @@ export class ConflationSystem extends AbstractSystem {
     const distOf = (pos: { index: number; t: number }) => dist[pos.index] + pos.t * (dist[pos.index + 1] - dist[pos.index]);
     const endEpsilon = geoMetersToWorld(END_AT_METERS, lat);   // this close to an end of the line is at it
 
+    // Whether the line is a stub for a rule: too short to have a direction (see `hitsAt`), shorter than
+    // `STUB_METERS`, or than the rule's `sameDist` if that's smaller still.
+    const isStubFor = (rule: ConflationRule): boolean => sourceMeters < Math.min(rule.sameDist, STUB_METERS);
+
+    // The directions of the line's own segments at a position: the one it's on, or both where it's on
+    // a vertex (within the precision that boundaries are found to).
+    // A segment no longer than that precision says nothing about the line's direction, so it counts
+    // only if there's nothing else: data has them, like an 8 mm segment due east at the end of a
+    // sidewalk that heads southwest (Albany, `17173_1`). On one, it's the segments either side.
+    const localAt = (pos: { index: number; t: number }): number[] => {
+      const i = pos.index;
+      const length = dist[i + 1] - dist[i];
+      const segments = [i];
+      if (pos.t * length <= endEpsilon && i > 0) segments.push(i - 1);
+      if ((1 - pos.t) * length <= endEpsilon && i + 2 < source.length) segments.push(i + 1);
+      const long = segments.filter(k => dist[k + 1] - dist[k] > endEpsilon);
+      const dirs = (long.length ? long : segments.filter(k => dist[k + 1] > dist[k]))   // (a segment with no length has no direction)
+        .map(k => vecAngle(source[k], source[k + 1]));
+      return dirs.length ? dirs : [vecAngle(source[i], source[i + 1])];
+    };
+
     // Where OSM data isn't loaded all along the line, it can't be triaged yet. The stretches the user
     // already accepted or ignored still drop out (e.g. right after a session is restored), so what's
     // left of the line is its runs, and accepting it doesn't add the accepted stretches again.
     // Slivers are dropped as they are for a triaged line, below.
+    // Its samples are `unknown`, so the debug layer shows where it would be tested, and that it isn't yet.
     if (!this._isLoaded(samples.map(sample => sample.coord))) {
       const acted = rapid.actedRanges(dataID);
-      if (!acted.length) {
-        return { dataID: dataID, status: 'unknown', partial: false, candidates: [] };
-      }
-
       const total = dist.at(-1)!;
       const runs: LineRun[] = [];
-      for (const span of subtractRanges([0, 1], acted)) {
+      for (const span of (acted.length ? subtractRanges([0, 1], acted) : [])) {
         if ((span[1] - span[0]) * sourceMeters < spacing) continue;
         const start = geomPositionAlong(source, dist, span[0] * total);
         const end = geomPositionAlong(source, dist, span[1] * total);
         const coords = subLine(source, start, end).map(coord => projWorldToWgs84(coord));
         runs.push({ status: 'unknown', range: span, coords: coords });
       }
+
+      const unknownSamples: SampleMatch[] = samples.map(sample => {
+        const at = (total > 0) ? distOf(sample) / total : 0;
+        return {
+          coord: sample.coord,
+          status: 'unknown',
+          entityIDs: [],
+          wayIDs: [],
+          headings: active.every(isStubFor) ? [] : localAt(sample),
+          acted: (acted.length > 0 && !runs.some(run => at >= run.range[0] && at <= run.range[1])) || undefined
+        };
+      });
+
+      if (!acted.length) {
+        return { dataID: dataID, status: 'unknown', partial: false, candidates: [], samples: unknownSamples, queryRadius: queryR };
+      }
       this._makePieces(datum, runs, sourceMeters);
-      return { dataID: dataID, status: 'unknown', partial: false, candidates: [], runs: runs };
+      return { dataID: dataID, status: 'unknown', partial: false, candidates: [], samples: unknownSamples, queryRadius: queryR, runs: runs };
     }
 
     // A line with no length (its points are all in one place) has no stretches to cut it into.
@@ -1456,10 +1490,6 @@ export class ConflationSystem extends AbstractSystem {
       };
     };
 
-    // Whether the line is a stub for a rule: too short to have a direction (see `hitsAt`), shorter than
-    // `STUB_METERS`, or than the rule's `sameDist` if that's smaller still.
-    const isStubFor = (rule: ConflationRule): boolean => sourceMeters < Math.min(rule.sameDist, STUB_METERS);
-
     // How bendy the line is around a distance along it: the most that the directions of two of its
     // segments differ, among the segments within half a window either side, in degrees (0–90).
     const bendAt = (d: number): number => {
@@ -1476,23 +1506,6 @@ export class ConflationSystem extends AbstractSystem {
         }
       }
       return bend;
-    };
-
-    // The directions of the line's own segments at a position: the one it's on, or both where it's on
-    // a vertex (within the precision that boundaries are found to).
-    // A segment no longer than that precision says nothing about the line's direction, so it counts
-    // only if there's nothing else: data has them, like an 8 mm segment due east at the end of a
-    // sidewalk that heads southwest (Albany, `17173_1`). On one, it's the segments either side.
-    const localAt = (pos: { index: number; t: number }): number[] => {
-      const i = pos.index;
-      const length = dist[i + 1] - dist[i];
-      const segments = [i];
-      if (pos.t * length <= endEpsilon && i > 0) segments.push(i - 1);
-      if ((1 - pos.t) * length <= endEpsilon && i + 2 < source.length) segments.push(i + 1);
-      const long = segments.filter(k => dist[k + 1] - dist[k] > endEpsilon);
-      const dirs = (long.length ? long : segments.filter(k => dist[k + 1] > dist[k]))   // (a segment with no length has no direction)
-        .map(k => vecAngle(source[k], source[k + 1]));
-      return dirs.length ? dirs : [vecAngle(source[i], source[i + 1])];
     };
 
     // What an end of the line would join, within `END_JOIN_METERS` and at any angle: a line that it
@@ -2075,7 +2088,8 @@ export class ConflationSystem extends AbstractSystem {
     // Everywhere it looks must be loaded: a target just over a tile's edge counts too.
     const corners: Vec2[] = [[box.minX, box.minY], [box.maxX, box.minY], [box.maxX, box.maxY], [box.minX, box.maxY]];
     if (!this._isLoaded([point, ...corners])) {
-      return { dataID: dataID, status: 'unknown', partial: false, candidates: [] };
+      // (With how far it would look, so the debug layer shows it, gray.)
+      return { dataID: dataID, status: 'unknown', partial: false, candidates: [], queryRadius: queryR - geoMetersToWorld(REACH_MARGIN_METERS, loc[1]) };
     }
     if (!active.length) {
       return { dataID: dataID, status: 'unmatched', partial: false, candidates: [] };

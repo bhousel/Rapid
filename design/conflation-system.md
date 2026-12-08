@@ -168,6 +168,10 @@ What the user already accepted or ignored of a line still drops out, though: wha
 `unknown` runs, each with its own data, so Add doesn't create the accepted stretches again (bug hunt 2,
 item 6; most likely right after a session is restored, before the tiles load).
 
+**Untested features are drawn gray** (Dec 7 2026). An untested line still has its samples, all
+`unknown`, and an untested point its `queryRadius`, so the debug layer shows where they would be
+tested, and that they aren't yet, rather than nothing (an untested area already had its gray marker).
+
 ### Target features
 
 The matcher should compare against *features*, not raw OSM ways. OSM spreads one feature across
