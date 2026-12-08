@@ -345,3 +345,41 @@ describe('geomLineSegments', () => {
 });
 
 
+
+
+describe('geomPointInPolygonTester', () => {
+  // A small seeded random number generator (mulberry32), so a failure can be replayed.
+  function makeRandom(seed) {
+    let a = seed;
+    return () => {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  it('gives the same answers as geomPointInPolygon, for random rings and points (on vertices and edges too)', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const random = makeRandom(seed);
+      const n = 3 + Math.floor(random() * 60);
+      const grid = random() < 0.5;   // (on a grid, many edges are flat, and points land on vertices and edges)
+      const coord = () => grid ? Math.floor(random() * 10) : random() * 10;
+      const ring = [];
+      for (let i = 0; i < n; i++) ring.push([coord(), coord()]);
+      if (random() < 0.5) ring.push(ring[0]);    // closed, or not
+      const isInside = Rapid.geomPointInPolygonTester(ring);
+
+      const points = [...ring, [NaN, 5], [5, NaN], [-1, -1], [11, 11]];
+      for (let i = 0; i < 300; i++) points.push([coord(), grid ? coord() : random() * 12 - 1]);
+      for (const point of points) {
+        assert.equal(isInside(point), Rapid.sdk.geomPointInPolygon(point, ring), `seed ${seed}: ${point}`);
+      }
+    }
+  });
+
+  it('says no for a ring that goes nowhere up or down, or has no points', () => {
+    assert.equal(Rapid.geomPointInPolygonTester([[0, 1], [5, 1], [9, 1]])([4, 1]), false);
+    assert.equal(Rapid.geomPointInPolygonTester([])([0, 0]), false);
+  });
+});

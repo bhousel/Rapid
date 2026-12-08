@@ -951,6 +951,15 @@ Seattle's draw calls.
 - **Decided (Bryan, Nov 22 and 23):** Clipper2 and not code of our own, since the cleanup is a sweep
   over all the edges, which is what Clipper is. `clipper2-wasm` is twice as fast, but not at the
   cost of relaxing the CSP (`'wasm-unsafe-eval'`) now.
+- **The middle is shrunk from a simplified outline** (Dec 8 2026): without the detail finer than an
+  eighth of the width (Douglas-Peucker, measured to the segment: Clipper's own `simplifyPaths`
+  drops long spikes), so the band's inside edge is within that of where it would be, and its
+  outside edge is still the outline. Shrinking a detailed outline makes an arc at every point, and
+  the arcs all cross: the band of a forest traced tree by tree (Rugkrog in Denmark, r9152605,
+  10,000 points, 165 rings) took 230 to 1,300 ms, more the further out, and was worked out again at
+  every zoom. It takes 30 to 40 ms now, at any zoom. Its small clearings, which simplify to nothing,
+  are their extreme points, so the band still goes around them. Zooming in and out there went from
+  56 frames in 10 s, the worst 1 s, to 589, the worst 67 ms.
 
 **`LineMesh`** draws one stroke mesh at a width, for the lines that aren't in a batch: the lasso, and
 a line whose dashes a batch can't draw. `setStroke()` works out a new width in the array it has; dashes are a

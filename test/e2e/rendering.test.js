@@ -1185,8 +1185,9 @@ test('draws partial fills as bands along the edge, with no stencil mask in any a
         const hitsMiddle = feature.hitTest({ x: 0, y: 0 }, world);
         if (isBand) {
           found.banded++;
-          // (The polygon's `inradius` may be 1 short of the truth.)
-          if (hitsMiddle && local.inradius > bandWidth) found.wrong.push(`${feature.id}: a band that fills its middle`);
+          // (The polygon's `inradius` may be 1 short of the truth, and the band's inside edge may be
+          // an eighth of its width further in than the truth: see `geomAreaBand`.)
+          if (hitsMiddle && local.inradius > bandWidth * 9 / 8 + 1) found.wrong.push(`${feature.id}: a band that fills its middle (inradius ${local.inradius.toFixed(1)}, band ${bandWidth.toFixed(1)})`);
           if (local.inradius + 1 < bandWidth) found.wrong.push(`${feature.id}: a band in a polygon with no middle`);
         } else {
           found.whole++;

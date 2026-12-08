@@ -249,6 +249,12 @@ Each answer lives with what it depends on:
     which ring, in what order and direction, depends only on member and node IDs, so that ring
     structure is cached and reused while only coordinates change: a vertex drag re-reads coordinates
     instead of joining again. Today joining is nearly all of the Louvre's 42.7 ms per recompute (V8).
+    Finding each inner ring's outer ring used to be the big cost for a relation with many inner
+    rings: every point of every inner ring was tested against every edge of the outer rings. A
+    forest of 165 rings (Rugkrog in Denmark, r9152605: 3,900 outer and 6,000 inner points) took
+    700 ms a build, and it was built again as each slice of a tile merged (8 s of a load). Each outer
+    ring now sorts its edges into rows once (`geomPointInPolygonTester`), with the same answers, and
+    the build takes 8 to 10 ms (Dec 8 2026).
   - Multipolygons stay computed at commit and rebase: they're drawn every frame, as areas with holes.
   - If other relations still cost too much before composition lands, they can be built on first
     read instead of at commit (index box from the members' boxes) as a stopgap. On shared objects

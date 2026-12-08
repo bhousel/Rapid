@@ -275,3 +275,53 @@ export function geoHasSelfIntersections(nodes: OsmNode[], activeID: EntityID): b
 
   return false;
 }
+
+
+/**
+ * Makes a test of whether points are inside a polygon, for asking about many points. It gives the
+ * same answers as `geomPointInPolygon` (it makes the same test of each edge), and is quicker:
+ * the polygon's edges are sorted into rows once, by how far up and down they reach, and a point
+ * is tested against the edges in its row only. A multipolygon's 6,000 points of inner rings,
+ * tested against its 3,900-point outer ring, took 700 ms one at a time (Rugkrog, r9152605).
+ * @param polygon - The polygon's ring (its last point may repeat its first)
+ * @return The test: `true` if a point is inside the polygon
+ */
+export function geomPointInPolygonTester(polygon: Vec2[]): (point: Vec2) => boolean {
+  const n = polygon.length;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [, y] of polygon) {
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  if (!(maxY > minY)) return () => false;   // (no edge goes up or down: none is ever crossed)
+
+  // An edge counts for a point when the point's y is from its lower end up to (not including) its
+  // upper end, so a row lists every edge that reaches into it.
+  const numRows = Math.max(1, Math.min(n >> 2, 65536));
+  const rowHeight = (maxY - minY) / numRows;
+  const rowOf = (y: number): number => Math.min(numRows - 1, Math.floor((y - minY) / rowHeight));
+  const rows: number[][] = Array.from({ length: numRows }, () => []);
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const yi = polygon[i][1];
+    const yj = polygon[j][1];
+    if (yi === yj) continue;   // (flat: never crossed)
+    const last = rowOf(Math.max(yi, yj));
+    for (let r = rowOf(Math.min(yi, yj)); r <= last; r++) {
+      rows[r].push(i);
+    }
+  }
+
+  return (point: Vec2): boolean => {
+    const [x, y] = point;
+    if (!(y >= minY && y < maxY)) return false;
+    let inside = false;
+    for (const i of rows[rowOf(y)]) {
+      const [xi, yi] = polygon[i];
+      const [xj, yj] = polygon[i === 0 ? n - 1 : i - 1];
+      const intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  };
+}

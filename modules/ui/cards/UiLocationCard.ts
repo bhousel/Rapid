@@ -10,6 +10,7 @@ import type { D3Selection } from 'd3-selection';
 
 /**
  * `UiLocationCard` shows the coordinates and reverse-geocoded place name at the mouse location.
+ * The place under the mouse changes when the mouse moves, and also when the map moves under it.
  */
 export class UiLocationCard extends AbstractUiCard {
   public id: string;
@@ -17,6 +18,7 @@ export class UiLocationCard extends AbstractUiCard {
   protected _currLocation: string | null;
   protected _keys: string[] | null;
   public rerender: () => void;
+  protected _deferredRerender: () => void;
   protected _deferredUpdateLocation: (loc: any) => void;
 
 
@@ -27,7 +29,8 @@ export class UiLocationCard extends AbstractUiCard {
     super(context);
     this.id = 'location';
 
-    const eventManager = context.systems.gfx!.eventManager!;
+    const gfx = context.systems.gfx!;
+    const eventManager = gfx.eventManager!;
     const l10n = context.systems.l10n!;
     const scheduler = context.systems.scheduler;  // optional
 
@@ -38,6 +41,14 @@ export class UiLocationCard extends AbstractUiCard {
     // (This is also necessary when using `d3-selection.call`)
     this.render = this.render.bind(this);
     this.rerender = () => this.render();
+    this._deferredRerender = () => {
+      // scheduler throttles to no more than 10/sec while the map moves; without it, just rerender
+      if (scheduler) {
+        scheduler.throttle('UiLocationCard-render', this.rerender, { ms: 100 });
+      } else {
+        this.rerender();
+      }
+    };
     this.updateLocation = this.updateLocation.bind(this);
     this._deferredUpdateLocation = (loc) => {
       // scheduler throttles to no more than 1/sec; without it, just update immediately
@@ -51,6 +62,7 @@ export class UiLocationCard extends AbstractUiCard {
 
     // Event listeners
     eventManager.on('pointermove', this.rerender);
+    gfx.on('move', this._deferredRerender);   // (the map moved under the mouse)
     l10n.on('localechange', this._setupKeybinding);
 
     this._setupKeybinding();
