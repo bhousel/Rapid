@@ -61,6 +61,11 @@ const MAX_WANTED_INFLIGHT = 4;
 const WANTED_EXPIRE_MS = 30 * 1000;
 /** After a wanted tile's request fails, it waits this long (ms) before it's tried again, doubling each time. */
 const WANTED_RETRY_MS = 2 * 1000;
+/**
+ * The deepest zoom that a tile with too many nodes for one call is split down to (see `_denseTiles`).
+ * A zoom-20 tile is about 40 m across at the equator.
+ */
+const MAX_SPLIT_ZOOM = 20;
 
 
 /** Properties specific to OSM note markers */
@@ -210,6 +215,11 @@ export class OsmService extends AbstractSystem {
   protected _wanted: Map<RequestID, WantedTile>;
   /** The requests for wanted tiles that are in flight: a change of view doesn't abort these */
   protected _wantedInflight: Set<RequestID>;
+  /**
+   * The tiles that hold more nodes than the API returns in one call (it answers 400, "You requested
+   * too many nodes"). Each is loaded as its four children instead, and so on down to `MAX_SPLIT_ZOOM`.
+   */
+  protected _denseTiles: Set<TileID>;
   /** Cache for note loading state */
   protected _noteCache: NoteCache;
   /** Cache for user data */
@@ -265,6 +275,7 @@ export class OsmService extends AbstractSystem {
     this._tileCache = {} as TileCache;
     this._wanted = new Map<RequestID, WantedTile>();
     this._wantedInflight = new Set<RequestID>();
+    this._denseTiles = new Set<TileID>();
     this._noteCache = {} as NoteCache;
     this._userCache = {} as UserCache;
     this._changeset = {};
@@ -406,6 +417,7 @@ export class OsmService extends AbstractSystem {
     this._tileCache = { lastv: null };
     this._wanted.clear();
     this._wantedInflight.clear();
+    this._denseTiles.clear();
     this._noteCache = { lastv: null, toLoad: new Set<string>(), closed: {} };
     this._userCache = { toLoad: new Set<string>(), user: {} };
     this._changeset = {};
@@ -614,6 +626,14 @@ export class OsmService extends AbstractSystem {
 
         if (!env.ok) {
           const { status, statusText, message, body } = env;
+
+          // 400 Bad Request, because the area holds more nodes than one call returns ("You requested
+          // too many nodes (limit is 50000)"). Nothing is wrong with the user's credentials or with
+          // the API: the caller should ask for smaller areas (see `loadTile`).
+          if (status === 400 && /too many nodes/i.test(body ?? '')) {
+            callback?.({ message, status, statusText, tooManyNodes: true });
+            return;
+          }
 
           // 400 Bad Request, 401 Unauthorized, 403 Forbidden (while logged in)
           // An issue has occurred with the user's credentials.
@@ -1761,7 +1781,9 @@ export class OsmService extends AbstractSystem {
     cache.lastv = viewport.v;
 
     // Determine the tiles needed to cover the view..
-    const tiles = (this._tiler.zoomRange(this._tileZoom) as Tiler).getTiles(viewport).tiles;
+    // (A tile with too many nodes for one call is its children, see `_denseTiles`.)
+    const tiles = (this._tiler.zoomRange(this._tileZoom) as Tiler).getTiles(viewport).tiles
+      .flatMap(tile => this._leafTiles(tile));
 
     // Abort inflight requests that are no longer needed..
     // (Not the wanted tiles: something needs them, wherever the view is.)
@@ -1794,9 +1816,17 @@ export class OsmService extends AbstractSystem {
     const locations = context.systems.locations;
     const network = context.systems.network!;
 
+    // A tile with too many nodes for one call is loaded as its children.
+    if (this._denseTiles.has(tile.id)) {
+      for (const child of this._childTiles(tile)) {
+        this.loadTile(child, callback);
+      }
+      return;
+    }
+
     const tileID = tile.id;
     const prefix = `osm-data-tile`;
-    const requestID = `${prefix}-${tileID}`;
+    const requestID: RequestID = `${prefix}-${tileID}`;
     if (network.isCompleted(requestID) || network.isInflight(requestID)) return;
 
     if (locations) {
@@ -1812,6 +1842,33 @@ export class OsmService extends AbstractSystem {
 
     const done = (err: any, results?: ParserResult): void => {
       const wasWanted = this._wantedInflight.delete(requestID);
+
+      // Too many nodes for one call: its four children are loaded instead (and theirs, if need be).
+      // They take its place on the wanted list, or are loaded now if it was one of the view's tiles.
+      // (Not deeper than `MAX_SPLIT_ZOOM`: there it's an error like any other.)
+      if (err?.tooManyNodes && tile.xyz[2] < MAX_SPLIT_ZOOM) {
+        network.forget(requestID);
+        this._denseTiles.add(tileID);
+        const children = this._childTiles(tile);
+        const wanted = this._wanted.get(requestID);
+        if (wanted) {
+          this._wanted.delete(requestID);
+          for (const child of children) {
+            const childID: RequestID = `${prefix}-${child.id}`;
+            if (!this._wanted.has(childID)) {
+              this._wanted.set(childID, { ...wanted, tile: child, failures: 0, retryAt: 0 });
+            }
+          }
+        }
+        if (!wasWanted) {
+          for (const child of children) {
+            this.loadTile(child, callback);
+          }
+        }
+        this._loadWanted();
+        return;
+      }
+
       if (err) {
         // The settled request was recorded in `completed` by NetworkSystem.
         // Forget it so that errored tiles can be retried later.
@@ -1845,22 +1902,49 @@ export class OsmService extends AbstractSystem {
 
 
   /**
-   * Return a tile that covers the given location.
+   * Return the tile that covers the given location: the tile that's loaded there, which is one of
+   * a dense tile's children (or theirs) where that tile has too many nodes for one call.
    * @param   loc - the search location (WGS84 [lon,lat])
    * @return  Tile object
    */
   public getTileAtLoc(loc: Vec2): Tile {
     const coord = projWgs84ToWorld(loc);
 
-    const z = Math.round(this._tileZoom);
+    let tile = this._tileAtCoord(coord, Math.round(this._tileZoom));
+    while (this._denseTiles.has(tile.id)) {
+      tile = this._tileAtCoord(coord, tile.xyz[2] + 1);
+    }
+    return tile;
+  }
+
+
+  /**
+   * Returns the tile at a zoom that covers a place.
+   * @param   coord - the place, in world coordinates
+   * @param   z - the zoom
+   * @return  Tile object
+   */
+  protected _tileAtCoord(coord: Vec2, z: number): Tile {
     const pow2z = 2 ** z;
     const worldScale = pow2z / WORLD_SIZE;
-    const tileScale = WORLD_SIZE / pow2z;
     const min = 0;
     const max = pow2z - 1;
 
     const x = numClamp(Math.floor(coord[0] * worldScale), min, max);
     const y = numClamp(Math.floor(coord[1] * worldScale), min, max);
+    return this._makeTile(x, y, z);
+  }
+
+
+  /**
+   * Returns the tile at some tile coordinates.
+   * @param   x - the column
+   * @param   y - the row
+   * @param   z - the zoom
+   * @return  Tile object
+   */
+  protected _makeTile(x: number, y: number, z: number): Tile {
+    const tileScale = WORLD_SIZE / (2 ** z);
 
     // The tile bounds in world coordinates
     const tileMin: Vec2 = [x * tileScale, y * tileScale];
@@ -1882,6 +1966,29 @@ export class OsmService extends AbstractSystem {
     };
 
     return tile;
+  }
+
+
+  /**
+   * Returns the four tiles at the next zoom that make up a tile.
+   * @param   tile - the tile
+   * @return  its children
+   */
+  protected _childTiles(tile: Tile): Tile[] {
+    const [x, y, z] = tile.xyz;
+    return [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => this._makeTile(2 * x + i, 2 * y + j, z + 1));
+  }
+
+
+  /**
+   * Returns the tiles that are loaded to cover a tile: the tile itself, or where it has too many
+   * nodes for one call, its children (or theirs).
+   * @param   tile - the tile
+   * @return  the tiles to load
+   */
+  protected _leafTiles(tile: Tile): Tile[] {
+    if (!this._denseTiles.has(tile.id)) return [tile];
+    return this._childTiles(tile).flatMap(child => this._leafTiles(child));
   }
 
 
