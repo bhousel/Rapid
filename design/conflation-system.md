@@ -172,6 +172,23 @@ item 6; most likely right after a session is restored, before the tiles load).
 `unknown`, and an untested point its `queryRadius`, so the debug layer shows where they would be
 tested, and that they aren't yet, rather than nothing (an untested area already had its gray marker).
 
+**Untested features load what they need** (Dec 7 2026). The view's tiles alone left some features
+untested for good: a 3 km trail that clipped 2 m into a tile the user never looked at stayed
+`unknown`, and its Add would have added all of it, unchecked. So a result that isn't tested for want
+of data notes the tiles it's missing, and asks `OsmService` for them (`_loadMissing`), as the
+operations' "not downloaded" checks do. `OsmService` keeps a wanted list: it loads those tiles after
+the view's own, four at a time, nearest the view first, retries one that fails after a while, and
+doesn't abort them when the view moves (`loadTileAtLoc`). A tile on the list that nothing asks for
+again in 30 s is dropped, so `getResult` asks again about once a second while it's drawing an
+untested feature; that way a feature's tiles get loaded even when nothing else is merging.
+- Only while OSM data loads for the view (`Context.canLoadOsmData`, z15 and in).
+- A feature that needs more tiles than the list holds (`OsmService.maxWantedTiles`, 50, a line of
+  20 km or so) asks for none, and is tested once the user has looked along it. Of the 1,939
+  Montgomery County trails, none needs that many (the longest crosses 49 tiles, 99% cross 16 or fewer).
+- Before the wanted list, these tiles went into `NetworkSystem`'s queue with the view's, so they held
+  up the view (it loaded in 2.4–3.2 s at z15 instead of 1.1–2.4 s), and `loadTileAtLoc` dropped
+  requests once more than 50 were queued, an old guard from iD (iD#6417). The list replaces both.
+
 ### Target features
 
 The matcher should compare against *features*, not raw OSM ways. OSM spreads one feature across

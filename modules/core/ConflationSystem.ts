@@ -62,6 +62,8 @@ const MAX_CELLS = 256;
 const MAX_CHANGES = 2000;
 /** A result looks this much further than its rules do (meters), for whatever is right at the limit. */
 const REACH_MARGIN_METERS = 1;
+/** How often (ms) an `unknown` result asks again for the OSM tiles it's missing, while it's being drawn (see `_loadMissing`). */
+const ASK_AGAIN_MS = 1000;
 /** Which OSM geometries count as each kind of geometry named in a rule. */
 const TARGET_GEOMETRY: Record<ConflationGeometry, GeometryType[]> = {
   point: ['point', 'vertex'],
@@ -166,6 +168,10 @@ interface CachedResult {
   acted: Array<[number, number]>;
   /** How many tiles of OSM data had been merged (see `EditSystem.mergedTileCount`): what an `unknown` result waits for */
   tiles: number;
+  /** An `unknown` result: a place on each OSM tile that it's missing (see `_loadMissing`) */
+  missing: Vec2[];
+  /** When it last asked for the tiles it's missing (ms since the epoch) */
+  askedAt: number;
 }
 
 /**
@@ -600,6 +606,8 @@ export class ConflationSystem extends AbstractSystem {
    * is kept when an edit flushes the results.
    */
   protected _kinds: WeakMap<AbstractData, Nullable<Preset>>;
+  /** While a result is computed: a place on each OSM tile that it found missing (see `_isLoaded`) */
+  protected _missing: Map<TileID, Vec2>;
 
 
   /**
@@ -617,6 +625,7 @@ export class ConflationSystem extends AbstractSystem {
     this._arrived = new WeakMap<OsmEntity, number>();
     this._matchers = new WeakMap<ConflationSide, PropMatcher[]>();
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
+    this._missing = new Map<TileID, Vec2>();
   }
 
 
@@ -713,21 +722,33 @@ export class ConflationSystem extends AbstractSystem {
     const cached = cache.get(dataID);
     // (A new version of the feature, with the same ID, is computed again.)
     if (cached?.datum === datum && !this._isStale(cached, dataID)) {
+      // (Something that still needs a tile keeps asking for it: see `OsmService.loadTileAtLoc`.)
+      const now = Date.now();
+      if (cached.missing.length && now - cached.askedAt >= ASK_AGAIN_MS) {
+        cached.askedAt = now;
+        this._loadMissing(cached.missing);
+      }
       return cached.result ?? undefined;
     }
 
     const asOf = this._changeCount;
+    this._missing.clear();
     const result = this._compute(ds, datum);
     // (An `unknown` result is kept too: it holds until another tile of OSM data is merged.)
     const isKnown = !!result && result.status !== 'unknown';
+    const missing = (result?.status === 'unknown') ? [...this._missing.values()] : [];
+    this._missing.clear();
     cache.set(dataID, {
       datum: datum,
       result: result ?? null,
       asOf: asOf,
       cells: isKnown ? this._cellsOf(ds, datum) : [],
       acted: result ? rapid.actedRanges(dataID) : [],
-      tiles: editor.mergedTileCount
+      tiles: editor.mergedTileCount,
+      missing: missing,
+      askedAt: Date.now()
     });
+    this._loadMissing(missing);
 
     // The pieces that the line was drawn as before, and isn't now, go.
     const oldIDs = (cached?.result?.runs ?? []).map(run => run.datum?.id).filter(Boolean) as string[];
@@ -1147,6 +1168,9 @@ export class ConflationSystem extends AbstractSystem {
    * merged a while after its request completes, and until then nothing there can be called new
    * (see `EditSystem.isDataMergedAt`).
    * Without an OSM service (tests, or a build without one), whatever is in the graph is all there is.
+   * Where it isn't, the tiles that are missing are noted, for `getResult` to ask for (see `_loadMissing`).
+   * A feature that needs more tiles than `OsmService.maxWantedTiles` notes none: it's tested once
+   * the user has looked along it.
    * @param coords - World coordinates
    * @return `true` if loaded at all of them
    */
@@ -1156,7 +1180,43 @@ export class ConflationSystem extends AbstractSystem {
     const osm = context.services.osm;
 
     if (!osm) return true;
-    return editor.isDataMergedAt(coords);
+    if (editor.isDataMergedAt(coords)) return true;
+
+    const missing = new Map<TileID, Vec2>();   // a place on each tile that's missing, by tile ID
+    for (const coord of coords) {
+      if (editor.isDataMergedAt([coord])) continue;
+      const tile = osm.getTileAtLoc(projWorldToWgs84(coord));
+      if (missing.has(tile.id)) continue;
+      missing.set(tile.id, tile.wgs84Extent.center());
+      if (this._missing.size + missing.size > osm.maxWantedTiles) {
+        this._missing.clear();
+        return false;
+      }
+    }
+    for (const [tileID, loc] of missing) {
+      this._missing.set(tileID, loc);
+    }
+    return false;
+  }
+
+
+  /**
+   * Asks for the OSM tiles that a feature can't be tested without, outside of the view's own tiles
+   * (a long line, or one that clips the corner of a tile the user never looked at), as the
+   * operations' "not downloaded" checks do. `OsmService` loads them after the view's tiles.
+   * Only while OSM data loads for the view: not zoomed out, where that would be too many requests.
+   * The result is asked again when a tile is merged (see `_isStale`). Until then, `getResult` asks
+   * for the tiles again now and then, while the feature is drawn, so they stay on the wanted list.
+   * @param locs - A place on each tile, WGS84 [lon, lat]
+   */
+  protected _loadMissing(locs: Vec2[]): void {
+    const context = this.context;
+
+    if (!locs.length || context.inIntro || !context.canLoadOsmData()) return;
+
+    for (const loc of locs) {
+      context.loadTileAtLoc(loc);
+    }
   }
 
 

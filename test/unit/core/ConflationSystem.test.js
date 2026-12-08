@@ -207,8 +207,18 @@ describe('ConflationSystem', () => {
 
   // Says that there is an OSM service to download from. Then OSM data counts as loaded only where
   // a tile of it has been merged into the editor (see `tileMerged`): nowhere, to begin with.
+  // An OSM service whose tiles are 100 m squares, with ids from where they are
   function withOsmService() {
-    context.services.osm = { isDataLoaded: () => false };   // (what the validators ask, when a line is accepted)
+    context.services.osm = {
+      isDataLoaded: () => false,   // (what the validators ask, when a line is accepted)
+      maxWantedTiles: 50,
+      getTileAtLoc: wgs84 => {
+        const [x, y] = [100, 100].map((size, i) => Math.floor((i ? Rapid.sdk.geoLatToMeters(wgs84[1] - ORIGIN[1]) : Rapid.sdk.geoLonToMeters(wgs84[0] - ORIGIN[0], ORIGIN[1])) / size));
+        const min = loc(100 * x, 100 * y);
+        const max = loc(100 * (x + 1), 100 * (y + 1));
+        return { id: `${x},${y}`, wgs84Extent: new Rapid.sdk.Extent(min, max) };
+      }
+    };
   }
 
   // Says that a tile of OSM data covering some [x, y] positions has been downloaded and merged.
@@ -2231,6 +2241,90 @@ describe('ConflationSystem', () => {
       const result = conflation.getResult(ds, point('p', [0, 0], {}));
       assert.strictEqual(result.status, 'unknown');
       assert.closeTo(result.queryRadius / Rapid.geoMetersToWorld(1, ORIGIN[1]), 10, 1e-6);
+    });
+
+    describe('loading the OSM data that a feature needs', () => {
+      let loaded;
+
+      function withTileLoading() {
+        withOsmService();
+        context.canLoadOsmData = () => true;
+        loaded = [];
+        context.loadTileAtLoc = wgs84 => loaded.push(context.services.osm.getTileAtLoc(wgs84).id);
+      }
+
+      it('asks for each tile under a line that is missing, once', () => {
+        enable([lineRule()]);
+        const a = feature('a', [[10, 50], [290, 50]], SIDEWALK);   // across three tiles
+        withTileLoading();
+        tileMerged([[100, 0], [199, 99]]);                          // the middle one is here
+
+        assert.strictEqual(conflation.getResult(ds, a).status, 'unknown');
+        assert.sameMembers(loaded, ['0,0', '2,0']);
+      });
+
+      it('asks for the tiles around a point, as far as it looks', () => {
+        enable([{ source: { geometry: 'point' }, target: { geometry: 'point' }, sameDist: 10 }]);
+        withTileLoading();
+        conflation.getResult(ds, point('p', [95, 50], {}));
+        assert.sameMembers(loaded, ['0,0', '1,0']);
+      });
+
+      it('asks again now and then, while the result is drawn', () => {
+        enable([lineRule()]);
+        const a = feature('a', [[10, 50], [90, 50]], SIDEWALK);
+        withTileLoading();
+        conflation.getResult(ds, a);
+        conflation.getResult(ds, a);
+        assert.deepEqual(loaded, ['0,0'], 'not again right away');
+
+        const realNow = Date.now;
+        try {
+          Date.now = () => realNow() + 1000;
+          conflation.getResult(ds, a);
+        } finally {
+          Date.now = realNow;
+        }
+        assert.deepEqual(loaded, ['0,0', '0,0']);
+      });
+
+      it('asks for nothing while OSM data does not load for the view, and asks once it does', () => {
+        enable([lineRule()]);
+        const a = feature('a', [[10, 50], [290, 50]], SIDEWALK);
+        withTileLoading();
+        context.canLoadOsmData = () => false;   // (zoomed out)
+        conflation.getResult(ds, a);
+        assert.deepEqual(loaded, []);
+
+        context.canLoadOsmData = () => true;    // (zoomed in, with nothing new merged meanwhile)
+        const realNow = Date.now;
+        try {
+          Date.now = () => realNow() + 1000;
+          conflation.getResult(ds, a);
+        } finally {
+          Date.now = realNow;
+        }
+        assert.sameMembers(loaded, ['0,0', '1,0', '2,0']);
+      });
+
+      it('asks for nothing for a feature that needs more tiles than the OSM service would keep', () => {
+        enable([lineRule()]);
+        withTileLoading();
+        conflation.getResult(ds, feature('a', [[10, 50], [6000, 50]], SIDEWALK));   // 60 tiles
+        assert.deepEqual(loaded, []);
+      });
+
+      it('asks for nothing once the tiles are merged', () => {
+        enable([lineRule()]);
+        const a = feature('a', [[10, 50], [90, 50]], SIDEWALK);
+        withTileLoading();
+        conflation.getResult(ds, a);
+        loaded = [];
+        return tileMerged([[0, 0], [99, 99]]).then(() => {
+          assert.notStrictEqual(conflation.getResult(ds, a).status, 'unknown');
+          assert.deepEqual(loaded, []);
+        });
+      });
     });
 
     it('drops a sliver left over by what the user acted on, while OSM data is not loaded', () => {

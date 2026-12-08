@@ -2,7 +2,7 @@ import { select } from 'd3-selection';
 import { Viewport } from '@rapid-sdk/math';
 import { AbstractSystem } from './core/AbstractSystem.ts';
 
-import type { TransformProps } from '@rapid-sdk/math';
+import type { TransformProps, Vec2 } from '@rapid-sdk/math';
 import type { Context } from './Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { Systems } from './core/types.ts';
@@ -185,6 +185,16 @@ export class MockContext {
     const num = (this.sequences[which] || 0) + 1;
     return this.sequences[which] = num;
   }
+  /**
+   * Stub: OSM data never loads in tests (they merge what they need themselves).
+   * @return  `false`
+   */
+  public canLoadOsmData(): boolean   { return false; }
+  /**
+   * Stub OSM tile loader that does nothing.
+   * @param _loc - The location whose tile would be loaded
+   */
+  public loadTileAtLoc(_loc: Vec2): void {}
 }
 
 

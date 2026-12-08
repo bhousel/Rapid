@@ -490,16 +490,24 @@ export class Context extends EventEmitter {
 
 
   /**
+   * Whether OSM data loads now: there's an OSM service, editing is allowed, and the map is zoomed in
+   * far enough (any further out, the tiles that cover the view would fire off too many API requests).
+   * @return `true` if OSM tiles can be loaded
+   */
+  public canLoadOsmData(): boolean {
+    if (!this.services.osm || !this.editable()) return false;
+    return this.viewport.transform.zoom >= MINZOOM;
+  }
+
+
+  /**
    * Loads OSM tiles for the current viewport.
    * Will only load tiles if zoom level is sufficient and editing is enabled.
    */
   public loadTiles(): void {
     const editor = this.systems.editor;
     const osm = this.services.osm as any;
-    if (!osm || !this.editable()) return;
-
-    const z = this.viewport.transform.zoom;
-    if (z < MINZOOM) return;  // this would fire off too many API requests
+    if (!this.canLoadOsmData()) return;
 
     // (A slice at a time: a tile's merge in one task was a long tick on slow machines.)
     // (With its tile, which the editor records once everything on it is merged.)

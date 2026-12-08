@@ -681,7 +681,9 @@ requests are dispatched in order.
   current view (OSM data) could pass `{ priority: 'high' }` to jump ahead
   of services that are supplementary (photo overlays, QA layers).  For now,
   FIFO ordering is sufficient — the viewport-based abort ensures stale
-  requests are cleaned up quickly.
+  requests are cleaned up quickly.  Requests that must outlive a change of
+  view stay out of the queue until the view's requests are done: OsmService's
+  wanted tiles (`loadTileAtLoc`) go a few at a time, after the view's tiles.
 
 - **Per-host limits are handled by the browser** (typically 6 connections per
   host for HTTP/1.1, unlimited for HTTP/2).  NetworkSystem's limit is a

@@ -50,6 +50,18 @@ function decodePreferenceKey(key: string): string {
  */
 const UPLOAD_TIMEOUT = 5 * 60 * 1000;
 
+/**
+ * The most tiles on the wanted list (see `loadTileAtLoc`). When it's full, the ones furthest from the
+ * view give way. It's also the most that one thing should want at once (see `maxWantedTiles`).
+ */
+const MAX_WANTED_TILES = 50;
+/** How many wanted tiles are requested at a time, while the view's own tiles aren't loading. */
+const MAX_WANTED_INFLIGHT = 4;
+/** A wanted tile that nothing has asked for again in this long (ms) is dropped from the list. */
+const WANTED_EXPIRE_MS = 30 * 1000;
+/** After a wanted tile's request fails, it waits this long (ms) before it's tried again, doubling each time. */
+const WANTED_RETRY_MS = 2 * 1000;
+
 
 /** Properties specific to OSM note markers */
 export interface OsmNoteProps extends MarkerProps {
@@ -82,6 +94,20 @@ interface RateLimitInfo {
   remaining: number;
   /** Elapsed seconds since the rate limit started */
   elapsed: number;
+}
+
+/** A tile that something needs, wherever the view is (see `OsmService.loadTileAtLoc`) */
+interface WantedTile {
+  /** The tile */
+  tile: Tile;
+  /** Called with the tile's data, as `loadTile` does (the latest caller's) */
+  callback: Errback | null;
+  /** When it was last asked for (ms since the epoch) */
+  askedAt: number;
+  /** How many times in a row its request failed */
+  failures: number;
+  /** Not requested again before this time (ms since the epoch), after a failure */
+  retryAt: number;
 }
 
 /** Cache for tile loading state */
@@ -177,6 +203,13 @@ export class OsmService extends AbstractSystem {
   protected _apiroot: string;
   /** Cache for tile loading state */
   protected _tileCache: TileCache;
+  /**
+   * The tiles that something needs, wherever the view is, by request ID: they're loaded after the
+   * view's own tiles, nearest the view first (see `loadTileAtLoc`).
+   */
+  protected _wanted: Map<RequestID, WantedTile>;
+  /** The requests for wanted tiles that are in flight: a change of view doesn't abort these */
+  protected _wantedInflight: Set<RequestID>;
   /** Cache for note loading state */
   protected _noteCache: NoteCache;
   /** Cache for user data */
@@ -230,6 +263,8 @@ export class OsmService extends AbstractSystem {
     this.preferJSON = true;
 
     this._tileCache = {} as TileCache;
+    this._wanted = new Map<RequestID, WantedTile>();
+    this._wantedInflight = new Set<RequestID>();
     this._noteCache = {} as NoteCache;
     this._userCache = {} as UserCache;
     this._changeset = {};
@@ -369,6 +404,8 @@ export class OsmService extends AbstractSystem {
     }
 
     this._tileCache = { lastv: null };
+    this._wanted.clear();
+    this._wantedInflight.clear();
     this._noteCache = { lastv: null, toLoad: new Set<string>(), closed: {} };
     this._userCache = { toLoad: new Set<string>(), user: {} };
     this._changeset = {};
@@ -1727,9 +1764,10 @@ export class OsmService extends AbstractSystem {
     const tiles = (this._tiler.zoomRange(this._tileZoom) as Tiler).getTiles(viewport).tiles;
 
     // Abort inflight requests that are no longer needed..
+    // (Not the wanted tiles: something needs them, wherever the view is.)
     const prefix = `osm-data-tile`;
     const neededIDs = new Set<RequestID>(tiles.map(tile => `${prefix}-${tile.id}`));
-    network.abortMatching(id => id.startsWith(prefix) && !neededIDs.has(id));
+    network.abortMatching(id => id.startsWith(prefix) && !neededIDs.has(id) && !this._wantedInflight.has(id));
 
     // Issue new requests..
     for (const tile of tiles) {
@@ -1773,11 +1811,19 @@ export class OsmService extends AbstractSystem {
     }
 
     const done = (err: any, results?: ParserResult): void => {
+      const wasWanted = this._wantedInflight.delete(requestID);
       if (err) {
         // The settled request was recorded in `completed` by NetworkSystem.
         // Forget it so that errored tiles can be retried later.
         network.forget(requestID);
+        // A wanted tile waits a while before it's tried again (an aborted one doesn't).
+        const wanted = this._wanted.get(requestID);
+        if (wasWanted && wanted && err?.name !== 'AbortError') {
+          wanted.retryAt = Date.now() + WANTED_RETRY_MS * (2 ** wanted.failures);
+          wanted.failures++;
+        }
       } else {
+        this._wanted.delete(requestID);
         // (The tile's entities reach the map when they're merged: `MapSystem` hears `merge`.)
         gfx?.requestFrame();
       }
@@ -1785,6 +1831,8 @@ export class OsmService extends AbstractSystem {
       if (callback) {
         callback(err, Object.assign({}, results, { tile: tile }));
       }
+
+      this._loadWanted();   // (the view's tiles may be done now, or a wanted one made room)
     };
 
     // Only the entities: the response also has its `bounds`, which isn't an entity.
@@ -1857,27 +1905,128 @@ export class OsmService extends AbstractSystem {
 
 
   /**
-   * Queue loading the tile that covers the given `loc`.
+   * The most tiles that the wanted list holds (see `loadTileAtLoc`). Something that needs more
+   * than this at once shouldn't ask for them: the ones furthest from the view would give way to the
+   * others, and it would never have them all.
+   * @return The number of tiles
+   * @readonly
+   */
+  public get maxWantedTiles(): number {
+    return MAX_WANTED_TILES;
+  }
+
+
+  /**
+   * Asks for the tile that covers the given `loc`, wherever the view is. The operations ask for the
+   * tiles under what they'd change, and conflation for the tiles under a feature it can't test yet.
+   * The tile goes on the wanted list, and is loaded after the view's own tiles, a few at a time,
+   * nearest the view first. A change of view doesn't abort it, and a failed request is tried again
+   * a while later.
+   * Something that still needs the tile should keep asking for it: one that nothing has asked for
+   * in `WANTED_EXPIRE_MS` is dropped from the list, and so is the furthest from the view when the
+   * list is full (see `maxWantedTiles`).
    * @param   loc - the search location (WGS84 [lon,lat])
-   * @param   callback - errback-style callback function to call with results
+   * @param   callback - errback-style callback function to call with results, if this request loads the tile
    */
   public loadTileAtLoc(loc: Vec2, callback?: Errback | null): void {
-    if (this._paused || this.getRateLimit()) {
+    if (this._paused) {
       callback?.(null, { data: [] });
       return;
     }
 
-    // Back off if the queue is filling up.. re iD#6417
-    // (Currently `loadTileAtLoc` requests are considered low priority - used by operations to
-    // let users safely edit geometries which extend to unloaded tiles.  We can drop some.)
     const network = this.context.systems.network!;
-    if (network.numQueued > 50) {
-      callback?.(null, { data: [] });
-      return;
-    }
 
     const tile = this.getTileAtLoc(loc);
-    this.loadTile(tile, callback);
+    const requestID: RequestID = `osm-data-tile-${tile.id}`;
+    if (network.isCompleted(requestID)) return;
+
+    const now = Date.now();
+    const wanted = this._wanted.get(requestID);
+    if (wanted) {
+      wanted.askedAt = now;
+      wanted.callback = callback ?? wanted.callback;
+    } else {
+      if (this._wanted.size >= MAX_WANTED_TILES && !this._makeRoomFor(tile)) return;
+      this._wanted.set(requestID, { tile: tile, callback: callback ?? null, askedAt: now, failures: 0, retryAt: 0 });
+    }
+    this._loadWanted();
+  }
+
+
+  /**
+   * Makes room on the full wanted list for a tile, by dropping the one furthest from the view, if
+   * it's further than this one (and its request isn't in flight).
+   * @param   tile - the tile that wants a place on the list
+   * @return  `true` if there's room for it now
+   */
+  protected _makeRoomFor(tile: Tile): boolean {
+    let furthestID: RequestID | null = null;
+    let furthest = this._distanceFromView(tile);
+    for (const [requestID, wanted] of this._wanted) {
+      if (this._wantedInflight.has(requestID)) continue;
+      const d = this._distanceFromView(wanted.tile);
+      if (d > furthest) {
+        furthest = d;
+        furthestID = requestID;
+      }
+    }
+    if (!furthestID) return false;
+    this._wanted.delete(furthestID);
+    return true;
+  }
+
+
+  /**
+   * How far a tile is from the middle of the view, for ordering tiles by it.
+   * @param   tile - the tile
+   * @return  the squared distance between their centers, in world units
+   */
+  protected _distanceFromView(tile: Tile): number {
+    const [x, y] = tile.worldExtent.center();
+    const [cx, cy] = projWgs84ToWorld(this.context.viewport.centerLoc());
+    return (x - cx) ** 2 + (y - cy) ** 2;
+  }
+
+
+  /**
+   * Requests the wanted tiles that are due, nearest the view first, up to `MAX_WANTED_INFLIGHT` at
+   * a time. Nothing goes while the view's own tiles are loading: they come first.
+   * Drops the tiles that are loaded meanwhile (by the view), and the ones that nothing has asked
+   * for in `WANTED_EXPIRE_MS`.
+   */
+  protected _loadWanted(): void {
+    if (this._paused || this.getRateLimit() || !this._wanted.size) return;
+    if (this._wantedInflight.size >= MAX_WANTED_INFLIGHT) return;
+
+    const context = this.context;
+    const network = context.systems.network!;
+
+    const prefix = `osm-data-tile`;
+    if (network.hasMatching(id => id.startsWith(prefix) && !this._wantedInflight.has(id))) return;   // the view's tiles first
+
+    const now = Date.now();
+    const due: WantedTile[] = [];
+    for (const [requestID, wanted] of this._wanted) {
+      if (network.isCompleted(requestID) || now - wanted.askedAt > WANTED_EXPIRE_MS) {
+        if (!this._wantedInflight.has(requestID)) this._wanted.delete(requestID);
+      } else if (!this._wantedInflight.has(requestID) && wanted.retryAt <= now) {
+        due.push(wanted);
+      }
+    }
+    if (!due.length) return;
+
+    due.sort((a, b) => this._distanceFromView(a.tile) - this._distanceFromView(b.tile));
+
+    for (const wanted of due) {
+      if (this._wantedInflight.size >= MAX_WANTED_INFLIGHT) break;
+      const requestID: RequestID = `${prefix}-${wanted.tile.id}`;
+      this._wantedInflight.add(requestID);
+      this.loadTile(wanted.tile, wanted.callback);
+      if (!network.isInflight(requestID)) {   // (it covers a blocked region: nothing to load)
+        this._wantedInflight.delete(requestID);
+        this._wanted.delete(requestID);
+      }
+    }
   }
 
 

@@ -456,6 +456,121 @@ describe('OsmService', () => {
     });
 
 
+    describe('loadTileAtLoc', () => {
+      const HERE = [-74.0444216, 40.6694299];
+      const east = k => [HERE[0] + 0.006 * k, HERE[1]];   // k zoom-16 tiles east of here (0.0055° wide)
+      const mapCalls = () => fetchMock.callHistory.calls().filter(c => /map\.json/.test(c.url));
+      const requestID = loc => `osm-data-tile-${_osm.getTileAtLoc(loc).id}`;
+
+      beforeEach(() => {
+        const v = context.viewport;
+        v.transform.zoom = 20;
+        v.transform.translation = [55212042.434589595, 33248879.510193843];  // -74.0444216, 40.6694299
+        v.dimensions = [64, 64];
+      });
+
+      it('loads a tile outside the view', async () => {
+        fetchMock.route(/map\.json/, sample.mapJSON, { delay: 1 });
+        _osm.loadTileAtLoc(east(3));
+
+        await Bun.sleep(5);  // after all fetches have settled
+        assert.isTrue(_osm.isDataLoaded(east(3)));
+        assert.lengthOf(mapCalls(), 1);
+      });
+
+      it(`doesn't abort a wanted tile when the view moves away`, async () => {
+        fetchMock.route(/map\.json/, sample.mapJSON, { delay: 1 });
+        _osm.loadTileAtLoc(HERE);
+
+        const v = context.viewport;
+        v.transform.translation = [55262042.434589595, 33248879.510193843];   // a different zoom-16 tile
+        _osm.loadTiles();
+
+        await Bun.sleep(5);  // after all fetches have settled
+        assert.isTrue(_osm.isDataLoaded(HERE), 'the wanted tile was loaded');
+      });
+
+      it('waits for the view\'s own tiles', async () => {
+        fetchMock.route(/map\.json/, sample.mapJSON, { delay: 1 });
+        _osm.loadTiles();
+        _osm.loadTileAtLoc(east(3));
+        assert.isFalse(context.systems.network.isInflight(requestID(east(3))), 'not while the view loads');
+
+        await Bun.sleep(10);  // after all fetches have settled
+        assert.isTrue(_osm.isDataLoaded(HERE));
+        assert.isTrue(_osm.isDataLoaded(east(3)), 'then it was loaded');
+      });
+
+      it('loads a few at a time, nearest the view first', async () => {
+        fetchMock.route(/map\.json/, sample.mapJSON, { delay: 1 });
+        _osm.loadTiles();                                       // (the view's tile, so the others wait)
+        for (const k of [4, 6, 1, 5, 3, 2]) _osm.loadTileAtLoc(east(k));
+
+        const network = context.systems.network;
+        await Bun.sleep(2);  // the view's tile has settled, and its `done` sent the wanted ones
+        const inflight = [1, 2, 3, 4, 5, 6].filter(k => network.isInflight(requestID(east(k))));
+        assert.deepEqual(inflight, [1, 2, 3, 4]);
+
+        await Bun.sleep(20);  // after all fetches have settled
+        assert.isTrue([1, 2, 3, 4, 5, 6].every(k => _osm.isDataLoaded(east(k))));
+      });
+
+      it('tries a failed tile again, after a while', async () => {
+        const errResponse = { status: 403, body: 'Forbidden', headers: { 'Content-Type': 'text/plain' } };
+        fetchMock.route(/map\.json/, errResponse, { delay: 1 });
+        _osm.loadTileAtLoc(east(3));
+
+        await Bun.sleep(5);  // after all fetches have settled
+        assert.isFalse(_osm.isDataLoaded(east(3)));
+        _osm.loadTileAtLoc(east(3));   // (asked again right away)
+        assert.lengthOf(mapCalls(), 1, 'not again right away');
+
+        const realNow = Date.now;
+        try {
+          Date.now = () => realNow() + 2001;
+          _osm.loadTileAtLoc(east(3));
+        } finally {
+          Date.now = realNow;
+        }
+        await Bun.sleep(5);  // after all fetches have settled
+        assert.lengthOf(mapCalls(), 2, 'again after a while');
+      });
+
+      it('drops a tile that nothing has asked for again in a while', async () => {
+        fetchMock.route(/map\.json/, sample.mapJSON, { delay: 1 });
+        _osm.loadTiles();                // (the view's tile, so the other one waits)
+        _osm.loadTileAtLoc(east(3));
+
+        const realNow = Date.now;
+        try {
+          Date.now = () => realNow() + 30001;
+          await Bun.sleep(5);           // the view's tile settles meanwhile
+        } finally {
+          Date.now = realNow;
+        }
+        await Bun.sleep(5);
+        assert.isFalse(_osm.isDataLoaded(east(3)));
+        assert.lengthOf(mapCalls(), 1, 'only the view\'s tile');
+      });
+
+      it('makes room for a nearer tile when the list is full, by dropping the furthest', () => {
+        fetchMock.route(/map\.json/, sample.mapJSON, { delay: 1 });
+        _osm.loadTiles();                // (the view's tile, so the others wait)
+        const max = _osm.maxWantedTiles;
+        for (let k = 2; k < max + 2; k++) _osm.loadTileAtLoc(east(k));
+        assert.strictEqual(_osm._wanted.size, max);
+
+        _osm.loadTileAtLoc(east(max + 5));   // further than all of them: no room
+        assert.isFalse(_osm._wanted.has(requestID(east(max + 5))));
+
+        _osm.loadTileAtLoc(east(1));         // nearer: the furthest gives way
+        assert.strictEqual(_osm._wanted.size, max);
+        assert.isTrue(_osm._wanted.has(requestID(east(1))));
+        assert.isFalse(_osm._wanted.has(requestID(east(max + 1))));
+      });
+    });
+
+
     // The OSM API answers 429 to map requests when one address has downloaded too much.
     // Its other calls (capabilities, user details) go on working meanwhile.
     describe('rate limits', () => {
