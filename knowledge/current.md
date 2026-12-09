@@ -1,5 +1,18 @@
 # Current Work
 
+## Fotoshi preview branch
+Native photo-provider work for [Fotoshi integration #14](https://github.com/bhousel/Rapid/issues/14).
+The [integration design](../design/fotoshi-integration.md) compares Mapillary's iD/Rapid boundaries,
+records the feature inventory and the native host adapters. The viewer now reuses
+the hosted iD presentation and mapping tools, rather than the initial minimal UI.
+The hosted preview is available for integration review before merge or release.
+The editor uses the stable Fotoshi-owned gateway at `editors.fotoshi.com`;
+gateway source and tests live in the Fotoshi API repository, not this branch.
+Read/OCR quotas and credentials remain server-side. The viewer bridge is type
+checked, translations use one normal namespace, and provider-only CSS excludes
+unused copied theme tokens. Lifecycle regression tests cover Escape, deferred
+selection, drawing defaults and relocalization while preserving OCR text.
+
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design
 (`backlog/editing.md`). The version is 3.0.0-pre.5 (Dec 7, `package.json` and `Context.ts`); no tag yet.

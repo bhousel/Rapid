@@ -1,0 +1,183 @@
+{
+  "fotoshi": {
+    "ocr": {
+      "read": "Extraire le texte",
+      "select": "Faites glisser un cadre autour du texte",
+      "whole": "Lire la photo entière",
+      "loading": "Lecture de texte…",
+      "result": "Texte de la photo",
+      "copy": "Copier le texte",
+      "copied": "Copié",
+      "retry": "Réessayer",
+      "format": "Formater les horaires d’ouverture",
+      "format_failed": "Impossible de formater les heures d'ouverture.",
+      "close": "Retour à la photo",
+      "empty": "Aucun texte lisible. Essayez une zone plus claire.",
+      "error": "Impossible de lire cette zone. Veuillez réessayer.",
+      "limit": "Limite OCR atteinte. Veuillez réessayer plus tard.",
+      "small": "Sélectionnez une zone plus grande.",
+      "review": "Vérifiez le texte avant de l'utiliser.",
+      "clipboard": "Sélectionnez le texte et copiez-le avec votre clavier."
+    },
+    "title": "Fotoshi",
+    "tooltip": "Photos des contributeurs de Fotoshi",
+    "minzoom_tooltip": "Zoomez pour voir les données et les photos Fotoshi",
+    "hud": {
+      "previous": "◂ Précédent",
+      "previous_title": "Lieu précédent",
+      "next": "Suivant ▸",
+      "next_title": "Le prochain lieu n'est pas encore dans OSM",
+      "layer": "Calque photo",
+      "legend_hide": "Masquer la clé du calque photo",
+      "legend_show": "Que signifient les marqueurs Fotoshi ?",
+      "all_caught_up": "Tous rattrapés ici",
+      "nothing_earlier": "Rien avant"
+    },
+    "legend": {
+      "capture": "Photo et orientation",
+      "osm": "Déjà dans OSM",
+      "fotoshi": "Nouvelles données (Fotoshi)",
+      "overture": "Nouvelles données (Overture/Fotoshi)"
+    },
+    "viewer": {
+      "unavailable": "Photo indisponible",
+      "minimize": "Réduire",
+      "minimize_photo": "Réduire la photo",
+      "enlarge": "Agrandir",
+      "enlarge_photo": "Agrandir la photo",
+      "close": "Fermer",
+      "close_photo": "Fermer la photo",
+      "previous": "Photo précédente (←)",
+      "next": "Photo suivante (→)",
+      "linked_feature": "Objet associé",
+      "linked_osm": "Objet OSM associé",
+      "load_failed": "échec du chargement",
+      "loading": "chargement",
+      "in_osm": "Dans OSM",
+      "fotoshi_place": "Objet Fotoshi",
+      "from_fotoshi": "de Fotoshi",
+      "overture_place": "Lieu Overture",
+      "from_overture": "de Overture",
+      "no_place_linked": "Aucun lieu lié",
+      "no_tags": "Aucun tag pour l'instant sur cette photo",
+      "photo_alt": "photo Fotoshi",
+      "report": "Rapport",
+      "view_on_fotoshi": "Vue sur Fotoshi",
+      "dialog_label": "Visionneuse de photos Fotoshi",
+      "ids": "identifiants",
+      "photo_id": "ID de la photo",
+      "feature_id": "ID de l’objet",
+      "photo_id_copied": "ID de la photo copié",
+      "feature_id_copied": "ID de l’objet copié",
+      "photo_number": "Photo {number}",
+      "photo_type": "Type de photo",
+      "reset_photo_types": "Réinitialiser",
+      "no_matching_photos": "Aucune photo ne correspond",
+      "feature": "Objet",
+      "photo": "Photo"
+    },
+    "photo_types": {
+      "indoor": "Intérieur",
+      "outdoor": "Extérieur",
+      "entrance": "Entrée",
+      "food": "Nourriture",
+      "accessibility": "Accessibilité",
+      "menu": "Menu",
+      "information": "Informations",
+      "construction": "Construction",
+      "unclassified": "Non classé"
+    },
+    "actions": {
+      "link_feature": "Lien vers cette fonctionnalité",
+      "add_anyway": "Ajouter quand même comme nouveau",
+      "next_unmapped": "Suivant non mappé ▸",
+      "loading": "Chargement de la fonctionnalité liée…",
+      "retry_loading": "Réessayer la fonctionnalité de chargement",
+      "load_linked": "Charger la fonctionnalité OSM liée",
+      "attach_photo": "Ajouter l’ID de cette photo à l’objet OSM associé",
+      "attach_place": "Ajouter l’ID Fotoshi à l’objet OSM associé",
+      "has_photo": "ID de la photo ajouté",
+      "photo_exists": "Cet objet comporte déjà un tag de photo Fotoshi. Modifiez le tag manuellement pour remplacer ou ajouter un ID.",
+      "has_place": "ID de l’objet ajouté",
+      "place_annotation": "Ajout de l'ID de fonctionnalité Fotoshi aux balises",
+      "draw_line": "Tracer une ligne dans OSM",
+      "draw_area": "Tracer une zone dans OSM",
+      "add_to_osm": "Ajouter à OSM",
+      "cancel_linking": "Annuler la liaison",
+      "link_title": "Ce lieu est déjà dans OSM — associez-y la photo",
+      "cancel": "Annuler",
+      "link_existing": "Associer à un objet existant"
+    },
+    "notes": {
+      "duplicate": "Ceci est peut-être déjà cartographié : {label} · {distance} à m.",
+      "attached": "Photo d'identité ajoutée à la fonctionnalité. Vous pouvez ajuster les balises dans la barre latérale ou passer au prochain lieu non cartographié.",
+      "added": "Ajouté à la carte. Vous pouvez ajouter des balises supplémentaires dans la barre latérale ou passer au prochain lieu non cartographié.",
+      "load_failed": "iD n'a pas pu charger la fonctionnalité OSM liée. Vérifiez la connexion et réessayez.",
+      "loading": "Chargement de la fonctionnalité OSM liée afin qu'elle puisse être sélectionnée et modifiée.",
+      "already_linked": "Ce lieu est déjà lié à OSM. Chargez la fonctionnalité pour la sélectionner ou la modifier.",
+      "picking": "Cliquez sur l'élément sur la carte pour y associer cette photo. Appuyez sur Esc pour annuler.",
+      "create_point": "Crée un point avec ces balises.",
+      "create_line": "Tracez la ligne sur la carte ; ces balises seront appliquées.",
+      "create_area": "Tracez la zone sur la carte ; ces balises seront appliquées."
+    },
+    "tag_actions": {
+      "add": "Ajouter le tag",
+      "replace": "Remplacer le tag",
+      "applied": "Déjà présent",
+      "copied": "Copié dans le presse-papiers",
+      "copy_failed": "Impossible de copier. Sélectionnez le texte pour le copier manuellement.",
+      "current": "Actuel"
+    },
+    "suggestions": {
+      "title": "Balises possibles de Fotoshi",
+      "button": "Tags Fotoshi",
+      "guidance": "Suggestions expérimentales, sans garantie d’exactitude. Ajoutez un tag seulement si la photo le confirme.",
+      "view_photo": "Voir photo à l'appui",
+      "missing_steps": "Étapes manquantes possibles",
+      "check_step_segment": "Vérifiez la photo et repérez uniquement la section avec des escaliers.",
+      "evidence": "Photo {n} : {text}",
+      "annotation": "Ajout d'une balise possible à partir de Fotoshi"
+    },
+    "overture": {
+      "title": "Tags Overture",
+      "count": {
+        "one": "{n} tag Overture",
+        "other": "{n} tags Overture"
+      },
+      "guidance": "Utilisez des balises lorsque des preuves photographiques les soutiennent.",
+      "address_label": "Adresse",
+      "new_place": "Les balises de contact et de marque sont incluses lorsque vous ajoutez ce lieu à OSM.",
+      "labels": {
+        "gers": "ID GERS",
+        "brand": "Marque",
+        "brand_wikidata": "Marque Wikidata",
+        "website": "Site Web",
+        "phone": "Téléphone",
+        "email": "E-mail",
+        "facebook": "Facebook",
+        "instagram": "Instagram",
+        "twitter": "Twitter/X",
+        "linkedin": "LinkedIn",
+        "youtube": "YouTube",
+        "tiktok": "TikTok"
+      },
+      "annotation": "Utiliser la balise Overture"
+    },
+    "photos": {
+      "title": "photos Fotoshi",
+      "open": "Voir cette photo",
+      "unavailable": "Photo non chargée ici",
+      "offscreen": "?",
+      "offscreen_note": "Certaines photos se trouvent en dehors de la zone chargée. Effectuez un panoramique sur l'entité avec la couche Fotoshi activée pour les voir."
+    },
+    "attach_annotation": "Ajout d'une référence Fotoshi."
+  },
+  "fotoshi_existing": {
+    "title": "Correspondances OSM",
+    "tooltip": "Photos Fotoshi adaptées aux fonctionnalités OSM existantes"
+  },
+  "fotoshi_new": {
+    "title": "Nouveaux lieux",
+    "tooltip": "Fonctionnalités Fotoshi qui ne sont pas encore liées à OSM"
+  }
+}
