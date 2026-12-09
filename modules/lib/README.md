@@ -63,6 +63,7 @@ This module contains a mix of data structures, schema classes, and utility funct
 | `intersection.ts` | Intersection analysis for roads |
 | `lanes.ts` | Lane tagging utilities |
 | `multipolygon.ts` | Multipolygon relation handling |
+| `opening_hours.ts` | Turns the opening hours written on a sign into an `opening_hours` value |
 | `types.ts` | Shared TypeScript type definitions |
 | `index.ts` | Barrel export file |
 

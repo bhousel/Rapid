@@ -24,6 +24,7 @@ Services handle communication with various APIs to fetch map data, imagery, QA i
 |------|-------------|
 | `MapillaryService.ts` | Mapillary street-level imagery and detections (with the Mapillary-JS viewer) |
 | `KartaviewService.ts` | KartaView (OpenStreetCam) imagery |
+| `FotoshiService.ts` | Fotoshi photos of places (shops, signs, menus), with reading text from a photo |
 | `StreetsideService.ts` | Bing Streetside imagery (with the Pannellum panoramic viewer) |
 
 ### QA Services

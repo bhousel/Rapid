@@ -49,7 +49,8 @@ Tests shouldn't depend on live services, or put load on them. `fixtures.js` sort
 - **Live:** the dev server, and the CDN that Rapid's assets come from (`cdn.jsdelivr.net`).
 - **Recorded:** OSM, Overture's catalog, taginfo and a few others are answered from
   [`data/recorded.har`](data/recorded.har), a recording of real responses.
-- **Stubbed:** big responses that no test needs yet get a fixed answer (the Esri dataset catalog).
+- **Stubbed:** big responses that no test needs yet get a fixed answer (the Esri dataset catalog, Fotoshi's
+  photos).
 - **Everything else:** images and map tiles get a transparent pixel. Other requests are aborted, which
   shows up in `consoleErrors`, so a new service gets noticed.
 

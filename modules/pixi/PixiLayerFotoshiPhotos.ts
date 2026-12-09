@@ -1,204 +1,196 @@
 import { AbstractPixiLayer } from './AbstractPixiLayer.ts';
 import { PixiFeaturePoint } from './PixiFeaturePoint.ts';
-import { PixiFeatureLine } from './PixiFeatureLine.ts';
-import { PixiFeaturePolygon } from './PixiFeaturePolygon.ts';
-import { fotoshiPreset } from '../fotoshi/presets.ts';
-import { fotoshiSubjectIsSelected, fotoshiSubjectStyle } from './fotoshi_style.ts';
 
-import type { Extent, Viewport } from '@rapid-sdk/math';
+import type { FotoshiImage } from '../services/FotoshiService.ts';
 import type { MatchedStyle } from '../core/StyleSystem.ts';
 import type { PixiScene } from './PixiScene.ts';
 import type { RenderFrame } from './RenderFrame.ts';
-import type { PixiLayerFotoshiScope } from './PixiLayerFotoshiScope.ts';
-import type { Container } from 'pixi.js';
-import type { FotoshiImage } from '../services/FotoshiService.ts';
-import type { GeometryPart } from '../lib/GeometryPart.ts';
+import type { Extent, Viewport } from '@rapid-sdk/math';
 
-/** Photo markers use the same batched rendering and hit testing as other providers. */
+
+// Fotoshi's tiles are z15, and a view at z14 needs at most 32 of them (see `FotoshiService.loadTiles`).
+const MINZOOM = 14;
+const FOTOSHI_ORANGE = 0xff6e00;
+const SELECTED = 0xffee00;
+
+const MARKERSTYLE: Partial<MatchedStyle> = {
+  marker: { color: FOTOSHI_ORANGE, opacity: 0.8, image: 'mediumCircle' },
+  viewfield: { color: FOTOSHI_ORANGE, opacity: 0.7, image: 'viewfield', angles: [], scale: 1.0 }
+};
+
+
+/**
+ * This class renders the Fotoshi photos: a marker where each was taken, and which way the camera faced.
+ * A photo that Fotoshi has no camera location for is drawn where its place is, without a view cone.
+ */
 export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
-  /** @param scene - Owning Pixi scene */
+
+  /**
+   * @param scene - The Scene that owns this Layer
+   */
   public constructor(scene: PixiScene) {
     super(scene);
     this.id = 'fotoshi';
     this.useBatches = true;
   }
 
-  /** Whether the service is installed. */
-  public get supported(): boolean { return !!this.context.services.fotoshi; }
-  /** Whether this photo layer is enabled. */
-  public get enabled(): boolean { return this._enabled; }
-  /** @param val - Whether to display Fotoshi photos */
+
+  /**
+   * Whether the Layer's service exists
+   * @return `true` if the Fotoshi service is registered
+   */
+  public get supported(): boolean {
+    return !!this.context.services.fotoshi;
+  }
+
+
+  /**
+   * Whether the user has chosen to see the Layer
+   * Make sure to start the service first.
+   * @return `true` if the layer is enabled
+   */
+  public get enabled(): boolean {
+    return this._enabled;
+  }
+  /** Enables or disables this layer; starts the Fotoshi service when enabling.
+   * @param val - `true` to enable the layer, `false` to disable it
+   */
   public set enabled(val: boolean) {
-    val = val && this.supported;
-    if (val === this._enabled) return;
+    if (!this.supported) {
+      val = false;
+    }
+
+    if (val === this._enabled) return;  // no change
     this._enabled = val;
-    const scopes = ['fotoshi-existing', 'fotoshi-new'].map(id => this.scene.layers.get(id) as PixiLayerFotoshiScope | undefined);
-    if (val && scopes.every(scope => scope && !scope.included)) this.scene.enableLayers(['fotoshi-existing', 'fotoshi-new']);
-    this.context.services.fotoshi?.setVisible(val);
-    if (val) this.context.services.fotoshi?.startAsync().then(() => this.gfx.immediateRedraw(this.id));
-  }
 
-  /** @param spatialID - Spatial cache being changed */
-  public override gathersFrom(spatialID: SpatialID): boolean { return ['fotoshi-images', 'fotoshi-places', 'osm'].includes(spatialID); }
-
-  /**
-   * Gather photos only when the cull box or data changes.
-   * @param frame - Current render pass
-   * @param viewport - Geographic viewport
-   */
-  public render(frame: RenderFrame, viewport: Viewport): void {
-    const service = this.context.services.fotoshi;
-    if (!this.enabled || !service?.started || viewport.transform.zoom < 14) return;
-    if (this.scene.layers.get('fotoshi-existing')?.enabled || this.scene.layers.get('fotoshi-new')?.enabled) service.loadTiles();
-    const extents = this._gatherExtents(frame, viewport);
-    if (extents.length) {
-      const showing = this.renderSubjects(frame, viewport, extents);
-      this.renderMarkers(frame, viewport, extents, showing);
+    const fotoshi = this.context.services.fotoshi;
+    if (val && fotoshi) {
+      fotoshi.startAsync()
+        .then(() => this.gfx.immediateRedraw(this.id));
     }
   }
 
-  /**
-   * Render photographed subjects without altering the native OSM layer.
-   * @param frame - Current render pass
-   * @param viewport - Native map viewport
-   * @param extents - Geographic extents requiring work
-   * @return The subject whose camera positions should be shown
-   */
-  public renderSubjects(frame: RenderFrame, viewport: Viewport, extents: Extent[]): Set<string> {
-    const photos = this.context.systems.photos!;
-    const editor = this.context.systems.editor;
-    const schema = this.context.systems.schema;
-    const service = this.context.services.fotoshi!;
-    const parent = this._spatialContainer('streetview', this.id);
-    const ordinary = this._childContainer(parent, 'photos', 0);
-    const places = this._gatherIn(extents, extent => service.getPlaces(extent));
-    const selectedPlace = photos.currPhotoLayerID === this.id && photos.currPhotoID ? service.getImage(photos.currPhotoID)?.props.placeID : null;
-    const activePlace = selectedPlace ?? service.hoveredPlaceID;
-    const showing = new Set<string>(activePlace ? [activePlace] : []);
-    const seen = new Set<string>();
-    for (const place of places) {
-      if (seen.has(place.fid)) continue;
-      seen.add(place.fid);
-      const image = service.getImage(place.preview?.oid ?? place.images?.[0]?.oid ?? '');
-      const marker = service.getPlaceMarker(place.fid);
-      if (!image || !marker) continue;
-      const id = place.osm_type && place.osm_id ? place.osm_type[0] + place.osm_id : null;
-      if (selectedPlace !== place.fid && !this.scene.layers.get(id ? 'fotoshi-existing' : 'fotoshi-new')?.enabled) continue;
-      const graph = editor?.staging.graph;
-      const entity = id ? graph?.hasEntity(id) : undefined;
-      const parts = entity && graph ? graph.geometry(entity).parts : marker.geoms.parts;
-      const preset = id ? (entity && graph ? schema?.match(entity, graph) : null)
-        : fotoshiPreset(schema, { ...place.tags?.secondary, ...place.tags?.primary }, place.loc);
-      const current = selectedPlace === place.fid;
-      const color = current ? 0x57f21e : 0xffd400;
-      for (let i = 0; i < parts.length; i++) {
-        const part = parts[i];
-        if (!part.type) continue;
-        const featureID = this.id + '-place-' + place.fid + '-' + i;
-        let feature = this.features.get(featureID);
-        if (feature && feature.type !== part.type) { feature.destroy(); feature = undefined; }
-        if (!feature) {
-          feature = part.type === 'Polygon' ? new PixiFeaturePolygon(this, featureID)
-            : part.type === 'LineString' ? new PixiFeatureLine(this, featureID) : new PixiFeaturePoint(this, featureID);
-        }
-        feature.data = image;
-        feature.geometry = part;
-        this.syncFeatureClasses(feature);
-        if (feature.hasClass('hover')) showing.add(place.fid);
-        const staleSelection = fotoshiSubjectIsSelected(feature.style, part.type) !== current;
-        if (feature.needsStyle || staleSelection) {
-          feature.style = fotoshiSubjectStyle(part.type, { osm: !!id, circular: !!(entity?.type === 'node' && graph?.parentWays(entity).length) || viewport.transform.zoom < 17,
-            overture: !!place.overture_id, selected: current, icon: preset?.props.icon ?? 'maki-marker' });
-        }
-        this.updateFeature(feature, frame, viewport, ordinary);
-        this.retainFeature(feature, frame);
-        this._renderOutline(frame, viewport, featureID, image, part, ordinary, color);
-      }
-    }
-    return showing;
-  }
 
   /**
-   * Separate native outline colour from the orange partial-fill band.
-   * @param frame - Current pass
-   * @param viewport - Native viewport
-   * @param featureID - Subject feature identity
-   * @param image - Photo used by native hit testing
-   * @param part - Immutable geometry
-   * @param parent - Provider batch container
-   * @param color - Yellow or selected green
+   * Filters the photo markers by the current date range, username, and photo-type settings.
+   * Fotoshi's photos are all flat (not panoramic).
+   * @param markers - all markers
+   * @return markers with filtering applied
    */
-  protected _renderOutline(frame: RenderFrame, viewport: Viewport, featureID: string, image: FotoshiImage, part: GeometryPart, parent: Container, color: number): void {
-    if (part.type !== 'Polygon') return;
-    const id = featureID + '-outline';
-    let outline = this.features.get(id);
-    if (!outline) outline = new PixiFeaturePolygon(this, id);
-    outline.data = image;
-    outline.geometry = part;
-    if (outline.needsStyle || outline.style?.fill?.color !== color) outline.style = { fill: { color, opacity: 0, width: 3, type: 'partial' } };
-    this.updateFeature(outline, frame, viewport, parent);
-    this.retainFeature(outline, frame);
+  public filterMarkers(markers: FotoshiImage[]): FotoshiImage[] {
+    const photos = this.context.systems.photos!;
+    const fromDate = photos.fromDate;
+    const fromTimestamp = fromDate && new Date(fromDate).getTime();
+    const toDate = photos.toDate;
+    const toTimestamp = toDate && new Date(toDate).getTime();
+    const usernames = photos.usernames;
+    const showFlatPhotos = photos.showsPhotoType('flat');
+
+    return markers.filter(marker => {
+      const props = marker.props;
+      if (marker.id === photos.currPhotoID) return true;  // always show current image - Rapid#1512
+      if (!showFlatPhotos) return false;
+
+      if (props.captured_at) {
+        const timestamp = new Date(props.captured_at).getTime();
+        if (fromTimestamp && fromTimestamp > timestamp) return false;
+        if (toTimestamp && toTimestamp < timestamp) return false;
+      }
+
+      if (usernames && !usernames.includes(props.captured_by ?? '')) return false;
+
+      return true;
+    });
   }
 
+
   /**
-   * Keep selected capture markers above their peers at shared coordinates.
-   * @param frame - Current render pass
-   * @param viewport - Native map viewport
-   * @param extents - Geographic extents requiring work
-   * @param showing - Subjects currently open or hovered
+   * Renders the Fotoshi photo markers for this frame.
+   * @param frame - The frame being rendered
+   * @param viewport - Pixi viewport to use for rendering
+   * @param extents - Where to gather the data, in world coordinates (see `_gatherExtents`)
    */
-  public renderMarkers(frame: RenderFrame, viewport: Viewport, extents: Extent[], showing: Set<string>): void {
-    const photos = this.context.systems.photos!;
-    const service = this.context.services.fotoshi!;
-    const parent = this._spatialContainer('streetview', this.id);
-    const ordinary = this._childContainer(parent, 'photos', 0);
-    const selected = this._childContainer(parent, 'selected', 1);
-    const images = this._gatherIn(extents, extent => service.getImages(extent));
-    for (const image of images) {
-      if (!showing.has(image.props.placeID)) continue;
-      const current = photos.currPhotoLayerID === this.id && photos.currPhotoID === image.id;
-      const props = image.props;
-      if (!current) {
-        if (!photos.showsPhotoType('flat')) continue;
-        if (photos.usernames && !photos.usernames.includes(props.captured_by ?? '')) continue;
-        const date = props.captured_at?.slice(0, 10);
-        if (date && photos.fromDate && date < photos.fromDate) continue;
-        if (date && photos.toDate && date > photos.toDate) continue;
-      }
-      const featureID = `${this.id}-photo-${image.id}`;
+  public renderMarkers(frame: RenderFrame, viewport: Viewport, extents: Extent[]): void {
+    const fotoshi = this.context.services.fotoshi;
+    if (!fotoshi?.started) return;
+
+    const parentContainer = this._spatialContainer('streetview', this.id);
+    const markersContainer = this._childContainer(parentContainer, 'markers', 0);
+    let markers = this._gatherIn(extents, extent => fotoshi.getImages(extent));
+    markers = this.filterMarkers(markers);
+
+    for (const d of markers) {
+      const dataID = d.id;
+      const part = d.geoms.parts[0];
+
+      // Check that this part has coordinates and is a Point
+      if (!part.world || part.type !== 'Point') continue;
+
+      const featureID = `${this.layerID}-photo-${dataID}`;
       let feature = this.features.get(featureID);
-      if (!feature) feature = new PixiFeaturePoint(this, featureID);
-      const part = image.geoms.parts[0];
-      if (!part) continue;
-      if (feature.data !== image || feature.geometry !== part) {
-        feature.data = image;
+
+      if (!feature) {
+        feature = new PixiFeaturePoint(this, featureID);
+      }
+
+      if (feature.data !== d || feature.geometry !== part) {   // changed data is a new object
         feature.geometry = part;
+        feature.data = d;
       }
+
       this.syncFeatureClasses(feature);
-      const fuzzy = !props.source.loc || props.source.location_source === 'place';
-      if (fuzzy) {
-        const glowID = featureID + '-fuzzy';
-        let glow = this.features.get(glowID);
-        if (!glow) glow = new PixiFeaturePoint(this, glowID);
-        glow.data = image;
-        glow.geometry = part;
-        const color = current ? 0x4f8b4e : 0xffffff;
-        if (glow.needsStyle || glow.style?.marker?.color !== color) glow.style = { marker: { image: 'glow', size: 30, color, opacity: 0.6 } };
-        this.updateFeature(glow, frame, viewport, current ? selected : ordinary);
-        this.retainFeature(glow, frame);
-      }
-      const cameraMarker = current ? 'rapid-fotoshi-camera-selected' : 'rapid-fotoshi-camera';
-      if (feature.needsStyle || feature.style?.marker?.image !== cameraMarker) {
-        const color = current ? 0x57f21e : 0xffd400;
-        const style: Partial<MatchedStyle> = {
-          marker: { image: cameraMarker, size: 20, color: 0xffffff, opacity: 1 },
-          viewfield: { image: 'viewfield', color, opacity: current ? 0.35 : 0.65, scale: 1,
-            angles: props.source.location_source === 'place' || props.ca === null ? [] : [props.ca] }
-        };
+
+      if (feature.dirty) {
+        // Start with default style, and apply adjustments
+        const style: Partial<MatchedStyle> = structuredClone(MARKERSTYLE);
+        style.viewfield!.angles = d.props.ca === null ? [] : [d.props.ca];  // ca = camera angle
+
+        if (feature.hasClass('selectphoto')) {  // selected photo style
+          style.viewfield!.opacity = 1;
+          style.viewfield!.color = SELECTED;
+          style.viewfield!.scale = 2.0;
+          style.marker!.color = SELECTED;
+        } else if (feature.hasClass('highlightphoto')) {  // highlighted photo style
+          style.viewfield!.opacity = 1;
+          style.viewfield!.color = SELECTED;
+          style.marker!.color = SELECTED;
+        }
+
         feature.style = style;
       }
-      this.updateFeature(feature, frame, viewport, current ? selected : ordinary);
+
+      this.updateFeature(feature, frame, viewport, markersContainer);
       this.retainFeature(feature, frame);
     }
   }
+
+
+  /**
+   * Whether this layer draws data from a spatial cache (see `AbstractPixiLayer.gathersFrom`):
+   * Fotoshi's photos.
+   * @param spatialID - The cache's spatial ID
+   * @return `true` if this layer draws data from it
+   */
+  public override gathersFrom(spatialID: SpatialID): boolean {
+    return spatialID === 'fotoshi-images';
+  }
+
+
+  /**
+   * Render any data we have, and schedule fetching more of it to cover the view
+   * @param frame - The frame being rendered
+   * @param viewport - Pixi viewport to use for rendering
+   */
+  public render(frame: RenderFrame, viewport: Viewport): void {
+    const fotoshi = this.context.services.fotoshi;
+    const viewZoom = viewport.transform.zoom;
+
+    if (!this.enabled || !fotoshi?.started || viewZoom < MINZOOM) return;
+
+    fotoshi.loadTiles();
+    const extents = this._gatherExtents(frame, viewport);
+    if (!extents.length) return;   // only the view moved, inside the cull box the last pass covered
+    this.renderMarkers(frame, viewport, extents);
+  }
+
 }

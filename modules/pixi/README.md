@@ -53,6 +53,7 @@ Rapid uses Pixi.js for hardware-accelerated 2D rendering. The rendering is organ
 | `PixiLayerMapillaryDetections.ts` | Mapillary object detections |
 | `PixiLayerMapillarySigns.ts` | Mapillary traffic signs |
 | `PixiLayerKartaPhotos.ts` | KartaView photo markers and traces |
+| `PixiLayerFotoshiPhotos.ts` | Fotoshi photo markers |
 | `PixiLayerStreetsidePhotos.ts` | Bing Streetside photo markers and traces |
 | `PixiLayerKeepRight.ts` | KeepRight QA issues |
 | `PixiLayerOsmose.ts` | Osmose QA issues |

@@ -154,8 +154,8 @@ export class UiSectionPhotoOverlays extends AbstractUiSection {
       .append('li')
       .attr('class', (d: AbstractPixiLayer) => {
         let classes = `list-item-photos list-item-${d.id}`;
-        if (d.id.includes('-') && photos.photoLayerIDs.includes(d.id.split('-')[0])) {
-          classes += ' indented';   // indent provider sublayers (detections or visibility scopes)
+        if (photos.detectionLayerIDs.includes(d.id)) {
+          classes += ' indented';   // indent the rows for the detections
         }
         return classes;
       });

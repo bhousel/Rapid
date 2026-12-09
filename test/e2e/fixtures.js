@@ -18,7 +18,8 @@ const RECORDED = new RegExp('^https://(' + [
 // Requests answered with a fixed response, because the real one is big and no test needs it yet.
 // To test with the real data, move the host to `RECORDED` and record again.
 const STUBBED = [
-  { url: /^https:\/\/openstreetmap\.maps\.arcgis\.com\/sharing\/rest\/content\/groups\//, json: { results: [], nextStart: -1 } }  // Esri dataset catalog
+  { url: /^https:\/\/openstreetmap\.maps\.arcgis\.com\/sharing\/rest\/content\/groups\//, json: { results: [], nextStart: -1 } },  // Esri dataset catalog
+  { url: /^https:\/\/editors\.fotoshi\.com\/rapid\//, json: { places: [] } }  // Fotoshi's places and photos
 ];
 
 // Images and map tiles from any other host get a transparent pixel.

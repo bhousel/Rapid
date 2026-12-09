@@ -335,7 +335,7 @@ export class PhotoSystem extends AbstractSystem {
    * @readonly
    */
   public get layerIDs(): LayerID[] {
-    return ['streetside', 'mapillary', 'mapillary-detections', 'mapillary-signs', 'kartaview', 'fotoshi', 'fotoshi-existing', 'fotoshi-new'];
+    return ['streetside', 'mapillary', 'mapillary-detections', 'mapillary-signs', 'kartaview', 'fotoshi'];
   }
 
   /**

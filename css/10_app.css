@@ -6180,3 +6180,174 @@ inset reserves space around it to allow the user plenty of space to resize.
   height: 100%;
   object-fit: cover;
 }
+
+
+/* Fotoshi viewer
+   The place's name, the photo, the text read from it, the place's other photos and the
+   attribution are stacked, so nothing covers the photo. */
+.fotoshi-wrapper {
+  display: flex;
+  flex-direction: column;
+  background-color: #000;
+  color: #fff;
+}
+
+.fotoshi-wrapper .photo-footer {
+  position: static;
+  flex: 0 0 auto;
+}
+
+.fotoshi-place {
+  flex: 0 0 auto;
+  padding: 2px 30px 2px 5px;   /* leave room for the viewer's close button */
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: rgba(0, 0, 0, 0.6);
+}
+.fotoshi-place-name {
+  font-weight: bold;
+}
+.fotoshi-place-name:not(:empty) + .fotoshi-place-category:not(:empty)::before {
+  content: ' · ';
+}
+
+.fotoshi-image-frame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  background-image: url(../img/loader-black.gif);
+  background-position: center;
+  background-repeat: no-repeat;
+  cursor: grab;
+}
+
+.fotoshi-image-wrap {
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
+}
+
+.fotoshi-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.photo-controls button.fotoshi-ocr-toggle.active {
+  background: rgba(0, 0, 0, 0.85);
+  color: #ffee00;
+}
+
+
+/* Reading text from the photo */
+.fotoshi-ocr-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.fotoshi-ocr-layer.picking {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.fotoshi-ocr-box {
+  position: absolute;
+  outline: 2px solid #ffee00;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
+}
+
+.fotoshi-ocr-hint {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  bottom: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.65);
+  z-index: 10;
+}
+.fotoshi-ocr-hint button {
+  flex: 0 0 auto;
+  height: auto;
+  padding: 2px 6px;
+}
+
+.fotoshi-ocr-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  gap: 3px;
+  padding: 3px 5px;
+  background: rgba(0, 0, 0, 0.8);
+}
+
+.fotoshi-ocr-header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.fotoshi-ocr-status {
+  flex: 1 1 auto;
+  color: #ccc;
+}
+.fotoshi-ocr-header button {
+  flex: 0 0 auto;
+  height: 20px;
+  width: 20px;
+  padding: 0;
+  background: transparent;
+  color: #ddd;
+}
+
+.fotoshi-ocr-text {
+  height: 5em;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.fotoshi-ocr-actions {
+  display: flex;
+  gap: 3px;
+}
+.fotoshi-ocr-actions button {
+  height: 24px;
+  padding: 0 6px;
+}
+.fotoshi-ocr-actions .fotoshi-ocr-format {
+  flex: 1 1 auto;
+}
+
+
+/* The place's other photos */
+.fotoshi-thumbnails {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 3px;
+  padding: 3px;
+  overflow-x: auto;
+  background: rgba(0, 0, 0, 0.6);
+}
+.fotoshi-thumbnail {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 36px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 2px;
+  background: #222;
+  overflow: hidden;
+}
+.fotoshi-thumbnail.active {
+  border-color: #ffee00;
+}
+.fotoshi-thumbnail img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

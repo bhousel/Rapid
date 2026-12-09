@@ -36,6 +36,7 @@ The root components (sidebar, toolbar, footer, over-map container, etc.) are cre
 | `UiMinimap.ts` | Mini overview map |
 | `UiOvermap.ts` | Container for UI elements that float over the map |
 | `UiPhotoViewer.ts` | Resizable street-level photo viewer |
+| `UiFotoshiOcr.ts` | Reads the text in a box on a Fotoshi photo, in the Fotoshi viewer |
 | `UiProjectLinks.ts` | "Help translate" / "report a bug" links in the footer |
 | `UiScale.ts` | Map scale bar |
 | `UiSidebar.ts` | Main sidebar container |
