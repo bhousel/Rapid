@@ -75,6 +75,39 @@ describe('the data layers', () => {
 });
 
 
+// When the user turns or zooms the photo in the viewer, its view cone on the map follows: the layer
+// draws the current photo again. Features are bound to their data by data ID, not the photo's ID.
+describe('the photo layers', () => {
+  const LAYERS = [
+    { Layer: PixiLayerKartaPhotos, serviceID: 'kartaview' },
+    { Layer: PixiLayerMapillaryPhotos, serviceID: 'mapillary' },
+    { Layer: PixiLayerStreetsidePhotos, serviceID: 'streetside' }
+  ];
+
+  LAYERS.forEach(({ Layer, serviceID }) => {
+    it(`${Layer.name} draws the current photo again when the viewer turns`, () => {
+      const context = new Rapid.MockContext();
+      context.services = { [serviceID]: { started: true, on: () => {} } };
+      context.systems.photos = { currPhotoLayerID: serviceID, currPhotoID: 'p1' };
+      const redrawn = [];
+      const scene = {
+        context: context, gfx: { immediateRedraw: layerID => redrawn.push(layerID) }, layers: new Map(), groups: new Map(),
+        getSpatialContainer: () => new PIXI.Container(),
+        worldContainer: () => new PIXI.Container(),
+        setHitTester: () => {}
+      };
+      const layer = new Layer(scene);
+      const dirtied = [];
+      layer.dirtyData = dataID => dirtied.push(dataID);
+
+      layer._dirtyCurrentPhoto();
+      assert.deepEqual(dirtied, [`${serviceID}-images:p1`]);
+      assert.deepEqual(redrawn, [serviceID]);
+    });
+  });
+});
+
+
 // When its cull box moves, a layer hides what's left behind once a frame has time (`cullLater`),
 // by what a pass would gather. The Rapid layer draws the ends of the roads it gathers, so an end
 // stays while a road of its reaches into the box.

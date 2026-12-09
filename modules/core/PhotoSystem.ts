@@ -19,7 +19,7 @@ import type { SelectMode } from '../modes/SelectMode.ts';
  * @param photoID - The photo's ID in that service
  * @return The photo's data ID, e.g. 'mapillary-images:123'
  */
-function photoDataID(layerID: PhotoLayerID, photoID: PhotoID): DataID {
+export function photoDataID(layerID: PhotoLayerID, photoID: PhotoID): DataID {
   return makeDataID(`${layerID}-images`, photoID);
 }
 
