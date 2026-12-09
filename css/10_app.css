@@ -6180,3 +6180,38 @@ inset reserves space around it to allow the user plenty of space to resize.
   height: 100%;
   object-fit: cover;
 }
+
+
+/* Panoramax viewer
+   A flat photo is an image you can drag and zoom, like KartaView's; a 360° photo is in Pannellum. */
+.panoramax-wrapper {
+  background-color: #000;
+}
+
+.panoramax-image-frame,
+.panoramax-pano {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.panoramax-image-frame {
+  background-image: url(../img/loader-black.gif);
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.panoramax-image-wrap {
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
+}
+
+.panoramax-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.panoramax-wrapper .pnlm-ui {
+  margin: 10px;
+}

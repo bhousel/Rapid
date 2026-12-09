@@ -312,7 +312,8 @@ export class PhotoSystem extends AbstractSystem {
       'mapillary': 'Mapillary',
       'mapillary-detections': 'Mapillary Detected Objects',
       'mapillary-signs': 'Mapillary Traffic Signs',
-      'kartaview': 'KartaView'
+      'kartaview': 'KartaView',
+      'panoramax': 'Panoramax'
     };
 
     const results = [];
@@ -334,7 +335,7 @@ export class PhotoSystem extends AbstractSystem {
    * @readonly
    */
   public get layerIDs(): LayerID[] {
-    return ['streetside', 'mapillary', 'mapillary-detections', 'mapillary-signs', 'kartaview'];
+    return ['streetside', 'mapillary', 'mapillary-detections', 'mapillary-signs', 'kartaview', 'panoramax'];
   }
 
   /**
@@ -343,7 +344,7 @@ export class PhotoSystem extends AbstractSystem {
    * @readonly
    */
   public get photoLayerIDs(): PhotoLayerID[] {
-    return ['streetside', 'mapillary', 'kartaview'];
+    return ['streetside', 'mapillary', 'kartaview', 'panoramax'];
   }
 
   /**
@@ -452,6 +453,9 @@ export class PhotoSystem extends AbstractSystem {
 
     // If we're selecting a photo then make sure its layer is enabled too.
     if (scene && layerID && this.photoLayerIDs.includes(layerID) && !this.isLayerEnabled(layerID)) {
+      // Remember the photo, so `_layerChanged` selects it once the layer is on
+      this._currPhotoLayerID = layerID;
+      this._currPhotoID = photoID;
       scene.enableLayers(layerID);
       return;  // exit to avoid infinite loop, we will be right back in here via `_layerChanged` handler.
     }
@@ -746,13 +750,13 @@ export class PhotoSystem extends AbstractSystem {
    * @return  `true` if the date filter UI should be shown
    */
   public shouldFilterByDate(): boolean {
-    return !!this.isLayerEnabled('mapillary') || !!this.isLayerEnabled('kartaview') || !!this.isLayerEnabled('streetside');
+    return !!this.isLayerEnabled('mapillary') || !!this.isLayerEnabled('kartaview') || !!this.isLayerEnabled('streetside') || !!this.isLayerEnabled('panoramax');
   }
   /** Whether photo-type filtering should be shown (Mapillary, or both Streetside and KartaView are active).
    * @return  `true` if the photo-type filter UI should be shown
    */
   public shouldFilterByPhotoType(): boolean {
-    return !!this.isLayerEnabled('mapillary') || (!!this.isLayerEnabled('streetside') && !!this.isLayerEnabled('kartaview'));
+    return !!this.isLayerEnabled('mapillary') || !!this.isLayerEnabled('panoramax') || (!!this.isLayerEnabled('streetside') && !!this.isLayerEnabled('kartaview'));
   }
   /** Whether username filtering should be shown (only KartaView is active, not Mapillary or Streetside).
    * @return  `true` if the username filter UI should be shown
