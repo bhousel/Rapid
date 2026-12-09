@@ -1,4 +1,5 @@
 import { AbstractPixiLayer } from './AbstractPixiLayer.ts';
+import { photoDataID } from '../core/PhotoSystem.ts';
 import { PixiFeatureLine } from './PixiFeatureLine.ts';
 import { PixiFeaturePoint } from './PixiFeaturePoint.ts';
 import { scaleLinear, type ScaleLinear } from 'd3-scale';
@@ -63,9 +64,10 @@ export class PixiLayerPanoramaxPhotos extends AbstractPixiLayer {
     const photos = this.context.systems.photos;
 
     const currPhotoID = photos?.currPhotoID;
-    if (!currPhotoID) return;  // shouldn't happen, the user is turning a photo
+    if (!currPhotoID || photos.currPhotoLayerID !== this.id) return;  // shouldn't happen, the user is moving this layer's photo
 
-    this.dirtyData(currPhotoID);
+    // (A feature is bound to its data by data ID, like `mapillary-images:123`, not by the photo's ID)
+    this.dirtyData(photoDataID(this.id, currPhotoID));
     this.gfx.immediateRedraw(this.id);
   }
 
