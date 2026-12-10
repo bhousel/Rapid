@@ -3,8 +3,6 @@
 Small items that don't belong to a bigger topic yet, and what the pre.4 release check left. Items planned but not yet started.
 
 ## Smaller follow-ups (moved from `current.md`, Nov 2026)
-- **Validator tests:** one `it.skip` is left in `almost_junction.test.js` ("horizontal and tilted road").
-  See `design/validation-system.md` for the rest.
 - **Stored-files management UI** (`DatabaseSystem` Phase 4 design): list stored files with sizes so users
   can free space when `canStoreAsync()` says no. Only `UiRapidAddDataset` calls `canStoreAsync` today.
 - **Custom-data consumer ownership**: move the `DragAndDropSystem` consumer registration out of

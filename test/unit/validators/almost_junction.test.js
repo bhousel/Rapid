@@ -96,7 +96,7 @@ describe('validateAlmostJunction', () => {
   });
 
 
-  it.skip('flags horizontal and tilted road closer than threshold', () => {
+  it('flags horizontal and tilted road closer than threshold', () => {
     const entities = [
       // horizontal road
       new Rapid.OsmNode(context, { id: 'n1', loc: [22.42357, 0] }),
@@ -119,15 +119,17 @@ describe('validateAlmostJunction', () => {
       type:     'almost_junction',
       subtype:  'highway-highway',
       entityIds: ['w1', 'n1', 'w2'],
-      loc:       [22.42357, 0],
-      data: {
-        midId:     'n2',
-        edge:      ['n3', 'n4'],
-        cross_loc: [22.42356, 0]    // skip this test because floating point precision is off
-      }
+      loc:       [22.42357, 0]
     };
 
     assert.deepInclude(issues[0], expected);
+    assert.strictEqual(issues[0].data.midId, 'n2');
+    assert.deepEqual(issues[0].data.edge, ['n3', 'n4']);
+
+    // The end projected onto `w2` (its nearest point there), not straight ahead of `w1`,
+    // which would be [22.42356, 0]: about 5 mm south of that, since `w2` leans
+    assert.closeTo(issues[0].data.cross_loc[0], 22.42356 + 2.5e-10, 1e-11);
+    assert.closeTo(issues[0].data.cross_loc[1], -5e-8, 1e-11);
   });
 
 
