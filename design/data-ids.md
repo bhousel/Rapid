@@ -340,13 +340,14 @@ extent), `rapid-system.md` (feature IDs), `conflation-system.md` (the pieces cac
 1. **More than one OSM-like source at once** (OSM against OpenHistoricalMap, or production against
    the dev API). They'd be spatial IDs like `ohm` (data IDs like `ohm:w123`), each with its own graph. Only `osm` can be
    edited for now, and only `osm` gets the bare form.
-2. **One cache per vector tile source.** The GERS IDs are there, but only at z14 (see
-   [Vector tiles](#vector-tiles)). Data from lower zooms has only the hashed `origID`, so one cache
-   would have to key on the hash, or load buildings and roads only at z14.
-3. **Accepting and ignoring vector tile data** (the Overture datasets) records counter IDs like
-   `overture-buildings:geojson-12`. They're saved with the session, so after a restore a different
-   feature may be hidden as accepted, and the one that was accepted shows again. Keying vector tile
-   features by their GERS ID (question 2) fixes it.
+2. ✅ **One cache per vector tile source** (settled Dec 10): a source with an ID field (the dataset's
+   `idField`) and a known top zoom keeps one cache, named by the dataset, at that zoom, and its
+   features are named by their stable IDs (`overture-buildings:<GERS ID>`). A source without them
+   keeps a cache for each zoom (see `design/vector-tiles.md`, step 3).
+3. **Accepting and ignoring vector tile data** (the Overture datasets) recorded counter IDs like
+   `overture-buildings:geojson-12`, saved with the session, so after a restore a different feature
+   could be hidden as accepted. Overture's features are named by GERS ID now (question 2), but
+   accepting them isn't wired up yet (`design/vector-tiles.md`, step 5).
 
 Settled:
 - Where spatial IDs are looked up: there's no table. A spatial ID is a `SpatialSystem` cache ID, or

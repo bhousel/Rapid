@@ -24,13 +24,18 @@ URL uses it too.
 Tiles are 512 px, so a tile is one zoom below the map's zoom (map zoom 16 loads z15 tiles). A
 PMTiles archive says its zoom range in its header, and the tiler keeps to it: Overture's archives go
 up to z14. A z/x/y template says nothing, so its tiles are requested at any zoom.
+What the caller knows about a source comes with it (`VTSourceOptions`), from the dataset's
+definition: its ID field (`idField`, the property that holds each feature's stable ID, as for file
+datasets), and its top zoom (`topZoom`, which a PMTiles header gives when the caller doesn't). The
+Overture datasets have `idField: 'id'`. Given a top zoom, a source never asks for tiles past it.
 
 **Loading.** MVT tiles are fetched and decoded in the worker. PMTiles does its own fetching (HTTP
 range requests from the library), so it bypasses `NetworkSystem` and decodes on the main thread
 (`_parseTileBuffer`). Both end in `_processVTResults()`:
 - Every property becomes a string, and the properties are sorted, so they can be hashed: the
   `prophash` decides which pieces may be merged.
-- The `id` property (Overture's GERS ID) is kept as `props.stableID`, and left out of the properties.
+- The ID field's value (or the `id` property, for a source without one) is kept as `props.stableID`.
+  The `id` property is left out of the properties.
 - A subclass can leave out a layer it has no use for (`_keepsLayer`): Overture leaves out TomTom Roads'
   `connector` points.
 - Multi* features are split into their parts (`_toSingleFeatures`), and a part wholly in the tile's
@@ -38,13 +43,17 @@ range requests from the library), so it bypasses `NetworkSystem` and decodes on 
 - For a source with stable IDs, a part goes to the feature's pieces (below). Otherwise it becomes a
   `GeoJSONData` with a made-up local ID (`geojson-12`), and is merged with its neighbors (below).
 
-**A cache for each zoom.** A tile's features go in `${source.id}.z${zoom}`, because a tile at a low
-zoom may hold simplified geometry, or leave small features out. `getData()` reads the cache nearest
-the map's zoom. A resolver registered under the source's ID looks in every zoom cache, nearest first,
-so `spatial.getData('overture-buildings:geojson-12')` finds the datum. The same feature is a different
+**One cache, or a cache for each zoom.** A source with an ID field and a known top zoom (the
+Overture datasets) loads only that zoom, into one cache named by the source (`overture-buildings`):
+its features are whole there and named the same way on every load, which accepting from a dataset
+needs (`_hasOneCache`). Any other source keeps a cache for each zoom, `${source.id}.z${zoom}`, because
+a tile at a low zoom may hold simplified geometry, or leave small features out, and loading only the
+top zoom would cost 4 times the tiles for each zoom below it. `getData()` reads the cache nearest the
+map's zoom. For these, a resolver registered under the source's ID looks in every zoom cache, nearest
+first, so `spatial.getData('mysource:geojson-12')` finds the datum. The same feature is a different
 datum in each zoom cache.
 
-**Assembling features by stable ID** (Dec 10, for Overture: `_stableIDProperty` is `id`). A tile's
+**Assembling features by stable ID** (Dec 10, for a source with an ID field: Overture's is `id`). A tile's
 features are clipped to the tile plus a buffer, so a feature that crosses an edge comes as one piece
 per tile, overlapping in the buffer. A zoom cache keeps each feature's pieces, by stable ID and then by
 tile (`pieces`), and when a tile arrives, each feature it holds is assembled again from all of its
@@ -185,8 +194,11 @@ them, and restored selections didn't survive a reload. `isStableDataID()` is fal
 those are left out of `id=` and restored selections, but accept and ignore records still keep them.
 This is open questions 2 and 3 in [`data-ids.md`](data-ids.md), and the caveat in `API.md`.
 
-Since step 2, Overture data is named by GERS ID. It's still kept in a cache named for its zoom
-(`overture-buildings.z14`), with a resolver to find it: step 3.
+Since step 2, Overture data is named by GERS ID, and since step 3 it's kept in one cache named by the
+dataset, so `overture-buildings:<GERS ID>` names the same building on every load. Accepting Overture
+data isn't wired up yet, though: its features show in `UiOvertureInspector`, which has no accept or
+ignore (they're commented out), and its datasets have no data dictionary, which
+`actionRapidAcceptFeature` needs, so it does nothing for them. That's step 5.
 
 ### Lines that grow
 
@@ -203,17 +215,24 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
    Two departures from the plan: polygons aren't clipped to their tiles before the union, and the
    points where a line is cut don't match exactly, so they're joined within two grid cells. The roads'
    connector points are left out.
-3. **One cache for a source with stable IDs.** The dataset's ID is its cache (`overture-buildings`),
-   the local ID is the stable ID (with `:${part}` for a feature that's truly in several parts, as for
-   file datasets), and only the archive's top zoom is loaded (z14 for Overture). The zoom caches, the
-   resolver and `holdsData`'s special case go away for these sources. A source with no
-   stable IDs (most custom vector tile URLs) keeps a cache for each zoom, and can be shown but not
-   accepted.
+3. ✅ **One cache for a source with stable IDs** (Dec 10). The stable ID property is the dataset's
+   `idField` (Overture's three datasets have `id`), passed to the source with its top zoom
+   (`VTSourceOptions`), so a vector tile dataset that a user adds later sets the same two things in
+   Dataset Settings. A source with both keeps one cache, named by the dataset, at its top zoom (z14
+   for Overture), with no resolver; the Rapid layer's and `OvertureService`'s special cases for
+   Overture's zoom caches are gone. A source without them (most custom vector tile URLs) keeps a
+   cache for each zoom. Seattle's numbers didn't change (10,882 buildings, 13,976 roads).
 4. **Know when a feature is complete**: when every tile edge it was cut at borders a loaded tile.
    Conflation waits for a line until it's complete, as it waits for OSM tiles, so fractions are only
    taken on a whole line.
 5. **Use the stable IDs**: accepting, ignoring, `id=` links and restored selections survive a reload.
-   Settle open questions 2 and 3 in `data-ids.md`, and drop the caveat in `API.md`.
+   Settle open question 3 in `data-ids.md`, and drop the caveat in `API.md`. Accepting Overture data
+   needs the Rapid inspector (accept and ignore) and a data dictionary for each Overture dataset first
+   (see "Stable IDs" above). Decided Dec 10: a vector tile dataset needs an ID field to be accepted
+   from (the hash a file dataset falls back on doesn't work for pieces of tiles). Overture's
+   properties are nested (names, sources, addresses), not a flat table of attributes, so its
+   dictionaries may need a redesign of `RapidDataDictionary` (Bryan, Dec 10: that's fine). Moving
+   Overture from `UiOvertureInspector` to the Rapid inspector is part of this step too.
 6. **Decode PMTiles in the worker**: fetch with PMTiles as now, and hand the buffer to the worker to
    decode. Measure what decoding costs first.
 7. **A stable ID property for each source.** Overture's is `id`, set by the service. For a custom

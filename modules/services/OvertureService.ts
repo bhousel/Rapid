@@ -53,8 +53,6 @@ export class OvertureService extends VectorTileService {
     this._pmtilesUrls = new Map<string, string>();
     this._releaseID = '';
 
-    // Every feature's `id` is its GERS ID (but only in the archives' z14 tiles).
-    this._stableIDProperty = 'id';
   }
 
 
@@ -129,14 +127,13 @@ export class OvertureService extends VectorTileService {
    * @return  The datasets this service provides
    */
   public getAvailableDatasets(): RapidDataset[] {
-    // TODO:  spatialID is a problem here.
-    // We are leveraging the VectorTileService, which has spatialID and cache per zoom.
-    // This won't break anything obvious, but could cause issues for code that looks up a
-    // dataset's features by its spatialID (autoconnect on accept did, until it was retired).
+    // Every feature's `id` is its GERS ID (but only in the archives' z14 tiles). With an ID field,
+    // `VectorTileService` loads only the archive's top zoom, into one cache named by the dataset.
 
     const places = new RapidDataset(this.context, {
       id: 'overture-places',
       serviceID: 'overture',
+      idField: 'id',
       categories: ['overture', 'places'],
       color: '#00ffff',   // pure cyan
       dataUsed: ['overture', 'Overture Places'],
@@ -150,6 +147,7 @@ export class OvertureService extends VectorTileService {
     const buildings = new RapidDataset(this.context, {
       id: 'overture-buildings',
       serviceID: 'overture',
+      idField: 'id',
       categories: ['overture', 'buildings'],
       color: '#00ffff',  // pure cyan
       dataUsed: ['overture', 'Overture Buildings'],
@@ -163,6 +161,7 @@ export class OvertureService extends VectorTileService {
     const tomtomRoads = new RapidDataset(this.context, {
       id: 'overture-tomtom-roads',
       serviceID: 'overture',
+      idField: 'id',
       categories: ['overture', 'tomtom', 'roads', 'featured'],
       color: '#00ffff',  // pure cyan
       dataUsed: ['overture', 'TomTom'],
@@ -212,37 +211,17 @@ export class OvertureService extends VectorTileService {
    */
   public loadTiles(datasetID: DatasetID): void {
     const context = this.context;
+    const rapid = context.systems.rapid;   // optional
+
     const zoom = context.viewport.transform.zoom;
-
-    if (datasetID === 'overture-places') {
-      const url = this._pmtilesUrls.get('places');
-      if (url) super.loadTiles(url, datasetID);
-
-    } else if (datasetID === 'overture-buildings') {
-      if (zoom < MINZOOM) return;
-      const url = this._pmtilesUrls.get('buildings');
-      if (url) super.loadTiles(url, datasetID);
-
-    } else if (datasetID === 'overture-tomtom-roads') {
-      if (zoom < MINZOOM) return;
-      const url = this._pmtilesUrls.get('transportation');
-      if (url) super.loadTiles(url, datasetID);
-    }
-  }
-
-
-  /**
-   * Whether a spatial cache holds a dataset's data (one of its vector tiles' caches, see
-   * `VectorTileService.holdsData`).
-   * @param datasetID - The dataset
-   * @param spatialID - The cache's spatial ID
-   * @return `true` if the cache is one of the dataset's
-   */
-  public override holdsData(datasetID: DatasetID, spatialID: SpatialID): boolean {
     const theme = THEMES[datasetID];
     const url = theme && this._pmtilesUrls.get(theme);
-    return !!url && super.holdsData(url, spatialID);
+    if (!url) return;
+    if (datasetID !== 'overture-places' && zoom < MINZOOM) return;   // buildings and roads
+
+    super.loadTiles(url, datasetID, { idField: rapid?.datasets.get(datasetID)?.idField ?? 'id' });
   }
+
 
 
   /**

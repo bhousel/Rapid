@@ -878,8 +878,8 @@ describe('VectorTileService', () => {
   describe('assembling features by stable ID', () => {
     const GERS = '08b2a100d2c8dfff0200c5a9a3ad0e4f';
 
-    beforeEach(() => {
-      _service._stableIDProperty = 'id';
+    beforeEach(async () => {
+      await freshSource();
     });
 
     /** Every order of an array's items. */
@@ -922,9 +922,10 @@ describe('VectorTileService', () => {
       throw new Error('test setup: viewport did not yield three tiles in a row');
     }
 
+    // A source with an ID field, but no top zoom: assembled by ID, with a cache for each zoom.
     async function freshSource() {
       await _service.resetAsync();
-      _source = await _service._getSourceAsync(TEMPLATE);
+      _source = await _service._getSourceAsync(TEMPLATE, undefined, { idField: 'id' });
     }
 
 
@@ -1107,6 +1108,53 @@ describe('VectorTileService', () => {
       assert.instanceOf(data[0], Rapid.GeoJSONData);
     });
   });
+
+  describe('one cache for a source with stable IDs and a top zoom', () => {
+    const GERS = '08b2a100d2c8dfff0200c5a9a3ad0e4f';
+
+    it('keeps the data in one cache named by the source, loading only the top zoom', async () => {
+      const { TL, TR, z } = getGrid();
+      await _service.resetAsync();
+      _source = await _service._getSourceAsync(TEMPLATE, 'my-dataset', { idField: 'id', topZoom: z });
+      assert.deepEqual(_source.tiler.zoomRange(), [z, z], 'tiles of the top zoom only');
+
+      const L = TL.wgs84Extent.max[0];
+      const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+      const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
+      const s = TL.wgs84Extent.min[1] + h * 0.25;
+      const n = TL.wgs84Extent.min[1] + h * 0.75;
+      feed(TL, [ rect(TL.wgs84Extent.min[0] + w * 0.1, s, L + w * 0.05, n, { id: GERS, building: 'yes' }) ]);
+      feed(TR, [ rect(L - w * 0.05, s, TR.wgs84Extent.max[0] - w * 0.1, n, { id: GERS, building: 'yes' }) ]);
+
+      const spatial = context.systems.spatial;
+      const items = spatial.getAllItems('my-dataset');
+      assert.lengthOf(items, 1, 'one building, in the cache named by the source');
+      assert.strictEqual(items[0].dataID, `my-dataset:${GERS}`);
+      assert.strictEqual(spatial.getData(`my-dataset:${GERS}`), items[0], 'found by its data ID, with no resolver');
+      assert.lengthOf(spatial.getAllItems(`my-dataset.z${z}`), 0, 'no cache for the zoom');
+      assert.isTrue(_service.holdsData(TEMPLATE, 'my-dataset'));
+      assert.deepEqual(_service.getData(TEMPLATE).map(d => d.id), [GERS]);
+    });
+
+    it('keeps a cache for each zoom when the top zoom isn\'t known', async () => {
+      const { TL, z } = getGrid();
+      await _service.resetAsync();
+      _source = await _service._getSourceAsync(TEMPLATE, 'my-dataset', { idField: 'id' });
+      feed(TL, [ subRect(TL, 0.4, 0.4, 0.6, 0.6, { id: GERS, building: 'yes' }) ]);
+
+      const spatial = context.systems.spatial;
+      assert.lengthOf(spatial.getAllItems(`my-dataset.z${z}`), 1, 'in the cache for its zoom');
+      assert.strictEqual(spatial.getData(`my-dataset:${GERS}`)?.id, GERS, 'found through the resolver');
+    });
+
+    it('keeps a cache for each zoom without stable IDs, but asks for no tiles past the top zoom', async () => {
+      await _service.resetAsync();
+      _source = await _service._getSourceAsync(TEMPLATE, 'my-dataset', { topZoom: 14 });
+      assert.deepEqual(_source.tiler.zoomRange(), [0, 14]);
+      assert.isFalse(_service._hasOneCache(_source));
+    });
+  });
+
 
   describe('finding data by data ID', () => {
     it('finds data in the source\'s zoom caches, by the source\'s spatial ID', () => {

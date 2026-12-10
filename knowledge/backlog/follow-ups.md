@@ -30,9 +30,9 @@ Not covered by the check: the QA and photo layers.
   happen with the big NSI files until their fetch was deferred. Known weakness, not fixing now; ideas: retry
   the core asset fetches, show an error with a reload button when `startAsync()` rejects, keep startup going
   without optional assets.
-- **Overture IDs aren't stable across loads** (`overture-places:geojson-3159` is numbered as it loads), so
-  accept/ignore records and `id=` links to Overture features don't survive a reload. Open question 3 in
-  `design/data-ids.md`; the GERS ID is already kept as `props.stableID`, so the local ID could be built
-  from it. `API.md` carries a caveat until then.
+- **Overture features can't be accepted or ignored yet.** They're named by GERS ID since Dec 10
+  (`design/vector-tiles.md`, steps 2 and 3), but `UiOvertureInspector` has no accept or ignore, and the
+  Overture datasets have no data dictionary for `actionRapidAcceptFeature`. Step 5 in that doc; `API.md`
+  carries a caveat about Overture IDs until then.
 - **Overture place viewer shows `names:[object Object]`** for nested values (e.g. Brand). Render nested
   objects as their own rows, or JSON.

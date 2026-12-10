@@ -282,20 +282,18 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
 
   /**
-   * Whether this layer draws data from a spatial cache (see `AbstractPixiLayer.gathersFrom`):
-   * an enabled dataset's, or for an Overture dataset, its vector tiles' (a cache for each zoom).
+   * Whether this layer draws data from a spatial cache (see `AbstractPixiLayer.gathersFrom`): an
+   * enabled dataset's. (An Overture dataset's vector tiles are kept in one cache, named by the dataset.)
    * @param spatialID - The cache's spatial ID
    * @return `true` if this layer draws data from it
    */
   public override gathersFrom(spatialID: SpatialID): boolean {
-    const overture = this.context.services.overture;
     const rapid = this.context.systems.rapid;
     if (!rapid) return false;
 
     for (const ds of rapid.datasets.values()) {
       if (!rapid.enabledDatasetIDs.has(ds.id)) continue;
       if (ds.spatialID === spatialID) return true;
-      if (ds.serviceID === 'overture' && overture?.holdsData(ds.id, spatialID)) return true;
     }
     return false;
   }

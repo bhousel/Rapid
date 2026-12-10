@@ -16,7 +16,9 @@ loads only from map zoom 15, so only z14 tiles (measured: loading from 14 costs 
 Mapbox Streets and Terrain measured as custom sources (their URLs are in `PRIVATE.md`), and the merge
 pass for sources without stable IDs rebuilt (step 8: groups unioned once, in idle tasks; Mount
 Rainier's terrain went from hours to 6 s of unions). Drawing the huge merged polygons is what's slow
-there now. Next: step 3.
+there now. Step 3 the same day: a vector tile source with an ID field (the dataset's `idField`) and a
+top zoom keeps one cache named by the dataset; Overture's datasets have `idField: 'id'`. Accepting
+Overture data isn't wired up yet (no accept in `UiOvertureInspector`, no data dictionary): step 5.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design

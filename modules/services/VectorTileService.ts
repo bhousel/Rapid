@@ -66,6 +66,14 @@ interface VTZoomCache {
   assembled: Map<string, string[]>;
 }
 
+/** What the caller knows about a source, beyond its URL (for a dataset, from its definition) */
+export interface VTSourceOptions {
+  /** The property that holds each feature's stable ID, the same in every tile (a dataset's `idField`) */
+  idField?: string;
+  /** The highest zoom the source has tiles for (a PMTiles archive's header says, if this isn't given) */
+  topZoom?: number;
+}
+
 /** Source for vector tile data */
 export interface VTSource {
   /** Unique identifier for this source - will either use the caller-provided datasetID or a generated id.
@@ -73,6 +81,11 @@ export interface VTSource {
   id: SpatialID;
   /** Optional caller-provided identifier for the source */
   datasetID?: DatasetID;
+  /** The property that holds each feature's stable ID, if the source has one (see `VTSourceOptions`).
+   *  Features are then assembled from their pieces by it, and named by it. */
+  idField?: string;
+  /** The highest zoom the source has tiles for, if it's known (see `VTSourceOptions`) */
+  topZoom?: number;
   /** Human-readable name for this source (hostname or filename) */
   displayName: string;
   /** URL template for fetching vector tiles (contains {x}, {y}, {z} placeholders) */
@@ -124,7 +137,6 @@ export class VectorTileService extends AbstractSystem {
    * depend on the tile or the zoom (Overture's `id`, its GERS ID), or `null` if they don't.
    * A feature with a stable ID is assembled from its pieces by that ID, and named by it.
    */
-  protected _stableIDProperty: string | null;
 
 
   /**
@@ -139,8 +151,6 @@ export class VectorTileService extends AbstractSystem {
     // Sources are identified by their URL template..
     this._sources = new Map<string, VTSource>();
 
-    // A custom vector tile URL's `id` property, if it has one, may not be one ID for each feature.
-    this._stableIDProperty = null;
   }
 
 
@@ -195,16 +205,17 @@ export class VectorTileService extends AbstractSystem {
 
 
   /**
-   * Whether a spatial cache holds a template's data: its data is cached for each zoom, in caches
-   * named for its source (`${source.id}.z${zoom}`). A layer that draws the data asks this, to know
-   * which caches' changes concern it (see `AbstractPixiLayer.gathersFrom`).
+   * Whether a spatial cache holds a template's data: the source's one cache (named by the source's
+   * ID), or one of its caches for each zoom (`${source.id}.z${zoom}`, see `_hasOneCache`). A layer
+   * that draws the data asks this, to know which caches' changes concern it (see
+   * `AbstractPixiLayer.gathersFrom`).
    * @param template - The template
    * @param spatialID - The cache's spatial ID
    * @return `true` if the cache is one of the template's
    */
   public holdsData(template: string, spatialID: SpatialID): boolean {
     const source = this._sources.get(template);
-    return !!source && spatialID.startsWith(`${source.id}.z`);
+    return !!source && (spatialID === source.id || spatialID.startsWith(`${source.id}.z`));
   }
 
 
@@ -252,17 +263,17 @@ export class VectorTileService extends AbstractSystem {
    * Schedule any data requests needed to cover the current map view
    * @param  template - template to load tiles for
    * @param  datasetID - optional datasetID to identify this source by
+   * @param  options - what's known about the source, if anything (used when it's first seen)
    */
-  public loadTiles(template: string, datasetID?: DatasetID): void {
-    this._getSourceAsync(template, datasetID)
+  public loadTiles(template: string, datasetID?: DatasetID, options: VTSourceOptions = {}): void {
+    this._getSourceAsync(template, datasetID, options)
       .then(source => {
         const context = this.context;
         const network = context.systems.network!;
         const viewport = context.viewport;
 
         const header = source.header;
-        if (header) {  // pmtiles - set up allowable zoom range
-          source.tiler.zoomRange(header.minZoom, header.maxZoom);
+        if (header) {  // pmtiles
           if (header.tileType !== 1) {
             throw new Error(`Unsupported tileType ${header.tileType}. Only Type 1 (MVT) is supported`);
           }
@@ -298,9 +309,10 @@ export class VectorTileService extends AbstractSystem {
    * Create a new cache to hold data for the given template
    * @param  template - A url template for fetching data (e.g. a z/x/y tileserver or .pmtiles)
    * @param  datasetID - optional datasetID to identify this source by
+   * @param  options - what's known about the source, if anything (used when it's first seen)
    * @return Promise resolved to the source object once it is ready to use
    */
-  protected _getSourceAsync(template: string, datasetID?: DatasetID): Promise<VTSource> {
+  protected _getSourceAsync(template: string, datasetID?: DatasetID, options: VTSourceOptions = {}): Promise<VTSource> {
     if (!template) return Promise.reject(new Error('No template'));
 
     const spatial = this.context.systems.spatial!;
@@ -314,6 +326,8 @@ export class VectorTileService extends AbstractSystem {
       source = {
         id:                datasetID ?? utilHashcode(template).toString(),
         datasetID:         datasetID,
+        idField:           options.idField,
+        topZoom:           options.topZoom,
         displayName:       hostname,
         template:          template,
         tiler:             (new Tiler().tileSize(512) as Tiler).margin(1) as Tiler,
@@ -325,36 +339,78 @@ export class VectorTileService extends AbstractSystem {
 
       this._sources.set(template, source);
 
-      // A new source starts with no zoom caches, so clear any left over from before.
-      const prefix = `${source.id}.`;
-      spatial.clearMatching(spatialID => spatialID.startsWith(prefix));
-
-      // The source's data is spread over its zoom caches, so `SpatialSystem` can't find it by
-      // spatial ID alone. Look in the cache nearest the current zoom first.
-      const vtSource = source;
-      spatial.registerResolver(source.id, localID => {
-        for (const cache of this._zoomCachesNearest(vtSource)) {
-          const d = spatial.getItem<GeoJSONData>(cache.spatialID, localID);
-          if (d) return d;
-        }
-        return undefined;
-      });
+      // A new source starts with no caches, so clear any left over from before.
+      const sourceID = source.id;
+      const prefix = `${sourceID}.`;
+      spatial.clearMatching(spatialID => spatialID === sourceID || spatialID.startsWith(prefix));
 
       // Special handling for PMTiles sources
       // Create a PMTiles instance and fetch the header so we know more about the source.
+      const vtSource = source;
       if (filename && /\.pmtiles$/.test(filename)) {
         source.displayName = filename;
         source.pmtiles = new PMTiles(template);
         source.readyPromise = source.pmtiles.getHeader()
-          .then(header => source!.header = header)
-          .then(() => Promise.resolve(source!));
+          .then(header => {
+            vtSource.header = header;
+            vtSource.topZoom ??= header.maxZoom;
+            vtSource.tiler.zoomRange(header.minZoom, header.maxZoom);
+          })
+          .then(() => this._setupSource(vtSource));
 
       } else {
-        source.readyPromise = Promise.resolve(source);
+        source.readyPromise = Promise.resolve(this._setupSource(vtSource));
       }
     }
 
     return source.readyPromise!;
+  }
+
+
+  /**
+   * Finish setting up a source, once what it holds is known (for PMTiles, once its header is read).
+   * A source with stable IDs and a known top zoom loads only that zoom, into one cache (see
+   * `_hasOneCache`). Any other source keeps a cache for each zoom, and `SpatialSystem` is given a
+   * resolver to find its data by the source's spatial ID.
+   * @param  source - the vector tile source
+   * @return the source
+   */
+  protected _setupSource(source: VTSource): VTSource {
+    const spatial = this.context.systems.spatial!;
+
+    if (this._hasOneCache(source)) {
+      source.tiler.zoomRange(source.topZoom!, source.topZoom!);
+      return source;
+    }
+
+    if (source.topZoom !== undefined) {   // don't ask for tiles past the top zoom
+      const [minZoom] = source.tiler.zoomRange() as Vec2;   // (the getter's type includes the setter's)
+      source.tiler.zoomRange(Math.min(minZoom, source.topZoom), source.topZoom);
+    }
+
+    // The source's data is spread over its zoom caches, so `SpatialSystem` can't find it by
+    // spatial ID alone. Look in the cache nearest the current zoom first.
+    spatial.registerResolver(source.id, localID => {
+      for (const cache of this._zoomCachesNearest(source)) {
+        const d = spatial.getItem<GeoJSONData>(cache.spatialID, localID);
+        if (d) return d;
+      }
+      return undefined;
+    });
+
+    return source;
+  }
+
+
+  /**
+   * Whether a source keeps its data in one cache, named by the source's ID: it has stable IDs, and
+   * its top zoom is known, so only that zoom is loaded. Only then is its data whole and named the same
+   * way on every load, which a dataset needs, to accept from it (see `design/vector-tiles.md`).
+   * @param  source - the vector tile source
+   * @return `true` if it has one cache
+   */
+  protected _hasOneCache(source: VTSource): boolean {
+    return !!source.idField && source.topZoom !== undefined;
   }
 
 
@@ -371,7 +427,7 @@ export class VectorTileService extends AbstractSystem {
 
     if (!cache) {
       cache = {
-        spatialID: `${source.id}.z${zoom}`,
+        spatialID: this._hasOneCache(source) ? source.id : `${source.id}.z${zoom}`,
         zoom: zoom,
         toMerge: new Set<DataID>(),
         edges: new Map<EdgeID, Map<HashString, Map<DataID, VTEdgeBox[]>>>(),
@@ -528,13 +584,14 @@ export class VectorTileService extends AbstractSystem {
       // When neighbor features in the same layer have the same properties, we'll consider them mergeable.
       const prophash = utilHashcode(`${layerID}:${JSON.stringify(sorted)}`).toString();
 
-      // Keep the feature's own `id` property, if it has one. Overture's is its GERS ID, which
-      // doesn't depend on the tile or zoom (but is only in z14 tiles). The pieces cut by tile edges
-      // share it, so it can't be the local ID until they're merged on it (see `design/data-ids.md`).
-      const stableID = sorted.id;
+      // Keep the feature's stable ID: its source's ID field (`idField`), or else its `id` property,
+      // if it has one. Overture's is `id`, the GERS ID, which doesn't depend on the tile or zoom (but
+      // is only in z14 tiles). The pieces cut by tile edges share it, so it can't be the local ID
+      // until they're merged on it (see `design/data-ids.md`).
+      const stableID = sorted[source.idField ?? 'id'];
 
       // For a source with stable IDs, the feature's pieces are kept by that ID, and assembled below.
-      const assembleID = this._stableIDProperty ? sorted[this._stableIDProperty] : undefined;
+      const assembleID = source.idField ? stableID : undefined;
       let pieces: VTPieces | undefined;
       if (assembleID) {
         pieces = tilePieces.get(assembleID);
