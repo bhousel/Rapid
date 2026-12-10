@@ -82,6 +82,8 @@ interface VTSource {
  * - Protomaps .pmtiles single-file archive containing MVT
  *    https://protomaps.com/docs/pmtiles
  *    https://github.com/protomaps/PMTiles
+ *
+ * See `design/vector-tiles.md` for how it caches and merges features, and where it's heading.
  */
 export class VectorTileService extends AbstractSystem {
 
@@ -475,8 +477,8 @@ export class VectorTileService extends AbstractSystem {
 
       orig.properties = sorted;
 
-      // When neighbor features have the same properties, we'll consider them mergeable.
-      const prophash = utilHashcode(JSON.stringify(sorted)).toString();
+      // When neighbor features in the same layer have the same properties, we'll consider them mergeable.
+      const prophash = utilHashcode(`${layerID}:${JSON.stringify(sorted)}`).toString();
 
       // Keep the feature's own `id` property, if it has one. Overture's is its GERS ID, which
       // doesn't depend on the tile or zoom (but is only in z14 tiles). The pieces cut by tile edges
@@ -489,6 +491,11 @@ export class VectorTileService extends AbstractSystem {
       for (const part of this._toSingleFeatures(orig)) {
         const extent = this._calcExtent(part);   // sanity check
         if (!isFinite(extent.min[0])) continue;  // invalid - no coordinates?
+
+        // A part wholly in the tile's buffer is a copy of what the neighbor tile holds.
+        // (The worker leaves out such a feature, but not the parts of a Multi* feature.)
+        // The neighbor's copy may never be a merge candidate, so this one would be drawn on top of it.
+        if (!extent.intersects(tile.wgs84Extent)) continue;
 
         // If it already has an ID, remove it.  We'll generate a unique one.
         // (The `id` property is kept as `stableID`, so it doesn't become a tag.)
@@ -572,12 +579,12 @@ export class VectorTileService extends AbstractSystem {
       search.max[0] = data.max[0] + pad;
       didTouch = true;
     }
-    if (data.min[1] <= bounds.min[1]) {   // touches south edge
+    if (data.min[1] <= bounds.min[1]) {   // touches north edge (world y grows to the south)
       search.min[1] = data.min[1] - pad;
       didTouch = true;
     }
-    if (data.max[1] >= bounds.max[1]) {   // touches north edge
-      search.min[1] = data.max[1] + pad;
+    if (data.max[1] >= bounds.max[1]) {   // touches south edge
+      search.max[1] = data.max[1] + pad;
       didTouch = true;
     }
 

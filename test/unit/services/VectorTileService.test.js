@@ -404,9 +404,10 @@ describe('VectorTileService', () => {
       const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
 
       // Park A is entirely in tile TL but its right edge = L (touches the boundary).
-      const parkA = rect(TL.wgs84Extent.min[0] + w * 0.1, h * 0.6, L, h * 0.9, PARK);
+      const s0 = TL.wgs84Extent.min[1];
+      const parkA = rect(TL.wgs84Extent.min[0] + w * 0.1, s0 + h * 0.6, L, s0 + h * 0.9, PARK);
       // Park B is entirely in tile TR but its left edge = L (touches the boundary).
-      const parkB = rect(L, h * 0.1, TR.wgs84Extent.max[0] - w * 0.1, h * 0.4, PARK);
+      const parkB = rect(L, s0 + h * 0.1, TR.wgs84Extent.max[0] - w * 0.1, s0 + h * 0.4, PARK);
 
       feed(TL, [ parkA ]);
       feed(TR, [ parkB ]);
@@ -466,8 +467,8 @@ describe('VectorTileService', () => {
       assert.lengthOf(cached(z), 2, 'left untouched (no coincident segment to stitch on)');
     });
 
-    it.skip('stitches LineStrings split across a tile edge (trimming buffer stubs)', () => {
-      // NOTE: line stitching is currently disabled in _considerForMerge ('// for now').
+    // Known problem: line stitching is commented out in `_mergeNeighbors` (see `design/vector-tiles.md`).
+    it.failing('stitches LineStrings split across a tile edge (trimming buffer stubs)', () => {
       // (the tile-buffer overlap) plus a clip stub past the boundary.  The shared p-q segment lets
       // us stitch them, and the stubs (clipA/clipB) get pruned.
       const { TL, TR, z } = getGrid();
@@ -599,6 +600,182 @@ describe('VectorTileService', () => {
 
       _service._performMerges(_source);
       assert.lengthOf(cached(z), 1, 'overlapping copies collapse into one');
+    });
+  });
+
+
+  // ---------------------------------------------------------------------------
+  // The problems found in Dec 2026 (see `design/vector-tiles.md`). `it.failing` marks the ones
+  // not fixed yet: it passes while the test fails, and when one is fixed, Bun reports it.
+  // ---------------------------------------------------------------------------
+  describe('problems found in Dec 2026', () => {
+    const PARK = { leisure: 'park' };
+
+    /** Feed parsed features into a tile, each with its own layer and `origID`. */
+    function feedResults(tile, results) {
+      _source.loaded.set(tile.id, tile);
+      _service._processVTResults(_source, tile, results);
+    }
+
+    /** A piece of a rectangle, as a tile with a buffer of `buf` (a fraction of a tile) would hold it. */
+    function clipToTile(tile, [w, s, e, n], buf, props) {
+      const ex = tile.wgs84Extent;
+      const bw = (ex.max[0] - ex.min[0]) * buf;
+      const bh = (ex.max[1] - ex.min[1]) * buf;
+      return rect(
+        Math.max(w, ex.min[0] - bw), Math.max(s, ex.min[1] - bh),
+        Math.min(e, ex.max[0] + bw), Math.min(n, ex.max[1] + bh),
+        props
+      );
+    }
+
+    /** Every order of an array's items. */
+    function permutations(items) {
+      if (items.length <= 1) return [items];
+      return items.flatMap((item, i) =>
+        permutations([...items.slice(0, i), ...items.slice(i + 1)]).map(rest => [item, ...rest])
+      );
+    }
+
+
+    it('merges across a horizontal edge when the top tile loads after the bottom one was merged', () => {
+      // `_checkEdges` set `search.min[1]` where it meant `search.max[1]`, for a piece that reaches
+      // past the south edge of its tile (world y grows to the south). Its search box was upside down,
+      // so it found neither itself nor the piece below it. The bottom piece's own search found the
+      // top piece only if the top tile was there when it was checked.
+      const { TL, BL, z } = getGrid();
+      const Ly = TL.wgs84Extent.min[1];
+      const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+      const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
+      const dy = h * 0.05;
+      const wlon0 = TL.wgs84Extent.min[0] + w * 0.25;
+      const wlon1 = TL.wgs84Extent.min[0] + w * 0.75;
+
+      feed(BL, [ rect(wlon0, BL.wgs84Extent.min[1] + h * 0.1, wlon1, Ly + dy, PARK) ]);
+      _service._performMerges(_source);
+
+      feed(TL, [ rect(wlon0, Ly - dy, wlon1, TL.wgs84Extent.max[1] - h * 0.1, PARK) ]);
+      _service._performMerges(_source);
+
+      assert.lengthOf(cached(z), 1, 'the two pieces merge');
+    });
+
+
+    it('reassembles a polygon over four tiles in any load order, merging after each tile', async () => {
+      // Like Mapbox Streets past its top zoom (z16): an overzoomed tile carries nearly a whole tile
+      // of buffer, so every piece overlaps its neighbors widely.
+      const { TL, TR, BL, BR, z } = getGrid();
+      const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+      const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
+      const park = [
+        TL.wgs84Extent.min[0] + w * 0.2, BL.wgs84Extent.min[1] + h * 0.2,
+        TR.wgs84Extent.max[0] - w * 0.2, TL.wgs84Extent.max[1] - h * 0.2
+      ];
+
+      const failed = [];
+      for (const order of permutations([TL, TR, BL, BR])) {
+        await _service.resetAsync();
+        _source = await _service._getSourceAsync(TEMPLATE);
+        for (const tile of order) {
+          feed(tile, [ clipToTile(tile, park, 0.9, PARK) ]);
+          _service._performMerges(_source);   // as `loadTiles` does after each batch of tiles
+        }
+        const count = cached(z).length;
+        if (count !== 1) failed.push(`${order.map(t => t.id).join(' ')}: ${count} features`);
+      }
+
+      assert.deepEqual(failed, [], 'the park is one feature, whatever order its tiles load in');
+    });
+
+
+    it('doesn\'t keep a part of a multi-part feature that lies wholly in the tile\'s buffer', () => {
+      // The worker leaves out a feature that lies wholly in the buffer, but a Multi* feature is split
+      // into parts after that. A part in the buffer is a copy of what the neighbor tile has. If the
+      // neighbor's copy doesn't reach an edge of its own tile, it's never a candidate for merging, so
+      // when the neighbor loaded second, the copy stayed, and was drawn twice.
+      const { TL, TR, z } = getGrid();
+      const L = TL.wgs84Extent.max[0];
+      const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+      const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
+      const s = TL.wgs84Extent.min[1] + h * 0.4;
+      const n = TL.wgs84Extent.min[1] + h * 0.6;
+      const inside = [[[L - w * 0.4, s], [L - w * 0.2, s], [L - w * 0.2, n], [L - w * 0.4, n], [L - w * 0.4, s]]];
+      const inBuffer = [[[L + w * 0.02, s], [L + w * 0.08, s], [L + w * 0.08, n], [L + w * 0.02, n], [L + w * 0.02, s]]];
+      const parking = { amenity: 'parking' };
+
+      feed(TL, [{ type: 'Feature', properties: parking, geometry: { type: 'MultiPolygon', coordinates: [inside, inBuffer] } }]);
+      _service._performMerges(_source);
+
+      feed(TR, [{ type: 'Feature', properties: parking, geometry: { type: 'Polygon', coordinates: inBuffer } }]);
+      _service._performMerges(_source);
+
+      assert.lengthOf(cached(z), 2, 'one feature in each tile, no copy');
+    });
+
+
+    it('doesn\'t keep a point of a MultiPoint that lies in the tile\'s buffer', () => {
+      const { TL, TR, z } = getGrid();
+      const L = TL.wgs84Extent.max[0];
+      const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+      const mid = TL.wgs84Extent.center()[1];
+      const inside = [L - w * 0.3, mid];
+      const inBuffer = [L + w * 0.03, mid];
+      const bench = { amenity: 'bench' };
+
+      feed(TL, [{ type: 'Feature', properties: bench, geometry: { type: 'MultiPoint', coordinates: [inside, inBuffer] } }]);
+      feed(TR, [{ type: 'Feature', properties: bench, geometry: { type: 'Point', coordinates: inBuffer } }]);
+      _service._performMerges(_source);
+
+      assert.lengthOf(cached(z), 2, 'one bench in each tile, no copy');
+    });
+
+
+    it('doesn\'t merge features from different layers that have the same properties', () => {
+      // The property hash that decides what's merged left out the layer.
+      const { TL, TR, z } = getGrid();
+      const L = TL.wgs84Extent.max[0];
+      const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+      const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
+      const dx = w * 0.05;
+      const s = TL.wgs84Extent.min[1] + h * 0.25;
+      const n = TL.wgs84Extent.min[1] + h * 0.75;
+      const grass = { class: 'grass' };
+
+      feedResults(TL, [
+        { layerID: 'landuse', origID: 1, feature: rect(TL.wgs84Extent.min[0] + w * 0.1, s, L + dx, n, grass) },
+        { layerID: 'landcover', origID: 2, feature: rect(TL.wgs84Extent.min[0] + w * 0.1, s, L + dx, n, grass) }
+      ]);
+      feedResults(TR, [
+        { layerID: 'landuse', origID: 1, feature: rect(L - dx, s, TR.wgs84Extent.max[0] - w * 0.1, n, grass) },
+        { layerID: 'landcover', origID: 2, feature: rect(L - dx, s, TR.wgs84Extent.max[0] - w * 0.1, n, grass) }
+      ]);
+      _service._performMerges(_source);
+
+      const layers = cached(z).map(d => d.props.layerID).sort();
+      assert.deepEqual(layers, ['landcover', 'landuse'], 'one feature in each layer');
+    });
+
+
+    it.failing('names a feature by its stable ID once its pieces are merged', () => {
+      // Overture's `id` property is its GERS ID. It's kept as `props.stableID`, but the local ID is
+      // still made up as the data loads (`geojson-12`), so it isn't the same after a reload.
+      const { TL, TR, z } = getGrid();
+      const L = TL.wgs84Extent.max[0];
+      const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+      const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
+      const dx = w * 0.05;
+      const s = TL.wgs84Extent.min[1] + h * 0.25;
+      const n = TL.wgs84Extent.min[1] + h * 0.75;
+      const building = { id: '08b2a100d2c8dfff0200c5a9a3ad0e4f', subtype: 'residential' };
+
+      feed(TL, [ rect(TL.wgs84Extent.min[0] + w * 0.1, s, L + dx, n, building) ]);
+      feed(TR, [ rect(L - dx, s, TR.wgs84Extent.max[0] - w * 0.1, n, building) ]);
+      _service._performMerges(_source);
+
+      const merged = cached(z);
+      assert.lengthOf(merged, 1);
+      assert.strictEqual(merged[0].id, building.id);
+      assert.strictEqual(merged[0].dataID, `${_source.id}:${building.id}`);
     });
   });
 
