@@ -27,6 +27,18 @@ type HashString = string;
 // type SearchID = string;
 
 
+/** The pieces of one feature that one tile holds, for a source with stable IDs (see `VTZoomCache.pieces`) */
+interface VTPieces {
+  /** The single-part features, as the tile holds them (clipped to the tile and its buffer) */
+  parts: GeoJSON.Feature[];
+  /** The tile's layer that the feature is in */
+  layerID: string;
+  /** The MVT feature ID */
+  origID: number | undefined;
+  /** The hash of the feature's layer and properties */
+  prophash: HashString;
+}
+
 /** Per-zoom cache for vector tile features */
 interface VTZoomCache {
   /** SpatialSystem cache id for this zoomcache, will look like: `${source.id}.z${zoom}` */
@@ -35,10 +47,14 @@ interface VTZoomCache {
   toMerge: Map<DataID, BBox[]>;
   /** Record the number of merge attempts - we will cap it */
   mergeCount: Map<EdgeID, number>;
+  /** For a source with stable IDs: each feature's pieces, by its stable ID, then by the tile that holds them */
+  pieces: Map<string, Map<TileID, VTPieces>>;
+  /** For a source with stable IDs: the local IDs that each feature was last assembled into */
+  assembled: Map<string, string[]>;
 }
 
 /** Source for vector tile data */
-interface VTSource {
+export interface VTSource {
   /** Unique identifier for this source - will either use the caller-provided datasetID or a generated id.
    *  It's also the spatial ID of the source's data (see `design/data-ids.md`). */
   id: SpatialID;
@@ -90,6 +106,13 @@ export class VectorTileService extends AbstractSystem {
   /** Map of URL templates to their VTSource objects */
   protected _sources: Map<string, VTSource>;
 
+  /**
+   * The property that holds a feature's stable ID, for sources whose features have one that doesn't
+   * depend on the tile or the zoom (Overture's `id`, its GERS ID), or `null` if they don't.
+   * A feature with a stable ID is assembled from its pieces by that ID, and named by it.
+   */
+  protected _stableIDProperty: string | null;
+
 
   /**
    * @param context - Global shared application context
@@ -102,6 +125,9 @@ export class VectorTileService extends AbstractSystem {
 
     // Sources are identified by their URL template..
     this._sources = new Map<string, VTSource>();
+
+    // A custom vector tile URL's `id` property, if it has one, may not be one ID for each feature.
+    this._stableIDProperty = null;
   }
 
 
@@ -334,7 +360,9 @@ export class VectorTileService extends AbstractSystem {
       cache = {
         spatialID: `${source.id}.z${zoom}`,
         toMerge: new Map<DataID, BBox[]>(),
-        mergeCount: new Map<EdgeID, number>()
+        mergeCount: new Map<EdgeID, number>(),
+        pieces: new Map<string, Map<TileID, VTPieces>>(),
+        assembled: new Map<string, string[]>()
       };
 
       source.zoomCache.set(zoom, cache);
@@ -463,7 +491,10 @@ export class VectorTileService extends AbstractSystem {
     const cache = this._getZoomCache(source, z);
 
     const newFeatures = [];
+    const tilePieces = new Map<string, VTPieces>();   // features with a stable ID, assembled after the loop
     for (const { layerID, origID, feature: orig } of results) {
+      if (!this._keepsLayer(source, layerID)) continue;
+
       // Force all props to strings, then sort alphabetically, so prophash is deterministic.
       const stringified: Record<string, string> = {};
       for (const [k, v] of Object.entries(orig.properties ?? {})) {
@@ -485,6 +516,17 @@ export class VectorTileService extends AbstractSystem {
       // share it, so it can't be the local ID until they're merged on it (see `design/data-ids.md`).
       const stableID = sorted.id;
 
+      // For a source with stable IDs, the feature's pieces are kept by that ID, and assembled below.
+      const assembleID = this._stableIDProperty ? sorted[this._stableIDProperty] : undefined;
+      let pieces: VTPieces | undefined;
+      if (assembleID) {
+        pieces = tilePieces.get(assembleID);
+        if (!pieces) {
+          pieces = { parts: [], layerID: layerID, origID: origID, prophash: prophash };
+          tilePieces.set(assembleID, pieces);
+        }
+      }
+
       // It's common for a vector tile to return 'Multi' GeoJSON features..
       // e.g. All the roads together in one `MultiLineString`.
       // For our purposes, we really want to work with them as single part features..
@@ -501,6 +543,11 @@ export class VectorTileService extends AbstractSystem {
         // (The `id` property is kept as `stableID`, so it doesn't become a tag.)
         delete part.id;
         delete part.properties?.id;
+
+        if (pieces) {
+          pieces.parts.push(part);
+          continue;
+        }
 
         const props: GeoJSONProps = {
           prophash:   prophash,
@@ -520,10 +567,287 @@ export class VectorTileService extends AbstractSystem {
       }
     }
 
+    // Features with a stable ID: keep this tile's pieces of each, and assemble it again from all of its pieces.
+    const toRemoveIDs: DataID[] = [];
+    for (const [assembleID, pieces] of tilePieces) {
+      if (!pieces.parts.length) continue;   // every part was in the buffer
+
+      let byTile = cache.pieces.get(assembleID);
+      if (!byTile) {
+        byTile = new Map<TileID, VTPieces>();
+        cache.pieces.set(assembleID, byTile);
+      }
+      byTile.set(tile.id, pieces);
+
+      const assembled = this._assemble(source, assembleID, byTile);
+      const localIDs = assembled.map(d => d.id);
+      for (const oldID of cache.assembled.get(assembleID) ?? []) {
+        if (!localIDs.includes(oldID)) toRemoveIDs.push(oldID);
+      }
+      cache.assembled.set(assembleID, localIDs);
+      newFeatures.push(...assembled);
+    }
+
+    if (toRemoveIDs.length) {
+      spatial.removeItems(cache.spatialID, toRemoveIDs);
+    }
     if (newFeatures.length) {
-      spatial.addData(cache.spatialID, newFeatures);
+      spatial.replaceData(cache.spatialID, newFeatures);
       // (Vector tiles are custom data, or an Overture dataset on the Rapid layer.)
     }
+  }
+
+
+  /**
+   * Whether to keep the features of a tile's layer. A subclass leaves out layers it has no use for.
+   * @param  source  - the vector tile source
+   * @param  layerID - the layer
+   * @return `true` to keep the layer's features
+   */
+  protected _keepsLayer(source: VTSource, layerID: string): boolean {
+    return true;
+  }
+
+
+  /**
+   * Assembles a feature that has a stable ID from all of its pieces, in every loaded tile that holds one.
+   * The result depends only on which tiles are loaded, not on the order they arrived in:
+   * - Polygons: the union of the pieces. Each piece overlaps its neighbors in the tiles' buffers,
+   *   so the union is the feature, as far as the loaded tiles reach.
+   * - Lines: each piece clipped to its own tile (dropping the buffer), then joined end to end
+   *   where they meet at the tiles' edges.
+   * - Points: one of each, from any tile.
+   * A feature in several parts (a Multi* feature) gets the local ID `${stableID}:${part}`, with its
+   * parts in order of their extents, and a feature in one part gets the stable ID.
+   * @param  source     - the vector tile source
+   * @param  stableID   - the feature's stable ID
+   * @param  byTile     - the feature's pieces, by the tile that holds them
+   * @return the feature, as one `GeoJSONData` for each of its parts
+   */
+  protected _assemble(source: VTSource, stableID: string, byTile: Map<TileID, VTPieces>): GeoJSONData[] {
+    const context = this.context;
+
+    // The properties come from the piece in the lowest tile ID, so they don't depend on the order either.
+    const tileIDs = [...byTile.keys()].sort();
+    const first = byTile.get(tileIDs[0])!;
+
+    // Most features are in one piece, in one tile: that piece is the feature.
+    if (tileIDs.length === 1 && first.parts.length === 1) {
+      const props: GeoJSONProps = {
+        id:         stableID,
+        prophash:   first.prophash,
+        layerID:    first.layerID,
+        origID:     first.origID,
+        stableID:   stableID,
+        tileIDs:    tileIDs,
+        serviceID:  this.id,
+        spatialID:  source.id,
+        datasetID:  source.datasetID,
+        geojson:    first.parts[0]
+      };
+      return [new GeoJSONData(context, props, true)];   // (adopts the part: only the pieces hold it)
+    }
+
+    const properties = { ...first.parts[0].properties };
+    const polygons: Vec2[][][] = [];
+    const lines: Vec2[][] = [];
+    const points: Vec2[] = [];
+    for (const tileID of tileIDs) {
+      const pieces = byTile.get(tileID)!;
+      for (const part of pieces.parts) {
+        const geometry = part.geometry;
+        if (geometry?.type === 'Polygon') {
+          polygons.push(geometry.coordinates as Vec2[][]);
+        } else if (geometry?.type === 'LineString') {
+          const coords = geometry.coordinates as Vec2[];
+          if (tileIDs.length === 1) {
+            lines.push(coords);
+          } else {
+            lines.push(...this._clipLine(coords, this.getTile(tileID).wgs84Extent));
+          }
+        } else if (geometry?.type === 'Point') {
+          points.push(geometry.coordinates as Vec2);
+        }
+      }
+    }
+
+    const results: GeoJSON.Geometry[] = [];
+
+    if (polygons.length === 1 || (polygons.length && tileIDs.length === 1)) {   // nothing to union
+      for (const coordinates of polygons) {
+        results.push({ type: 'Polygon', coordinates: coordinates });
+      }
+    } else if (polygons.length) {
+      // `Polyclip.union` always returns a MultiPolygon.
+      // (We pass 2 args because the TypeScript expects `union(geom, ...moreGeoms)`)
+      const merged = Polyclip.union(polygons[0] as Polyclip.Geom, ...polygons.slice(1) as Polyclip.Geom[]);
+      for (const coordinates of merged) {
+        const feature: GeoJSON.Feature = { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: coordinates } };
+        this._dedupePoints(feature);   // remove coincident points caused by the union operation
+        results.push(feature.geometry!);
+      }
+    }
+
+    if (lines.length) {
+      const tolerance = this._joinTolerance(tileIDs[0]);
+      for (const coordinates of this._joinLines(lines, tolerance)) {
+        results.push({ type: 'LineString', coordinates: coordinates });
+      }
+    }
+
+    const seen = new Set<string>();
+    for (const point of points) {
+      const key = point.join(',');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push({ type: 'Point', coordinates: point });
+    }
+
+    // Order the parts by their extents, so the part numbers don't depend on the order of the tiles.
+    const parts = results
+      .map(geometry => ({ geometry: geometry, extent: this._calcExtent({ type: 'Feature', properties: {}, geometry: geometry }) }))
+      .filter(part => isFinite(part.extent.min[0]))
+      .sort((a, b) => (a.extent.min[0] - b.extent.min[0]) || (a.extent.min[1] - b.extent.min[1]));
+
+    return parts.map((part, i) => {
+      const props: GeoJSONProps = {
+        id:         parts.length === 1 ? stableID : `${stableID}:${i}`,
+        prophash:   first.prophash,
+        layerID:    first.layerID,
+        origID:     first.origID,
+        stableID:   stableID,
+        tileIDs:    tileIDs,
+        serviceID:  this.id,
+        spatialID:  source.id,
+        datasetID:  source.datasetID,
+        geojson:    { type: 'Feature', properties: { ...properties }, geometry: part.geometry }
+      };
+      return new GeoJSONData(context, props, true);   // (adopts the props: they were just made)
+    });
+  }
+
+
+  /**
+   * Clips a line to an extent, as one or more lines (a line can leave the extent and come back).
+   * Coordinates on the extent's edge are kept, so pieces of a line clipped to neighboring tiles
+   * end where they meet.
+   * @param  coords - the line's coordinates
+   * @param  extent - the extent to clip to
+   * @return the lines inside the extent
+   */
+  protected _clipLine(coords: Vec2[], extent: Extent): Vec2[][] {
+    const [xmin, ymin] = extent.min;
+    const [xmax, ymax] = extent.max;
+    const results: Vec2[][] = [];
+    let current: Vec2[] = [];
+
+    const finish = () => {
+      if (current.length >= 2) results.push(current);
+      current = [];
+    };
+
+    for (let i = 0; i < coords.length - 1; i++) {
+      const [x0, y0] = coords[i];
+      const [x1, y1] = coords[i + 1];
+
+      // Liang-Barsky: where the segment enters (t0) and leaves (t1) the extent.
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      let t0 = 0;
+      let t1 = 1;
+      let inside = true;
+      for (const [p, q] of [[-dx, x0 - xmin], [dx, xmax - x0], [-dy, y0 - ymin], [dy, ymax - y0]]) {
+        if (p === 0) {
+          if (q < 0) { inside = false; break; }   // parallel to this edge, and outside it
+        } else {
+          const t = q / p;
+          if (p < 0) {
+            if (t > t1) { inside = false; break; }
+            if (t > t0) t0 = t;
+          } else {
+            if (t < t0) { inside = false; break; }
+            if (t < t1) t1 = t;
+          }
+        }
+      }
+
+      if (!inside) {
+        finish();
+        continue;
+      }
+
+      const a: Vec2 = t0 === 0 ? coords[i] : [x0 + t0 * dx, y0 + t0 * dy];
+      const b: Vec2 = t1 === 1 ? coords[i + 1] : [x0 + t1 * dx, y0 + t1 * dy];
+      if (!current.length) {
+        current.push(a);
+      } else if (t0 > 0) {   // came back in: a new line
+        finish();
+        current.push(a);
+      }
+      if (!vecEqual(b, current.at(-1)!)) {   // (a segment that only touches the edge adds nothing)
+        current.push(b);
+      }
+      if (t1 < 1) finish();   // left the extent
+    }
+    finish();
+
+    return results;
+  }
+
+
+  /**
+   * Joins lines end to end where their ends are within a tolerance of each other.
+   * Each tile works out where a line crosses its edge from its own copy of the line, whose points
+   * past the buffer are rounded to the tile's grid, so the two ends can differ by a little.
+   * @param  lines     - the lines to join (only the pieces of one feature)
+   * @param  tolerance - how far apart two ends may be, in degrees
+   * @return the joined lines
+   */
+  protected _joinLines(lines: Vec2[][], tolerance: number): Vec2[][] {
+    const results = lines.map(line => line.slice());
+    const near = (a: Vec2, b: Vec2) => Math.abs(a[0] - b[0]) <= tolerance && Math.abs(a[1] - b[1]) <= tolerance;
+
+    let joined = true;
+    while (joined) {
+      joined = false;
+      for (let i = 0; i < results.length && !joined; i++) {
+        for (let j = i + 1; j < results.length && !joined; j++) {
+          const a = results[i];
+          const b = results[j];
+          let line: Vec2[] | undefined;
+          if (near(a.at(-1)!, b[0])) {
+            line = [...a, ...b.slice(1)];
+          } else if (near(b.at(-1)!, a[0])) {
+            line = [...b, ...a.slice(1)];
+          } else if (near(a.at(-1)!, b.at(-1)!)) {
+            line = [...a, ...b.slice(0, -1).reverse()];
+          } else if (near(a[0], b[0])) {
+            line = [...a.slice().reverse(), ...b.slice(1)];
+          }
+          if (line) {
+            results.splice(j, 1);
+            results[i] = line;
+            joined = true;
+          }
+        }
+      }
+    }
+
+    return results;
+  }
+
+
+  /**
+   * How far apart the ends of a line's pieces may be, to be joined: two of the tile's grid cells
+   * (an MVT tile's grid is usually 4096 cells across).
+   * @param  tileID - a tile that holds a piece
+   * @return the tolerance, in degrees
+   */
+  protected _joinTolerance(tileID: TileID): number {
+    const extent = this.getTile(tileID).wgs84Extent;
+    const width = extent.max[0] - extent.min[0];
+    const height = extent.max[1] - extent.min[1];
+    return 2 * Math.max(width, height) / 4096;
   }
 
 

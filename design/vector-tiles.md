@@ -31,8 +31,12 @@ range requests from the library), so it bypasses `NetworkSystem` and decodes on 
 - Every property becomes a string, and the properties are sorted, so they can be hashed: the
   `prophash` decides which pieces may be merged.
 - The `id` property (Overture's GERS ID) is kept as `props.stableID`, and left out of the properties.
-- Multi* features are split into their parts (`_toSingleFeatures`).
-- Each part becomes a `GeoJSONData` with a made-up local ID (`geojson-12`).
+- A subclass can leave out a layer it has no use for (`_keepsLayer`): Overture leaves out TomTom Roads'
+  `connector` points.
+- Multi* features are split into their parts (`_toSingleFeatures`), and a part wholly in the tile's
+  buffer is left out.
+- For a source with stable IDs, a part goes to the feature's pieces (below). Otherwise it becomes a
+  `GeoJSONData` with a made-up local ID (`geojson-12`), and is merged with its neighbors (below).
 
 **A cache for each zoom.** A tile's features go in `${source.id}.z${zoom}`, because a tile at a low
 zoom may hold simplified geometry, or leave small features out. `getData()` reads the cache nearest
@@ -40,8 +44,25 @@ the map's zoom. A resolver registered under the source's ID looks in every zoom 
 so `spatial.getData('overture-buildings:geojson-12')` finds the datum. The same feature is a different
 datum in each zoom cache.
 
-**Merging across tile edges.** A tile's features are clipped to the tile plus a buffer, so a feature
-that crosses an edge comes as one piece per tile, overlapping in the buffer.
+**Assembling features by stable ID** (Dec 10, for Overture: `_stableIDProperty` is `id`). A tile's
+features are clipped to the tile plus a buffer, so a feature that crosses an edge comes as one piece
+per tile, overlapping in the buffer. A zoom cache keeps each feature's pieces, by stable ID and then by
+tile (`pieces`), and when a tile arrives, each feature it holds is assembled again from all of its
+pieces (`_assemble`). The result depends only on which tiles are loaded, not on the order they came in.
+- A feature in one piece, in one tile (most of them) is that piece.
+- Polygons: the union of the pieces. They're not clipped to their tiles first: pieces that overlap in
+  the buffers union more robustly than pieces that only meet at an edge, and the union is the feature,
+  as far as the loaded tiles reach.
+- Lines: each piece clipped to its own tile (`_clipLine`), then joined end to end where the ends are
+  within two of the tile's grid cells (`_joinLines`). Each tile works out where a line crosses its edge
+  from its own copy of the line, whose points past the buffer are rounded to that tile's grid, so the
+  ends don't match exactly. In Seattle: with no tolerance, 190 roads stayed in pieces, with half a cell
+  9, and with one cell none.
+- Points: one of each.
+- The local ID is the stable ID, or `${stableID}:${part}` for a feature that's in several parts, in
+  order of their extents. Parts that a later tile joins are removed (`assembled`).
+
+**Merging across tile edges**, for a source without stable IDs.
 - When a piece reaches an edge of its tile, it's queued (`toMerge`), with a box to search: its
   extent, grown by 1 world unit past each edge it reaches (`_checkEdges`).
 - After each batch of tiles, `_performMerges()` takes each queued piece out of the queue once,
@@ -97,16 +118,25 @@ Also found:
 - **Buildings mostly merge**: 10,882 polygons, with 2 GERS IDs still in pieces.
 - **Roads don't**: of 14,358 lines, 380 roads are cut into 772 pieces by tile edges.
 - Roads also keep 21,832 points (Overture's connectors, at junctions) that are never drawn.
+
+✅ **Since step 2** (Dec 10, the same place): 13,976 roads, each one segment named by its GERS ID, and
+no connectors. 10,882 buildings, all named by GERS ID; the 2 in several parts are buildings that are
+MultiPolygons in Overture's data (6 parts). Processing a tile takes about what it did (best of four
+runs: buildings 83 ms over 5 tiles, from 57 before plus the merge pass that wasn't counted; roads
+93 ms over 6 tiles, from 145, with the connectors gone).
 - Every feature from a z14 tile has its GERS ID. Below z14, most features have no properties at all
   (a property is kept only for features at least 16 px across at that zoom). Rapid loads z13 tiles
   between map zoom 14 and 14.5, so data there has no GERS IDs.
 
 ### Stable IDs
 
-The local ID is made up as the data loads, so accepting and ignoring Overture features, `id=` links to
-them, and restored selections don't survive a reload. `isStableDataID()` is false for `geojson-12`, so
+The local ID was made up as the data loads, so accepting and ignoring Overture features, `id=` links to
+them, and restored selections didn't survive a reload. `isStableDataID()` is false for `geojson-12`, so
 those are left out of `id=` and restored selections, but accept and ignore records still keep them.
 This is open questions 2 and 3 in [`data-ids.md`](data-ids.md), and the caveat in `API.md`.
+
+Since step 2, Overture data from z14 tiles is named by GERS ID. Data from z13 tiles (between map zoom
+14 and 14.5) still has made-up IDs, and lives in another cache: step 3.
 
 ### Lines that grow
 
@@ -119,12 +149,10 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
 
 1. ✅ **Fix the merging bugs found above** (Dec 10): the search box, parts in the buffer, and the layer
    in the `prophash`.
-2. **Assemble features by stable ID.** For a source with stable IDs, keep each tile's pieces aside,
-   grouped by ID, and when a tile arrives, rebuild each feature it touches from all of its pieces: each
-   clipped to its own tile (dropping the buffer), polygons unioned, lines joined end to end at the tile
-   edges. Neighboring tiles at the same zoom share a grid, so the points where a line is cut should
-   match exactly (to check on real data). The result doesn't depend on the order of the tiles, there's
-   no survivor to choose, and lines are stitched. The roads' connector points can be left out here.
+2. ✅ **Assemble features by stable ID** (Dec 10): see "Assembling features by stable ID" above.
+   Two departures from the plan: polygons aren't clipped to their tiles before the union, and the
+   points where a line is cut don't match exactly, so they're joined within two grid cells. The roads'
+   connector points are left out.
 3. **One cache for a source with stable IDs.** The dataset's ID is its cache (`overture-buildings`),
    the local ID is the stable ID (with `:${part}` for a feature that's truly in several parts, as for
    file datasets), and only the archive's top zoom is loaded (z14 for Overture). The zoom caches, the

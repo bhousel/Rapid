@@ -10,6 +10,8 @@ Started Dec 9, for conflation: Overture features with IDs that survive a reload,
 by tile edges put back together. Design and plan: [`design/vector-tiles.md`](../design/vector-tiles.md).
 Dec 10: three causes found for pieces that don't merge, and fixed (step 1), with tests ("problems
 found in Dec 2026" in `VectorTileService.test.js`, where `it.failing` marks what's still to do).
+Step 2 the same day: Overture's features are assembled from their pieces by GERS ID, and named by
+it (roads stitched across tiles); TomTom Roads' connector points are left out. Next: step 3.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design

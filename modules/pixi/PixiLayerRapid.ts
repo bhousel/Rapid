@@ -445,12 +445,9 @@ export class PixiLayerRapid extends AbstractPixiLayer {
           renderData.lines.push(d);
         }
 
-        // The TomTom Roads dataset includes standalone points at all junctions.
-        // These do not seem to have useful information in them.
-        if (ds.id !== 'overture-tomtom-roads') {
-          if (d.geoms.parts.some(part => part.type === 'Point')) {
-            renderData.points.push(d);
-          }
+        // (TomTom Roads' points at every junction are left out by `OvertureService._keepsLayer`.)
+        if (d.geoms.parts.some(part => part.type === 'Point')) {
+          renderData.points.push(d);
         }
       }
 

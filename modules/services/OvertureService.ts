@@ -5,6 +5,7 @@ import { VectorTileService } from './VectorTileService.ts';
 import type { Context } from '../Context.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { Extent } from '@rapid-sdk/math';
+import type { VTSource } from './VectorTileService.ts';
 
 
 /**
@@ -51,6 +52,9 @@ export class OvertureService extends VectorTileService {
 
     this._pmtilesUrls = new Map<string, string>();
     this._releaseID = '';
+
+    // Every feature's `id` is its GERS ID (but only in the archives' z14 tiles).
+    this._stableIDProperty = 'id';
   }
 
 
@@ -188,6 +192,18 @@ export class OvertureService extends VectorTileService {
 //    ];
 //    return Promise.resolve(dictionary);
 //  }
+
+
+  /**
+   * Whether to keep the features of a tile's layer: TomTom Roads leaves out the `connector` layer,
+   * the points at every junction, which hold nothing useful (60% of its features in Seattle).
+   * @param  source  - the vector tile source
+   * @param  layerID - the layer
+   * @return `true` to keep the layer's features
+   */
+  protected override _keepsLayer(source: VTSource, layerID: string): boolean {
+    return !(source.datasetID === 'overture-tomtom-roads' && layerID === 'connector');
+  }
 
 
   /**

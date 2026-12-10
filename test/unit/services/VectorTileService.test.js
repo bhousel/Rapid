@@ -467,7 +467,8 @@ describe('VectorTileService', () => {
       assert.lengthOf(cached(z), 2, 'left untouched (no coincident segment to stitch on)');
     });
 
-    // Known problem: line stitching is commented out in `_mergeNeighbors` (see `design/vector-tiles.md`).
+    // Known problem: lines are stitched only when they have stable IDs (see "assembling features by
+    // stable ID" below). For other sources, `_stitchLines` is commented out (see `design/vector-tiles.md`).
     it.failing('stitches LineStrings split across a tile edge (trimming buffer stubs)', () => {
       // (the tile-buffer overlap) plus a clip stub past the boundary.  The shared p-q segment lets
       // us stitch them, and the stubs (clipA/clipB) get pruned.
@@ -754,11 +755,66 @@ describe('VectorTileService', () => {
       const layers = cached(z).map(d => d.props.layerID).sort();
       assert.deepEqual(layers, ['landcover', 'landuse'], 'one feature in each layer');
     });
+  });
 
 
-    it.failing('names a feature by its stable ID once its pieces are merged', () => {
-      // Overture's `id` property is its GERS ID. It's kept as `props.stableID`, but the local ID is
-      // still made up as the data loads (`geojson-12`), so it isn't the same after a reload.
+  // ---------------------------------------------------------------------------
+  // A source whose features have stable IDs (Overture's GERS IDs, in its `id` property)
+  // ---------------------------------------------------------------------------
+  describe('assembling features by stable ID', () => {
+    const GERS = '08b2a100d2c8dfff0200c5a9a3ad0e4f';
+
+    beforeEach(() => {
+      _service._stableIDProperty = 'id';
+    });
+
+    /** Every order of an array's items. */
+    function permutations(items) {
+      if (items.length <= 1) return [items];
+      return items.flatMap((item, i) =>
+        permutations([...items.slice(0, i), ...items.slice(i + 1)]).map(rest => [item, ...rest])
+      );
+    }
+
+    /** The part of a rectangle that a tile with a buffer of `buf` (a fraction of a tile) holds. */
+    function rectPiece(tile, [w, s, e, n], buf, props) {
+      const ex = tile.wgs84Extent;
+      const bw = (ex.max[0] - ex.min[0]) * buf;
+      const bh = (ex.max[1] - ex.min[1]) * buf;
+      return rect(
+        Math.max(w, ex.min[0] - bw), Math.max(s, ex.min[1] - bh),
+        Math.min(e, ex.max[0] + bw), Math.min(n, ex.max[1] + bh),
+        props
+      );
+    }
+
+    /** The part of a line along a latitude that a tile with a buffer of `buf` holds. */
+    function linePiece(tile, west, east, lat, buf, props) {
+      const ex = tile.wgs84Extent;
+      const bw = (ex.max[0] - ex.min[0]) * buf;
+      return line([[Math.max(west, ex.min[0] - bw), lat], [Math.min(east, ex.max[0] + bw), lat]], props);
+    }
+
+    /** Three tiles in a row. */
+    function getRow() {
+      const tiles = _source.tiler.getTiles(context.viewport).tiles;
+      const byId = new Map(tiles.map(t => [t.id, t]));
+      for (const t of tiles) {
+        const [x, y, z] = t.xyz;
+        const B = byId.get(`${x + 1},${y},${z}`);
+        const C = byId.get(`${x + 2},${y},${z}`);
+        if (B && C) return { A: t, B, C, z };
+      }
+      throw new Error('test setup: viewport did not yield three tiles in a row');
+    }
+
+    async function freshSource() {
+      await _service.resetAsync();
+      _source = await _service._getSourceAsync(TEMPLATE);
+    }
+
+
+    it('names a feature by its stable ID once its pieces are merged', () => {
       const { TL, TR, z } = getGrid();
       const L = TL.wgs84Extent.max[0];
       const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
@@ -766,16 +822,150 @@ describe('VectorTileService', () => {
       const dx = w * 0.05;
       const s = TL.wgs84Extent.min[1] + h * 0.25;
       const n = TL.wgs84Extent.min[1] + h * 0.75;
-      const building = { id: '08b2a100d2c8dfff0200c5a9a3ad0e4f', subtype: 'residential' };
+      const building = { id: GERS, subtype: 'residential' };
 
       feed(TL, [ rect(TL.wgs84Extent.min[0] + w * 0.1, s, L + dx, n, building) ]);
       feed(TR, [ rect(L - dx, s, TR.wgs84Extent.max[0] - w * 0.1, n, building) ]);
-      _service._performMerges(_source);
 
       const merged = cached(z);
       assert.lengthOf(merged, 1);
-      assert.strictEqual(merged[0].id, building.id);
-      assert.strictEqual(merged[0].dataID, `${_source.id}:${building.id}`);
+      assert.strictEqual(merged[0].id, GERS);
+      assert.strictEqual(merged[0].dataID, `${_source.id}:${GERS}`);
+      assert.strictEqual(merged[0].props.stableID, GERS);
+      assert.notProperty(merged[0].props.geojson.properties, 'id', 'the ID doesn\'t become a tag');
+      assert.strictEqual(merged[0].props.geojson.properties.subtype, 'residential');
+    });
+
+
+    it('assembles a polygon over four tiles to the same shape in any load order', async () => {
+      const { TL, TR, BL, BR, z } = getGrid();
+      const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+      const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
+      const park = [
+        TL.wgs84Extent.min[0] + w * 0.2, BL.wgs84Extent.min[1] + h * 0.2,
+        TR.wgs84Extent.max[0] - w * 0.2, TL.wgs84Extent.max[1] - h * 0.2
+      ];
+
+      for (const buf of [0.05, 0.9]) {
+        const results = new Set();
+        for (const order of permutations([TL, TR, BL, BR])) {
+          await freshSource();
+          for (const tile of order) {
+            feed(tile, [ rectPiece(tile, park, buf, { id: GERS, leisure: 'park' }) ]);
+          }
+          const data = cached(z);
+          assert.lengthOf(data, 1, `one park, loaded ${order.map(t => t.id).join(' ')}`);
+          assert.strictEqual(data[0].id, GERS);
+          const ext = extentOf(data[0]);
+          results.add([...ext.min, ...ext.max, data[0].geoms.parts[0].world.area].map(v => v.toFixed(9)).join(','));
+        }
+        assert.strictEqual(results.size, 1, `the same shape in every order (buffer ${buf})`);
+      }
+    });
+
+
+    it('stitches a line across three tiles in any load order, without the buffers\' stubs', async () => {
+      const { A, B, C, z } = getRow();
+      const w = A.wgs84Extent.max[0] - A.wgs84Extent.min[0];
+      const west = A.wgs84Extent.min[0] + w * 0.3;
+      const east = C.wgs84Extent.max[0] - w * 0.3;
+      const lat = A.wgs84Extent.center()[1];
+
+      for (const order of permutations([A, B, C])) {
+        await freshSource();
+        for (const tile of order) {
+          feed(tile, [ linePiece(tile, west, east, lat, 0.05, { id: GERS, class: 'secondary' }) ]);
+        }
+        const data = cached(z);
+        assert.lengthOf(data, 1, `one road, loaded ${order.map(t => t.id).join(' ')}`);
+        assert.strictEqual(data[0].id, GERS);
+
+        const lons = data[0].geoms.parts[0].orig.coords.map(c => c[0]);
+        const ascending = lons.every((lon, i) => i === 0 || lon > lons[i - 1]);
+        const descending = lons.every((lon, i) => i === 0 || lon < lons[i - 1]);
+        assert.isTrue(ascending || descending, 'the line never doubles back (no stubs from the buffers)');
+        assert.closeTo(Math.min(...lons), west, 1e-12);
+        assert.closeTo(Math.max(...lons), east, 1e-12);
+      }
+    });
+
+
+    it('joins the pieces of a line whose ends at a tile edge differ by a little', () => {
+      // Each tile works out where the line crosses its edge from its own copy of the line, whose
+      // points past the buffer are rounded to that tile's grid.
+      const { TL, TR, z } = getGrid();
+      const L = TL.wgs84Extent.max[0];
+      const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+      const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
+      const lat = TL.wgs84Extent.center()[1];
+      const cell = h / 4096;
+
+      feed(TL, [ line([[L - w * 0.3, lat], [L + w * 0.05, lat + 0.4 * cell]], { id: GERS }) ]);
+      feed(TR, [ line([[L - w * 0.05, lat - 0.4 * cell], [L + w * 0.3, lat]], { id: GERS }) ]);
+
+      const data = cached(z);
+      assert.lengthOf(data, 1, 'one line');
+      assert.lengthOf(data[0].geoms.parts[0].orig.coords, 3, 'its two ends, and one point where it crosses the edge');
+    });
+
+
+    it('gives each part of a feature in several parts its own ID, and replaces them when another tile joins them', () => {
+      // A "U" opening to the west: in TL it's two arms, which TR's piece joins.
+      const { TL, TR, z } = getGrid();
+      const L = TL.wgs84Extent.max[0];
+      const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+      const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
+      const s0 = TL.wgs84Extent.min[1];
+      const dx = w * 0.05;
+      const props = { id: GERS, leisure: 'park' };
+
+      feed(TL, [{ type: 'Feature', properties: props, geometry: { type: 'MultiPolygon', coordinates: [
+        rect(L - w * 0.5, s0 + h * 0.6, L + dx, s0 + h * 0.8).geometry.coordinates,   // top arm
+        rect(L - w * 0.5, s0 + h * 0.2, L + dx, s0 + h * 0.4).geometry.coordinates    // bottom arm
+      ] } }]);
+      assert.deepEqual(cached(z).map(d => d.id).sort(), [`${GERS}:0`, `${GERS}:1`], 'two parts');
+
+      feed(TR, [ rect(L - dx, s0 + h * 0.2, L + w * 0.3, s0 + h * 0.8, props) ]);
+      assert.deepEqual(cached(z).map(d => d.id), [GERS], 'one part, and the two old ones are gone');
+    });
+
+
+    it('doesn\'t merge features with different stable IDs, even with the same properties', () => {
+      const { TL, TR, z } = getGrid();
+      const L = TL.wgs84Extent.max[0];
+      const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+      const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
+      const s = TL.wgs84Extent.min[1] + h * 0.25;
+      const n = TL.wgs84Extent.min[1] + h * 0.75;
+
+      // Two buildings that share a wall on the tile edge
+      feed(TL, [ rect(L - w * 0.2, s, L, n, { id: 'a', subtype: 'residential' }) ]);
+      feed(TR, [ rect(L, s, L + w * 0.2, n, { id: 'b', subtype: 'residential' }) ]);
+
+      assert.deepEqual(cached(z).map(d => d.id).sort(), ['a', 'b']);
+    });
+
+
+    it('keeps a point that two tiles hold once', () => {
+      const { TL, TR, z } = getGrid();
+      const onEdge = [TL.wgs84Extent.max[0], TL.wgs84Extent.center()[1]];
+      const place = { id: GERS, basic_category: 'cafe' };
+
+      feed(TL, [{ type: 'Feature', properties: place, geometry: { type: 'Point', coordinates: onEdge } }]);
+      feed(TR, [{ type: 'Feature', properties: place, geometry: { type: 'Point', coordinates: onEdge } }]);
+
+      assert.deepEqual(cached(z).map(d => d.id), [GERS]);
+    });
+
+
+    it('doesn\'t add a copy when a tile is loaded again', () => {
+      const { TL, z } = getGrid();
+      const piece = subRect(TL, 0.4, 0.4, 0.6, 0.6, { id: GERS, leisure: 'park' });
+
+      feed(TL, [ piece ]);
+      feed(TL, [ structuredClone(piece) ]);
+
+      assert.deepEqual(cached(z).map(d => d.id), [GERS]);
     });
   });
 
