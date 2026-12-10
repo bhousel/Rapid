@@ -1,9 +1,9 @@
 # Current Work
 
 ## Panoramax
-The `panoramax` branch adds Panoramax as a photo layer (`design/panoramax.md`): sequences and
+Panoramax is a photo layer (`design/panoramax.md`, PR #20, merged Dec 9): sequences and
 photos from its catalog's vector tiles, a viewer for flat and 360° photos, stepping along a
-sequence. Not merged yet.
+sequence. To adjust once the ticket in Azure DevOps can be read.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design
