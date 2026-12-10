@@ -11,7 +11,12 @@ by tile edges put back together. Design and plan: [`design/vector-tiles.md`](../
 Dec 10: three causes found for pieces that don't merge, and fixed (step 1), with tests ("problems
 found in Dec 2026" in `VectorTileService.test.js`, where `it.failing` marks what's still to do).
 Step 2 the same day: Overture's features are assembled from their pieces by GERS ID, and named by
-it (roads stitched across tiles); TomTom Roads' connector points are left out. Next: step 3.
+it (roads stitched across tiles); TomTom Roads' connector points are left out. Also Dec 10: Overture
+loads only from map zoom 15, so only z14 tiles (measured: loading from 14 costs 2 to 3 times as much);
+Mapbox Streets and Terrain measured as custom sources (their URLs are in `PRIVATE.md`), and the merge
+pass for sources without stable IDs rebuilt (step 8: groups unioned once, in idle tasks; Mount
+Rainier's terrain went from hours to 6 s of unions). Drawing the huge merged polygons is what's slow
+there now. Next: step 3.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design

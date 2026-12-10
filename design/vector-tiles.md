@@ -63,13 +63,18 @@ pieces (`_assemble`). The result depends only on which tiles are loaded, not on 
   order of their extents. Parts that a later tile joins are removed (`assembled`).
 
 **Merging across tile edges**, for a source without stable IDs.
-- When a piece reaches an edge of its tile, it's queued (`toMerge`), with a box to search: its
-  extent, grown by 1 world unit past each edge it reaches (`_checkEdges`).
-- After each batch of tiles, `_performMerges()` takes each queued piece out of the queue once,
-  and searches its box for pieces of the same type and `prophash`.
-- Polygons are unioned (`Polyclip.union`). The largest piece "survives" and takes the new shape. If
-  the union has several parts, they all replace the pieces when the area or the count changed. A
-  merged result is queued again.
+- A polygon that reaches an edge of its tile, or comes near enough that a neighbor's piece could
+  overlap it (within `reach`, how far the tiles' pieces have reached past their edges: their buffer),
+  is queued (`toMerge`), and indexed by those edges and its `prophash`, with its box (`edges`).
+- After each batch of tiles, `_performMerges()` groups each queued piece with the pieces it meets:
+  the same `prophash`, at the same edge, from another tile, with boxes that meet (`_mergeGroups`,
+  a union-find). Each group is unioned once (`Polyclip.union`), however many pieces it holds.
+- The largest piece "survives" and takes the new shape. If the union has several parts, they all
+  replace the pieces when the area or the count changed. What replaces the pieces is indexed by the
+  edges it's still at, so pieces in tiles that load later find it; it isn't queued again.
+- With a scheduler, each group is an idle task of its own, so frames are drawn between them, and a
+  pass that's running takes pieces that arrive meanwhile. Without one (tests), the groups are merged
+  at once.
 - Lines aren't stitched: `_stitchLines` is commented out.
 
 ## What's wrong
@@ -129,6 +134,50 @@ runs: buildings 83 ms over 5 tiles, from 57 before plus the merge pass that wasn
   buildings and roads only from map zoom 15 (the Rapid layer asks a service for tiles only from 15), so
   it only ever loads z14 tiles, and every feature it loads has its GERS ID.
 
+### Custom sources: the merge pass (measured Dec 10 2026)
+
+Sources other than Overture vary: tippecanoe and other tools decide what each zoom keeps (features
+dropped or simplified), and a source may have an ID property, MVT feature IDs, or neither. That's why
+pieces are merged by `prophash`. Mapbox Streets and Mapbox Terrain (contours and hillshade) stand in
+for them here, loaded as Custom Map Data in a 1490×1161 view, cache off. "Merge" is the merge pass,
+which runs once the tiles in view have arrived, as one long task: the page is frozen while it runs.
+
+| Source, place | Map zoom (tiles) | Tiles | Download | Tiles processed | Merge |
+|---|---|---|---|---|---|
+| Streets, New Providence | 13 (z12) | 25 | 1.3 MB | 0.26 s | **10.9 s** |
+| | 14 (z13) | 30 | 0.8 MB | 0.11 s | 2.0 s |
+| | 15 (z14) | 36 | 0.5 MB | 0.06 s | 1.0 s |
+| | 16 (z15) | 36 | 0.5 MB | 0.06 s | 0.36 s |
+| | 17 to 19 | 30 to 36 | 0.2 to 0.3 MB | 0.03 s or less | 0.02 to 0.17 s |
+| Streets, Seattle | 13 (z12) | 30 | 1.0 MB | 0.25 s | **10.2 s** |
+| | 14 (z13) | 36 | 0.8 MB | 0.14 s | 1.2 s |
+| | 15 to 17 | 30 to 36 | 0.8 to 1.2 MB | 0.26 to 0.40 s | 0.3 to 0.4 s |
+| Terrain, Seattle | 13 (z12) | 30 | 0.4 MB | 0.04 s | **13.3 s** |
+| | 14 (z13) | 36 | 0.2 MB | 0.01 s | 1.5 s |
+| | 15 (z14) | 30 | 0.1 MB | 0.01 s | 1.2 s |
+| | 16 (z15) | 36 | 0.1 MB | under 0.01 s | 0.6 s |
+| Terrain, Mount Rainier | 13 (z12) | | | | **didn't finish in 55 min** |
+
+- Downloading and processing the tiles is cheap. The merge pass is what costs, and it grows fast as
+  the map zooms out, where tiles hold big polygons (water, landuse, hillshade, contours) cut at every
+  tile edge.
+- Mapbox Streets ends at z16 and Terrain at z15 (their TileJSON), but Rapid asks for z17 and z18
+  tiles past that, and Mapbox serves them: the same data again, in smaller pieces. Cheap, but wasted.
+- Overture doesn't merge this way (it's assembled by GERS ID, step 2); what costs there is how many
+  features and bytes a tile holds (open questions).
+
+**Why Mount Rainier never finishes** (profiled Dec 10 outside the browser, replaying its 36 z12 tiles
+through `VectorTileService`): it isn't a loop, it's a snowball. The tiles hold 36k features, and 8,931
+pieces touch a tile edge and are queued. Hillshade has a few classes and levels, so thousands of pieces
+share a `prophash`, and the pieces of one class join into one polygon that keeps growing (40k
+vertices after 30 s). Each merge unions that whole polygon again with the 2 to 9 pieces its search box
+finds, at about 0.5 s a union, and puts the result back in the queue. In the first 30 s, 682 merges ran,
+the 78 unions of more than 10k vertices took 23 s of it, and 7,519 pieces were still queued. The cost
+grows with the number of pieces times the size of the polygon they're joining, so the pass would take
+hours. A merged polygon also searches its whole box, not only the tile edges, so it finds pieces of its
+class that it doesn't touch. Unioning each `prophash` group in one call instead takes 6.2 s for all 88
+groups (the largest 1.3 s): each piece is unioned once. Step 8 does that.
+
 ### Stable IDs
 
 The local ID was made up as the data loads, so accepting and ignoring Overture features, `id=` links to
@@ -167,6 +216,36 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
    Settle open questions 2 and 3 in `data-ids.md`, and drop the caveat in `API.md`.
 6. **Decode PMTiles in the worker**: fetch with PMTiles as now, and hand the buffer to the worker to
    decode. Measure what decoding costs first.
+7. **A stable ID property for each source.** Overture's is `id`, set by the service. For a custom
+   source, it's chosen when the source is added (as a dataset's ID field is), after Rapid guesses:
+   a property such as `id`, or MVT feature IDs that match across tiles (tippecanoe writes them with
+   `--generate-ids` or `--use-attribute-for-id`, and not by default). A source without one is
+   merged by `prophash`, as now.
+8. ✅ **A merge that doesn't freeze the page** (Dec 10), for sources merged by `prophash`: each group
+   of pieces that meet is unioned once, pieces are found by the tile edges they're at rather than by
+   searching a box, and each group is an idle task (see "Merging across tile edges" above). In the
+   browser, the merge pass now takes:
+
+   | Source, place, map zoom | Before: one long task | After: unions, the longest | Merged by |
+   |---|---|---|---|
+   | Streets, New Providence, 13 | 10.9 s | 0.96 s, 294 ms | 5.9 s |
+   | Streets, Seattle, 13 | 10.2 s | 0.42 s, 123 ms | 3.7 s |
+   | Terrain, Seattle, 13 | 13.3 s | 0.90 s, 93 ms | 4.0 s |
+   | Terrain, Mount Rainier, 13 | hours | 6.4 s, 1.3 s | 30 s |
+
+   The result is the same as before, or better: replayed outside the browser, Seattle's terrain at
+   z12 and New Providence's streets leave no pieces of one kind overlapping, and Seattle's streets at
+   z13 leave 16 overlapping pairs, all from one tile (bridges in `structure`, as the source has them;
+   before, 13 pairs). A piece that doesn't reach its tile's edge, but is overlapped by a neighbor's
+   piece in the buffer, merged before only when a merged result's box search happened to find it; now
+   it's found by being near the edge.
+   **What's left at Mount Rainier is drawing**: the layer draws each polygon the merge changes, and
+   for huge polygons that's slow (in a profile of the run, 8.6 s in `geomAreaBand`'s `inflatePaths`,
+   2.8 s in `polylabel`, 2.8 s uploading buffers, and one task of 7.7 s). Moving the merge to the
+   worker would take the unions off the main thread, but not the drawing.
+9. **Stop at a source's top zoom**, found from its TileJSON or given on the Custom Map Data screen
+   (see "A source's top zoom" below). Only the top zoom has whole features, so it's also the only
+   zoom to import from.
 
 ## Open questions
 
@@ -201,4 +280,4 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
   (Mapbox: `v4/{tileset}.json`; Martin and TileServer GL serve one per source). Ideas: accept a TileJSON
   URL as custom data (it holds the templates, `minzoom` and `maxzoom`, and the layers), work out the
   TileJSON URL for the servers we know (Mapbox), and an optional top zoom on the Custom Map Data screen
-  for the rest. With a top zoom, the tiler keeps to it, as it does for a PMTiles header.
+  for the rest. With a top zoom, the tiler keeps to it, as it does for a PMTiles header (step 9).

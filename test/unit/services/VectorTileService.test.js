@@ -755,6 +755,120 @@ describe('VectorTileService', () => {
       const layers = cached(z).map(d => d.props.layerID).sort();
       assert.deepEqual(layers, ['landcover', 'landuse'], 'one feature in each layer');
     });
+
+
+    it('unions the pieces of a polygon over many tiles once', () => {
+      // Each piece was unioned with the pieces near it, and the result queued again, so a polygon
+      // over many tiles grew a few pieces at a time, unioned again each time (Mapbox Terrain's
+      // hillshade near Mount Rainier took hours). Now the pieces that meet are grouped first.
+      const { TL, z } = getGrid();
+      const [x0, y0] = TL.xyz;
+      const tiles = [];
+      for (let y = y0; y < y0 + 4; y++) {
+        for (let x = x0; x < x0 + 4; x++) {
+          tiles.push(_service.getTile(`${x},${y},${z}`));
+        }
+      }
+      const nw = tiles[0].wgs84Extent;
+      const se = tiles[15].wgs84Extent;
+      const w = nw.max[0] - nw.min[0];
+      const h = nw.max[1] - nw.min[1];
+      const park = [nw.min[0] + w * 0.2, se.min[1] + h * 0.2, se.max[0] - w * 0.2, nw.max[1] - h * 0.2];
+      for (const tile of tiles) {
+        feed(tile, [ clipToTile(tile, park, 0.05, PARK) ]);
+      }
+      assert.lengthOf(cached(z), 16, 'a piece in each tile');
+
+      const unions = [];
+      const mergePolygons = _service._mergePolygons.bind(_service);
+      _service._mergePolygons = (cache, group) => { unions.push(group.size); return mergePolygons(cache, group); };
+      _service._performMerges(_source);
+      delete _service._mergePolygons;
+
+      assert.lengthOf(cached(z), 1, 'one park');
+      assert.deepEqual(unions, [16], 'one union, of all 16 pieces');
+    });
+
+
+    it('unions only pieces that meet along a tile edge', () => {
+      // A merged polygon was queued again with its whole box to search, so it was unioned again with
+      // any piece of the same kind in that box, met or not.
+      const { TL, TR, z } = getGrid();
+      const L = TL.wgs84Extent.max[0];
+      const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+      const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
+      const dx = w * 0.05;
+      const s0 = TL.wgs84Extent.min[1];
+      const top = TR.wgs84Extent.max[1];
+
+      // Park A: most of TL, and a bar along the bottom of TR. Park B: in TR, reaching TR's north edge,
+      // inside A's box but apart from it.
+      feed(TL, [ rect(TL.wgs84Extent.min[0] + w * 0.1, s0 + h * 0.1, L + dx, s0 + h * 0.9, PARK) ]);
+      feed(TR, [
+        rect(L - dx, s0 + h * 0.1, L + w * 0.6, s0 + h * 0.2, PARK),
+        rect(L + w * 0.3, s0 + h * 0.5, L + w * 0.4, top, PARK)
+      ]);
+
+      const unions = [];
+      const mergePolygons = _service._mergePolygons.bind(_service);
+      _service._mergePolygons = (cache, group) => { unions.push(group.size); return mergePolygons(cache, group); };
+      _service._performMerges(_source);
+      _service._performMerges(_source);
+      delete _service._mergePolygons;
+
+      assert.lengthOf(cached(z), 2, 'park A in one piece, and park B');
+      assert.deepEqual(unions, [2], 'only A\'s two pieces were unioned');
+    });
+
+
+    it('merges in idle tasks, one group at a time, when there\'s a scheduler', async () => {
+      const tasks = [];
+      context.systems.scheduler = {
+        scheduleIdleTask: fn => new Promise(resolve => { tasks.push(() => { fn(); resolve(); }); })
+      };
+      const drain = async () => {
+        while (tasks.length) {
+          tasks.shift()();
+          await Promise.resolve();
+        }
+      };
+
+      try {
+        const { TL, TR, BL, BR, z } = getGrid();
+        const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+        const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
+        const north = [TL.wgs84Extent.min[0] + w * 0.2, TL.wgs84Extent.min[1] + h * 0.6, TR.wgs84Extent.max[0] - w * 0.2, TL.wgs84Extent.max[1] - h * 0.2];
+        const south = [BL.wgs84Extent.min[0] + w * 0.2, BL.wgs84Extent.min[1] + h * 0.2, BR.wgs84Extent.max[0] - w * 0.2, BL.wgs84Extent.max[1] - h * 0.6];
+
+        feed(TL, [ clipToTile(TL, north, 0.05, PARK) ]);
+        feed(TR, [ clipToTile(TR, north, 0.05, PARK) ]);
+        feed(BL, [ clipToTile(BL, south, 0.05, PARK) ]);
+        _service._performMerges(_source);
+        assert.lengthOf(cached(z), 3, 'nothing merged yet');
+
+        tasks.shift()();   // the first group
+        await Promise.resolve();
+        assert.lengthOf(cached(z), 2, 'the north park merged');
+
+        feed(BR, [ clipToTile(BR, south, 0.05, PARK) ]);   // a tile arrives while the pass runs
+        _service._performMerges(_source);                   // (the pass that's running takes it)
+        await drain();
+        assert.lengthOf(cached(z), 2, 'the south park merged too, in the same pass');
+
+        // A reset while a pass is running ends it.
+        await _service.resetAsync();
+        _source = await _service._getSourceAsync(TEMPLATE);
+        feed(TL, [ clipToTile(TL, north, 0.05, PARK) ]);
+        feed(TR, [ clipToTile(TR, north, 0.05, PARK) ]);
+        _service._performMerges(_source);
+        await _service.resetAsync();
+        await drain();
+        assert.lengthOf(cached(z), 0, 'nothing left after the reset');
+
+      } finally {
+        delete context.systems.scheduler;
+      }
+    });
   });
 
 
