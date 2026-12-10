@@ -178,7 +178,7 @@ interface CachedResult {
  * Triage status.
  * - `matched` - already mapped
  * - `unmatched` - new
- * - `unknown` - OSM data isn't loaded here yet
+ * - `unknown` - OSM data isn't loaded here yet, or the feature isn't complete (from vector tiles, some of whose tiles aren't loaded)
  */
 export type ConflationStatus = 'matched' | 'unmatched' | 'unknown';
 
@@ -1311,7 +1311,9 @@ export class ConflationSystem extends AbstractSystem {
     // left of the line is its runs, and accepting it doesn't add the accepted stretches again.
     // Slivers are dropped as they are for a triaged line, below.
     // Its samples are `unknown`, so the debug layer shows where it would be tested, and that it isn't yet.
-    if (!this._isLoaded(samples.map(sample => sample.coord))) {
+    // Nor can a line that isn't complete (a road from vector tiles, some of whose tiles aren't loaded):
+    // it grows when they arrive, and runs are fractions of the whole line.
+    if (!datum.isComplete || !this._isLoaded(samples.map(sample => sample.coord))) {
       const acted = rapid.actedRanges(dataID);
       const total = dist.at(-1)!;
       const runs: LineRun[] = [];
@@ -2017,7 +2019,8 @@ export class ConflationSystem extends AbstractSystem {
     const world = part.world!;
     const source = [world.coords as Vec2[][]];
 
-    if (!this._isLoaded(world.outer!)) {
+    // (An area that isn't complete, from vector tiles some of whose tiles aren't loaded, waits too.)
+    if (!datum.isComplete || !this._isLoaded(world.outer!)) {
       return { dataID: dataID, status: 'unknown', partial: false, candidates: [] };
     }
 

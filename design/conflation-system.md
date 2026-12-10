@@ -73,7 +73,7 @@ source line → samples → a status for each → runs, with a cut between two �
 | **rule** | One row of a dataset's settings, saying when a source and a target are the same thing (`ConflationRule`). Its two **sides** are the conditions on each (`ConflationSide`). |
 | **same** | A rule says the source and a target are one thing: all of its conditions hold (`sameDist`, `sameAngle`, `sameKeys`, `samePreset`, `minOverlap`). |
 | **sample** | A point along a source line where it's tested (`SampleMatch`, `ConflationResult.samples`). A **query box** is only the box searched in the spatial index. |
-| **status** | What triage says about a sample or a feature: `matched` (already mapped), `unmatched` (new), or `unknown` (OSM isn't loaded there). The UI says Already mapped and New. |
+| **status** | What triage says about a sample or a feature: `matched` (already mapped), `unmatched` (new), or `unknown` (OSM isn't loaded there, or the feature isn't complete yet). The UI says Already mapped and New. |
 | **run** | A longest stretch of a line whose samples share a status (`LineRun`). |
 | **cut** | Where one run ends and the next begins. Only that. |
 | **join** | Where an accepted line connects to an existing way (`JoinPoint`). At a cut, the matcher knows it (`startJoin`, `endJoin`). At the line's own ends and where it crosses a way, the validators find it when the line is accepted. The UI says "connect". |
@@ -167,6 +167,15 @@ the last slice of it is merged, and that's what's asked.
 What the user already accepted or ignored of a line still drops out, though: what's left is drawn as
 `unknown` runs, each with its own data, so Add doesn't create the accepted stretches again (bug hunt 2,
 item 6; most likely right after a session is restored, before the tiles load).
+
+**Nor is a feature that isn't complete** (Dec 10 2026). A feature from vector tiles is cut at tile
+edges and put back together as its tiles arrive ([`vector-tiles.md`](vector-tiles.md)). Until every
+tile it goes on into is loaded (`GeoJSONData.isComplete`), it's `unknown` too: a line's runs are
+fractions of the whole line, and they'd cover a different stretch once it grows. When the rest
+arrives, the service replaces the datum, so the result is computed again. Unlike missing OSM tiles,
+missing vector tiles aren't asked for yet: a feature that goes on past the tiles around the view
+waits until the user looks there (to change: "Asking for the tiles a feature is missing" in
+`vector-tiles.md`).
 
 **Untested features are drawn gray** (Dec 7 2026). An untested line still has its samples, all
 `unknown`, and an untested point its `queryRadius`, so the debug layer shows where they would be
@@ -640,7 +649,7 @@ avoid both problems and are easy to explain: "within 3 m and 30° is already map
 |---|---|---|---|
 | `matched` | Already mapped | every sample is matched | hidden (muted if `showMatched` is on) |
 | `unmatched` | New | otherwise: some samples are unmatched | shown as today (partial lines as their runs), offered for accept |
-| `unknown` | — | OSM data isn't loaded at one of the samples | shown as today (less what the user acted on), and not cached |
+| `unknown` | — | OSM data isn't loaded at one of the samples, or the feature isn't complete | shown as today (less what the user acted on), and not cached |
 
 **Partial lines are about geometry, not confidence.** Consecutive samples with the same status form
 **runs**. A line with matched runs and unmatched runs is **partial**: its status is `unmatched` (there is

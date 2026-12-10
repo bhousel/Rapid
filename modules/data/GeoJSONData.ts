@@ -23,6 +23,12 @@ export interface GeoJSONProps extends AbstractDataProps {
    * nobody reads from `props.geojson`.
    */
   compact?: boolean;
+  /**
+   * For a feature from vector tiles: the tiles it may go on into that aren't loaded yet. Until they
+   * are, it's only the part of the feature that the loaded tiles hold (see `isComplete`, and
+   * `design/vector-tiles.md`).
+   */
+  missingTileIDs?: TileID[];
 }
 
 
@@ -120,6 +126,16 @@ export class GeoJSONData<P extends GeoJSONProps = GeoJSONProps> extends Abstract
    */
   public get serviceID(): ServiceID {
     return this.props.serviceID;
+  }
+
+  /**
+   * Whether this is the whole feature. Data from a file always is. A feature from vector tiles is
+   * once every tile it goes on into is loaded (see `GeoJSONProps.missingTileIDs`).
+   * @return `true` if it's complete
+   * @readonly
+   */
+  public get isComplete(): boolean {
+    return !this.props.missingTileIDs?.length;
   }
 
   /**

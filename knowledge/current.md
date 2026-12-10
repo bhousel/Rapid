@@ -18,7 +18,10 @@ pass for sources without stable IDs rebuilt (step 8: groups unioned once, in idl
 Rainier's terrain went from hours to 6 s of unions). Drawing the huge merged polygons is what's slow
 there now. Step 3 the same day: a vector tile source with an ID field (the dataset's `idField`) and a
 top zoom keeps one cache named by the dataset; Overture's datasets have `idField: 'id'`. Accepting
-Overture data isn't wired up yet (no accept in `UiOvertureInspector`, no data dictionary): step 5.
+Overture data isn't wired up yet (no accept in `UiOvertureInspector`, no data dictionary, which may
+need a redesign for Overture's nested properties): step 5. Step 4 the same day: a feature assembled
+from vector tiles knows when it's complete (`GeoJSONData.isComplete`: every tile it goes on into is
+loaded), and conflation leaves it `unknown` until it is.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design

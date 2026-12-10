@@ -867,6 +867,16 @@ describe('ConflationSystem', () => {
       assert.isBelow(meters(Rapid.sdk.projWorldToWgs84(best.coord), loc(10, 10)), 1);   // inside the OSM building, for the debug layer
     });
 
+    it('a building that isn\'t complete (from vector tiles, some not loaded) is unknown until it is', () => {
+      enable([buildingRule()]);
+      osmWay(1, square(0, 0, 20), BUILDING);
+      const partial = area('a', [square(1, 1, 20)], BUILDING).update({ missingTileIDs: ['1,2,14'] });
+      assert.strictEqual(conflation.getResult(ds, partial).status, 'unknown');
+
+      const whole = partial.update({ missingTileIDs: undefined });   // (the tile arrived)
+      assert.strictEqual(conflation.getResult(ds, whole).status, 'matched');
+    });
+
     it('a building that overlaps too little is new, with what it nearly matched as a candidate', () => {
       enable([buildingRule()]);
       osmWay(1, square(0, 0, 20), BUILDING);
@@ -2148,6 +2158,19 @@ describe('ConflationSystem', () => {
 
       tileMerged([[-10, -10], [110, 10]]);
       assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+    });
+
+    it('a line that isn\'t complete (from vector tiles, some not loaded) is unknown until it is', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
+      const partial = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK).update({ missingTileIDs: ['1,2,14'] });
+
+      const result = conflation.getResult(ds, partial);
+      assert.strictEqual(result.status, 'unknown');
+      assert.isTrue(result.samples.every(sample => sample.status === 'unknown'));
+
+      const whole = partial.update({ missingTileIDs: undefined });   // (the tile arrived)
+      assert.strictEqual(conflation.getResult(ds, whole).status, 'matched');
     });
 
     it('a line across two tiles is unknown until the data of both is merged', () => {

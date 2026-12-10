@@ -42,6 +42,8 @@ interface VTPieces {
   origID: number | undefined;
   /** The hash of the feature's layer and properties */
   prophash: HashString;
+  /** The neighbor tiles across the edges that the pieces reach: the feature may go on in them */
+  reaches: Set<TileID>;
 }
 
 /** Per-zoom cache for vector tile features */
@@ -64,6 +66,8 @@ interface VTZoomCache {
   pieces: Map<string, Map<TileID, VTPieces>>;
   /** For a source with stable IDs: the local IDs that each feature was last assembled into */
   assembled: Map<string, string[]>;
+  /** For a source with stable IDs: the features that go on into each tile that isn't loaded yet, by their stable IDs */
+  waiting: Map<TileID, Set<string>>;
 }
 
 /** What the caller knows about a source, beyond its URL (for a dataset, from its definition) */
@@ -435,7 +439,8 @@ export class VectorTileService extends AbstractSystem {
         reach: 0,
         merging: false,
         pieces: new Map<string, Map<TileID, VTPieces>>(),
-        assembled: new Map<string, string[]>()
+        assembled: new Map<string, string[]>(),
+        waiting: new Map<TileID, Set<string>>()
       };
 
       source.zoomCache.set(zoom, cache);
@@ -516,7 +521,10 @@ export class VectorTileService extends AbstractSystem {
    * @param  buffer  - the raw protobuf buffer
    */
   protected _parseTileBuffer(source: VTSource, tile: Tile, buffer: ArrayBuffer | undefined): void {
-    if (!buffer) return;  // 'no data' is ok
+    if (!buffer) {  // 'no data' is ok
+      this._processVTResults(source, tile, []);
+      return;
+    }
 
     const [x, y, z] = tile.xyz;
     const vt = new VectorTile(new PbfReader(buffer));
@@ -555,12 +563,18 @@ export class VectorTileService extends AbstractSystem {
    * @param  results - array of parsed MVT features
    */
   protected _processVTResults(source: VTSource, tile: Tile, results: MVTFeatureResult[]): void {
-    if (!results || !results.length) return;
-
     const context = this.context;
     const spatial = context.systems.spatial!;
 
     const z = tile.xyz[2];
+
+    // An empty tile holds no more of the features that go on into it.
+    if (!results?.length) {
+      const cache = source.zoomCache.get(z);
+      if (cache) this._finishWaiting(source, cache, tile, new Set<string>());
+      return;
+    }
+
     const cache = this._getZoomCache(source, z);
 
     const newFeatures = [];
@@ -596,7 +610,7 @@ export class VectorTileService extends AbstractSystem {
       if (assembleID) {
         pieces = tilePieces.get(assembleID);
         if (!pieces) {
-          pieces = { parts: [], layerID: layerID, origID: origID, prophash: prophash };
+          pieces = { parts: [], layerID: layerID, origID: origID, prophash: prophash, reaches: new Set<TileID>() };
           tilePieces.set(assembleID, pieces);
         }
       }
@@ -620,6 +634,11 @@ export class VectorTileService extends AbstractSystem {
 
         if (pieces) {
           pieces.parts.push(part);
+          if (part.geometry?.type !== 'Point') {
+            for (const tileID of this._neighborsReached(extent, tile)) {
+              pieces.reaches.add(tileID);
+            }
+          }
           continue;
         }
 
@@ -657,6 +676,7 @@ export class VectorTileService extends AbstractSystem {
 
     // Features with a stable ID: keep this tile's pieces of each, and assemble it again from all of its pieces.
     const toRemoveIDs: DataID[] = [];
+    const assembledIDs = new Set<string>();
     for (const [assembleID, pieces] of tilePieces) {
       if (!pieces.parts.length) continue;   // every part was in the buffer
 
@@ -673,6 +693,8 @@ export class VectorTileService extends AbstractSystem {
         if (!localIDs.includes(oldID)) toRemoveIDs.push(oldID);
       }
       cache.assembled.set(assembleID, localIDs);
+      assembledIDs.add(assembleID);
+      this._noteWaiting(cache, assembleID, assembled[0]?.props.missingTileIDs);
       newFeatures.push(...assembled);
     }
 
@@ -682,6 +704,104 @@ export class VectorTileService extends AbstractSystem {
     if (newFeatures.length) {
       spatial.replaceData(cache.spatialID, newFeatures);
       // (Vector tiles are custom data, or an Overture dataset on the Rapid layer.)
+    }
+
+    this._finishWaiting(source, cache, tile, assembledIDs);
+  }
+
+
+  /**
+   * Returns the neighbor tiles across the edges of its tile that a piece reaches, where the feature
+   * may go on. Reaching an edge counts, within half a cell of the tile's grid: a source whose tiles
+   * have no buffer cuts its features exactly at the edges.
+   * @param  extent - the piece's extent, WGS84
+   * @param  tile   - the tile that holds it
+   * @return the neighbor tiles' IDs (none past the top or bottom of the world; the east and west wrap)
+   */
+  protected _neighborsReached(extent: Extent, tile: Tile): TileID[] {
+    const te = tile.wgs84Extent;
+    const [x, y, z] = tile.xyz;
+    const n = 2 ** z;
+    const tolX = (te.max[0] - te.min[0]) / 4096 / 2;
+    const tolY = (te.max[1] - te.min[1]) / 4096 / 2;
+
+    const results: TileID[] = [];
+    if (extent.min[0] <= te.min[0] + tolX) results.push(`${(x - 1 + n) % n},${y},${z}`);   // west
+    if (extent.max[0] >= te.max[0] - tolX) results.push(`${(x + 1) % n},${y},${z}`);       // east
+    if (extent.max[1] >= te.max[1] - tolY && y > 0) results.push(`${x},${y - 1},${z}`);    // north
+    if (extent.min[1] <= te.min[1] + tolY && y < n - 1) results.push(`${x},${y + 1},${z}`);   // south
+    return results;
+  }
+
+
+  /**
+   * Returns the tiles that a feature with a stable ID may go on into, and that aren't loaded yet.
+   * Until they are, the feature is only as much of it as the loaded tiles hold: it isn't complete.
+   * @param  source - the vector tile source
+   * @param  byTile - the feature's pieces, by the tile that holds them
+   * @return the tiles' IDs, sorted (empty when the feature is complete)
+   */
+  protected _missingTiles(source: VTSource, byTile: Map<TileID, VTPieces>): TileID[] {
+    const missing = new Set<TileID>();
+    for (const pieces of byTile.values()) {
+      for (const tileID of pieces.reaches) {
+        if (!source.loaded.has(tileID)) missing.add(tileID);
+      }
+    }
+    return [...missing].sort();
+  }
+
+
+  /**
+   * Notes that a feature waits for some tiles, so it's looked at again when they arrive (see `_finishWaiting`).
+   * @param  cache      - the zoom cache
+   * @param  assembleID - the feature's stable ID
+   * @param  tileIDs    - the tiles it waits for
+   */
+  protected _noteWaiting(cache: VTZoomCache, assembleID: string, tileIDs: Nullable<TileID[]>): void {
+    for (const tileID of tileIDs ?? []) {
+      let waiting = cache.waiting.get(tileID);
+      if (!waiting) {
+        waiting = new Set<string>();
+        cache.waiting.set(tileID, waiting);
+      }
+      waiting.add(assembleID);
+    }
+  }
+
+
+  /**
+   * When a tile arrives, the features that waited for it and that it holds no piece of are done
+   * waiting for it: each one's parts are replaced with new data that says which tiles are still
+   * missing (none, once it's complete). Its shape doesn't change, so it isn't assembled again.
+   * @param  source       - the vector tile source
+   * @param  cache        - the tile's zoom cache
+   * @param  tile         - the tile that arrived
+   * @param  assembledIDs - the features that were assembled again from this tile (they're up to date)
+   */
+  protected _finishWaiting(source: VTSource, cache: VTZoomCache, tile: Tile, assembledIDs: Set<string>): void {
+    const context = this.context;
+    const spatial = context.systems.spatial!;
+
+    const waiting = cache.waiting.get(tile.id);
+    if (!waiting) return;
+    cache.waiting.delete(tile.id);
+
+    const updated: GeoJSONData[] = [];
+    for (const assembleID of waiting) {
+      if (assembledIDs.has(assembleID)) continue;
+      const byTile = cache.pieces.get(assembleID);
+      if (!byTile) continue;
+
+      const missing = this._missingTiles(source, byTile);
+      for (const localID of cache.assembled.get(assembleID) ?? []) {
+        const d = spatial.getItem<GeoJSONData>(cache.spatialID, localID);
+        if (d) updated.push(d.update({ missingTileIDs: missing.length ? missing : undefined }));
+      }
+    }
+
+    if (updated.length) {
+      spatial.replaceData(cache.spatialID, updated);
     }
   }
 
@@ -707,6 +827,8 @@ export class VectorTileService extends AbstractSystem {
    * - Points: one of each, from any tile.
    * A feature in several parts (a Multi* feature) gets the local ID `${stableID}:${part}`, with its
    * parts in order of their extents, and a feature in one part gets the stable ID.
+   * Each part says which tiles the feature may go on into that aren't loaded yet (`missingTileIDs`):
+   * until they are, it isn't complete.
    * @param  source     - the vector tile source
    * @param  stableID   - the feature's stable ID
    * @param  byTile     - the feature's pieces, by the tile that holds them
@@ -718,6 +840,8 @@ export class VectorTileService extends AbstractSystem {
     // The properties come from the piece in the lowest tile ID, so they don't depend on the order either.
     const tileIDs = [...byTile.keys()].sort();
     const first = byTile.get(tileIDs[0])!;
+    const missing = this._missingTiles(source, byTile);
+    const missingTileIDs = missing.length ? missing : undefined;
 
     // Most features are in one piece, in one tile: that piece is the feature.
     if (tileIDs.length === 1 && first.parts.length === 1) {
@@ -728,6 +852,7 @@ export class VectorTileService extends AbstractSystem {
         origID:     first.origID,
         stableID:   stableID,
         tileIDs:    tileIDs,
+        missingTileIDs: missingTileIDs,
         serviceID:  this.id,
         spatialID:  source.id,
         datasetID:  source.datasetID,
@@ -805,6 +930,7 @@ export class VectorTileService extends AbstractSystem {
         origID:     first.origID,
         stableID:   stableID,
         tileIDs:    tileIDs,
+        missingTileIDs: missingTileIDs,
         serviceID:  this.id,
         spatialID:  source.id,
         datasetID:  source.datasetID,

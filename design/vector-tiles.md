@@ -71,6 +71,17 @@ pieces (`_assemble`). The result depends only on which tiles are loaded, not on 
 - The local ID is the stable ID, or `${stableID}:${part}` for a feature that's in several parts, in
   order of their extents. Parts that a later tile joins are removed (`assembled`).
 
+**Knowing when a feature is complete** (Dec 10, step 4). Each tile's pieces note the neighbor tiles
+across the edges they reach (`reaches`), where the feature may go on. Reaching an edge counts, within
+half a cell of the tile's grid, because a source whose tiles have no buffer cuts features exactly at
+the edges. A feature is complete when every one of those tiles is loaded: until then its data says
+which aren't (`missingTileIDs`, and `GeoJSONData.isComplete`). A tile that arrives holding a piece of
+the feature assembles it again anyway. One that arrives with none (or empty) can't change its shape,
+so the feature's parts are only replaced with data that says what's still missing (`waiting`, by
+tile, and `_finishWaiting`). Points are always complete. Conflation treats a feature that isn't
+complete as `unknown`, as it does one where OSM data isn't loaded (see "Unknown is not missing" in
+[`conflation-system.md`](conflation-system.md)).
+
 **Merging across tile edges**, for a source without stable IDs.
 - A polygon that reaches an edge of its tile, or comes near enough that a neighbor's piece could
   overlap it (within `reach`, how far the tiles' pieces have reached past their edges: their buffer),
@@ -222,9 +233,13 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
    for Overture), with no resolver; the Rapid layer's and `OvertureService`'s special cases for
    Overture's zoom caches are gone. A source without them (most custom vector tile URLs) keeps a
    cache for each zoom. Seattle's numbers didn't change (10,882 buildings, 13,976 roads).
-4. **Know when a feature is complete**: when every tile edge it was cut at borders a loaded tile.
-   Conflation waits for a line until it's complete, as it waits for OSM tiles, so fractions are only
-   taken on a whole line.
+4. ✅ **Know when a feature is complete** (Dec 10): when every tile it goes on into is loaded (see
+   "Knowing when a feature is complete" above). Conflation waits for a line or an area until it's
+   complete, as it waits for OSM tiles, so fractions are only taken on a whole line. In downtown
+   Seattle at map zoom 16.6 (6 tiles: the view and the tiler's margin), none of the 1,212 buildings in
+   view and 15 of the 2,800 roads were incomplete: light rail, motorways and ferry routes that go on
+   past the margin. Zoomed out to 15.2 (20 tiles), 5 of those 15 were complete, and the rest went on
+   past the new margin.
 5. **Use the stable IDs**: accepting, ignoring, `id=` links and restored selections survive a reload.
    Settle open question 3 in `data-ids.md`, and drop the caveat in `API.md`. Accepting Overture data
    needs the Rapid inspector (accept and ignore) and a data dictionary for each Overture dataset first
@@ -232,7 +247,9 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
    from (the hash a file dataset falls back on doesn't work for pieces of tiles). Overture's
    properties are nested (names, sources, addresses), not a flat table of attributes, so its
    dictionaries may need a redesign of `RapidDataDictionary` (Bryan, Dec 10: that's fine). Moving
-   Overture from `UiOvertureInspector` to the Rapid inspector is part of this step too.
+   Overture from `UiOvertureInspector` to the Rapid inspector is part of this step too. Accepting a
+   feature that isn't complete (step 4) would add only what's loaded, and record the whole feature as
+   accepted. Decided Dec 10 (Bryan): the accept waits until the feature is complete.
 6. **Decode PMTiles in the worker**: fetch with PMTiles as now, and hand the buffer to the worker to
    decode. Measure what decoding costs first.
 7. **A stable ID property for each source.** Overture's is `id`, set by the service. For a custom
@@ -290,8 +307,13 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
   reset). z13 tiles are cheap, but they have no GERS IDs and leave out small buildings (Seattle: 57k
   buildings against 199k from z14), so they're no use for conflation. Keep loading from 15.
   More than half the tiles loaded at 15 are the tiler's margin (a ring 512 px wide, off screen):
-  28 building tiles in Seattle, 11 of them on screen. Step 4 may want the margin, to finish features
-  cut at the screen's edge; measure before cutting it.
+  28 building tiles in Seattle, 11 of them on screen. Keep the margin: it's what makes the features
+  on screen complete (step 4). In Seattle at 16.6, with it, every building in view was complete.
+- **Asking for the tiles a feature is missing.** Conflation asks `OsmService` for the OSM tiles a
+  feature needs, outside the view; it doesn't ask for the vector tiles a feature goes on into, so a
+  long road or ferry route that goes on past the margin stays `unknown` until the user looks there.
+  Decided Dec 10 (Bryan): a source loads them too (`missingTileIDs` lists them), with a wanted list
+  like `OsmService`'s (`_wanted`, `loadTileAtLoc`), within a limit. Not built yet.
 - **Old accept and ignore records** (`overture-buildings:geojson-12`) can be dropped rather than
   migrated: they point at the wrong features after a reload anyway.
 - **A source's top zoom.** An MVT tile carries no zoom range (only its layers, features and grid size),

@@ -1082,6 +1082,94 @@ describe('VectorTileService', () => {
 
       assert.deepEqual(cached(z).map(d => d.id), [GERS]);
     });
+
+
+    describe('knowing when a feature is complete', () => {
+      // A building that crosses from TL into TR, 5% of a tile past the edge (as far as a buffer reaches)
+      function crossing() {
+        const { TL, TR, BL, z } = getGrid();
+        const L = TL.wgs84Extent.max[0];
+        const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+        const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
+        const s = TL.wgs84Extent.min[1] + h * 0.25;
+        const n = TL.wgs84Extent.min[1] + h * 0.75;
+        const box = [L - w * 0.3, s, L + w * 0.3, n];
+        return { TL, TR, BL, z, box };
+      }
+
+      it('a feature inside its tile is complete', () => {
+        const { TL, z } = getGrid();
+        feed(TL, [ subRect(TL, 0.4, 0.4, 0.6, 0.6, { id: GERS }) ]);
+
+        const [d] = cached(z);
+        assert.isTrue(d.isComplete);
+        assert.isUndefined(d.props.missingTileIDs);
+      });
+
+      it('isn\'t complete until every tile it goes on into is loaded', () => {
+        const { TL, TR, z, box } = crossing();
+
+        feed(TL, [ rectPiece(TL, box, 0.05, { id: GERS }) ]);
+        let [d] = cached(z);
+        assert.isFalse(d.isComplete);
+        assert.deepEqual(d.props.missingTileIDs, [TR.id], 'only the tile across the edge it reaches');
+
+        feed(TR, [ rectPiece(TR, box, 0.05, { id: GERS }) ]);
+        [d] = cached(z);
+        assert.isTrue(d.isComplete);
+      });
+
+      it('counts a piece that ends at a tile edge as reaching it (a source whose tiles have no buffer)', () => {
+        const { TL, TR, z, box } = crossing();
+        feed(TL, [ rectPiece(TL, box, 0, { id: GERS }) ]);
+        assert.deepEqual(cached(z)[0].props.missingTileIDs, [TR.id]);
+      });
+
+      it('is complete when a tile it goes on into arrives with no piece of it, without assembling it again', async () => {
+        const { TL, TR, BL, z, box } = crossing();
+        const others = [
+          ['with other features', tile => feed(tile, [ subRect(tile, 0.4, 0.4, 0.6, 0.6, { id: 'other' }) ])],
+          ['empty', tile => { _source.loaded.set(tile.id, tile); _service._processVTResults(_source, tile, []); }],
+          ['with no data, from PMTiles', tile => { _source.loaded.set(tile.id, tile); _service._parseTileBuffer(_source, tile, undefined); }]
+        ];
+
+        const get = () => context.systems.spatial.getItem(`${_source.id}.z${z}`, GERS);
+        for (const [label, arrive] of others) {
+          await freshSource();
+          feed(TL, [ rectPiece(TL, box, 0.05, { id: GERS }) ]);
+          const before = get();
+          assert.isFalse(before.isComplete);
+
+          arrive(BL);   // a tile it doesn't go on into
+          assert.strictEqual(get(), before, `unchanged (${label})`);
+
+          arrive(TR);
+          const after = get();
+          assert.notStrictEqual(after, before, `a new datum (${label})`);
+          assert.isTrue(after.isComplete, `complete (${label})`);
+          assert.strictEqual(after.geoms.parts[0].world.area, before.geoms.parts[0].world.area, `the same shape (${label})`);
+        }
+      });
+
+      it('a line across three tiles is complete only once all three are loaded, in any order', async () => {
+        const { A, B, C, z } = getRow();
+        const w = A.wgs84Extent.max[0] - A.wgs84Extent.min[0];
+        const west = A.wgs84Extent.min[0] + w * 0.3;
+        const east = C.wgs84Extent.max[0] - w * 0.3;
+        const lat = A.wgs84Extent.center()[1];
+
+        for (const order of permutations([A, B, C])) {
+          await freshSource();
+          for (const [i, tile] of order.entries()) {
+            feed(tile, [ linePiece(tile, west, east, lat, 0.05, { id: GERS }) ]);
+            const data = cached(z);
+            const isLast = i === order.length - 1;
+            const loadedIDs = order.slice(0, i + 1).map(t => t.id).join(' ');
+            assert.isTrue(data.every(d => d.isComplete === isLast), `complete: ${isLast}, with ${loadedIDs} loaded`);
+          }
+        }
+      });
+    });
   });
 
 
