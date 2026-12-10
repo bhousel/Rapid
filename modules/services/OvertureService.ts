@@ -194,14 +194,13 @@ export class OvertureService extends VectorTileService {
 
 
   /**
-   * Whether to keep the features of a tile's layer: TomTom Roads leaves out the `connector` layer,
-   * the points at every junction, which hold nothing useful (60% of its features in Seattle).
-   * @param  source  - the vector tile source
-   * @param  layerID - the layer
-   * @return `true` to keep the layer's features
+   * The layers of a source's tiles to leave out: TomTom Roads leaves out the `connector` layer, the
+   * points at every junction, which hold nothing useful (60% of its features in Seattle).
+   * @param  source - the vector tile source
+   * @return the layers' IDs
    */
-  protected override _keepsLayer(source: VTSource, layerID: string): boolean {
-    return !(source.datasetID === 'overture-tomtom-roads' && layerID === 'connector');
+  protected override _skipLayers(source: VTSource): string[] {
+    return source.datasetID === 'overture-tomtom-roads' ? ['connector'] : [];
   }
 
 

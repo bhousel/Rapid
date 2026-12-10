@@ -23,6 +23,9 @@ need a redesign for Overture's nested properties): step 5. Step 4 the same day: 
 from vector tiles knows when it's complete (`isComplete()`: every tile it goes on into is
 loaded), and conflation leaves it `unknown` until it is, and asks the source for the missing tiles
 (a wanted list like `OsmService`'s). `isComplete()` is on `AbstractData` now (true by default).
+Step 6 the same day: tiles, PMTiles too, are fetched, decoded and prepared in a worker
+(`VectorTileService.worker.ts`); only assembling is left on the main thread (about 40% less main-thread
+time for Seattle's tiles). The operations' `notDownloaded` copies are `EditSystem.ensureDataMergedAt`.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design

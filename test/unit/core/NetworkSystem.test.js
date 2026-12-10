@@ -792,6 +792,31 @@ describe('NetworkSystem', () => {
         context.systems.worker = originalWorker;
       }
     });
+
+    it('forwards an affinity key, so tasks that share state go to the same worker', async () => {
+      const originalWorker = context.systems.worker;
+      const worker = new MockWorkerSystem(context);
+      worker.workerURL = 'https://example.com/worker.js';
+      worker.dispatch = mock((listenerID, payload, signal, options) => Promise.resolve({ ok: true, status: 200, value: { payload, options } }));
+      context.systems.worker = worker;
+
+      try {
+        const network = new Rapid.NetworkSystem(context);
+        await network.initAsync();
+        await network.startAsync();
+
+        const result = await network.fetch('https://example.com/archive.pmtiles', {
+          requestID: 'tile-1',
+          listenerID: 'test:worker-listener',
+          affinity: 'https://example.com/archive.pmtiles',
+          timeout: 0
+        });
+        assert.deepStrictEqual(result.options, { affinity: 'https://example.com/archive.pmtiles' });
+        assert.notProperty(result.payload.init, 'affinity', 'not part of the request');
+      } finally {
+        context.systems.worker = originalWorker;
+      }
+    });
   });
 
 

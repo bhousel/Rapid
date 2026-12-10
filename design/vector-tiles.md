@@ -15,7 +15,8 @@ URL uses it too.
 |---|---|---|
 | The service | `services/VectorTileService.ts` | A source for each URL template: loads its tiles, keeps their features in `SpatialSystem`, and merges the pieces of a feature that tile edges cut |
 | Overture | `services/OvertureService.ts` | Finds the latest release's PMTiles archives, and makes a Rapid dataset of each |
-| Decoding MVT | `core/NetworkSystem.worker.ts` (`network:fetchAndParseMVT`) | Fetches and decodes a z/x/y tile in the worker, and returns GeoJSON for each layer. Shared with Mapillary and Panoramax |
+| In the worker | `services/VectorTileService.worker.ts` | Fetches a tile (z/x/y, or from a PMTiles archive), decodes it (`decodeMVT`), and prepares its features (`prepareVTFeatures`) |
+| Decoding MVT | `core/NetworkSystem.worker.ts` (`decodeMVT`, `network:fetchAndParseMVT`) | Decodes a tile into GeoJSON for each layer. Mapillary and Panoramax fetch theirs with `network:fetchAndParseMVT` |
 
 ## How it works now
 
@@ -29,19 +30,24 @@ definition: its ID field (`idField`, the property that holds each feature's stab
 datasets), and its top zoom (`topZoom`, which a PMTiles header gives when the caller doesn't). The
 Overture datasets have `idField: 'id'`. Given a top zoom, a source never asks for tiles past it.
 
-**Loading.** MVT tiles are fetched and decoded in the worker. PMTiles does its own fetching (HTTP
-range requests from the library), so it bypasses `NetworkSystem` and decodes on the main thread
-(`_parseTileBuffer`). Both end in `_processVTResults()`:
+**Loading** (in a worker since Dec 10, step 6). A tile is fetched through `NetworkSystem`, in a
+worker: a z/x/y tile with `vectortile:fetchMVT`, or a tile of a PMTiles archive with
+`vectortile:fetchPMTile`. PMTiles makes its own range requests and gunzips the tile, and a source's
+tasks all go to one worker (the archive's URL is their `affinity`), where its reader keeps the
+archive's header (read with `vectortile:fetchPMTilesHeader`) and directories. The worker decodes the
+tile and prepares its features (`prepareVTFeatures`), which needs nothing but the tile:
 - Every property becomes a string, and the properties are sorted, so they can be hashed: the
   `prophash` decides which pieces may be merged.
-- The ID field's value (or the `id` property, for a source without one) is kept as `props.stableID`.
+- The ID field's value (or the `id` property, for a source without one) is kept as `stableID`.
   The `id` property is left out of the properties.
-- A subclass can leave out a layer it has no use for (`_keepsLayer`): Overture leaves out TomTom Roads'
+- A subclass can leave out a layer it has no use for (`_skipLayers`): Overture leaves out TomTom Roads'
   `connector` points.
-- Multi* features are split into their parts (`_toSingleFeatures`), and a part wholly in the tile's
+- Multi* features are split into their parts, each with its extent, and a part wholly in the tile's
   buffer is left out.
-- For a source with stable IDs, a part goes to the feature's pieces (below). Otherwise it becomes a
-  `GeoJSONData` with a made-up local ID (`geojson-12`), and is merged with its neighbors (below).
+
+Back on the main thread, `_processVTResults()` takes the prepared features: for a source with stable
+IDs, a part goes to the feature's pieces (below). Otherwise it becomes a `GeoJSONData` with a made-up
+local ID (`geojson-12`), and is merged with its neighbors (below).
 
 **One cache, or a cache for each zoom.** A source with an ID field and a known top zoom (the
 Overture datasets) loads only that zoom, into one cache named by the source (`overture-buildings`):
@@ -257,8 +263,42 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
    Overture from `UiOvertureInspector` to the Rapid inspector is part of this step too. Accepting a
    feature that isn't complete (step 4) would add only what's loaded, and record the whole feature as
    accepted. Decided Dec 10 (Bryan): the accept waits until the feature is complete.
-6. **Decode PMTiles in the worker**: fetch with PMTiles as now, and hand the buffer to the worker to
-   decode. Measure what decoding costs first.
+6. ✅ **Fetch, decode and prepare in the worker** (Dec 10; planned as "decode PMTiles in the
+   worker"). See "Loading" above. Assembling stays on the main thread, and could move to a worker
+   later, with the pieces kept there. Measured the same way as below, with the old build and the new
+   one, two runs each (the tiles were in the browser's cache both times):
+
+   | | Main thread: `_parseTileBuffer` (old) or receiving the answers (new) | `_processVTResults` | Slowest tile | Tiles in |
+   |---|---|---|---|---|
+   | Before | 707 ms, with processing | 525 to 678 ms | 40 to 51 ms | 1.24 to 1.47 s |
+   | After | 135 ms (`worker.onmessage`) | 285 to 310 ms | 30 to 32 ms | 1.03 to 1.10 s |
+
+   The main thread's time for the tiles went from about 700 ms to about 420 ms (less than the 300
+   estimated: assembling and making `GeoJSONData` cost more than the profile said), and the tiles are
+   in sooner, since two workers decode at once. The counts didn't change (Seattle at 16.6: 10,882
+   buildings, 13,976 roads, the same incomplete ones; Mapbox Streets at 16 and 13: 49,924 and
+   66,343 features, as before). The worker bundle grew from 152 kB to 225 kB minified (PMTiles and
+   its gzip fallback).
+   Measured Dec 10, before it (Overture buildings and roads, downtown Seattle, from a reset, main thread only;
+   PMTiles already gunzips with `DecompressionStream`, off the main thread):
+
+   | Map zoom | Tiles | Features | Decoded | Decode (`VectorTile`, `toGeoJSON`) | Process (`_processVTResults`) | Slowest tile |
+   |---|---|---|---|---|---|---|
+   | 16.6 | 12 | 47k | 21 MB | 95 ms | 318 ms | 104 ms |
+   | 15.2 | 40 | 128k | 57 MB | 176 to 228 ms | 489 to 574 ms | 64 ms |
+
+   Decoding is the smaller part: about 5 ms a tile. A worker's answer costs the main thread a
+   structured clone to receive: 106 ms for those 40 tiles' features, measured through a
+   `MessageChannel`. So moving only the decoding would save about 100 ms in 40 tiles. In a profile,
+   about two thirds of processing is preparing each feature, which needs no state (properties to
+   strings and sorted, the `prophash`, splitting Multi* features, leaving out parts in the buffer),
+   and the rest is assembling (`_assemble`, mostly the unions), making `GeoJSONData`, and indexing.
+   Moving the decoding and the preparing to the worker, for both kinds of source (MVT tiles are
+   decoded there already), would take the 15.2 load from about 700 ms on the main thread to about
+   300, and the slowest tile from 64 ms to about 25. Fetching PMTiles in the worker too (an instance
+   for each archive, in the worker that the archive's affinity key picks, so its directory cache
+   stays warm) would put those requests under `NetworkSystem`, which they bypass now. Assembling in
+   the worker would need the pieces kept there: later, if it's needed.
 7. **A stable ID property for each source.** Overture's is `id`, set by the service. For a custom
    source, it's chosen when the source is added (as a dataset's ID field is), after Rapid guesses:
    a property such as `id`, or MVT feature IDs that match across tiles (tippecanoe writes them with

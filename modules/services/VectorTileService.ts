@@ -2,15 +2,13 @@ import * as Polyclip from 'polyclip-ts';
 import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { Extent, Tiler, projWgs84ToWorld, projWorldToWgs84, vecEqual, WORLD_SIZE } from '@rapid-sdk/math';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
-import { PMTiles } from 'pmtiles';
-import { PbfReader } from 'pbf';
 import { utilHashcode } from '@rapid-sdk/util';
-import { VectorTile } from '@mapbox/vector-tile';
+import { vectorTileServiceListeners } from './VectorTileService.worker.ts';
 
 import type { Context } from '../Context.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
-import type { MVTFeatureResult } from '../core/NetworkSystem.worker.ts';
 import type { Tile, Vec2 } from '@rapid-sdk/math';
+import type { VTPreparedFeature, VTPrepareOptions } from './VectorTileService.worker.ts';
 
 
 /** The most tiles on a source's wanted list (see `loadMissingTiles`). When it's full, the ones furthest from the view give way. */
@@ -126,13 +124,6 @@ export interface VTSource {
   template: string;
   /** Per-source tiler for computing tile coverage (kept per-source so a pmtiles zoom range can't leak across sources) */
   tiler: Tiler;
-  /**
-   * Map of in-flight PMTiles archive requests keyed by tile ID, with their AbortControllers.
-   * TODO: PMTiles owns its own fetch via `Source.getBytes()` — these requests bypass NetworkSystem.
-   * A custom PMTiles `Source` adapter delegating to `network.fetchRaw()` with Range headers could
-   * unify this under NetworkSystem, eliminating this separate inflight map.
-   */
-  inflightPMTiles: Map<string, AbortController>;
   /** Map of loaded tile IDs to their tile metadata */
   loaded: Map<TileID, Tile>;
   /** The tiles that features need to be complete, loaded after the view's own (see `loadMissingTiles`) */
@@ -143,10 +134,10 @@ export interface VTSource {
   zoomCache: Map<number, VTZoomCache>;
   /** Viewport version from the last data fetch, used to skip redundant loads */
   lastv: number | null;
+  /** Whether the source is a PMTiles archive (read in a worker, see `_loadTileAsync`) */
+  isPMTiles: boolean;
   /** PMTiles header metadata, if this source is a PMTiles archive */
   header?: any;
-  /** PMTiles instance for reading .pmtiles archives */
-  pmtiles?: PMTiles;
   /** Promise that resolves when this source is ready to use */
   readyPromise?: Promise<VTSource>;
 }
@@ -184,7 +175,7 @@ export class VectorTileService extends AbstractSystem {
     super(context);
     this.id = 'vectortile';
     this.requiredDependencies = new Set<SystemID>(['network', 'spatial']);
-    this.optionalDependencies = new Set<SystemID>(['gfx']);
+    this.optionalDependencies = new Set<SystemID>(['gfx', 'worker']);
 
     // Sources are identified by their URL template..
     this._sources = new Map<string, VTSource>();
@@ -197,7 +188,18 @@ export class VectorTileService extends AbstractSystem {
    * @return  Promise resolved when this component has completed initialization
    */
   public initAsync(): Promise<void> {
-    return super.initAsync();
+    if (this._initPromise) return this._initPromise;
+
+    const context = this.context;
+    const worker = context.systems.worker;   // optional
+
+    return this._initPromise = super.initAsync()
+      .then(() => {
+        // Register listeners for worker dispatch (and main-thread fallback)
+        for (const [listenerID, listener] of Object.entries(vectorTileServiceListeners)) {
+          worker?.registerListener(listenerID, listener);
+        }
+      });
   }
 
 
@@ -220,17 +222,12 @@ export class VectorTileService extends AbstractSystem {
     network.clearMatching(id => id.startsWith('vt-'));
 
     for (const source of this._sources.values()) {
-      for (const controller of source.inflightPMTiles.values()) {
-        controller.abort();
-      }
-
       for (const cache of source.zoomCache.values()) {
         spatial.clearCache(cache.spatialID);
       }
       spatial.registerResolver(source.id, null);
 
       // free memory
-      source.inflightPMTiles.clear();
       source.loaded.clear();
       source.wanted.clear();
       source.wantedInflight.clear();
@@ -327,17 +324,9 @@ export class VectorTileService extends AbstractSystem {
 
         // Abort inflight requests that are no longer needed..
         // (Not the wanted tiles: a feature needs them, wherever the view is.)
-        if (source.pmtiles) {
-          for (const [tileID, controller] of source.inflightPMTiles) {
-            if (!tiles.find(tile => tile.id === tileID) && !source.wantedInflight.has(tileID)) {
-              controller.abort();
-            }
-          }
-        } else {
-          const neededIDs = new Set<RequestID>(tiles.map(tile => `vt-${source.id}-${tile.id}`));
-          const wantedIDs = new Set<RequestID>([...source.wantedInflight].map(tileID => `vt-${source.id}-${tileID}`));
-          network.abortMatching(id => id.startsWith(`vt-${source.id}-`) && !neededIDs.has(id) && !wantedIDs.has(id));
-        }
+        const neededIDs = new Set<RequestID>(tiles.map(tile => `vt-${source.id}-${tile.id}`));
+        const wantedIDs = new Set<RequestID>([...source.wantedInflight].map(tileID => `vt-${source.id}-${tileID}`));
+        network.abortMatching(id => id.startsWith(`vt-${source.id}-`) && !neededIDs.has(id) && !wantedIDs.has(id));
 
         // Issue new requests..
         const fetches = tiles.map(tile => this._loadTileAsync(source, tile));
@@ -360,6 +349,7 @@ export class VectorTileService extends AbstractSystem {
   protected _getSourceAsync(template: string, datasetID?: DatasetID, options: VTSourceOptions = {}): Promise<VTSource> {
     if (!template) return Promise.reject(new Error('No template'));
 
+    const network = this.context.systems.network!;
     const spatial = this.context.systems.spatial!;
     let source = this._sources.get(template);
 
@@ -376,7 +366,7 @@ export class VectorTileService extends AbstractSystem {
         displayName:       hostname,
         template:          template,
         tiler:             (new Tiler().tileSize(512) as Tiler).margin(1) as Tiler,
-        inflightPMTiles:   new Map<TileID, AbortController>(),   // for PMTile sources only
+        isPMTiles:         !!filename && /\.pmtiles$/.test(filename),
         loaded:            new Map<TileID, Tile>(),
         wanted:            new Map<TileID, VTWantedTile>(),
         wantedInflight:    new Set<TileID>(),
@@ -392,12 +382,15 @@ export class VectorTileService extends AbstractSystem {
       spatial.clearMatching(spatialID => spatialID === sourceID || spatialID.startsWith(prefix));
 
       // Special handling for PMTiles sources
-      // Create a PMTiles instance and fetch the header so we know more about the source.
+      // Read the header, in the worker that will read the archive's tiles, so we know more about the source.
       const vtSource = source;
-      if (filename && /\.pmtiles$/.test(filename)) {
-        source.displayName = filename;
-        source.pmtiles = new PMTiles(template);
-        source.readyPromise = source.pmtiles.getHeader()
+      if (source.isPMTiles) {
+        source.displayName = filename!;
+        source.readyPromise = network.fetch<any>(template, {
+          requestID: `vt-${source.id}-header`,
+          listenerID: 'vectortile:fetchPMTilesHeader',
+          affinity: template
+        })
           .then(header => {
             vtSource.header = header;
             vtSource.topZoom ??= header.maxZoom;
@@ -553,7 +546,6 @@ export class VectorTileService extends AbstractSystem {
     const prefix = `vt-${source.id}-`;
     const isWanted = (requestID: RequestID) => source.wantedInflight.has(requestID.slice(prefix.length));
     if (network.hasMatching(requestID => requestID.startsWith(prefix) && !isWanted(requestID))) return;
-    if ([...source.inflightPMTiles.keys()].some(tileID => !source.wantedInflight.has(tileID))) return;
 
     const now = Date.now();
     const due: VTWantedTile[] = [];
@@ -625,41 +617,37 @@ export class VectorTileService extends AbstractSystem {
 
 
   /**
-   * Fetches and parses a single vector tile.
+   * Fetches a single vector tile, in a worker: a z/x/y tile, or a tile of a PMTiles archive. The
+   * worker also decodes it and prepares its features (`prepareVTFeatures`), so only assembling and
+   * indexing them is left for the main thread (see `design/vector-tiles.md`).
+   * A PMTiles archive's tasks all go to one worker (`affinity`), where its reader keeps the
+   * archive's header and directories.
    * @param  source  - The vector tile source to load
    * @param  tile    - The tile to load
-   * @return the fetch promise
+   * @return the fetch promise, or `undefined` if the tile is loaded or loading
    */
   protected _loadTileAsync(source: VTSource, tile: Tile): Promise<void> | undefined {
+    const network = this.context.systems.network!;
+
     const tileID = tile.id;
     if (source.loaded.has(tileID)) return;
 
+    const requestID = `vt-${source.id}-${tileID}`;
+    if (network.isInflight(requestID)) return;
+
     const [x, y, z] = tile.xyz;
+    const prepare: VTPrepareOptions = { idField: source.idField, skipLayers: this._skipLayers(source) };
 
-    if (source.pmtiles) {
-      if (source.inflightPMTiles.has(tileID)) return;
-
-      const controller = new AbortController();
-      source.inflightPMTiles.set(tileID, controller);
-
-      return source.pmtiles
-        .getZxy(z, x, y, controller.signal)
-        .then(response => response?.data)
-        .finally(() => source.inflightPMTiles.delete(tileID))
-        .then(buffer => {
-          source.loaded.set(tileID, tile);
-          this._parseTileBuffer(source, tile, buffer);
-        })
-        .catch(err => {
-          if (err.name === 'AbortError') return;          // ok
-          if (err instanceof Error) console.error(err);   // eslint-disable-line no-console
-        });
+    let request: Promise<VTPreparedFeature[]>;
+    if (source.isPMTiles) {
+      request = network.fetch<VTPreparedFeature[]>(source.template, {
+        requestID,
+        listenerID: 'vectortile:fetchPMTile',
+        listenerData: { tileXYZ: [x, y, z], prepare: prepare },
+        affinity: source.template
+      });
 
     } else {
-      const network = this.context.systems.network!;
-      const requestID = `vt-${source.id}-${tileID}`;
-      if (network.isInflight(requestID)) return;
-
       const url = source.template
         .replace('{x}', x.toString())
         .replace('{y}', y.toString())
@@ -670,73 +658,34 @@ export class VectorTileService extends AbstractSystem {
           return subdomains[(x + y) % subdomains.length];
         });
 
-      return network.fetch<MVTFeatureResult[]>(url, {
+      request = network.fetch<VTPreparedFeature[]>(url, {
         requestID,
-        listenerID: 'network:fetchAndParseMVT',
-        listenerData: { tileXYZ: [x, y, z] }
+        listenerID: 'vectortile:fetchMVT',
+        listenerData: { tileXYZ: [x, y, z], prepare: prepare }
+      });
+    }
+
+    return request
+      .then(results => {
+        if (this._sources.get(source.template) !== source) return;   // (reset meanwhile)
+        source.loaded.set(tileID, tile);
+        this._processVTResults(source, tile, results);
       })
-        .then(results => {
-          source.loaded.set(tileID, tile);
-          this._processVTResults(source, tile, results);
-        })
-        .catch(err => {
-          if (err.name === 'AbortError') return;          // ok
-          if (err instanceof Error) console.error(err);   // eslint-disable-line no-console
-        });
-    }
+      .catch(err => {
+        if (err.name === 'AbortError') return;          // ok
+        if (err instanceof Error) console.error(err);   // eslint-disable-line no-console
+      });
   }
 
 
   /**
-   * Decode a raw MVT protobuf buffer into features and process them.
-   * Used by the PMTiles path (standard MVT tiles are parsed on the worker).
-   * @param  source  - the vector tile source
-   * @param  tile    - the Tile that was fetched
-   * @param  buffer  - the raw protobuf buffer
-   */
-  protected _parseTileBuffer(source: VTSource, tile: Tile, buffer: ArrayBuffer | undefined): void {
-    if (!buffer) {  // 'no data' is ok
-      this._processVTResults(source, tile, []);
-      return;
-    }
-
-    const [x, y, z] = tile.xyz;
-    const vt = new VectorTile(new PbfReader(buffer));
-    const results: MVTFeatureResult[] = [];
-
-    for (const [layerID, vtLayer] of Object.entries(vt.layers)) {
-      if (!vtLayer) continue;
-
-      // Tile coordinate space bounds — features wholly outside are on neighbor tiles
-      const min = 0;
-      const max = vtLayer.extent;  // default 4096
-
-      for (let i = 0; i < vtLayer.length; i++) {
-        const vtFeature = vtLayer.feature(i);
-        const [left, top, right, bottom] = vtFeature.bbox();
-
-        // This feature is wholly on a neighbor tile - it just spills onto this tile in the buffer..
-        if (left > max || top > max || right < min || bottom < min) continue;
-
-        const feature = vtFeature.toGeoJSON(x, y, z);
-        if (!feature) continue;
-
-        results.push({ layerID, origID: vtFeature.id, feature });
-      }
-    }
-
-    this._processVTResults(source, tile, results);
-  }
-
-
-  /**
-   * Process pre-parsed vector tile features.
+   * Assembles and indexes a tile's features, prepared by the worker (see `prepareVTFeatures`).
    * Both the MVT path and the PMTiles path converge here.
    * @param  source  - the vector tile source
    * @param  tile    - the Tile that was fetched
-   * @param  results - array of parsed MVT features
+   * @param  results - the tile's prepared features
    */
-  protected _processVTResults(source: VTSource, tile: Tile, results: MVTFeatureResult[]): void {
+  protected _processVTResults(source: VTSource, tile: Tile, results: VTPreparedFeature[]): void {
     const context = this.context;
     const spatial = context.systems.spatial!;
 
@@ -753,31 +702,11 @@ export class VectorTileService extends AbstractSystem {
 
     const newFeatures = [];
     const tilePieces = new Map<string, VTPieces>();   // features with a stable ID, assembled after the loop
-    for (const { layerID, origID, feature: orig } of results) {
-      if (!this._keepsLayer(source, layerID)) continue;
-
-      // Force all props to strings, then sort alphabetically, so prophash is deterministic.
-      const stringified: Record<string, string> = {};
-      for (const [k, v] of Object.entries(orig.properties ?? {})) {
-        stringified[k] = String(v);
-      }
-      const keys = Object.keys(stringified).sort((a, b) => a.localeCompare(b));
-      const sorted: Record<string, string> = {};
-      for (const k of keys) {
-        sorted[k] = stringified[k];
-      }
-
-      orig.properties = sorted;
-
-      // When neighbor features in the same layer have the same properties, we'll consider them mergeable.
-      const prophash = utilHashcode(`${layerID}:${JSON.stringify(sorted)}`).toString();
-
-      // Keep the feature's stable ID: its source's ID field (`idField`), or else its `id` property,
-      // if it has one. Overture's is `id`, the GERS ID, which doesn't depend on the tile or zoom (but
-      // is only in z14 tiles). The pieces cut by tile edges share it, so it can't be the local ID
-      // until they're merged on it (see `design/data-ids.md`).
-      const stableID = sorted[source.idField ?? 'id'];
-
+    for (const { layerID, origID, prophash, stableID, parts, bboxes } of results) {
+      // The feature's stable ID: its source's ID field (`idField`), or else its `id` property, if it
+      // has one. Overture's is `id`, the GERS ID, which doesn't depend on the tile or zoom (but is only
+      // in z14 tiles). The pieces cut by tile edges share it, so it can't be the local ID until they're
+      // merged on it (see `design/data-ids.md`).
       // For a source with stable IDs, the feature's pieces are kept by that ID, and assembled below.
       const assembleID = source.idField ? stableID : undefined;
       let pieces: VTPieces | undefined;
@@ -789,27 +718,13 @@ export class VectorTileService extends AbstractSystem {
         }
       }
 
-      // It's common for a vector tile to return 'Multi' GeoJSON features..
-      // e.g. All the roads together in one `MultiLineString`.
-      // For our purposes, we really want to work with them as single part features..
-      for (const part of this._toSingleFeatures(orig)) {
-        const extent = this._calcExtent(part);   // sanity check
-        if (!isFinite(extent.min[0])) continue;  // invalid - no coordinates?
-
-        // A part wholly in the tile's buffer is a copy of what the neighbor tile holds.
-        // (The worker leaves out such a feature, but not the parts of a Multi* feature.)
-        // The neighbor's copy may never be a merge candidate, so this one would be drawn on top of it.
-        if (!extent.intersects(tile.wgs84Extent)) continue;
-
-        // If it already has an ID, remove it.  We'll generate a unique one.
-        // (The `id` property is kept as `stableID`, so it doesn't become a tag.)
-        delete part.id;
-        delete part.properties?.id;
-
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
         if (pieces) {
           pieces.parts.push(part);
           if (part.geometry?.type !== 'Point') {
-            for (const tileID of this._neighborsReached(extent, tile)) {
+            const [w, s, e, n] = bboxes[i];
+            for (const tileID of this._neighborsReached(new Extent([w, s], [e, n]), tile)) {
               pieces.reaches.add(tileID);
             }
           }
@@ -981,13 +896,13 @@ export class VectorTileService extends AbstractSystem {
 
 
   /**
-   * Whether to keep the features of a tile's layer. A subclass leaves out layers it has no use for.
-   * @param  source  - the vector tile source
-   * @param  layerID - the layer
-   * @return `true` to keep the layer's features
+   * The layers of a source's tiles to leave out. A subclass leaves out layers it has no use for.
+   * (The worker leaves them out, as it prepares a tile's features: see `prepareVTFeatures`.)
+   * @param  source - the vector tile source
+   * @return the layers' IDs
    */
-  protected _keepsLayer(source: VTSource, layerID: string): boolean {
-    return true;
+  protected _skipLayers(source: VTSource): string[] {
+    return [];
   }
 
 
@@ -1246,7 +1161,7 @@ export class VectorTileService extends AbstractSystem {
    * Lines aren't stitched for a source without stable IDs, and points are never merged.
    *
    * Note that we assume the features in here to be single-part features
-   * generated by `_toSingleFeatures()`: 'Point', 'LineString', or 'Polygon'.
+   * split by `prepareVTFeatures()`: 'Point', 'LineString', or 'Polygon'.
    *
    * @param  cache - the per-zoom cache
    * @param  d     - the GeoJSONData feature
@@ -1622,7 +1537,7 @@ export class VectorTileService extends AbstractSystem {
     const spatial = context.systems.spatial!;
 
     // Note that we assume the features in here to be single-part 'Polygon' features
-    // generated by `_toSingleFeatures()`, with valid extent and coords confirmed
+    // split by `prepareVTFeatures()`, with valid extent and coords confirmed
     // by `_considerForMerge()`.
     // We will try to retain the largest feature as the survivor.
     const sourceCoords: Polyclip.Geom[] = [];

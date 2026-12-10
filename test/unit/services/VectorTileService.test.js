@@ -1,6 +1,7 @@
 import { beforeEach, describe, it } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
+import { prepareVTFeatures } from '../../../modules/services/VectorTileService.worker.ts';
 
 
 describe('VectorTileService', () => {
@@ -77,11 +78,11 @@ describe('VectorTileService', () => {
     throw new Error('test setup: viewport did not yield a 2x2 tile block');
   }
 
-  /** Feed parsed features into a tile (mimics a completed tile fetch + parse). */
+  /** Feed parsed features into a tile (mimics a completed tile fetch, decode and prepare in the worker). */
   function feed(tile, features) {
     _source.loaded.set(tile.id, tile);
     const results = features.map((feature, i) => ({ layerID: 'test', origID: i + 1, feature }));
-    _service._processVTResults(_source, tile, results);
+    _service._processVTResults(_source, tile, prepareVTFeatures(results, tile.xyz, { idField: _source.idField }));
   }
 
   /** All GeoJSONData currently cached for the given zoom. */
@@ -615,7 +616,7 @@ describe('VectorTileService', () => {
     /** Feed parsed features into a tile, each with its own layer and `origID`. */
     function feedResults(tile, results) {
       _source.loaded.set(tile.id, tile);
-      _service._processVTResults(_source, tile, results);
+      _service._processVTResults(_source, tile, prepareVTFeatures(results, tile.xyz, { idField: _source.idField }));
     }
 
     /** A piece of a rectangle, as a tile with a buffer of `buf` (a fraction of a tile) would hold it. */
@@ -1129,8 +1130,7 @@ describe('VectorTileService', () => {
         const { TL, TR, BL, z, box } = crossing();
         const others = [
           ['with other features', tile => feed(tile, [ subRect(tile, 0.4, 0.4, 0.6, 0.6, { id: 'other' }) ])],
-          ['empty', tile => { _source.loaded.set(tile.id, tile); _service._processVTResults(_source, tile, []); }],
-          ['with no data, from PMTiles', tile => { _source.loaded.set(tile.id, tile); _service._parseTileBuffer(_source, tile, undefined); }]
+          ['empty (or with no data, from PMTiles)', tile => { _source.loaded.set(tile.id, tile); _service._processVTResults(_source, tile, []); }]
         ];
 
         const get = () => context.systems.spatial.getItem(`${_source.id}.z${z}`, GERS);
@@ -1236,17 +1236,26 @@ describe('VectorTileService', () => {
         assert.deepEqual(requested.map(r => r.tileID), tileIDs.slice(0, 5), 'the next one, when one is done');
       });
 
+      // Says that one of the view's tiles is loading (or not, with `null`)
+      function viewTileLoading(tile) {
+        context.systems.network.hasMatching = tile ? (predicate => predicate(`vt-${_source.id}-${tile.id}`)) : (() => false);
+      }
+
       it('waits for the view\'s own tiles', () => {
         const { TL } = getGrid();
         stubLoading();
-        _source.inflightPMTiles.set(TL.id, new AbortController());   // one of the view's tiles, loading
-        _service.loadMissingTiles(wants(eastOf(TL, 1)));
-        assert.lengthOf(requested, 0);
-        assert.strictEqual(_source.wanted.size, 1, 'on the list');
+        viewTileLoading(TL);
+        try {
+          _service.loadMissingTiles(wants(eastOf(TL, 1)));
+          assert.lengthOf(requested, 0);
+          assert.strictEqual(_source.wanted.size, 1, 'on the list');
 
-        _source.inflightPMTiles.delete(TL.id);
-        _service._loadWanted(_source);
-        assert.lengthOf(requested, 1);
+          viewTileLoading(null);
+          _service._loadWanted(_source);
+          assert.lengthOf(requested, 1);
+        } finally {
+          delete context.systems.network.hasMatching;
+        }
       });
 
       it('tries a tile that failed again a while later', async () => {
@@ -1270,14 +1279,18 @@ describe('VectorTileService', () => {
         const { TL } = getGrid();
         stubLoading();
         const [first, second] = eastOf(TL, 2);
-        _source.inflightPMTiles.set(TL.id, new AbortController());   // (so neither is requested yet)
-        _service.loadMissingTiles(wants([first, second]));
-        _source.wanted.get(second).askedAt = Date.now() - 31 * 1000;
+        viewTileLoading(TL);   // (so neither is requested yet)
+        try {
+          _service.loadMissingTiles(wants([first, second]));
+          _source.wanted.get(second).askedAt = Date.now() - 31 * 1000;
 
-        _source.inflightPMTiles.delete(TL.id);
-        _service._loadWanted(_source);
-        assert.deepEqual(requested.map(r => r.tileID), [first]);
-        assert.isFalse(_source.wanted.has(second));
+          viewTileLoading(null);
+          _service._loadWanted(_source);
+          assert.deepEqual(requested.map(r => r.tileID), [first]);
+          assert.isFalse(_source.wanted.has(second));
+        } finally {
+          delete context.systems.network.hasMatching;
+        }
       });
 
       it('asks for none for a feature that would need too many tiles', () => {

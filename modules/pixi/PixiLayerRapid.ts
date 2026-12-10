@@ -443,7 +443,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
           renderData.lines.push(d);
         }
 
-        // (TomTom Roads' points at every junction are left out by `OvertureService._keepsLayer`.)
+        // (TomTom Roads' points at every junction are left out by `OvertureService._skipLayers`.)
         if (d.geoms.parts.some(part => part.type === 'Point')) {
           renderData.points.push(d);
         }

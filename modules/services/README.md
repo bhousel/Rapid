@@ -65,6 +65,7 @@ Services handle communication with various APIs to fetch map data, imagery, QA i
 | File | Description |
 |------|-------------|
 | `OsmService.worker.ts` | Worker-side listener for `osmService:fetchAndParse` — handles OSM XML/JSON parsing off the main thread |
+| `VectorTileService.worker.ts` | Worker-side listeners that fetch vector tiles (z/x/y, or from a PMTiles archive), decode them, and prepare their features (`prepareVTFeatures`) |
 | `index.worker.ts` | Barrel that re-exports all service worker listeners for bundling into `worker.ts` |
 
 ## Service Lifecycle
