@@ -1,6 +1,6 @@
 import * as Polyclip from 'polyclip-ts';
 import { AbstractSystem } from '../core/AbstractSystem.ts';
-import { Extent, Tiler, projWorldToWgs84, vecEqual, WORLD_SIZE } from '@rapid-sdk/math';
+import { Extent, Tiler, projWgs84ToWorld, projWorldToWgs84, vecEqual, WORLD_SIZE } from '@rapid-sdk/math';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
 import { PMTiles } from 'pmtiles';
 import { PbfReader } from 'pbf';
@@ -11,6 +11,24 @@ import type { Context } from '../Context.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { MVTFeatureResult } from '../core/NetworkSystem.worker.ts';
 import type { Tile, Vec2 } from '@rapid-sdk/math';
+
+
+/** The most tiles on a source's wanted list (see `loadMissingTiles`). When it's full, the ones furthest from the view give way. */
+const MAX_WANTED_TILES = 50;
+/**
+ * The most tiles that a feature can be in, for its missing tiles to be loaded (see `loadMissingTiles`).
+ * A longer feature isn't tested by conflation anyway, unless the user looked along it: OSM's tiles
+ * are 4 times smaller across, so its OSM tiles wouldn't fit on `OsmService`'s wanted list (50).
+ * In Seattle (Dec 2026), 8 ferry routes in 11 to 23 tiles each brought 62 tiles (22 MB decoded) with
+ * no limit, and stayed untested.
+ */
+const MAX_FEATURE_TILES = 12;
+/** How many of a source's wanted tiles are requested at a time, while the view's own tiles aren't loading. */
+const MAX_WANTED_INFLIGHT = 4;
+/** A wanted tile that nothing has asked for again in this long (ms) is dropped from the list. */
+const WANTED_EXPIRE_MS = 30 * 1000;
+/** After a wanted tile's request fails, it waits this long (ms) before it's tried again, doubling each time. */
+const WANTED_RETRY_MS = 2 * 1000;
 
 
 // The maximum tries we will merge across a given edge
@@ -70,6 +88,18 @@ interface VTZoomCache {
   waiting: Map<TileID, Set<string>>;
 }
 
+/** A tile that a feature needs to be complete, wherever the view is (see `VectorTileService.loadMissingTiles`) */
+interface VTWantedTile {
+  /** The tile */
+  tile: Tile;
+  /** When it was last asked for (ms since the epoch) */
+  askedAt: number;
+  /** How many times in a row its request failed */
+  failures: number;
+  /** Not requested again before this time (ms since the epoch), after a failure */
+  retryAt: number;
+}
+
 /** What the caller knows about a source, beyond its URL (for a dataset, from its definition) */
 export interface VTSourceOptions {
   /** The property that holds each feature's stable ID, the same in every tile (a dataset's `idField`) */
@@ -105,6 +135,10 @@ export interface VTSource {
   inflightPMTiles: Map<string, AbortController>;
   /** Map of loaded tile IDs to their tile metadata */
   loaded: Map<TileID, Tile>;
+  /** The tiles that features need to be complete, loaded after the view's own (see `loadMissingTiles`) */
+  wanted: Map<TileID, VTWantedTile>;
+  /** The wanted tiles whose requests are in flight */
+  wantedInflight: Set<TileID>;
   /** Map of zoom levels to their per-zoom feature caches */
   zoomCache: Map<number, VTZoomCache>;
   /** Viewport version from the last data fetch, used to skip redundant loads */
@@ -198,6 +232,8 @@ export class VectorTileService extends AbstractSystem {
       // free memory
       source.inflightPMTiles.clear();
       source.loaded.clear();
+      source.wanted.clear();
+      source.wantedInflight.clear();
       source.readyPromise = undefined;
       source.zoomCache.clear();
       source.lastv = null;
@@ -290,21 +326,26 @@ export class VectorTileService extends AbstractSystem {
         const tiles = source.tiler.getTiles(viewport).tiles;
 
         // Abort inflight requests that are no longer needed..
+        // (Not the wanted tiles: a feature needs them, wherever the view is.)
         if (source.pmtiles) {
           for (const [tileID, controller] of source.inflightPMTiles) {
-            if (!tiles.find(tile => tile.id === tileID)) {
+            if (!tiles.find(tile => tile.id === tileID) && !source.wantedInflight.has(tileID)) {
               controller.abort();
             }
           }
         } else {
           const neededIDs = new Set<RequestID>(tiles.map(tile => `vt-${source.id}-${tile.id}`));
-          network.abortMatching(id => id.startsWith(`vt-${source.id}-`) && !neededIDs.has(id));
+          const wantedIDs = new Set<RequestID>([...source.wantedInflight].map(tileID => `vt-${source.id}-${tileID}`));
+          network.abortMatching(id => id.startsWith(`vt-${source.id}-`) && !neededIDs.has(id) && !wantedIDs.has(id));
         }
 
         // Issue new requests..
         const fetches = tiles.map(tile => this._loadTileAsync(source, tile));
         return Promise.all(fetches)
-          .then(() => this._performMerges(source));
+          .then(() => {
+            this._performMerges(source);
+            this._loadWanted(source);   // (the view's tiles are done)
+          });
       });
   }
 
@@ -337,6 +378,8 @@ export class VectorTileService extends AbstractSystem {
         tiler:             (new Tiler().tileSize(512) as Tiler).margin(1) as Tiler,
         inflightPMTiles:   new Map<TileID, AbortController>(),   // for PMTile sources only
         loaded:            new Map<TileID, Tile>(),
+        wanted:            new Map<TileID, VTWantedTile>(),
+        wantedInflight:    new Set<TileID>(),
         zoomCache:         new Map<number, VTZoomCache>(),
         lastv:             null         // viewport version last time we fetched data
       };
@@ -415,6 +458,137 @@ export class VectorTileService extends AbstractSystem {
    */
   protected _hasOneCache(source: VTSource): boolean {
     return !!source.idField && source.topZoom !== undefined;
+  }
+
+
+  /**
+   * Asks for the tiles that a feature from vector tiles is missing (`missingTileIDs`), wherever the
+   * view is: conflation asks for the tiles of a feature it can't test until it's complete, as it
+   * asks `OsmService` for the OSM tiles it needs (see `OsmService.loadTileAtLoc`).
+   * The tiles go on the source's wanted list, and are loaded after the view's own tiles, a few at
+   * a time, nearest the view first. A change of view doesn't abort them, and a failed request is
+   * tried again a while later. Something that still needs them should keep asking: a tile that
+   * nothing has asked for in `WANTED_EXPIRE_MS` is dropped from the list, and so is the furthest
+   * from the view when the list is full.
+   * A feature in more than `MAX_FEATURE_TILES` tiles in all (a ferry route, a long river) asks for
+   * none: it's complete once the user has looked along it.
+   * @param  datum - the feature
+   */
+  public loadMissingTiles(datum: GeoJSONData): void {
+    const missing = datum.props.missingTileIDs;
+    if (!missing?.length) return;
+
+    const source = [...this._sources.values()].find(source => source.id === datum.props.spatialID);
+    if (!source) return;
+
+    const held = datum.props.tileIDs?.length ?? 1;
+    if (held + missing.length > MAX_FEATURE_TILES) return;
+
+    const now = Date.now();
+    for (const tileID of missing) {
+      if (source.loaded.has(tileID)) continue;
+      const wanted = source.wanted.get(tileID);
+      if (wanted) {
+        wanted.askedAt = now;
+      } else {
+        const tile = this.getTile(tileID);
+        if (source.wanted.size >= MAX_WANTED_TILES && !this._makeRoomFor(source, tile)) continue;
+        source.wanted.set(tileID, { tile: tile, askedAt: now, failures: 0, retryAt: 0 });
+      }
+    }
+    this._loadWanted(source);
+  }
+
+
+  /**
+   * Makes room on a source's full wanted list for a tile, by dropping the one furthest from the
+   * view, if it's further than this one (and its request isn't in flight).
+   * @param  source - the vector tile source
+   * @param  tile   - the tile that wants a place on the list
+   * @return `true` if there's room for it now
+   */
+  protected _makeRoomFor(source: VTSource, tile: Tile): boolean {
+    let furthestID: TileID | null = null;
+    let furthest = this._distanceFromView(tile);
+    for (const [tileID, wanted] of source.wanted) {
+      if (source.wantedInflight.has(tileID)) continue;
+      const d = this._distanceFromView(wanted.tile);
+      if (d > furthest) {
+        furthest = d;
+        furthestID = tileID;
+      }
+    }
+    if (!furthestID) return false;
+    source.wanted.delete(furthestID);
+    return true;
+  }
+
+
+  /**
+   * How far a tile is from the middle of the view, for ordering tiles by it.
+   * @param  tile - the tile
+   * @return the squared distance between their centers, in world units
+   */
+  protected _distanceFromView(tile: Tile): number {
+    const [x, y] = tile.worldExtent.center();
+    const [cx, cy] = projWgs84ToWorld(this.context.viewport.centerLoc());
+    return (x - cx) ** 2 + (y - cy) ** 2;
+  }
+
+
+  /**
+   * Requests a source's wanted tiles that are due, nearest the view first, up to
+   * `MAX_WANTED_INFLIGHT` at a time. Nothing goes while the view's own tiles are loading: they come
+   * first. Drops the tiles that are loaded meanwhile (by the view), and the ones that nothing has
+   * asked for in `WANTED_EXPIRE_MS`.
+   * @param  source - the vector tile source
+   */
+  protected _loadWanted(source: VTSource): void {
+    if (!source.wanted.size || source.wantedInflight.size >= MAX_WANTED_INFLIGHT) return;
+
+    const context = this.context;
+    const network = context.systems.network!;
+
+    // The view's tiles first.
+    const prefix = `vt-${source.id}-`;
+    const isWanted = (requestID: RequestID) => source.wantedInflight.has(requestID.slice(prefix.length));
+    if (network.hasMatching(requestID => requestID.startsWith(prefix) && !isWanted(requestID))) return;
+    if ([...source.inflightPMTiles.keys()].some(tileID => !source.wantedInflight.has(tileID))) return;
+
+    const now = Date.now();
+    const due: VTWantedTile[] = [];
+    for (const [tileID, wanted] of source.wanted) {
+      if (source.wantedInflight.has(tileID)) continue;
+      if (source.loaded.has(tileID) || now - wanted.askedAt > WANTED_EXPIRE_MS) {
+        source.wanted.delete(tileID);
+      } else if (wanted.retryAt <= now) {
+        due.push(wanted);
+      }
+    }
+    if (!due.length) return;
+
+    due.sort((a, b) => this._distanceFromView(a.tile) - this._distanceFromView(b.tile));
+
+    for (const wanted of due) {
+      if (source.wantedInflight.size >= MAX_WANTED_INFLIGHT) break;
+      const tileID = wanted.tile.id;
+      const request = this._loadTileAsync(source, wanted.tile);
+      if (!request) continue;   // (already in flight, or loaded)
+
+      source.wantedInflight.add(tileID);
+      request.then(() => {
+        source.wantedInflight.delete(tileID);
+        if (this._sources.get(source.template) !== source) return;   // (reset meanwhile)
+        if (source.loaded.has(tileID)) {
+          source.wanted.delete(tileID);
+        } else {   // (it failed: it's tried again a while later)
+          wanted.retryAt = Date.now() + WANTED_RETRY_MS * (2 ** wanted.failures);
+          wanted.failures++;
+        }
+        this._performMerges(source);
+        this._loadWanted(source);
+      });
+    }
   }
 
 

@@ -170,12 +170,16 @@ item 6; most likely right after a session is restored, before the tiles load).
 
 **Nor is a feature that isn't complete** (Dec 10 2026). A feature from vector tiles is cut at tile
 edges and put back together as its tiles arrive ([`vector-tiles.md`](vector-tiles.md)). Until every
-tile it goes on into is loaded (`GeoJSONData.isComplete`), it's `unknown` too: a line's runs are
+tile it goes on into is loaded (`isComplete()`), it's `unknown` too: a line's runs are
 fractions of the whole line, and they'd cover a different stretch once it grows. When the rest
-arrives, the service replaces the datum, so the result is computed again. Unlike missing OSM tiles,
-missing vector tiles aren't asked for yet: a feature that goes on past the tiles around the view
-waits until the user looks there (to change: "Asking for the tiles a feature is missing" in
-`vector-tiles.md`).
+arrives, the service replaces the datum, so the result is computed again. Meanwhile it asks the
+service that made the feature for the rest of it (`VectorTileService.loadMissingTiles`), as it asks
+`OsmService` for OSM tiles, again now and then while the feature is drawn. Two exceptions:
+- A feature that no rule could say is mapped (and a line whose ends join nothing) is new however much
+  of it there is: it doesn't wait, and nothing is loaded for it.
+- The rest isn't asked for when what's here of the feature already needs more OSM tiles than
+  `_isLoaded` would ask for (`_tooManyMissing`): it couldn't be tested anyway, until the user looks
+  along it.
 
 **Untested features are drawn gray** (Dec 7 2026). An untested line still has its samples, all
 `unknown`, and an untested point its `queryRadius`, so the debug layer shows where they would be

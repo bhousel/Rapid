@@ -75,12 +75,19 @@ pieces (`_assemble`). The result depends only on which tiles are loaded, not on 
 across the edges they reach (`reaches`), where the feature may go on. Reaching an edge counts, within
 half a cell of the tile's grid, because a source whose tiles have no buffer cuts features exactly at
 the edges. A feature is complete when every one of those tiles is loaded: until then its data says
-which aren't (`missingTileIDs`, and `GeoJSONData.isComplete`). A tile that arrives holding a piece of
+which aren't (`missingTileIDs`, and `isComplete()`). A tile that arrives holding a piece of
 the feature assembles it again anyway. One that arrives with none (or empty) can't change its shape,
 so the feature's parts are only replaced with data that says what's still missing (`waiting`, by
 tile, and `_finishWaiting`). Points are always complete. Conflation treats a feature that isn't
 complete as `unknown`, as it does one where OSM data isn't loaded (see "Unknown is not missing" in
 [`conflation-system.md`](conflation-system.md)).
+
+**Loading the rest of a feature** (Dec 10). Conflation asks for the tiles a feature it waits for is
+missing (`loadMissingTiles`), as it asks `OsmService` for OSM tiles. They go on the source's wanted
+list (`wanted`, as `OsmService._wanted`): loaded after the view's own tiles, 4 at a time, nearest the
+view first, not aborted when the view moves, tried again a while after a failure, and dropped when
+nothing has asked for them in 30 s. A feature in more than 12 tiles (`MAX_FEATURE_TILES`) asks for
+none: conflation couldn't ask for the OSM tiles along it either.
 
 **Merging across tile edges**, for a source without stable IDs.
 - A polygon that reaches an edge of its tile, or comes near enough that a neighbor's piece could
@@ -309,11 +316,12 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
   More than half the tiles loaded at 15 are the tiler's margin (a ring 512 px wide, off screen):
   28 building tiles in Seattle, 11 of them on screen. Keep the margin: it's what makes the features
   on screen complete (step 4). In Seattle at 16.6, with it, every building in view was complete.
-- **Asking for the tiles a feature is missing.** Conflation asks `OsmService` for the OSM tiles a
-  feature needs, outside the view; it doesn't ask for the vector tiles a feature goes on into, so a
-  long road or ferry route that goes on past the margin stays `unknown` until the user looks there.
-  Decided Dec 10 (Bryan): a source loads them too (`missingTileIDs` lists them), with a wanted list
-  like `OsmService`'s (`_wanted`, `loadTileAtLoc`), within a limit. Not built yet.
+- **What completing features costs.** Overture's roads have one line rule with no conditions on the
+  source (there's no data mapping yet), so every line waits to be complete, ferry routes too. With
+  conflation on in downtown Seattle at 16.6, the view's 6 tiles brought 38 more: 36 of them for 9
+  ferry routes, the rest for motorways, light rail and trams (about 20 MB decoded). With conditions on
+  the source (a data mapping, and a rule for `subtype=road`), a ferry wouldn't wait, and nothing would
+  be loaded for it. Measure again once Overture has its data mapping (step 5).
 - **Old accept and ignore records** (`overture-buildings:geojson-12`) can be dropped rather than
   migrated: they point at the wrong features after a reload anyway.
 - **A source's top zoom.** An MVT tile carries no zoom range (only its layers, features and grid size),

@@ -1102,7 +1102,7 @@ describe('VectorTileService', () => {
         feed(TL, [ subRect(TL, 0.4, 0.4, 0.6, 0.6, { id: GERS }) ]);
 
         const [d] = cached(z);
-        assert.isTrue(d.isComplete);
+        assert.isTrue(d.isComplete());
         assert.isUndefined(d.props.missingTileIDs);
       });
 
@@ -1111,12 +1111,12 @@ describe('VectorTileService', () => {
 
         feed(TL, [ rectPiece(TL, box, 0.05, { id: GERS }) ]);
         let [d] = cached(z);
-        assert.isFalse(d.isComplete);
+        assert.isFalse(d.isComplete());
         assert.deepEqual(d.props.missingTileIDs, [TR.id], 'only the tile across the edge it reaches');
 
         feed(TR, [ rectPiece(TR, box, 0.05, { id: GERS }) ]);
         [d] = cached(z);
-        assert.isTrue(d.isComplete);
+        assert.isTrue(d.isComplete());
       });
 
       it('counts a piece that ends at a tile edge as reaching it (a source whose tiles have no buffer)', () => {
@@ -1138,7 +1138,7 @@ describe('VectorTileService', () => {
           await freshSource();
           feed(TL, [ rectPiece(TL, box, 0.05, { id: GERS }) ]);
           const before = get();
-          assert.isFalse(before.isComplete);
+          assert.isFalse(before.isComplete());
 
           arrive(BL);   // a tile it doesn't go on into
           assert.strictEqual(get(), before, `unchanged (${label})`);
@@ -1146,7 +1146,7 @@ describe('VectorTileService', () => {
           arrive(TR);
           const after = get();
           assert.notStrictEqual(after, before, `a new datum (${label})`);
-          assert.isTrue(after.isComplete, `complete (${label})`);
+          assert.isTrue(after.isComplete(), `complete (${label})`);
           assert.strictEqual(after.geoms.parts[0].world.area, before.geoms.parts[0].world.area, `the same shape (${label})`);
         }
       });
@@ -1165,12 +1165,130 @@ describe('VectorTileService', () => {
             const data = cached(z);
             const isLast = i === order.length - 1;
             const loadedIDs = order.slice(0, i + 1).map(t => t.id).join(' ');
-            assert.isTrue(data.every(d => d.isComplete === isLast), `complete: ${isLast}, with ${loadedIDs} loaded`);
+            assert.isTrue(data.every(d => d.isComplete() === isLast), `complete: ${isLast}, with ${loadedIDs} loaded`);
           }
         }
       });
     });
-  });
+
+
+    describe('loading the tiles a feature is missing', () => {
+      // Instead of fetching: each requested tile is recorded, and settles when the test says so,
+      // loaded with `pieces(tile)`, or failed.
+      let requested;
+      function stubLoading(pieces) {
+        requested = [];
+        _service._loadTileAsync = (source, tile) => {
+          if (source.loaded.has(tile.id)) return undefined;
+          let settle;
+          const promise = new Promise(resolve => { settle = resolve; });
+          requested.push({
+            tileID: tile.id,
+            load: () => { feed(tile, pieces?.(tile) ?? []); settle(); return promise; },
+            fail: () => { settle(); return promise; }
+          });
+          return promise;
+        };
+      }
+
+      // A feature that says it's missing some tiles, held by `heldIDs`
+      function wants(tileIDs, heldIDs = ['x']) {
+        return new Rapid.GeoJSONData(context, {
+          id: GERS, spatialID: _source.id, missingTileIDs: tileIDs, tileIDs: heldIDs,
+          geojson: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [0, 0] } }
+        });
+      }
+
+      // Tiles in a row east of a tile, the nearest first
+      function eastOf(tile, count) {
+        const [x, y, z] = tile.xyz;
+        return Array.from({ length: count }, (_, i) => `${x + 3 + i},${y},${z}`);
+      }
+
+      it('loads them, and the feature is complete once they arrive', async () => {
+        const { TL, TR, z } = getGrid();
+        const L = TL.wgs84Extent.max[0];
+        const w = TL.wgs84Extent.max[0] - TL.wgs84Extent.min[0];
+        const h = TL.wgs84Extent.max[1] - TL.wgs84Extent.min[1];
+        const box = [L - w * 0.3, TL.wgs84Extent.min[1] + h * 0.25, L + w * 0.3, TL.wgs84Extent.min[1] + h * 0.75];
+        stubLoading(tile => [ rectPiece(tile, box, 0.05, { id: GERS }) ]);
+
+        feed(TL, [ rectPiece(TL, box, 0.05, { id: GERS }) ]);
+        const partial = cached(z)[0];
+        _service.loadMissingTiles(partial);
+        assert.deepEqual(requested.map(r => r.tileID), [TR.id]);
+
+        await requested[0].load();
+        const [whole] = cached(z);
+        assert.isTrue(whole.isComplete());
+        assert.isAbove(whole.geoms.parts[0].world.area, partial.geoms.parts[0].world.area);
+        assert.strictEqual(_source.wanted.size, 0);
+      });
+
+      it('loads a few at a time, nearest the view first', async () => {
+        const { TL } = getGrid();
+        stubLoading();
+        const tileIDs = eastOf(TL, 6);
+        _service.loadMissingTiles(wants([...tileIDs].reverse()));
+        assert.deepEqual(requested.map(r => r.tileID), tileIDs.slice(0, 4));
+
+        await requested[0].load();
+        assert.deepEqual(requested.map(r => r.tileID), tileIDs.slice(0, 5), 'the next one, when one is done');
+      });
+
+      it('waits for the view\'s own tiles', () => {
+        const { TL } = getGrid();
+        stubLoading();
+        _source.inflightPMTiles.set(TL.id, new AbortController());   // one of the view's tiles, loading
+        _service.loadMissingTiles(wants(eastOf(TL, 1)));
+        assert.lengthOf(requested, 0);
+        assert.strictEqual(_source.wanted.size, 1, 'on the list');
+
+        _source.inflightPMTiles.delete(TL.id);
+        _service._loadWanted(_source);
+        assert.lengthOf(requested, 1);
+      });
+
+      it('tries a tile that failed again a while later', async () => {
+        const { TL } = getGrid();
+        stubLoading();
+        const [tileID] = eastOf(TL, 1);
+        _service.loadMissingTiles(wants([tileID]));
+        await requested[0].fail();
+
+        const wanted = _source.wanted.get(tileID);
+        assert.strictEqual(wanted.failures, 1);
+        assert.isAbove(wanted.retryAt, Date.now());
+        assert.lengthOf(requested, 1, 'not right away');
+
+        wanted.retryAt = 0;
+        _service._loadWanted(_source);
+        assert.lengthOf(requested, 2);
+      });
+
+      it('drops a tile that nothing has asked for in a while', async () => {
+        const { TL } = getGrid();
+        stubLoading();
+        const [first, second] = eastOf(TL, 2);
+        _source.inflightPMTiles.set(TL.id, new AbortController());   // (so neither is requested yet)
+        _service.loadMissingTiles(wants([first, second]));
+        _source.wanted.get(second).askedAt = Date.now() - 31 * 1000;
+
+        _source.inflightPMTiles.delete(TL.id);
+        _service._loadWanted(_source);
+        assert.deepEqual(requested.map(r => r.tileID), [first]);
+        assert.isFalse(_source.wanted.has(second));
+      });
+
+      it('asks for none for a feature that would need too many tiles', () => {
+        const { TL } = getGrid();
+        stubLoading();
+        const held = Array.from({ length: 10 }, (_, i) => `${i},0,14`);
+        _service.loadMissingTiles(wants(eastOf(TL, 3), held));
+        assert.lengthOf(requested, 0);
+        assert.strictEqual(_source.wanted.size, 0);
+      });
+    });  });
 
 
   // ---------------------------------------------------------------------------

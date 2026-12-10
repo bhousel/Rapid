@@ -25,6 +25,7 @@ import type { PropMatcherProps } from '../lib/PropMatcher.ts';
 import type { RapidDataset } from '../lib/RapidDataset.ts';
 import type { SpatialChange } from './SpatialSystem.ts';
 import type { Vec2 } from '@rapid-sdk/math';
+import type { VectorTileService } from '../services/VectorTileService.ts';
 
 
 /** Default max heading difference (degrees) between a source line and a target line. */
@@ -172,6 +173,8 @@ interface CachedResult {
   missing: Vec2[];
   /** When it last asked for the tiles it's missing (ms since the epoch) */
   askedAt: number;
+  /** An `unknown` result for a feature that isn't complete: whether it asks for the rest of the feature (see `_loadMissingData`) */
+  wantsRest: boolean;
 }
 
 /**
@@ -608,6 +611,8 @@ export class ConflationSystem extends AbstractSystem {
   protected _kinds: WeakMap<AbstractData, Nullable<Preset>>;
   /** While a result is computed: a place on each OSM tile that it found missing (see `_isLoaded`) */
   protected _missing: Map<TileID, Vec2>;
+  /** While a result is computed: whether it found more OSM tiles missing than it would ask for (see `_isLoaded`) */
+  protected _tooManyMissing: boolean;
 
 
   /**
@@ -626,6 +631,7 @@ export class ConflationSystem extends AbstractSystem {
     this._matchers = new WeakMap<ConflationSide, PropMatcher[]>();
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     this._missing = new Map<TileID, Vec2>();
+    this._tooManyMissing = false;
   }
 
 
@@ -722,21 +728,27 @@ export class ConflationSystem extends AbstractSystem {
     const cached = cache.get(dataID);
     // (A new version of the feature, with the same ID, is computed again.)
     if (cached?.datum === datum && !this._isStale(cached, dataID)) {
-      // (Something that still needs a tile keeps asking for it: see `OsmService.loadTileAtLoc`.)
+      // (Something that still needs a tile keeps asking for it: see `OsmService.loadTileAtLoc`,
+      // and `VectorTileService.loadMissingTiles` for the rest of a feature that isn't complete.)
       const now = Date.now();
-      if (cached.missing.length && now - cached.askedAt >= ASK_AGAIN_MS) {
+      if ((cached.missing.length || cached.wantsRest) && now - cached.askedAt >= ASK_AGAIN_MS) {
         cached.askedAt = now;
         this._loadMissing(cached.missing);
+        if (cached.wantsRest) this._loadMissingData(datum);
       }
       return cached.result ?? undefined;
     }
 
     const asOf = this._changeCount;
     this._missing.clear();
+    this._tooManyMissing = false;
     const result = this._compute(ds, datum);
     // (An `unknown` result is kept too: it holds until another tile of OSM data is merged.)
     const isKnown = !!result && result.status !== 'unknown';
     const missing = (result?.status === 'unknown') ? [...this._missing.values()] : [];
+    // The rest of a feature that isn't complete is asked for, unless it couldn't be tested anyway:
+    // what's here of it already needs more OSM tiles than it would ask for (a long ferry route).
+    const wantsRest = result?.status === 'unknown' && !datum.isComplete() && !this._tooManyMissing;
     this._missing.clear();
     cache.set(dataID, {
       datum: datum,
@@ -746,9 +758,13 @@ export class ConflationSystem extends AbstractSystem {
       acted: result ? rapid.actedRanges(dataID) : [],
       tiles: editor.mergedTileCount,
       missing: missing,
-      askedAt: Date.now()
+      askedAt: Date.now(),
+      wantsRest: wantsRest
     });
     this._loadMissing(missing);
+    if (wantsRest) {
+      this._loadMissingData(datum);
+    }
 
     // The pieces that the line was drawn as before, and isn't now, go.
     const oldIDs = (cached?.result?.runs ?? []).map(run => run.datum?.id).filter(Boolean) as string[];
@@ -1190,6 +1206,7 @@ export class ConflationSystem extends AbstractSystem {
       missing.set(tile.id, tile.wgs84Extent.center());
       if (this._missing.size + missing.size > osm.maxWantedTiles) {
         this._missing.clear();
+        this._tooManyMissing = true;
         return false;
       }
     }
@@ -1217,6 +1234,24 @@ export class ConflationSystem extends AbstractSystem {
     for (const loc of locs) {
       context.loadTileAtLoc(loc);
     }
+  }
+
+
+  /**
+   * Asks for the rest of a feature that isn't complete: the vector tiles it goes on into (see
+   * `VectorTileService.loadMissingTiles`), from the service that made it (a vector tile source's,
+   * or Overture's). Until they arrive, the feature can't be tested. The result is computed again
+   * when the feature is replaced, and until then `getResult` asks again now and then, while it's drawn.
+   * @param datum - The feature
+   */
+  protected _loadMissingData(datum: AbstractData): void {
+    const context = this.context;
+
+    if (context.inIntro || !(datum instanceof GeoJSONData)) return;
+
+    // (`missingTileIDs` is set only by a vector tile service, or one that extends it.)
+    const service = context.services[datum.serviceID] as VectorTileService | undefined;
+    service?.loadMissingTiles?.(datum);
   }
 
 
@@ -1312,8 +1347,13 @@ export class ConflationSystem extends AbstractSystem {
     // Slivers are dropped as they are for a triaged line, below.
     // Its samples are `unknown`, so the debug layer shows where it would be tested, and that it isn't yet.
     // Nor can a line that isn't complete (a road from vector tiles, some of whose tiles aren't loaded):
-    // it grows when they arrive, and runs are fractions of the whole line.
-    if (!datum.isComplete || !this._isLoaded(samples.map(sample => sample.coord))) {
+    // it grows when they arrive, and runs are fractions of the whole line. Unless no rule could say
+    // it's mapped and its ends join nothing (a ferry route): then it's new however much of it there
+    // is, and its tiles aren't loaded for nothing.
+    // (OSM data is asked for along what's here of it either way: see `getResult`.)
+    const isLoaded = this._isLoaded(samples.map(sample => sample.coord));
+    const waitsForRest = !datum.isComplete() && (active.length > 0 || endsJoin);
+    if (waitsForRest || !isLoaded) {
       const acted = rapid.actedRanges(dataID);
       const total = dist.at(-1)!;
       const runs: LineRun[] = [];
@@ -2019,13 +2059,15 @@ export class ConflationSystem extends AbstractSystem {
     const world = part.world!;
     const source = [world.coords as Vec2[][]];
 
-    // (An area that isn't complete, from vector tiles some of whose tiles aren't loaded, waits too.)
-    if (!datum.isComplete || !this._isLoaded(world.outer!)) {
-      return { dataID: dataID, status: 'unknown', partial: false, candidates: [] };
-    }
-
     // Rules whose source conditions this feature fails can't say "same" for it.
     const active = rules.filter(rule => PropMatcher.matchAll(this._propMatchers(rule.source), sourceTags));
+
+    // An area that isn't complete (from vector tiles, some of whose tiles aren't loaded) waits too,
+    // if a rule could say it's mapped. If none could, it's new however much of it there is.
+    const isLoaded = this._isLoaded(world.outer!);
+    if ((active.length && !datum.isComplete()) || !isLoaded) {
+      return { dataID: dataID, status: 'unknown', partial: false, candidates: [] };
+    }
     if (!active.length) {
       return { dataID: dataID, status: 'unmatched', partial: false, candidates: [] };
     }

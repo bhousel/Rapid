@@ -20,8 +20,9 @@ there now. Step 3 the same day: a vector tile source with an ID field (the datas
 top zoom keeps one cache named by the dataset; Overture's datasets have `idField: 'id'`. Accepting
 Overture data isn't wired up yet (no accept in `UiOvertureInspector`, no data dictionary, which may
 need a redesign for Overture's nested properties): step 5. Step 4 the same day: a feature assembled
-from vector tiles knows when it's complete (`GeoJSONData.isComplete`: every tile it goes on into is
-loaded), and conflation leaves it `unknown` until it is.
+from vector tiles knows when it's complete (`isComplete()`: every tile it goes on into is
+loaded), and conflation leaves it `unknown` until it is, and asks the source for the missing tiles
+(a wanted list like `OsmService`'s). `isComplete()` is on `AbstractData` now (true by default).
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design

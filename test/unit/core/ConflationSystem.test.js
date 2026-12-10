@@ -877,6 +877,12 @@ describe('ConflationSystem', () => {
       assert.strictEqual(conflation.getResult(ds, whole).status, 'matched');
     });
 
+    it('doesn\'t wait for the rest of an area that no rule could match', () => {
+      enable([buildingRule()]);
+      const partial = area('a', [square(1, 1, 20)], { leisure: 'park' }).update({ missingTileIDs: ['1,2,14'] });
+      assert.strictEqual(conflation.getResult(ds, partial).status, 'unmatched');
+    });
+
     it('a building that overlaps too little is new, with what it nearly matched as a candidate', () => {
       enable([buildingRule()]);
       osmWay(1, square(0, 0, 20), BUILDING);
@@ -2171,6 +2177,46 @@ describe('ConflationSystem', () => {
 
       const whole = partial.update({ missingTileIDs: undefined });   // (the tile arrived)
       assert.strictEqual(conflation.getResult(ds, whole).status, 'matched');
+    });
+
+    it('asks the service that made a feature that isn\'t complete for the rest of it, and again while it waits', () => {
+      enable([lineRule()]);
+      const loadMissingTiles = mock(() => {});
+      context.services.vectortile = { loadMissingTiles: loadMissingTiles };
+      const partial = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK).update({ serviceID: 'vectortile', missingTileIDs: ['1,2,14'] });
+
+      assert.strictEqual(conflation.getResult(ds, partial).status, 'unknown');
+      assert.strictEqual(loadMissingTiles.mock.calls.length, 1);
+      assert.strictEqual(loadMissingTiles.mock.calls[0][0], partial);
+
+      conflation.getResult(ds, partial);
+      assert.strictEqual(loadMissingTiles.mock.calls.length, 1, 'not again right away');
+
+      const whole = partial.update({ missingTileIDs: undefined });
+      conflation.getResult(ds, whole);
+      assert.strictEqual(loadMissingTiles.mock.calls.length, 1, 'nothing to ask for once it\'s complete');
+    });
+
+    it('doesn\'t ask for the rest of a line that couldn\'t be tested anyway (too many OSM tiles missing along it)', () => {
+      enable([lineRule()]);
+      withOsmService();   // (its tiles are 100 m across, and it asks for 50 at most)
+      const loadMissingTiles = mock(() => {});
+      context.services.vectortile = { loadMissingTiles: loadMissingTiles };
+      const long = feature('a', [[0, 1.5], [6000, 1.5]], SIDEWALK).update({ serviceID: 'vectortile', missingTileIDs: ['1,2,14'] });
+
+      assert.strictEqual(conflation.getResult(ds, long).status, 'unknown');
+      assert.strictEqual(loadMissingTiles.mock.calls.length, 0);
+    });
+
+    it('doesn\'t wait for the rest of a line that no rule could match and whose ends join nothing', () => {
+      // A ferry route, from vector tiles: it's new however much of it there is.
+      enable([lineRule({ source: { geometry: 'line', props: [{ key: 'highway', value: '*' }] } })]);
+      const loadMissingTiles = mock(() => {});
+      context.services.vectortile = { loadMissingTiles: loadMissingTiles };
+      const ferry = feature('a', [[0, 1.5], [100, 1.5]], { route: 'ferry' }).update({ serviceID: 'vectortile', missingTileIDs: ['1,2,14'] });
+
+      assert.strictEqual(conflation.getResult(ds, ferry).status, 'unmatched');
+      assert.strictEqual(loadMissingTiles.mock.calls.length, 0, 'its tiles aren\'t asked for');
     });
 
     it('a line across two tiles is unknown until the data of both is merged', () => {

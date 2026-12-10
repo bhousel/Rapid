@@ -132,6 +132,19 @@ export class AbstractData<P extends AbstractDataProps = AbstractDataProps> {
   }
 
   /**
+   * Whether all of this feature is here. Most data arrives whole, so by default it's complete. Data
+   * that can arrive in parts says otherwise: a relation whose members aren't all in the graph
+   * (`OsmRelation`), or a feature from vector tiles whose other tiles aren't loaded (`GeoJSONData`).
+   * This is about the feature itself, not what's around it (whether the data that it connects to is
+   * loaded, see `EditSystem.isDataMergedAt`).
+   * @param _graph - The graph to look in, for data whose parts are in a graph
+   * @return `true` if it's complete
+   */
+  public isComplete(_graph?: Graph): boolean {
+    return true;
+  }
+
+  /**
    * Forces a recomputation of the internal geometry data.
    * The Graph param is only needed for OSM data types that require a Graph to know their topology.
    * @param _graph - optional param, used only for some OSM Entities
