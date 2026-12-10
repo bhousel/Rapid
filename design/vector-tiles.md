@@ -125,8 +125,9 @@ MultiPolygons in Overture's data (6 parts). Processing a tile takes about what i
 runs: buildings 83 ms over 5 tiles, from 57 before plus the merge pass that wasn't counted; roads
 93 ms over 6 tiles, from 145, with the connectors gone).
 - Every feature from a z14 tile has its GERS ID. Below z14, most features have no properties at all
-  (a property is kept only for features at least 16 px across at that zoom). Rapid loads z13 tiles
-  between map zoom 14 and 14.5, so data there has no GERS IDs.
+  (a property is kept only for features at least 16 px across at that zoom). Rapid asks for Overture
+  buildings and roads only from map zoom 15 (the Rapid layer asks a service for tiles only from 15), so
+  it only ever loads z14 tiles, and every feature it loads has its GERS ID.
 
 ### Stable IDs
 
@@ -135,8 +136,8 @@ them, and restored selections didn't survive a reload. `isStableDataID()` is fal
 those are left out of `id=` and restored selections, but accept and ignore records still keep them.
 This is open questions 2 and 3 in [`data-ids.md`](data-ids.md), and the caveat in `API.md`.
 
-Since step 2, Overture data from z14 tiles is named by GERS ID. Data from z13 tiles (between map zoom
-14 and 14.5) still has made-up IDs, and lives in another cache: step 3.
+Since step 2, Overture data is named by GERS ID. It's still kept in a cache named for its zoom
+(`overture-buildings.z14`), with a resolver to find it: step 3.
 
 ### Lines that grow
 
@@ -156,7 +157,7 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
 3. **One cache for a source with stable IDs.** The dataset's ID is its cache (`overture-buildings`),
    the local ID is the stable ID (with `:${part}` for a feature that's truly in several parts, as for
    file datasets), and only the archive's top zoom is loaded (z14 for Overture). The zoom caches, the
-   resolver, `holdsData`'s special case and the z13 gap go away for these sources. A source with no
+   resolver and `holdsData`'s special case go away for these sources. A source with no
    stable IDs (most custom vector tile URLs) keeps a cache for each zoom, and can be shown but not
    accepted.
 4. **Know when a feature is complete**: when every tile edge it was cut at borders a loaded tile.
@@ -169,8 +170,30 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
 
 ## Open questions
 
-- **Overture buildings and roads between map zoom 14 and 15.** Loading only z14 tiles means about 4
-  times as many tiles at map zoom 14 as now. Measure before deciding to show them only from 15.
+- **Overture buildings and roads between map zoom 14 and 15.** Rapid loads them only from map zoom
+  15, so between 14 and 15 it shows what was loaded at 15 and above. Loading from 14 instead was
+  measured on Dec 10 (buildings and roads together, in a 1490×1161 view, cache off, average of two
+  runs; "filled" is when the last tile on screen was processed):
+
+  | Place | Map zoom, tiles | Tiles | Features | Download | Filled |
+  |---|---|---|---|---|---|
+  | Seattle, downtown | 15, z14 (now) | 58 | 118k | 20 MB | 3.0 s |
+  | | 14, z14 | 192 | 302k | 47 MB | 6.7 s |
+  | | 14, z13 | 67 | 85k | 6 MB | 1.7 s |
+  | Bellevue | 15, z14 (now) | 60 | 64k | 10 MB | 2.0 s |
+  | | 14, z14 | 191 | 149k | 23 MB | 3.8 s |
+  | | 14, z13 | 60 | 93k | 5 MB | 1.9 s |
+  | New Providence, NJ | 15, z14 (now) | 72 | 53k | 7 MB | 1.1 s |
+  | | 14, z14 | 219 | 152k | 19 MB | 3.2 s |
+  | | 14, z13 | 60 | 53k | 3 MB | 1.2 s |
+
+  z14 tiles at map zoom 14 cost 2 to 3 times what loading at 15 costs, and Seattle's added about 1 GB
+  to the heap (the heap numbers are rough: features the layer drew stay alive for a while after a
+  reset). z13 tiles are cheap, but they have no GERS IDs and leave out small buildings (Seattle: 57k
+  buildings against 199k from z14), so they're no use for conflation. Keep loading from 15.
+  More than half the tiles loaded at 15 are the tiler's margin (a ring 512 px wide, off screen):
+  28 building tiles in Seattle, 11 of them on screen. Step 4 may want the margin, to finish features
+  cut at the screen's edge; measure before cutting it.
 - **Old accept and ignore records** (`overture-buildings:geojson-12`) can be dropped rather than
   migrated: they point at the wrong features after a reload anyway.
 - **A source's top zoom.** An MVT tile carries no zoom range (only its layers, features and grid size),
