@@ -55,7 +55,10 @@ that an edit has to record more than changes to the OSM graph, and records where
   isn't "the data is here". Conflation asks it before calling a line new, and the operations that
   could break what a feature connects to (move, rotate, reflect, delete, disconnect, straighten,
   square, circularize) before they're enabled, and the six validators that give up where the map
-  isn't loaded (December 2026).
+  isn't loaded (December 2026). The operations ask `ensureDataMergedAt(locs)`, which also asks for
+  the tiles that are missing, one request for each (Dec 10 2026; it replaced a `notDownloaded()`
+  copied into each of them). Conflation keeps its own `_isLoaded`: it asks for at most
+  `OsmService.maxWantedTiles`, and asks again while the feature is drawn.
   See [`graph-geometry.md`](graph-geometry.md) section 7.
 - Bringing graphs up to date after a merge or a schema change (`graph.syncWithBase()`): stable and
   staging at once, a graph from the history when it becomes current.

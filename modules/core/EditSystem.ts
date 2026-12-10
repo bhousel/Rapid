@@ -1263,6 +1263,37 @@ export class EditSystem extends AbstractSystem {
 
 
   /**
+   * Whether the data at every one of some places has been merged into the base graph (see
+   * `isDataMergedAt`), and where it hasn't, asks for the tiles that hold it, one request for each
+   * tile (`Context.loadTileAtLoc`, which puts them on `OsmService`'s wanted list).
+   * The operations ask this before they change what's selected: what it connects to has to be in
+   * the editor, not only downloaded. Something that still needs the data should keep asking, as the
+   * operations do each time they're checked (see `OsmService.loadTileAtLoc`).
+   * Without an OSM service (tests, or a build without one), and in the walkthrough, whatever is in
+   * the graph is all there is.
+   * @param locs - The places (WGS84 lon/lat)
+   * @return `true` if the data is merged at all of them
+   */
+  public ensureDataMergedAt(locs: Vec2[]): boolean {
+    const context = this.context;
+    const osm = context.services.osm;   // optional
+
+    if (!osm || context.inIntro) return true;
+    if (this.isDataMergedAt(locs.map(loc => projWgs84ToWorld(loc)))) return true;
+
+    const asked = new Set<TileID>();
+    for (const loc of locs) {
+      if (this.isDataMergedAtLoc(loc)) continue;
+      const tileID = osm.getTileAtLoc(loc).id;
+      if (asked.has(tileID)) continue;
+      asked.add(tileID);
+      context.loadTileAtLoc(loc);
+    }
+    return false;
+  }
+
+
+  /**
    * Replace entities in the Base Graph with newer copies, from the OSM API.
    * Unlike `merge`, this replaces entities that are already there. Every graph in the history sees
    * the newer copy, except where the user changed or deleted that entity.

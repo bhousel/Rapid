@@ -36,7 +36,7 @@ describe('operations are disabled where the OSM data is not merged yet', () => {
       spatial: new Rapid.SpatialSystem(context),
       storage: new Rapid.MockSystem(context)
     };
-    context.services = { osm: {} };   // there is a service to download from
+    context.services = { osm: { getTileAtLoc: () => ({ id: 'tile-a' }) } };   // there is a service to download from
     context.hasHiddenConnections = () => false;
     asked = [];
     context.loadTileAtLoc = loc => asked.push(loc);
@@ -70,7 +70,7 @@ describe('operations are disabled where the OSM data is not merged yet', () => {
   operations.forEach(([name, make]) => {
     it(`${name}: not until the tile is merged, and the tile is asked for`, async () => {
       assert.strictEqual(make().disabled(), 'not_downloaded');
-      assert.isAbove(asked.length, 0, 'asked for the tiles that are missing');
+      assert.lengthOf(asked, 1, 'asked for the tile that\'s missing, once');
 
       await editor.mergeAsync([], tile());
       assert.notStrictEqual(make().disabled(), 'not_downloaded');
