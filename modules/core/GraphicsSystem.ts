@@ -62,7 +62,7 @@ const PIXI_TICK_MS = 1000;
  */
 const REMEMBERED_LAYER_IDS: LayerID[] = [
   'osm', 'osm-notes', 'rapid', 'maproulette', 'keepright', 'osmose', 'geoscribble',
-  'mapillary', 'mapillary-detections', 'mapillary-signs', 'kartaview', 'streetside'
+  'mapillary', 'mapillary-detections', 'mapillary-signs', 'kartaview', 'streetside', 'panoramax'
 ];
 
 

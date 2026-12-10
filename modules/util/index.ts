@@ -14,6 +14,7 @@ export * from './get_set_value.ts';
 export * from './iterable.ts';
 export * from './jsonp_request.ts';
 export * from './jxon.ts';
+export * from './pannellum.ts';
 export * from './sanitize.ts';
 export * from './string.ts';
 export * from './url.ts';

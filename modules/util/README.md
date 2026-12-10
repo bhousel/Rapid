@@ -23,6 +23,7 @@ Keyboard shortcut handling used to live here as `keybinding`; it is now the `Key
 | `iterable.ts` | Utilities for working with iterables |
 | `jsonp_request.ts` | JSONP request helper for cross-origin APIs |
 | `jxon.ts` | XML ↔ JSON conversion (JXON format) |
+| `pannellum.ts` | Loads the Pannellum panorama viewer once, for Streetside and Panoramax (`utilLoadPannellumAsync`) |
 | `sanitize.ts` | Escape text and sanitize untrusted HTML |
 | `string.ts` | String manipulation utilities |
 | `transfer.ts` | `TRANSFER`, for a worker listener's result to name the buffers to transfer instead of copying |

@@ -1,5 +1,10 @@
 # Current Work
 
+## Panoramax
+The `panoramax` branch adds Panoramax as a photo layer (`design/panoramax.md`): sequences and
+photos from its catalog's vector tiles, a viewer for flat and 360° photos, stepping along a
+sequence. Not merged yet.
+
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design
 (`backlog/editing.md`). The version is 3.0.0-pre.5 (Dec 7, `package.json` and `Context.ts`); no tag yet.

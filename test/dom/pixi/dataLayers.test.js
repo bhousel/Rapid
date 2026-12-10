@@ -8,6 +8,7 @@ import { PixiLayerMapillarySigns } from '../../../modules/pixi/PixiLayerMapillar
 import { PixiLayerMapRoulette } from '../../../modules/pixi/PixiLayerMapRoulette.ts';
 import { PixiLayerOsmNotes } from '../../../modules/pixi/PixiLayerOsmNotes.ts';
 import { PixiLayerOsmose } from '../../../modules/pixi/PixiLayerOsmose.ts';
+import { PixiLayerPanoramaxPhotos } from '../../../modules/pixi/PixiLayerPanoramaxPhotos.ts';
 import { PixiLayerStreetsidePhotos } from '../../../modules/pixi/PixiLayerStreetsidePhotos.ts';
 
 
@@ -26,7 +27,8 @@ describe('the data layers', () => {
     { Layer: PixiLayerMapillaryDetections, serviceID: 'mapillary', load: 'loadTiles', gets: ['getData'] },
     { Layer: PixiLayerMapillarySigns, serviceID: 'mapillary', load: 'loadTiles', gets: ['getData'] },
     { Layer: PixiLayerKartaPhotos, serviceID: 'kartaview', load: 'loadTiles', gets: ['getImages', 'getSequences'] },
-    { Layer: PixiLayerStreetsidePhotos, serviceID: 'streetside', load: 'loadTiles', gets: ['getImages', 'getSequences'] }
+    { Layer: PixiLayerStreetsidePhotos, serviceID: 'streetside', load: 'loadTiles', gets: ['getImages', 'getSequences'] },
+    { Layer: PixiLayerPanoramaxPhotos, serviceID: 'panoramax', load: 'loadTiles', gets: ['getImages', 'getSequences'] }
   ];
   const viewport = { transform: { zoom: 17, rotation: 0 } };
 
@@ -81,7 +83,8 @@ describe('the photo layers', () => {
   const LAYERS = [
     { Layer: PixiLayerKartaPhotos, serviceID: 'kartaview' },
     { Layer: PixiLayerMapillaryPhotos, serviceID: 'mapillary' },
-    { Layer: PixiLayerStreetsidePhotos, serviceID: 'streetside' }
+    { Layer: PixiLayerStreetsidePhotos, serviceID: 'streetside' },
+    { Layer: PixiLayerPanoramaxPhotos, serviceID: 'panoramax' }
   ];
 
   LAYERS.forEach(({ Layer, serviceID }) => {

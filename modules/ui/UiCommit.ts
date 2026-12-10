@@ -203,7 +203,7 @@ export class UiCommit extends EventEmitter {
     // Users may provide their own `source` values, but these are some values that we set below
     const toRemove = [
       'aerial imagery', 'streetlevel imagery',
-      'mapillary', 'kartaview', 'streetside',
+      'mapillary', 'kartaview', 'streetside', 'panoramax',
       'mapwithai', 'esri',
     ];
     for (const v of toRemove) {
@@ -234,7 +234,7 @@ export class UiCommit extends EventEmitter {
     if (used.photos.size) {
       sources.add('streetlevel imagery');
       for (const v of used.photos) {
-        const match = v.match(/(mapillary|kartaview|streetside)/i);
+        const match = v.match(/(mapillary|kartaview|streetside|panoramax)/i);
         if (match !== null) {
           sources.add(match[1]);
         }

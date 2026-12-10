@@ -11,6 +11,7 @@ import { OsmService } from './OsmService.ts';
 import { OsmoseService } from './OsmoseService.ts';
 import { OsmWikibaseService } from './OsmWikibaseService.ts';
 import { OvertureService } from './OvertureService.ts';
+import { PanoramaxService } from './PanoramaxService.ts';
 import { StreetsideService } from './StreetsideService.ts';
 import { TaginfoService } from './TaginfoService.ts';
 import { VectorTileService } from './VectorTileService.ts';
@@ -34,6 +35,7 @@ export {
   OsmoseService,
   OsmWikibaseService,
   OvertureService,
+  PanoramaxService,
   StreetsideService,
   TaginfoService,
   VectorTileService,
@@ -67,6 +69,7 @@ services.available.set('osm', OsmService);
 services.available.set('osmose', OsmoseService);
 services.available.set('osmwikibase', OsmWikibaseService);
 services.available.set('overture', OvertureService);
+services.available.set('panoramax', PanoramaxService);
 services.available.set('streetside', StreetsideService);
 services.available.set('taginfo', TaginfoService);
 services.available.set('vectortile', VectorTileService);

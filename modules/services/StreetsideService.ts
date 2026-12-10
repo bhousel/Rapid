@@ -7,7 +7,7 @@ import {
 import { MarkerData, GeoJSONData } from '../data/index.ts';
 import { uiIcon } from '../ui/icon.ts';
 import { utilQsString } from '@rapid-sdk/util';
-import { utilCDNPath } from '../util/dependencies.ts';
+import { utilLoadPannellumAsync } from '../util/pannellum.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
@@ -689,49 +689,7 @@ export class StreetsideService extends AbstractSystem {
     if (this._loadPromise) return this._loadPromise;
 
     const assets = this.context.systems.assets!;
-
-    // Tell the AssetSystem what to load..
-    const latestPath = utilCDNPath('pannellum', 'build');
-    const localPath = 'data/modules/pannellum';
-
-    assets.registerAsset('pannellum_css', {
-      latest: `${latestPath}/pannellum.min.css`,
-      local:  `${localPath}/pannellum.css`  // note no .min
-    });
-    assets.registerAsset('pannellum_js', {
-      latest: `${latestPath}/pannellum.min.js`,
-      local:  `${localPath}/pannellum.js`  // note no .min
-    });
-
-    return this._loadPromise = new Promise<void>((resolve, reject) => {
-      let count = 0;
-      const loaded = () => {
-        if (++count === 2) resolve();
-      };
-
-      const $head: D3Selection = select('head');
-
-      $head.selectAll('#rapideditor-pannellum-css')
-        .data([0])
-        .enter()
-        .append('link')
-        .attr('id', 'rapideditor-pannellum-css')
-        .attr('rel', 'stylesheet')
-        .attr('crossorigin', 'anonymous')
-        .attr('href', assets.getAssetURL('pannellum_css'))
-        .on('load', loaded)
-        .on('error', reject);
-
-      $head.selectAll('#rapideditor-pannellum-js')
-        .data([0])
-        .enter()
-        .append('script')
-        .attr('id', 'rapideditor-pannellum-js')
-        .attr('crossorigin', 'anonymous')
-        .attr('src', assets.getAssetURL('pannellum_js'))
-        .on('load', loaded)
-        .on('error', reject);
-    });
+    return this._loadPromise = utilLoadPannellumAsync(assets);
   }
 
 
