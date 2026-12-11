@@ -5,6 +5,7 @@ import { geomAreaOverlap, geomEdgeDistance } from '../geo/overlap.ts';
 import { geomPathLength, geomPointInPolygon, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
 import { distanceBeside, END_AT_METERS, END_JOIN_METERS, endJoinKind, findEndJoin, headingDiff, isPastEndOfWay, joinCost, joinPointOnWay, JOIN_SNAP_METERS, mayJoinEnd, openWayCoords, STUB_METERS } from '../lib/end_join.ts';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
+import { Expression } from '../lib/Expression.ts';
 import { OsmEntity } from '../data/OsmEntity.ts';
 import { PropMatcher } from '../lib/PropMatcher.ts';
 
@@ -12,6 +13,7 @@ import type { AbstractData } from '../data/AbstractData.ts';
 import type { Context } from '../Context.ts';
 import type { Difference } from '../lib/Difference.ts';
 import type { EndJoinQuery, JoinPoint } from '../lib/end_join.ts';
+import type { ExpressionEnvironment } from '../lib/Expression.ts';
 import type { LinePosition } from '../geo/geom.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { GeometryPart } from '../lib/GeometryPart.ts';
@@ -65,6 +67,8 @@ const MAX_CHANGES = 2000;
 const REACH_MARGIN_METERS = 1;
 /** How often (ms) an `unknown` result asks again for the OSM tiles it's missing, while it's being drawn (see `_loadMissing`). */
 const ASK_AGAIN_MS = 1000;
+/** A building: `building` present, and not `no` (the condition of the default rule for areas) */
+const BUILDING = 'building != null && building != "no"';
 /** Which OSM geometries count as each kind of geometry named in a rule. */
 const TARGET_GEOMETRY: Record<ConflationGeometry, GeometryType[]> = {
   point: ['point', 'vertex'],
@@ -83,7 +87,14 @@ type ConflationTarget = OsmFeature | { entity: OsmNode; geometry: 'point' | 'ver
 export interface ConflationSide {
   /** The geometry this side must have */
   geometry: ConflationGeometry;
-  /** Property conditions this side must meet, all of them (AND). Source props are checked after the data mapping. */
+  /**
+   * The condition on this side's tags, in CEL (see `Expression`): `highway in path_highway_values &&
+   * foot != "no"`. A tag the feature doesn't have is `null`, the schema's lists are constants of their
+   * names, and a condition that fails (or isn't true) isn't met. A source's tags are those after its
+   * data mapping. None means any tags.
+   */
+  when?: string;
+  /** The conditions of before (Dec 2026), read as `when` (see `sideCondition`) */
   props?: PropMatcherProps[];
 }
 
@@ -510,7 +521,7 @@ export function conflationDefaults(): ConflationSettings {
     showMatched: false,
     rules: [
       { source: { geometry: 'line' }, target: { geometry: 'line' }, sameKeys: ['highway'], samePreset: true, sameDist: 3, sameAngle: DEFAULT_MAX_ANGLE },
-      { source: { geometry: 'area', props: [{ key: 'building' }] }, target: { geometry: 'area', props: [{ key: 'building' }] }, sameDist: 0, minOverlap: DEFAULT_MIN_OVERLAP },
+      { source: { geometry: 'area', when: BUILDING }, target: { geometry: 'area', when: BUILDING }, sameDist: 0, minOverlap: DEFAULT_MIN_OVERLAP },
       { source: { geometry: 'point' }, target: { geometry: 'point' }, sameKeys: [...ADDRESS_KEYS], sameDist: ADDRESS_METERS },
       { source: { geometry: 'point' }, target: { geometry: 'area' }, sameKeys: [...ADDRESS_KEYS], sameDist: ADDRESS_METERS },
       { source: { geometry: 'point' }, target: { geometry: 'point' }, samePreset: true, sameDist: 3 },
@@ -545,6 +556,18 @@ function targetOf(entity: OsmEntity, graph: Graph): ConflationTarget | undefined
 
 
 /**
+ * Returns the condition on one side of a rule, in CEL: its `when`, or the conditions of before
+ * (`props`, see `PropMatcher.conditionsToCEL`).
+ * @param side - The rule's source or target
+ * @return The condition, or an empty string for any tags
+ */
+export function sideCondition(side: ConflationSide): string {
+  if (side.when !== undefined) return side.when.trim();
+  return side.props?.length ? PropMatcher.conditionsToCEL(side.props) : '';
+}
+
+
+/**
  * Returns conflation settings with nothing left out: what's given, over the defaults.
  * Settings saved before a setting existed, or written by hand in a dataset's definition, can be
  * missing some.
@@ -555,9 +578,16 @@ export function conflationSettings(settings?: Partial<ConflationSettings> | null
   const result = { ...conflationDefaults(), ...structuredClone(settings ?? {}) };
 
   // Rules saved before the "near" band was dropped (Oct 26 2026) still carry it, and nothing reads it.
+  // Rules saved before conditions were CEL (Dec 2026) have them as `props`.
   for (const rule of result.rules) {
     Reflect.deleteProperty(rule, 'nearDist');
     Reflect.deleteProperty(rule, 'nearAngle');
+    for (const side of [rule.source, rule.target]) {
+      if (!side?.props) continue;
+      const when = sideCondition(side);
+      Reflect.deleteProperty(side, 'props');
+      if (when) side.when = when;
+    }
   }
   return result;
 }
@@ -601,8 +631,10 @@ export class ConflationSystem extends AbstractSystem {
    * brought: what arrives again unchanged makes nothing stale.
    */
   protected _arrived: WeakMap<OsmEntity, number>;
-  /** Compiled property matchers, per rule side */
-  protected _matchers: WeakMap<ConflationSide, PropMatcher[]>;
+  /** The conditions of each rule side, parsed (`null` for a side with none) */
+  protected _conditions: WeakMap<ConflationSide, Expression | null>;
+  /** The environment that conditions are parsed in, with the schema's lists as constants (made when it's needed) */
+  protected _environment: ExpressionEnvironment | null;
   /**
    * What kind of thing each source feature is (see `_sourceKind`), for the features that were asked.
    * It depends on the feature, its dataset's data mapping and the schema, and not on OSM data, so it
@@ -628,7 +660,8 @@ export class ConflationSystem extends AbstractSystem {
     this._changeCount = 0;
     this._cellChanges = new Map<number, number>();
     this._arrived = new WeakMap<OsmEntity, number>();
-    this._matchers = new WeakMap<ConflationSide, PropMatcher[]>();
+    this._conditions = new WeakMap<ConflationSide, Expression | null>();
+    this._environment = null;
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     this._missing = new Map<TileID, Vec2>();
     this._tooManyMissing = false;
@@ -696,7 +729,8 @@ export class ConflationSystem extends AbstractSystem {
     this._cellChanges.clear();
     this._arrived = new WeakMap<OsmEntity, number>();
     spatial.clearMatching(spatialID => spatialID.endsWith(PIECES_SUFFIX));
-    this._matchers = new WeakMap<ConflationSide, PropMatcher[]>();
+    this._conditions = new WeakMap<ConflationSide, Expression | null>();
+    this._environment = null;
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     return Promise.resolve();
   }
@@ -1010,14 +1044,15 @@ export class ConflationSystem extends AbstractSystem {
     // and the lists of the schema's that the rules' conditions name. Rules may have been edited in
     // place, so their property matchers are compiled again too (it's cheap).
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
-    this._matchers = new WeakMap<ConflationSide, PropMatcher[]>();
+    this._conditions = new WeakMap<ConflationSide, Expression | null>();
+    this._environment = null;
     this._flush(datasetID);
   }
 
 
   /**
    * Flushes cached results, and emits `conflationchange`. What was worked out from the datasets
-   * alone (`_kinds`, `_matchers`) is kept: this is for a change to the OSM data that's too big to follow (see
+   * alone (`_kinds`, `_conditions`) is kept: this is for a change to the OSM data that's too big to follow (see
    * `_stableChanged`), as well as the first half of `invalidate`.
    * @param datasetID - Flush only this dataset's results (default: all datasets)
    */
@@ -1069,40 +1104,56 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Returns the compiled property matchers for one side of a rule.
+   * Whether tags meet the condition of one side of a rule. A condition that can't be parsed, fails
+   * for these tags, or gives anything but `true`, isn't met.
    * @param side - The rule's source or target
-   * @return PropMatchers for `side.props`
+   * @param tags - The tags (a source's after its data mapping)
+   * @return `true` if they meet it (or the side has none)
    */
-  protected _propMatchers(side: ConflationSide): PropMatcher[] {
+  protected _meetsCondition(side: ConflationSide, tags: Record<string, unknown>): boolean {
     const context = this.context;
     const schema = context.systems.schema;   // optional
 
-    let matchers = this._matchers.get(side);
-    if (!matchers) {
-      // A condition can name a list of the schema's (`var(path_highway_values)`). Without a schema
-      // there's no list to read, and a condition like that is met by nothing.
-      const variables = schema?.getScope('osm').variables;
-      matchers = (side.props ?? []).map(props => PropMatcher.from(props));
-      if (variables) {
-        for (const matcher of matchers) {
-          matcher.resolveVariables(variables);
+    let condition = this._conditions.get(side);
+    if (condition === undefined) {
+      const text = sideCondition(side);
+      if (text) {
+        // A condition can name a list of the schema's (`highway in path_highway_values`). Without a
+        // schema there's no list, and a condition like that is met by nothing.
+        if (!this._environment) {
+          const constants = new Map<string, string | string[]>();
+          for (const [variableID, variable] of schema?.getScope('osm').variables ?? []) {
+            const value = variable.value;
+            constants.set(variableID, Array.isArray(value) ? value.map(String) : String(value));
+          }
+          this._environment = Expression.environment({ constants: constants });
         }
+        condition = new Expression(text, { environment: this._environment, map: 'tags' });
+      } else {
+        condition = null;
       }
-      this._matchers.set(side, matchers);
+      this._conditions.set(side, condition);
     }
-    return matchers;
+
+    if (!condition) return true;
+    if (condition.error) return false;
+    try {
+      return condition.evaluate(tags) === true;
+    } catch {
+      return false;
+    }
   }
 
 
   /**
-   * Whether a target feature meets the conditions of one side of a rule (geometry and props).
+   * Whether a target feature meets the conditions of one side of a rule (its geometry and its condition).
    * @param side - The rule's target side
    * @param feature - The target feature (see `ConflationTarget`)
    * @return `true` if the feature meets all of the side's conditions
    */
   protected _meetsSide(side: ConflationSide, feature: ConflationTarget): boolean {
     if (!TARGET_GEOMETRY[side.geometry].includes(feature.geometry)) return false;
-    return PropMatcher.matchAll(this._propMatchers(side), feature.tags);
+    return this._meetsCondition(side, feature.tags);
   }
 
 
@@ -1302,7 +1353,7 @@ export class ConflationSystem extends AbstractSystem {
     const rulesets = schema?.getScope('osm').rulesets;
 
     // Rules whose source conditions this feature fails can't say "same" for it.
-    const active = rules.filter(rule => PropMatcher.matchAll(this._propMatchers(rule.source), sourceTags));
+    const active = rules.filter(rule => this._meetsCondition(rule.source, sourceTags));
     // Whether the line's ends join anything: a line that's walked on joins lines that are walked
     // on, a road joins roads (see `endJoinKind`), and a line of neither kind (a stream, a line with
     // no data mapping yet) joins nothing. When Rapid doesn't know, it leaves the line alone, and
@@ -2068,7 +2119,7 @@ export class ConflationSystem extends AbstractSystem {
     const source = [world.coords as Vec2[][]];
 
     // Rules whose source conditions this feature fails can't say "same" for it.
-    const active = rules.filter(rule => PropMatcher.matchAll(this._propMatchers(rule.source), sourceTags));
+    const active = rules.filter(rule => this._meetsCondition(rule.source, sourceTags));
 
     // An area that isn't complete (from vector tiles, some of whose tiles aren't loaded) waits too,
     // if a rule could say it's mapped. If none could, it's new however much of it there is.
@@ -2191,7 +2242,7 @@ export class ConflationSystem extends AbstractSystem {
     const point = world.extent.center();
 
     // Rules whose source conditions this feature fails can't say "same" for it.
-    const active = rules.filter(rule => PropMatcher.matchAll(this._propMatchers(rule.source), sourceTags));
+    const active = rules.filter(rule => this._meetsCondition(rule.source, sourceTags));
 
     const loc = part.orig!.extent.center();
     const metersPerWorld = 1 / geoMetersToWorld(1, loc[1]);

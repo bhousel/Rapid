@@ -780,3 +780,83 @@ describe('PropMatcher', () => {
   });
 
 });
+
+
+describe('PropMatcher.conditionsToCEL', () => {
+  // The schema's lists, as conflation gives them to its conditions
+  const LISTS = new Map([['path_highway_values', ['footway', 'path', 'steps']], ['minor_values', ['service']]]);
+  const VARIABLES = new Map([...LISTS].map(([id, value]) => [id, new Rapid.Variable(new Rapid.MockContext(), { id: id, value: value })]));
+  const environment = Rapid.Expression.environment({ constants: LISTS });
+
+  // Whether the conditions hold for the tags, as CEL says (an error is `false`, as conflation takes it)
+  function celHolds(conditions, tags) {
+    const text = Rapid.PropMatcher.conditionsToCEL(conditions);
+    if (!text) return true;
+    const expr = new Rapid.Expression(text, { environment: environment, map: 'tags' });
+    assert.isNull(expr.error, text);
+    try {
+      return expr.evaluate(tags) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  // Whether they hold, as PropMatcher says
+  function matcherHolds(conditions, tags) {
+    const matchers = conditions.map(props => Rapid.PropMatcher.from(props));
+    for (const matcher of matchers) matcher.resolveVariables(VARIABLES);
+    return Rapid.PropMatcher.matchAll(matchers, tags);
+  }
+
+  it('writes conditions in CEL', () => {
+    const cel = conditions => Rapid.PropMatcher.conditionsToCEL(conditions);
+    assert.strictEqual(cel([]), '');
+    assert.strictEqual(cel([{ key: 'building' }]), 'building != null && building != "no"');
+    assert.strictEqual(cel([{ key: 'highway', op: 'in', value: ['footway', 'path'] }, { key: 'foot', op: '!=', value: 'no' }, { key: 'tunnel', op: '!exists' }]),
+      'highway in ["footway", "path"] && foot != "no" && tunnel == null');
+    assert.strictEqual(cel([{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }]), 'highway in path_highway_values');
+    assert.strictEqual(cel([{ key: 'addr:street', value: 'Main St' }]), 'tags["addr:street"] == "Main St"');
+    assert.strictEqual(cel([{ key: 'name', op: '~', value: '^Main' }]), 'name != null && name.lowerAscii().matches("^main")');
+    assert.strictEqual(cel([{ key: 'width', op: '>', value: 2 }]), 'width != null && double(width) > 2');
+    assert.strictEqual(cel([{ key: '^tiger:', keyOp: '~' }, { key: 'a' }]), 'tags.exists(k, k.matches("^tiger:") && tags[k] != "no") && a != null && a != "no"');
+    assert.strictEqual(cel([{ key: 'c', op: '!~', value: 'y' }, { key: 'd' }]), '(c == null || !c.lowerAscii().matches("y")) && d != null && d != "no"');
+  });
+
+  it('says what PropMatcher says, for every kind of condition, on many tags', () => {
+    const KEYS = ['highway', 'foot', 'addr:street', 'width', 'type'];
+    const VALUES = ['footway', 'path', 'no', 'yes', '', 'Main St', '2', '3.5', 'abc', 'FOOTWAY'];
+    const CONDITIONS = [
+      { key: 'highway' }, { key: 'highway', allowNo: true }, { key: 'highway', op: '!exists' },
+      { key: 'highway', value: 'footway' }, { key: 'highway', op: '!=', value: 'footway' },
+      { key: 'foot', value: '*' }, { key: 'foot', op: '!=', value: '*' }, { key: 'foot', value: '*', allowNo: true },
+      { key: 'highway', op: 'in', value: ['footway', 'path'] }, { key: 'highway', op: '!in', value: ['footway', 'path'] },
+      { key: 'highway', op: 'in', value: 'var(path_highway_values)' }, { key: 'highway', op: '!in', value: 'var(path_highway_values, minor_values)' },
+      { key: 'highway', op: '~', value: '^foot' }, { key: 'highway', op: '!~', value: 'way$' }, { key: 'width', op: '~', value: '^\\d$' },
+      { key: 'width', op: '>', value: 2 }, { key: 'width', op: '<=', value: 2 }, { key: 'width', op: '>=', value: 3.5 },
+      { key: 'addr:street', value: 'Main St' }, { key: 'type', op: '!=', value: 'no' },
+      { key: ['highway', 'foot'] }, { key: ['highway', 'foot'], op: '!exists' }, { key: ['highway', 'foot'], op: '!=', value: 'yes' },
+      { key: ['highway', 'width'], op: '>', value: 2 },
+      { key: '^addr:', keyOp: '~' }, { key: '^addr:', keyOp: '~', op: '!exists' }, { key: '^(highway|foot)$', keyOp: '~', value: 'no' }
+    ];
+
+    // A small random number generator, so the tags are the same every time
+    let seed = 7;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const pick = list => list[Math.floor(random() * list.length)];
+
+    let checked = 0;
+    for (let i = 0; i < 400; i++) {
+      const tags = {};
+      for (const key of KEYS) {
+        if (random() < 0.6) tags[key] = pick(VALUES);
+      }
+      for (const condition of CONDITIONS) {
+        assert.strictEqual(celHolds([condition], tags), matcherHolds([condition], tags), `${JSON.stringify(condition)} on ${JSON.stringify(tags)}`);
+        checked++;
+      }
+      const two = [pick(CONDITIONS), pick(CONDITIONS)];
+      assert.strictEqual(celHolds(two, tags), matcherHolds(two, tags), `${JSON.stringify(two)} on ${JSON.stringify(tags)}`);
+    }
+    assert.isAbove(checked, 10000);
+  });
+});

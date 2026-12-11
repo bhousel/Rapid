@@ -1778,7 +1778,7 @@
         "restore_defaults": "Restore Defaults",
         "conditions": {
           "placeholder": "any tags",
-          "title": "The tags a feature must have for this rule, such as: highway=footway,path & foot!=no & !tunnel"
+          "title": "The tags a feature must have for this rule, such as: highway in [\"footway\", \"path\"] && foot != \"no\" && tunnel == null"
         }
       },
       "clean": {
@@ -1968,7 +1968,7 @@
           },
           "conditions": {
             "term": "any tags",
-            "help": "Under each, the tags that the feature must have. Leave it empty for any. Write them like highway=footway,path & foot!=no & !tunnel (one of several values, not a value, no such tag)."
+            "help": "Under each, the tags that the feature must have, as a condition in CEL, the language of the Transform step's f(x). Leave it empty for any. Write it like highway in [\"footway\", \"path\"] && foot != \"no\" && tunnel == null (one of several values, not a value, no such tag). A tag the feature doesn't have is null. The schema's lists of values can be named, like highway in path_highway_values."
           },
           "samekeys": {
             "term": "Same Tags",

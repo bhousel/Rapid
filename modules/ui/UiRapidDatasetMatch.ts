@@ -113,8 +113,8 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
     for (const row of this.RulesTable.rows) {
       row.invalid = new Set<string>();
-      const source = UiRapidRulesTable.checkSide(row, 'source', row.rule.source);
-      const target = UiRapidRulesTable.checkSide(row, 'target', row.rule.target);
+      const source = UiRapidRulesTable.checkSide(row, 'source');
+      const target = UiRapidRulesTable.checkSide(row, 'target');
       if (!isNumber(row.sameDist, Infinity))   row.invalid.add('sameDist');   // required
       if (row.sameAngle.trim() && !isNumber(row.sameAngle, 180))  row.invalid.add('sameAngle');
       if (row.minOverlap.trim() && !isNumber(row.minOverlap, 100))  row.invalid.add('minOverlap');

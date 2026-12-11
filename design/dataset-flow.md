@@ -392,8 +392,8 @@ switches, two tables of rules, the data mapping table), in an order that wasn't 
 The code is one component for each part: the screen (`UiRapidDatasetSettings`), the chart, a base
 class for a step (`UiRapidDatasetStep`) and the six steps (`UiRapidDatasetSource`, `…Clean`, `…Transform`,
 `…Match`, `…Filter`, `…Accept`), and Match's table of rules
-(`UiRapidRulesTable`). Each of a rule's sides is a geometry and a list of conditions, typed as one
-line of text (`highway=footway,path,steps & foot!=no`).
+(`UiRapidRulesTable`). Each of a rule's sides is a geometry and a condition in CEL
+(`highway in ["footway", "path", "steps"] && foot != "no"`).
 
 **Six boxes fit in one row, without scrolling** (Dec 3, when Clean was added; Bryan didn't want a
 horizontal scroller). The widest words are a box's summary ("Ends, crossings", 89 px), so a box

@@ -237,8 +237,8 @@ interface ConflationSettings {
 // A ConflationRule defines the conditions under which a source feature (from the dataset)
 // and a target feature (from OSM) are considered the same thing.
 interface ConflationRule {
-  source: { geometry: 'point' | 'line' | 'area'; props?: PropMatcherProps[] };
-  target: { geometry: 'point' | 'line' | 'area'; props?: PropMatcherProps[] };
+  source: { geometry: 'point' | 'line' | 'area'; when?: string };   // `when`: a condition on its tags, in CEL
+  target: { geometry: 'point' | 'line' | 'area'; when?: string };
   sameKeys?: string[];   // property keys whose values must be present and equal on both sides (a list `a;b` agrees with any item)
   samePreset?: boolean;  // "same": both are the same kind of thing, as the presets say (see below)
   sameDist: number;      // "same": target within this many meters of the source (0 = touching or inside)
@@ -251,16 +251,26 @@ The words **source** and **target** match the data dictionary's terms: the sourc
 feature, the target is the feature already in the basemap (OSM today). Keeping the rule in these terms,
 rather than OSM's, leaves room to match one dataset against another later.
 
+**A side's condition is CEL** (Dec 10 2026), the language of the data mapping's rows (see
+[`transform.md`](transform.md)): `highway in path_highway_values && foot != "no"`. A tag the feature
+doesn't have is `null`, so `tunnel == null` says there's no `tunnel`, and `foot != "no"` holds without
+one. The schema's lists (the rulesets' variables) are constants of their names. A condition that can't
+be parsed, fails (`double(width) > 2.0` with no `width`), or gives anything but `true` isn't met. They
+were `PropMatcher` conditions (`props`) until then: `sideCondition` reads those as CEL
+(`PropMatcher.conditionsToCEL`), and `conflationSettings` saves them that way. On 984 ODOT sidewalks
+in view, matching them all takes 71 ms with CEL against 65–72 ms before; a condition alone is slower
+(about 100–170 ns against 25–45 ns on 41,180 OSM entities), but it's a small part of matching.
+
 **How the fields combine:**
-1. **Within a rule, every condition must hold (AND)** for "same": geometry and props on each side,
+1. **Within a rule, every condition must hold (AND)** for "same": geometry and condition on each side,
    `sameKeys`, `samePreset`, and the distance and angle limits.
 2. **Across rules, any one rule saying "same" is enough (OR).** Rules are alternative definitions of
    "the same thing". A dataset with sidewalks and crossings can have a rule for each, and one rule can
    say that the source's `living_street` counts as the target's `path`.
 3. **Every source feature is tested**, if some rule covers its geometry. Failing a rule's
-   `source.props` means that rule can't say "same" for it; it doesn't mean "no result". A feature no
+   source condition means that rule can't say "same" for it; it doesn't mean "no result". A feature no
    rule could call "same" comes out New. Only a feature whose geometry no rule covers gets no result.
-4. **Source props are checked after the data mapping.** The data mapping translates source attributes
+4. **The source's condition is checked after the data mapping.** The data mapping translates source attributes
    into the target's vocabulary, the same way it does when a feature is accepted. Vocabulary fixes can
    go there, or in a second rule. A dataset without a mapping uses its raw properties.
 5. **Distances are measured from the source to the target.** Lines are sampled along their length, so
@@ -277,13 +287,13 @@ line-to-line rule with `sameDist: 3, sameAngle: 30`):
 | Request | `source` | `target` | `sameKeys` | Distances |
 |---|---|---|---|---|
 | A nearby line counts, regardless of tagging | `{ geometry: 'line' }` | `{ geometry: 'line' }` | | |
-| Both have `highway`, any value | `props: [{ key: 'highway' }]` | `props: [{ key: 'highway' }]` | | |
+| Both have `highway`, any value | `when: 'highway != null'` | `when: 'highway != null'` | | |
 | Both have the same `highway` value | | | `['highway']` | |
-| Both are footways | `props: [{ key: 'highway', value: 'footway' }]` | same as source | | |
-| Same `highway`, but never match private OSM ways | | `props: [{ key: 'access', op: '!=', value: 'private' }]` | `['highway']` | |
+| Both are footways | `when: 'highway == "footway"'` | same as source | | |
+| Same `highway`, but never match private OSM ways | | `when: 'access != "private"'` | `['highway']` | |
 | A crossing never matches a sidewalk | | | `['highway', 'footway']` | |
 | Both are the same kind of thing, whatever that is | | | `samePreset: true` | |
-| Source `living_street` counts as target `path` or `footway` | `props: [{ key: 'highway', value: 'living_street' }]` | `props: [{ key: 'highway', op: 'in', value: ['path', 'footway'] }]` | | (a second rule) |
+| Source `living_street` counts as target `path` or `footway` | `when: 'highway == "living_street"'` | `when: 'highway in ["path", "footway"]'` | | (a second rule) |
 | An address counts if OSM has it on an area within 50 m (its building) | `{ geometry: 'point' }` | `{ geometry: 'area' }` | `['addr:housenumber', 'addr:street']` | `sameDist: 50` |
 | A POI counts if it's within 25 m of the same kind of POI | `{ geometry: 'point' }` | `{ geometry: 'point' }` | `['amenity']` | `sameDist: 25` |
 
@@ -293,13 +303,13 @@ Points, lines and areas are all matched.
 that the targets cover (see [Areas](#areas-buildings)). **Room to grow** without changing this shape:
 fuzzy `sameKeys` entries such as `{ key: 'name', similarity: 0.8 }` for POI names.
 
-`target.props` is also how a user answers questions like "does a road tagged `sidewalk=both` count as a
+The target's condition is also how a user answers questions like "does a road tagged `sidewalk=both` count as a
 sidewalk?" That kind of match can't be joined to, because there is no sidewalk geometry to connect to
 (see Open Questions).
 
 **Defaults** (`conflationDefaults()`): a line rule, source and target both lines, with no property
 conditions on either side: `sameKeys: ['highway']`, `samePreset: true`, `sameDist` 3, `sameAngle` 30.
-And a rule for buildings: `building` on both sides (`props: [{ key: 'building' }]`), `sameDist` 0,
+And a rule for buildings: `building` on both sides (`when: 'building != null && building != "no"'`), `sameDist` 0,
 `minOverlap` 0.5. And four rules for points (see [Points](#points)): an address, by
 `sameKeys: ['addr:housenumber', 'addr:street']` within 50 m of an OSM node or area that has it; and
 the same kind of thing (`samePreset`), within 3 m of an OSM node or inside an OSM area. Settings
@@ -1012,8 +1022,8 @@ What may be joined:
   something to join.
 
   Whether a sidewalk drawn along a shared path *is* that path is a matching question, for the
-  dataset's rules. A second rule says so: source `highway=footway`, target
-  `highway=var(path_highway_values) & foot!=no`, 3 m and 30°, no same tags or kind. It's on the ODOT
+  dataset's rules. A second rule says so: source `highway == "footway"`, target
+  `highway in path_highway_values && foot != "no"`, 3 m and 30°, no same tags or kind. It's on the ODOT
   sidewalks since Dec 3 2026, and isn't a default: whether a sidewalk beside a shared path is that
   path is the dataset's call. (The numbers are in the log, Dec 2.)
 
@@ -1189,10 +1199,10 @@ matching, and the steps have a verb each. What this system's settings are, and w
   under it, and then what happens whatever they say (a cut joins the way that matched; an end
   short of a road is left for the Almost Junction issue). It had a Joining table for its first
   hours (see ["Joining"](#joining)).
-- Under each side's geometry, in the Match table (`UiRapidRulesTable`), its property conditions as one line of text:
-  `highway=footway,path & foot!=no & !tunnel` (`PropMatcher.conditionsToText` writes it and
-  `conditionsFromText` reads it; a condition that the short form can't say is written as JSON, so
-  nothing is lost). Conditions that the user didn't touch are kept exactly as they were.
+- Under each side's geometry, in the Match table (`UiRapidRulesTable`), its condition in CEL:
+  `highway in ["footway", "path"] && foot != "no" && tunnel == null`. One that can't be parsed is
+  outlined in red, and OK waits. (Until Dec 10 2026 it was a short form of `PropMatcher` conditions,
+  `highway=footway,path & foot!=no & !tunnel`, which `PropMatcher.conditionsToText` still writes.)
 - Each panel says what its step is for, and under a table what its columns mean.
 - still to do: a live count of features in each status in the current view, so users can tune
   parameters and see the effect right away (the modal covers the map, see the backlog item about

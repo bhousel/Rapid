@@ -158,8 +158,8 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await expect(flow.getByRole('tab', { name: /Accept/ })).toContainText('Ends, crossings');
 
   // A condition that can't be read is marked, on its row and on the step's box, and OK won't save it
-  const conditions = panel.locator('.match-table .rule-row .field-targetProps').first();
-  await conditions.fill('highway=');
+  const conditions = panel.locator('.match-table .rule-row .field-targetWhen').first();
+  await conditions.fill('highway ==');
   await conditions.blur();
   await expect(conditions).toHaveClass(/invalid/);
   await expect(flow.getByRole('tab', { name: /Match/ })).toHaveClass(/invalid/);
@@ -171,8 +171,8 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Match/);
   await expect(settings).toBeVisible();
 
-  await panel.locator('.match-table .rule-row .field-targetProps').first().fill('highway=footway,steps');
-  await panel.locator('.match-table .rule-row .field-targetProps').first().blur();
+  await panel.locator('.match-table .rule-row .field-targetWhen').first().fill('highway in ["footway", "steps"]');
+  await panel.locator('.match-table .rule-row .field-targetWhen').first().blur();
   await expect(flow.getByRole('tab', { name: /Match/ })).not.toHaveClass(/invalid/);
 
   // Accept: a new line joins at its ends and where it crosses, each by a switch
@@ -191,7 +191,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     return {
       conflated: ds.conflated,
       showMatched: ds.conflation.showMatched,
-      rules: ds.conflation.rules.map(rule => rule.target.props ?? null),
+      rules: ds.conflation.rules.map(rule => rule.target.when ?? null),
       joinEnds: ds.conflation.joinEnds,
       joinCrossings: ds.conflation.joinCrossings,
       clean: ds.clean,
@@ -201,7 +201,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   expect(saved).toEqual({
     conflated: true,
     showMatched: true,
-    rules: [[{ key: 'highway', op: 'in', value: ['footway', 'steps'] }], [{ key: 'building' }], null, null, null, null],
+    rules: ['highway in ["footway", "steps"]', 'building != null && building != "no"', null, null, null, null],
     joinEnds: true,
     joinCrossings: false,
     clean: { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04 },

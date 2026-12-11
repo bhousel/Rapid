@@ -5,7 +5,7 @@ How a dataset's features get their OSM tags: the Transform stage of the dataset 
 (`RapidDataDictionary`, `modules/lib/RapidDataDictionary.ts`) and set up in the Dataset Settings
 screen's Transform step (`UiRapidDatasetTransform`).
 
-> **Status:** Agreed (Dec 10 2026), after a few rounds of discussion; steps 1 and 2 built Dec 10.
+> **Status:** Agreed (Dec 10 2026), after a few rounds of discussion; steps 1 to 3 built Dec 10.
 > This doc collects what real data needs (Overture's three datasets, agency data, and a user's), and
 > where to take it: rows as source fields → f(x) → target tags, in CEL (for the mapping and for
 > conflation's conditions). What's built is in [Built so far](#built-so-far). The decisions are at the end.
@@ -110,6 +110,27 @@ A table that the rows name and that doesn't exist yet says so, and adding a valu
 Not done yet: Rapid's own tables in asset files (for Overture's categories, step 6), taking the
 tables along when a dataset is exported (export isn't built yet), renaming and deleting a table, and
 a default for the values a table doesn't have.
+
+**Step 3** (Dec 10): conflation's conditions are CEL. A side of a rule has a `when`, like
+`highway in path_highway_values && foot != "no"`, in place of its `PropMatcher` conditions (`props`).
+See "A side's condition is CEL" in `conflation-system.md`.
+
+- **An expression is about fields or about tags** (`Expression`'s `map`): a condition's variables are
+  tags, and all of them are `tags` (`tags["addr:street"]`). Tags aren't read as JSON.
+- **A field or tag the feature doesn't have is `null`**, in both: `tunnel == null`, `foot != "no"`.
+  (In step 1 it was an error.) The Transform step still says "this feature has no `footway`" where a
+  row gives nothing because of one.
+- **The schema's lists are constants** in conflation's environment (`Expression.environment({
+  constants })`), made again when the schema changes.
+- **Conditions of before are read as CEL** (`PropMatcher.conditionsToCEL`), checked against
+  `PropMatcher` itself on 400 random sets of tags for 27 kinds of condition. Two things differ in
+  form, not in what they say: a regular expression ignored case, so it's compared in lower case
+  (`name.lowerAscii().matches("^main")`), and `building` (present, not `no`) is
+  `building != null && building != "no"`.
+- **`PropMatcher` stays** for the rulesets and the style selectors, which may move later.
+
+Not done yet: friendlier ways to say "present" (`building != null && building != "no"` is long for
+the most common condition), and a field list for conditions as the Transform step has.
 
 ## What real data needs
 
@@ -481,7 +502,7 @@ them as already mapped.)
 2. ✅ **Lookup tables** (Dec 10), owned by `RapidSystem` and kept in `DatabaseSystem`, used by
    rows. With steps 1 and 2, the Overture building and road mappings can be written, and the user's
    `road_type` table.
-3. **Conflation's conditions in CEL.**
+3. ✅ **Conflation's conditions in CEL** (Dec 10).
 4. **CEL rows in Clean:** leave out, and Clean for vector tile sources.
 5. **Cutting by stretch**, in Clean.
 6. **The Overture places mapping** (the category table), and accept for Overture (vector-tiles

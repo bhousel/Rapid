@@ -1,6 +1,7 @@
 import { select } from 'd3-selection';
 import { EventEmitter } from 'tseep/lib/ee-safe';
-import { PropMatcher } from '../lib/PropMatcher.ts';
+import { Expression } from '../lib/Expression.ts';
+import { sideCondition } from '../core/ConflationSystem.ts';
 import { uiIcon } from './icon.ts';
 import { UiCombobox } from './UiCombobox.ts';
 import { utilNoAuto } from '../util/index.ts';
@@ -20,12 +21,12 @@ export interface RuleRow {
   uuid: string;
   /** Source geometry: 'point', 'line', or 'area' */
   source: string;
-  /** The conditions on the source's tags, as text (see `PropMatcher.conditionsToText`) */
-  sourceProps: string;
+  /** The condition on the source's tags, in CEL (see `ConflationSide.when`) */
+  sourceWhen: string;
   /** Target (OpenStreetMap) geometry: 'point', 'line', or 'area' */
   target: string;
-  /** The conditions on the target's tags, as text */
-  targetProps: string;
+  /** The condition on the target's tags, in CEL */
+  targetWhen: string;
   /** The fields of this row that aren't valid, if any */
   invalid?: Set<string>;
 }
@@ -37,11 +38,11 @@ export interface RuleRow {
 export interface RuleColumn {
   /** The column's name: its cells have the class `rule-<id>` */
   id: string;
-  /** The field of the row that the column edits. For a `side` column, `<field>Props` holds its conditions. */
+  /** The field of the row that the column edits. For a `side` column, `<field>When` holds its conditions. */
   field: string;
   /**
    * The kind of input:
-   * - `side` - one side of the rule: a geometry, and the conditions on the tags (see `PropMatcher.conditionsToText`)
+   * - `side` - one side of the rule: a geometry, and the condition on the tags (see `ConflationSide.when`)
    * - `text` - free text
    * - `checkbox` - on or off
    * - `number` - a number from 0 up to `max`
@@ -251,10 +252,10 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
         // (A textarea, so that a long list of conditions wraps, and all of it can be read.)
         $$cell
           .append('textarea')
-          .attr('class', `field-input field-${column.field}Props rule-conditions`)
+          .attr('class', `field-input field-${column.field}When rule-conditions`)
           .attr('rows', '1')
           .call(utilNoAuto)
-          .on('change', changed(`${column.field}Props`));
+          .on('change', changed(`${column.field}When`));
       }
     }
 
@@ -297,9 +298,9 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
       }
 
       if (column.type === 'side') {
-        $rows.select(`.field-${column.field}Props`)
-          .classed('invalid', isInvalid(`${column.field}Props`))
-          .property('value', valueOf(`${column.field}Props`))
+        $rows.select(`.field-${column.field}When`)
+          .classed('invalid', isInvalid(`${column.field}When`))
+          .property('value', valueOf(`${column.field}When`))
           .attr('placeholder', l10n.t(`${sharedPrefix}.conditions.placeholder`))
           .attr('title', l10n.t(`${sharedPrefix}.conditions.title`));
       }
@@ -317,9 +318,9 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
     return {
       uuid: crypto.randomUUID().slice(0, 8),
       source: source.geometry,
-      sourceProps: PropMatcher.conditionsToText(source.props ?? []),
+      sourceWhen: sideCondition(source),
       target: target.geometry,
-      targetProps: PropMatcher.conditionsToText(target.props ?? [])
+      targetWhen: sideCondition(target)
     };
   }
 
@@ -329,13 +330,12 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
    * (The owner clears `row.invalid` before it checks a row.)
    * @param row - The row
    * @param which - The side to check
-   * @param original - That side of the rule that the row started from
    * @return The side, or `null` if it isn't valid
    */
-  public static checkSide(row: RuleRow, which: 'source' | 'target', original: ConflationSide): ConflationSide | null {
+  public static checkSide(row: RuleRow, which: 'source' | 'target'): ConflationSide | null {
     const invalid = (row.invalid ??= new Set<string>());
     const geometry = row[which].trim();
-    const text = row[`${which}Props`].trim();
+    const text = row[`${which}When`].trim();
     let isValid = true;
 
     if (geometry !== 'point' && geometry !== 'line' && geometry !== 'area') {
@@ -343,20 +343,16 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
       isValid = false;
     }
 
-    // Conditions that weren't changed are kept as they were, not read back from their text.
-    let props = original.props;
-    if (text !== PropMatcher.conditionsToText(original.props ?? [])) {
-      try {
-        props = PropMatcher.conditionsFromText(text);
-      } catch {
-        invalid.add(`${which}Props`);
-        isValid = false;
-      }
+    // The condition must be one that can be parsed. (A list of the schema's that it names, like
+    // `path_highway_values`, is only known when it's used: a name that isn't one is a tag.)
+    if (text && new Expression(text, { map: 'tags' }).error) {
+      invalid.add(`${which}When`);
+      isValid = false;
     }
     if (!isValid) return null;
 
     const side: ConflationSide = { geometry: geometry as ConflationGeometry };
-    if (props?.length) side.props = structuredClone(props);
+    if (text) side.when = text;
     return side;
   }
 }

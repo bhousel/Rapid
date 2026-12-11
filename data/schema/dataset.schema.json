@@ -217,8 +217,12 @@
           "type": "string",
           "enum": ["point", "line", "area"]
         },
+        "when": {
+          "description": "The condition on this side's tags, in CEL (see design/transform.md), like 'highway in path_highway_values && foot != \"no\"'. A tag the feature doesn't have is null; the schema's lists are constants of their names. Without one, any tags.",
+          "type": "string"
+        },
         "props": {
-          "description": "Property conditions on this side. All must match.",
+          "description": "Deprecated, read as 'when': property conditions on this side. All must match.",
           "type": "array",
           "items": { "$ref": "matcher.schema.json" }
         }

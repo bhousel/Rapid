@@ -16,7 +16,7 @@ describe('UiRapidDatasetSettings', () => {
     $container.remove();
   });
 
-  const FOOTWAYS = { geometry: 'line', props: [{ key: 'highway', value: 'footway' }] };
+  const FOOTWAYS = { geometry: 'line', when: 'highway == "footway"' };
   const ANY_LINE = { geometry: 'line' };
 
   // Settings like the ones a dataset starts with (see `conflationDefaults`)
@@ -66,59 +66,59 @@ describe('UiRapidDatasetSettings', () => {
       assert.deepEqual(info.rules, ds.conflation.rules);
     });
 
-    it('shows the conditions on each side as text', () => {
+    it('shows the condition on each side, in CEL', () => {
       const ds = dataset();
       ds.conflation.rules = [{ source: FOOTWAYS, target: ANY_LINE, sameDist: 3 }];
       const rows = step(Rapid.UiRapidDatasetMatch, ds).RulesTable.rows;
-      assert.deepEqual(rows.map(row => [row.source, row.sourceProps, row.target, row.targetProps]), [['line', 'highway=footway', 'line', '']]);
+      assert.deepEqual(rows.map(row => [row.source, row.sourceWhen, row.target, row.targetWhen]), [['line', 'highway == "footway"', 'line', '']]);
     });
 
-    it('takes the conditions that were typed', () => {
+    it('shows the conditions of before (`props`) in CEL, and gives them back that way', () => {
+      const ds = dataset();
+      ds.conflation.rules = [{ source: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }, { key: 'tunnel', op: '!exists' }] }, target: ANY_LINE, sameDist: 3 }];
+      const Match = step(Rapid.UiRapidDatasetMatch, ds);
+      assert.strictEqual(Match.RulesTable.rows[0].sourceWhen, 'highway in path_highway_values && tunnel == null');
+      assert.deepEqual(Match.check().rules[0].source, { geometry: 'line', when: 'highway in path_highway_values && tunnel == null' });
+    });
+
+    it('takes the condition that was typed', () => {
       const ds = dataset();
       ds.conflation.rules = [{ source: ANY_LINE, target: ANY_LINE, sameDist: 3 }];
       const Match = step(Rapid.UiRapidDatasetMatch, ds);
-      Match.RulesTable.rows[0].sourceProps = 'highway=footway';
-      Match.RulesTable.rows[0].targetProps = ' highway = cycleway , path & foot=designated,yes ';
+      Match.RulesTable.rows[0].sourceWhen = 'highway == "footway"';
+      Match.RulesTable.rows[0].targetWhen = ' highway in ["cycleway", "path"] && foot in ["designated", "yes"] ';
 
       const info = Match.check();
       assert.isTrue(info.isOk);
       assert.deepEqual(info.rules[0].source, FOOTWAYS);
-      assert.deepEqual(info.rules[0].target, { geometry: 'line', props: [
-        { key: 'highway', op: 'in', value: ['cycleway', 'path'] },
-        { key: 'foot', op: 'in', value: ['designated', 'yes'] }
-      ] });
+      assert.deepEqual(info.rules[0].target, { geometry: 'line', when: 'highway in ["cycleway", "path"] && foot in ["designated", "yes"]' });
     });
 
     it('marks what can\'t be read, and isn\'t ok until it\'s fixed', () => {
       const Match = step(Rapid.UiRapidDatasetMatch);
       const row = Match.RulesTable.rows[0];
-      row.targetProps = 'highway=';
+      row.targetWhen = 'highway ==';
       row.sameDist = 'near';
 
       assert.isFalse(Match.check().isOk);
-      assert.sameMembers([...row.invalid], ['targetProps', 'sameDist']);
+      assert.sameMembers([...row.invalid], ['targetWhen', 'sameDist']);
       assert.isFalse(Match.status().isOk);
 
-      row.targetProps = 'highway=footway';
+      row.targetWhen = 'highway == "footway"';
       row.sameDist = '5';
       assert.isTrue(Match.check().isOk);
       assert.isTrue(Match.status().isOk);
     });
 
-    it('has no conditions left when the text is cleared, and reads the lists of the schema\'s', () => {
+    it('has no condition left when the text is cleared', () => {
       const ds = dataset();
       ds.conflation.rules = [{ source: FOOTWAYS, target: ANY_LINE, sameDist: 3 }];
       const Match = step(Rapid.UiRapidDatasetMatch, ds);
-      Match.RulesTable.rows[0].sourceProps = '  ';
-      Match.RulesTable.rows[0].targetProps = 'highway=var(path_highway_values) & !tunnel';
+      Match.RulesTable.rows[0].sourceWhen = '  ';
 
       const info = Match.check();
       assert.isTrue(info.isOk);
       assert.deepEqual(info.rules[0].source, ANY_LINE);
-      assert.deepEqual(info.rules[0].target, { geometry: 'line', props: [
-        { key: 'highway', op: 'in', value: 'var(path_highway_values)' },
-        { key: 'tunnel', op: '!exists' }
-      ] });
     });
 
     it('only gives back the rows that are valid', () => {
@@ -130,26 +130,15 @@ describe('UiRapidDatasetSettings', () => {
       ];
       const Match = step(Rapid.UiRapidDatasetMatch, ds);
       const rows = Match.RulesTable.rows;
-      rows[0].sourceProps = 'highway=footway &';
+      rows[0].sourceWhen = 'highway == "footway" &&';
       rows[1].source = 'squiggle';
 
       const info = Match.check();
       assert.isFalse(info.isOk);
-      assert.sameMembers([...rows[0].invalid], ['sourceProps']);
+      assert.sameMembers([...rows[0].invalid], ['sourceWhen']);
       assert.sameMembers([...rows[1].invalid], ['source']);
       assert.isEmpty(rows[2].invalid);
       assert.deepEqual(info.rules, [ds.conflation.rules[2]]);
-    });
-
-    it('keeps conditions that weren\'t changed exactly as they were, however they\'re written', () => {
-      // A list of one would come back as `=` if it were read from its text.
-      const odd = { geometry: 'line', props: [{ key: 'highway', op: 'in', value: ['footway'] }, { key: ['foot', 'bicycle'], value: 'designated' }] };
-      const ds = dataset();
-      ds.conflation.rules = [{ source: odd, target: ANY_LINE, sameDist: 3 }];
-
-      const info = step(Rapid.UiRapidDatasetMatch, ds).check();
-      assert.isTrue(info.isOk);
-      assert.deepEqual(info.rules[0].source, odd);
     });
 
     it('adds a row, restores the defaults and removes a row from its table', () => {
@@ -166,10 +155,10 @@ describe('UiRapidDatasetSettings', () => {
       assert.lengthOf(Match.check().rules, 1);
 
       // A row is edited through its inputs
-      const textarea = $container.select('.rule-row .field-targetProps').node();
-      textarea.value = 'highway=steps';
+      const textarea = $container.select('.rule-row .field-targetWhen').node();
+      textarea.value = 'highway == "steps"';
       textarea.dispatchEvent(new Event('change'));
-      assert.deepEqual(Match.check().rules[0].target.props, [{ key: 'highway', value: 'steps' }]);
+      assert.strictEqual(Match.check().rules[0].target.when, 'highway == "steps"');
 
       $container.select('.rule-action-trash').node().dispatchEvent(new Event('click'));
       assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 0);
@@ -742,7 +731,7 @@ describe('UiRapidDatasetSettings', () => {
       const ds = dataset();
       const Settings = screenFor(ds);
 
-      Settings.Match.RulesTable.rows[0].targetProps = 'highway=';
+      Settings.Match.RulesTable.rows[0].targetWhen = 'highway ==';
       Settings.render();
       assert.isTrue($container.select('.flow-step-match').classed('invalid'));
       assert.isTrue($container.select('.ok-button').classed('disabled'));
@@ -750,8 +739,8 @@ describe('UiRapidDatasetSettings', () => {
       assert.strictEqual(Settings.step, 'transform');
       $container.select('.ok-button').node().click();
       assert.strictEqual(Settings.step, 'match');
-      assert.isTrue($container.select('.rule-row .field-targetProps').classed('invalid'));
-      assert.isUndefined(ds.conflation.rules[0].target.props);   // nothing was saved
+      assert.isTrue($container.select('.rule-row .field-targetWhen').classed('invalid'));
+      assert.isUndefined(ds.conflation.rules[0].target.when);   // nothing was saved
     });
 
     it('saves the lookup tables that were changed, with the rows, on OK', () => {

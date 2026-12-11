@@ -52,8 +52,11 @@ describe('Expression', () => {
       assert.deepEqual({ ...result }, { highway: 'footway', footway: 'sidewalk', lanes: 1n });
     });
 
-    it('fails for a field the feature doesn\'t have', () => {
-      assert.throws(() => new Rapid.Expression('height').evaluate({}));
+    it('gives a field the feature doesn\'t have as null', () => {
+      assert.isNull(new Rapid.Expression('height').evaluate({}));
+      assert.isTrue(new Rapid.Expression('foot != "no" && fields["addr:street"] == null').evaluate({}));
+      assert.throws(() => new Rapid.Expression('double(height) > 2.0').evaluate({}), /overload/);
+      assert.throws(() => new Rapid.Expression('names.primary').evaluate({ names: '{}' }), /No such key/);
     });
 
     it('has Rapid\'s `round()`', () => {
@@ -78,7 +81,7 @@ describe('Expression', () => {
       assert.throws(() => new Rapid.Expression('lookup("t", x)').evaluate({ x: '1' }));
 
       const environment = Rapid.Expression.environment({ lookup: (table, value) => ({ table: table, value: String(value) }) });
-      assert.deepEqual({ ...new Rapid.Expression('lookup("t", x)', environment).evaluate({ x: 1 }) }, { table: 't', value: '1' });
+      assert.deepEqual({ ...new Rapid.Expression('lookup("t", x)', { environment: environment }).evaluate({ x: 1 }) }, { table: 't', value: '1' });
     });
   });
 

@@ -177,7 +177,7 @@ export class RapidDataDictionary {
   public expression(text: string): Expression {
     let expr = this._parsed.get(text);
     if (!expr) {
-      expr = new Expression(text, this._environment);
+      expr = new Expression(text, { environment: this._environment });
       this._parsed.set(text, expr);
     }
     return expr;
@@ -261,13 +261,19 @@ export class RapidDataDictionary {
 
     if (!row.value) return { tags: tags };
 
+    // A row that gives nothing, or fails, where the feature doesn't have a field it names, gives
+    // nothing because of that: it isn't an error (the field is `null`, see `Expression.evaluate`).
+    const expr = this.expression(row.value);
+    const nothing = (error: string): RapidTransformResult => {
+      const missing = expr.fields.find(field => !Object.hasOwn(source, field)) ?? error.match(/^No such key: (.+)$/)?.[1];
+      return missing ? { tags: tags, missing: missing } : { tags: tags, error: error };
+    };
+
     let result: unknown;
     try {
-      result = this.expression(row.value).evaluate(source);
+      result = expr.evaluate(source);
     } catch (err) {
-      const message = (err instanceof Error ? err.message.split('\n')[0] : String(err));
-      const missing = message.match(/^(?:Unknown variable|No such key): (.+)$/);
-      return missing ? { tags: tags, missing: missing[1] } : { tags: tags, error: message };
+      return nothing(err instanceof Error ? err.message.split('\n')[0] : String(err));
     }
 
     if (row.target) {
@@ -275,9 +281,14 @@ export class RapidDataDictionary {
         return { tags: tags, error: 'gives a group of tags, but the row has a target tag' };
       }
       const val = tagValue(result);
-      if (val !== undefined) tags[row.target] = val;
+      if (val !== undefined) {
+        tags[row.target] = val;
+      } else if (result === null) {
+        return nothing('');
+      }
 
     } else {
+      if (result === null) return nothing('');
       if (!isGroup(result)) {
         return { tags: tags, error: 'gives a value, but the row has no target tag' };
       }

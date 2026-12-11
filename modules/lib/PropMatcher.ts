@@ -1,3 +1,4 @@
+import { Expression } from './Expression.ts';
 import { isVarRef, resolveVarRef } from './Variable.ts';
 
 import type { Variable } from './Variable.ts';
@@ -576,6 +577,125 @@ export class PropMatcher {
     }
 
     return new PropMatcher(input);
+  }
+
+
+  /**
+   * Writes a list of conditions as an expression in CEL about a feature's tags, that's true where
+   * all of them hold, as `matchAll` would say (see `Expression`, and `design/transform.md`).
+   * A tag the feature doesn't have is `null` there, so:
+   * ```
+   * highway=footway,path & foot!=no & !tunnel
+   * highway in ["footway", "path"] && foot != "no" && tunnel == null
+   * ```
+   * - A list of the schema's (`var(path_highway_values)`) is a constant of the same name.
+   * - A regular expression on a value ignores case, as here, by comparing in lower case (unless the
+   *   pattern has an escape, which lower case could change: then case counts).
+   * - A comparison of numbers reads the value as a number: `double(width) > 2`.
+   * @param conditions - The conditions
+   * @return The expression. No conditions is an empty string.
+   */
+  public static conditionsToCEL(conditions: PropMatcherProps[]): string {
+    const parts = conditions.map(props => new PropMatcher(props).toCEL());
+    if (parts.length === 1) return parts[0];
+    return parts.map(part => / \|\| /.test(part) ? `(${part})` : part).join(' && ');
+  }
+
+
+  /**
+   * Writes this condition as an expression in CEL about a feature's tags (see `conditionsToCEL`).
+   * @return The expression
+   */
+  public toCEL(): string {
+    const op = this.op;
+    const value = this.props.value;
+    const allowNo = this._allowNo;
+    const str = (val: unknown): string => JSON.stringify(String(val));
+
+    // The condition on a value `r` that's there (not null)
+    const onValue = (r: string): string => {
+      switch (op) {
+        case 'exists':
+          return allowNo ? 'true' : `${r} != "no"`;
+        case '=':
+        case '!=': {
+          const test = (value === '*')
+            ? (allowNo ? `${r} != ""` : `${r} != "" && ${r} != "no"`)
+            : `${r} == ${str(value instanceof RegExp ? value.source : value)}`;
+          return (op === '=') ? test : `!(${test})`;
+        }
+        case '~':
+        case '!~': {
+          const source = (value instanceof RegExp) ? value.source : String(value ?? '');
+          const ignoreCase = !(value instanceof RegExp) || value.flags.includes('i');
+          const test = (ignoreCase && !source.includes('\\'))
+            ? `${r}.lowerAscii().matches(${JSON.stringify(source.toLowerCase())})`
+            : `${r}.matches(${JSON.stringify(source)})`;
+          return (op === '~') ? test : `!${test}`;
+        }
+        case 'in':
+        case '!in': {
+          let test: string;
+          const names = (typeof value === 'string') ? value.match(/^var\((.+)\)$/)?.[1] : undefined;
+          if (names) {
+            const lists = names.split(',').map(s => s.trim()).filter(Boolean);
+            test = lists.map(list => `${r} in ${list}`).join(' || ');
+            if (lists.length > 1) test = `(${test})`;
+          } else {
+            const values = Array.isArray(value) ? value : (value === undefined ? [] : [value]);
+            test = `${r} in [${values.map(str).join(', ')}]`;
+          }
+          return (op === 'in') ? test : `!(${test})`;
+        }
+        case '>':
+        case '>=':
+        case '<':
+        case '<=':
+          return (typeof value === 'number') ? `double(${r}) ${op} ${value}` : 'false';
+        default:
+          return 'false';
+      }
+    };
+
+    // A pattern of keys: any key like it, whose value holds
+    if (this.keyOp === '~') {
+      const pattern = JSON.stringify(this.key as string);
+      if (op === '!exists') return `!tags.exists(k, k.matches(${pattern}))`;
+      const test = onValue('tags[k]');
+      return `tags.exists(k, k.matches(${pattern})${test === 'true' ? '' : ` && ${test}`})`;
+    }
+
+    // Several keys: any of them that's there, whose value holds
+    if (this.keyOp === 'in' && Array.isArray(this.key)) {
+      const refs = this.key.map(key => Expression.fieldReference(key, 'tags'));
+      if (op === '!exists') return refs.map(r => `${r} == null`).join(' && ');
+      const tests = refs.map(r => {
+        const test = onValue(r);
+        return (test === 'true') ? `${r} != null` : `${r} != null && ${test}`;
+      });
+      return (tests.length > 1) ? tests.map(test => `(${test})`).join(' || ') : tests[0];
+    }
+
+    // One key. A tag that isn't there is null, which most tests say as they should: it isn't
+    // "footway", and it isn't in a list. Where null would make the test fail, it's said first.
+    const r = Expression.fieldReference(this.key as string, 'tags');
+    switch (op) {
+      case '!exists':
+        return `${r} == null`;
+      case 'exists':
+        return allowNo ? `${r} != null` : `${r} != null && ${r} != "no"`;
+      case '=':
+        return (value === '*') ? `${r} != null && ${onValue(r)}` : onValue(r);
+      case '!=':
+        return (value === '*') ? `${r} == null || ${onValue(r)}` : `${r} != ${str(value instanceof RegExp ? value.source : value)}`;
+      case 'in':
+      case '!in':
+        return onValue(r);
+      case '!~':
+        return `${r} == null || ${onValue(r)}`;
+      default:   // `~`, and comparisons of numbers
+        return `${r} != null && ${onValue(r)}`;
+    }
   }
 
 

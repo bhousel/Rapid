@@ -100,7 +100,7 @@ describe('ConflationSystem', () => {
   function lineRule(overrides = {}) {
     return Object.assign({
       source: { geometry: 'line' },
-      target: { geometry: 'line', props: [{ key: 'highway', value: 'footway' }] },
+      target: { geometry: 'line', when: 'highway == "footway"' },
       sameDist: 3,
       sameAngle: 30
     }, overrides);
@@ -279,11 +279,11 @@ describe('ConflationSystem', () => {
       assert.deepEqual(ds.conflation.rules.map(r => `${r.source.geometry}>${r.target.geometry}`),
         ['line>line', 'area>area', 'point>point', 'point>area', 'point>point', 'point>area']);
       const line = ds.conflation.rules.find(r => r.source.geometry === 'line');
-      assert.isUndefined(line.source.props);
-      assert.isUndefined(line.target.props);
+      assert.isUndefined(line.source.when);
+      assert.isUndefined(line.target.when);
       const building = ds.conflation.rules.find(r => r.source.geometry === 'area');
-      assert.deepEqual(building.source.props, [{ key: 'building' }]);
-      assert.deepEqual(building.target.props, [{ key: 'building' }]);
+      assert.strictEqual(building.source.when, 'building != null && building != "no"');
+      assert.strictEqual(building.target.when, 'building != null && building != "no"');
       assert.strictEqual(building.sameDist, 0);
       assert.isAbove(building.minOverlap, 0);
 
@@ -313,6 +313,31 @@ describe('ConflationSystem', () => {
       assert.isFalse(Rapid.conflationSettings({ joinEnds: false }).joinEnds);
       assert.isFalse(Rapid.conflationSettings({ joinCrossings: false }).joinCrossings);
       assert.deepEqual(Rapid.conflationSettings().rules, Rapid.conflationDefaults().rules);
+    });
+
+    it('conflationSettings reads the conditions of before (`props`) as CEL', () => {
+      const rule = lineRule({ source: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }, { key: 'foot', op: '!=', value: 'no' }] } });
+      const settings = Rapid.conflationSettings({ rules: [rule] });
+      assert.deepEqual(settings.rules[0].source, { geometry: 'line', when: 'highway in path_highway_values && foot != "no"' });
+      assert.deepEqual(settings.rules[0].target, { geometry: 'line', when: 'highway == "footway"' });
+      assert.property(rule.source, 'props');   // the given settings aren't changed
+    });
+
+    it('a rule\'s conditions are CEL, with the schema\'s lists, and a condition that fails isn\'t met', () => {
+      osmWay(1, [[0, 0], [100, 0]], { highway: 'path', foot: 'designated' });
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+      const status = when => {
+        enable([lineRule({ target: { geometry: 'line', when: when } })]);
+        conflation.invalidate();
+        return conflation.getResult(ds, a).status;
+      };
+      assert.strictEqual(status('highway in path_highway_values && foot != "no"'), 'matched');
+      assert.strictEqual(status('highway in path_highway_values && tunnel == null'), 'matched', 'a tag that isn\'t there is null');
+      assert.strictEqual(status('highway in major_highway_values'), 'unmatched');
+      assert.strictEqual(status('double(width) > 2.0'), 'unmatched', 'fails: there\'s no width');
+      assert.strictEqual(status('highway'), 'unmatched', 'not true: a string');
+      assert.strictEqual(status('highway ='), 'unmatched', 'can\'t be parsed');
+      assert.strictEqual(status(''), 'matched', 'none: any tags');
     });
 
     it('conflationSettings drops the "near" band that old rules carry', () => {
