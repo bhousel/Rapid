@@ -1785,11 +1785,13 @@
         "heading": "Clean",
         "about": "Fix issues with the data before anything else sees it. Changing these settings loads the data again. What you have already accepted or ignored is kept.",
         "locked": "This step is not available because this dataset is provided by {name}. Rapid only cleans data that it loads from a file or a URL.",
+        "tiles": "This dataset comes in tiles, so only the conditions below apply: the shapes in tiles are cut at the tiles' edges, so they aren't cleaned.",
         "summary": {
           "unavailable": "Not available",
           "off": "Off",
           "merge": "Merges points",
           "leave_out": "Drops small ones",
+          "drops": "Drops some",
           "both": "Merges, drops"
         },
         "fields": {
@@ -1805,6 +1807,13 @@
             "label": "Exclude areas smaller than",
             "help": "Leave it empty or 0 to keep every area."
           }
+        },
+        "leave_out": {
+          "label": "Leave out features where",
+          "placeholder": "A condition, like status == \"retired\"",
+          "add": "Add a Condition",
+          "count": "{n} of the {total} loaded now",
+          "help": "A feature is left out if any of these is true for its source fields, such as double(confidence) < 0.7 or operating_status == \"permanently_closed\". They're written in CEL, like the Transform step's f(x), and a field the feature doesn't have is null. The count is of the features loaded now: a feature that a condition left out already isn't loaded."
         }
       },
       "transform": {

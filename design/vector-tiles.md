@@ -42,6 +42,9 @@ tile and prepares its features (`prepareVTFeatures`), which needs nothing but th
   The `id` property is left out of the properties.
 - A subclass can leave out a layer it has no use for (`_skipLayers`): Overture leaves out TomTom Roads'
   `connector` points.
+- A feature that the dataset's Clean leaves out (`leaveOut`, conditions in CEL, see
+  [`transform.md`](transform.md)) is left out. A change to the conditions starts the source over.
+  (This brought CEL into the worker: its bundle went from 225 to 316 kB minified.)
 - Multi* features are split into their parts, each with its extent, and a part wholly in the tile's
   buffer is left out.
 

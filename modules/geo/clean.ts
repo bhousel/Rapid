@@ -1,5 +1,6 @@
 // Cleaning a dataset's features as they're loaded: what the Clean step of the data flow does.
 // See "Clean" in `design/dataset-flow.md`.
+import { Expression } from '../lib/Expression.ts';
 import { geoLatToMeters, geoLonToMeters, geoSphericalDistance } from '@rapid-sdk/math';
 
 import type { Vec2 } from '@rapid-sdk/math';
@@ -15,7 +16,15 @@ export interface CleanSettings {
   minLineMeters: number;
   /** Areas smaller than this are left out, in square meters */
   minAreaMeters: number;
+  /**
+   * Conditions on a feature's source fields, in CEL (see `Expression`): a feature for which any of
+   * them is true is left out, `double(confidence) < 0.7` (see `design/transform.md`)
+   */
+  leaveOut: string[];
 }
+
+/** The settings that are numbers */
+export type CleanNumberKey = 'mergeMeters' | 'minLineMeters' | 'minAreaMeters';
 
 /** What a dataset's features are cleaned with if its definition doesn't say */
 export const DEFAULT_CLEAN: Readonly<CleanSettings> = {
@@ -25,8 +34,11 @@ export const DEFAULT_CLEAN: Readonly<CleanSettings> = {
   // Tiny lines and areas are flaws in the data, not things to map (Bryan, Dec 3 2026: in a demo,
   // ODOT's sidewalk segments of a few centimeters kept coming up). 20 cm, and 400 cm² (20 cm by 20 cm).
   minLineMeters: 0.2,
-  minAreaMeters: 0.04
+  minAreaMeters: 0.04,
+  leaveOut: []
 };
+
+const NUMBER_KEYS: CleanNumberKey[] = ['mergeMeters', 'minLineMeters', 'minAreaMeters'];
 
 
 /**
@@ -36,14 +48,62 @@ export const DEFAULT_CLEAN: Readonly<CleanSettings> = {
  * @return Complete settings
  */
 export function cleanSettings(props?: Partial<CleanSettings> | null): CleanSettings {
-  const result = { ...DEFAULT_CLEAN };
-  for (const key of Object.keys(DEFAULT_CLEAN) as Array<keyof CleanSettings>) {
+  const result = { ...DEFAULT_CLEAN, leaveOut: [] as string[] };
+  for (const key of NUMBER_KEYS) {
     const val = props?.[key];
     if (typeof val === 'number' && isFinite(val) && val >= 0) {
       result[key] = val;
     }
   }
+  const leaveOut: unknown = props?.leaveOut;
+  if (Array.isArray(leaveOut)) {
+    result.leaveOut = leaveOut.filter(text => typeof text === 'string').map(text => text.trim()).filter(Boolean);
+  }
   return result;
+}
+
+
+/**
+ * Returns `true` if two sets of clean settings are the same.
+ * @param a - Some settings
+ * @param b - Other settings
+ * @return `true` if they're the same
+ */
+export function cleanSettingsEqual(a: CleanSettings, b: CleanSettings): boolean {
+  return NUMBER_KEYS.every(key => a[key] === b[key])
+    && a.leaveOut.length === b.leaveOut.length
+    && a.leaveOut.every((text, i) => text === b.leaveOut[i]);
+}
+
+
+/**
+ * Parses the conditions that leave features out (see `CleanSettings.leaveOut`).
+ * @param texts - The conditions, in CEL
+ * @return The conditions that can be parsed (one that can't leaves nothing out)
+ */
+export function cleanConditions(texts: string[]): Expression[] {
+  return texts.map(text => new Expression(text)).filter(expr => !expr.error);
+}
+
+
+/**
+ * Returns `true` if a feature is left out by the conditions: any of them is true for its source
+ * fields. A condition that fails for the feature doesn't leave it out.
+ * @param conditions - The conditions (see `cleanConditions`)
+ * @param properties - The feature's source fields
+ * @return `true` if it's left out
+ */
+export function cleanLeavesOut(conditions: Expression[], properties: Record<string, unknown> | null | undefined): boolean {
+  if (!conditions.length) return false;
+  const source = properties ?? {};
+  for (const condition of conditions) {
+    try {
+      if (condition.evaluate(source) === true) return true;
+    } catch {
+      // (it fails for this feature: it doesn't leave it out)
+    }
+  }
+  return false;
 }
 
 

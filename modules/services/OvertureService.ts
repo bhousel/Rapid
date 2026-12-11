@@ -218,7 +218,8 @@ export class OvertureService extends VectorTileService {
     if (!url) return;
     if (datasetID !== 'overture-places' && zoom < MINZOOM) return;   // buildings and roads
 
-    super.loadTiles(url, datasetID, { idField: rapid?.datasets.get(datasetID)?.idField ?? 'id' });
+    const ds = rapid?.datasets.get(datasetID);
+    super.loadTiles(url, datasetID, { idField: ds?.idField ?? 'id', leaveOut: ds?.clean.leaveOut });
   }
 
 

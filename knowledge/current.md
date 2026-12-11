@@ -38,8 +38,9 @@ row gives a loaded feature, with the loaded data's fields and paths. Step 2 is b
 lookup tables (`RapidLookupTable`, `lookup("t", field)`), owned by `RapidSystem` and kept in the
 `DatabaseSystem` `tables` store (schema v4), made and edited in the Transform step. Step 3 too:
 conflation's rule conditions are CEL (`ConflationSide.when`; old `props` read as CEL by
-`PropMatcher.conditionsToCEL`). Next: step 4, CEL rows in Clean (leave out), and Clean for vector
-tile sources.
+`PropMatcher.conditionsToCEL`). Step 4 (Dec 11): Clean leaves features out by
+CEL conditions (`CleanSettings.leaveOut`), also for vector tile sources, in the worker. Next: step
+5, cutting by stretch.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design

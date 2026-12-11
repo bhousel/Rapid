@@ -5,7 +5,8 @@ How a dataset's features get their OSM tags: the Transform stage of the dataset 
 (`RapidDataDictionary`, `modules/lib/RapidDataDictionary.ts`) and set up in the Dataset Settings
 screen's Transform step (`UiRapidDatasetTransform`).
 
-> **Status:** Agreed (Dec 10 2026), after a few rounds of discussion; steps 1 to 3 built Dec 10.
+> **Status:** Agreed (Dec 10 2026), after a few rounds of discussion; steps 1 to 3 built Dec 10,
+> step 4 Dec 11.
 > This doc collects what real data needs (Overture's three datasets, agency data, and a user's), and
 > where to take it: rows as source fields → f(x) → target tags, in CEL (for the mapping and for
 > conflation's conditions). What's built is in [Built so far](#built-so-far). The decisions are at the end.
@@ -131,6 +132,20 @@ See "A side's condition is CEL" in `conflation-system.md`.
 
 Not done yet: friendlier ways to say "present" (`building != null && building != "no"` is long for
 the most common condition), and a field list for conditions as the Transform step has.
+
+**Step 4** (Dec 11): CEL rows in Clean, to leave features out (`CleanSettings.leaveOut`). See "Clean"
+in [`dataset-flow.md`](dataset-flow.md).
+
+- A row is a condition on the source fields; a feature that any row is true for is left out as it
+  loads (`cleanLeavesOut`), after it gets its data ID. A condition that fails for a feature (a
+  field of the wrong type) doesn't leave it out.
+- A vector tile service's datasets (Overture's) get the Clean step for this, and only this: the
+  worker leaves the features out as it prepares each tile, and a changed condition starts the source
+  over. Their numbers (merging, sizes) stay locked, since tiles cut the shapes up.
+- Each row shows how many of the features loaded now it would leave out.
+
+Not done yet: `length` and `area` in a condition (the numbers cover the common case), and a list of
+the fields beside the rows as the Transform step has.
 
 ## What real data needs
 
@@ -503,7 +518,7 @@ them as already mapped.)
    rows. With steps 1 and 2, the Overture building and road mappings can be written, and the user's
    `road_type` table.
 3. ✅ **Conflation's conditions in CEL** (Dec 10).
-4. **CEL rows in Clean:** leave out, and Clean for vector tile sources.
+4. ✅ **CEL rows in Clean** (Dec 11): leave out, and Clean for vector tile sources.
 5. **Cutting by stretch**, in Clean.
 6. **The Overture places mapping** (the category table), and accept for Overture (vector-tiles
    step 5).

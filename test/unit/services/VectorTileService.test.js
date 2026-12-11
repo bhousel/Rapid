@@ -180,6 +180,21 @@ describe('VectorTileService', () => {
       assert.notStrictEqual(a.tiler, b.tiler);
     });
 
+    it('starts the source over when the conditions that leave features out change', async () => {
+      const a = await _service._getSourceAsync(TEMPLATE, 'ds', { leaveOut: ['x == "1"'] });
+      assert.deepEqual(a.leaveOut, ['x == "1"']);
+      assert.strictEqual(await _service._getSourceAsync(TEMPLATE, 'ds', { leaveOut: ['x == "1"'] }), a, 'the same conditions');
+
+      const b = await _service._getSourceAsync(TEMPLATE, 'ds', { leaveOut: ['x == "2"'] });
+      assert.notStrictEqual(b, a);
+      assert.deepEqual(b.leaveOut, ['x == "2"']);
+      assert.strictEqual(_service._sources.get(TEMPLATE), b);
+
+      const c = await _service._getSourceAsync(TEMPLATE, 'ds');
+      assert.notStrictEqual(c, b, 'none now');
+      assert.deepEqual(c.leaveOut, []);
+    });
+
     it('rejects when no template is given', () => {
       return _service._getSourceAsync('')
         .then(() => assert.fail('Promise was fulfilled but should have been rejected'))

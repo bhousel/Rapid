@@ -136,6 +136,11 @@
           "type": "number",
           "minimum": 0,
           "default": 0.04
+        },
+        "leaveOut": {
+          "description": "Conditions on a feature's source fields, in CEL (see design/transform.md): a feature for which any is true is left out, like 'double(confidence) < 0.7'.",
+          "type": "array",
+          "items": { "type": "string" }
         }
       },
       "additionalProperties": false

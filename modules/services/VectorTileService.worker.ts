@@ -1,9 +1,11 @@
+import { cleanConditions, cleanLeavesOut } from '../geo/clean.ts';
 import { decodeMVT } from '../core/NetworkSystem.worker.ts';
 import { Extent, projWorldToWgs84, WORLD_SIZE } from '@rapid-sdk/math';
 import { fetchEnvelope, utilFetchResponse } from '../util/fetch_response.ts';
 import { PMTiles } from 'pmtiles';
 import { utilHashcode } from '@rapid-sdk/util';
 
+import type { Expression } from '../lib/Expression.ts';
 import type { FetchEnvelope } from '../util/fetch_response.ts';
 import type { MVTFeatureResult } from '../core/NetworkSystem.worker.ts';
 import type { Vec2 } from '@rapid-sdk/math';
@@ -15,6 +17,8 @@ export interface VTPrepareOptions {
   idField?: string;
   /** Layers whose features are left out (a source with no use for them, like TomTom Roads' `connector` points) */
   skipLayers?: string[];
+  /** Conditions on a feature's properties, in CEL: a feature for which any is true is left out (the dataset's Clean, see `CleanSettings.leaveOut`) */
+  leaveOut?: string[];
 }
 
 /** One feature of a tile, prepared for `VectorTileService._processVTResults` */
@@ -45,6 +49,26 @@ export interface VTFetchOptions {
   tileXYZ: [number, number, number];
   /** How to prepare its features */
   prepare?: VTPrepareOptions;
+}
+
+
+// The conditions that leave features out, parsed, by their text (see `VTPrepareOptions.leaveOut`)
+const conditionsCache = new Map<string, Expression[]>();
+
+/**
+ * Returns the conditions that leave features out, parsed once for each set of them.
+ * @param  texts - The conditions, in CEL
+ * @return The conditions that can be parsed
+ */
+function leaveOutConditions(texts: string[]): Expression[] {
+  if (!texts.length) return [];
+  const key = JSON.stringify(texts);
+  let conditions = conditionsCache.get(key);
+  if (!conditions) {
+    conditions = cleanConditions(texts);
+    conditionsCache.set(key, conditions);
+  }
+  return conditions;
 }
 
 
@@ -88,6 +112,8 @@ function geometryExtent(geometry: GeoJSON.Geometry): Extent {
  * - Multi* features are split into their parts, and a part wholly in the tile's buffer is left out:
  *   it's a copy of what the neighbor tile holds. (`decodeMVT` leaves out such a feature, but not
  *   the parts of a Multi* feature.)
+ * - A feature that the dataset's Clean leaves out (`leaveOut`) is left out here. Every piece of a
+ *   feature has all of its properties, so each tile leaves out its own pieces of it.
  * @param  results - the tile's decoded features
  * @param  tileXYZ - the tile, [x, y, z]
  * @param  options - what to know about the source
@@ -96,6 +122,7 @@ function geometryExtent(geometry: GeoJSON.Geometry): Extent {
 export function prepareVTFeatures(results: MVTFeatureResult[], tileXYZ: [number, number, number], options: VTPrepareOptions = {}): VTPreparedFeature[] {
   const idField = options.idField ?? 'id';
   const skipLayers = new Set<string>(options.skipLayers ?? []);
+  const leaveOut = leaveOutConditions(options.leaveOut ?? []);
   const tile = tileExtent(tileXYZ);
 
   const prepared: VTPreparedFeature[] = [];
@@ -113,6 +140,7 @@ export function prepareVTFeatures(results: MVTFeatureResult[], tileXYZ: [number,
     const prophash = utilHashcode(`${layerID}:${JSON.stringify(properties)}`).toString();
     const stableID = properties[idField];
     delete properties.id;   // (kept as `stableID`, so it doesn't become a tag)
+    if (cleanLeavesOut(leaveOut, properties)) continue;
 
     // It's common for a vector tile to return 'Multi' GeoJSON features..
     // e.g. All the roads together in one `MultiLineString`.

@@ -1453,11 +1453,13 @@ en:
       heading: Clean
       about: "Fix issues with the data before anything else sees it. Changing these settings loads the data again. What you have already accepted or ignored is kept."
       locked: "This step is not available because this dataset is provided by {name}. Rapid only cleans data that it loads from a file or a URL."
+      tiles: "This dataset comes in tiles, so only the conditions below apply: the shapes in tiles are cut at the tiles' edges, so they aren't cleaned."
       summary:    # the line under Clean in the flow chart
         unavailable: Not available    # the dataset comes from a service, so its data is not cleaned
         off: "Off"
         merge: Merges points    # points of a line or an area that are too close together are merged into one
         leave_out: Drops small ones    # lines and areas that are too small are left out
+        drops: Drops some    # features for which a condition is true are left out
         both: Merges, drops    # both of the above
       fields:
         merge:
@@ -1469,6 +1471,12 @@ en:
         minarea:
           label: Exclude areas smaller than
           help: "Leave it empty or 0 to keep every area."
+      leave_out:
+        label: Leave out features where
+        placeholder: "A condition, like status == \"retired\""
+        add: Add a Condition
+        count: "{n} of the {total} loaded now"
+        help: "A feature is left out if any of these is true for its source fields, such as double(confidence) < 0.7 or operating_status == \"permanently_closed\". They're written in CEL, like the Transform step's f(x), and a field the feature doesn't have is null. The count is of the features loaded now: a feature that a condition left out already isn't loaded."
     transform:
       heading: Transform
       about: "Convert the attributes of this data into OpenStreetMap tags. The steps after this one use the target tags, not the source attributes. These will be the tags that the feature gets when you add it to the map."

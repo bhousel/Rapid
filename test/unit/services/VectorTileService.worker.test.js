@@ -77,6 +77,17 @@ describe('VectorTileService.worker listeners', () => {
       ], xyz, { skipLayers: ['connector'] });
       assert.deepEqual(prepared.map(p => p.layerID), ['segment']);
     });
+
+    it('leaves out the features that a dataset\'s Clean leaves out', () => {
+      const point = { type: 'Point', coordinates: at(0.5, 0.5) };
+      const prepared = WORKER.prepareVTFeatures([
+        result({ id: 'p1', confidence: 0.5 }, point, 'place'),
+        result({ id: 'p2', confidence: 0.9 }, point, 'place'),
+        result({ id: 'p3', confidence: 0.9, operating_status: 'permanently_closed' }, point, 'place'),
+        result({ id: 'p4' }, point, 'place')
+      ], xyz, { leaveOut: ['double(confidence) < 0.7', 'operating_status == "permanently_closed"'] });
+      assert.deepEqual(prepared.map(p => p.stableID), ['p2', 'p4'], '(a condition that fails leaves nothing out)');
+    });
   });
 
 

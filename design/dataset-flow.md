@@ -266,9 +266,18 @@ Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`)
   accepted or ignored still finds its feature. A line's accepted stretches are fractions of its
   length, which merging changes by millimeters.
 - **Changing the settings loads the data again** (`setupCustomDatasetAsync`, from the screen's OK).
-- **Only data that Rapid loads itself is cleaned.** A service's data (Esri, MapWithAI, Overture)
-  arrives through the service, and the step is locked for it. Esri's GeoJSON could be cleaned the
-  same way where `EsriService` makes its `GeoJSONData`.
+- **Leaving features out by a condition** (`leaveOut`, Dec 11 2026): conditions on a feature's
+  source fields in CEL, like the Transform step's f(x) (see [`transform.md`](transform.md)). A feature
+  that any of them is true for is left out as it loads, after it gets its ID, so the others keep
+  theirs. Each condition says how many of the features loaded now it would leave out.
+- **Data that Rapid loads itself is cleaned, and a vector tile service's leaves features out.** A
+  vector tile service (Overture) can't merge points or measure sizes, since its tiles cut the shapes
+  up, but it leaves out features by the conditions in the worker that prepares each tile's features:
+  every piece of a feature has all of its properties. When the conditions change, the source starts
+  over (`VTSourceOptions.leaveOut`). For Overture's places in downtown Seattle,
+  `double(confidence) < 0.7` and `operating_status == "permanently_closed"` leave out 6,760 of 21,679.
+  Esri's and MapWithAI's data arrive through their services, and the step is locked for them. Esri's
+  GeoJSON could be cleaned the same way where `EsriService` makes its `GeoJSONData`.
 - **Later, maybe:** points that repeat (the same address twice), lines that double back on themselves,
   and rings that cross themselves.
 

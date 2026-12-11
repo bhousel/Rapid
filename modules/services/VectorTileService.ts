@@ -104,6 +104,11 @@ export interface VTSourceOptions {
   idField?: string;
   /** The highest zoom the source has tiles for (a PMTiles archive's header says, if this isn't given) */
   topZoom?: number;
+  /**
+   * Conditions that leave features out, in CEL (a dataset's Clean, see `CleanSettings.leaveOut`).
+   * When they change, the source is loaded again.
+   */
+  leaveOut?: string[];
 }
 
 /** Source for vector tile data */
@@ -118,6 +123,8 @@ export interface VTSource {
   idField?: string;
   /** The highest zoom the source has tiles for, if it's known (see `VTSourceOptions`) */
   topZoom?: number;
+  /** Conditions that leave features out, in CEL (see `VTSourceOptions`) */
+  leaveOut: string[];
   /** Human-readable name for this source (hostname or filename) */
   displayName: string;
   /** URL template for fetching vector tiles (contains {x}, {y}, {z} placeholders) */
@@ -160,6 +167,11 @@ export class VectorTileService extends AbstractSystem {
 
   /** Map of URL templates to their VTSource objects */
   protected _sources: Map<string, VTSource>;
+  /**
+   * `true`: a dataset of this service can leave features out, by its Clean settings'
+   * conditions (`VTSourceOptions.leaveOut`). Its other Clean settings don't apply to tiles.
+   */
+  public readonly canLeaveOut: boolean;
 
   /**
    * The property that holds a feature's stable ID, for sources whose features have one that doesn't
@@ -174,6 +186,7 @@ export class VectorTileService extends AbstractSystem {
   public constructor(context: Context) {
     super(context);
     this.id = 'vectortile';
+    this.canLeaveOut = true;
     this.requiredDependencies = new Set<SystemID>(['network', 'spatial']);
     this.optionalDependencies = new Set<SystemID>(['gfx', 'worker']);
 
@@ -353,6 +366,15 @@ export class VectorTileService extends AbstractSystem {
     const spatial = this.context.systems.spatial!;
     let source = this._sources.get(template);
 
+    // Features that were left out by other conditions may be wanted now, and features that are
+    // here may not: start the source over.
+    const leaveOut = options.leaveOut ?? [];
+    if (source && JSON.stringify(source.leaveOut) !== JSON.stringify(leaveOut)) {
+      network.abortMatching(id => id.startsWith(`vt-${source!.id}-`));
+      this._sources.delete(template);
+      source = undefined;
+    }
+
     if (!source) {  // create it
       const url = new URL(template);
       const hostname = url.hostname;
@@ -363,6 +385,7 @@ export class VectorTileService extends AbstractSystem {
         datasetID:         datasetID,
         idField:           options.idField,
         topZoom:           options.topZoom,
+        leaveOut:          [...leaveOut],
         displayName:       hostname,
         template:          template,
         tiler:             (new Tiler().tileSize(512) as Tiler).margin(1) as Tiler,
@@ -636,7 +659,7 @@ export class VectorTileService extends AbstractSystem {
     if (network.isInflight(requestID)) return;
 
     const [x, y, z] = tile.xyz;
-    const prepare: VTPrepareOptions = { idField: source.idField, skipLayers: this._skipLayers(source) };
+    const prepare: VTPrepareOptions = { idField: source.idField, skipLayers: this._skipLayers(source), leaveOut: source.leaveOut };
 
     let request: Promise<VTPreparedFeature[]>;
     if (source.isPMTiles) {

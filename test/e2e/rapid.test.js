@@ -149,6 +149,13 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await panel.getByLabel('Exclude lines shorter than').fill('0.5');
   await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges, drops');
 
+  // ..and leave out the steps: a condition in CEL, which says how many of the loaded features it would
+  await panel.getByRole('button', { name: 'Add a Condition' }).click();
+  const leaveOut = panel.locator('.leaveout-condition');
+  await leaveOut.fill('highway == "steps"');
+  await leaveOut.blur();
+  await expect(panel.locator('.leaveout-count')).toHaveText('0 of the 1 loaded now');
+
   // Match: turn matching on. Its box, and the boxes after it, say so.
   await flow.getByRole('tab', { name: /Match/ }).click();
   await expect(panel.getByRole('heading', { name: 'Match' })).toBeVisible();
@@ -204,7 +211,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     rules: ['highway in ["footway", "steps"]', 'building != null && building != "no"', null, null, null, null],
     joinEnds: true,
     joinCrossings: false,
-    clean: { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04 },
+    clean: { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: ['highway == "steps"'] },
     numTransforms: 2
   });
 

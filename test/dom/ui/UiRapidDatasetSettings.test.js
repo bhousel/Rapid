@@ -321,7 +321,7 @@ describe('UiRapidDatasetSettings', () => {
   describe('UiRapidDatasetClean', () => {
     it('merges points closer than 10 cm, and leaves out lines under 20 cm and areas under 400 cm², unless the dataset says otherwise', () => {
       const Clean = step(Rapid.UiRapidDatasetClean);
-      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04 } });
+      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [] } });
       assert.isFalse(Clean.status().isOff);
 
       const Off = step(Rapid.UiRapidDatasetClean, dataset({ clean: { mergeMeters: 0, minLineMeters: 0, minAreaMeters: 0 } }));
@@ -340,12 +340,69 @@ describe('UiRapidDatasetSettings', () => {
       };
       type('merge', '');        // empty is 0: merge nothing
       type('minline', '0.5');
-      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0, minLineMeters: 0.5, minAreaMeters: 0.04 } });
+      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: [] } });
 
       type('minarea', '-2');
       assert.isFalse(Clean.check().isOk);
       assert.isFalse(Clean.status().isOk);
       assert.isTrue($container.select('.row-minarea input').classed('invalid'));
+    });
+
+    it('takes conditions that leave features out, and says how many of the loaded features each would', () => {
+      const ds = dataset({ spatialID: 'test', clean: { mergeMeters: 0, minLineMeters: 0, minAreaMeters: 0, leaveOut: ['status == "retired"'] } });
+      context.systems.spatial = { getAllItems: () => [{ properties: { status: 'retired' } }, { properties: { status: 'active' } }, { properties: {} }] };
+      try {
+        const Clean = step(Rapid.UiRapidDatasetClean, ds);
+        Clean.on('change', () => $container.call(Clean.render));
+        $container.call(Clean.render);
+        assert.isFalse(Clean.status().isOff);
+        assert.match(Clean.status().summary, /drops/);
+        assert.strictEqual($container.select('.leaveout-condition').property('value'), 'status == "retired"');
+        assert.match($container.select('.leaveout-count').text(), /leave_out\.count/);
+
+        $container.select('.leaveout-add').node().dispatchEvent(new Event('click'));
+        const textarea = $container.selectAll('.leaveout-condition').nodes()[1];
+        textarea.value = 'status ==';
+        textarea.dispatchEvent(new Event('change'));
+        assert.isFalse(Clean.check().isOk);
+        assert.isTrue(textarea.classList.contains('invalid'));
+
+        textarea.value = ' status == "active" ';
+        textarea.dispatchEvent(new Event('change'));
+        assert.deepEqual(Clean.check().clean.leaveOut, ['status == "retired"', 'status == "active"']);
+
+        $container.select('.leaveout-action-trash').node().dispatchEvent(new Event('click'));
+        assert.deepEqual(Clean.check().clean.leaveOut, ['status == "active"']);
+      } finally {
+        delete context.systems.spatial;
+      }
+    });
+
+    it('only leaves features out for a dataset from a vector tile service', () => {
+      const services = context.services;
+      context.services = { overture: { canLeaveOut: true } };
+      try {
+        const ds = dataset({ custom: false, serviceID: 'overture', clean: { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [] } });
+        const Clean = step(Rapid.UiRapidDatasetClean, ds);
+        Clean.on('change', () => $container.call(Clean.render));
+        $container.call(Clean.render);
+
+        assert.isTrue(Clean.isAvailable);
+        assert.isTrue(Clean.onlyLeavesOut);
+        assert.isTrue(Clean.status().isOff, 'the settings of shapes don\'t apply');
+        assert.isFalse($container.select('.clean-tiles').classed('hide'));
+        assert.isTrue($container.select('.row-merge input').property('disabled'));
+        assert.isFalse($container.select('.leaveout-add').empty());
+
+        $container.select('.leaveout-add').node().dispatchEvent(new Event('click'));
+        const textarea = $container.select('.leaveout-condition').node();
+        textarea.value = 'double(confidence) < 0.7';
+        textarea.dispatchEvent(new Event('change'));
+        assert.deepEqual(Clean.check().clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: ['double(confidence) < 0.7'] });
+        assert.isFalse(Clean.status().isOff);
+      } finally {
+        context.services = services;
+      }
     });
 
     it('can\'t be set up for a dataset that a service provides', () => {

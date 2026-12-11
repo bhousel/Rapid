@@ -112,10 +112,10 @@ describe('RapidDataset', () => {
 
     it('includes the clean settings, and a definition that leaves them out gets the defaults', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'clean-test', clean: { minLineMeters: 0.5 } });
-      assert.deepEqual(ds.clean, { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04 });
+      assert.deepEqual(ds.clean, { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: [] });
       const restored = Rapid.RapidDataset.fromJSON(context, ds.toJSON());
       assert.deepEqual(restored.clean, ds.clean);
-      assert.deepEqual(new Rapid.RapidDataset(context, { id: 'no-clean' }).clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04 });
+      assert.deepEqual(new Rapid.RapidDataset(context, { id: 'no-clean' }).clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [] });
     });
   });
 
@@ -305,6 +305,18 @@ describe('RapidDataset', () => {
       assert.lengthOf(cleaned, 1);   // the short line is left out
       assert.lengthOf(cleaned[0].asGeoJSON().geometry.coordinates, 3);   // the 1 cm jog is merged
       assert.strictEqual(idOf(cleaned, 'jog'), idOf(raw, 'jog'));
+    });
+
+    it('leaves out the features that a condition of Clean is true for, and the others keep their ids', async () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'leaving' });
+      const features = [line(0, { name: 'a', status: 'retired' }), line(10, { name: 'b', status: 'active' }), line(20, { name: 'c' })];
+      const all = await load(ds, features);
+
+      ds.clean = Rapid.cleanSettings({ leaveOut: ['status == "retired"', 'name == "nope"'] });
+      const kept = await load(ds, features);
+      assert.deepEqual(kept.map(d => d.properties.name).sort(), ['b', 'c']);
+      assert.strictEqual(idOf(kept, 'b'), idOf(all, 'b'));
+      assert.strictEqual(idOf(kept, 'c'), idOf(all, 'c'));
     });
 
     it('a part keeps its number when another part is left out', async () => {

@@ -17,9 +17,34 @@ const SETTINGS = { mergeMeters: 0.1, minLineMeters: 0, minAreaMeters: 0 };
 
 describe('cleanSettings', () => {
   it('fills in what\'s left out, and ignores what isn\'t a number of 0 or more', () => {
-    assert.deepEqual(Rapid.cleanSettings(), { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04 });
-    assert.deepEqual(Rapid.cleanSettings({ mergeMeters: 0, minLineMeters: -1, minAreaMeters: '5' }), { mergeMeters: 0, minLineMeters: 0.2, minAreaMeters: 0.04 });
-    assert.deepEqual(Rapid.cleanSettings({ minLineMeters: 2 }), { mergeMeters: 0.1, minLineMeters: 2, minAreaMeters: 0.04 });
+    assert.deepEqual(Rapid.cleanSettings(), { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [] });
+    assert.deepEqual(Rapid.cleanSettings({ mergeMeters: 0, minLineMeters: -1, minAreaMeters: '5' }), { mergeMeters: 0, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [] });
+    assert.deepEqual(Rapid.cleanSettings({ minLineMeters: 2 }), { mergeMeters: 0.1, minLineMeters: 2, minAreaMeters: 0.04, leaveOut: [] });
+  });
+
+  it('keeps the conditions that leave features out, trimmed, without empty ones', () => {
+    assert.deepEqual(Rapid.cleanSettings({ leaveOut: [' a == "b" ', '', 3, 'c'] }).leaveOut, ['a == "b"', 'c']);
+    assert.deepEqual(Rapid.cleanSettings({ leaveOut: 'a' }).leaveOut, []);
+  });
+
+  it('cleanSettingsEqual compares the settings and the conditions', () => {
+    const a = Rapid.cleanSettings({ leaveOut: ['x'] });
+    assert.isTrue(Rapid.cleanSettingsEqual(a, Rapid.cleanSettings({ leaveOut: ['x'] })));
+    assert.isFalse(Rapid.cleanSettingsEqual(a, Rapid.cleanSettings({ leaveOut: ['y'] })));
+    assert.isFalse(Rapid.cleanSettingsEqual(a, Rapid.cleanSettings({ leaveOut: ['x'], mergeMeters: 0 })));
+  });
+});
+
+
+describe('cleanLeavesOut', () => {
+  it('leaves out a feature for which any condition is true', () => {
+    const conditions = Rapid.cleanConditions(['double(confidence) < 0.7', 'operating_status == "permanently_closed"', 'height >']);
+    assert.lengthOf(conditions, 2, 'one that can\'t be parsed leaves nothing out');
+    assert.isTrue(Rapid.cleanLeavesOut(conditions, { confidence: '0.5', operating_status: 'open' }));
+    assert.isTrue(Rapid.cleanLeavesOut(conditions, { confidence: 0.9, operating_status: 'permanently_closed' }));
+    assert.isFalse(Rapid.cleanLeavesOut(conditions, { confidence: 0.9, operating_status: 'open' }));
+    assert.isFalse(Rapid.cleanLeavesOut(conditions, {}), 'a condition that fails doesn\'t leave it out');
+    assert.isFalse(Rapid.cleanLeavesOut([], { confidence: 0 }));
   });
 });
 

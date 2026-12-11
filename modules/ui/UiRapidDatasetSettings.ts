@@ -1,3 +1,4 @@
+import { cleanSettingsEqual } from '../geo/clean.ts';
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { osmEntityID } from '../data/dataID.ts';
 import { RapidDataDictionary } from '../lib/RapidDataDictionary.ts';
@@ -498,13 +499,14 @@ export class UiRapidDatasetSettings extends EventEmitter {
     ds.conflation = { ...ds.conflation, showMatched: filterInfo.showMatched, rules: matchInfo.rules, joinEnds: acceptInfo.joinEnds, joinCrossings: acceptInfo.joinCrossings };
     conflation?.invalidate(ds.id);   // match again with the new rules
 
-    // Data that Rapid loads itself is cleaned as it's loaded, so if that changed, load it again.
-    // (Its ids don't change: they're worked out before a feature is cleaned.)
+    // Data is cleaned as it's loaded, so if that changed, load it again. (Its ids don't change:
+    // they're worked out before a feature is cleaned.) A vector tile source loads again by itself,
+    // when it sees that what it leaves out has changed (see `VTSourceOptions.leaveOut`).
     const prevClean = ds.clean;
     let needsLoad = false;
     if (this.Clean.isAvailable) {
       ds.clean = cleanInfo.clean;
-      needsLoad = (Object.keys(ds.clean) as Array<keyof typeof ds.clean>).some(k => ds.clean[k] !== prevClean[k]);
+      needsLoad = !ds.serviceID && !cleanSettingsEqual(ds.clean, prevClean);
     }
 
     // Custom datasets allow more things to be changed:

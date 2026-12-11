@@ -1720,6 +1720,36 @@ img.dataset-thumbnail.inverted {
   padding: 0;
 }
 
+/* The conditions that leave features out, in the Clean step */
+.modal-dataset-settings .clean-leaveout {
+  margin-top: 16px;
+}
+.modal-dataset-settings .leaveout-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+  max-width: 760px;
+}
+.modal.rapid-modal .leaveout-row textarea.leaveout-condition {
+  flex: 1 1 auto;
+  margin: 0;
+  min-height: 22px;
+  field-sizing: content;
+  resize: vertical;
+  font-family: monospace;
+}
+.modal-dataset-settings .leaveout-row .leaveout-count {
+  flex: 0 0 auto;
+  color: #999;
+  font-size: 11px;
+  padding-top: 4px;
+}
+.modal-dataset-settings .leaveout-row .rapid-row-action {
+  width: 22px;
+  height: 22px;
+}
+
 /* The lookup tables that the rows use */
 .modal-dataset-settings .transform-lookup {
   margin-top: 16px;

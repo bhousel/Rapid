@@ -1,4 +1,4 @@
-import { cleanSettings, geoCleanFeature } from '../geo/clean.ts';
+import { cleanConditions, cleanLeavesOut, cleanSettings, geoCleanFeature } from '../geo/clean.ts';
 import { conflationSettings } from '../core/ConflationSystem.ts';
 import { DOMParser } from '@xmldom/xmldom';
 import { Extent } from '@rapid-sdk/math';
@@ -416,7 +416,7 @@ export class RapidDataset {
     }
 
     result.conflation = structuredClone(this.conflation);
-    result.clean = { ...this.clean };
+    result.clean = { ...this.clean, leaveOut: [...this.clean.leaveOut] };
 
     return result;
   }
@@ -841,6 +841,7 @@ export class RapidDataset {
     // (The features are made in order: which of two features with the same key gets it as it is
     // depends on which comes first.)
     const clean = this.clean;
+    const leaveOut = cleanConditions(clean.leaveOut);
     const onProgress = options.onProgress;
     const usedKeys = new Set<string>();
     let idField: string | undefined;
@@ -926,7 +927,8 @@ export class RapidDataset {
 
         // We may have a MultiPolygon/MultiLineString/MultiPoint..
         // For our purposes, we really want to work with them as single part features..
-        const parts = this._toSingleFeatures(feature);
+        // (A feature that Clean leaves out has none. It got its key first, so the others keep theirs.)
+        const parts = cleanLeavesOut(leaveOut, feature.properties) ? [] : this._toSingleFeatures(feature);
         for (let partIndex = 0; partIndex < parts.length; partIndex++) {
           const part = geoCleanFeature(parts[partIndex], clean);
           if (!part) continue;   // too small
