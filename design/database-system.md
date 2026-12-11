@@ -13,7 +13,8 @@ edit history).
 
 > **Status:** Phases 0–4 implemented (see Rollout Plan below): sessions store, multi-session
 > restore, `files` store, and the storage-check API. Schema v3 adds the `datasets` store (custom
-> dataset definitions, owned by `RapidSystem`). Still open: the stored-files management UI
+> dataset definitions, owned by `RapidSystem`), and v4 the `tables` store (the data mappings' lookup
+> tables, owned by `RapidSystem`). Still open: the stored-files management UI
 > and Phase 5 (worker offload). The API sketches in this doc describe the shipped `DatabaseSystem`
 > interface plus proposed future additions.
 
@@ -477,6 +478,14 @@ datasets that the user added in the Rapid menu: one record per dataset,
 data mapping and conflation settings, in plain JSON types). `RapidSystem` owns the record shape; see
 [`rapid-system.md`](rapid-system.md). These used to live in `SettingsSystem` as dozens of flat
 `rapid.custom.*` keys each. They weren't migrated (that code never shipped); users add them again.
+
+## Use Case 2c — Lookup Tables ✅ done (schema v4)
+
+A `tables` store (`keyPath: 'id'`, index `by-updatedAt`, `sinceVersion: 4`) holds the lookup tables
+that the user made for data mappings (Dec 10 2026): one record per table, `{ id, updatedAt, rows }`,
+from `RapidLookupTable.toJSON()`. A table is a thing of its own, beside the datasets, because more
+than one dataset's mapping can use it. `RapidSystem` owns the record shape; see
+[`transform.md`](transform.md).
 
 Also: `initAsync` is now memoized, so the systems that wait on it (`EditSystem`, `RapidSystem`) don't
 each start their own `openDB` before the first one finishes.

@@ -462,6 +462,88 @@ describe('UiRapidDatasetSettings', () => {
       });
     });
 
+    it('makes a lookup table of a field\'s values, and a row that gives their tags', () => {
+      const ds = dataset();
+      ds.dictionary.transforms = [];
+      withFeatures([{ road_type: 3 }, { road_type: 5 }, { road_type: 3 }, { other: 'x' }], () => {
+        const Transform = step(Rapid.UiRapidDatasetTransform, ds);
+        Transform.on('change', () => $container.call(Transform.render));
+        $container.call(Transform.render);
+
+        const $field = $container.selectAll('.fields-row').filter(d => d.path === 'road_type');
+        $field.select('.fields-action-table').node().dispatchEvent(new Event('click'));
+
+        const info = Transform.check();
+        assert.deepEqual(info.transforms, [{ order: 0, value: 'lookup("road_type", road_type)' }]);
+        assert.deepEqual(info.tables.map(table => table.toJSON()), [{ id: 'road_type', rows: { 3: {}, 5: {} } }]);
+
+        const values = () => $container.selectAll('.transform-lookup .lookup-row').nodes().map(node =>
+          [node.querySelector('.lookup-value input').value, node.querySelector('.lookup-count').textContent]);
+        assert.deepEqual(values(), [['3', '2'], ['5', '1']], 'the most common first');
+
+        // The tags of a value, one to a line
+        const textarea = $container.select('.transform-lookup .lookup-tags-text').node();
+        textarea.value = 'highway=footway\nfootway=sidewalk\n\nsurface = paved';
+        textarea.dispatchEvent(new Event('change'));
+        assert.deepEqual(Transform.check().tables[0].lookup(3), { highway: 'footway', footway: 'sidewalk', surface: 'paved' });
+        assert.strictEqual($container.select('.transform-row .transform-result-tags').text(), 'highway=footway\nfootway=sidewalk\nsurface=paved');
+      });
+    });
+
+    it('keeps tags that can\'t be read as typed, and isn\'t OK until they can', () => {
+      const ds = dataset();
+      ds.dictionary.transforms = [{ order: 0, value: 'lookup("t", a)' }];
+      withFeatures([{ a: '1' }], () => {
+        const Transform = step(Rapid.UiRapidDatasetTransform, ds);
+        Transform.on('change', () => $container.call(Transform.render));
+        $container.call(Transform.render);
+
+        // There's no table "t": adding a value makes one
+        assert.isTrue($container.select('.transform-lookup-about').classed('step-note'));
+        $container.select('.lookup-add-value').node().dispatchEvent(new Event('click'));
+        const input = $container.select('.lookup-row .lookup-value input').node();
+        input.value = '1';
+        input.dispatchEvent(new Event('change'));
+
+        const textarea = $container.select('.lookup-tags-text').node();
+        textarea.value = 'highway';
+        textarea.dispatchEvent(new Event('change'));
+        assert.isFalse(Transform.check().isOk);
+        assert.isTrue($container.select('.lookup-tags-text').classed('invalid'));
+        assert.strictEqual($container.select('.lookup-tags-text').property('value'), 'highway');
+
+        textarea.value = 'highway=path';
+        textarea.dispatchEvent(new Event('change'));
+        assert.isTrue(Transform.check().isOk);
+        assert.deepEqual(Transform.check().tables.map(table => table.toJSON()), [{ id: 't', rows: { 1: { highway: 'path' } } }]);
+      });
+    });
+
+    it('uses the saved tables, says which other datasets use one, and adds the values it\'s missing', () => {
+      const roadTypes = new Rapid.RapidLookupTable('road_types', [['3', { highway: 'footway' }]]);
+      const other = { id: 'other', getLabel: () => 'Other', dictionary: { tablesUsed: () => new Set(['road_types']) } };
+      context.systems.rapid = { tables: new Map([['road_types', roadTypes]]), catalog: new Map([['other', other]]) };
+      try {
+        const ds = dataset();
+        ds.dictionary.transforms = [{ order: 0, value: 'lookup("road_types", road_type)' }];
+        withFeatures([{ road_type: '3' }, { road_type: '7' }, { road_type: '8' }], () => {
+          const Transform = step(Rapid.UiRapidDatasetTransform, ds);
+          Transform.on('change', () => $container.call(Transform.render));
+          $container.call(Transform.render);
+
+          assert.match($container.select('.transform-lookup-about').text(), /also_used/);
+          assert.strictEqual($container.select('.transform-row .transform-result-tags').text(), 'highway=footway');
+          assert.deepEqual(Transform.check().tables, [], 'nothing changed');
+
+          $container.select('.lookup-add-missing').node().dispatchEvent(new Event('click'));
+          assert.deepEqual(Transform.check().tables.map(table => [...table.rows.keys()]), [['3', '7', '8']]);
+          assert.deepEqual([...roadTypes.rows.keys()], ['3'], 'the saved table isn\'t changed until OK');
+        });
+      } finally {
+        delete context.systems.rapid;
+      }
+    });
+
     it('adds a row that copies the rest, first', () => {
       const Transform = step(Rapid.UiRapidDatasetTransform, dataset());
       Transform.on('change', () => $container.call(Transform.render));
@@ -670,6 +752,34 @@ describe('UiRapidDatasetSettings', () => {
       assert.strictEqual(Settings.step, 'match');
       assert.isTrue($container.select('.rule-row .field-targetProps').classed('invalid'));
       assert.isUndefined(ds.conflation.rules[0].target.props);   // nothing was saved
+    });
+
+    it('saves the lookup tables that were changed, with the rows, on OK', () => {
+      const saved = [];
+      const noop = () => {};
+      context.systems.rapid = { tables: new Map(), catalog: new Map(), saveTableAsync: table => saved.push(table), saveDatasetSettings: noop };
+      context.systems.gfx = { scene: { dirtyLayers: noop }, immediateRedraw: noop };
+      try {
+        const ds = dataset({ getThumbnail: () => '', clean: {}, loadState: 'none' });
+        ds.dictionary = new Rapid.RapidDataDictionary(context);
+        ds.dictionary.transforms = [{ order: 0, value: 'lookup("t", a)' }];
+        const Settings = screenFor(ds);
+
+        $container.select('.lookup-add-value').node().dispatchEvent(new Event('click'));
+        const input = $container.select('.lookup-row .lookup-value input').node();
+        input.value = 'x';
+        input.dispatchEvent(new Event('change'));
+        const textarea = $container.select('.lookup-tags-text').node();
+        textarea.value = 'highway=path';
+        textarea.dispatchEvent(new Event('change'));
+
+        Settings._clickedOk();
+        assert.deepEqual(saved.map(table => table.toJSON()), [{ id: 't', rows: { x: { highway: 'path' } } }]);
+        assert.deepEqual(ds.dictionary.toJSON().transforms, [{ order: 0, value: 'lookup("t", a)' }]);
+      } finally {
+        delete context.systems.rapid;
+        delete context.systems.gfx;
+      }
     });
   });
 });

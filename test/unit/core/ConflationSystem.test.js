@@ -2786,6 +2786,24 @@ describe('ConflationSystem', () => {
       assert.notStrictEqual(conflation.getResult(ds, a), first);
     });
 
+    it('a changed lookup table flushes the datasets whose mappings use it', () => {
+      enable([lineRule({ source: { geometry: 'line', props: [{ key: 'highway', value: 'footway' }] } })]);
+      ds.dictionary = new Rapid.RapidDataDictionary(context);
+      ds.dictionary.transforms = [{ order: 0, value: 'lookup("types", TYPE)' }];
+      context.systems.rapid.tables = new Map([['types', new Rapid.RapidLookupTable('types', [['sw', SIDEWALK]])]]);
+      osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], { TYPE: 'sw' });
+      const first = conflation.getResult(ds, a);
+      assert.strictEqual(first.status, 'matched');
+
+      context.systems.rapid.emit('tablechange', 'other');
+      assert.strictEqual(conflation.getResult(ds, a), first);
+
+      context.systems.rapid.tables.set('types', new Rapid.RapidLookupTable('types', [['sw', RESIDENTIAL]]));
+      context.systems.rapid.emit('tablechange', 'types');
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched', 'it isn\'t a footway any more');
+    });
+
     it('invalidate() empties the pieces cache, and the next result fills it again', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [60, 0]], SIDEWALK);

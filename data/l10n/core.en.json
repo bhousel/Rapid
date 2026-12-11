@@ -1866,14 +1866,31 @@
         },
         "data_fields": {
           "heading": "Fields in the Loaded Data",
-          "about": "The fields that the {n} loaded features have. For a field that holds a group of values, each of them is listed too, by its path. Use them in an f(x) by name.",
+          "about": "The fields that the loaded features have (of the first {n}). For a field that holds a group of values, each of them is listed too, by its path. Use them in an f(x) by name, add a row for one with +, or make a table of its values with the table button.",
           "path": "Field",
           "example": "Example",
           "count": "Features",
           "rows": "Rows",
           "copied": "copied",
           "left_out": "left out",
-          "add": "Add a row for this field"
+          "add": "Add a row for this field",
+          "make_table": "Make a table of this field's values, and a row that gives their tags"
+        },
+        "tables": {
+          "heading": "Table: {id}",
+          "about": "The tags that each value gives, and how many of the loaded features have it. Write one tag to a line, like highway=footway.",
+          "no_table": "There is no table by this name yet. Add a value to make one.",
+          "also_used": "Other datasets use this table too, and a change to it changes them: {names}.",
+          "value": "Value",
+          "tags": "Tags",
+          "count": "Features",
+          "value_placeholder": "A value",
+          "tags_placeholder": "key=value",
+          "add_value": "Add a Value",
+          "add_missing": {
+            "one": "Add the {n} Value That's Missing",
+            "other": "Add the {n} Values That Are Missing"
+          }
         },
         "help": {
           "value": {
@@ -1895,6 +1912,10 @@
           "result": {
             "term": "Result",
             "help": "What the row gives the feature shown, and how many of the loaded features it gives a tag to."
+          },
+          "lookup": {
+            "term": "lookup()",
+            "help": "lookup(\"road_types\", road_type) gives the tags that a table lists for the feature's road_type. To make a table of a field's values, use the table button beside the field in the list of fields."
           }
         }
       },

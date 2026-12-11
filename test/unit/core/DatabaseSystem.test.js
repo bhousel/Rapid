@@ -49,10 +49,11 @@ describe('DatabaseSystem', () => {
     });
 
     it('reports the schema version and store names', () => {
-      assert.strictEqual(database.databaseVersion, 3);
+      assert.strictEqual(database.databaseVersion, 4);
       assert.include(database.storeNames, 'sessions');
       assert.include(database.storeNames, 'files');
       assert.include(database.storeNames, 'datasets');
+      assert.include(database.storeNames, 'tables');
     });
 
     it('is available when IndexedDB is present', () => {
@@ -420,6 +421,8 @@ describe('DatabaseSystem', () => {
       assert.strictEqual(db.status, 'ok');
       await db.put('datasets', { id: 'd1', updatedAt: 1 });
       assert.strictEqual((await db.get('datasets', 'd1')).id, 'd1', 'the v3 store exists');
+      await db.put('tables', { id: 't1', updatedAt: 1 });
+      assert.strictEqual((await db.get('tables', 't1')).id, 't1', 'the v4 store exists');
     });
 
     it('starts on the in-memory fallback when an older tab holds up the upgrade', async () => {
@@ -446,7 +449,7 @@ describe('DatabaseSystem', () => {
       const statuses = [];
       db.on('statuschange', status => statuses.push(status));
 
-      const newer = await openOtherTab(4, ['extra']);   // would hang if `db` held on
+      const newer = await openOtherTab(5, ['extra']);   // would hang if `db` held on
       assert.deepEqual(statuses, ['closed']);
       assert.strictEqual(db.status, 'closed');
       assert.isFalse(db.isAvailable);
@@ -457,7 +460,7 @@ describe('DatabaseSystem', () => {
     });
 
     it('opens a database that a newer Rapid already upgraded', async () => {
-      const newer = await openOtherTab(4, ['sessions', 'files', 'datasets', 'extra']);
+      const newer = await openOtherTab(5, ['sessions', 'files', 'datasets', 'tables', 'extra']);
       await newer.put('sessions', makeSession('newer'));
       newer.close();
 
@@ -469,7 +472,7 @@ describe('DatabaseSystem', () => {
     });
 
     it('closes a newer database that is missing a store it uses', async () => {
-      const newer = await openOtherTab(4, ['sessions', 'files']);
+      const newer = await openOtherTab(5, ['sessions', 'files']);
       newer.close();
 
       const db = await startDatabase();
@@ -477,8 +480,8 @@ describe('DatabaseSystem', () => {
       assert.isFalse(db.isAvailable);
 
       // Its connection is closed, so it doesn't hold up a later upgrade.
-      const later = await openOtherTab(5, ['datasets']);
-      assert.strictEqual(later.version, 5);
+      const later = await openOtherTab(6, ['datasets']);
+      assert.strictEqual(later.version, 6);
     });
   });
 });

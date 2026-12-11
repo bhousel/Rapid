@@ -1,5 +1,7 @@
 import { Expression } from '../lib/Expression.ts';
 import { RapidDataDictionary } from '../lib/RapidDataDictionary.ts';
+import { RapidLookupTable } from '../lib/RapidLookupTable.ts';
+import { select } from 'd3-selection';
 import { uiIcon } from './icon.ts';
 import { rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { utilNoAuto } from '../util/index.ts';
@@ -30,6 +32,8 @@ export interface TransformInfo {
   isDefault: boolean
   /* The transforms, in order (without empty rows). None means the dataset has no data dictionary. */
   transforms: RapidDataTransform[];
+  /* The lookup tables that were changed or made, to save */
+  tables: RapidLookupTable[];
 }
 
 /** A field of the loaded features, or a path into one that holds JSON (see `_fieldPaths`) */
@@ -59,6 +63,37 @@ const MAX_TRIED = 1000;
 // How many fields and paths the list of fields shows, and how deep into JSON its paths go
 const MAX_PATHS = 200;
 const MAX_DEPTH = 4;
+// How many values a lookup table gets from the loaded features at once
+const MAX_TABLE_VALUES = 200;
+
+
+/**
+ * Returns a group of tags as text, one to a line: `key=value`.
+ * @param  tags - The tags
+ * @return The text
+ */
+function tagsToText(tags: Record<string, string>): string {
+  return Object.entries(tags).map(([k, v]) => `${k}=${v}`).join('\n');
+}
+
+
+/**
+ * Reads a group of tags from text, one to a line: `key=value`. Empty lines are skipped.
+ * @param  text - The text
+ * @return The tags, or `null` if a line isn't a tag (it has no `=`, or no key or value)
+ */
+function textToTags(text: string): Record<string, string> | null {
+  const tags: Record<string, string> = {};
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    const i = line.indexOf('=');
+    const k = line.slice(0, i).trim();
+    const v = line.slice(i + 1).trim();
+    if (i < 1 || !k || !v) return null;
+    tags[k] = v;
+  }
+  return tags;
+}
 
 
 /**
@@ -77,6 +112,10 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
   protected _dict: RapidDataDictionary;
   /** Which of the loaded features the results are shown for */
   protected _sampleIndex: number;
+  /** Copies of the lookup tables that were changed or made here, by their ID, until they're saved */
+  protected _tables: Map<TableID, RapidLookupTable>;
+  /** The text of a value's tags that can't be read yet, by `${tableID}\n${value}` (it's kept as typed) */
+  protected _badTags: Map<string, string>;
 
 
   /**
@@ -87,16 +126,22 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this._transforms = [];
     this._dict = new RapidDataDictionary(context);
     this._sampleIndex = 0;
+    this._tables = new Map<TableID, RapidLookupTable>();
+    this._badTags = new Map<string, string>();
+    this._dict.tableOverrides = this._tables;
   }
 
 
   /**
-   * Starts over: copies the dataset's transforms, before any changes.
+   * Starts over: copies the dataset's transforms, before any changes, and forgets the changes to
+   * the lookup tables.
    */
   public reset(): void {
     const orig = this.dataset?.dictionary?.transforms;
     this._transforms = (orig ? structuredClone(orig) : []);
     this._sampleIndex = 0;
+    this._tables.clear();
+    this._badTags.clear();
   }
 
 
@@ -142,9 +187,10 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const isDefault = (transforms.length === 1 && !!transforms[0].copyAll);
 
     return {
-      isOk: isOk,
+      isOk: isOk && !this._badTags.size,
       isDefault: isDefault,
-      transforms: transforms
+      transforms: transforms,
+      tables: [...this._tables.values()].map(table => new RapidLookupTable(table.id, [...table.rows].filter(([value]) => value !== '')))   // (without a value not filled in)
     };
   }
 
@@ -213,9 +259,12 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .append('div')
       .attr('class', 'transform-instructions-wrap');
 
-    $$transform
-      .append('div')
-      .attr('class', 'transform-sample');
+    // (The sections keep their order: each renders into its own.)
+    for (const section of ['transform-sample', 'transform-rows', 'transform-tables', 'transform-data']) {
+      $$transform
+        .append('div')
+        .attr('class', section);
+    }
 
     // update
     $transform = $transform.merge($$transform);
@@ -273,8 +322,9 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     }
 
     this._renderSample($transform.selectAll('.transform-sample'), features);
-    this._renderTable($transform, features, isLocked);
-    this._renderFields($transform, features, isLocked);
+    this._renderTable($transform.selectAll('.transform-rows'), features, isLocked);
+    this._renderTables($transform.selectAll('.transform-tables'), this._loaded(), isLocked);   // (a table's values: all of them)
+    this._renderFields($transform.selectAll('.transform-data'), features, isLocked);
 
     // Under the table, what its columns mean.
     $transform.call($selection => this._renderHelp($selection, 'transform-help', (hasTransforms || !isLocked) ? [
@@ -282,7 +332,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       `${prefix}.help.group`,
       `${prefix}.help.copy_all`,
       `${prefix}.help.order`,
-      `${prefix}.help.result`
+      `${prefix}.help.result`,
+      `${prefix}.help.lookup`
     ] : []));
   }
 
@@ -403,7 +454,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     // enter
     const $$table: D3EnterSelection = $table.enter()
-      .insert('table', '.transform-fields-wrap')
+      .append('table')
       .attr('class', 'transform-table');
 
     /* Table Heading */
@@ -713,7 +764,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     // enter
     const $$wrap: D3EnterSelection = $wrap
       .enter()
-      .insert('div', '.transform-help')
+      .append('div')
       .attr('class', 'transform-fields-wrap');
 
     $$wrap
@@ -773,11 +824,23 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         .attr('class', `fields-${column}`);
     }
 
-    $$rows
+    const $$actions: D3EnterSelection = $$rows
       .append('td')
       .attr('class', 'fields-actions')
       .append('div')
-      .attr('class', 'rapid-row-actions')
+      .attr('class', 'rapid-row-actions');
+
+    $$actions
+      .append('label')
+      .attr('class', 'fields-action-table rapid-row-action')
+      .on('click', (e: PointerEvent, d: FieldPath) => {
+        e.preventDefault();
+        this._makeTable(d, this._loaded());
+        this.emit('change');
+      })
+      .call(uiIcon('#fas-th-list'));
+
+    $$actions
       .append('label')
       .attr('class', 'fields-action-add rapid-row-action')
       .on('click', (e: PointerEvent, d: FieldPath) => {
@@ -814,6 +877,352 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .classed('hide', isLocked);
     $rows.select('.fields-action-add')
       .attr('title', l10n.t(`${prefix}.add`));
+    $rows.select('.fields-action-table')
+      .classed('hide', (d: FieldPath) => !d.example)   // (only for a field of values, not one of groups)
+      .attr('title', l10n.t(`${prefix}.make_table`));
+  }
+
+
+  /**
+   * Returns a lookup table as it is on this screen: the copy being changed here, or the saved one.
+   * @param  tableID - The table
+   * @return The table, or `undefined` if there's no such table
+   */
+  protected _table(tableID: TableID): RapidLookupTable | undefined {
+    const context = this.context;
+    const rapid = context.systems.rapid;   // (not on every screen in the tests)
+
+    return this._tables.get(tableID) ?? rapid?.tables.get(tableID);
+  }
+
+
+  /**
+   * Returns the copy of a lookup table that this screen changes, made from the saved one the first
+   * time it's asked for (or made empty, if there's no such table).
+   * @param  tableID - The table
+   * @return The copy
+   */
+  protected _editTable(tableID: TableID): RapidLookupTable {
+    let table = this._tables.get(tableID);
+    if (!table) {
+      const saved = this._table(tableID);
+      table = new RapidLookupTable(tableID, saved ? structuredClone([...saved.rows]) : []);
+      this._tables.set(tableID, table);
+    }
+    return table;
+  }
+
+
+  /**
+   * Makes a lookup table for a field: a row for each value that the features have (the most common
+   * first), with no tags yet. It's named after the field, and a row of the mapping that uses it is
+   * added, to give its tags.
+   * @param field - The field
+   * @param features - The features to find its values in
+   */
+  protected _makeTable(field: FieldPath, features: GeoJSONData[]): void {
+    // A name of its own, from the field's
+    const base = field.target.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'table';
+    let tableID = base;
+    for (let i = 2; this._table(tableID); i++) {
+      tableID = `${base}_${i}`;
+    }
+
+    // The values the features have, the most common first
+    const expr = this._dict.expression(field.path);
+    const counts = new Map<string, number>();
+    for (const feature of features) {
+      let key: string | undefined;
+      try {
+        key = RapidLookupTable.keyOf(expr.evaluate(feature.properties));
+      } catch {
+        key = undefined;   // (the feature doesn't have the field)
+      }
+      if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const values = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_TABLE_VALUES);
+
+    this._tables.set(tableID, new RapidLookupTable(tableID, values.map(([value]) => [value, {}])));
+    this._transforms.push({ order: 9999, value: `lookup(${JSON.stringify(tableID)}, ${field.path})` });
+  }
+
+
+  /**
+   * Counts the values that the rows look up in a table, in the features: for
+   * `lookup("road_types", road_type)`, how many features have each `road_type`.
+   * @param  tableID - The table
+   * @param  features - The features to count in
+   * @return How many features look up each value
+   */
+  protected _lookedUp(tableID: TableID, features: GeoJSONData[]): Map<string, number> {
+    const counts = new Map<string, number>();
+    const valueExprs = new Set<string>();
+    for (const row of this._transforms) {
+      const value = row.value?.trim();
+      if (row.copyAll || !value) continue;
+      for (const lookup of this._dict.expression(value).lookups) {
+        if (lookup.table === tableID) valueExprs.add(lookup.value);
+      }
+    }
+
+    for (const text of valueExprs) {
+      const expr = this._dict.expression(text);
+      if (expr.error) continue;
+      for (const feature of features) {
+        let key: string | undefined;
+        try {
+          key = RapidLookupTable.keyOf(expr.evaluate(feature.properties));
+        } catch {
+          key = undefined;   // (the feature doesn't have the field)
+        }
+        if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }
+
+
+  /**
+   * Renders the lookup tables that the rows use: for each, its values and the tags each gives, and
+   * how many of the loaded features have each value. A value's tags are written one to a line,
+   * `key=value`.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   * @param features - The loaded features (all of them, so that no value is missed)
+   * @param isLocked - `true` if the tables can't be changed here
+   */
+  protected _renderTables($parent: D3Selection, features: GeoJSONData[], isLocked: boolean): void {
+    const ds = this.dataset;
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+    const rapid = context.systems.rapid;   // (not on every screen in the tests)
+
+    const prefix = 'rapid_dataset_settings.transform.tables';  // prefix for text strings
+    const tableIDs = [...this._dict.tablesUsed()];
+
+    // The other datasets that use each table
+    const usersOf = (tableID: TableID): string[] => [...(rapid?.catalog.values() ?? [])]
+      .filter(other => other.id !== ds?.id && other.dictionary?.tablesUsed().has(tableID))
+      .map(other => other.getLabel());
+
+    let $tables: D3Selection = $parent.selectAll('.transform-lookup')
+      .data(tableIDs, (d: TableID) => d);
+
+    // exit
+    $tables.exit()
+      .remove();
+
+    // enter
+    const $$tables: D3EnterSelection = $tables
+      .enter()
+      .append('div')
+      .attr('class', 'transform-lookup');
+
+    $$tables
+      .append('h4')
+      .attr('class', 'transform-lookup-heading');
+
+    $$tables
+      .append('p')
+      .attr('class', 'transform-lookup-about');
+
+    const $$table: D3EnterSelection = $$tables
+      .append('table')
+      .attr('class', 'transform-lookup-table');
+
+    const $$headRow: D3EnterSelection = $$table
+      .append('thead')
+      .append('tr');
+
+    for (const column of ['value', 'tags', 'count']) {
+      $$headRow
+        .append('th')
+        .attr('class', `lookup-${column}`);
+    }
+    $$headRow
+      .append('th')
+      .attr('class', 'lookup-actions shrink');
+
+    $$table
+      .append('tbody');
+
+    const $$footer: D3EnterSelection = $$table
+      .append('tfoot')
+      .append('tr')
+      .append('td')
+      .attr('colspan', '9999');
+
+    $$footer
+      .append('button')
+      .attr('class', 'minor lookup-add-value')
+      .on('click', (e: PointerEvent, tableID: TableID) => {
+        (e?.currentTarget as HTMLElement | undefined)?.blur();
+        const table = this._editTable(tableID);
+        if (!table.rows.has('')) table.rows.set('', {});   // (a value to fill in)
+        this.emit('change');
+      });
+
+    $$footer
+      .append('button')
+      .attr('class', 'minor lookup-add-missing')
+      .on('click', (e: PointerEvent, tableID: TableID) => {
+        (e?.currentTarget as HTMLElement | undefined)?.blur();
+        const counts = this._lookedUp(tableID, this._loaded());
+        const table = this._editTable(tableID);
+        const missing = [...counts.entries()].filter(([value]) => !table.rows.has(value)).sort((a, b) => b[1] - a[1]);
+        for (const [value] of missing.slice(0, MAX_TABLE_VALUES)) {
+          table.rows.set(value, {});
+        }
+        this.emit('change');
+      });
+
+    // update
+    $tables = $tables.merge($$tables).order();
+
+    $tables.each((tableID: TableID, i: number, nodes: ArrayLike<HTMLElement>) => {
+      const $table: D3Selection = select(nodes[i]);
+      const table = this._table(tableID);
+      const counts = this._lookedUp(tableID, features);
+      const users = usersOf(tableID);
+      const missing = table ? [...counts.keys()].filter(value => !table.rows.has(value)).length : counts.size;
+
+      $table.select('.transform-lookup-heading')
+        .text(l10n.t(`${prefix}.heading`, { id: tableID }));
+
+      let about = table ? l10n.t(`${prefix}.about`) : l10n.t(`${prefix}.no_table`);
+      if (users.length) {
+        about += ' ' + l10n.t(`${prefix}.also_used`, { names: users.join(', ') });
+      }
+      $table.select('.transform-lookup-about')
+        .classed('step-note', !table)
+        .text(about);
+
+      for (const column of ['value', 'tags', 'count']) {
+        $table.selectAll(`thead th.lookup-${column}`)
+          .text(l10n.t(`${prefix}.${column}`));
+      }
+
+      $table.select('tfoot')
+        .classed('hide', isLocked);
+      $table.select('.lookup-add-value')
+        .text(l10n.t(`${prefix}.add_value`));
+      $table.select('.lookup-add-missing')
+        .classed('hide', !missing)
+        .text(l10n.t(`${prefix}.add_missing`, { n: missing }));
+
+      this._renderTableRows($table.select('tbody'), tableID, table, counts, isLocked);
+    });
+  }
+
+
+  /**
+   * Renders the rows of a lookup table: each value, its tags, and how many features have it.
+   * @param $parent - The table's body, which this content should render itself into
+   * @param tableID - The table
+   * @param table - The table as it is on this screen, or `undefined` if there's no such table
+   * @param counts - How many of the features look up each value
+   * @param isLocked - `true` if the table can't be changed here
+   */
+  protected _renderTableRows($parent: D3Selection, tableID: TableID, table: RapidLookupTable | undefined, counts: Map<string, number>, isLocked: boolean): void {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const prefix = 'rapid_dataset_settings.transform.tables';  // prefix for text strings
+    const values = table ? [...table.rows.keys()] : [];
+    const badKey = (value: string) => `${tableID}\n${value}`;
+
+    let $rows: D3Selection = $parent.selectAll('.lookup-row')
+      .data(values, (d: string) => d);
+
+    // exit
+    $rows.exit()
+      .remove();
+
+    // enter
+    const $$rows: D3EnterSelection = $rows
+      .enter()
+      .append('tr')
+      .attr('class', 'lookup-row');
+
+    // A value renamed: its tags go with it (unless the new value is empty, or is in the table already).
+    $$rows
+      .append('td')
+      .attr('class', 'lookup-value')
+      .append('input')
+      .attr('class', 'field-input')
+      .call(utilNoAuto)
+      .on('change', (e: Event, value: string) => {
+        const next = (e.currentTarget as HTMLInputElement).value.trim();
+        const edited = this._editTable(tableID);
+        if (next && next !== value && !edited.rows.has(next)) {
+          const rows = [...edited.rows].map(([k, tags]): [string, Record<string, string>] => [k === value ? next : k, tags]);
+          edited.rows.clear();
+          for (const [k, tags] of rows) edited.rows.set(k, tags);
+          const bad = this._badTags.get(badKey(value));
+          if (bad !== undefined) {
+            this._badTags.delete(badKey(value));
+            this._badTags.set(badKey(next), bad);
+          }
+        }
+        this.emit('change');
+      });
+
+    $$rows
+      .append('td')
+      .attr('class', 'lookup-tags')
+      .append('textarea')
+      .attr('class', 'field-input lookup-tags-text')
+      .attr('rows', '1')
+      .call(utilNoAuto)
+      .on('change', (e: Event, value: string) => {
+        const text = (e.currentTarget as HTMLTextAreaElement).value;
+        const tags = textToTags(text);
+        if (tags) {
+          this._editTable(tableID).rows.set(value, tags);
+          this._badTags.delete(badKey(value));
+        } else {
+          this._badTags.set(badKey(value), text);
+        }
+        this.emit('change');
+      });
+
+    $$rows
+      .append('td')
+      .attr('class', 'lookup-count');
+
+    $$rows
+      .append('td')
+      .attr('class', 'lookup-actions')
+      .append('div')
+      .attr('class', 'rapid-row-actions')
+      .append('label')
+      .attr('class', 'lookup-action-trash rapid-row-action')
+      .on('click', (e: PointerEvent, value: string) => {
+        e.preventDefault();
+        this._editTable(tableID).rows.delete(value);
+        this._badTags.delete(badKey(value));
+        this.emit('change');
+      })
+      .call(uiIcon('#fas-xmark'));
+
+    // update
+    $rows = $rows.merge($$rows).order();
+
+    $rows.select('.lookup-value .field-input')
+      .property('disabled', isLocked)
+      .attr('placeholder', l10n.t(`${prefix}.value_placeholder`))
+      .property('value', (value: string) => value);
+
+    $rows.select('.lookup-tags-text')
+      .property('disabled', isLocked)
+      .classed('invalid', (value: string) => this._badTags.has(badKey(value)))
+      .attr('placeholder', l10n.t(`${prefix}.tags_placeholder`))
+      .property('value', (value: string) => this._badTags.get(badKey(value)) ?? tagsToText(table?.rows.get(value) ?? {}));
+
+    $rows.select('.lookup-count')
+      .text((value: string) => (counts.get(value) ?? 0).toLocaleString(l10n.localeCode));
+
+    $rows.select('.lookup-actions')
+      .classed('hide', isLocked);
   }
 
 

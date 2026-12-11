@@ -29,10 +29,16 @@ became a collection that asset files can define, and records where it's heading 
   (`w-123`), with no dataset (an ignore record has no sources either), so a bare ID matches that
   local ID in any MapWithAI dataset (`isAcceptedOrIgnored`). Esri's old IDs came from a counter
   and can't be matched.
+- **The lookup tables** (`tables: Map<TableID, RapidLookupTable>`) that data mappings use
+  (`lookup("road_types", road_type)`, see [`transform.md`](transform.md)). The user makes them in the
+  Transform step, and they're kept in the `DatabaseSystem` `tables` store. A table belongs to no one
+  dataset: any mapping can use it. `saveTableAsync` and `deleteTableAsync` emit `tablechange`, and
+  conflation matches the datasets that use the table again.
 - A few odds and ends: the task boundary (`setTaskExtentByGpxData`), and whether the user has had
   power-user mode on this session.
 
-Events: `datasetchange` (datasets added, removed, enabled, or the catalog changed) and `taskchanged`.
+Events: `datasetchange` (datasets added, removed, enabled, or the catalog changed), `tablechange`
+(a lookup table saved or deleted, with its ID) and `taskchanged`.
 
 ## Where datasets come from
 

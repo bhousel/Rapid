@@ -524,6 +524,11 @@ export class UiRapidDatasetSettings extends EventEmitter {
       } else {
         ds.dictionary = null;
       }
+
+      // The lookup tables that were changed or made (other datasets that use them change too)
+      for (const table of transformInfo.tables) {
+        rapid.saveTableAsync(table);
+      }
     }
 
     // (A dataset whose data hasn't been asked for yet loads with the new settings when the map reaches it.)

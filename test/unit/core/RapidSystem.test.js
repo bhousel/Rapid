@@ -950,4 +950,57 @@ describe('RapidSystem', () => {
     });
   });
 
+
+  // The lookup tables that data mappings use are kept in the DatabaseSystem `tables` store.
+  describe('lookup tables', () => {
+    let database;
+
+    beforeEach(async () => {
+      database = new Rapid.DatabaseSystem(context);
+      context.systems.database = database;
+      await database.initAsync();
+      await database.clear('tables');
+    });
+
+    afterEach(() => {
+      delete context.systems.database;
+    });
+
+    it('saves a table, tells who listens, and reads it back at startup', async () => {
+      const rapid = new Rapid.RapidSystem(context);
+      await rapid.initAsync();
+      const changed = [];
+      rapid.on('tablechange', tableID => changed.push(tableID));
+
+      const table = new Rapid.RapidLookupTable('road_types', [['3', { highway: 'footway', footway: 'sidewalk' }]]);
+      await rapid.saveTableAsync(table);
+      assert.strictEqual(rapid.tables.get('road_types'), table);
+      assert.deepEqual(changed, ['road_types']);
+
+      const record = await database.get('tables', 'road_types');
+      assert.deepEqual(record.rows, { 3: { highway: 'footway', footway: 'sidewalk' } });
+      assert.isNumber(record.updatedAt);
+
+      const next = new Rapid.RapidSystem(context);
+      await next.initAsync();
+      assert.deepEqual(next.tables.get('road_types').lookup(3), { highway: 'footway', footway: 'sidewalk' });
+    });
+
+    it('deletes a table', async () => {
+      const rapid = new Rapid.RapidSystem(context);
+      await rapid.initAsync();
+      await rapid.saveTableAsync(new Rapid.RapidLookupTable('t'));
+      const changed = [];
+      rapid.on('tablechange', tableID => changed.push(tableID));
+
+      await rapid.deleteTableAsync('t');
+      assert.isFalse(rapid.tables.has('t'));
+      assert.isUndefined(await database.get('tables', 't'));
+      assert.deepEqual(changed, ['t']);
+
+      await rapid.deleteTableAsync('t');
+      assert.deepEqual(changed, ['t'], 'nothing to delete the second time');
+    });
+  });
+
 });

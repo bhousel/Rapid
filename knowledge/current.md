@@ -34,7 +34,10 @@ OSM" left to conflation against live OSM (not Overture's `sources`). Clean gets 
 leaving features out, and applies to vector tile sources. The tags always say what kind of thing a
 feature is. Step 1 is built (Dec 10): rows are CEL expressions (`Expression`, `@marcbachmann/cel-js`),
 a row can give a group of tags, JSON text is read as JSON, and the Transform step shows what each
-row gives a loaded feature, with the loaded data's fields and paths. Next: step 2, lookup tables.
+row gives a loaded feature, with the loaded data's fields and paths. Step 2 is built too (Dec 10):
+lookup tables (`RapidLookupTable`, `lookup("t", field)`), owned by `RapidSystem` and kept in the
+`DatabaseSystem` `tables` store (schema v4), made and edited in the Transform step. Next: step 3,
+conflation's conditions in CEL.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design

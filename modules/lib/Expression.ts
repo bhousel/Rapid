@@ -1,6 +1,27 @@
-import { Environment } from '@marcbachmann/cel-js';
+import { Environment, serialize } from '@marcbachmann/cel-js';
 
 import type { ASTNode, ParseResult } from '@marcbachmann/cel-js';
+
+
+/** A use of a lookup table in an expression: `lookup("road_types", road_type)` */
+export interface ExpressionLookup {
+  /** The table it names */
+  table: TableID;
+  /** The expression that gives the value it looks up (`road_type`) */
+  value: string;
+}
+
+/** The functions that come from outside the expression, for `Expression.environment` */
+export interface ExpressionFunctions {
+  /**
+   * Returns the tags of a lookup table for a value: what `lookup(table, value)` gives.
+   * It throws if there's no such table.
+   */
+  lookup?: (table: TableID, value: unknown) => Record<string, string>;
+}
+
+/** The language that an expression is parsed in, with Rapid's functions (see `Expression.environment`) */
+export type ExpressionEnvironment = Environment;
 
 
 // The language that expressions are written in: CEL, with the functions that Rapid adds
@@ -44,6 +65,10 @@ const ACTIVATIONS = new WeakMap<object, Record<string, unknown>>();
  * A field is a variable (`SURFACE`), or, if its name isn't one CEL allows, an entry of `fields`
  * (`fields["addr:street"]`). A value that holds JSON text is read as JSON, so a path can go into it
  * (`names.primary`).
+ *
+ * `lookup("road_types", road_type)` gives the tags of a lookup table for a value (see
+ * `RapidLookupTable`). It's only there in an environment that has the tables
+ * (`Expression.environment`).
  */
 export class Expression {
 
@@ -53,6 +78,8 @@ export class Expression {
   public readonly error: string | null;
   /** The source fields it names, sorted (a field it only reaches through a variable it makes isn't one) */
   public readonly fields: string[];
+  /** The lookup tables it uses, by a constant name, in the order it uses them */
+  public readonly lookups: ExpressionLookup[];
 
   /** The parsed expression, or `null` if it couldn't be parsed */
   protected _parsed: ParseResult | null;
@@ -60,16 +87,20 @@ export class Expression {
 
   /**
    * @param text - The expression, in CEL
+   * @param environment - The environment to parse it in, if not the one without outside functions
+   *   (see `Expression.environment`)
    */
-  public constructor(text: string) {
+  public constructor(text: string, environment: ExpressionEnvironment = ENVIRONMENT) {
     this.text = text;
     this.error = null;
     this.fields = [];
+    this.lookups = [];
     this._parsed = null;
 
     try {
-      this._parsed = ENVIRONMENT.parse(text);
+      this._parsed = environment.parse(text);
       this.fields = namedFields(this._parsed.ast);
+      this.lookups = namedLookups(this._parsed.ast);
     } catch (err) {
       this.error = (err instanceof Error ? err.message.split('\n')[0] : String(err)) || 'Error';
     }
@@ -87,6 +118,31 @@ export class Expression {
       throw new Error(this.error ?? 'Error');
     }
     return this._parsed(Expression.activation(source));
+  }
+
+
+  /**
+   * Returns the tables that the expression uses, by a constant name.
+   * @return The tables' IDs, each once
+   */
+  public get tables(): TableID[] {
+    return [...new Set<TableID>(this.lookups.map(lookup => lookup.table))];
+  }
+
+
+  /**
+   * Returns an environment to parse expressions in, with the functions that come from outside
+   * them: those that need Rapid's data, like the lookup tables.
+   * @param  functions - The outside functions
+   * @return The environment
+   */
+  public static environment(functions: ExpressionFunctions): ExpressionEnvironment {
+    const environment = ENVIRONMENT.clone();
+    const lookup = functions.lookup;
+    if (lookup) {
+      environment.registerFunction('lookup(string, dyn): map', (table: string, value: unknown) => lookup(table, value));
+    }
+    return environment;
   }
 
 
@@ -152,6 +208,37 @@ function readJSON(value: string): unknown {
   } catch {
     return value;
   }
+}
+
+
+/**
+ * Returns the lookup tables that an expression uses by a constant name, and the expression that
+ * gives the value it looks up in each.
+ * @param  ast - The parsed expression
+ * @return The uses of tables, in the order they're found
+ */
+function namedLookups(ast: ASTNode): ExpressionLookup[] {
+  const found: ExpressionLookup[] = [];
+  const isNode = (val: unknown): val is ASTNode => !!val && typeof val === 'object' && 'op' in val;
+
+  const visit = (val: unknown): void => {
+    if (Array.isArray(val)) {
+      for (const item of val) visit(item);
+      return;
+    }
+    if (!isNode(val)) return;
+
+    if (val.op === 'call' && val.args[0] === 'lookup') {
+      const [table, value] = val.args[1];
+      if (table?.op === 'value' && typeof table.args === 'string' && value) {
+        found.push({ table: table.args, value: serialize(value) });
+      }
+    }
+    if (val.op !== 'value' && val.op !== 'id') visit(val.args);
+  };
+
+  visit(ast);
+  return found;
 }
 
 

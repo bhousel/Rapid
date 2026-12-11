@@ -5,10 +5,10 @@ How a dataset's features get their OSM tags: the Transform stage of the dataset 
 (`RapidDataDictionary`, `modules/lib/RapidDataDictionary.ts`) and set up in the Dataset Settings
 screen's Transform step (`UiRapidDatasetTransform`).
 
-> **Status:** Agreed (Dec 10 2026), after a few rounds of discussion; step 1 built Dec 10. This doc
-> collects what real data needs (Overture's three datasets, agency data, and a user's), and where to
-> take it: rows as source fields → f(x) → target tags, in CEL (for the mapping and for conflation's
-> conditions). What step 1 built is in [Built so far](#built-so-far). The decisions are at the end.
+> **Status:** Agreed (Dec 10 2026), after a few rounds of discussion; steps 1 and 2 built Dec 10.
+> This doc collects what real data needs (Overture's three datasets, agency data, and a user's), and
+> where to take it: rows as source fields → f(x) → target tags, in CEL (for the mapping and for
+> conflation's conditions). What's built is in [Built so far](#built-so-far). The decisions are at the end.
 
 ## What it did before
 
@@ -77,6 +77,39 @@ first time, which makes each feature's variables), a group row 16 ms, and copyin
 
 Not done yet: field names offered as the f(x) is typed, and a limit on `matches()`, whose regular
 expressions JavaScript runs without RE2's guarantee (see "Regular expressions", below).
+
+**Step 2** (Dec 10): lookup tables. A `RapidLookupTable` (`modules/lib/RapidLookupTable.ts`) gives a
+group of tags for each value: `{ id: 'road_types', rows: { 3: { highway: 'footway', footway:
+'sidewalk', surface: 'paved' } } }`. A row uses one with `lookup("road_types", road_type)`, which
+gives the tags for the feature's value (none for a value the table doesn't have), so it's a row
+without a target, or `lookup(...)["surface"]` for one tag.
+
+- **A value is found by its text:** a field that holds the number `3` finds the row `"3"`, and the
+  value is trimmed. A list or a map isn't a value.
+- **`RapidSystem` owns the tables** (`tables`), beside the datasets, and keeps the user's in the
+  `DatabaseSystem` `tables` store (schema v4). `saveTableAsync` and `deleteTableAsync` emit
+  `tablechange`, and conflation matches every dataset whose mapping uses that table again.
+- **A mapping names the tables it uses** by its expressions: `Expression.lookups` lists each
+  `lookup()` with a constant table name, and the expression it looks up (`road_type`).
+  `RapidDataDictionary.tablesUsed()` gathers them, so nothing else has to be kept.
+- **`lookup()` is only in the environment that a data mapping parses its rows in**
+  (`Expression.environment`), since it needs Rapid's tables. The Dataset Settings screen gives its
+  own copy of the mapping the tables it's changing first (`tableOverrides`), so the results show the
+  tables as they are on the screen, before OK saves them.
+- **A table can't be renamed or deleted from the screen yet.** One that no mapping uses is just kept.
+
+In the Transform step, the table button beside a field in the list of fields makes a table of that
+field's values (the most common first, at most 200, from all the loaded features), named after the
+field, and adds the row `lookup("road_type", road_type)`. Under the rows, each table that the rows
+use is shown: its values, the tags each gives (one to a line, `key=value`), and how many of the
+loaded features have each value. A button adds the values that the features have and the table
+doesn't. A line that isn't a tag is outlined in red, kept as typed, and OK waits until it's fixed.
+If another dataset uses the table too, the step says so: a change to it changes that dataset too.
+A table that the rows name and that doesn't exist yet says so, and adding a value makes it.
+
+Not done yet: Rapid's own tables in asset files (for Overture's categories, step 6), taking the
+tables along when a dataset is exported (export isn't built yet), renaming and deleting a table, and
+a default for the values a table doesn't have.
 
 ## What real data needs
 
@@ -445,8 +478,9 @@ them as already mapped.)
    group of tags. JSON text in a property is read as JSON, so `names.primary` works. The field
    list shows the fields and paths of the loaded features, with example values. The old rows are
    read as expressions (`RapidDataDictionary.fromJSON` reads the old form).
-2. **Lookup tables**, owned by `RapidSystem` and kept in `DatabaseSystem`, used by rows. With steps 1
-   and 2, the Overture building and road mappings can be written, and the user's `road_type` table.
+2. ✅ **Lookup tables** (Dec 10), owned by `RapidSystem` and kept in `DatabaseSystem`, used by
+   rows. With steps 1 and 2, the Overture building and road mappings can be written, and the user's
+   `road_type` table.
 3. **Conflation's conditions in CEL.**
 4. **CEL rows in Clean:** leave out, and Clean for vector tile sources.
 5. **Cutting by stretch**, in Clean.

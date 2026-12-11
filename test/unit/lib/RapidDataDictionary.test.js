@@ -90,6 +90,44 @@ describe('RapidDataDictionary', () => {
   });
 
 
+  describe('lookup tables', () => {
+    const roadTypes = new Rapid.RapidLookupTable('road_types', [
+      ['3', { highway: 'footway', footway: 'sidewalk', surface: 'paved' }],
+      ['5', { highway: 'footway', footway: 'crossing' }]
+    ]);
+
+    it('gives a group of tags from a table, for a value of a field', () => {
+      const dict = dictionary([{ order: 0, value: 'lookup("road_types", road_type)' }]);
+      dict.tableOverrides = new Map([['road_types', roadTypes]]);
+      assert.deepEqual(dict.applyTransforms({ road_type: 3 }), { highway: 'footway', footway: 'sidewalk', surface: 'paved' });
+      assert.deepEqual(dict.applyTransforms({ road_type: '5' }), { highway: 'footway', footway: 'crossing' });
+      assert.deepEqual(dict.applyTransforms({ road_type: '9' }), {}, 'a value the table doesn\'t have');
+    });
+
+    it('finds the table in RapidSystem\'s tables', () => {
+      const ctx = new Rapid.MockContext();
+      ctx.systems.rapid = { tables: new Map([['road_types', roadTypes]]) };
+      const dict = new Rapid.RapidDataDictionary(ctx);
+      dict.transforms = [{ order: 0, value: 'lookup("road_types", road_type)["footway"]', target: 'footway' }];
+      assert.deepEqual(dict.applyTransforms({ road_type: '5' }), { footway: 'crossing' });
+    });
+
+    it('says when there\'s no such table', () => {
+      const dict = dictionary([]);
+      assert.match(dict.applyRow({ order: 0, value: 'lookup("nope", x)' }, { x: '1' }).error, /no table "nope"/);
+    });
+
+    it('lists the tables the rows use', () => {
+      const dict = dictionary([
+        { order: 0, value: 'lookup("road_types", road_type)' },
+        { order: 1, value: 'lookup("surfaces", SURF)["surface"]', target: 'surface' },
+        { order: 2, copyAll: true }
+      ]);
+      assert.deepEqual([...dict.tablesUsed()], ['road_types', 'surfaces']);
+    });
+  });
+
+
   describe('fieldsRead', () => {
     it('lists the fields that the rows read', () => {
       const dict = dictionary([

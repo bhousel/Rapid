@@ -20,6 +20,7 @@ export * from './Preset.ts';
 export * from './PropMatcher.ts';
 export * from './RapidDataDictionary.ts';
 export * from './RapidDataset.ts';
+export * from './RapidLookupTable.ts';
 export * from './Ruleset.ts';
 export * from './SessionDifference.ts';
 export * from './Style.ts';

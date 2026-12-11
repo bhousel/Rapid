@@ -4,7 +4,7 @@ import { conflationSettings, parsePieceID } from './ConflationSystem.ts';
 import { gpx } from '@tmcw/togeojson';
 import { Extent } from '@rapid-sdk/math';
 import { osmEntityID, splitDataID } from '../data/dataID.ts';
-import { RapidDataset, RapidDataDictionary, TreeStore } from '../lib/index.ts';
+import { RapidDataset, RapidDataDictionary, RapidLookupTable, TreeStore } from '../lib/index.ts';
 import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
 import { utilIterable } from '../util/iterable.ts';
 
@@ -14,6 +14,7 @@ import type { Context } from '../Context.ts';
 import type { EditProps } from '../lib/Edit.ts';
 import type { OneOrMore } from '../util/iterable.ts';
 import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
+import type { RapidLookupTableProps } from '../lib/RapidLookupTable.ts';
 import type { RapidDatasetProps } from '../lib/RapidDataset.ts';
 import type { Vec2 } from '@rapid-sdk/math';
 
@@ -99,6 +100,12 @@ export interface DatasetRecord {
   changes?: DatasetChanges;
 }
 
+/** A lookup table the user defined, in the `DatabaseSystem` `tables` store (see `RapidLookupTable`) */
+export interface TableRecord extends RapidLookupTableProps {
+  /** When the record was last written (ms since epoch) */
+  updatedAt: number;
+}
+
 /** Props of the edit made when the user accepts a Rapid feature (or pieces of one). */
 export interface RapidAcceptEditProps extends EditProps {
   type: 'rapid_accept_feature';
@@ -145,9 +152,11 @@ const RAPID_COLORS: readonly string[] = [
  * - `addedDatasetIDs`   - `Set<DatasetID>` of Dataset IDs added to the Rapid menu
  * - `enabledDatasetIDs` - `Set<DatasetID>` of Dataset IDs that are checked as 'visible'
  * - `datasets`    - computed subset of `catalog` - only the datasets that are added to the Rapid menu
+ * - `tables`      - `Map<TableID, RapidLookupTable>` of the lookup tables that data mappings use
  *
  * Events available:
  * - `datasetchange` - Fires when datasets are added/removed from the list
+ * - `tablechange`   - Fires when a lookup table is saved or deleted, with its ID
  * - `taskchanged`
  *
  * See `design/rapid-system.md` for the full design.
@@ -158,6 +167,8 @@ export class RapidSystem extends AbstractSystem {
   public readonly catalog = new Map<DatasetID, RapidDataset>();
   /** All the dataset 'categories' we know about, free-text keywords attached to datasets */
   public readonly categories = new Set<string>();
+  /** The lookup tables that data mappings use, by their ID: the user's own, kept in `DatabaseSystem` */
+  public readonly tables: Map<TableID, RapidLookupTable>;
   /** IDs of features accepted by the user */
   public readonly acceptIDs = new Set<DataID>();
   /** IDs of features ignored by the user */
@@ -212,6 +223,7 @@ export class RapidSystem extends AbstractSystem {
     this.id = 'rapid';
     this._actedRanges = new Map<DataID, Array<[number, number]>>();
     this._legacyIDs = new Set<EntityID>();
+    this.tables = new Map<TableID, RapidLookupTable>();
 
     this._defaultAssetIDs = new Set<AssetID>(['rapid_datasets']);
     this._loadedAssetIDs = new Map<AssetID, string>();
@@ -291,7 +303,8 @@ export class RapidSystem extends AbstractSystem {
 
         return Promise.all([
           this.loadDatasetAssetsAsync(),
-          this._readDatasetRecordsAsync()
+          this._readDatasetRecordsAsync(),
+          this._readTablesAsync()
         ]);
       })
       .then(() => {});
@@ -849,6 +862,72 @@ export class RapidSystem extends AbstractSystem {
       };
     }
     return this._putDatasetRecordAsync(record);
+  }
+
+
+  /**
+   * Saves a lookup table: it takes the place of the one with its ID (if any), for every data mapping
+   * that uses it, and is written to the `DatabaseSystem` `tables` store (if available).
+   * @param  table - The table to save
+   * @return Promise resolved when the table has been written
+   */
+  public saveTableAsync(table: RapidLookupTable): Promise<void> {
+    const context = this.context;
+    const database = context.systems.database;
+
+    this.tables.set(table.id, table);
+    this.emit('tablechange', table.id);
+    if (!database) return Promise.resolve();
+
+    const record: TableRecord = { ...table.toJSON(), updatedAt: Date.now() };
+    return database.put('tables', record)
+      .then(() => {})
+      .catch((err: any) => {
+        console.error(`Couldn't save table ${table.id}:  `, err);  // eslint-disable-line no-console
+      });
+  }
+
+
+  /**
+   * Deletes a lookup table. A data mapping that still uses it gives nothing where it does.
+   * @param  tableID - The table to delete
+   * @return Promise resolved when the table has been deleted from `DatabaseSystem`
+   */
+  public deleteTableAsync(tableID: TableID): Promise<void> {
+    const context = this.context;
+    const database = context.systems.database;
+
+    if (!this.tables.delete(tableID)) return Promise.resolve();
+    this.emit('tablechange', tableID);
+    if (!database) return Promise.resolve();
+
+    return database.delete('tables', tableID)
+      .then(() => {})
+      .catch((err: any) => {
+        console.error(`Couldn't delete table ${tableID}:  `, err);  // eslint-disable-line no-console
+      });
+  }
+
+
+  /**
+   * Reads the user's lookup tables from the `DatabaseSystem` `tables` store.
+   * Without `DatabaseSystem` there are none to read. Errors are logged; the tables just won't appear.
+   * @return Promise resolved when the tables have been read
+   */
+  protected async _readTablesAsync(): Promise<void> {
+    const context = this.context;
+    const database = context.systems.database;
+    if (!database) return;
+
+    try {
+      this.tables.clear();
+      for (const record of await database.getAll<TableRecord>('tables')) {
+        const table = RapidLookupTable.fromJSON(record);
+        if (table) this.tables.set(table.id, table);
+      }
+    } catch (err) {
+      console.error(`Couldn't read the saved tables:  `, err);  // eslint-disable-line no-console
+    }
   }
 
 

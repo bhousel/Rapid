@@ -644,6 +644,7 @@ export class ConflationSystem extends AbstractSystem {
 
     const context = this.context;
     const editor = context.systems.editor!;
+    const rapid = context.systems.rapid!;
     const schema = context.systems.schema;   // optional
     const spatial = context.systems.spatial!;
 
@@ -663,6 +664,13 @@ export class ConflationSystem extends AbstractSystem {
         // A schema change can change what counts as an area, and so which OSM ways are lines to match.
         // It can also change which preset a feature matches, which is what `samePreset` compares.
         schema?.on('schemachange', () => this.invalidate());
+
+        // A changed lookup table changes the tags of the datasets whose mappings use it.
+        rapid.on('tablechange', (tableID: TableID) => {
+          for (const ds of rapid.catalog.values()) {
+            if (ds.dictionary?.tablesUsed().has(tableID)) this.invalidate(ds.id);
+          }
+        });
       });
   }
 

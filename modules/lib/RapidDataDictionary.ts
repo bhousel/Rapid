@@ -2,6 +2,8 @@ import { Expression } from './Expression.ts';
 import { TreeStore } from '../lib/TreeStore.ts';
 
 import type { Context } from '../Context.ts';
+import type { ExpressionEnvironment } from './Expression.ts';
+import type { RapidLookupTable } from './RapidLookupTable.ts';
 
 
 /**
@@ -40,6 +42,9 @@ export interface RapidTransformResult {
  * Properties available:
  * - `transforms` - `Array` of `RapidDataTransform` rows
  * - `idField`    - the ID field that the mapping's source named, for a dataset without one of its own
+ *
+ * A row's `lookup("road_types", road_type)` finds the table in `RapidSystem.tables` (see
+ * `RapidLookupTable`).
  */
 export class RapidDataDictionary {
 
@@ -53,9 +58,16 @@ export class RapidDataDictionary {
    * for a dataset that doesn't have an ID field of its own (see `RapidDataset.idField`).
    */
   public idField: string | undefined;
+  /**
+   * Tables that `lookup()` finds before `RapidSystem`'s: the Dataset Settings screen's copies of the
+   * tables it's changing, before they're saved. Usually none.
+   */
+  public tableOverrides: Map<TableID, RapidLookupTable> | null;
 
   /** The rows' expressions, parsed, by their text */
   protected _parsed: Map<string, Expression>;
+  /** The environment that the rows' expressions are parsed in, with `lookup()` */
+  protected _environment: ExpressionEnvironment;
 
 
   /**
@@ -65,7 +77,11 @@ export class RapidDataDictionary {
     this.context = context;
     this.transforms = [];
     this.idField = undefined;
+    this.tableOverrides = null;
     this._parsed = new Map<string, Expression>();
+    this._environment = Expression.environment({
+      lookup: (tableID: TableID, value: unknown) => this._lookup(tableID, value)
+    });
   }
 
 
@@ -161,7 +177,7 @@ export class RapidDataDictionary {
   public expression(text: string): Expression {
     let expr = this._parsed.get(text);
     if (!expr) {
-      expr = new Expression(text);
+      expr = new Expression(text, this._environment);
       this._parsed.set(text, expr);
     }
     return expr;
@@ -182,6 +198,41 @@ export class RapidDataDictionary {
       }
     }
     return fields;
+  }
+
+
+  /**
+   * Returns the lookup tables that the rows use.
+   * @return The tables' IDs
+   */
+  public tablesUsed(): Set<TableID> {
+    const tableIDs = new Set<TableID>();
+    for (const row of this.transforms) {
+      if (row.copyAll || !row.value) continue;
+      for (const tableID of this.expression(row.value).tables) {
+        tableIDs.add(tableID);
+      }
+    }
+    return tableIDs;
+  }
+
+
+  /**
+   * Returns the tags of a lookup table for a value: what a row's `lookup()` gives.
+   * @param  tableID - The table
+   * @param  value - The value to look up
+   * @return The tags (none if the table doesn't have the value)
+   * @throws Error if there's no such table
+   */
+  protected _lookup(tableID: TableID, value: unknown): Record<string, string> {
+    const context = this.context;
+    const rapid = context.systems.rapid;   // (not in every test)
+
+    const table = this.tableOverrides?.get(tableID) ?? rapid?.tables.get(tableID);
+    if (!table) {
+      throw new Error(`There is no table "${tableID}"`);
+    }
+    return table.lookup(value);
   }
 
 

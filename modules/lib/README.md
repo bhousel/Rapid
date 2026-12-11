@@ -47,6 +47,7 @@ This module contains a mix of data structures, schema classes, and utility funct
 | `RapidDataset.ts` | External dataset that can be loaded into Rapid (Esri, MapWithAI, Overture, custom) |
 | `Expression.ts` | An expression in CEL, computed from a feature's source fields (a data mapping row's f(x)) |
 | `RapidDataDictionary.ts` | Mapping from a dataset's source attributes to OSM tags, in rows of expressions |
+| `RapidLookupTable.ts` | A table of the tags that each value of a source field gives, for a data mapping's `lookup()` |
 
 ### Validation
 

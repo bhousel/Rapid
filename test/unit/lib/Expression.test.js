@@ -64,6 +64,25 @@ describe('Expression', () => {
   });
 
 
+  describe('lookups', () => {
+    it('lists the tables it uses by a constant name, and what it looks up in each', () => {
+      const expr = new Rapid.Expression('lookup("building", subtype + "/" + class).size() > 0 ? lookup("building", subtype + "/" + class) : lookup(name_of_table, x)');
+      assert.deepEqual(expr.lookups, [
+        { table: 'building', value: 'subtype + "/" + class' },
+        { table: 'building', value: 'subtype + "/" + class' }
+      ]);
+      assert.deepEqual(expr.tables, ['building']);
+    });
+
+    it('needs an environment with the tables', () => {
+      assert.throws(() => new Rapid.Expression('lookup("t", x)').evaluate({ x: '1' }));
+
+      const environment = Rapid.Expression.environment({ lookup: (table, value) => ({ table: table, value: String(value) }) });
+      assert.deepEqual({ ...new Rapid.Expression('lookup("t", x)', environment).evaluate({ x: 1 }) }, { table: 't', value: '1' });
+    });
+  });
+
+
   describe('fieldReference', () => {
     it('names a field by itself if CEL allows it, else as an entry of `fields`', () => {
       assert.strictEqual(Rapid.Expression.fieldReference('SURFACE'), 'SURFACE');

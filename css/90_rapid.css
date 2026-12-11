@@ -1720,6 +1720,37 @@ img.dataset-thumbnail.inverted {
   padding: 0;
 }
 
+/* The lookup tables that the rows use */
+.modal-dataset-settings .transform-lookup {
+  margin-top: 16px;
+}
+.modal-dataset-settings .transform-lookup-table {
+  margin-top: 6px;
+}
+.modal-dataset-settings .transform-lookup-table th.lookup-value {
+  width: 25%;
+}
+.modal-dataset-settings .transform-lookup-table th.lookup-count {
+  width: 10%;
+}
+.modal.rapid-modal .lookup-row td {
+  background: #333;
+  vertical-align: top;
+}
+.modal.rapid-modal .lookup-row input {
+  margin: 0;
+  width: 100%;
+}
+.modal.rapid-modal .lookup-row textarea.lookup-tags-text {
+  display: block;
+  margin: 0;
+  width: 100%;
+  min-height: 22px;
+  field-sizing: content;
+  resize: vertical;
+  font-family: monospace;
+}
+
 /* The fields of the loaded data, under the table of transforms */
 .modal-dataset-settings .transform-fields-wrap {
   margin-top: 16px;
