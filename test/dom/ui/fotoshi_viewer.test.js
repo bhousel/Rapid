@@ -95,6 +95,7 @@ describe('Fotoshi viewer', () => {
   it('relocalizes mounted controls without replacing OCR text or undo history', () => {
     viewer.render($parent, image);
     const textarea = $parent.select('.fotoshi-ocr-text').node();
+    expect($parent.select('.fotoshi-stage').node().nextElementSibling).toBe(textarea.closest('.fotoshi-ocr-panel'));
     textarea.value = 'Monday 9am-5pm';
     context.systems.l10n.t = key => 'translated:' + key;
     viewer.render();

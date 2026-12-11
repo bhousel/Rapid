@@ -110,14 +110,29 @@ li.list-item-photos.list-item-fotoshi.active::after {
 .fotoshi-ocr-selection { position: absolute; border: 2px solid #ffad92; background: rgba(255,173,146,.12); box-shadow: 0 0 0 2000px rgba(0,0,0,.2); pointer-events: none; }
 .fotoshi-ocr-hint { position: absolute; bottom: 8px; left: 10px; right: 10px; z-index: 8; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; background: rgba(24,24,24,.88); color: white; font-size: 11px; }
 .fotoshi-ocr-hint button { color: #ffbc9e; background: transparent; font-size: 11px; }
-.fotoshi-stage .fotoshi-ocr-panel { position: absolute; inset: 4px; z-index: 9; padding: 12px; border: 1px solid var(--fotoshi-divider); border-radius: 12px; box-shadow: 0 0 0 60px #0006, 0 8px 24px #0008; display: flex; flex-direction: column; background: var(--bg-color-2); color: var(--fotoshi-ink); text-align: left; }
+.fotoshi-wrapper .fotoshi-ocr-panel {
+    position: relative;
+    display: flex;
+    flex: 0 1 min(220px, 45vh);
+    flex-direction: column;
+    min-height: 0;
+    overflow: auto;
+    padding: 8px 12px;
+    border-top: 1px solid var(--fotoshi-divider);
+    background: var(--bg-color-2);
+    color: var(--fotoshi-ink);
+    text-align: left;
+}
+.fotoshi-wrapper .fotoshi-ocr-panel [hidden],
+.fotoshi-wrapper .fotoshi-ocr-panel[hidden],
+.fotoshi-ocr-panel:not([hidden]) ~ .fotoshi-body { display: none !important; }
 .fotoshi-ocr-header, .fotoshi-ocr-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .fotoshi-ocr-header { min-height: 28px; padding-right: 32px; }
 .fotoshi-ocr-header strong { font-size: 13px; }
 .fotoshi-ocr-dismiss { position: absolute; top: 5px; right: 5px; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 6px; border-radius: 50%; color: var(--fotoshi-ink); background: var(--bg-color-3); }
 .fotoshi-ocr-dismiss .icon { width: 16px; height: 16px; fill: currentColor; }
 .fotoshi-ocr-status { margin: 6px 0 10px; font-size: 11px; color: var(--fotoshi-ink-2); }
-.fotoshi-stage .fotoshi-ocr-text { width: 100%; flex: 1; min-height: 50px; resize: none; border: 1px solid var(--fotoshi-divider); border-radius: 6px; padding: 10px; background: var(--bg-color); color: var(--fotoshi-ink); font: 13px/1.6 sans-serif; box-sizing: border-box; }
+.fotoshi-wrapper .fotoshi-ocr-text { width: 100%; flex: 1; min-height: 50px; resize: none; border: 1px solid var(--fotoshi-divider); border-radius: 6px; padding: 10px; background: var(--bg-color); color: var(--fotoshi-ink); font: 13px/1.6 sans-serif; box-sizing: border-box; }
 .fotoshi-ocr-actions { margin-top: auto; padding-top: 10px; flex: 0 0 auto; }
 .fotoshi-ocr-actions button { min-height: 32px; border-radius: 6px; padding: 6px 10px; font-size: 12px; line-height: 20px; background: var(--bg-color-3); color: var(--fotoshi-ink); }
 .fotoshi-ocr-actions .fotoshi-ocr-copy { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 8px; background: var(--fotoshi-orange); color: #fff; font-weight: 600; }

@@ -76,7 +76,8 @@ export function mountPhotoOcr(stage, { getPhoto, endpoint, labels = ocrLabels })
     const instruction = el('span', '', hint, labels.select);
     instruction.setAttribute('role', 'status');
     button(hint, '', labels.whole, () => read([0, 0, 1, 1]));
-    const panel = el('section', 'fotoshi-ocr-panel', stage);
+    const panel = el('section', 'fotoshi-ocr-panel', stage.parentElement);
+    stage.after(panel);
     panel.hidden = true;
     panel.setAttribute('aria-label', labels.result);
     const header = el('div', 'fotoshi-ocr-header', panel);
