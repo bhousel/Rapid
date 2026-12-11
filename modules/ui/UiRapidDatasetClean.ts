@@ -1,4 +1,4 @@
-import { cleanConditions, cleanLeavesOut, cleanSettings } from '../geo/clean.ts';
+import { cleanConditions, cleanLeavesOut, cleanSettings, cleanStretchFields } from '../geo/clean.ts';
 import { Expression } from '../lib/Expression.ts';
 import { uiIcon } from './icon.ts';
 import { rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
@@ -35,11 +35,12 @@ export interface CleanInfo {
  * features are cleaned as they're loaded, before they're transformed (`RapidDataset.clean`, see
  * `geoCleanFeature`). Points of a line or an area that are too close together are merged, and
  * lines and areas that are too small can be left out. So can features for which a condition on
- * their source fields is true, written in CEL like the Transform step's f(x) (`leaveOut`).
+ * their source fields is true, written in CEL like the Transform step's f(x) (`leaveOut`). And a
+ * line can be cut where the values of fields for stretches of it change (`cutAt`).
  *
  * Data that Rapid loads itself, from a file or a URL, is cleaned. A dataset from a vector tile
- * service can only leave features out: its tiles are cut up, so their shapes aren't cleaned. For a
- * dataset from another service the step is locked.
+ * service can only leave features out and cut lines: its tiles are cut up, so their shapes aren't
+ * cleaned. For a dataset from another service the step is locked.
  */
 export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
@@ -47,6 +48,8 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
   protected _values: Record<CleanNumberKey, string>;
   /** The conditions that leave features out, as the user has typed them */
   protected _leaveOut: Array<{ uuid: string; text: string }>;
+  /** The fields to cut lines at, as the user has typed them (separated by commas) */
+  protected _cutAt: string;
   /** Unique ID for field identifiers */
   protected _uuid: string;
 
@@ -58,6 +61,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     super(context, 'clean');
     this._values = { mergeMeters: '', minLineMeters: '', minAreaMeters: '' };
     this._leaveOut = [];
+    this._cutAt = '';
     this._uuid = crypto.randomUUID().slice(0, 8);
   }
 
@@ -71,25 +75,26 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       this._values[key] = clean[key] ? String(clean[key]) : '';
     }
     this._leaveOut = clean.leaveOut.map(text => ({ uuid: crypto.randomUUID().slice(0, 8), text: text }));
+    this._cutAt = clean.cutAt.join(', ');
   }
 
 
   /**
    * Whether the dataset's data is cleaned at all: data that Rapid loads itself is, and a vector
-   * tile service's can leave features out (see `onlyLeavesOut`).
+   * tile service's can leave features out (see `isFromTiles`).
    * @return `true` if the step can be set up for this dataset
    */
   public get isAvailable(): boolean {
-    return !!this.dataset && (!this.dataset.serviceID || this.onlyLeavesOut);
+    return !!this.dataset && (!this.dataset.serviceID || this.isFromTiles);
   }
 
 
   /**
-   * Whether the dataset comes from a service that can only leave features out (a vector tile
-   * service, see `VectorTileService.canLeaveOut`): its tiles are cut up, so their shapes aren't cleaned.
-   * @return `true` if only the conditions that leave features out apply
+   * Whether the dataset comes from a vector tile service (see `VectorTileService.canLeaveOut`): it
+   * can only leave features out and cut lines, since its tiles are cut up, so their shapes aren't cleaned.
+   * @return `true` if only leaving features out and cutting lines apply
    */
-  public get onlyLeavesOut(): boolean {
+  public get isFromTiles(): boolean {
     const ds = this.dataset;
     const context = this.context;
     if (!ds?.serviceID) return false;
@@ -106,7 +111,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
   public check(): CleanInfo {
     const clean = cleanSettings(this.dataset?.clean);
     let isOk = true;
-    if (!this.onlyLeavesOut) {
+    if (!this.isFromTiles) {
       for (const { key } of FIELDS) {
         const val = this._parse(key);
         if (val === null) {
@@ -123,6 +128,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       if (new Expression(condition).error) isOk = false;
       clean.leaveOut.push(condition);
     }
+    clean.cutAt = this._cutAt.split(',').map(field => field.trim()).filter(Boolean);
     return { isOk, clean };
   }
 
@@ -141,20 +147,22 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     }
 
     const { isOk, clean } = this.check();
-    const onlyLeavesOut = this.onlyLeavesOut;
-    const isMerging = !onlyLeavesOut && clean.mergeMeters > 0;
-    const isSizing = !onlyLeavesOut && (clean.minLineMeters > 0 || clean.minAreaMeters > 0);
+    const isFromTiles = this.isFromTiles;
+    const isMerging = !isFromTiles && clean.mergeMeters > 0;
+    const isSizing = !isFromTiles && (clean.minLineMeters > 0 || clean.minAreaMeters > 0);
     const isLeavingOut = isSizing || clean.leaveOut.length > 0;
+    const isCutting = clean.cutAt.length > 0;
     const summary = (
       isMerging && isLeavingOut ? 'both' :
       isMerging ? 'merge' :
       clean.leaveOut.length ? 'drops' :
       isSizing ? 'leave_out' :
+      isCutting ? 'cuts' :
       'off'
     );
     return {
       isOk: isOk,
-      isOff: !isMerging && !isLeavingOut,
+      isOff: !isMerging && !isLeavingOut && !isCutting,
       summary: l10n.t(`${prefix}.${summary}`)
     };
   }
@@ -173,7 +181,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     const uuid = this._uuid;
     const ds = this.dataset;
     const isAvailable = this.isAvailable;
-    const isSizable = isAvailable && !this.onlyLeavesOut;   // (the settings of shapes and sizes)
+    const isSizable = isAvailable && !this.isFromTiles;   // (the settings of shapes and sizes)
 
     let $clean: D3Selection = $parent.selectAll('.dataset-clean')
       .data([0]);
@@ -229,11 +237,15 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       .append('div')
       .attr('class', 'clean-leaveout');
 
+    $$clean
+      .append('div')
+      .attr('class', 'clean-cutat');
+
     // update
     $clean = $clean.merge($$clean);
 
     const locked = isAvailable ? null : l10n.t(`${prefix}.locked`, { name: rapidServiceName(context, ds?.serviceID ?? '') });
-    const tiles = this.onlyLeavesOut ? l10n.t(`${prefix}.tiles`) : null;
+    const tiles = this.isFromTiles ? l10n.t(`${prefix}.tiles`) : null;
     $clean
       .call(this._renderAbout)
       .call($selection => this._renderNote($selection, 'clean-locked', locked))
@@ -256,6 +268,100 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     }
 
     this._renderLeaveOut($clean.selectAll('.clean-leaveout'), isAvailable);
+    this._renderCutAt($clean.selectAll('.clean-cutat'), isAvailable);
+  }
+
+
+  /**
+   * Renders the fields to cut lines at (see `CleanSettings.cutAt`), and the fields of the loaded
+   * features that hold values for stretches of a line, which a click adds.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   * @param isAvailable - `true` if they can be changed
+   */
+  protected _renderCutAt($parent: D3Selection, isAvailable: boolean): void {
+    const ds = this.dataset;
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+    const spatial = context.systems.spatial;   // (not on a screen without a map)
+
+    const prefix = 'rapid_dataset_settings.clean.cut_at';  // prefix for text strings
+    const uuid = this._uuid;
+    const loaded = (ds && spatial) ? spatial.getAllItems<GeoJSONData>(ds.spatialID).slice(0, 1000) : [];
+    const chosen = new Set<string>(this._cutAt.split(',').map(field => field.trim()).filter(Boolean));
+    const found = cleanStretchFields(loaded.map(d => d.properties)).filter(field => !chosen.has(field));
+
+    let $row: D3Selection = $parent.selectAll('.cutat-row')
+      .data([0]);
+
+    // enter
+    const $$row: D3EnterSelection = $row
+      .enter()
+      .append('div')
+      .attr('class', 'clean-row cutat-row');
+
+    $$row
+      .append('label')
+      .attr('for', `clean-cutat-${uuid}`)
+      .attr('class', 'field-label');
+
+    $$row
+      .append('input')
+      .attr('id', `clean-cutat-${uuid}`)
+      .attr('class', 'field-input cutat-fields')
+      .attr('type', 'text')
+      .call(utilNoAuto)
+      .on('change', (e: Event) => {
+        this._cutAt = (e.currentTarget as HTMLInputElement).value;
+        this.emit('change');
+      });
+
+    $parent
+      .selectAll('.cutat-found')
+      .data([0])
+      .enter()
+      .append('div')
+      .attr('class', 'cutat-found');
+
+    $parent
+      .selectAll('.cutat-help')
+      .data([0])
+      .enter()
+      .append('p')
+      .attr('class', 'field-help cutat-help');
+
+    // update
+    $row = $row.merge($$row);
+
+    $row.select('.field-label')
+      .text(l10n.t(`${prefix}.label`));
+    $row.select('.cutat-fields')
+      .property('disabled', !isAvailable)
+      .attr('placeholder', l10n.t(`${prefix}.placeholder`))
+      .property('value', this._cutAt);
+
+    // The fields of the loaded features that hold stretches, and aren't chosen yet: a click adds one
+    const $found: D3Selection = $parent.selectAll('.cutat-found')
+      .classed('hide', !isAvailable || !found.length);
+    $found.html('');
+    if (isAvailable && found.length) {
+      $found
+        .append('span')
+        .text(l10n.t(`${prefix}.found`));
+      for (const field of found) {
+        $found
+          .append('button')
+          .attr('class', 'minor cutat-add')
+          .text(field)
+          .on('click', (e: PointerEvent) => {
+            (e?.currentTarget as HTMLElement | undefined)?.blur();
+            this._cutAt = [...chosen, field].join(', ');
+            this.emit('change');
+          });
+      }
+    }
+
+    $parent.selectAll('.cutat-help')
+      .text(l10n.t(`${prefix}.help`));
   }
 
 

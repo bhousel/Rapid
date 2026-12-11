@@ -6,7 +6,7 @@ How a dataset's features get their OSM tags: the Transform stage of the dataset 
 screen's Transform step (`UiRapidDatasetTransform`).
 
 > **Status:** Agreed (Dec 10 2026), after a few rounds of discussion; steps 1 to 3 built Dec 10,
-> step 4 Dec 11.
+> steps 4 and 5 Dec 11.
 > This doc collects what real data needs (Overture's three datasets, agency data, and a user's), and
 > where to take it: rows as source fields → f(x) → target tags, in CEL (for the mapping and for
 > conflation's conditions). What's built is in [Built so far](#built-so-far). The decisions are at the end.
@@ -146,6 +146,34 @@ in [`dataset-flow.md`](dataset-flow.md).
 
 Not done yet: `length` and `area` in a condition (the numbers cover the common case), and a list of
 the fields beside the rows as the Transform step has.
+
+**Step 5** (Dec 11): cutting lines by stretch, in Clean (`CleanSettings.cutAt`, `cleanCutByStretch`).
+The setting names the fields that hold values for stretches of a line (a list of `{ value, between:
+[start, end] }`). A line is cut where any of their stretches starts or ends, and each piece keeps,
+in each of those fields, the values for its stretch (the ones without `between`, and those whose
+stretch holds the piece's middle), without `between`, as JSON text: `subclass_rules[0].value` in
+a row is the piece's own. The other fields are the line's.
+
+- **A piece is named by its stretch**, `<id>@0.105-0.929`, as conflation names the pieces of a line
+  (four decimals). The whole line, uncut, keeps its own ID.
+- **Cuts closer than half a meter together are one**, and none is that close to an end: no piece is
+  shorter than half a meter.
+- **Where along the line** is by length on the sphere, and a cut between two points is put on the
+  straight segment between them.
+- **A file's lines are cut as they load**, after the feature gets its key, and before the rest of
+  Clean (merging, sizes), so the fractions are of the line as the source gave it.
+- **A vector tile source cuts a line once it's complete** (`VectorTileService._assemble`): the
+  fractions are of the whole segment, and a tile holds part of it. Until then it's one feature,
+  incomplete, which conflation waits on anyway. A tile that makes it complete without a piece of it
+  assembles it again, to cut it (`_finishWaiting`). A changed setting starts the source over.
+- **The Clean step offers the fields of the loaded data that have stretches** (`cleanStretchFields`),
+  and a click adds one.
+
+For TomTom Roads in downtown Seattle (map zoom 16.6), `subclass_rules` cuts 2,792 of 13,976 segments
+into 7,272 pieces, and loading the view again takes about a second.
+
+Not done yet: a row's own `between` (a field whose stretch is a fraction of the piece's), and cutting
+a line in several parts (a Multi* feature, which is rare).
 
 ## What real data needs
 
@@ -519,7 +547,7 @@ them as already mapped.)
    `road_type` table.
 3. ✅ **Conflation's conditions in CEL** (Dec 10).
 4. ✅ **CEL rows in Clean** (Dec 11): leave out, and Clean for vector tile sources.
-5. **Cutting by stretch**, in Clean.
+5. ✅ **Cutting by stretch** (Dec 11), in Clean.
 6. **The Overture places mapping** (the category table), and accept for Overture (vector-tiles
    step 5).
 

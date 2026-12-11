@@ -141,6 +141,11 @@
           "description": "Conditions on a feature's source fields, in CEL (see design/transform.md): a feature for which any is true is left out, like 'double(confidence) < 0.7'.",
           "type": "array",
           "items": { "type": "string" }
+        },
+        "cutAt": {
+          "description": "Fields that hold values for stretches of a line (lists of { value, between: [start, end] }, like Overture's subclass_rules): a line is cut where their stretches start and end.",
+          "type": "array",
+          "items": { "type": "string" }
         }
       },
       "additionalProperties": false

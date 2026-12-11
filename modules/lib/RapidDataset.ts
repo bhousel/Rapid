@@ -1,4 +1,4 @@
-import { cleanConditions, cleanLeavesOut, cleanSettings, geoCleanFeature } from '../geo/clean.ts';
+import { cleanConditions, cleanCutByStretch, cleanLeavesOut, cleanPieceID, cleanSettings, geoCleanFeature } from '../geo/clean.ts';
 import { conflationSettings } from '../core/ConflationSystem.ts';
 import { DOMParser } from '@xmldom/xmldom';
 import { Extent } from '@rapid-sdk/math';
@@ -416,7 +416,7 @@ export class RapidDataset {
     }
 
     result.conflation = structuredClone(this.conflation);
-    result.clean = { ...this.clean, leaveOut: [...this.clean.leaveOut] };
+    result.clean = { ...this.clean, leaveOut: [...this.clean.leaveOut], cutAt: [...this.clean.cutAt] };
 
     return result;
   }
@@ -929,15 +929,18 @@ export class RapidDataset {
         // For our purposes, we really want to work with them as single part features..
         // (A feature that Clean leaves out has none. It got its key first, so the others keep theirs.)
         const parts = cleanLeavesOut(leaveOut, feature.properties) ? [] : this._toSingleFeatures(feature);
-        for (let partIndex = 0; partIndex < parts.length; partIndex++) {
-          const part = geoCleanFeature(parts[partIndex], clean);
+        // A line may be cut where values for stretches of it change (`cutAt`): each piece is named by its stretch.
+        const pieces = parts.flatMap((part, partIndex) => cleanCutByStretch(part, clean.cutAt)
+          .map(piece => ({ ...piece, id: cleanPieceID(parts.length > 1 ? `${key}:${partIndex}` : key, piece.range) })));
+        for (const piece of pieces) {
+          const part = geoCleanFeature(piece.feature, clean);
           if (!part) continue;   // too small
 
           const extent = this._calcExtent(part);   // sanity check
           if (!isFinite(extent.min[0])) continue;  // invalid - no coordinates?
 
           const props: GeoJSONProps = {
-            id:         parts.length > 1 ? `${key}:${partIndex}` : key,
+            id:         piece.id,
             spatialID:  this.spatialID,
             serviceID:  this.serviceID,
             datasetID:  this.id,

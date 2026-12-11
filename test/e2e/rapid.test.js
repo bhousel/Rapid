@@ -211,7 +211,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     rules: ['highway in ["footway", "steps"]', 'building != null && building != "no"', null, null, null, null],
     joinEnds: true,
     joinCrossings: false,
-    clean: { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: ['highway == "steps"'] },
+    clean: { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: ['highway == "steps"'], cutAt: [] },
     numTransforms: 2
   });
 

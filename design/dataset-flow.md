@@ -276,6 +276,10 @@ Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`)
   every piece of a feature has all of its properties. When the conditions change, the source starts
   over (`VTSourceOptions.leaveOut`). For Overture's places in downtown Seattle,
   `double(confidence) < 0.7` and `operating_status == "permanently_closed"` leave out 6,760 of 21,679.
+- **Cutting lines by stretch** (`cutAt`, Dec 11 2026): fields that give values for stretches of a
+  line (Overture's `subclass_rules`) cut it into pieces, each named by its stretch, with only its own
+  values (see "Step 5" in [`transform.md`](transform.md)). A vector tile source cuts a line once it's
+  complete.
   Esri's and MapWithAI's data arrive through their services, and the step is locked for them. Esri's
   GeoJSON could be cleaned the same way where `EsriService` makes its `GeoJSONData`.
 - **Later, maybe:** points that repeat (the same address twice), lines that double back on themselves,

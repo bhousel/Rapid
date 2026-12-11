@@ -44,6 +44,8 @@ tile and prepares its features (`prepareVTFeatures`), which needs nothing but th
   `connector` points.
 - A feature that the dataset's Clean leaves out (`leaveOut`, conditions in CEL, see
   [`transform.md`](transform.md)) is left out. A change to the conditions starts the source over.
+  (Cutting lines by stretch, the other thing Clean does to tiles, is on the main thread, once a line
+  is assembled and complete: see `_assemble`.)
   (This brought CEL into the worker: its bundle went from 225 to 316 kB minified.)
 - Multi* features are split into their parts, each with its extent, and a part wholly in the tile's
   buffer is left out.

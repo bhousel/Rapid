@@ -21,6 +21,20 @@ export interface CleanSettings {
    * them is true is left out, `double(confidence) < 0.7` (see `design/transform.md`)
    */
   leaveOut: string[];
+  /**
+   * Fields that hold values for stretches of a line (lists of `{ value, between: [start, end] }`, as
+   * Overture's `subclass_rules` and `road_surface`): a line is cut where their stretches start and
+   * end, and each piece keeps only the values for its stretch (see `cleanCutByStretch`)
+   */
+  cutAt: string[];
+}
+
+/** A piece of a line that was cut by stretch: the feature, and the stretch of the line it covers */
+export interface CleanPiece {
+  /** The piece, with the values of the cut fields for its stretch */
+  feature: GeoJSON.Feature;
+  /** The stretch of the line it covers, as fractions of its length */
+  range: [number, number];
 }
 
 /** The settings that are numbers */
@@ -35,8 +49,12 @@ export const DEFAULT_CLEAN: Readonly<CleanSettings> = {
   // ODOT's sidewalk segments of a few centimeters kept coming up). 20 cm, and 400 cm² (20 cm by 20 cm).
   minLineMeters: 0.2,
   minAreaMeters: 0.04,
-  leaveOut: []
+  leaveOut: [],
+  cutAt: []
 };
+
+/** Cuts closer together than this along a line are one cut, in meters (a piece shorter than this is no piece) */
+const CUT_MIN_METERS = 0.5;
 
 const NUMBER_KEYS: CleanNumberKey[] = ['mergeMeters', 'minLineMeters', 'minAreaMeters'];
 
@@ -48,17 +66,18 @@ const NUMBER_KEYS: CleanNumberKey[] = ['mergeMeters', 'minLineMeters', 'minAreaM
  * @return Complete settings
  */
 export function cleanSettings(props?: Partial<CleanSettings> | null): CleanSettings {
-  const result = { ...DEFAULT_CLEAN, leaveOut: [] as string[] };
+  const result = { ...DEFAULT_CLEAN, leaveOut: [] as string[], cutAt: [] as string[] };
   for (const key of NUMBER_KEYS) {
     const val = props?.[key];
     if (typeof val === 'number' && isFinite(val) && val >= 0) {
       result[key] = val;
     }
   }
-  const leaveOut: unknown = props?.leaveOut;
-  if (Array.isArray(leaveOut)) {
-    result.leaveOut = leaveOut.filter(text => typeof text === 'string').map(text => text.trim()).filter(Boolean);
-  }
+  const texts = (val: unknown): string[] => Array.isArray(val)
+    ? val.filter(text => typeof text === 'string').map(text => text.trim()).filter(Boolean)
+    : [];
+  result.leaveOut = texts(props?.leaveOut);
+  result.cutAt = texts(props?.cutAt);
   return result;
 }
 
@@ -70,9 +89,178 @@ export function cleanSettings(props?: Partial<CleanSettings> | null): CleanSetti
  * @return `true` if they're the same
  */
 export function cleanSettingsEqual(a: CleanSettings, b: CleanSettings): boolean {
-  return NUMBER_KEYS.every(key => a[key] === b[key])
-    && a.leaveOut.length === b.leaveOut.length
-    && a.leaveOut.every((text, i) => text === b.leaveOut[i]);
+  const same = (x: string[], y: string[]): boolean => x.length === y.length && x.every((text, i) => text === y[i]);
+  return NUMBER_KEYS.every(key => a[key] === b[key]) && same(a.leaveOut, b.leaveOut) && same(a.cutAt, b.cutAt);
+}
+
+
+/**
+ * Returns the values of a field that holds values for stretches of a line: a list of objects, each
+ * with `between: [start, end]` (fractions of the line's length) if it holds for a stretch only. The
+ * list may be JSON text, as in vector tiles.
+ * @param value - The field's value
+ * @return The values, or `null` if it isn't such a list
+ */
+function stretchValues(value: unknown): Array<Record<string, unknown>> | null {
+  let list: unknown = value;
+  if (typeof value === 'string') {
+    if (value.charAt(0) !== '[') return null;
+    try {
+      list = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(list) || !list.length) return null;
+  if (!list.every(item => item && typeof item === 'object' && !Array.isArray(item))) return null;
+  return list as Array<Record<string, unknown>>;
+}
+
+
+/**
+ * Returns the stretch that a value holds for, or `undefined` if it holds for the whole line.
+ * @param item - One of a field's values for stretches
+ * @return The stretch, as fractions of the line's length
+ */
+function stretchOf(item: Record<string, unknown>): [number, number] | undefined {
+  const between = item.between;
+  if (!Array.isArray(between) || between.length !== 2) return undefined;
+  const [start, end] = between.map(Number);
+  return (isFinite(start) && isFinite(end) && start < end) ? [start, end] : undefined;
+}
+
+
+/**
+ * Returns the fields of some features that hold values for stretches of a line (see `cutAt`): a
+ * list in which a value has `between`.
+ * @param features - The features' properties
+ * @return The fields, in the order they're found
+ */
+export function cleanStretchFields(features: Iterable<Record<string, unknown> | null | undefined>): string[] {
+  const found = new Set<string>();
+  for (const properties of features) {
+    for (const [k, v] of Object.entries(properties ?? {})) {
+      if (found.has(k)) continue;
+      if (stretchValues(v)?.some(item => stretchOf(item))) found.add(k);
+    }
+  }
+  return [...found];
+}
+
+
+/**
+ * Cuts a line where the stretches of some of its fields start and end, so that each piece has one
+ * set of values: Overture's road segment that's a sidewalk for its first 10%, a crossing to 93%,
+ * then a sidewalk again (`subclass_rules`) becomes three pieces. Each piece's field holds the values
+ * for its stretch, without `between` (as JSON text), so a row of the data mapping reads it as for
+ * a whole line. Cuts closer together than half a meter are one.
+ * A feature that isn't a line, or has no stretches in those fields, is one piece: itself.
+ * @param feature - The feature (not modified)
+ * @param fields - The fields to cut at (see `CleanSettings.cutAt`)
+ * @return The pieces, in order along the line
+ */
+export function cleanCutByStretch(feature: GeoJSON.Feature, fields: string[]): CleanPiece[] {
+  const geometry = feature.geometry;
+  const properties = feature.properties ?? {};
+  const whole: CleanPiece[] = [{ feature: feature, range: [0, 1] }];
+  if (!fields.length || geometry?.type !== 'LineString') return whole;
+
+  // The values of each field, and where their stretches start and end
+  const valuesOf = new Map<string, Array<Record<string, unknown>>>();
+  const fractions = new Set<number>();
+  for (const field of fields) {
+    const values = stretchValues(properties[field]);
+    if (!values) continue;
+    valuesOf.set(field, values);
+    for (const item of values) {
+      const stretch = stretchOf(item);
+      if (!stretch) continue;
+      for (const f of stretch) {
+        if (f > 0 && f < 1) fractions.add(f);
+      }
+    }
+  }
+  if (!valuesOf.size) return whole;
+
+  // Where along the line each point is, in meters
+  const coords = geometry.coordinates as Vec2[];
+  const along: number[] = [0];
+  for (let i = 1; i < coords.length; i++) {
+    along.push(along[i - 1] + geoSphericalDistance(coords[i - 1], coords[i]));
+  }
+  const total = along.at(-1)!;
+  if (!(total > 0)) return whole;
+
+  // The cuts, without any closer than `CUT_MIN_METERS` to another or to an end
+  const cuts: number[] = [];
+  for (const f of [...fractions].sort((a, b) => a - b)) {
+    const meters = f * total;
+    if (meters < CUT_MIN_METERS || total - meters < CUT_MIN_METERS) continue;
+    if (cuts.length && (meters - cuts.at(-1)! * total) < CUT_MIN_METERS) continue;
+    cuts.push(f);
+  }
+
+  // The point at a fraction of the line's length, and the index of the segment it's on
+  const pointAt = (f: number): { point: Vec2; index: number } => {
+    const meters = f * total;
+    let i = 1;
+    while (i < coords.length - 1 && along[i] < meters) i++;
+    const span = along[i] - along[i - 1];
+    const t = span > 0 ? (meters - along[i - 1]) / span : 0;
+    const [a, b] = [coords[i - 1], coords[i]];
+    return { point: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], index: i };
+  };
+
+  const bounds = [0, ...cuts, 1];
+  const pieces: CleanPiece[] = [];
+  for (let p = 0; p < bounds.length - 1; p++) {
+    const [start, end] = [bounds[p], bounds[p + 1]];
+    const from = (start === 0) ? { point: coords[0], index: 1 } : pointAt(start);
+    const to = (end === 1) ? { point: coords.at(-1)!, index: coords.length - 1 } : pointAt(end);
+    const pieceCoords: Vec2[] = [];
+    for (const c of [from.point, ...coords.slice(from.index, to.index), to.point]) {
+      const last = pieceCoords.at(-1);
+      if (!last || last[0] !== c[0] || last[1] !== c[1]) pieceCoords.push(c);   // (a cut at a point)
+    }
+
+    // Each cut field holds the values for this stretch: those for the whole line, and those whose
+    // stretch holds the middle of this one.
+    const middle = (start + end) / 2;
+    const pieceProps: Record<string, unknown> = { ...properties };
+    for (const [field, values] of valuesOf) {
+      const kept = values
+        .filter(item => {
+          const stretch = stretchOf(item);
+          return !stretch || (stretch[0] <= middle && middle < stretch[1]);
+        })
+        .map(item => {
+          const copy = { ...item };
+          delete copy.between;
+          return copy;
+        });
+      pieceProps[field] = JSON.stringify(kept);
+    }
+
+    pieces.push({
+      feature: { ...feature, properties: pieceProps, geometry: { type: 'LineString', coordinates: pieceCoords } },
+      range: [start, end]
+    });
+  }
+  return pieces;
+}
+
+
+/**
+ * Returns the local ID of a piece of a line that was cut by stretch: the line's, with the stretch
+ * (`<id>@0.105-0.929`), as conflation names the pieces of a line (see `pieceID` in `ConflationSystem`).
+ * @param id - The line's local ID
+ * @param range - The stretch the piece covers, as fractions of the line's length
+ * @return The piece's local ID, or the line's if the piece is the whole line
+ */
+export function cleanPieceID(id: string, range: [number, number]): string {
+  if (range[0] === 0 && range[1] === 1) return id;
+  const fmt = (n: number): string => String(Math.round(n * 10000) / 10000);
+  return `${id}@${fmt(range[0])}-${fmt(range[1])}`;
 }
 
 

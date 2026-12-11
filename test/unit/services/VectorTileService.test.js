@@ -1184,6 +1184,52 @@ describe('VectorTileService', () => {
           }
         }
       });
+
+
+      it('a source that cuts lines by stretch cuts a line once it\'s complete, in any order', async () => {
+        const { A, B, C, z } = getRow();
+        const w = A.wgs84Extent.max[0] - A.wgs84Extent.min[0];
+        const west = A.wgs84Extent.min[0] + w * 0.3;
+        const east = C.wgs84Extent.max[0] - w * 0.3;
+        const lat = A.wgs84Extent.center()[1];
+        const rules = JSON.stringify([{ value: 'sidewalk', between: [0, 0.25] }, { value: 'crosswalk', between: [0.25, 1] }]);
+
+        for (const order of permutations([A, B, C])) {
+          await _service.resetAsync();
+          _source = await _service._getSourceAsync(TEMPLATE, undefined, { idField: 'id', cutAt: ['subclass_rules'] });
+          for (const [i, tile] of order.entries()) {
+            feed(tile, [ linePiece(tile, west, east, lat, 0.05, { id: GERS, subclass_rules: rules }) ]);
+            const data = cached(z);
+            if (i < order.length - 1) {
+              assert.isTrue(data.every(d => !d.id.includes('@')), 'not cut while it isn\'t complete');
+            } else {
+              assert.deepEqual(data.map(d => d.id).sort(), [`${GERS}@0-0.25`, `${GERS}@0.25-1`], `cut, loaded ${order.map(t => t.id).join(' ')}`);
+              const rulesOf = id => JSON.parse(data.find(d => d.id === id).props.geojson.properties.subclass_rules);
+              assert.deepEqual(rulesOf(`${GERS}@0-0.25`), [{ value: 'sidewalk' }]);
+              const lons = data.find(d => d.id === `${GERS}@0-0.25`).geoms.parts[0].orig.coords.map(c => c[0]);
+              assert.closeTo(Math.max(...lons) - Math.min(...lons), (east - west) * 0.25, (east - west) * 0.001);
+            }
+          }
+        }
+      });
+
+      it('cuts a line that a tile with no piece of it makes complete', async () => {
+        const { A, B, z } = getRow();
+        const w = A.wgs84Extent.max[0] - A.wgs84Extent.min[0];
+        const west = A.wgs84Extent.min[0] + w * 0.3;
+        const east = A.wgs84Extent.max[0];   // (it ends at the edge, so it may go on into B)
+        const lat = A.wgs84Extent.center()[1];
+        const rules = JSON.stringify([{ value: 'a', between: [0, 0.5] }, { value: 'b', between: [0.5, 1] }]);
+
+        await _service.resetAsync();
+        _source = await _service._getSourceAsync(TEMPLATE, undefined, { idField: 'id', cutAt: ['subclass_rules'] });
+        feed(A, [ linePiece(A, west, east, lat, 0, { id: GERS, subclass_rules: rules }) ]);
+        assert.deepEqual(cached(z).map(d => d.id), [GERS]);
+
+        _source.loaded.set(B.id, B);
+        _service._processVTResults(_source, B, []);
+        assert.deepEqual(cached(z).map(d => d.id).sort(), [`${GERS}@0-0.5`, `${GERS}@0.5-1`]);
+      });
     });
 
 

@@ -112,10 +112,10 @@ describe('RapidDataset', () => {
 
     it('includes the clean settings, and a definition that leaves them out gets the defaults', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'clean-test', clean: { minLineMeters: 0.5 } });
-      assert.deepEqual(ds.clean, { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: [] });
+      assert.deepEqual(ds.clean, { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: [], cutAt: [] });
       const restored = Rapid.RapidDataset.fromJSON(context, ds.toJSON());
       assert.deepEqual(restored.clean, ds.clean);
-      assert.deepEqual(new Rapid.RapidDataset(context, { id: 'no-clean' }).clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [] });
+      assert.deepEqual(new Rapid.RapidDataset(context, { id: 'no-clean' }).clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [], cutAt: [] });
     });
   });
 
@@ -317,6 +317,15 @@ describe('RapidDataset', () => {
       assert.deepEqual(kept.map(d => d.properties.name).sort(), ['b', 'c']);
       assert.strictEqual(idOf(kept, 'b'), idOf(all, 'b'));
       assert.strictEqual(idOf(kept, 'c'), idOf(all, 'c'));
+    });
+
+    it('cuts a line where the values of a field for stretches of it change, and names each piece by its stretch', async () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'cut', idField: 'GID' });
+      ds.clean = Rapid.cleanSettings({ cutAt: ['subclass_rules'] });
+      const rules = [{ value: 'sidewalk', between: [0, 0.4] }, { value: 'crosswalk', between: [0.4, 1] }];
+      const data = await load(ds, [line(0, { GID: 'g1', subclass_rules: rules })]);
+      assert.deepEqual(data.map(d => d.dataID).sort(), ['cut:g1@0-0.4', 'cut:g1@0.4-1']);
+      assert.deepEqual(JSON.parse(data.find(d => d.id === 'g1@0-0.4').properties.subclass_rules), [{ value: 'sidewalk' }]);
     });
 
     it('a part keeps its number when another part is left out', async () => {

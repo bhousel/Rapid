@@ -1,5 +1,6 @@
 import * as Polyclip from 'polyclip-ts';
 import { AbstractSystem } from '../core/AbstractSystem.ts';
+import { cleanCutByStretch, cleanPieceID } from '../geo/clean.ts';
 import { Extent, Tiler, projWgs84ToWorld, projWorldToWgs84, vecEqual, WORLD_SIZE } from '@rapid-sdk/math';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
 import { utilHashcode } from '@rapid-sdk/util';
@@ -109,6 +110,11 @@ export interface VTSourceOptions {
    * When they change, the source is loaded again.
    */
   leaveOut?: string[];
+  /**
+   * Fields that hold values for stretches of a line, where a line is cut once it's complete (a
+   * dataset's Clean, see `CleanSettings.cutAt`). When they change, the source is loaded again.
+   */
+  cutAt?: string[];
 }
 
 /** Source for vector tile data */
@@ -125,6 +131,8 @@ export interface VTSource {
   topZoom?: number;
   /** Conditions that leave features out, in CEL (see `VTSourceOptions`) */
   leaveOut: string[];
+  /** Fields that hold values for stretches of a line, where a complete line is cut (see `VTSourceOptions`) */
+  cutAt: string[];
   /** Human-readable name for this source (hostname or filename) */
   displayName: string;
   /** URL template for fetching vector tiles (contains {x}, {y}, {z} placeholders) */
@@ -367,9 +375,10 @@ export class VectorTileService extends AbstractSystem {
     let source = this._sources.get(template);
 
     // Features that were left out by other conditions may be wanted now, and features that are
-    // here may not: start the source over.
+    // here may not, or be cut otherwise: start the source over.
     const leaveOut = options.leaveOut ?? [];
-    if (source && JSON.stringify(source.leaveOut) !== JSON.stringify(leaveOut)) {
+    const cutAt = options.cutAt ?? [];
+    if (source && JSON.stringify([source.leaveOut, source.cutAt]) !== JSON.stringify([leaveOut, cutAt])) {
       network.abortMatching(id => id.startsWith(`vt-${source!.id}-`));
       this._sources.delete(template);
       source = undefined;
@@ -386,6 +395,7 @@ export class VectorTileService extends AbstractSystem {
         idField:           options.idField,
         topZoom:           options.topZoom,
         leaveOut:          [...leaveOut],
+        cutAt:             [...cutAt],
         displayName:       hostname,
         template:          template,
         tiler:             (new Tiler().tileSize(512) as Tiler).margin(1) as Tiler,
@@ -900,18 +910,34 @@ export class VectorTileService extends AbstractSystem {
     cache.waiting.delete(tile.id);
 
     const updated: GeoJSONData[] = [];
+    const toRemoveIDs: DataID[] = [];
     for (const assembleID of waiting) {
       if (assembledIDs.has(assembleID)) continue;
       const byTile = cache.pieces.get(assembleID);
       if (!byTile) continue;
 
+      // A line of a source that cuts lines by stretch is cut once it's complete: assemble it again.
       const missing = this._missingTiles(source, byTile);
+      if (!missing.length && source.cutAt.length) {
+        const assembled = this._assemble(source, assembleID, byTile);
+        const localIDs = assembled.map(d => d.id);
+        for (const oldID of cache.assembled.get(assembleID) ?? []) {
+          if (!localIDs.includes(oldID)) toRemoveIDs.push(oldID);
+        }
+        cache.assembled.set(assembleID, localIDs);
+        updated.push(...assembled);
+        continue;
+      }
+
       for (const localID of cache.assembled.get(assembleID) ?? []) {
         const d = spatial.getItem<GeoJSONData>(cache.spatialID, localID);
         if (d) updated.push(d.update({ missingTileIDs: missing.length ? missing : undefined }));
       }
     }
 
+    if (toRemoveIDs.length) {
+      spatial.removeItems(cache.spatialID, toRemoveIDs);
+    }
     if (updated.length) {
       spatial.replaceData(cache.spatialID, updated);
     }
@@ -941,12 +967,41 @@ export class VectorTileService extends AbstractSystem {
    * parts in order of their extents, and a feature in one part gets the stable ID.
    * Each part says which tiles the feature may go on into that aren't loaded yet (`missingTileIDs`):
    * until they are, it isn't complete.
+   * A line of a source that cuts lines by stretch (`cutAt`) is cut once it's complete: the stretches
+   * are fractions of the whole line's length. Each piece is named by its stretch
+   * (`${stableID}@0.105-0.929`, see `cleanCutByStretch`).
+   * @param  source     - the vector tile source
+   * @param  stableID   - the feature's stable ID
+   * @param  byTile     - the feature's pieces, by the tile that holds them
+   * @return the feature, as one `GeoJSONData` for each of its parts (or pieces)
+   */
+  protected _assemble(source: VTSource, stableID: string, byTile: Map<TileID, VTPieces>): GeoJSONData[] {
+    const context = this.context;
+    const assembled = this._assembleParts(source, stableID, byTile);
+
+    const line = assembled[0];
+    if (!source.cutAt.length || assembled.length !== 1 || line.props.missingTileIDs) return assembled;
+    const geojson = line.asGeoJSON() as GeoJSON.Feature;
+    if (geojson.geometry?.type !== 'LineString') return assembled;
+
+    const pieces = cleanCutByStretch(geojson, source.cutAt);
+    if (pieces.length < 2) return assembled;
+    return pieces.map(piece => new GeoJSONData(context, {
+      ...line.props,
+      id: cleanPieceID(stableID, piece.range),
+      geojson: piece.feature
+    }, true));   // (adopts the piece: it was just made)
+  }
+
+
+  /**
+   * Assembles a feature's parts from its pieces (see `_assemble`), before it's cut by stretch.
    * @param  source     - the vector tile source
    * @param  stableID   - the feature's stable ID
    * @param  byTile     - the feature's pieces, by the tile that holds them
    * @return the feature, as one `GeoJSONData` for each of its parts
    */
-  protected _assemble(source: VTSource, stableID: string, byTile: Map<TileID, VTPieces>): GeoJSONData[] {
+  protected _assembleParts(source: VTSource, stableID: string, byTile: Map<TileID, VTPieces>): GeoJSONData[] {
     const context = this.context;
 
     // The properties come from the piece in the lowest tile ID, so they don't depend on the order either.

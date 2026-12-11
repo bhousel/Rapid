@@ -1785,13 +1785,14 @@
         "heading": "Clean",
         "about": "Fix issues with the data before anything else sees it. Changing these settings loads the data again. What you have already accepted or ignored is kept.",
         "locked": "This step is not available because this dataset is provided by {name}. Rapid only cleans data that it loads from a file or a URL.",
-        "tiles": "This dataset comes in tiles, so only the conditions below apply: the shapes in tiles are cut at the tiles' edges, so they aren't cleaned.",
+        "tiles": "This dataset comes in tiles, so only leaving features out and cutting lines apply: the shapes in tiles are cut at the tiles' edges, so they aren't cleaned.",
         "summary": {
           "unavailable": "Not available",
           "off": "Off",
           "merge": "Merges points",
           "leave_out": "Drops small ones",
           "drops": "Drops some",
+          "cuts": "Cuts lines",
           "both": "Merges, drops"
         },
         "fields": {
@@ -1814,6 +1815,12 @@
           "add": "Add a Condition",
           "count": "{n} of the {total} loaded now",
           "help": "A feature is left out if any of these is true for its source fields, such as double(confidence) < 0.7 or operating_status == \"permanently_closed\". They're written in CEL, like the Transform step's f(x), and a field the feature doesn't have is null. The count is of the features loaded now: a feature that a condition left out already isn't loaded."
+        },
+        "cut_at": {
+          "label": "Cut lines at the stretches of",
+          "placeholder": "Fields, separated by commas",
+          "found": "Fields in the loaded data that have values for stretches of a line:",
+          "help": "Some data gives a value for a stretch of a line, as a fraction of its length, like Overture's subclass_rules: [{\"value\": \"sidewalk\", \"between\": [0, 0.1]}, {\"value\": \"crosswalk\", \"between\": [0.1, 0.9]}, ...]. A line is cut where the stretches of these fields start and end, and each piece keeps only the values for its stretch, without between, so the Transform step can read them like subclass_rules[0].value. A line from tiles is cut once all of its tiles are loaded."
         }
       },
       "transform": {
