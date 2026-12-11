@@ -164,47 +164,7 @@ export abstract class UiRapidDatasetStep extends EventEmitter {
    * @param stringIDs - For each term, the string that holds its `term` and its `help`
    */
   protected _renderHelp($parent: D3Selection, className: string, stringIDs: string[]): void {
-    const context = this.context;
-    const l10n = context.systems.l10n!;
-
-    let $help: D3Selection = $parent.selectAll(`.${className}`)
-      .data([0]);
-
-    // enter
-    const $$help: D3EnterSelection = $help
-      .enter()
-      .append('dl')
-      .attr('class', `step-help ${className}`);
-
-    // update
-    $help = $help.merge($$help);
-
-    let $items: D3Selection = $help.selectAll('.step-help-item')
-      .data(stringIDs, (d: string) => d);
-
-    // exit
-    $items.exit()
-      .remove();
-
-    // enter
-    const $$items: D3EnterSelection = $items
-      .enter()
-      .append('div')
-      .attr('class', 'step-help-item');
-
-    $$items
-      .append('dt');
-
-    $$items
-      .append('dd');
-
-    // update
-    $items = $items.merge($$items).order();
-
-    $items.select('dt')
-      .text((d: string) => l10n.t(`${d}.term`));
-    $items.select('dd')
-      .text((d: string) => l10n.t(`${d}.help`));
+    rapidRenderHelp(this.context, $parent, className, stringIDs);
   }
 
 
@@ -253,4 +213,57 @@ export function rapidServiceName(context: Context, serviceID: ServiceID): string
   );
 
   return l10n?.t(stringID) || serviceID;
+}
+
+
+/**
+ * Renders a list of short explanations: one for each of the things that need one (the columns of
+ * a table, the choices of a field). Each is a term and what it means. The steps of the Dataset
+ * Settings screen use it, and so do the editors that open on top of it.
+ * @param context - Global shared application context
+ * @param $parent - Parent D3Selection that this content should render itself into
+ * @param className - A class for the list, which tells one list from another
+ * @param stringIDs - For each term, the string that holds its `term` and its `help`
+ */
+export function rapidRenderHelp(context: Context, $parent: D3Selection, className: string, stringIDs: string[]): void {
+  const l10n = context.systems.l10n!;
+
+  let $help: D3Selection = $parent.selectAll(`.${className}`)
+    .data([0]);
+
+  // enter
+  const $$help: D3EnterSelection = $help
+    .enter()
+    .append('dl')
+    .attr('class', `step-help ${className}`);
+
+  // update
+  $help = $help.merge($$help);
+
+  let $items: D3Selection = $help.selectAll('.step-help-item')
+    .data(stringIDs, (d: string) => d);
+
+  // exit
+  $items.exit()
+    .remove();
+
+  // enter
+  const $$items: D3EnterSelection = $items
+    .enter()
+    .append('div')
+    .attr('class', 'step-help-item');
+
+  $$items
+    .append('dt');
+
+  $$items
+    .append('dd');
+
+  // update
+  $items = $items.merge($$items).order();
+
+  $items.select('dt')
+    .text((d: string) => l10n.t(`${d}.term`));
+  $items.select('dd')
+    .text((d: string) => l10n.t(`${d}.help`));
 }

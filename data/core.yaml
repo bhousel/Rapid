@@ -1488,62 +1488,106 @@ en:
     transform:
       heading: Transform
       about: "Convert the attributes of this data into OpenStreetMap tags. The steps after this one use the target tags, not the source attributes. These will be the tags that the feature gets when you add it to the map."
+      intro: "Sources lists the fields of the loaded data, with their values in one feature. Rules turn them into tags, in order. Preview shows the tags that come out for that feature. Point at a field, a rule or a tag to see how they connect."
       locked: This step is locked because this dataset is provided by {name}.
-      is_missing: There is no transform for this dataset. Rapid can still show the data, but you will not be able to accept it.
+      is_missing: There are no rules for this dataset. Rapid can still show the data, but you will not be able to accept it.
       add_transform:  "To get started, you can:"
-      default_transform: Copy every attribute as-is (for source data that already uses OpenStreetMap tags).
-      one_by_one: "Or add a row for each attribute that you want to keep: with Add a Row, or with + beside a field in the list of fields below."
-      is_default: This transform copies every attribute as-is. This is the default setting for source data that already uses OpenStreetMap's tags.
-      add_more: Add a Row
+      default_transform: Copy every field as it is (for source data that already uses OpenStreetMap tags).
+      for_each_field: Make a rule for each field, which copies it to a tag of the same name. Then change or delete each rule.
+      one_by_one: "Or add rules one at a time: with Add a Rule, or with + beside a field in Sources."
+      is_default: These rules copy every field as it is. This is the default setting for source data that already uses OpenStreetMap's tags.
+      add_more: Add a Rule
       add_copy_all: Copy the Rest
       remove_all: Remove All
       summary:    # the line under Transform in the flow chart
         none: Not set up
         default: Copies everything
         rows:
-          one: "{n} row"
-          other: "{n} rows"
-      sample:
-        label: "Results are for feature {n} of the {total} loaded."
-        label_some: "Results are for feature {n} of the first {total} of the {loaded} loaded."
-        no_data: No data is loaded yet. To see what each row gives a feature, move the map to where this dataset has data.
+          one: "{n} rule"
+          other: "{n} rules"
+      sources:
+        heading: Sources
+        sample: "{n} of {total}"
+        sample_some: "The first {total} of the {loaded} loaded features"
         previous: The feature before
         next: The feature after
+        header:
+          name: Field
+          name_title: "Each field's value in the feature shown, which Preview shows the tags of"
+          count: Features
+          used: Rules
+        no_data: No data is loaded yet.
+        loading: Loading data…
+        failed: The data couldn't be loaded.
+        load: Load some data
+        group:
+          one: "{…} {n} field"
+          other: "{…} {n} fields"
+        list:
+          one: "[…] {n} item"
+          other: "[…] {n} items"
+        count: "In {n} of {total} features"
+        absent: The feature shown doesn't have it.
+        read_by: "Read by rule {rules}"
+        copied: copied
+        copied_title: Copied by the rule that copies the rest
+        left_out: "No rule reads it: it's left out"
+        add: Add a rule for this field
+        make_table: Make a lookup table of this field's values, and a rule that gives their tags
+      rules:
+        heading: Rules
+      preview:
+        heading: Preview
+        no_data: No data is loaded yet.
+        nothing: (no tags)
+        from_rule: "From rule {order}"
+        problem: "Rule {order}: {error}"
       fields:
         order:
-          label: Order
+          label: "#"
         sources:
-          label: Source Fields
+          label: Source
         value:
-          label: f(x)
+          label: Rule
           placeholder: "A field, or an expression"
         target:
-          label: Target Tag
+          label: Target
           placeholder: (a group of tags)
-        result:
-          label: Result
       copy_all_row:
-        sources: Every field that no other row reads
-        value: Copied as it is
+        sources: Every field that no other rule reads
+        button: copy
+        value: Copies each field as it is
         target: (the same names)
       result:
         nothing: (no tag)
         missing: "(no tag: this feature has no {field})"
-        count: "{given} of {total}"
-        title: How many of the loaded features this row gives a tag to
-      data_fields:
-        heading: Fields in the Loaded Data
-        about: "The fields that the loaded features have (of the first {n}). For a field that holds a group of values, each of them is listed too, by its path. Use them in an f(x) by name, add a row for one with +, or make a table of its values with the table button."
-        path: Field
-        example: Example
-        count: Features
-        rows: Rows
-        copied: copied
-        left_out: left out
-        add: Add a row for this field
-        make_table: Make a table of this field's values, and a row that gives their tags
+        count: "Gives a tag to {given} of {total} features"
+      rule:
+        heading: "Rule {order}"
+        heading_new: A New Rule
+        empty: (no value yet)
+        value: Rule Definition
+        target: Target Tag
+        result: Result
+        fields: "Fields (click to add to the Rule Definition)"
+        count: "That's for feature {n}. The rule gives a tag to {given} of {total} features."
+        close: Close
       tables:
-        heading: "Table: {id}"
+        list_heading: Lookup Tables
+        list_about: "A lookup table gives a group of tags for each value of a field. A rule uses one like this: lookup(\"road_types\", road_type). Tables are shared: every dataset's rules can use them."
+        list:
+          id: Table
+          values: Values
+          used: Used By
+          missing: (no table yet)
+          edit: Edit this table
+          view: See this table
+          delete: Delete this table
+        add_table: Add a Lookup Table
+        this_dataset: this dataset
+        heading: "Lookup Table: {id}"
+        name: Name
+        done: Done
         about: "The tags that each value gives, and how many of the loaded features have it. Write one tag to a line, like highway=footway."
         no_table: There is no table by this name yet. Add a value to make one.
         also_used: "Other datasets use this table too, and a change to it changes them: {names}."
@@ -1558,23 +1602,14 @@ en:
           other: "Add the {n} Values That Are Missing"
       help:
         value:
-          term: f(x)
-          help: "An expression that computes the target tag's value from the source fields: a field (SURFACE), a value in quotes (\"footway\"), or a formula (string(round(double(width_ft) * 0.3048, 1))). A field with characters other than letters, digits and _ in its name is written like fields[\"addr:street\"]. Expressions are written in CEL, the Common Expression Language. If an expression fails for a feature (the feature doesn't have the field), the row gives that feature no tag."
+          term: Rule Definition
+          help: "An expression that computes the target tag's value from the source fields: a field (SURFACE), a value in quotes (\"footway\"), or a formula (string(round(double(width_ft) * 0.3048, 1))). A field with characters other than letters, digits and _ in its name is written like fields[\"addr:street\"]. Expressions are written in CEL, the Common Expression Language. If an expression fails for a feature (the feature doesn't have the field), the rule gives that feature no tag."
         group:
           term: No target tag
           help: "The f(x) gives a group of tags, as a map: road_type == \"3\" ? {\"highway\": \"footway\", \"footway\": \"sidewalk\"} : {}"
-        copy_all:
-          term: Copy the rest
-          help: "A row that copies every source field that no other row reads, as it is."
-        order:
-          term: Order
-          help: "Rows are applied in order. A later row can override a tag that an earlier one set."
-        result:
-          term: Result
-          help: "What the row gives the feature shown, and how many of the loaded features it gives a tag to."
         lookup:
           term: lookup()
-          help: "lookup(\"road_types\", road_type) gives the tags that a table lists for the feature's road_type. To make a table of a field's values, use the table button beside the field in the list of fields."
+          help: "lookup(\"road_types\", road_type) gives the tags that a lookup table lists for the feature's road_type. To make a table of a field's values, use the table button beside the field in Sources."
     match:
       heading: Match
       about: "Compare the incoming data against what is already on the map, to tell what is new from what is already mapped. Lines will be tested along their length and cut into new or already mapped sections."

@@ -1,0 +1,638 @@
+import { EventEmitter } from 'tseep/lib/ee-safe';
+import { Expression } from '../lib/Expression.ts';
+import { RapidLookupTable } from '../lib/RapidLookupTable.ts';
+import { uiIcon } from './icon.ts';
+import { UiModal } from './UiModal.ts';
+import { utilNoAuto } from '../util/index.ts';
+
+import type { Context } from '../Context.ts';
+import type { D3EnterSelection, D3Selection } from 'd3-selection';
+
+
+/** What the editor needs to know about the screen under it */
+export interface LookupTableEditorOptions {
+  /** `true` if the tables can't be changed (they can still be read) */
+  isLocked: boolean;
+  /** Why they can't be changed, localized, or `null` */
+  lockedNote: string | null;
+  /** How many of the loaded features look up each value of a table */
+  countValues: (tableID: TableID) => Map<string, number>;
+  /** The names of the other datasets that use a table */
+  usersOf: (tableID: TableID) => string[];
+}
+
+
+// How many values a table gets from the loaded features at once
+const MAX_TABLE_VALUES = 200;
+
+
+/**
+ * Returns a group of tags as text, one to a line: `key=value`.
+ * @param  tags - The tags
+ * @return The text
+ */
+function tagsToText(tags: Record<string, string>): string {
+  return Object.entries(tags).map(([k, v]) => `${k}=${v}`).join('\n');
+}
+
+
+/**
+ * Reads a group of tags from text, one to a line: `key=value`. Empty lines are skipped.
+ * @param  text - The text
+ * @return The tags, or `null` if a line isn't a tag (it has no `=`, or no key or value)
+ */
+function textToTags(text: string): Record<string, string> | null {
+  const tags: Record<string, string> = {};
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    const i = line.indexOf('=');
+    const k = line.slice(0, i).trim();
+    const v = line.slice(i + 1).trim();
+    if (i < 1 || !k || !v) return null;
+    tags[k] = v;
+  }
+  return tags;
+}
+
+
+/**
+ * `UiRapidLookupTableEditor` is where a lookup table is changed, on top of the Dataset Settings
+ * screen: its values, the tags each gives, and how many of the loaded features have each (see
+ * `RapidLookupTable` and `UiRapidDatasetTransform`). A table made on the screen can be renamed
+ * until it's saved.
+ *
+ * It keeps the changes to the tables, made in it or on the screen under it, until they're saved
+ * (Dataset Settings saves them on OK): copies of the tables that were changed or made, and which
+ * of the user's tables were deleted.
+ *
+ * Events available:
+ * - `change`:  Fires when a table was changed
+ * - `rename`:  Fires when a new table was renamed, with its old ID and its new one
+ */
+export class UiRapidLookupTableEditor extends EventEmitter {
+  public context: Context;
+  public Modal: UiModal | null;
+
+  /** Copies of the tables that were changed or made, by their ID, until they're saved */
+  public readonly tables: Map<TableID, RapidLookupTable>;
+  /** The tables made here, which haven't been saved yet (they can still be renamed) */
+  protected _newTables: Set<TableID>;
+  /** The user's tables that were deleted, until that's saved */
+  protected _deletedTables: Set<TableID>;
+  /** The text of a value's tags that can't be read yet, by `${tableID}\n${value}` (it's kept as typed) */
+  protected _badTags: Map<string, string>;
+  /** The table the editor is open for */
+  protected _tableID: TableID | null;
+  /** What the editor needs to know about the screen under it, while it's open */
+  protected _options: LookupTableEditorOptions | null;
+
+
+  /**
+   * @param context - Global shared application context
+   */
+  public constructor(context: Context) {
+    super();
+    this.context = context;
+    this.Modal = null;
+    this.tables = new Map<TableID, RapidLookupTable>();
+    this._newTables = new Set<TableID>();
+    this._deletedTables = new Set<TableID>();
+    this._badTags = new Map<string, string>();
+    this._tableID = null;
+    this._options = null;
+
+    this.close = this.close.bind(this);
+  }
+
+
+  /**
+   * Forgets the changes, and closes the editor.
+   */
+  public reset(): void {
+    this.tables.clear();
+    this._newTables.clear();
+    this._deletedTables.clear();
+    this._badTags.clear();
+    this.close();
+  }
+
+
+  /**
+   * @return `true` if the tags of every value can be read
+   */
+  public get isOk(): boolean {
+    return !this._badTags.size;
+  }
+
+
+  /**
+   * @return `true` if the editor is open
+   */
+  public get isShown(): boolean {
+    return !!this.Modal?.isShown;
+  }
+
+
+  /**
+   * Returns the tables that were changed or made, to save.
+   * @return The tables (without a value that isn't filled in)
+   */
+  public changedTables(): RapidLookupTable[] {
+    return [...this.tables.values()].map(table => new RapidLookupTable(table.id, [...table.rows].filter(([value]) => value !== '')));
+  }
+
+
+  /**
+   * Returns the user's tables that were deleted, to delete.
+   * @return Their IDs
+   */
+  public deletedTableIDs(): TableID[] {
+    return [...this._deletedTables].filter(tableID => !this.tables.has(tableID));
+  }
+
+
+  /**
+   * Returns a table as it is now: the copy being changed, or the saved one.
+   * @param  tableID - The table
+   * @return The table, or `undefined` if there's no such table (or it was deleted)
+   */
+  public table(tableID: TableID): RapidLookupTable | undefined {
+    const context = this.context;
+    const rapid = context.systems.rapid;   // (not on every screen in the tests)
+
+    const table = this.tables.get(tableID);
+    if (table) return table;
+    if (this._deletedTables.has(tableID)) return undefined;
+    return rapid?.tables.get(tableID);
+  }
+
+
+  /**
+   * Returns `true` if a table was made here, and isn't saved yet.
+   * @param  tableID - The table
+   * @return `true` if it's new
+   */
+  public isNew(tableID: TableID): boolean {
+    return this._newTables.has(tableID);
+  }
+
+
+  /**
+   * Returns `true` if a table can be deleted: one made here, or one of the user's own.
+   * @param  tableID - The table
+   * @return `true` if it can be deleted
+   */
+  public canDelete(tableID: TableID): boolean {
+    const context = this.context;
+    const rapid = context.systems.rapid;
+
+    return !!this.table(tableID) && (this._newTables.has(tableID) || !!rapid?.isUserTable(tableID));
+  }
+
+
+  /**
+   * Adds a table made here.
+   * @param table - The table
+   */
+  public addTable(table: RapidLookupTable): void {
+    this.tables.set(table.id, table);
+    this._newTables.add(table.id);
+    this._deletedTables.delete(table.id);
+  }
+
+
+  /**
+   * Deletes a table: one made here is forgotten, and one of the user's is deleted when the changes
+   * are saved.
+   * @param tableID - The table
+   */
+  public deleteTable(tableID: TableID): void {
+    this.tables.delete(tableID);
+    if (!this._newTables.delete(tableID)) {
+      this._deletedTables.add(tableID);
+    }
+    for (const key of [...this._badTags.keys()]) {
+      if (key.startsWith(`${tableID}\n`)) this._badTags.delete(key);
+    }
+  }
+
+
+  /**
+   * Returns the copy of a table that is changed here, made from the saved one the first time it's
+   * asked for (or made empty, if there's no such table).
+   * @param  tableID - The table
+   * @return The copy
+   */
+  public editTable(tableID: TableID): RapidLookupTable {
+    let table = this.tables.get(tableID);
+    if (!table) {
+      const saved = this.table(tableID);
+      table = new RapidLookupTable(tableID, saved ? structuredClone([...saved.rows]) : []);
+      this.tables.set(tableID, table);
+      this._deletedTables.delete(tableID);
+    }
+    return table;
+  }
+
+
+  /**
+   * Renames a table made here (before it's saved). Emits `rename`, so that the rules that look up
+   * in it can be renamed too.
+   * @param  oldID - The table's ID
+   * @param  newID - Its new ID
+   * @return `true` if it was renamed (the new ID is a good one, and no other table has it)
+   */
+  public rename(oldID: TableID, newID: TableID): boolean {
+    if (!newID || newID === oldID || !Expression.isIdentifier(newID) || this.table(newID)) return false;
+    const table = this.tables.get(oldID);
+    if (!table || !this._newTables.has(oldID)) return false;
+
+    this.tables.delete(oldID);
+    this.tables.set(newID, new RapidLookupTable(newID, table.rows));
+    this._newTables.delete(oldID);
+    this._newTables.add(newID);
+
+    for (const key of [...this._badTags.keys()]) {
+      if (!key.startsWith(`${oldID}\n`)) continue;
+      this._badTags.set(`${newID}\n${key.slice(oldID.length + 1)}`, this._badTags.get(key)!);
+      this._badTags.delete(key);
+    }
+    if (this._tableID === oldID) this._tableID = newID;
+
+    this.emit('rename', oldID, newID);
+    return true;
+  }
+
+
+  /**
+   * Opens the editor for a table (or shows another table in it, if it's open).
+   * @param tableID - The table
+   * @param options - What the editor needs to know about the screen under it
+   */
+  public show(tableID: TableID, options: LookupTableEditorOptions): void {
+    const context = this.context;
+
+    this._tableID = tableID;
+    this._options = options;
+    if (!this.isShown) {
+      this.Modal = new UiModal(context).show();
+      this.Modal.$modal!
+        .attr('class', 'modal rapid-modal scroll-middle modal-transform-table');
+
+      this.Modal.once('close', () => {
+        this.Modal = null;
+        this._tableID = null;
+        this._options = null;
+      });
+    }
+    this.render();
+  }
+
+
+  /**
+   * Shows what changed on the screen under the editor.
+   * @param options - What the editor needs to know about it now
+   */
+  public update(options: LookupTableEditorOptions): void {
+    if (!this.isShown) return;
+    this._options = options;
+    this.render();
+  }
+
+
+  /**
+   * Closes the editor. (Its changes are kept until they're saved, or `reset`.)
+   */
+  public close(): void {
+    this.Modal?.close();
+  }
+
+
+  /**
+   * Renders the editor, if it's open: the table's name (which can be changed until it's saved), its
+   * values and their tags, and a Done button.
+   * (It renders into its own modal, which `show` makes.)
+   */
+  public render(): void {
+    const tableID = this._tableID;
+    const options = this._options;
+    const $content: D3Selection | null | undefined = this.Modal?.$content;
+    if (!tableID || !options || !$content) return;
+
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const prefix = 'rapid_dataset_settings.transform.tables';  // prefix for text strings
+
+    /* Heading */
+    let $heading: D3Selection = $content.selectAll('.modal-heading')
+      .data([0]);
+
+    const $$heading: D3EnterSelection = $heading
+      .enter()
+      .append('div')
+      .attr('class', 'modal-section modal-heading');
+
+    $$heading
+      .append('h1')
+      .attr('class', 'modal-heading-text');
+
+    $heading = $heading.merge($$heading);
+
+    $heading.select('.modal-heading-text')
+      .text(l10n.t(`${prefix}.heading`, { id: tableID }));
+
+    /* Body */
+    let $body: D3Selection = $content.selectAll('.table-body')
+      .data([0]);
+
+    const $$body: D3EnterSelection = $body
+      .enter()
+      .append('div')
+      .attr('class', 'modal-section modal-scroll table-body');
+
+    $$body
+      .append('div')
+      .attr('class', 'step-note table-locked');
+
+    const $$name: D3EnterSelection = $$body
+      .append('div')
+      .attr('class', 'table-name-row');
+
+    $$name
+      .append('label')
+      .attr('class', 'rule-label table-name-label');
+
+    $$name
+      .append('input')
+      .attr('class', 'field-input table-name')
+      .call(utilNoAuto)
+      .on('change', (e: Event) => {
+        const oldID = this._tableID;
+        const newID = ((e.currentTarget as HTMLInputElement).value).trim();
+        if (oldID && this.rename(oldID, newID)) {
+          $content.selectAll('.transform-lookup').remove();   // (its rows are keyed by the old table)
+        }
+        this.emit('change');
+      });
+
+    $body = $body.merge($$body);
+
+    $body.select('.table-locked')
+      .classed('hide', !options.lockedNote)
+      .text(options.lockedNote ?? '');
+    $body.select('.table-name-row')
+      .classed('hide', !this.isNew(tableID));
+    $body.select('.table-name-label')
+      .text(l10n.t(`${prefix}.name`));
+    $body.select('.table-name')
+      .property('value', tableID);
+
+    this._renderTable($body, tableID, options);
+
+    /* Buttons */
+    let $buttons: D3Selection = $content.selectAll('.modal-section.buttons')
+      .data([0]);
+
+    const $$buttons: D3EnterSelection = $buttons
+      .enter()
+      .append('div')
+      .attr('class', 'modal-section buttons');
+
+    $$buttons
+      .append('button')
+      .attr('class', 'button ok-button action')
+      .on('click', this.close);
+
+    $buttons = $buttons.merge($$buttons);
+
+    $buttons.select('.ok-button')
+      .text(l10n.t(`${prefix}.done`));
+  }
+
+
+  /**
+   * Renders a table's values and the tags each gives, and how many of the loaded features have
+   * each value. A value's tags are written one to a line, `key=value`.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   * @param tableID - The table
+   * @param options - What the editor needs to know about the screen under it
+   */
+  protected _renderTable($parent: D3Selection, tableID: TableID, options: LookupTableEditorOptions): void {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const prefix = 'rapid_dataset_settings.transform.tables';  // prefix for text strings
+    const isLocked = options.isLocked;
+
+    let $table: D3Selection = $parent.selectAll('.transform-lookup')
+      .data([tableID], (d: TableID) => d);
+
+    // exit
+    $table.exit()
+      .remove();
+
+    // enter
+    const $$table: D3EnterSelection = $table
+      .enter()
+      .append('div')
+      .attr('class', 'transform-lookup');
+
+    $$table
+      .append('p')
+      .attr('class', 'transform-lookup-about');
+
+    const $$grid: D3EnterSelection = $$table
+      .append('table')
+      .attr('class', 'transform-lookup-table');
+
+    const $$headRow: D3EnterSelection = $$grid
+      .append('thead')
+      .append('tr');
+
+    for (const column of ['value', 'tags', 'count']) {
+      $$headRow
+        .append('th')
+        .attr('class', `lookup-${column}`);
+    }
+    $$headRow
+      .append('th')
+      .attr('class', 'lookup-actions shrink');
+
+    $$grid
+      .append('tbody');
+
+    const $$footer: D3EnterSelection = $$grid
+      .append('tfoot')
+      .append('tr')
+      .append('td')
+      .attr('colspan', '9999');
+
+    $$footer
+      .append('button')
+      .attr('class', 'minor lookup-add-value')
+      .on('click', (e: PointerEvent, tableID: TableID) => {
+        (e?.currentTarget as HTMLElement | undefined)?.blur();
+        const table = this.editTable(tableID);
+        if (!table.rows.has('')) table.rows.set('', {});   // (a value to fill in)
+        this.emit('change');
+      });
+
+    $$footer
+      .append('button')
+      .attr('class', 'minor lookup-add-missing')
+      .on('click', (e: PointerEvent, tableID: TableID) => {
+        (e?.currentTarget as HTMLElement | undefined)?.blur();
+        const counts = this._options?.countValues(tableID) ?? new Map<string, number>();
+        const table = this.editTable(tableID);
+        const missing = [...counts.entries()].filter(([value]) => !table.rows.has(value)).sort((a, b) => b[1] - a[1]);
+        for (const [value] of missing.slice(0, MAX_TABLE_VALUES)) {
+          table.rows.set(value, {});
+        }
+        this.emit('change');
+      });
+
+    // update
+    $table = $table.merge($$table);
+
+    const table = this.table(tableID);
+    const counts = options.countValues(tableID);
+    const users = options.usersOf(tableID);
+    const missing = table ? [...counts.keys()].filter(value => !table.rows.has(value)).length : counts.size;
+
+    let about = table ? l10n.t(`${prefix}.about`) : l10n.t(`${prefix}.no_table`);
+    if (users.length) {
+      about += ' ' + l10n.t(`${prefix}.also_used`, { names: users.join(', ') });
+    }
+    $table.select('.transform-lookup-about')
+      .classed('step-note', !table)
+      .text(about);
+
+    for (const column of ['value', 'tags', 'count']) {
+      $table.selectAll(`thead th.lookup-${column}`)
+        .text(l10n.t(`${prefix}.${column}`));
+    }
+
+    $table.select('tfoot')
+      .classed('hide', isLocked);
+    $table.select('.lookup-add-value')
+      .text(l10n.t(`${prefix}.add_value`));
+    $table.select('.lookup-add-missing')
+      .classed('hide', !missing)
+      .text(l10n.t(`${prefix}.add_missing`, { n: missing }));
+
+    this._renderRows($table.select('tbody'), tableID, table, counts, isLocked);
+  }
+
+
+  /**
+   * Renders the rows of a table: each value, its tags, and how many features have it.
+   * @param $parent - The table's body, which this content should render itself into
+   * @param tableID - The table
+   * @param table - The table as it is now, or `undefined` if there's no such table
+   * @param counts - How many of the features look up each value
+   * @param isLocked - `true` if the table can't be changed
+   */
+  protected _renderRows($parent: D3Selection, tableID: TableID, table: RapidLookupTable | undefined, counts: Map<string, number>, isLocked: boolean): void {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const prefix = 'rapid_dataset_settings.transform.tables';  // prefix for text strings
+    const values = table ? [...table.rows.keys()] : [];
+    const badKey = (value: string) => `${tableID}\n${value}`;
+
+    let $rows: D3Selection = $parent.selectAll('.lookup-row')
+      .data(values, (d: string) => d);
+
+    // exit
+    $rows.exit()
+      .remove();
+
+    // enter
+    const $$rows: D3EnterSelection = $rows
+      .enter()
+      .append('tr')
+      .attr('class', 'lookup-row');
+
+    // A value renamed: its tags go with it (unless the new value is empty, or is in the table already).
+    $$rows
+      .append('td')
+      .attr('class', 'lookup-value')
+      .append('input')
+      .attr('class', 'field-input')
+      .call(utilNoAuto)
+      .on('change', (e: Event, value: string) => {
+        const next = (e.currentTarget as HTMLInputElement).value.trim();
+        const edited = this.editTable(tableID);
+        if (next && next !== value && !edited.rows.has(next)) {
+          const rows = [...edited.rows].map(([k, tags]): [string, Record<string, string>] => [k === value ? next : k, tags]);
+          edited.rows.clear();
+          for (const [k, tags] of rows) edited.rows.set(k, tags);
+          const bad = this._badTags.get(badKey(value));
+          if (bad !== undefined) {
+            this._badTags.delete(badKey(value));
+            this._badTags.set(badKey(next), bad);
+          }
+        }
+        this.emit('change');
+      });
+
+    $$rows
+      .append('td')
+      .attr('class', 'lookup-tags')
+      .append('textarea')
+      .attr('class', 'field-input lookup-tags-text')
+      .attr('rows', '1')
+      .call(utilNoAuto)
+      .on('change', (e: Event, value: string) => {
+        const text = (e.currentTarget as HTMLTextAreaElement).value;
+        const tags = textToTags(text);
+        if (tags) {
+          this.editTable(tableID).rows.set(value, tags);
+          this._badTags.delete(badKey(value));
+        } else {
+          this._badTags.set(badKey(value), text);
+        }
+        this.emit('change');
+      });
+
+    $$rows
+      .append('td')
+      .attr('class', 'lookup-count');
+
+    $$rows
+      .append('td')
+      .attr('class', 'lookup-actions')
+      .append('div')
+      .attr('class', 'rapid-row-actions')
+      .append('label')
+      .attr('class', 'lookup-action-trash rapid-row-action')
+      .on('click', (e: PointerEvent, value: string) => {
+        e.preventDefault();
+        this.editTable(tableID).rows.delete(value);
+        this._badTags.delete(badKey(value));
+        this.emit('change');
+      })
+      .call(uiIcon('#fas-xmark'));
+
+    // update
+    $rows = $rows.merge($$rows).order();
+
+    $rows.select('.lookup-value .field-input')
+      .property('disabled', isLocked)
+      .attr('placeholder', l10n.t(`${prefix}.value_placeholder`))
+      .property('value', (value: string) => value);
+
+    $rows.select('.lookup-tags-text')
+      .property('disabled', isLocked)
+      .classed('invalid', (value: string) => this._badTags.has(badKey(value)))
+      .attr('placeholder', l10n.t(`${prefix}.tags_placeholder`))
+      .property('value', (value: string) => this._badTags.get(badKey(value)) ?? tagsToText(table?.rows.get(value) ?? {}));
+
+    $rows.select('.lookup-count')
+      .text((value: string) => (counts.get(value) ?? 0).toLocaleString(l10n.localeCode));
+
+    $rows.select('.lookup-actions .rapid-row-actions')
+      .classed('hide', isLocked);
+  }
+}

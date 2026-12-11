@@ -65,12 +65,23 @@ feature; `RapidDataDictionary` keeps its rows' expressions parsed, and applies t
 - **`copyAll` copies only the fields that no other row reads**, where `* → *` copied all of them.
   With a row `TYPE → highway`, the feature no longer also gets a `TYPE` tag.
 
-The Transform step's table has, for each row, the source fields it reads (from its expression), its
-f(x), its target tag (empty for a group), and what it gives one loaded feature, with how many of the
-first 1,000 loaded features it gives a tag to. Buttons step through the loaded features. Under the
-table, the fields of the loaded features are listed, with the paths into those that hold JSON, a
-value of each, how many features have it, and the rows that read it (or "left out"); + adds a row
-for one. That list takes the place of "detect", which made an `ignore` row for each field.
+The Transform step (reworked Dec 11 from Bryan's wireframe, still a prototype) is three columns,
+left to right as the data goes:
+- **Sources**: the fields of the loaded features as a tree, like a browser's developer tools, which
+  opens into the ones that hold JSON. Each shows its value in one loaded feature (buttons in the
+  heading step through them), how many of the first 1,000 have it, and the rules that read it. + adds
+  a rule for a field, and the table button makes a lookup table of its values. This takes the place
+  of "detect", which made an `ignore` row for each field; with no rules, the column offers to copy
+  every field, or to make a rule for each field (`field → field`).
+- **Rules**: each rule's order, the fields it reads, an f(x) button, and its target tag. The f(x)
+  opens in an editor of its own (`UiRapidTransformRuleEditor`), on top of the screen, which shows
+  what the rule gives that feature and how many features it gives a tag to, as it's written.
+- **Preview**: the tags that the rules give that feature, and any rule that fails for it.
+With the pointer over a field, a rule or a tag, the others it's connected to are marked. Under the
+columns are the lookup tables (the ones the rules use, and the user's own), each opened in an editor
+of its own (`UiRapidLookupTableEditor`), which also keeps the changes to tables until OK. With no data
+loaded, "Load some data" loads a file's data, or a service's tiles near the map (moving the map close
+enough to load them).
 
 Measured on 15,868 ODOT sidewalks in Chrome (M4): two rows take 25 ms for all of them (81 ms the
 first time, which makes each feature's variables), a group row 16 ms, and copying everything 12 to

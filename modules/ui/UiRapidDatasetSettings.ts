@@ -531,6 +531,9 @@ export class UiRapidDatasetSettings extends EventEmitter {
       for (const table of transformInfo.tables) {
         rapid.saveTableAsync(table);
       }
+      for (const tableID of transformInfo.deletedTables) {
+        rapid.deleteTableAsync(tableID);
+      }
     }
 
     // (A dataset whose data hasn't been asked for yet loads with the new settings when the map reaches it.)

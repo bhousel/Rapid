@@ -114,20 +114,27 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   const flow = settings.getByRole('tablist');
   await expect(flow.getByRole('tab')).toHaveText([/^Source/, /^Clean/, /^Transform/, /^Match/, /^Filter/, /^Accept/]);
   await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Transform/);
-  await expect(flow.getByRole('tab', { name: /Transform/ })).toContainText('2 rows');
+  await expect(flow.getByRole('tab', { name: /Transform/ })).toContainText('2 rules');
   await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('Off');
   await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges, drops');
   const panel = settings.getByRole('tabpanel');
   await expect(panel.getByRole('heading', { name: 'Transform' })).toBeVisible();
 
-  // Transform: each row shows the fields it reads, and what it gives the loaded sidewalk.
-  // Under the rows are the fields that the loaded data has.
-  const transforms = panel.locator('.transform-table .transform-row');
-  await expect(transforms.locator('.transform-sources')).toHaveText(['highway', 'footway']);
-  await expect(transforms.locator('.transform-result-tags')).toHaveText(['highway=footway', 'footway=sidewalk\nsurface=paved']);
-  await expect(transforms.locator('.transform-result-count')).toHaveText(['1 of 1', '1 of 1']);
-  await expect(panel.locator('.transform-fields tbody .fields-path')).toHaveText(['id', 'highway', 'footway']);
-  await expect(panel.locator('.transform-fields tbody .fields-rows')).toHaveText(['left out', '0', '1']);
+  // Transform: Sources, Rules and Preview side by side. Each rule shows the fields it reads; the
+  // Preview shows the loaded sidewalk going in, and the tags the rules give it coming out.
+  const rules = panel.locator('.transform-rules .transform-row');
+  await expect(rules.locator('.transform-sources')).toHaveText(['highway', 'footway']);
+  await expect(panel.locator('.sources-tree .tree-key')).toHaveText(['id', 'highway', 'footway']);
+  await expect(panel.locator('.sources-tree .tree-used')).toHaveText(['', '0', '1']);
+  await expect(panel.locator('.transform-preview .preview-tag')).toHaveText(['highway=footway', 'footway=sidewalk', 'surface=paved']);
+
+  // A rule's f(x) opens in an editor of its own, on top of the screen
+  await rules.nth(1).locator('.transform-fx').click();
+  const editor = page.locator('.modal-transform-rule');
+  await expect(editor.locator('.rule-result')).toHaveText('footway=sidewalk\nsurface=paved');
+  await expect(editor.locator('.rule-count')).toContainText('gives a tag to 1 of 1');
+  await editor.locator('.cancel-button').click();
+  await expect(editor).toHaveCount(0);
 
   // The heading says which dataset this is, whichever step is showing
   await expect(settings.locator('.modal-heading')).toContainText('E2E paths');
