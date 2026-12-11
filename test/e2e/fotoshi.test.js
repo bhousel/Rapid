@@ -6,8 +6,10 @@ test('Fotoshi uses the native viewer and wraps its gallery without taking owners
     { oid: 'fixture-photo-b', loc: [-85.6323, 41.9495], compass_angle: 180, license: 'CC-BY-4.0' }
   ];
   const place = { fid: 'fixture-feature', loc: photos[0].loc, name: 'Simulated Fotoshi place', images: photos };
+  await page.route('https://tiles.fotoshi.com/coverage_points/**', route =>
+    route.fulfill({ contentType: 'application/vnd.mapbox-vector-tile', body: '' }));
   await page.route('https://editors.fotoshi.com/rapid/overlay/**', route =>
-    route.fulfill({ json: route.request().url().includes('/tiles/') ? { places: [] } : { place } }));
+    route.fulfill({ json: { place } }));
   // This test does not exercise the inspector's Taginfo value suggestions.
   await page.route('https://taginfo.openstreetmap.org/api/4/key/values?*', route =>
     route.fulfill({ json: { data: [], total: 0 } }));
