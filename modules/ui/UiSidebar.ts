@@ -13,7 +13,6 @@ import { UiMapRouletteMenu } from './UiMapRouletteMenu.ts';
 import { UiOsmoseEditor } from './UiOsmoseEditor.ts';
 import { UiNoteEditor } from './UiNoteEditor.ts';
 import { UiRapidInspector } from './UiRapidInspector.ts';
-import { UiOvertureInspector } from './UiOvertureInspector.ts';
 import { UiSelectionInspector } from './UiSelectionInspector.ts';
 import { UiTooltip } from './UiTooltip.ts';
 
@@ -56,7 +55,6 @@ export class UiSidebar {
   public NoteEditor: UiNoteEditor;
   public OsmoseEditor: UiOsmoseEditor;
   public RapidInspector: UiRapidInspector;
-  public OvertureInspector: UiOvertureInspector;
   public SelectionInspector: UiSelectionInspector;
   public Tooltip: UiTooltip;
 
@@ -99,7 +97,6 @@ export class UiSidebar {
     this.NoteEditor = new UiNoteEditor(context);
     this.OsmoseEditor = new UiOsmoseEditor(context);
     this.RapidInspector = new UiRapidInspector(context);
-    this.OvertureInspector = new UiOvertureInspector(context);
     this.SelectionInspector = new UiSelectionInspector(context);
     this.Tooltip = new UiTooltip(context);
 
@@ -304,21 +301,15 @@ export class UiSidebar {
     const editor = context.systems.editor!;
     const graph = editor.staging.graph;
     let datum: any = target;
-    const serviceID = (datum?.props?.serviceID || '') as ServiceID;
     const datasetID = (datum?.props?.datasetID || '') as DatasetID;
 
     // Start by clearing out any custom state.
     this.reset();
 
-    // Hovering on Rapid data..
-    if (datasetID && serviceID !== 'overture') {
+    // Hovering on Rapid data (Overture's too)..
+    if (datasetID) {
       this.RapidInspector.datum = datum as OsmEntity | GeoJSONData;
       this.show(this.RapidInspector.render);
-
-    // Hovering on Overture data..
-    } else if (datasetID && serviceID === 'overture') {
-      this.OvertureInspector.datum = datum as GeoJSONData;
-      this.show(this.OvertureInspector.render);
 
     // Hovering on Mapillary detection..
     } else if (datum instanceof MarkerData && datum?.type === 'detection') {

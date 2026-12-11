@@ -40,8 +40,10 @@ lookup tables (`RapidLookupTable`, `lookup("t", field)`), owned by `RapidSystem`
 conflation's rule conditions are CEL (`ConflationSide.when`; old `props` read as CEL by
 `PropMatcher.conditionsToCEL`). Step 4 (Dec 11): Clean leaves features out by
 CEL conditions (`CleanSettings.leaveOut`), also for vector tile sources, in the worker. Step 5 (Dec 11):
-Clean cuts lines by stretch (`cutAt`, pieces `<id>@a-b`), a vector tile line once complete. Next:
-step 6, Overture's mappings and accept.
+Clean cuts lines by stretch (`cutAt`, pieces `<id>@a-b`), a vector tile line once complete. Step 6 (Dec 11):
+Overture's mappings (`OvertureService` `MAPPINGS`, tables in `rapid_datasets.json5`), shown in the
+Rapid inspector with accept (waits until complete); `UiOvertureInspector` removed. All six steps of
+transform.md are built. Open: review the place category table, access/oneway, street addresses.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design

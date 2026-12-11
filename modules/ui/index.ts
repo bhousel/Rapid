@@ -55,7 +55,6 @@ export { UiNoteComments } from './UiNoteComments.ts';
 export { UiNoteEditor } from './UiNoteEditor.ts';
 export { UiNoteHeader } from './UiNoteHeader.ts';
 export { UiNoteReport } from './UiNoteReport.ts';
-export { UiOvertureInspector } from './UiOvertureInspector.ts';
 export { UiOsmoseDetails } from './UiOsmoseDetails.ts';
 export { UiOsmoseEditor } from './UiOsmoseEditor.ts';
 export { UiOsmoseHeader } from './UiOsmoseHeader.ts';

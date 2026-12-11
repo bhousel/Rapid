@@ -221,10 +221,10 @@ export class RapidDataDictionary {
    * Returns the tags of a lookup table for a value: what a row's `lookup()` gives.
    * @param  tableID - The table
    * @param  value - The value to look up
-   * @return The tags (none if the table doesn't have the value)
+   * @return The tags, or `undefined` if the table doesn't have the value
    * @throws Error if there's no such table
    */
-  protected _lookup(tableID: TableID, value: unknown): Record<string, string> {
+  protected _lookup(tableID: TableID, value: unknown): Record<string, string> | undefined {
     const context = this.context;
     const rapid = context.systems.rapid;   // (not in every test)
 
@@ -232,7 +232,7 @@ export class RapidDataDictionary {
     if (!table) {
       throw new Error(`There is no table "${tableID}"`);
     }
-    return table.lookup(value);
+    return table.find(value);
   }
 
 

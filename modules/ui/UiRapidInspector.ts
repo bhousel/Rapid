@@ -423,7 +423,9 @@ export class UiRapidInspector {
     const l10n = context.systems.l10n!;
 
     const $choice = select(nodes[i]);
-    const isDisabled = (d.key === 'accept' && this.isAcceptFeatureDisabled());
+    const isOverLimit = (d.key === 'accept' && this.isAcceptFeatureDisabled());
+    const isIncomplete = (d.key === 'accept' && !this.isFeatureComplete());
+    const isDisabled = isOverLimit || isIncomplete;
 
     // .choice-wrap
     let $choiceWrap: D3Selection = $choice.selectAll('.choice-wrap')
@@ -480,8 +482,11 @@ export class UiRapidInspector {
     let title: string | null = null;
     let shortcut: string | null = null;
     if (d.key === 'accept') {
-      if (isDisabled) {
+      if (isOverLimit) {
         title = l10n.t('rapid_inspector.option_accept.disabled', { n: ACCEPT_FEATURES_LIMIT } );
+        shortcut = '';
+      } else if (isIncomplete) {
+        title = l10n.t('rapid_inspector.option_accept.incomplete');
         shortcut = '';
       } else {
         title = l10n.t('rapid_inspector.option_accept.tooltip');
@@ -532,6 +537,25 @@ export class UiRapidInspector {
 
 
   /**
+   * Whether the feature is all here: a feature from vector tiles isn't until every tile it goes on
+   * into is loaded (see `GeoJSONData.isComplete`). Accepting it before then would add only part of
+   * it, so accept waits (decided Dec 10 2026, see `design/vector-tiles.md`).
+   * (It looks at the newest copy of the feature: the one the inspector has may be older.)
+   * @return `true` if it can be accepted as it is
+   */
+  public isFeatureComplete(): boolean {
+    const datum = this.datum;
+    if (!(datum instanceof GeoJSONData)) return true;
+
+    const context = this.context;
+    const spatial = context.systems.spatial!;
+
+    const newest = spatial.getData<GeoJSONData>(datum.dataID) ?? datum;
+    return newest.isComplete();
+  }
+
+
+  /**
    * Called when the user presses Add Feature.
    * @param  [e] - the triggering event, if any
    * @param  [d] - object bound to the selection (i.e. the command) (not used)
@@ -559,6 +583,14 @@ export class UiRapidInspector {
           { n: ACCEPT_FEATURES_LIMIT }
         )
       });
+      return;
+    }
+
+    // A feature from tiles that isn't all here yet: ask for the rest, and wait.
+    if (!this.isFeatureComplete()) {
+      const service = (datum instanceof GeoJSONData) ? context.services[datum.props.serviceID as ServiceID] as { loadMissingTiles?: (d: GeoJSONData) => void } | undefined : undefined;
+      service?.loadMissingTiles?.(datum as GeoJSONData);
+      ui?.Flash.show({ duration: 5000, label: l10n.t('rapid_inspector.option_accept.incomplete_flash') });
       return;
     }
 

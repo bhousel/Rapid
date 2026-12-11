@@ -14,10 +14,10 @@ export interface ExpressionLookup {
 /** The functions that come from outside the expression, for `Expression.environment` */
 export interface ExpressionFunctions {
   /**
-   * Returns the tags of a lookup table for a value: what `lookup(table, value)` gives.
-   * It throws if there's no such table.
+   * Returns the tags of a lookup table for a value: what `lookup(table, value)` gives, or
+   * `undefined` if the table doesn't have the value. It throws if there's no such table.
    */
-  lookup?: (table: TableID, value: unknown) => Record<string, string>;
+  lookup?: (table: TableID, value: unknown) => Record<string, string> | undefined;
   /**
    * Named values that an expression can use, like the lists of the schema's rulesets
    * (`highway in path_highway_values`). A list is a list of strings.
@@ -93,8 +93,9 @@ const ACTIVATIONS: Record<ExpressionMap, WeakMap<object, Record<string, unknown>
  * and all of them are `tags` (`tags["addr:street"]`).
  *
  * `lookup("road_types", road_type)` gives the tags of a lookup table for a value (see
- * `RapidLookupTable`). It's only there in an environment that has the tables
- * (`Expression.environment`).
+ * `RapidLookupTable`), and `lookup("road_types", road_type, {"highway": "road"})` gives those that
+ * come third for a value the table doesn't have. It's only there in an environment that has the
+ * tables (`Expression.environment`).
  */
 export class Expression {
 
@@ -196,7 +197,10 @@ export class Expression {
     const environment = ENVIRONMENT.clone();
     const lookup = functions.lookup;
     if (lookup) {
-      environment.registerFunction('lookup(string, dyn): map', (table: string, value: unknown) => lookup(table, value));
+      // `lookup(table, value)` gives no tags for a value the table doesn't have, and
+      // `lookup(table, value, {"building": "yes"})` gives the tags that come third.
+      environment.registerFunction('lookup(string, dyn): map', (table: string, value: unknown) => lookup(table, value) ?? {});
+      environment.registerFunction('lookup(string, dyn, map): map', (table: string, value: unknown, otherwise: unknown) => lookup(table, value) ?? otherwise);
     }
     for (const [name, value] of functions.constants ?? []) {
       if (!Expression.isIdentifier(name)) continue;

@@ -6,7 +6,7 @@ How a dataset's features get their OSM tags: the Transform stage of the dataset 
 screen's Transform step (`UiRapidDatasetTransform`).
 
 > **Status:** Agreed (Dec 10 2026), after a few rounds of discussion; steps 1 to 3 built Dec 10,
-> steps 4 and 5 Dec 11.
+> steps 4 to 6 Dec 11. All six steps are built.
 > This doc collects what real data needs (Overture's three datasets, agency data, and a user's), and
 > where to take it: rows as source fields → f(x) → target tags, in CEL (for the mapping and for
 > conflation's conditions). What's built is in [Built so far](#built-so-far). The decisions are at the end.
@@ -174,6 +174,43 @@ into 7,272 pieces, and loading the view again takes about a second.
 
 Not done yet: a row's own `between` (a field whose stretch is a fraction of the piece's), and cutting
 a line in several parts (a Multi* feature, which is rare).
+
+**Step 6** (Dec 11): Overture's mappings, and accept for Overture.
+
+- **Each Overture dataset has a data mapping** (`MAPPINGS` in `OvertureService`, given by
+  `getDataDictionaryAsync`), and Clean settings of its own: places leave out
+  `double(confidence) < 0.7` and `operating_status == "permanently_closed"`, and roads are cut at
+  `subclass_rules`, `road_surface`, `road_flags`, `level_rules` and `width_rules`.
+- **Rapid's own tables come from the `rapid_datasets` asset** (a `tables` block beside `datasets`):
+  `overture-building-class`, `overture-building-subtype`, `overture-road-class` (by
+  `subtype/class`), `overture-road-subclass` and `overture-place-category`. A user's table of the same
+  ID takes the place of Rapid's, for every mapping that uses it, and deleting it brings Rapid's back
+  (`RapidSystem.isUserTable`).
+- **`lookup(table, value, otherwise)`** gives `otherwise` for a value the table doesn't have:
+  `lookup("overture-building-class", class, lookup("overture-building-subtype", subtype, {"building": "yes"}))`.
+  A value that the table has with no tags (`{}`) gives no tags; it isn't missing.
+- **The category table is a first pass** (Dec 11, by Claude, to be reviewed): the 244
+  `basic_category` values in three Seattle neighborhoods, 199 of them with tags. The broad ones
+  (`professional_service`, `health_care`, `building`) have none, since no one tag is right for them.
+- **What a road piece gives:** `highway` (or `railway`, or `route=ferry`) from its class, `footway`,
+  `service` or `cycleway` from its subclass (the last of its `subclass_rules`, which is its own once
+  it's cut), `highway=*_link` for a link, and `surface`, `layer`, `width`, `bridge`, `tunnel`,
+  `covered`, `indoor`, `maxspeed` (one without conditions) and `name`.
+- **A place's address is only its postcode and city.** The street address is free text with
+  abbreviations (`325 9th Ave`), which OSM spells out, so it's left for later.
+- **Overture's features show in the Rapid inspector**, with accept and ignore, and
+  `UiOvertureInspector` is gone. Accept is disabled while a feature isn't complete, and pressing it
+  asks for the rest of the feature and says to try again in a moment.
+
+Applied to downtown Seattle (map zoom 16.6), every feature gets tags: 14,919 places (after leaving
+out) in 270 ms, 26,805 buildings in 460 ms, 19,161 road pieces in 850 ms. 3,484 places get an
+`amenity`, 3,437 an `office`, 1,687 a `shop`. Accepting a building gave `building=apartments`,
+`height=17.2`, `building:levels=4`, `name=The Pacific Apartments`, and a piece of a sidewalk
+`highway=footway`, `footway=sidewalk`, `surface=paved`.
+
+Not done yet: access and oneway (Overture's `access_restrictions`, with conditions), street
+addresses, review of the category table, and conflation on by default for Overture (its rules are
+the defaults, and it's off, as for any dataset that a service provides).
 
 ## What real data needs
 
@@ -548,8 +585,8 @@ them as already mapped.)
 3. ✅ **Conflation's conditions in CEL** (Dec 10).
 4. ✅ **CEL rows in Clean** (Dec 11): leave out, and Clean for vector tile sources.
 5. ✅ **Cutting by stretch** (Dec 11), in Clean.
-6. **The Overture places mapping** (the category table), and accept for Overture (vector-tiles
-   step 5).
+6. ✅ **The Overture places mapping** (Dec 11, the category table), and accept for Overture
+   (vector-tiles step 5).
 
 ## Decisions
 

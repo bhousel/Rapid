@@ -40,6 +40,11 @@ export interface DatasetInputScope {
   scope: ScopeID;
   /** Object mapping DatasetID to dataset properties (or null to delete) */
   datasets?: Record<DatasetID, DatasetInputProps | null>;
+  /**
+   * Object mapping TableID to a lookup table (or null to delete): Rapid's own tables, like Overture's
+   * categories (see `RapidLookupTable`). A user's table of the same ID takes its place.
+   */
+  tables?: Record<TableID, Omit<RapidLookupTableProps, 'id'> | null>;
 }
 
 /**
@@ -167,8 +172,15 @@ export class RapidSystem extends AbstractSystem {
   public readonly catalog = new Map<DatasetID, RapidDataset>();
   /** All the dataset 'categories' we know about, free-text keywords attached to datasets */
   public readonly categories = new Set<string>();
-  /** The lookup tables that data mappings use, by their ID: the user's own, kept in `DatabaseSystem` */
+  /**
+   * The lookup tables that data mappings use, by their ID: Rapid's own, from asset files, and the
+   * user's, kept in `DatabaseSystem`. A user's table takes the place of Rapid's of the same ID.
+   */
   public readonly tables: Map<TableID, RapidLookupTable>;
+  /** Rapid's own lookup tables, from the asset files (see `DatasetInputScope.tables`) */
+  protected _assetTables: Map<TableID, RapidLookupTable>;
+  /** The user's lookup tables, as read from or written to `DatabaseSystem` */
+  protected _userTables: Map<TableID, RapidLookupTable>;
   /** IDs of features accepted by the user */
   public readonly acceptIDs = new Set<DataID>();
   /** IDs of features ignored by the user */
@@ -224,6 +236,8 @@ export class RapidSystem extends AbstractSystem {
     this._actedRanges = new Map<DataID, Array<[number, number]>>();
     this._legacyIDs = new Set<EntityID>();
     this.tables = new Map<TableID, RapidLookupTable>();
+    this._assetTables = new Map<TableID, RapidLookupTable>();
+    this._userTables = new Map<TableID, RapidLookupTable>();
 
     this._defaultAssetIDs = new Set<AssetID>(['rapid_datasets']);
     this._loadedAssetIDs = new Map<AssetID, string>();
@@ -662,6 +676,22 @@ export class RapidSystem extends AbstractSystem {
       }
     }
 
+    // Rapid's own lookup tables, in the same layers
+    this._assetTables.clear();
+    for (const input of this._inputs) {
+      for (const inputScope of input.scopes ?? []) {
+        for (const [tableID, props] of Object.entries(inputScope.tables ?? {})) {
+          if (props) {   // add or replace
+            const table = RapidLookupTable.fromJSON({ ...props, id: tableID });
+            if (table) this._assetTables.set(tableID, table);
+          } else {   // remove
+            utilWildcardDelete(this._assetTables, tableID);
+          }
+        }
+      }
+    }
+    this._gatherTables();
+
     this.categories.clear();
     for (const ds of this.catalog.values()) {
       for (const category of ds.categories) {
@@ -858,7 +888,7 @@ export class RapidSystem extends AbstractSystem {
         color: ds.color,
         conflated: ds.conflated,
         conflation: structuredClone(ds.conflation),
-        clean: { ...ds.clean }
+        clean: { ...ds.clean, leaveOut: [...ds.clean.leaveOut], cutAt: [...ds.clean.cutAt] }
       };
     }
     return this._putDatasetRecordAsync(record);
@@ -875,7 +905,8 @@ export class RapidSystem extends AbstractSystem {
     const context = this.context;
     const database = context.systems.database;
 
-    this.tables.set(table.id, table);
+    this._userTables.set(table.id, table);
+    this._gatherTables();
     this.emit('tablechange', table.id);
     if (!database) return Promise.resolve();
 
@@ -889,7 +920,8 @@ export class RapidSystem extends AbstractSystem {
 
 
   /**
-   * Deletes a lookup table. A data mapping that still uses it gives nothing where it does.
+   * Deletes the user's lookup table. If Rapid has its own of that ID, it takes its place again;
+   * otherwise a data mapping that still uses it gives nothing where it does.
    * @param  tableID - The table to delete
    * @return Promise resolved when the table has been deleted from `DatabaseSystem`
    */
@@ -897,7 +929,8 @@ export class RapidSystem extends AbstractSystem {
     const context = this.context;
     const database = context.systems.database;
 
-    if (!this.tables.delete(tableID)) return Promise.resolve();
+    if (!this._userTables.delete(tableID)) return Promise.resolve();
+    this._gatherTables();
     this.emit('tablechange', tableID);
     if (!database) return Promise.resolve();
 
@@ -920,13 +953,38 @@ export class RapidSystem extends AbstractSystem {
     if (!database) return;
 
     try {
-      this.tables.clear();
+      this._userTables.clear();
       for (const record of await database.getAll<TableRecord>('tables')) {
         const table = RapidLookupTable.fromJSON(record);
-        if (table) this.tables.set(table.id, table);
+        if (table) this._userTables.set(table.id, table);
       }
     } catch (err) {
       console.error(`Couldn't read the saved tables:  `, err);  // eslint-disable-line no-console
+    }
+    this._gatherTables();
+  }
+
+
+  /**
+   * Returns `true` if a lookup table is the user's own: one they made, or their copy of one of Rapid's.
+   * @param  tableID - The table
+   * @return `true` if it's the user's
+   */
+  public isUserTable(tableID: TableID): boolean {
+    return this._userTables.has(tableID);
+  }
+
+
+  /**
+   * Gathers the tables that data mappings use (`tables`): Rapid's own, then the user's in their place.
+   */
+  protected _gatherTables(): void {
+    this.tables.clear();
+    for (const [tableID, table] of this._assetTables) {
+      this.tables.set(tableID, table);
+    }
+    for (const [tableID, table] of this._userTables) {
+      this.tables.set(tableID, table);
     }
   }
 
@@ -1199,7 +1257,7 @@ export class RapidSystem extends AbstractSystem {
         if (typeof changes.color === 'string')      ds.color = changes.color;
         if (typeof changes.conflated === 'boolean') ds.conflated = changes.conflated;
         if (changes.conflation)                     ds.conflation = conflationSettings(changes.conflation);   // (saved before a setting existed, it has none for it)
-        if (changes.clean)                          ds.clean = cleanSettings(changes.clean);
+        if (changes.clean)                          ds.clean = cleanSettings({ ...ds.clean, ...changes.clean });   // (what they leave out is the dataset's own)
       }
 
       if (!record.dataset) continue;   // not one of the user's own datasets

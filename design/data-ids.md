@@ -344,10 +344,12 @@ extent), `rapid-system.md` (feature IDs), `conflation-system.md` (the pieces cac
    `idField`) and a known top zoom keeps one cache, named by the dataset, at that zoom, and its
    features are named by their stable IDs (`overture-buildings:<GERS ID>`). A source without them
    keeps a cache for each zoom (see `design/vector-tiles.md`, step 3).
-3. **Accepting and ignoring vector tile data** (the Overture datasets) recorded counter IDs like
-   `overture-buildings:geojson-12`, saved with the session, so after a restore a different feature
-   could be hidden as accepted. Overture's features are named by GERS ID now (question 2), but
-   accepting them isn't wired up yet (`design/vector-tiles.md`, step 5).
+3. ✅ **Accepting and ignoring vector tile data** (settled Dec 11 2026). They recorded counter IDs
+   like `overture-buildings:geojson-12`, saved with the session, so after a restore a different
+   feature could be hidden as accepted. Overture's features are named by GERS ID (question 2), and
+   accepted and ignored by it in the Rapid inspector: a piece of a road cut by stretch adds its
+   stretch, `overture-tomtom-roads:<GERS ID>@0.105-0.929` (see `design/transform.md`, step 5). A
+   feature is only accepted once it's complete (`design/vector-tiles.md`, step 5).
 
 Settled:
 - Where spatial IDs are looked up: there's no table. A spatial ID is a `SpatialSystem` cache ID, or

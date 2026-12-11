@@ -109,8 +109,9 @@ what Rapid picks automatically, so taking one of those out goes back to that.)
 
   An Esri dataset's ID is its item ID on ArcGIS Online
   (see [ArcGIS for OpenStreetMap](https://www.esriurl.com/ArcGIS4OSM)).
-  Overture features don't have stable IDs in Rapid yet (they're numbered as they load), so a link to
-  one won't find the same feature again.
+  An Overture feature's `<id>` is its GERS ID. A piece of a road that Rapid cut where its values
+  change along it has the stretch it covers after it, as fractions of the road's length:
+  `overture-tomtom-roads:<id>@0.105-0.929`.
   Photos aren't selected with `id=`; use `photo=` and `detection=`.
 
 #### Map and Rendering
@@ -578,7 +579,8 @@ The catalog of datasets is built in layers:
    These can add datasets, or replace or delete the ones from services.
 3. The custom datasets that the user added themselves.
 
-At init time, Rapid loads the default dataset asset (`rapid_datasets`, currently empty).
+At init time, Rapid loads the default dataset asset (`rapid_datasets`, which has no datasets of
+its own yet, and Rapid's own lookup tables).
 You can override which assets are loaded using the `datasets=` URL parameter, or customize
 them by calling `RapidSystem.merge(…)`.  The `dataset_ids=` URL parameter then chooses which
 datasets are enabled.
@@ -607,13 +609,21 @@ to the Rapid menu.  The user can change its color, but not its definition.
         licenseUrl: 'https://example.com/license',
         dataUsed: ['City Open Data'],
 
-        // How the source attributes become OSM tags
+        idField: 'OBJECTID',       // the source attribute that identifies features
+
+        // How the source attributes become OSM tags: rows of expressions in CEL (see design/transform.md).
+        // A row with a `target` gives that tag; one without gives a group of tags.
         dictionary: {
           transforms: [
-            { order: 0, function: 'ignore', source: 'OBJECTID', isID: true },
-            { order: 1, function: 'copy', source: 'highway', target: 'highway' },
-            { order: 2, function: 'copy', source: 'footway', target: 'footway' }
+            { order: 0, value: '"footway"', target: 'highway' },
+            { order: 1, value: 'TYPE == "SW" ? "sidewalk" : "crossing"', target: 'footway' },
+            { order: 2, value: 'lookup("my_surfaces", SURFACE)' }   // a group of tags, from a table
           ]
+        },
+
+        // Cleaning the features as they load: leave some out, cut lines by stretch (and more)
+        clean: {
+          leaveOut: ['STATUS == "retired"']
         },
 
         // Matching against OSM: features that are already mapped are hidden
@@ -622,7 +632,7 @@ to the Rapid menu.  The user can change its color, but not its definition.
           showMatched: false,
           rules: [{
             source: { geometry: 'line' },
-            target: { geometry: 'line', props: [{ key: 'highway', value: 'footway' }] },
+            target: { geometry: 'line', when: 'highway == "footway"' },   // a condition on the tags, in CEL
             sameKeys: ['highway'],
             samePreset: true,
             sameDist: 3,
@@ -634,6 +644,18 @@ to the Rapid menu.  The user can change its color, but not its definition.
         }
       },
       "fbRoads": null            // delete a dataset (wildcards are allowed)
+    },
+
+    // Lookup tables appear in a `tables` block, keyed by tableID: the tags that each value gives.
+    // A row of a dataset's dictionary uses one with `lookup("my_surfaces", SURFACE)`. A table the
+    // user made with the same ID takes the place of one from an asset.
+    tables: {
+      "my_surfaces": {
+        rows: {
+          "PCC": { surface: 'concrete' },
+          "AC":  { surface: 'asphalt' }
+        }
+      }
     }
   }]
 }
@@ -656,7 +678,11 @@ is in `data/schema/dataset.schema.json`.
 * `beta`, `featured`, `hidden` — Catalog flags
 * `conflated` — Whether to match the data against OSM using the `conflation` rules (the user can
   turn this off to see the raw data)
-* `dictionary` — How the source attributes become OSM tags (`ignore`, `copy`, or `constant`)
+* `dictionary` — How the source attributes become OSM tags: rows of expressions in CEL
+  (see `design/transform.md`). Rows of before, with `function` (`ignore`, `copy`, `constant`), are
+  still read.
+* `clean` — How the features are cleaned as they load: points merged, small ones and those a
+  condition is true for left out, lines cut by stretch
 * `conflation` — Settings for matching the data against OSM (see `design/conflation-system.md`)
 
 

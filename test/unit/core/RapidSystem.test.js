@@ -986,6 +986,26 @@ describe('RapidSystem', () => {
       assert.deepEqual(next.tables.get('road_types').lookup(3), { highway: 'footway', footway: 'sidewalk' });
     });
 
+    it('has Rapid\'s own tables from asset files, which a user\'s table of the same ID takes the place of', async () => {
+      const rapid = new Rapid.RapidSystem(context);
+      await rapid.initAsync();
+      rapid.merge({ assetID: 'test_tables', scopes: [{ scope: '*', tables: {
+        'road_types': { rows: { 3: { highway: 'footway' } } },
+        'other': { rows: {} }
+      } }] });
+      rapid.merge({ assetID: 'test_tables2', scopes: [{ scope: '*', tables: { 'other': null } }] });
+      assert.deepEqual([...rapid.tables.keys()], ['road_types'], 'a later asset can delete one');
+      assert.deepEqual(rapid.tables.get('road_types').lookup('3'), { highway: 'footway' });
+      assert.isFalse(rapid.isUserTable('road_types'));
+
+      await rapid.saveTableAsync(new Rapid.RapidLookupTable('road_types', [['3', { highway: 'path' }]]));
+      assert.deepEqual(rapid.tables.get('road_types').lookup('3'), { highway: 'path' });
+      assert.isTrue(rapid.isUserTable('road_types'));
+
+      await rapid.deleteTableAsync('road_types');
+      assert.deepEqual(rapid.tables.get('road_types').lookup('3'), { highway: 'footway' }, 'Rapid\'s own again');
+    });
+
     it('deletes a table', async () => {
       const rapid = new Rapid.RapidSystem(context);
       await rapid.initAsync();

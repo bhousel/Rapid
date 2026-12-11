@@ -112,6 +112,14 @@ describe('RapidDataDictionary', () => {
       assert.deepEqual(dict.applyTransforms({ road_type: '5' }), { footway: 'crossing' });
     });
 
+    it('gives the tags that come third for a value the table doesn\'t have', () => {
+      const dict = dictionary([{ order: 0, value: 'lookup("road_types", road_type, {"highway": "road"})' }]);
+      dict.tableOverrides = new Map([['road_types', roadTypes]]);
+      assert.deepEqual(dict.applyTransforms({ road_type: '5' }), { highway: 'footway', footway: 'crossing' });
+      assert.deepEqual(dict.applyTransforms({ road_type: '9' }), { highway: 'road' });
+      assert.deepEqual(dict.applyTransforms({}), { highway: 'road' }, 'nor one it can\'t have (no road_type)');
+    });
+
     it('says when there\'s no such table', () => {
       const dict = dictionary([]);
       assert.match(dict.applyRow({ order: 0, value: 'lookup("nope", x)' }, { x: '1' }).error, /no table "nope"/);

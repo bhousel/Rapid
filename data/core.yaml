@@ -1284,6 +1284,8 @@ en:
       tooltip: Add this feature to the map to begin editing.
       disabled: To help improve OSM data quality, we only allow {n} AI features to be added in each mapping session. Please try to fix issues on your edits so far. You will be able to add more AI features after saving.
       disabled_flash: To help improve OSM data quality, we only allow {n} AI Features to be added in each mapping session.
+      incomplete: This feature isn't all loaded yet. It can be added once the rest of it is.
+      incomplete_flash: This feature isn't all loaded yet. Rapid is loading the rest of it; try again in a moment.
     option_ignore:
       label: Ignore This Feature
       description: Ignoring this feature helps us improve our machine learning. If you are unsure whether or not this is an accurate feature, feel free to leave it as is, nothing will be saved or lost. 👍

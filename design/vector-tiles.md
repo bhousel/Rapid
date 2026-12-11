@@ -225,9 +225,8 @@ This is open questions 2 and 3 in [`data-ids.md`](data-ids.md), and the caveat i
 
 Since step 2, Overture data is named by GERS ID, and since step 3 it's kept in one cache named by the
 dataset, so `overture-buildings:<GERS ID>` names the same building on every load. Accepting Overture
-data isn't wired up yet, though: its features show in `UiOvertureInspector`, which has no accept or
-ignore (they're commented out), and its datasets have no data dictionary, which
-`actionRapidAcceptFeature` needs, so it does nothing for them. That's step 5.
+data was wired up in step 5 (Dec 11): the Rapid inspector, with accept and ignore, and a data mapping
+for each dataset.
 
 ### Lines that grow
 
@@ -258,7 +257,7 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
    view and 15 of the 2,800 roads were incomplete: light rail, motorways and ferry routes that go on
    past the margin. Zoomed out to 15.2 (20 tiles), 5 of those 15 were complete, and the rest went on
    past the new margin.
-5. **Use the stable IDs**: accepting, ignoring, `id=` links and restored selections survive a reload.
+5. ✅ **Use the stable IDs** (Dec 11): accepting, ignoring, `id=` links and restored selections survive a reload.
    Settle open question 3 in `data-ids.md`, and drop the caveat in `API.md`. Accepting Overture data
    needs the Rapid inspector (accept and ignore) and a data dictionary for each Overture dataset first
    (see "Stable IDs" above). Decided Dec 10: a vector tile dataset needs an ID field to be accepted
@@ -269,6 +268,10 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
    mapping's redesign is in [`transform.md`](transform.md). Accepting a
    feature that isn't complete (step 4) would add only what's loaded, and record the whole feature as
    accepted. Decided Dec 10 (Bryan): the accept waits until the feature is complete.
+   Done Dec 11 (step 6 of [`transform.md`](transform.md)): each Overture dataset has a data mapping
+   (`OvertureService.getDataDictionaryAsync`), with Rapid's own lookup tables, and its features show in
+   the Rapid inspector, with accept and ignore. `UiOvertureInspector` is gone. Accept is disabled while
+   a feature is incomplete, and pressing it asks for the rest (`loadMissingTiles`).
 6. ✅ **Fetch, decode and prepare in the worker** (Dec 10; planned as "decode PMTiles in the
    worker"). See "Loading" above. Assembling stays on the main thread, and could move to a worker
    later, with the pieces kept there. Measured the same way as below, with the old build and the new

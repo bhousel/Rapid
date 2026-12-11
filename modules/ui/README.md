@@ -85,7 +85,6 @@ The root components (sidebar, toolbar, footer, over-map container, etc.) are cre
 | `UiOsmoseEditor.ts` | Osmose issue editor |
 | `UiMapRouletteEditor.ts` | MapRoulette task editor (`UiMapRouletteMenu.ts` is its right-click menu) |
 | `UiRapidInspector.ts` | Rapid feature inspector (accept / ignore) |
-| `UiOvertureInspector.ts` | Overture feature inspector |
 | `UiDetectionInspector.ts` | Mapillary detection inspector |
 | `UiSelectionInspector.ts` | List of what's selected, when several features aren't all OSM entities |
 | `UiTagReference.ts` | Tag documentation from the OSM Wiki / Wikidata |

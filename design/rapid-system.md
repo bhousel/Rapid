@@ -30,9 +30,11 @@ became a collection that asset files can define, and records where it's heading 
   local ID in any MapWithAI dataset (`isAcceptedOrIgnored`). Esri's old IDs came from a counter
   and can't be matched.
 - **The lookup tables** (`tables: Map<TableID, RapidLookupTable>`) that data mappings use
-  (`lookup("road_types", road_type)`, see [`transform.md`](transform.md)). The user makes them in the
-  Transform step, and they're kept in the `DatabaseSystem` `tables` store. A table belongs to no one
-  dataset: any mapping can use it. `saveTableAsync` and `deleteTableAsync` emit `tablechange`, and
+  (`lookup("road_types", road_type)`, see [`transform.md`](transform.md)). Rapid's own come from
+  asset files (a `tables` block beside `datasets`: Overture's categories are in `rapid_datasets`).
+  The user makes theirs in the Transform step, and they're kept in the `DatabaseSystem` `tables`
+  store; one with the ID of Rapid's own takes its place (`isUserTable`), and deleting it brings
+  Rapid's back. A table belongs to no one dataset: any mapping can use it. `saveTableAsync` and `deleteTableAsync` emit `tablechange`, and
   conflation matches the datasets that use the table again.
 - A few odds and ends: the task boundary (`setTaskExtentByGpxData`), and whether the user has had
   power-user mode on this session.

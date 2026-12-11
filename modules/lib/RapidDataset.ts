@@ -134,7 +134,7 @@ export interface RapidDatasetProps {
   custom: boolean;
   /** Conflation settings: whether to match this dataset against OSM, and the matching rules */
   conflation: ConflationSettings;
-  /** How the features are cleaned as they're loaded (only data that Rapid loads itself, from a file or a URL) */
+  /** How the features are cleaned as they're loaded (a vector tile service's only leave out and cut, see `UiRapidDatasetClean`) */
   clean: CleanSettings;
   /**
    * The source property that identifies features: their keys are its values (see `featureKey`).

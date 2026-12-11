@@ -60,8 +60,18 @@ export class RapidLookupTable {
    * @return The tags (none if the table doesn't have the value), which may not be changed
    */
   public lookup(value: unknown): Record<string, string> {
+    return this.find(value) ?? {};
+  }
+
+
+  /**
+   * Returns the tags for a source value, if the table has it.
+   * @param  value - A source value
+   * @return The tags (which may not be changed), or `undefined` if the table doesn't have the value
+   */
+  public find(value: unknown): Record<string, string> | undefined {
     const key = RapidLookupTable.keyOf(value);
-    return (key !== undefined ? this.rows.get(key) : undefined) ?? {};
+    return (key !== undefined) ? this.rows.get(key) : undefined;
   }
 
 

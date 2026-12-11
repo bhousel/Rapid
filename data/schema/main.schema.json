@@ -55,6 +55,31 @@
           }
         },
 
+        "tables": {
+          "description": "Lookup tables of data mappings, keyed by table ID: the tags that each value of a source field gives. Set to null to delete (supports wildcard keys).",
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "rows": {
+                    "description": "The tags for each value.",
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": { "type": "string" }
+                    }
+                  }
+                },
+                "required": ["rows"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+
         "imagery": {
           "description": "Imagery source definitions, keyed by imagery source ID. Set to null to delete.",
           "type": "object",

@@ -375,10 +375,9 @@ div.combobox.combobox-rapid-dark a:active {
 }
 
 
-/* Sidebar - Rapid/Overture Inspectors
+/* Sidebar - Rapid Inspector
 ------------------------------------------------------- */
-.rapid-inspector,
-.overture-inspector {
+.rapid-inspector {
   display: flex;
   flex: 1 1 0px;
   flex-flow: column nowrap;
@@ -397,17 +396,7 @@ div.combobox.combobox-rapid-dark a:active {
   height: 30px;
 }
 
-.overture-inspector .heading {
-  padding: 10px 40px;
-}
-.overture-inspector .heading img.wordmark-overture {
-  object-fit: contain;
-  width: 100%;
-  height: 50px
-}
-
-button.rapid-inspector-close,
-button.overture-inspector-close {
+button.rapid-inspector-close {
   position: absolute;
   top: 0;
   right: 0;
@@ -415,22 +404,18 @@ button.overture-inspector-close {
   border-radius: 0px;
   height: 100%;
 }
-.ideditor[dir='rtl'] button.rapid-inspector-close,
-.ideditor[dir='rtl'] button.overture-inspector-close {
+.ideditor[dir='rtl'] button.rapid-inspector-close {
   right: unset;
   left: 0;
 }
-button.rapid-inspector-close svg,
-button.overture-inspector-close svg {
+button.rapid-inspector-close svg {
   color: #da26d3;
 }
-button.rapid-inspector-close svg,
-button.overture-inspector-close svg {
+button.rapid-inspector-close svg {
   color: #000000;
 }
 @media (hover: hover) {
-  button.rapid-inspector-close:hover,
-  button.overture-inspector-close:hover {
+  button.rapid-inspector-close:hover {
     background: #8885;
   }
 }
@@ -438,8 +423,7 @@ button.overture-inspector-close svg {
   border: 1px solid #aaaa;
 }
 
-.rapid-inspector .body,
-.overture-inspector .body {
+.rapid-inspector .body {
   display: flex;
   flex: 1 1 0px;
   flex-flow: column nowrap;
@@ -449,21 +433,18 @@ button.overture-inspector-close svg {
   padding: 20px;
 }
 
-.rapid-inspector .body p,
-.overture-inspector .body p {
+.rapid-inspector .body p {
   padding: 20px 0;
 }
 
-.rapid-inspector .feature-info,
-.overture-inspector .feature-info {
+.rapid-inspector .feature-info {
   display: flex;
   padding: 5px 10px;
   border-radius: 5px 5px 0 0;
   border: 1px solid #333;
 }
 
-.rapid-inspector .feature-info .dataset-label,
-.overture-inspector .feature-info .dataset-label  {
+.rapid-inspector .feature-info .dataset-label {
   flex: 1 1 0px;
   font-size: 14px;
   font-weight: bold;
@@ -472,8 +453,7 @@ button.overture-inspector-close svg {
   font-size: 13px;
 }
 
-.rapid-inspector .tag-info,
-.overture-inspector .property-info {
+.rapid-inspector .tag-info {
   padding: 7px;
   background: #444;
   color: #ddd;
@@ -481,19 +461,10 @@ button.overture-inspector-close svg {
   border: 1px transparent;
   overflow-x: auto;
 }
-.overture-inspector .property-info {
-  padding: 0px 5px 15px 5px;
-}
 .rapid-inspector .tag-bag {
   display: flex;
   flex-flow: row wrap;
   align-items: center
-}
-.overture-inspector .property-heading {
-  margin-right: 5px;
-  padding-left: 3px;
-  margin-top: 5px;
-  font-size: larger;
 }
 .rapid-inspector .tag-heading {
   padding-left: 3px;
@@ -510,30 +481,13 @@ button.overture-inspector-close svg {
   margin: 0 3px;
 }
 
-.overture-inspector .property-info .property-entry {
-  display: flex;
-  flex-flow: row wrap;
-  border-radius: 5px;
-  font-size: smaller;
-  font-weight: 300;
-  margin: 0 3px;
-}
-
 .rapid-inspector .tag-key,
-.rapid-inspector .tag-value,
-.overture-inspector .property-key {
+.rapid-inspector .tag-value {
   flex: 0 1 auto;
   padding: 0px 3px;
 }
 
-.overture-inspector .property-value {
-  border: 1px solid #aaa;
-  border-radius: 5px;
-  padding: 0 3px;
-}
-
-.rapid-inspector .tag-key,
-.overture-inspector .property-key {
+.rapid-inspector .tag-key {
   font-weight: bold;
   font-size: unset;
 }
