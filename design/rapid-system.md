@@ -54,7 +54,8 @@ API.md, "Rapid Datasets"). Datasets aren't specific to a scope yet; use the `'*'
   edit or delete those; everything else is locked except a few settings like the color.
 - **`serviceID`: who loads the data.** If set, that service loads it. If not, Rapid loads the file
   itself (`RapidDataset.setupCustomDatasetAsync()`, despite the name) into the dataset's spatial cache,
-  and `PixiLayerRapid` draws it from there.
+  a slice at a time (see "Load makes the features a slice at a time" in `dataset-flow.md`), and
+  `PixiLayerRapid` draws it from there.
 
 These are independent. Datasets from asset files are `custom: false`, with or without a `serviceID`.
 Later we want custom datasets *with* a `serviceID`: the user's own Esri FeatureServer, or another
@@ -92,7 +93,8 @@ already loaded isn't fetched again.
   what `dataset_ids=` means now, so old links land here and are skipped.)
 - `dataset_ids=`: datasetIDs to enable. If present, it takes the place of the saved lists, and
   Rapid keeps it up to date as the user changes them.
-- `poweruser=true`: remembered for the session (`hadPoweruser()`).
+- `poweruser=true`: remembered for the session (`hadPoweruser()`). The poweruser features apply only
+  while it's there (see "Poweruser features" under Decisions).
 
 ## Feature IDs
 
@@ -107,13 +109,19 @@ feature's `id` is just the part after the first colon, and its `dataID` is the w
 - **A feature from a file:** `${datasetID}:${key}`, or `${datasetID}:${key}:${part}` for the parts of
   a multi-part feature, which is split into single parts. Set in `RapidDataset._gotData`, with
   `featureKey` (in `modules/data/dataID.ts`).
-  - `key` is the value of the data mapping's `isID` field (`RapidDataset.idField`), if the feature has
-    one. The assumption is that a field marked `isID` holds a stable ID from the data's publisher.
-    Its `:` and `,` are replaced with `_`, so it can't look like a part number or split a URL's `id=`.
+  - `key` is the value of the dataset's ID field (`RapidDataset.idField`), if the feature has one. The
+    assumption is that it holds a stable ID from the data's publisher. Its `:` and `,` are replaced
+    with `_`, so it can't look like a part number or split a URL's `id=`.
+  - The ID field is picked when the dataset is added (`detectIDField`, Dec 4 2026): the first of the
+    usual names (`OBJECTID`, `OID`, `FID`, `GlobalID`, `GUID`, `id`, `_id`, without case) that each
+    of the first 1,000 features has, with a value of its own. Only those names: another field that
+    happens to differ on every feature (a name, an address) may change when the data is updated. The
+    whole file isn't checked first (that took 0.3 s for 440,099 buildings); a value that repeats
+    further on is handled like any repeated value (below).
   - Otherwise `key` is a hash of the feature's geometry and properties (`utilHash53` of
     `utilStableStringify`, so the order of keys doesn't matter). It's the same each time the same
     feature loads, in any order, and changes only if the feature itself changes.
-  - A repeated `isID` value gets the hash added (`7.k3j9x`); a repeat of that, or an exact duplicate
+  - A repeated ID value gets the hash added (`7.k3j9x`); a repeat of that, or an exact duplicate
     feature, gets a counter (`.1`, `.2`).
 - **An Esri feature:** `${datasetID}:${layer}-${objectid}`, since object IDs are only unique within a
   layer. Esri data is kept as GeoJSON and converted to OSM when accepted, like a file's.
@@ -135,20 +143,24 @@ feature's `id` is just the part after the first colon, and its `dataID` is the w
 What can still change an ID:
 - **A piece's ID changes when its run's ends move**, for example when the user accepts the run next to
   it and the line is matched again. The acted ranges carry over, so the user doesn't see it.
-- **Without an `isID` field, a feature's ID changes if the feature changes** in the data. It shows up
+- **Without an ID field, a feature's ID changes if the feature changes** in the data. It shows up
   again as new, which is probably right.
 
-### Open: changing the data mapping after accepting
+### Decided: the ID field doesn't change (Dec 4 2026)
 
-The `isID` field is part of the data mapping, which the user can change. If they accept some features,
-then add (or change) the `isID` row, the features load again with new IDs (`UiRapidDatasetSettings`
-reloads the data when `idField` changes). What they accepted before is still in the edit history under
-the old IDs, so those features show up again as new, and the rest of the session doesn't line up. The
-same happens if they then restart Rapid and restore the session.
+The ID field used to be the data mapping's `isID` row, which the user could change in Dataset
+Settings. Changing it loaded the data again with new IDs, and what they had accepted or ignored was
+still in the edit history (and in a saved session) under the old ones: ignored features came back,
+and accepted ones were left to conflation to find. Rewriting the history's IDs was considered and
+rejected: a saved session from before the change would still have the old ones, and so would the
+decisions that should outlive a session (below).
 
-Proposed: **the user can't change the `isID` field of a dataset that has accepted or ignored features
-in the current edit session.** The settings page would explain why, and the user can save or discard
-their edits first. Not done yet.
+So the ID field is the dataset's own (`idField` in its definition), picked when it's added, and it
+doesn't change. The Source step shows it, and the Transform step's ID? column only shows which row it
+is. A definition from before has its `isID` row taken as its `idField` (`RapidDataset.fromJSON`), so a
+dataset keeps the IDs it had. To key a dataset another way, the user adds it again. Picking it while
+adding also means the data loads once: before, the first load hashed every feature, and choosing the
+ID field in Dataset Settings loaded it all again.
 
 ### Later: accept and ignore that outlive the edit session
 
@@ -172,8 +184,8 @@ Things to decide when this is built:
   (a dataset can have many thousands of IDs).
 - How the user gets a feature back later: a "show ignored features" switch, or "forget my decisions"
   in the dataset settings.
-- IDs that stop matching: a feature without an `isID` field gets a new ID if its data changes, so an old
-  decision just stops applying. Changing the `isID` field orphans all of them (see above).
+- IDs that stop matching: a feature without an ID field gets a new ID if its data changes, so an old
+  decision just stops applying.
 
 ## Decisions
 
@@ -186,9 +198,22 @@ Things to decide when this is built:
   settings v2 moves state out.
 - **An asset file can replace or delete a service's dataset.** That's what an embedding app needs to
   hide datasets that don't apply to its users, the same way it can delete imagery today.
-- **Datasets from asset files load their data only once added to the Rapid menu.** That lets an
-  asset file list many datasets without fetching them all. (The user's custom datasets still load at
-  startup; that should probably become lazy too.)
+- **A dataset that Rapid loads itself loads its data only where the map shows it** (Dec 4 2026,
+  Bryan: the Rapid menu had datasets in Lansdale, PA and in Albany, OR, and only the ones near the map
+  are worked with). It loads once it's enabled, the map is zoomed in far enough to show data (z12,
+  `PixiLayerRapid`'s `MINZOOM`), and the view reaches its `extent` (`RapidDataset.loadIfInView`, which
+  the layer calls on every frame, the way it asks a service for tiles). Once loaded, its data stays.
+  This replaced loading every custom dataset at startup, and an asset file's datasets once added.
+  - **Where a dataset is:** a load learns its extent, and a custom dataset saves it with its
+    definition (`toJSON` writes `extent`), so the next session knows before loading it. An asset file
+    can give one in the definition. A dataset whose extent isn't known yet loads wherever the map is,
+    once. Esri's datasets have their ArcGIS item's extent, and MapWithAI's and Overture's cover the
+    world; services load by tile anyway.
+  - **Measured at Lansdale:** the county's buildings and trails load, and Albany's ODOT sidewalks and
+    crossings don't (they load when the map moves there). Reloaded at z10, nothing loads until the map
+    zooms in.
+  - A load that failed isn't tried again this way (until the next session). Changing a dataset's
+    settings loads it again only if it was loaded (or loading).
 - **A user dataset whose datasetID an asset also uses** is hidden while that asset is loaded, but
   its saved definition is kept, since the asset may not be loaded next time.
 - **What the user saved about a dataset is one record** in the `DatabaseSystem` `datasets` store,
@@ -210,16 +235,29 @@ Things to decide when this is built:
 - **The conflation rules of every dataset can be changed**, including datasets from services, whose
   server-side conflation is buggy and being shut down. `conflated` is the on/off switch: the user
   can switch it off to see the raw data, then on again to see the result of the rules.
+- **Poweruser features apply only while poweruser mode is on** (Dec 1 2026). The user's choice for
+  each feature is a `poweruser.*` setting (`allowLargeEdits`, `tagnosticRoadCombine`, …), set in
+  `UiRapidPowerUserFeatures`. Code that has such a feature asks
+  `isPoweruserFeatureEnabled(featureFlag)`, which is the setting and `poweruser=true` together. It
+  doesn't read the setting.
+  - Before, the settings themselves were meant to be absent while poweruser mode was off: the modal
+    moved them to `poweruser.was.*` and back when the URL changed. Since August 2026 it only did
+    that while it was open, so it never did, and every feature a user had once turned on stayed on
+    without `poweruser=true`. (Found when autoconnect, since retired, was changing ways accepted
+    in a tab that wasn't in poweruser mode.)
+  - Moving them can't work now that they sync to the user's OSM account: a browser with poweruser
+    mode off would remove them, the removal would sync, and the user's other browsers would lose
+    them while in poweruser mode. So the settings stay put, as the user's choices, and
+    `poweruser.was.*` is retired.
 
 ## Next
 
 1. **Export and import a dataset definition** as a JSON file, in the asset file format, so a team can
    share a dataset with its data mapping and conflation rules. (Settings v2, Step 4.)
-2. **Lock the `isID` field once the user has acted on a dataset's features** (see "Feature IDs" above).
-3. **Restore the selection after a restart.** With stable IDs, Rapid could come back up with the same
+2. **Restore the selection after a restart.** With stable IDs, Rapid could come back up with the same
    external feature (or piece of a line) selected.
-4. **Accept and ignore that outlive the edit session** (see "Feature IDs" above).
-5. **Custom datasets backed by a service** (backlog).
+3. **Accept and ignore that outlive the edit session** (see "Feature IDs" above).
+4. **Custom datasets backed by a service** (backlog).
 
 ## Known rough edges
 

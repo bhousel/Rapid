@@ -2,9 +2,8 @@ import { createFotoshiViewer } from './fotoshi/viewer.js';
 import { createFotoshiFilmstrip } from './fotoshi/filmstrip.js';
 import { createFotoshiAttribution } from './fotoshi/attribution.js';
 import { createFotoshiTagPanel } from './fotoshi/tag_panel.js';
-import { createFotoshiIdActions } from './fotoshi/id_actions.js';
+import { createFotoshiIdActions } from './fotoshi/id_actions.ts';
 import { createFotoshiSuggestions } from './fotoshi/suggestions.js';
-import { createFotoshiOverture } from './fotoshi/overture.js';
 import { createFotoshiMappingCard } from './fotoshi/mapping_card.js';
 
 /**
@@ -16,9 +15,8 @@ export function createHostedFotoshiUI(options) {
   return {
     ...createFotoshiViewer(options), ...createFotoshiFilmstrip(options),
     ...createFotoshiAttribution(options), ...panel,
-    ...createFotoshiIdActions({ ...options, ...panel }),
+    ...createFotoshiIdActions(options),
     ...createFotoshiSuggestions({ ...options, ...panel }),
-    ...createFotoshiOverture({ ...options, ...panel }),
     ...createFotoshiMappingCard(options)
   };
 }

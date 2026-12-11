@@ -21,7 +21,7 @@ Every service in Rapid independently managed its own fetch lifecycle.  This led 
 4. **Deduplication** — same-key requests return the existing promise rather than firing a duplicate
 5. **Centralized abort** — `abortAll()`, `abort(key)`, and viewport-based cleanup in one place
 6. **Backpressure awareness** — global concurrency cap prevents fetch storms
-7. **Outcome tracking** — `isCompleted` / `getStatus` / `markCompleted` / `forget` let services manage tile-load state without a spatial index for tiles
+7. **Outcome tracking** — `isCompleted` / `getStatus` / `markCompleted` / `forget` let services manage tile-request state (asked for, settled, to be retried) without a spatial index for tiles. That's the request, not the data: a tile's request settles before its data has been parsed, merged, or otherwise put to use. Code that needs to know the data is *there* records that where the data goes, in `SpatialSystem` (see "A settled request isn't loaded data" below).
 
 ## Non-Goals
 
@@ -99,6 +99,8 @@ Status sentinels:
 | `clearAll()` / `clearMatching(pred)` | Bulk-clear (called by `resetAsync`) |
 
 **Aborted requests are never recorded** — this is the invariant that makes "pan away, pan back reloads the tile" work.
+
+**A settled request isn't loaded data.** `isCompleted(id)` says the request is over, and services use it to not ask twice. It says nothing about what happened to the response afterwards. OSM tiles are the case that showed it (Dec 2026): a tile's data is merged into the editor a slice at a time over several frames after its request settles (`EditSystem.mergeAsync`), and conflation, asking `OsmService.isDataLoaded` (which is `isCompleted`), matched lines against tiles that were still arriving. So the editor records each tile in `SpatialSystem` when its merge is done (the `editor_base-tiles` cache), and `EditSystem.isDataMergedAt(coords)` answers from that. Nothing is recorded for a request that's aborted or fails, so there's nothing to clean up. A service whose data takes time to be usable after it arrives should do the same: a tiles cache of its own in `SpatialSystem`, written when the work is done.
 
 ### Public API
 
@@ -190,7 +192,8 @@ network.fetch(url, { requestID, timeout, listenerID, ... })
 │       ├── worker available?           → worker.dispatch('network:fetchAndParse', ...)
 │       └── main thread                 → fetchEnvelope(fetchFn, url, init, parse)
 │
-├── _trackAndDispatch(requestID, controller, dispatch, track):
+├── _trackAndDispatch(requestID, controller, signal, dispatch, track):
+│   ├── On reject after the timeout fired:  becomes a FetchTimeoutError (an AbortError)
 │   ├── On envelope resolve:  if (track) _completed.set(id, env.status); return env
 │   ├── On reject (non-abort): if (track) _completed.set(id, err.status ?? 0); rethrow
 │   └── On AbortError:  rethrow WITHOUT recording  ← critical invariant
@@ -265,7 +268,7 @@ loadTiles(): void {
 Key differences from pre-migration code:
 - No `AbortController` or `inflight Map` in the service
 - No `.finally()` cleanup needed
-- Tile-load state tracked in `network.isCompleted()` instead of a spatial tile index
+- Tile-request state tracked in `network.isCompleted()` instead of a spatial tile index (whether a tile's data has been put to use is another question, see "A settled request isn't loaded data")
 - Retry policy expressed via `network.forget()` (explicit opt-in), not silent
 
 **OsmService** uses `fetchEnvelope` (not `fetch`) because it needs to branch on HTTP status codes for auth retry and rate-limit handling:
@@ -299,6 +302,12 @@ When `numActive >= maxInflight`, new requests enter a FIFO queue.  Queued reques
 ### Worker-Side Abort
 
 `WorkerSystem.dispatch()` accepts an `AbortSignal`.  When the signal fires, WorkerSystem sends `{ type: 'cancel', id }` to the worker, which aborts the active `fetch()`.  No wasted bandwidth, no worker starvation when the viewport changes.
+
+### Timeouts, and trying again (Dec 4 2026)
+
+A request that runs out of time rejects with a `FetchTimeoutError`, whichever way it ran (`fetch` rejects with the signal's `TimeoutError`, `WorkerSystem` with a plain `AbortError`). Its `name` is `AbortError`, so code that ignores cancellations ignores timeouts as before, and it isn't recorded in `_completed`. But nobody asked for it, so code that should try again can tell (`instanceof FetchTimeoutError`).
+
+`AssetSystem` is that code. Startup needs its assets, and on Nov 27 one timed-out request on the Surface's Wi-Fi left the page blank for good: every system that waited on it rejected its `initAsync()`. Now an asset request that times out, loses its connection, or gets a 5xx (or a 408 or 429) is tried again after 2 s and after 5 s (`AssetSystem.retryWaits`). If startup still fails, `Context` asks `UiSystem.showStartupError()` to say so, with a button that reloads the page, and rejects as before for the page that started Rapid. The message needs only the container, uses English when l10n's strings are what failed, and names the file when it was an asset (`AssetError.assetURL`, added to the error once `AssetSystem` gives up).
 
 ## Implementation Status
 
@@ -672,7 +681,9 @@ requests are dispatched in order.
   current view (OSM data) could pass `{ priority: 'high' }` to jump ahead
   of services that are supplementary (photo overlays, QA layers).  For now,
   FIFO ordering is sufficient — the viewport-based abort ensures stale
-  requests are cleaned up quickly.
+  requests are cleaned up quickly.  Requests that must outlive a change of
+  view stay out of the queue until the view's requests are done: OsmService's
+  wanted tiles (`loadTileAtLoc`) go a few at a time, after the view's tiles.
 
 - **Per-host limits are handled by the browser** (typically 6 connections per
   host for HTTP/1.1, unlimited for HTTP/2).  NetworkSystem's limit is a

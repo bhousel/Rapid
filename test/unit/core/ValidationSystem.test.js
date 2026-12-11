@@ -285,6 +285,52 @@ describe('ValidationSystem', () => {
     });
 
 
+    it('validates a tile\'s data once all of it is merged, not slice by slice', async () => {
+      const editor = context.systems.editor;
+      const scheduler = context.systems.scheduler;
+      const afterMergeTask = () => scheduler.schedule(() => {});
+      await resetAll();
+
+      // A stand-in that notes whether the map's data was merged where it looked
+      const seen = [];
+      const notes = (entity) => {
+        if (entity.type === 'node') seen.push([entity.id, editor.isDataMergedAtLoc(entity.loc)]);
+        return { issues: [] };
+      };
+      notes.type = 'notes';
+      _validator._validators.set('notes', notes);
+
+      try {
+        // (More than a slice holds: at least 64 entities each)
+        const nodes = Array.from({ length: 150 }, (_, i) => ({ type: 'node', id: `n${5000 + i}`, visible: true, version: '1', tags: { amenity: 'bench' }, loc: [30 + i * 0.00001, 30] }));
+        const [min, max] = [Rapid.sdk.projWgs84ToWorld([29.99, 29.99]), Rapid.sdk.projWgs84ToWorld([30.01, 30.01])];
+        const tile = { id: 'tile-30', worldExtent: new Rapid.sdk.Extent([min[0], max[1]], [max[0], min[1]]) };
+
+        // The tile arrives in slices, and its data is validated after the last one
+        const mergeMsEach = editor._mergeMsEach;
+        editor._mergeMsEach = 1e6;   // (so that a slice holds as few as it can: more than one slice)
+        let slices = 0;
+        const countSlices = () => slices++;
+        editor.on('merge', countSlices);
+        try {
+          await editor.mergeAsync(nodes, tile);
+        } finally {
+          editor._mergeMsEach = mergeMsEach;
+          editor.off('merge', countSlices);
+        }
+        await afterMergeTask();
+        await _validator._base.queuePromise;
+
+        assert.isAbove(slices, 1);
+        const benches = seen.filter(([nodeID]) => /^n5\d{3}$/.test(nodeID));
+        assert.sameMembers(benches.map(([nodeID]) => nodeID), nodes.map(node => node.id));
+        assert.isTrue(benches.every(([, isMerged]) => isMerged), 'each was validated with its tile merged');
+      } finally {
+        _validator._validators.delete('notes');
+      }
+    });
+
+
     // Validates the stable graph, and waits for any validation already running to catch up too
     async function validated() {
       await _validator.validateAsync();
@@ -465,6 +511,53 @@ describe('ValidationSystem', () => {
         .finally(() => {
           settings.unset('validator.disabledRules');
           delete context.systems.settings;
+        });
+    });
+
+    it('makes unsquare_way with the user\'s threshold, and makes it again when the threshold changes', () => {
+      const settings = new Rapid.SettingsSystem(context);
+      const validator = new Rapid.ValidationSystem(context);
+      const services = context.services;
+      context.systems.settings = settings;
+      // The validator only checks where there's an OSM service and its data is merged (the settings
+      // ask the service whether to sync).
+      context.services = { osm: { authenticated: () => false } };
+
+      // A building about 22 m on a side with two corners about 8.5° out of square: nearly square by
+      // a threshold of 12°, and not by the default of 5°.
+      const nodes = [[0, 0], [0.0002, 0], [0.00023, 0.0002], [0, 0.0002]]
+        .map((loc, i) => new Rapid.OsmNode(context, { id: `n${i}`, loc: loc }));
+      const way = new Rapid.OsmWay(context, { id: 'w1', nodes: ['n0', 'n1', 'n2', 'n3', 'n0'], tags: { building: 'yes', area: 'yes' } });
+      const graph = new Rapid.Graph(context, [...nodes, way]);
+      const numIssues = () => validator._validators.get('unsquare_way')(graph.entity('w1'), graph).issues.length;
+
+      return settings.initAsync()
+        .then(() => settings.set('validator.squareDegrees', '12'))
+        .then(() => validator.initAsync())
+        .then(() => context.systems.editor.mergeAsync([], { id: 'everywhere', worldExtent: new Rapid.sdk.Extent([-1e9, -1e9], [1e9, 1e9]) }))
+        .then(() => {
+          assert.strictEqual(numIssues(), 1);   // made with the setting, once the settings were there
+
+          let revalidated = 0;
+          const revalidateUnsquare = validator.revalidateUnsquare.bind(validator);
+          validator.revalidateUnsquare = () => { revalidated++; revalidateUnsquare(); };
+
+          // The user changes the threshold (or a sync brings another browser's)
+          settings.set('validator.squareDegrees', '5');
+          assert.strictEqual(numIssues(), 0);
+          assert.strictEqual(revalidated, 1);   // the buildings are checked again with it
+
+          // Another setting changes: the validator is kept
+          const checkUnsquareWay = validator._validators.get('unsquare_way');
+          settings.set('validator.disabledRules', 'crossing_ways');
+          assert.strictEqual(validator._validators.get('unsquare_way'), checkUnsquareWay);
+          assert.strictEqual(revalidated, 1);
+        })
+        .finally(() => {
+          settings.unset('validator.squareDegrees');
+          settings.unset('validator.disabledRules');
+          delete context.systems.settings;
+          context.services = services;
         });
     });
   });

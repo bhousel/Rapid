@@ -1,5 +1,6 @@
 import { AbstractPixiLayer } from './AbstractPixiLayer.ts';
 import { makeDataID } from '../data/dataID.ts';
+import { photoDataID } from '../core/PhotoSystem.ts';
 import { PixiFeatureLine } from './PixiFeatureLine.ts';
 import { PixiFeaturePoint } from './PixiFeaturePoint.ts';
 import { scaleLinear, type ScaleLinear } from 'd3-scale';
@@ -91,13 +92,13 @@ export class PixiLayerMapillaryPhotos extends AbstractPixiLayer {
    * dirty the current photo so its view cone gets redrawn
    */
   protected _dirtyCurrentPhoto(): void {
-    const context = this.context;
-    const photos = context.systems.photos;
+    const photos = this.context.systems.photos;
 
     const currPhotoID = photos?.currPhotoID;
-    if (!currPhotoID) return;  // shouldn't happen, the user is zooming/panning an image
+    if (!currPhotoID || photos.currPhotoLayerID !== this.id) return;  // shouldn't happen, the user is moving this layer's photo
 
-    this.dirtyData(currPhotoID);
+    // (A feature is bound to its data by data ID, like `mapillary-images:123`, not by the photo's ID)
+    this.dirtyData(photoDataID(this.id, currPhotoID));
     this.gfx.immediateRedraw(this.id);
   }
 

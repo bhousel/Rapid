@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { formatOpeningHours, formatOpeningHoursText } from '../../../modules/fotoshi/opening_hours.js';
+import { formatOpeningHours, formatOpeningHoursText } from '../../../modules/fotoshi/opening_hours.ts';
 
 const examples = [
     ['English', 'Opening hours\nMonday-Friday 09:00-18:00\nSunday closed', 'Mo-Fr 09:00-18:00; Su off'],

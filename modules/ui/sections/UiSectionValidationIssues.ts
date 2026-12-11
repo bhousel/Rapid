@@ -121,10 +121,10 @@ export class UiSectionValidationIssues extends AbstractUiSection {
   protected _drawIssuesList($selection: D3Selection, issues: ValidationIssue[]): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
-    const settings = context.systems.settings;
+    const rapid = context.systems.rapid;
     const validator = context.systems.validator!;
     const severity = this._severity;
-    const showAutoFix = (settings?.get('poweruser.showAutoFix') === 'true');
+    const showAutoFix = rapid?.isPoweruserFeatureEnabled('showAutoFix') ?? false;
 
     let $list: D3Selection = $selection.selectAll('.issues-list')
       .data([0]);

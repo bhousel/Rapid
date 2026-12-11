@@ -21,6 +21,7 @@ import type { OsmService } from './OsmService.ts';
 import type { OsmoseService } from './OsmoseService.ts';
 import type { OsmWikibaseService } from './OsmWikibaseService.ts';
 import type { OvertureService } from './OvertureService.ts';
+import type { PanoramaxService } from './PanoramaxService.ts';
 import type { StreetsideService } from './StreetsideService.ts';
 import type { TaginfoService } from './TaginfoService.ts';
 import type { VectorTileService } from './VectorTileService.ts';
@@ -55,6 +56,7 @@ export interface Services {
   osmose?: OsmoseService;
   osmwikibase?: OsmWikibaseService;
   overture?: OvertureService;
+  panoramax?: PanoramaxService;
   streetside?: StreetsideService;
   taginfo?: TaginfoService;
   vectortile?: VectorTileService;

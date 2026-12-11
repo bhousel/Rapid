@@ -405,6 +405,52 @@ export class Preset {
   }
 
   /**
+   * Is this a generic preset: one that doesn't say what kind of thing a feature is?
+   * The fallback presets are generic, and so is a preset that only needs a key to be present,
+   * whatever its value (e.g. `highway=*`, which catches the `highway` values that no other preset knows).
+   * @return `true` if no tag of this preset needs a particular value
+   */
+  public isGeneric(): boolean {
+    return this.isFallback() || Object.values(this.tags).every(v => v === '*');
+  }
+
+  /**
+   * Is a feature that matches this preset the same kind of thing as one that matches another preset?
+   * A more specific preset's ID continues the ID of the one it's a form of, as
+   * `highway/footway/sidewalk` continues `highway/footway`. Two presets are the same kind if:
+   * - they're the same preset,
+   * - one is a form of the other (a sidewalk and a footway), or
+   * - both are forms of the same preset (a sidewalk and a crossing are both footways).
+   *
+   * A generic preset isn't a kind (see `isGeneric`), so it's the same kind as nothing, and two
+   * presets that only share a generic one (a footway and a path share `highway`) aren't the same kind.
+   * @param other - The other preset
+   * @return `true` if the presets are the same kind
+   */
+  public isSameKindAs(other: Preset): boolean {
+    const context = this.context;
+    const schema = context.systems.schema;   // optional
+
+    if (this.props.scopeID !== other.props.scopeID) return false;
+    if (this.isGeneric() || other.isGeneric()) return false;
+
+    const a = this.id.split('/');
+    const b = other.id.split('/');
+    let common = 0;
+    while (common < a.length && common < b.length && a[common] === b[common]) common++;
+    if (common === a.length || common === b.length) return true;   // the same, or one continues the other
+
+    // Both continue the same ID: are they forms of a preset that is itself a kind?
+    // (Not every part of an ID is a preset, so look for the nearest one that is.)
+    const presets = this.props.scopeID ? schema?.getScope(this.props.scopeID).presets : undefined;
+    for (let i = common; i > 0; i--) {
+      const shared = presets?.get(a.slice(0, i).join('/'));
+      if (shared) return !shared.isGeneric();
+    }
+    return false;
+  }
+
+  /**
    * Is this one of the builtin objects?
    * We consider it "builtin" if it doesn't have a `assetID` (i.e. added via a merge).
    * (At this time, only the fallback presets are builtin).

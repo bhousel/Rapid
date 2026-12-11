@@ -825,10 +825,14 @@ button.overture-inspector-close svg {
 
 /* Modals that use '.modal-actions' for the button section should have big buttons */
 .modal.rapid-modal .modal-actions > button {
+  flex: unset;
   height: unset;  /* big buttons */
   margin: 20px;
+  flex-flow: column;
 }
-
+.modal.rapid-modal .modal-actions > button > div {
+  padding-bottom: 10px;
+}
 .modal.rapid-modal.modal-splash .modal-heading-text,
 .modal.rapid-modal.modal-whatsnew .modal-heading-text {
   font-weight: bold;  /* bold text looks closer to the "Rapid" logo wordmark text */
@@ -1181,15 +1185,73 @@ img.dataset-thumbnail.inverted {
   height: 90px;
   width: 100%;
 }
+.modal-add-dataset .rapid-add-dataset-progress {
+  display: flex;
+  flex-flow: column nowrap;
+  gap: 8px;
+  padding: 10px 20px 14px;
+}
+.modal-add-dataset .rapid-add-dataset-progress.hide {
+  display: none;
+}
+.modal-add-dataset .progress-bar {
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border: none;
+  border-radius: 4px;
+  background: #444;
+  overflow: hidden;
+}
+.modal-add-dataset .progress-bar::-webkit-progress-bar {
+  background: #444;
+}
+.modal-add-dataset .progress-bar::-webkit-progress-value {
+  background: #da26d3;
+  border-radius: 4px;
+}
+.modal-add-dataset .progress-bar::-moz-progress-bar {
+  background: #da26d3;
+  border-radius: 4px;
+}
+/* While the data is read there's no telling how long it'll take: a glow sweeps across instead */
+.modal-add-dataset .progress-bar:indeterminate {
+  background: linear-gradient(90deg, #444, #da26d3, #444) 0 0 / 40% 100% no-repeat #444;
+  animation: add-dataset-progress-sweep 1.4s linear infinite;
+}
+.modal-add-dataset .progress-bar:indeterminate::-webkit-progress-bar {
+  background: transparent;
+}
+@keyframes add-dataset-progress-sweep {
+  from { background-position: -70% 0; }
+  to { background-position: 170% 0; }
+}
 
 
 /* Dataset Settings
 ------------------------------------------------------- */
+/* From the top: heading, the flow chart, the chosen step's panel, buttons.
+   Only the panel scrolls. (In a window too short for that, the modal's content scrolls as a whole.)
+   The parts around the panel are about 280px tall, so this modal uses more of a short window's height than others. */
+.modal.rapid-modal.wide.modal-dataset-settings {
+  top: 30px;
+  /* wider than other modals: the flow chart has six boxes, and their words should fit */
+  width: calc(100% - 60px);
+  max-width: 1100px;
+  min-height: min(85%, calc(100% - 60px));
+  max-height: calc(100% - 60px);
+}
+.modal-dataset-settings .dataset-settings-name {
+  margin-inline-start: 14px;
+  font-size: 18px;
+  color: #bbb;
+}
 .modal-dataset-settings .dataset-settings-wrap {
   display: flex;
   flex: 1 1 0px;
   flex-flow: column nowrap;
   width: 100%;
+  min-height: 180px;
   overflow-y: auto;
   border-bottom: 1px solid #888a;
 }
@@ -1200,12 +1262,19 @@ img.dataset-thumbnail.inverted {
   padding: 2px 8px;
   font-size: 12px;
 }
+.modal.rapid-modal.modal-dataset-settings .field-input.invalid {
+  outline: 2px solid #e06e5f;
+  outline-offset: -2px;
+}
 
-/* Details section */
+/* The Source step: the dataset's details, with its thumbnail beside them */
 .modal-dataset-settings .dataset-details {
   display: flex;
-  flex: 0 0 0px;
+  flex: 0 0 auto;
   flex-flow: row nowrap;
+}
+.modal-dataset-settings .dataset-details .field-row {
+  margin-top: 4px;
 }
 .modal-dataset-settings .dataset-details-wrap {
   display: flex;
@@ -1234,6 +1303,10 @@ img.dataset-thumbnail.inverted {
   flex-flow: row nowrap;
   align-items: flex-start;
 }
+.modal.rapid-modal.modal-dataset-settings .dataset-details textarea {
+  height: 60px;
+  min-height: 22px;
+}
 
 /* Thumbnail section */
 .modal-dataset-settings .dataset-thumbnail-wrap {
@@ -1241,10 +1314,10 @@ img.dataset-thumbnail.inverted {
   flex: 0 0 0px;
   flex-flow: column nowrap;
   align-items: flex-start;
-  margin: 30px 10px 0 30px;
+  margin: 4px 10px 0 30px;
 }
 .ideditor[dir='rtl'] .modal-dataset-settings .dataset-thumbnail-wrap {
-  margin: 30px 30px 0 10px;
+  margin: 4px 30px 0 10px;
 }
 
 .modal-dataset-settings .rapid-colorpicker-wrap .icon {
@@ -1254,7 +1327,7 @@ img.dataset-thumbnail.inverted {
 .modal-dataset-settings .rapid-colorpicker-wrap {
   cursor: pointer;
   padding: 3px;
-  margin-top: 10px;
+  margin-top: 6px;
   border-radius: 4px;
 }
 @media (hover: hover) {
@@ -1263,56 +1336,325 @@ img.dataset-thumbnail.inverted {
   }
 }
 
-/* Conflation section */
-.modal-dataset-settings .dataset-conflation {
+/* Data Flow section: a box for each step, with an arrow from each to the next */
+.modal-dataset-settings .dataset-flow-section {
+  flex: 0 0 auto;
+  padding: 12px 20px 16px 20px;
+}
+.modal-dataset-settings .dataset-flow-instructions {
+  color: #bbb;
+}
+.modal-dataset-settings .dataset-flow {
+  container-type: inline-size;
   display: flex;
-  flex: 0 0 0px;
-  flex-flow: column nowrap;
+  flex-flow: row nowrap;
+  align-items: stretch;
+  justify-content: center;
+  margin-top: 12px;
 }
-.modal-dataset-settings .dataset-conflation .field-row {
+.modal-dataset-settings .flow-item {
+  display: flex;
+  flex: 0 1 auto;
+  flex-flow: row nowrap;
   align-items: center;
+  min-width: 0;
 }
-.modal-dataset-settings .dataset-conflation .field-label {
-  flex: 0 0 270px;
+.modal-dataset-settings .flow-arrow {
+  flex: 0 1 28px;
+  width: 28px;
+  min-width: 14px;
+  height: 16px;
+  margin: 0 3px;
+  color: #888;
+  stroke: currentColor;
+  stroke-width: 2;
+  fill: currentColor;
 }
-.modal-dataset-settings .dataset-conflation .field-input {
-  flex: 0 0 0px;   /* don't grow */
+.ideditor[dir='rtl'] .modal-dataset-settings .flow-arrow {
+  transform: scaleX(-1);
 }
-.modal-dataset-settings .conflation-table {
-  margin-top: 20px;
+.modal.rapid-modal.modal-dataset-settings button.flow-step {
+  display: flex;
+  flex: 0 1 170px;
+  flex-flow: row nowrap;
+  align-items: center;
+  position: relative;
+  width: 170px;
+  min-width: 0;
+  height: 100%;
+  min-height: 58px;
+  padding: 8px 12px;
+  border: 2px solid #666;
+  border-radius: 10px;
+  background: #2b2b2b;
+  color: #ccc;
+  text-align: start;
+  cursor: pointer;
+  transition: background 120ms, border-color 120ms, color 120ms;
 }
-.modal-dataset-settings .conflation-table.disabled {
+@media (hover: hover) {
+  .modal.rapid-modal.modal-dataset-settings button.flow-step:hover {
+    background: #3a3a3a;
+    border-color: #999;
+    color: #fff;
+  }
+}
+.modal.rapid-modal.modal-dataset-settings button.flow-step.selected {
+  background: #4a1548;
+  border-color: #da26d3;
+  color: #fff;
+  box-shadow: 0 0 0 3px #da26d340;
+}
+/* the chosen box points down at its panel */
+.modal.rapid-modal.modal-dataset-settings button.flow-step.selected::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -10px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  background: #4a1548;
+  border-right: 2px solid #da26d3;
+  border-bottom: 2px solid #da26d3;
+  transform: rotate(45deg);
+}
+.modal.rapid-modal.modal-dataset-settings button.flow-step:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.modal-dataset-settings .flow-step-icon {
+  flex: 0 0 auto;
+  margin-inline-end: 10px;
+}
+/* where the boxes are too narrow for their words and an icon, the words stay */
+@container (max-width: 1050px) {
+  .modal-dataset-settings .flow-step-icon {
+    display: none;
+  }
+}
+.modal-dataset-settings .flow-step-icon .icon {
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+}
+.modal-dataset-settings .flow-step-text {
+  flex: 1 1 0px;
+  min-width: 0;
+}
+.modal-dataset-settings .flow-step-label {
+  font-size: 17px;
+  font-weight: bold;
+  line-height: 1.2;
+}
+.modal-dataset-settings .flow-step-summary {
+  font-size: 12px;
+  line-height: 1.3;
+  color: #aaa;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.modal-dataset-settings .flow-step.selected .flow-step-summary {
+  color: #e9b6e7;
+}
+/* a step that does nothing as it's set up */
+.modal.rapid-modal.modal-dataset-settings button.flow-step.off:not(.selected) {
+  border-style: dashed;
+  color: #999;
+}
+.modal-dataset-settings .flow-step.off .flow-step-icon {
   opacity: 0.5;
 }
-.modal-dataset-settings .conflation-rules-instructions {
-  margin-top: 10px;
+/* a step with something in it that can't be saved */
+.modal-dataset-settings .flow-step-alert {
+  display: none;
+  flex: 0 0 auto;
+  margin-inline-start: 6px;
+  color: #ff8a7a;
 }
-.modal.rapid-modal .conflation-row td {
+.modal-dataset-settings .flow-step-alert .icon {
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+.modal-dataset-settings .flow-step.invalid .flow-step-alert {
+  display: block;
+}
+.modal.rapid-modal.modal-dataset-settings button.flow-step.invalid:not(.selected) {
+  border-color: #e06e5f;
+}
+
+/* A step's panel */
+.modal-dataset-settings .dataset-step-panel {
+  flex: 0 0 auto;
+  padding-top: 24px;
+}
+.modal.rapid-modal.modal-dataset-settings .dataset-step-panel {
+  border-bottom: 0;
+}
+.modal-dataset-settings .step-heading {
+  font-size: 20px;
+}
+.modal-dataset-settings .dataset-step p.step-instructions {
+  max-width: 760px;
+  margin-top: 4px;
+  padding-bottom: 14px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.modal-dataset-settings .dataset-step h4 {
+  margin-top: 22px;
+  font-size: 15px;
+}
+.modal-dataset-settings .dataset-step p {
+  max-width: 760px;
+  padding-bottom: 0;
+  line-height: 1.5;
+}
+.modal-dataset-settings .step-note {
+  max-width: 760px;
+  margin: 0 0 14px 0;
+  padding: 8px 12px;
+  border-inline-start: 3px solid #f0b34a;
+  border-radius: 4px;
+  background: #f0b34a1f;
+  color: #f3d9a4;
+}
+/* a switch: the checkbox, then its label, with what it does under them */
+.modal-dataset-settings .dataset-step > .field-row {
+  align-items: center;
+  margin-top: 4px;
+}
+.modal-dataset-settings .dataset-step > .field-row .field-input {
+  flex: 0 0 auto;   /* don't grow */
+  margin: 0;
+  margin-inline-end: 10px;
+}
+.modal-dataset-settings .dataset-step > .field-row .field-label {
+  flex: 1 1 0px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.modal-dataset-settings .dataset-step > .field-row.disabled .field-label {
+  color: #999;
+}
+.modal-dataset-settings .dataset-step .field-help {
+  margin: 2px 0 0 26px;
+  color: #bbb;
+}
+.ideditor[dir='rtl'] .modal-dataset-settings .dataset-step .field-help {
+  margin: 2px 26px 0 0;
+}
+/* a switch after another one, and the help list after the last one */
+.modal-dataset-settings .dataset-step > .field-help + .field-row {
+  margin-top: 16px;
+}
+.modal-dataset-settings .dataset-step > .field-help + .step-help {
+  margin-top: 22px;
+}
+/* a number to type: its label, the field, its unit, with what it does under them (the Clean step) */
+.modal-dataset-settings .dataset-step > .clean-row {
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  margin-top: 16px;
+}
+.modal-dataset-settings .dataset-step > .clean-row:first-of-type {
+  margin-top: 4px;
+}
+.modal-dataset-settings .dataset-step > .clean-row .field-label {
+  flex: 0 0 220px;
+  font-size: 14px;
+}
+.modal.rapid-modal.modal-dataset-settings .dataset-step > .clean-row .field-input {
+  flex: 0 0 80px;
+  width: 80px;
+  margin: 0;
+}
+.modal-dataset-settings .dataset-step > .clean-row .clean-unit {
+  margin-inline-start: 6px;
+  color: #bbb;
+}
+.modal-dataset-settings .dataset-step > .clean-row.disabled .field-label,
+.modal-dataset-settings .dataset-step > .clean-row.disabled .clean-unit {
+  color: #999;
+}
+.modal-dataset-settings .dataset-step > .clean-row + .field-help,
+.ideditor[dir='rtl'] .modal-dataset-settings .dataset-step > .clean-row + .field-help {
+  max-width: 760px;
+  margin: 4px 0 0 0;
+}
+
+/* under a table: what its columns and choices mean */
+.modal-dataset-settings .step-help {
+  max-width: 760px;
+  margin-top: 6px;
+  color: #bbb;
+  line-height: 1.5;
+}
+.modal-dataset-settings .step-help-item {
+  display: flex;
+  flex-flow: row nowrap;
+  padding: 3px 0;
+}
+.modal-dataset-settings .step-help dt {
+  flex: 0 0 130px;
+  padding-inline-end: 10px;
+  font-weight: bold;
+  color: #ddd;
+}
+.modal-dataset-settings .step-help dd {
+  flex: 1 1 0px;
+  margin: 0;
+}
+.modal-dataset-settings .dataset-step ul {
+  margin: 4px 0 0 20px;
+  list-style: disc;
+}
+
+/* The tables of rules (Match) */
+.modal-dataset-settings .rules-table {
+  margin-top: 12px;
+}
+.modal-dataset-settings .rules-table.disabled {
+  opacity: 0.5;
+}
+.modal.rapid-modal .rule-row td {
   background: #333;
+  vertical-align: top;
 }
-.modal.rapid-modal .conflation-row input {
+.modal.rapid-modal .rule-row input {
   display: inline;
   margin: 0;
   width: 100%;
 }
-.modal.rapid-modal .conflation-row input.invalid {
-  outline: 2px solid #e06e5f;
-  outline-offset: -2px;
+.modal.rapid-modal .rule-row td.rule-samepreset {
+  text-align: center;
+}
+.modal.rapid-modal .rule-row input[type="checkbox"] {
+  width: auto;
+}
+/* one side of a rule: its geometry, and under it the conditions on its tags */
+.modal.rapid-modal .rule-row textarea.rule-conditions {
+  display: block;
+  margin: 3px 0 0 0;
+  width: 100%;
+  min-height: 22px;
+  field-sizing: content;   /* as tall as its text, where the browser can; elsewhere it can be dragged taller */
+  resize: vertical;
+  font-family: monospace;
+  word-break: break-word;
 }
 
-/* Data Dictionary section */
-.modal-dataset-settings .dataset-dictionary {
-  display: flex;
-  flex: 0 0 0px;
-  flex-flow: column nowrap;
+/* The table of transforms */
+.modal-dataset-settings .transform-table {
+  margin-top: 12px;
 }
-.modal-dataset-settings .dictionary-table {
-  margin-top: 20px;
-}
-.modal.rapid-modal .dict-row td {
+.modal.rapid-modal .transform-row td {
   background: #333;
 }
-.modal.rapid-modal .dict-row input {
+.modal.rapid-modal .transform-row input {
   display: inline;
   margin: 0;
   width: 100%;
@@ -1325,6 +1667,10 @@ img.dataset-thumbnail.inverted {
 .ideditor[dir='rtl'] .modal.modal-dataset-settings .delete-button.action {
   margin-left: unset;
   margin-right: 150px;
+}
+/* a little less room for the buttons, and more for the step's panel */
+.modal.rapid-modal.modal-dataset-settings .modal-section.buttons {
+  padding: 12px 20px;
 }
 
 

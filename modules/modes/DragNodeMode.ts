@@ -127,7 +127,7 @@ export class DragNodeMode extends AbstractMode {
     this._selectedIDs = [node.id];
 
     // Calculate dragOffset, to correct for where "on the pin" the user grabbed the target.
-    const startCoord = graph.geometry(node).parts[0]!.world!.coords as Vec2;  // A node should have a single world coord
+    const startCoord = node.worldCoord()!;
     const clickCoord = context.behaviors.drag!.lastDown!.coord.world;
     this._dragOffset = vecSubtract(startCoord, clickCoord);
 

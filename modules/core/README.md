@@ -102,7 +102,7 @@ collected, sorted by specificity, and their referenced styles are deep-merged.
 | File | Description |
 |------|-------------|
 | `AbstractSystem.ts` | Base class for all systems with lifecycle management |
-| `AssetSystem.ts` | Manages loading and caching of assets (images, data files) |
+| `AssetSystem.ts` | Manages loading and caching of assets (images, data files), trying a lost request again |
 | `ConflationSystem.ts` | Matches Rapid dataset features against OSM and triages them (already mapped or new) |
 | `DatabaseSystem.ts` | Durable storage wrapping IndexedDB (`sessions` and `files` stores), with an in-memory fallback |
 | `DragAndDropSystem.ts` | Owns file drag-and-drop and routes dropped files to registered consumers |

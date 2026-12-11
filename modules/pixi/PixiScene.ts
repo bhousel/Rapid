@@ -17,6 +17,7 @@ import { PixiLayerMapUI } from './PixiLayerMapUI.ts';
 import { PixiLayerOsm } from './PixiLayerOsm.ts';
 import { PixiLayerOsmNotes } from './PixiLayerOsmNotes.ts';
 import { PixiLayerOsmose } from './PixiLayerOsmose.ts';
+import { PixiLayerPanoramaxPhotos } from './PixiLayerPanoramaxPhotos.ts';
 import { PixiLayerRapid } from './PixiLayerRapid.ts';
 import { PixiLayerStreetsidePhotos } from './PixiLayerStreetsidePhotos.ts';
 import { PixiLayerGeoScribble } from './PixiLayerGeoScribble.ts';
@@ -191,6 +192,7 @@ export class PixiScene extends EventEmitter {
       new PixiLayerFotoshiPhotos(this),
       new PixiLayerFotoshiScope(this, 'fotoshi-existing'),
       new PixiLayerFotoshiScope(this, 'fotoshi-new'),
+      new PixiLayerPanoramaxPhotos(this),
       new PixiLayerStreetsidePhotos(this),
 
       new PixiLayerLabels(this),

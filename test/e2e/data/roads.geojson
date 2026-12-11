@@ -1,0 +1,15 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "id": 1, "highway": "residential", "name": "East Bennett Street" },
+      "geometry": { "type": "LineString", "coordinates": [[-85.6304192,41.9499215], [-85.6313855,41.9499215], [-85.6320344,41.9499199], [-85.633258,41.949902]] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "id": 2, "highway": "residential", "name": "East Kelsey Street" },
+      "geometry": { "type": "LineString", "coordinates": [[-85.6313117,41.948622], [-85.632278,41.948622], [-85.633214,41.948627], [-85.6336739,41.9486299], [-85.6339222,41.9486315], [-85.6346517,41.948635]] }
+    }
+  ]
+}

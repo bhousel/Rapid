@@ -20,11 +20,11 @@ describe('FotoshiService', () => {
   });
 
   it('adapts Rapid tile XYZ coordinates to the provider Z/X/Y contract', () => {
-    const fetch = mock(async () => ({ places: [] }));
-    context.systems.network = { fetch, abortMatching: mock(), isCompleted: () => false, isInflight: () => false };
-    service._tiler = { getTiles: () => ({ tiles: [{ id: '15/12/34', xyz: [12, 34, 15] }] }) };
+    const fetch = mock(async () => new Response(new Uint8Array()));
+    context.systems.network = { fetchRaw: fetch, abortMatching: mock(), isCompleted: () => false, isInflight: () => false };
+    service._tiler = { getTiles: () => ({ tiles: [{ id: '14/12/34', xyz: [12, 34, 14] }] }) };
     service.loadTiles();
-    expect(fetch.mock.calls[0][0]).toBe(`${service.apiURL}/tiles/15/12/34`);
+    expect(fetch.mock.calls[0][0]).toBe('https://tiles.fotoshi.com/coverage_points/14/12/34.pbf');
   });
 
   it('bounds origin tile requests without changing the shared network concurrency', async () => {
@@ -33,17 +33,17 @@ describe('FotoshiService', () => {
     const active = new Set();
     const fetch = mock((_url, { requestID }) => new Promise(resolve => {
       active.add(requestID);
-      pending.push(() => { active.delete(requestID); completed.add(requestID); resolve({ places: [] }); });
+      pending.push(() => { active.delete(requestID); completed.add(requestID); resolve(new Response(new Uint8Array())); });
     }));
-    context.systems.network = { fetch, abortMatching: mock(), isCompleted: id => completed.has(id), isInflight: id => active.has(id), maxInflight: 100 };
-    service._tiler = { getTiles: () => ({ tiles: [1, 2, 3].map(x => ({ id: `${x}/0/15`, xyz: [x, 0, 15] })) }) };
+    context.systems.network = { fetchRaw: fetch, abortMatching: mock(), isCompleted: id => completed.has(id), isInflight: id => active.has(id), maxInflight: 100 };
+    service._tiler = { getTiles: () => ({ tiles: [1, 2, 3].map(x => ({ id: `${x}/0/14`, xyz: [x, 0, 14] })) }) };
     service.loadTiles();
     expect(fetch).toHaveBeenCalledTimes(2);
     pending[0]();
     await new Promise(resolve => { setImmediate(resolve); });
     service.loadTiles();
     expect(fetch).toHaveBeenCalledTimes(3);
-    expect(fetch.mock.calls[2][0]).toEndWith('/tiles/15/3/0');
+    expect(fetch.mock.calls[2][0]).toEndWith('/coverage_points/14/3/0.pbf');
     expect(context.systems.network.maxInflight).toBe(100);
     pending[1]();
     pending[2]();
@@ -59,21 +59,6 @@ describe('FotoshiService', () => {
     expect(service.getImage('photo-b').loc).toEqual([4.002, 44]);
   });
 
-  it('reconciles explicit local links through native Undo and Redo', () => {
-    service.cachePlace({ ...place(), images: [place().preview] }, true);
-    let linked = true;
-    context.systems.editor = { staging: { graph: { hasEntity: () => linked ? { tags: { 'ref:fotoshi': 'feature-a' } } : undefined } } };
-    service.rememberLocalLink('feature-a', 'n-1');
-    expect(service.getPlace('feature-a').osm_id).toBe('-1');
-    linked = false;
-    service._reconcileLocalLinks();
-    expect(service.getPlace('feature-a').osm_id).toBeUndefined();
-    linked = true;
-    service._reconcileLocalLinks();
-    expect(service.getPlace('feature-a').osm_id).toBe('-1');
-    expect(service.getImage('photo-a').loc).toEqual([4.001, 44]);
-  });
-
   it('does not mount or reclaim a viewer after another provider was selected', async () => {
     service.cachePlace({ ...place(), images: [place().preview] }, true);
     context.systems.photos = { currPhotoLayerID: 'streetside', currPhotoID: 'other' };
@@ -84,19 +69,23 @@ describe('FotoshiService', () => {
     expect(rendered).toBe(false);
   });
 
-  it('can link to a different entity after undoing a created place', () => {
-    service.cachePlace({ ...place(), images: [place().preview] }, true);
-    let target = 'n-1';
-    context.systems.editor = { staging: { graph: { hasEntity: id => id === target ? { tags: { fotoshi: 'photo-a' } } : undefined } } };
-    service.rememberLocalLink('feature-a', target);
-    target = null;
-    service._reconcileLocalLinks();
-    expect(service.getPlace('feature-a').osm_id).toBeUndefined();
-    target = 'n-2';
-    service.rememberLocalLink('feature-a', target);
-    expect(service.getPlace('feature-a').osm_id).toBe('-2');
-    target = null;
-    service._reconcileLocalLinks();
-    expect(service.getPlace('feature-a').osm_id).toBeUndefined();
+  it('opens the most recently clicked coverage subject without selecting an OSM feature', async () => {
+    const pending = new Map();
+    const selectPhoto = mock();
+    context.systems.photos = { selectPhoto };
+    context.systems.gfx = { scene: { layers: new Map([['fotoshi', { enabled: true }]]) } };
+    service.loadPlaceAsync = fid => new Promise(resolve => pending.set(fid, () => {
+      service.cachePlace({ fid, loc: [4, 44], images: [{ oid: 'photo-' + fid }] }, true);
+      resolve();
+    }));
+    const first = service.selectPlaceAsync('first');
+    const second = service.selectPlaceAsync('second');
+    pending.get('second')();
+    await second;
+    pending.get('first')();
+    await first;
+    expect(selectPhoto.mock.calls).toEqual([['fotoshi', 'photo-second']]);
   });
+
+
 });

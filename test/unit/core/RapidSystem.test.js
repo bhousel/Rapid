@@ -202,6 +202,33 @@ describe('RapidSystem', () => {
       });
     });
 
+    describe('isPoweruserFeatureEnabled', () => {
+      const settings = context.systems.settings;
+
+      afterEach(() => {
+        _currParams.delete('poweruser');
+        settings.unset('poweruser.tagnosticRoadCombine');
+      });
+
+      it('is true for a feature that is turned on, while poweruser mode is on', () => {
+        _currParams.set('poweruser', 'true');
+        settings.set('poweruser.tagnosticRoadCombine', 'true');
+        assert.isTrue(_rapid.isPoweruserFeatureEnabled('tagnosticRoadCombine'));
+      });
+
+      it('is false while poweruser mode is off, whatever the setting says', () => {
+        settings.set('poweruser.tagnosticRoadCombine', 'true');
+        assert.isFalse(_rapid.isPoweruserFeatureEnabled('tagnosticRoadCombine'));
+      });
+
+      it('is false for a feature that is turned off', () => {
+        _currParams.set('poweruser', 'true');
+        settings.set('poweruser.tagnosticRoadCombine', 'false');
+        assert.isFalse(_rapid.isPoweruserFeatureEnabled('tagnosticRoadCombine'));
+        assert.isFalse(_rapid.isPoweruserFeatureEnabled('showAutoFix'));   // never set
+      });
+    });
+
 
     describe('dataset management', () => {
       beforeEach(() => {
@@ -746,7 +773,7 @@ describe('RapidSystem', () => {
       });
     });
 
-    it('starts loading the data for an asset dataset only once it is added', () => {
+    it('doesn\'t load an asset dataset\'s data when it\'s added: the map does, where it shows it', () => {
       const rapid = makeRapid();
       return rapid.initAsync()
         .then(() => rapid.startAsync())
@@ -755,12 +782,9 @@ describe('RapidSystem', () => {
           const ds = rapid.catalog.get('my-sidewalks');
           ds.setupCustomDatasetAsync = mock(() => Promise.resolve());
 
-          rapid.toggleDatasets('overture-places');   // some other change
-          assert.strictEqual(ds.setupCustomDatasetAsync.mock.calls.length, 0);
-
           rapid.addDatasets('my-sidewalks');
           rapid.enableDatasets('my-sidewalks');
-          assert.strictEqual(ds.setupCustomDatasetAsync.mock.calls.length, 1);
+          assert.strictEqual(ds.setupCustomDatasetAsync.mock.calls.length, 0);   // (see `RapidDataset.loadIfInView`)
         });
     });
 

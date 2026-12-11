@@ -443,6 +443,11 @@
               "modifiers": ["⌘", "⇧"],
               "shortcuts": ["shortcuts.command.toggle_rendering_card.key"],
               "text": "shortcuts.command.toggle_rendering_card.label"
+            },
+            {
+              "modifiers": ["⌘", "⇧"],
+              "shortcuts": ["shortcuts.command.toggle_debugging_card.key"],
+              "text": "shortcuts.command.toggle_debugging_card.label"
             }
           ]
         }

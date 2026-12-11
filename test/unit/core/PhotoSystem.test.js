@@ -179,6 +179,37 @@ describe('PhotoSystem', () => {
   });
 
 
+  describe('selectPhoto', () => {
+    it('turns on the photo\'s layer, and then selects the photo', () => {
+      const ctx = new Rapid.MockContext();
+      const selected = [];
+      const layer = { id: 'kartaview', enabled: false };
+      ctx.systems = {
+        gfx: {
+          immediateRedraw: () => {},
+          requestFrame: () => {},
+          scene: {
+            layers: new Map([['kartaview', layer]]),
+            clearClass: () => {},
+            setClass: () => {},
+            enableLayers: () => {
+              layer.enabled = true;
+              photos._layerChanged();   // what the scene's 'layerchange' event does
+            }
+          }
+        }
+      };
+      ctx.services = { kartaview: { selectImageAsync: id => { selected.push(id); return new Promise(() => {}); } } };   // still loading
+      const photos = new Rapid.PhotoSystem(ctx);
+
+      photos.selectPhoto('kartaview', 'k1');
+      assert.isTrue(layer.enabled);
+      assert.deepEqual(selected, ['k1']);
+      assert.strictEqual(photos.currPhotoID, 'k1');
+    });
+  });
+
+
   // The layers that draw photos keep their features while only the view moves, so a filter
   // that changes what they show has to ask each of them for a redraw.
   describe('filters', () => {
@@ -191,7 +222,7 @@ describe('PhotoSystem', () => {
     });
 
     it('asks every photo and detection layer for a redraw when a filter changes', () => {
-      const layerIDs = ['streetside', 'mapillary', 'mapillary-detections', 'mapillary-signs', 'kartaview', 'fotoshi', 'fotoshi-existing', 'fotoshi-new'];
+      const layerIDs = ['streetside', 'mapillary', 'mapillary-detections', 'mapillary-signs', 'kartaview', 'panoramax', 'fotoshi', 'fotoshi-existing', 'fotoshi-new'];
       photos.setDateFilter('fromDate', '2018-01-01');
       assert.sameMembers(redrawn, layerIDs);
 

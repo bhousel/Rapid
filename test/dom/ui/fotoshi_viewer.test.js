@@ -23,11 +23,10 @@ describe('Fotoshi viewer', () => {
     viewer = new UiFotoshiViewer(context, { apiURL: 'https://editors.fotoshi.com/rapid/overlay', getPlace: () => place });
   });
 
-  it('reads linked names from the current OSM graph and recognizes legacy photo tags', () => {
+  it('reads linked names from the current OSM graph without offering tag writes', () => {
     viewer.render($parent, image);
     expect($parent.select('.fotoshi-title').text()).toBe('Live OSM name');
-    expect($parent.select('.fotoshi-photo-reference-warning p').text()).toBe('fotoshi.actions.photo_exists');
-    expect($parent.selectAll('.fotoshi-id-button:not([hidden])').size()).toBe(1);
+    expect($parent.selectAll('.fotoshi-id-button:not([hidden])').size()).toBe(0);
     expect($parent.select('.fotoshi-reference-link').attr('href')).toBe('https://fotoshi.com/place/feature-a');
     expect(context.systems.editor.perform).not.toHaveBeenCalled();
     entity.tags.name = 'Local edited name';
@@ -62,16 +61,11 @@ describe('Fotoshi viewer', () => {
     expect(context.systems.photos.selectPhoto).toHaveBeenCalledWith('fotoshi', 'photo-b');
   });
 
-  it('shows success for the linked photo and restores a real conflict after Undo', () => {
-    entity.tags['image:fotoshi'] = 'photo-a';
+  it('keeps linked references read-only', () => {
     viewer.render($parent, image);
-    expect($parent.selectAll('.fotoshi-photo-reference-warning').size()).toBe(0);
-    const $photo = $parent.selectAll('.fotoshi-id-button').filter(d => d.id === 'photo');
-    expect($photo.attr('aria-label')).toBe('fotoshi.actions.has_photo');
-    expect($photo.property('disabled')).toBe(true);
-    entity.tags['image:fotoshi'] = 'different-photo';
-    viewer.render();
-    expect($parent.selectAll('.fotoshi-photo-reference-warning').size()).toBe(1);
+    expect($parent.selectAll('.fotoshi-reference-id-copy').size()).toBe(2);
+    expect($parent.selectAll('.fotoshi-reference-id-tag:not([hidden])').size()).toBe(0);
+    expect(context.systems.editor.perform).not.toHaveBeenCalled();
   });
 
   it('copies current photo and place IDs using the shared copy control', async () => {

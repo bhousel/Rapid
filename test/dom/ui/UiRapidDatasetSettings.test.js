@@ -1,0 +1,606 @@
+describe('UiRapidDatasetSettings', () => {
+  const context = new Rapid.MockContext();
+  let $container;
+
+  context.systems = {
+    l10n: new Rapid.LocalizationSystem(context)
+  };
+
+  before(() => context.systems.l10n.initAsync());
+
+  beforeEach(() => {
+    $container = d3.select(document.createElement('div'));
+  });
+
+  afterEach(() => {
+    $container.remove();
+  });
+
+  const FOOTWAYS = { geometry: 'line', props: [{ key: 'highway', value: 'footway' }] };
+  const ANY_LINE = { geometry: 'line' };
+
+  // Settings like the ones a dataset starts with (see `conflationDefaults`)
+  function defaults() {
+    return {
+      showMatched: false,
+      rules: [{ source: { geometry: 'line' }, target: { geometry: 'line' }, sameKeys: ['highway'], samePreset: true, sameDist: 3, sameAngle: 30 }],
+      joinEnds: true,
+      joinCrossings: true
+    };
+  }
+
+  // Just what the screen reads of a dataset
+  function dataset(props = {}) {
+    return Object.assign({
+      id: 'test',
+      custom: true,
+      conflated: true,
+      conflation: defaults(),
+      dictionary: { transforms: [{ order: 0, function: 'copy', source: 'highway', target: 'highway' }] },
+      color: '#da26d3',
+      sourceUrl: 'https://example.com/test.geojson',
+      thumbnailUrl: '',
+      categories: new Set(),
+      getLabel: () => 'Test',
+      getDescription: () => ''
+    }, props);
+  }
+
+  // A step of the screen, set up for a dataset as the screen would
+  function step(Step, ds = dataset()) {
+    const result = new Step(context);
+    result.dataset = ds;
+    result.isMatching = !!ds.conflated;
+    result.hasTransform = !!ds.dictionary;
+    return result;
+  }
+
+
+  describe('UiRapidDatasetMatch', () => {
+    it('gives the rules back as they were when nothing is changed', () => {
+      const ds = dataset();
+      const info = step(Rapid.UiRapidDatasetMatch, ds).check();
+
+      assert.isTrue(info.isOk);
+      assert.isTrue(info.conflated);
+      assert.deepEqual(info.rules, ds.conflation.rules);
+    });
+
+    it('shows the conditions on each side as text', () => {
+      const ds = dataset();
+      ds.conflation.rules = [{ source: FOOTWAYS, target: ANY_LINE, sameDist: 3 }];
+      const rows = step(Rapid.UiRapidDatasetMatch, ds).RulesTable.rows;
+      assert.deepEqual(rows.map(row => [row.source, row.sourceProps, row.target, row.targetProps]), [['line', 'highway=footway', 'line', '']]);
+    });
+
+    it('takes the conditions that were typed', () => {
+      const ds = dataset();
+      ds.conflation.rules = [{ source: ANY_LINE, target: ANY_LINE, sameDist: 3 }];
+      const Match = step(Rapid.UiRapidDatasetMatch, ds);
+      Match.RulesTable.rows[0].sourceProps = 'highway=footway';
+      Match.RulesTable.rows[0].targetProps = ' highway = cycleway , path & foot=designated,yes ';
+
+      const info = Match.check();
+      assert.isTrue(info.isOk);
+      assert.deepEqual(info.rules[0].source, FOOTWAYS);
+      assert.deepEqual(info.rules[0].target, { geometry: 'line', props: [
+        { key: 'highway', op: 'in', value: ['cycleway', 'path'] },
+        { key: 'foot', op: 'in', value: ['designated', 'yes'] }
+      ] });
+    });
+
+    it('marks what can\'t be read, and isn\'t ok until it\'s fixed', () => {
+      const Match = step(Rapid.UiRapidDatasetMatch);
+      const row = Match.RulesTable.rows[0];
+      row.targetProps = 'highway=';
+      row.sameDist = 'near';
+
+      assert.isFalse(Match.check().isOk);
+      assert.sameMembers([...row.invalid], ['targetProps', 'sameDist']);
+      assert.isFalse(Match.status().isOk);
+
+      row.targetProps = 'highway=footway';
+      row.sameDist = '5';
+      assert.isTrue(Match.check().isOk);
+      assert.isTrue(Match.status().isOk);
+    });
+
+    it('has no conditions left when the text is cleared, and reads the lists of the schema\'s', () => {
+      const ds = dataset();
+      ds.conflation.rules = [{ source: FOOTWAYS, target: ANY_LINE, sameDist: 3 }];
+      const Match = step(Rapid.UiRapidDatasetMatch, ds);
+      Match.RulesTable.rows[0].sourceProps = '  ';
+      Match.RulesTable.rows[0].targetProps = 'highway=var(path_highway_values) & !tunnel';
+
+      const info = Match.check();
+      assert.isTrue(info.isOk);
+      assert.deepEqual(info.rules[0].source, ANY_LINE);
+      assert.deepEqual(info.rules[0].target, { geometry: 'line', props: [
+        { key: 'highway', op: 'in', value: 'var(path_highway_values)' },
+        { key: 'tunnel', op: '!exists' }
+      ] });
+    });
+
+    it('only gives back the rows that are valid', () => {
+      const ds = dataset();
+      ds.conflation.rules = [
+        { source: ANY_LINE, target: ANY_LINE, sameDist: 3 },
+        { source: ANY_LINE, target: ANY_LINE, sameDist: 3 },
+        { source: FOOTWAYS, target: FOOTWAYS, sameDist: 3 }
+      ];
+      const Match = step(Rapid.UiRapidDatasetMatch, ds);
+      const rows = Match.RulesTable.rows;
+      rows[0].sourceProps = 'highway=footway &';
+      rows[1].source = 'squiggle';
+
+      const info = Match.check();
+      assert.isFalse(info.isOk);
+      assert.sameMembers([...rows[0].invalid], ['sourceProps']);
+      assert.sameMembers([...rows[1].invalid], ['source']);
+      assert.isEmpty(rows[2].invalid);
+      assert.deepEqual(info.rules, [ds.conflation.rules[2]]);
+    });
+
+    it('keeps conditions that weren\'t changed exactly as they were, however they\'re written', () => {
+      // A list of one would come back as `=` if it were read from its text.
+      const odd = { geometry: 'line', props: [{ key: 'highway', op: 'in', value: ['footway'] }, { key: ['foot', 'bicycle'], value: 'designated' }] };
+      const ds = dataset();
+      ds.conflation.rules = [{ source: odd, target: ANY_LINE, sameDist: 3 }];
+
+      const info = step(Rapid.UiRapidDatasetMatch, ds).check();
+      assert.isTrue(info.isOk);
+      assert.deepEqual(info.rules[0].source, odd);
+    });
+
+    it('adds a row, restores the defaults and removes a row from its table', () => {
+      const ds = dataset();
+      ds.conflation.rules = [];
+      const Match = step(Rapid.UiRapidDatasetMatch, ds);
+      Match.on('change', () => $container.call(Match.render));   // as the screen does
+      $container.call(Match.render);
+      assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 0);
+
+      $container.select('.rules-add-rule').node().click();
+      assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 1);
+      assert.isTrue(Match.check().isOk);
+      assert.lengthOf(Match.check().rules, 1);
+
+      // A row is edited through its inputs
+      const textarea = $container.select('.rule-row .field-targetProps').node();
+      textarea.value = 'highway=steps';
+      textarea.dispatchEvent(new Event('change'));
+      assert.deepEqual(Match.check().rules[0].target.props, [{ key: 'highway', value: 'steps' }]);
+
+      $container.select('.rule-action-trash').node().dispatchEvent(new Event('click'));
+      assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 0);
+
+      $container.select('.rules-restore-defaults').node().click();
+      assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 6);   // lines, buildings, and four for points
+
+      // The buildings rule's overlap shows as a percent, and is kept as a share
+      const building = Match.check().rules.find(rule => rule.source.geometry === 'area');
+      assert.strictEqual(building.minOverlap, 0.5);
+      const overlap = $container.selectAll('.rule-row .field-minOverlap').nodes().map(node => node.value);
+      assert.deepEqual(overlap, ['', '50', '', '', '', '']);
+
+      // The address rules show their keys
+      const keys = $container.selectAll('.rule-row .field-sameKeys').nodes().map(node => node.value);
+      assert.deepEqual(keys, ['highway', '', 'addr:housenumber, addr:street', 'addr:housenumber, addr:street', '', '']);
+    });
+
+    it('is off when the dataset isn\'t matched, and keeps its rules', () => {
+      const ds = dataset({ conflated: false });
+      const Match = step(Rapid.UiRapidDatasetMatch, ds);
+
+      assert.isTrue(Match.status().isOff);
+      assert.isFalse(Match.check().conflated);
+      assert.deepEqual(Match.check().rules, ds.conflation.rules);
+    });
+
+    it('turns matching on with its switch, and says that it changed', () => {
+      const Match = step(Rapid.UiRapidDatasetMatch, dataset({ conflated: false }));
+      let numChanges = 0;
+      Match.on('change', () => { numChanges++; });
+      $container.call(Match.render);
+
+      const input = $container.select('.row-conflated input').node();
+      assert.isFalse(input.checked);
+      assert.isTrue($container.select('.match-table').classed('disabled'));
+
+      input.checked = true;
+      input.dispatchEvent(new Event('input'));
+      assert.strictEqual(numChanges, 1);
+      assert.isTrue(Match.check().conflated);
+
+      $container.call(Match.render);
+      assert.isFalse($container.select('.match-table').classed('disabled'));
+    });
+  });
+
+
+  describe('UiRapidDatasetAccept', () => {
+    it('gives the dataset\'s choices back when nothing is changed', () => {
+      const info = step(Rapid.UiRapidDatasetAccept).check();
+      assert.deepEqual(info, { isOk: true, joinEnds: true, joinCrossings: true });
+
+      const ds = dataset();
+      ds.conflation.joinEnds = false;
+      assert.deepEqual(step(Rapid.UiRapidDatasetAccept, ds).check(), { isOk: true, joinEnds: false, joinCrossings: true });
+    });
+
+    it('has a switch for each kind of join, and says that it changed', () => {
+      const Accept = step(Rapid.UiRapidDatasetAccept);
+      let numChanges = 0;
+      Accept.on('change', () => { numChanges++; });
+      $container.call(Accept.render);
+
+      const ends = $container.select('.row-joinends input').node();
+      const crossings = $container.select('.row-joincrossings input').node();
+      assert.isTrue(ends.checked);
+      assert.isTrue(crossings.checked);
+      assert.isNotEmpty($container.select('.joinends-help').text());
+      assert.isNotEmpty($container.select('.joincrossings-help').text());
+
+      crossings.checked = false;
+      crossings.dispatchEvent(new Event('input'));
+      assert.strictEqual(numChanges, 1);
+      assert.deepEqual(Accept.check(), { isOk: true, joinEnds: true, joinCrossings: false });
+
+      ends.checked = false;
+      ends.dispatchEvent(new Event('input'));
+      assert.deepEqual(Accept.check(), { isOk: true, joinEnds: false, joinCrossings: false });
+
+      // Drawn again, the switches are as they were left
+      $container.call(Accept.render);
+      assert.isFalse($container.select('.row-joinends input').property('checked'));
+      assert.isFalse($container.select('.row-joincrossings input').property('checked'));
+    });
+
+    it('says in its box what a new line is joined at', () => {
+      const ds = dataset();
+      const Accept = step(Rapid.UiRapidDatasetAccept, ds);
+      const both = Accept.status().summary;
+
+      ds.conflation.joinCrossings = false;
+      Accept.reset();
+      const ends = Accept.status().summary;
+
+      ds.conflation.joinEnds = false;
+      Accept.reset();
+      const none = Accept.status().summary;
+
+      ds.conflation.joinCrossings = true;
+      Accept.reset();
+      const crossings = Accept.status().summary;
+
+      assert.lengthOf(new Set([both, ends, none, crossings]), 4);   // each says something else
+
+      // The joins don't need matching
+      ds.conflation.joinEnds = true;
+      Accept.reset();
+      Accept.isMatching = false;
+      assert.strictEqual(Accept.status().summary, both);
+      assert.isTrue(Accept.status().isOk);
+    });
+
+    it('says in its panel when nothing can be accepted, and its switches work with Match off', () => {
+      const Accept = step(Rapid.UiRapidDatasetAccept, dataset({ conflated: false, dictionary: null }));
+      $container.call(Accept.render);
+      assert.isFalse($container.select('.accept-no-transform').classed('hide'));
+      assert.isFalse($container.select('.row-joinends').classed('disabled'));
+      assert.isTrue(Accept.status().isOff);
+
+      Accept.hasTransform = true;
+      $container.call(Accept.render);
+      assert.isTrue($container.select('.accept-no-transform').classed('hide'));
+      assert.isFalse(Accept.status().isOff);
+    });
+  });
+
+
+  describe('UiRapidDatasetFilter', () => {
+    it('leaves nothing out while matching is off, whatever its switch says', () => {
+      const ds = dataset({ conflated: false });
+      const Filter = step(Rapid.UiRapidDatasetFilter, ds);
+      assert.isTrue(Filter.status().isOff);
+      assert.isFalse(Filter.check().showMatched);
+
+      $container.call(Filter.render);
+      assert.isFalse($container.select('.filter-not-matching').classed('hide'));
+
+      Filter.isMatching = true;
+      $container.call(Filter.render);
+      assert.isFalse(Filter.status().isOff);
+      assert.isTrue($container.select('.filter-not-matching').classed('hide'));
+    });
+
+    it('shows what\'s already mapped when its switch is on', () => {
+      const Filter = step(Rapid.UiRapidDatasetFilter);
+      $container.call(Filter.render);
+
+      const input = $container.select('.row-showmatched input').node();
+      assert.isFalse(input.checked);
+      input.checked = true;
+      input.dispatchEvent(new Event('input'));
+
+      assert.isTrue(Filter.check().showMatched);
+      assert.isTrue(Filter.status().isOff);   // nothing is left out
+    });
+  });
+
+
+  describe('UiRapidDatasetClean', () => {
+    it('merges points closer than 10 cm, and leaves out lines under 20 cm and areas under 400 cm², unless the dataset says otherwise', () => {
+      const Clean = step(Rapid.UiRapidDatasetClean);
+      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04 } });
+      assert.isFalse(Clean.status().isOff);
+
+      const Off = step(Rapid.UiRapidDatasetClean, dataset({ clean: { mergeMeters: 0, minLineMeters: 0, minAreaMeters: 0 } }));
+      assert.isTrue(Off.status().isOff);
+    });
+
+    it('takes the numbers that were typed, and isn\'t ok with one below 0', () => {
+      const Clean = step(Rapid.UiRapidDatasetClean);
+      Clean.on('change', () => $container.call(Clean.render));   // as the screen does
+      $container.call(Clean.render);
+
+      const type = (id, text) => {
+        const input = $container.select(`.row-${id} input`).node();
+        input.value = text;
+        input.dispatchEvent(new Event('input'));
+      };
+      type('merge', '');        // empty is 0: merge nothing
+      type('minline', '0.5');
+      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0, minLineMeters: 0.5, minAreaMeters: 0.04 } });
+
+      type('minarea', '-2');
+      assert.isFalse(Clean.check().isOk);
+      assert.isFalse(Clean.status().isOk);
+      assert.isTrue($container.select('.row-minarea input').classed('invalid'));
+    });
+
+    it('can\'t be set up for a dataset that a service provides', () => {
+      const Clean = step(Rapid.UiRapidDatasetClean, dataset({ custom: false, serviceID: 'esri' }));
+      $container.call(Clean.render);
+
+      assert.isTrue(Clean.status().isOff);
+      assert.isFalse($container.select('.clean-locked').classed('hide'));
+      assert.isTrue($container.select('.row-merge input').property('disabled'));
+    });
+  });
+
+
+  describe('UiRapidDatasetTransform', () => {
+    it('gives the transforms back in order', () => {
+      const ds = dataset();
+      ds.dictionary.transforms = [
+        { order: 5, function: 'copy', source: 'b', target: 'b' },
+        { order: 2, function: 'constant', source: 'x', target: 'highway', params: 'footway' },
+        { order: 3, function: 'ignore', source: 'id', target: 'y', isID: true }
+      ];
+      const info = step(Rapid.UiRapidDatasetTransform, ds).check();
+
+      assert.isTrue(info.isOk);
+      assert.isFalse(info.isDefault);
+      assert.deepEqual(info.transforms.map(row => [row.order, row.function, row.source, row.target]), [
+        [0, 'constant', '', 'highway'],   // a constant has no source
+        [1, 'ignore', 'id', ''],          // an ignored attribute has no target
+        [2, 'copy', 'b', 'b']
+      ]);
+      assert.deepEqual(ds.dictionary.transforms.map(row => row.order), [5, 2, 3]);   // the dataset's own aren't touched
+    });
+
+    it('marks the row of the dataset\'s ID field, which it can\'t change', () => {
+      const ds = dataset({ idField: 'OBJECTID' });
+      ds.dictionary.transforms = [
+        { order: 0, function: 'copy', source: 'name', target: 'name', isID: true },   // (from an older mapping)
+        { order: 1, function: 'ignore', source: 'OBJECTID' }
+      ];
+      const Transform = step(Rapid.UiRapidDatasetTransform, ds);
+      const info = Transform.check();
+      assert.deepEqual(info.transforms.map(row => [row.source, row.isID]), [['name', false], ['OBJECTID', true]]);
+
+      $container.call(Transform.render);
+      const $boxes = $container.selectAll('.transform-isid input');
+      assert.deepEqual($boxes.nodes().map(node => [node.checked, node.disabled]), [[false, true], [true, true]]);
+    });
+
+    it('is off without transforms, and offers to make some', () => {
+      const Transform = step(Rapid.UiRapidDatasetTransform, dataset({ dictionary: null }));
+      Transform.on('change', () => $container.call(Transform.render));   // as the screen does
+      assert.isTrue(Transform.status().isOff);
+
+      $container.call(Transform.render);
+      assert.strictEqual($container.selectAll('.transform-table').size(), 0);
+
+      $container.select('.transform-create-default').node().dispatchEvent(new Event('click'));
+      assert.isTrue(Transform.check().isDefault);
+      assert.isFalse(Transform.status().isOff);
+      assert.strictEqual($container.selectAll('.transform-row').size(), 1);
+    });
+
+    it('can\'t be changed for a dataset that a service provides', () => {
+      const Transform = step(Rapid.UiRapidDatasetTransform, dataset({ custom: false, serviceID: 'esri' }));
+      $container.call(Transform.render);
+
+      assert.isTrue($container.select('.transform-table').classed('disabled'));
+      assert.strictEqual($container.selectAll('.transform-add-more').size(), 0);
+      assert.isTrue($container.select('.transform-source input').property('disabled'));
+    });
+  });
+
+
+  describe('UiRapidDatasetFlow', () => {
+    const STEPS = ['source', 'clean', 'transform', 'match', 'filter', 'accept'];
+    const status = (props = {}) => Object.assign({ isOk: true, isOff: false, summary: '' }, props);
+
+    it('draws a box for each step, in order, with an arrow into every box but the first', () => {
+      const Flow = new Rapid.UiRapidDatasetFlow(context);
+      $container.call(Flow.render);
+
+      assert.strictEqual($container.select('.dataset-flow').attr('role'), 'tablist');
+      const boxes = $container.selectAll('.flow-step').nodes();
+      assert.deepEqual(boxes.map(node => node.className.split(' ')[1]), STEPS.map(stepID => `flow-step-${stepID}`));
+      assert.isTrue(boxes.every(node => node.getAttribute('role') === 'tab'));
+      assert.strictEqual($container.selectAll('.flow-arrow').size(), 5);
+    });
+
+    it('marks the chosen box, and the boxes of steps that are off or need fixing', () => {
+      const Flow = new Rapid.UiRapidDatasetFlow(context);
+      Flow.selectedID = 'match';
+      Flow.statuses = new Map([
+        ['source', status()],
+        ['clean', status()],
+        ['transform', status({ summary: '3 rows' })],
+        ['match', status()],
+        ['filter', status({ isOff: true })],
+        ['accept', status({ isOk: false })]
+      ]);
+      $container.call(Flow.render);
+
+      const box = stepID => $container.select(`.flow-step-${stepID}`);
+      assert.deepEqual(STEPS.map(stepID => box(stepID).attr('aria-selected')), ['false', 'false', 'false', 'true', 'false', 'false']);
+      assert.deepEqual(STEPS.map(stepID => box(stepID).attr('tabindex')), ['-1', '-1', '-1', '0', '-1', '-1']);   // the arrow keys go between them
+      assert.deepEqual(STEPS.map(stepID => box(stepID).classed('off')), [false, false, false, false, true, false]);
+      assert.deepEqual(STEPS.map(stepID => box(stepID).classed('invalid')), [false, false, false, false, false, true]);
+      assert.strictEqual(box('transform').select('.flow-step-summary').text(), '3 rows');
+      assert.strictEqual(box('match').attr('aria-controls'), Flow.panelID('match'));
+    });
+
+    it('says which step was chosen, with a click or with the arrow keys', () => {
+      const Flow = new Rapid.UiRapidDatasetFlow(context);
+      const chosen = [];
+      Flow.on('select', stepID => { chosen.push(stepID); });
+      $container.call(Flow.render);
+      const box = stepID => $container.select(`.flow-step-${stepID}`).node();
+      const press = (stepID, key) => box(stepID).dispatchEvent(new KeyboardEvent('keydown', { key: key }));
+
+      box('filter').click();
+      box('filter').click();          // it's chosen already
+      press('filter', 'ArrowRight');
+      press('accept', 'ArrowRight');  // there's nothing after the last
+      press('accept', 'Home');
+      press('source', 'ArrowLeft');   // nor before the first
+      press('source', 'End');
+      press('accept', 'ArrowLeft');
+      press('filter', 'a');
+
+      assert.deepEqual(chosen, ['filter', 'accept', 'source', 'accept', 'filter']);
+      assert.strictEqual(Flow.selectedID, 'filter');
+    });
+  });
+
+
+  describe('UiRapidDatasetSource', () => {
+    it('needs a name', () => {
+      const Source = step(Rapid.UiRapidDatasetSource);
+      assert.isTrue(Source.check().isOk);
+      assert.strictEqual(Source.check().name, 'Test');
+      assert.strictEqual(Source.check().color, '#da26d3');
+
+      $container.call(Source.render);
+      const input = $container.select('.row-name input').node();
+      assert.strictEqual(input.value, 'Test');
+
+      input.value = '  ';
+      input.dispatchEvent(new Event('input'));
+      assert.isFalse(Source.check().isOk);
+      assert.isFalse(Source.status().isOk);
+
+      input.value = ' Sidewalks ';
+      input.dispatchEvent(new Event('input'));
+      assert.isTrue(Source.check().isOk);
+      assert.strictEqual(Source.check().name, 'Sidewalks');
+    });
+
+    it('only lets the color of a service\'s dataset be changed', () => {
+      const Source = step(Rapid.UiRapidDatasetSource, dataset({ custom: false, serviceID: 'esri' }));
+      $container.call(Source.render);
+
+      assert.isFalse($container.select('.source-locked').classed('hide'));
+      assert.isTrue($container.select('.row-name input').property('disabled'));
+      assert.isTrue($container.select('.row-description textarea').property('disabled'));
+      assert.strictEqual($container.selectAll('.rapid-colorpicker-wrap').size(), 1);
+    });
+  });
+
+
+  describe('the screen', () => {
+    // The screen with its modal's content in the test's container
+    function screenFor(ds) {
+      const Settings = new Rapid.UiRapidDatasetSettings(context);
+      Settings.Modal = { $content: $container, isShown: true, close: () => {} };
+      Settings.dataset = ds;
+      return Settings;
+    }
+
+    it('has a heading with the dataset\'s name, the flow chart, one step\'s panel and the buttons, in that order', () => {
+      screenFor(dataset());
+      const sections = $container.selectAll(':scope > *').nodes().map(node => node.className);
+      assert.strictEqual($container.select('.dataset-settings-name').text(), 'Test');
+      assert.deepEqual(sections, [
+        'modal-section modal-heading',
+        'modal-section dataset-flow-section',
+        'dataset-settings-wrap',
+        'modal-section buttons'
+      ]);
+      assert.strictEqual($container.selectAll('.dataset-step-panel').size(), 1);
+      assert.strictEqual($container.selectAll('.dataset-settings-wrap .dataset-transform').size(), 1);   // it opens on Transform
+    });
+
+    it('needs fixing in the Source step when the dataset has no name', () => {
+      const Settings = screenFor(dataset());
+      $container.select('.flow-step-source').node().click();
+      const input = $container.select('.row-name input').node();
+      input.value = '';
+      input.dispatchEvent(new Event('input'));
+
+      assert.strictEqual(Settings.step, 'source');
+      assert.isTrue($container.select('.flow-step-source').classed('invalid'));
+      assert.isTrue($container.select('.ok-button').classed('disabled'));
+      assert.strictEqual($container.select('.dataset-settings-name').text(), '');
+    });
+
+    it('shows the panel of the step that\'s chosen in the flow chart, and keeps what was done in the others', () => {
+      const Settings = screenFor(dataset({ conflated: false }));
+
+      $container.select('.flow-step-match').node().click();
+      assert.strictEqual(Settings.step, 'match');
+      assert.strictEqual($container.selectAll('.dataset-step-panel').size(), 1);
+      assert.strictEqual($container.selectAll('.dataset-settings-wrap .dataset-match').size(), 1);
+      const panel = $container.select('.dataset-step-panel');
+      assert.strictEqual(panel.attr('role'), 'tabpanel');
+      assert.strictEqual(panel.attr('aria-labelledby'), $container.select('.flow-step-match').attr('id'));
+
+      // Turn matching on: the Match box isn't off anymore, and neither is the Filter box after it
+      assert.isTrue($container.select('.flow-step-match').classed('off'));
+      const input = $container.select('.row-conflated input').node();
+      input.checked = true;
+      input.dispatchEvent(new Event('input'));
+      assert.isFalse($container.select('.flow-step-match').classed('off'));
+      assert.isFalse($container.select('.flow-step-filter').classed('off'));
+
+      // Away and back: the switch is as it was left
+      $container.select('.flow-step-accept').node().click();
+      assert.strictEqual($container.selectAll('.dataset-match').size(), 0);
+      $container.select('.flow-step-match').node().click();
+      assert.isTrue($container.select('.row-conflated input').property('checked'));
+    });
+
+    it('marks the box of a step that needs fixing, and OK goes there instead of saving', () => {
+      const ds = dataset();
+      const Settings = screenFor(ds);
+
+      Settings.Match.RulesTable.rows[0].targetProps = 'highway=';
+      Settings.render();
+      assert.isTrue($container.select('.flow-step-match').classed('invalid'));
+      assert.isTrue($container.select('.ok-button').classed('disabled'));
+
+      assert.strictEqual(Settings.step, 'transform');
+      $container.select('.ok-button').node().click();
+      assert.strictEqual(Settings.step, 'match');
+      assert.isTrue($container.select('.rule-row .field-targetProps').classed('invalid'));
+      assert.isUndefined(ds.conflation.rules[0].target.props);   // nothing was saved
+    });
+  });
+});

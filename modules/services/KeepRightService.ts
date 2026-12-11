@@ -333,7 +333,7 @@ export class KeepRightService extends AbstractSystem {
 
       props.replacements = this._tokenReplacements(props);
 
-      spatial.addData(spatialID, new MarkerData(context, props));
+      spatial.addData(spatialID, new MarkerData(context, props, true));   // (adopts them: they're made for it)
     }
 
   }

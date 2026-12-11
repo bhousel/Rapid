@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { formatOpeningHours, formatOpeningHoursText } from '../../../modules/fotoshi/opening_hours.js';
+import { formatOpeningHours, formatOpeningHoursText } from '../../../modules/fotoshi/opening_hours.ts';
 import { withFotoshiPhotoIDs } from '../../../modules/fotoshi/photo_tags.js';
 import { fotoshiSuggestedTags } from '../../../modules/fotoshi/suggestions.js';
 import { fotoshiOvertureTags } from '../../../modules/fotoshi/overture.js';

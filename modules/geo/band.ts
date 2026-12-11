@@ -2,7 +2,7 @@
 // See "The line builder" in `design/graphics-system.md`.
 import { ClipType, EndType, FillRule, JoinType, PolyTree64, booleanOpWithPolyTree, difference, inflatePaths } from 'clipper2-ts';
 
-import type { Path64, Paths64, PolyPath64 } from 'clipper2-ts';
+import type { Path64, Paths64, Point64, PolyPath64 } from 'clipper2-ts';
 
 
 /** A ring as `[x, y, x, y, …]` */
@@ -26,6 +26,13 @@ const SCALE = 256;
 // in straight pieces that stray from it by no more than this share of the band's width (a quarter
 // of a pixel, for a band of 32).
 const ARC_TOLERANCE = 1 / 128;
+
+// The middle is shrunk from the outline without its detail finer than this share of the band's
+// width, which moves the band's inside edge by no more than that (4 pixels, for a band of 32).
+// Shrinking costs more than the detail is worth: every point of a wiggly edge makes an arc, and
+// the arcs all cross each other. A forest traced tree by tree took 500 ms (10,000 points, Rugkrog
+// in Denmark, r9152605), and takes 8 ms without its detail.
+const SIMPLIFY_TOLERANCE = 1 / 8;
 
 
 /**
@@ -57,6 +64,101 @@ function toPaths(rings: FlatRing[], first: number, end: number, scale: number): 
     }
   }
   return paths;
+}
+
+
+/**
+ * The squared distance from a point to a segment.
+ * @param p - The point
+ * @param a - One end of the segment
+ * @param b - The other end
+ * @return The squared distance
+ */
+function segmentDistanceSq(p: Point64, a: Point64, b: Point64): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length2 = dx * dx + dy * dy;
+  const t = length2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2)) : 0;
+  const ex = a.x + t * dx - p.x;
+  const ey = a.y + t * dy - p.y;
+  return ex * ex + ey * ey;
+}
+
+
+/**
+ * Leaves out the points of a ring that are within a distance of the segment between the points
+ * kept either side of them (Douglas-Peucker). Every point left out is that near the ring that's
+ * left, and every point of the ring that's left is that near the ring.
+ * (Clipper's own `simplifyPaths` measures to the whole line through the points either side, so it
+ * drops a spike that points along that line, however long.)
+ * @param path - The ring
+ * @param epsilon - The distance
+ * @return The ring that's left: fewer than three points if all of it was within the distance of a line
+ */
+function simplifyRing(path: Path64, epsilon: number): Path64 {
+  const n = path.length;
+  if (n < 4) return path;
+
+  // The ring is two lines: from its first point to the point furthest from it, and back.
+  const first = path[0];
+  let far = 0;
+  let farthest = -1;
+  for (let i = 1; i < n; i++) {
+    const d = (path[i].x - first.x) ** 2 + (path[i].y - first.y) ** 2;
+    if (d > farthest) {
+      farthest = d;
+      far = i;
+    }
+  }
+
+  const epsilonSq = epsilon * epsilon;
+  const keep = new Uint8Array(n + 1);   // (the last is the first point again, closing the ring)
+  keep[0] = keep[far] = keep[n] = 1;
+  const at = (i: number): Point64 => path[i % n];
+  const stack = [0, far, far, n];
+  while (stack.length) {
+    const end = stack.pop()!;
+    const start = stack.pop()!;
+    let worst = -1;
+    let worstSq = epsilonSq;
+    for (let i = start + 1; i < end; i++) {
+      const d = segmentDistanceSq(at(i), at(start), at(end));
+      if (d > worstSq) {
+        worstSq = d;
+        worst = i;
+      }
+    }
+    if (worst !== -1) {
+      keep[worst] = 1;
+      stack.push(start, worst, worst, end);
+    }
+  }
+
+  const ring: Path64 = [];
+  for (let i = 0; i < n; i++) {
+    if (keep[i]) ring.push(path[i]);
+  }
+  return ring;
+}
+
+
+/**
+ * The points of a ring that are furthest left, up, right and down, in the ring's order. They go
+ * around the same way as the ring, and the shape they make never crosses itself (the corners of
+ * the convex hull come in the same order along the ring).
+ * @param path - The ring
+ * @return Its extreme points (fewer than four where one point is extreme two ways)
+ */
+function extremes(path: Path64): Path64 {
+  let minX = 0, minY = 0, maxX = 0, maxY = 0;
+  for (let i = 1; i < path.length; i++) {
+    const p = path[i];
+    if (p.x < path[minX].x) minX = i;
+    if (p.y < path[minY].y) minY = i;
+    if (p.x > path[maxX].x) maxX = i;
+    if (p.y > path[maxY].y) maxY = i;
+  }
+  return [...new Set([minX, minY, maxX, maxY])].sort((a, b) => a - b).map(i => path[i]);
 }
 
 
@@ -118,6 +220,10 @@ function gatherPolygons(node: PolyPath64, scale: number, polygons: BandPolygon[]
  * Around a corner that points into the area, the band's inside edge is an arc: it's everywhere
  * the distance from the edge. Coordinates are rounded to 1/256 of a unit.
  *
+ * The band's outside edge is the area's edge, exactly. Its inside edge doesn't follow detail of
+ * the outline that's finer than an eighth of the width (`SIMPLIFY_TOLERANCE`), so it can be up
+ * to that much nearer the edge, or further from it.
+ *
  * @param rings - The area's rings, each as `[x, y, x, y, …]`: the outer ring, then its holes.
  *   A ring's last point may repeat its first, and it may go around either way. A hole counts
  *   only where it's inside the outer ring.
@@ -138,7 +244,14 @@ export function geomAreaBand(rings: FlatRing[], width: number): BandPolygon[] | 
   }
   if (!area.length) return [];
 
-  const middle = inflatePaths(area, -width * scale, JoinType.Round, EndType.Polygon, 2, width * scale * ARC_TOLERANCE);
+  // (A ring that's all within the tolerance of a line, like a small or thin hole, is its extreme
+  // points: left out, it would have no band around it, and kept whole, a forest's clearings cost
+  // as much as the rest of it.)
+  const outline = area.map(path => {
+    const simplified = simplifyRing(path, width * scale * SIMPLIFY_TOLERANCE);
+    return simplified.length >= 3 ? simplified : extremes(path);
+  });
+  const middle = inflatePaths(outline, -width * scale, JoinType.Round, EndType.Polygon, 2, width * scale * ARC_TOLERANCE);
   if (!middle.length) return null;
 
   const tree = new PolyTree64();

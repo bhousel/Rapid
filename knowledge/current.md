@@ -4,20 +4,27 @@
 Native photo-provider work for [Fotoshi integration #14](https://github.com/bhousel/Rapid/issues/14).
 The [integration design](../design/fotoshi-integration.md) compares Mapillary's iD/Rapid boundaries,
 records the feature inventory and the native host adapters. The viewer now reuses
-the hosted iD presentation and mapping tools, rather than the initial minimal UI.
+the hosted iD presentation for photos, OCR, and review-only suggestions.
 The hosted preview is available for integration review before merge or release.
 The editor uses the stable Fotoshi-owned gateway at `editors.fotoshi.com`;
 gateway source and tests live in the Fotoshi API repository, not this branch.
 Read/OCR quotas and credentials remain server-side. The viewer bridge is type
-checked, translations use one normal namespace, and provider-only CSS excludes
-unused copied theme tokens. Lifecycle regression tests cover Escape, deferred
-selection, drawing defaults and relocalization while preserving OCR text.
+checked and translations use one normal namespace. Lifecycle tests cover Escape,
+independent map selection, and relocalization while preserving OCR text.
+
+## Panoramax
+Panoramax is a photo layer (`design/panoramax.md`, PR #20, merged Dec 9): sequences and
+photos from its catalog's vector tiles, a viewer for flat and 360° photos, stepping along a
+sequence. To adjust once the ticket in Azure DevOps can be read.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design
-(`backlog.md`). The version is 3.0.0-pre.4 (Nov 18, `package.json` and `Context.ts`); no tag yet.
-Since Nov 30, pre.4 (with PR #15) is on TDEI's dev and stage environments, where testers use it.
-Follow-ups from the release check are in `backlog.md`.
+(`backlog/editing.md`). The version is 3.0.0-pre.5 (Dec 7, `package.json` and `Context.ts`); no tag yet.
+Since Nov 30, pre.4 (with PR #15) is on TDEI's dev and stage environments, where testers use it; pre.5
+(with PR #19) is to go there next. What comes after pre.5 (Dec 7): the
+data mapping, tuning the conflation rules (step 6 below), and more kinds of source data. Photo providers
+(Panoramax, Fotoshi) are for pre.6. Counts with next/previous, and batch accept, aren't asked for yet.
+Follow-ups from the release check are in `backlog/follow-ups.md`.
 
 ## Active: dependency upgrades (from the Nov 18 and Nov 20 checkups)
 Landed (see `completed.md`): the first batch, CDN pins from `package.json`, maplibre-gl 6, the e2e tests,
@@ -49,10 +56,11 @@ Still to do:
 ## Rendering: what's next
 `pixi-8.23` (PR #10), `label-avoids` (PR #11), `linebuilder_refactor` (PR #12), `graphics-sharpen`
 (PR #13, Nov 25) and `weak-hardware` (PR #15, Nov 28) are merged (`completed.md`). What's left from
-the weak-hardware work is under "Weak hardware: what's left" in `backlog.md`; startup time is first. How the renderer works is in
+the weak-hardware work is under "Weak hardware: what's left" in `backlog/rendering.md`; startup time is first
+(measured again Dec 4: "Startup" in `backlog/architecture.md`). How the renderer works is in
 [`design/graphics-system.md`](../design/graphics-system.md), and the measurements and plans behind it in
 [`design/graphics-system-log.md`](../design/graphics-system-log.md). What's left is under "Pixi rendering
-follow-ups" in `backlog.md`, for Bryan to pick. Nothing is active.
+follow-ups" in `backlog/rendering.md`, for Bryan to pick. Nothing is active.
 - **Planned, for later** (Bryan, Nov 25): a scene per view, with the minimap as one and the turn
   restriction editor back, then the main map off `multiView` ([`design/scene.md`](../design/scene.md)
   section 4).
@@ -62,20 +70,40 @@ follow-ups" in `backlog.md`, for Bryan to pick. Nothing is active.
 - `renderer=canvas` is blank since the lines became meshes, and stays that way (`quirks.md`).
 
 ## Active: matching third-party data against OSM (`ConflationSystem`)
-Top priority, picked up again Nov 30 after the rendering work, starting with the known bugs. Design:
-[`design/conflation-system.md`](../design/conflation-system.md) (Steps 1–6 first version done; the doc
-awaits Bryan's final review). Guiding use case: *accept the part of the sidewalk
-that is missing, and join it to the part that exists.*
-- **Step 6, Conflation Settings UI, still to do:** per-side `props` editing, live counts, live tuning
-  (see "Rapid dataset UI: live tuning" in `backlog.md`), and even column widths in the rules table.
-- **Known bugs:** six from the second bug hunt (items 6, 8, 9, 23, 24, 25), listed under "Known bugs" in
-  the design doc.
-- **Open questions** (in the doc): require a data mapping or only warn; default rules that match any
-  line; lock `isID` once the user has acted on a dataset (`design/rapid-system.md`).
-- Stable IDs and acted ranges haven't been tried in the browser yet.
-- A real short stub next to a matching sidewalk now counts as already mapped (side effect of Step 5b).
-- More demo feedback expected as people use it; likely requests are in `backlog.md` ("Conflation: what
-  JOSM users will ask for").
+Top priority. Design: [`design/conflation-system.md`](../design/conflation-system.md), with
+[`design/dataset-flow.md`](../design/dataset-flow.md) for the whole flow of a dataset. Guiding use
+case: *accept the part of the sidewalk that is missing, and join it to the part that exists.*
+Everything from Nov 30 to Dec 5 was PR #19 (`conflation-followups`, 82 commits, merged Dec 5). Dec 4
+went to big datasets and startup: streaming a file in a worker, memory, loading only where the map
+is, NSI in idle tasks, and retrying a lost startup request. Dec 5: a sharpen pass made it simpler
+and settled its words ("Words" in the design doc). What's done is in `completed.md` (December 2026).
+- **Where it is:** the validators join an accepted line (almost junction at its ends, crossing
+  ways where it crosses), for every dataset, matched or not, by its two switches. The conflation
+  only matches, and says what a run joins at a cut. The poweruser autoconnect is retired (Dec 2).
+  Buildings and points are matched too (Dec 3). Left open for points: places with addresses, and
+  address spelling (Open Questions in `design/conflation-system.md`).
+  A Clean step comes before Transform (Dec 3, `design/dataset-flow.md` "Clean"): by default points
+  closer than 10 cm are merged, and lines under 20 cm and areas under 400 cm² are left out.
+  The measurement card measures features of datasets and custom data layers too (Dec 3).
+  Decided Dec 3: accepting an already-mapped line (a duplicate) is allowed; the ODOT sidewalks have
+  the shared-path rule (`highway=var(path_highway_values) & foot!=no`, 53 of 2,285 lines change).
+  The debug view was reworked the same day: rings for points, no dots at line samples or on points.
+  Matching MapWithAI's datasets is in `backlog/conflation.md`, not to chase (Meta may shut the roads service).
+  Measure any change to matching or joining with `bun run accept-chain` (AGENTS.md; `--out` the
+  first run, `--lines-from` it in the second).
+- **Deferred** (Bryan, Dec 2): a preview of what an accept will do, built as a dry run of the
+  accept itself. Other "bring your own data" features first. Design in `backlog/conflation.md`, "Conflation:
+  preview what an accept will do".
+- **Open, for Bryan:** the 10 ends in 349 lines that stop short of a road (the accept doesn't join
+  a path to a road, `sameKind`; left to the Issues pane for now); what else Filter filters.
+- **Step 6, settings UI, still to do:** live tuning (see "Rapid dataset UI: live tuning" in
+  `backlog/conflation.md`). No counts in the flow chart's boxes (Bryan, Dec 3: they'd change with
+  what OSM data is loaded; `design/dataset-flow.md`).
+- **Known bugs:** none (the last, a sliver at a line's end, was fixed Dec 7: "No cut within reach of a line's end").
+- **Open questions** (in the doc): require a data mapping or only warn. (The ID field is settled:
+  picked when a dataset is added, then read-only; `design/rapid-system.md`.) Acted ranges survive a reload and
+  a restored session (Bryan by hand, and an e2e test, Dec 7). More demo feedback is expected; likely requests are in `backlog/conflation.md`
+  ("Conflation: what JOSM users will ask for").
 
 ## Active: what an edit records (`EditSystem`)
 Design: [`design/edit-system.md`](../design/edit-system.md). Steps 2–5 done. Next: step 6 (edits that use

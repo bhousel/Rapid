@@ -19,7 +19,7 @@ import type { SelectMode } from '../modes/SelectMode.ts';
  * @param photoID - The photo's ID in that service
  * @return The photo's data ID, e.g. 'mapillary-images:123'
  */
-function photoDataID(layerID: PhotoLayerID, photoID: PhotoID): DataID {
+export function photoDataID(layerID: PhotoLayerID, photoID: PhotoID): DataID {
   return makeDataID(`${layerID}-images`, photoID);
 }
 
@@ -313,6 +313,7 @@ export class PhotoSystem extends AbstractSystem {
       'mapillary-detections': 'Mapillary Detected Objects',
       'mapillary-signs': 'Mapillary Traffic Signs',
       'kartaview': 'KartaView',
+      'panoramax': 'Panoramax',
       'fotoshi': 'Fotoshi'
     };
 
@@ -335,7 +336,7 @@ export class PhotoSystem extends AbstractSystem {
    * @readonly
    */
   public get layerIDs(): LayerID[] {
-    return ['streetside', 'mapillary', 'mapillary-detections', 'mapillary-signs', 'kartaview', 'fotoshi', 'fotoshi-existing', 'fotoshi-new'];
+    return ['streetside', 'mapillary', 'mapillary-detections', 'mapillary-signs', 'kartaview', 'panoramax', 'fotoshi', 'fotoshi-existing', 'fotoshi-new'];
   }
 
   /**
@@ -344,7 +345,7 @@ export class PhotoSystem extends AbstractSystem {
    * @readonly
    */
   public get photoLayerIDs(): PhotoLayerID[] {
-    return ['streetside', 'mapillary', 'kartaview', 'fotoshi'];
+    return ['streetside', 'mapillary', 'kartaview', 'panoramax', 'fotoshi'];
   }
 
   /**
@@ -453,6 +454,9 @@ export class PhotoSystem extends AbstractSystem {
 
     // If we're selecting a photo then make sure its layer is enabled too.
     if (scene && layerID && this.photoLayerIDs.includes(layerID) && !this.isLayerEnabled(layerID)) {
+      // Remember the photo, so `_layerChanged` selects it once the layer is on
+      this._currPhotoLayerID = layerID;
+      this._currPhotoID = photoID;
       scene.enableLayers(layerID);
       return;  // exit to avoid infinite loop, we will be right back in here via `_layerChanged` handler.
     }
@@ -747,13 +751,13 @@ export class PhotoSystem extends AbstractSystem {
    * @return  `true` if the date filter UI should be shown
    */
   public shouldFilterByDate(): boolean {
-    return !!this.isLayerEnabled('mapillary') || !!this.isLayerEnabled('kartaview') || !!this.isLayerEnabled('streetside') || !!this.isLayerEnabled('fotoshi');
+    return !!this.isLayerEnabled('mapillary') || !!this.isLayerEnabled('kartaview') || !!this.isLayerEnabled('streetside') || !!this.isLayerEnabled('panoramax') || !!this.isLayerEnabled('fotoshi');
   }
   /** Whether photo-type filtering should be shown (Mapillary, or Streetside and a flat-photo provider).
    * @return  `true` if the photo-type filter UI should be shown
    */
   public shouldFilterByPhotoType(): boolean {
-    return !!this.isLayerEnabled('mapillary') || (!!this.isLayerEnabled('streetside') && (!!this.isLayerEnabled('kartaview') || !!this.isLayerEnabled('fotoshi')));
+    return !!this.isLayerEnabled('mapillary') || !!this.isLayerEnabled('panoramax') || (!!this.isLayerEnabled('streetside') && (!!this.isLayerEnabled('kartaview') || !!this.isLayerEnabled('fotoshi')));
   }
   /** Whether username filtering should be shown (KartaView or Fotoshi, without Mapillary or Streetside).
    * @return  `true` if the username filter UI should be shown

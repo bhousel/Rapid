@@ -56,6 +56,23 @@ export class FetchError extends Error {
 
 
 /**
+ * The error a request rejects with when it runs out of time (`NetworkSystem`'s timeout). It's an
+ * `AbortError`, like a cancelled request's: code that ignores cancellations ignores it too, and
+ * `NetworkSystem` doesn't record it as completed, so it can be tried again. Unlike a cancellation,
+ * nobody asked for it, so code that should try again (as `AssetSystem` does) checks for this class.
+ */
+export class FetchTimeoutError extends Error {
+  /**
+   * @param requestID - The request that ran out of time
+   */
+  public constructor(requestID: string) {
+    super(`${requestID} timed out`);
+    this.name = 'AbortError';
+  }
+}
+
+
+/**
  * A serializable wrapper around the outcome of a fetch + parse.
  *
  * Unlike a raw `Response` (which cannot cross the web worker boundary) or a

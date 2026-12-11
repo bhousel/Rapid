@@ -799,7 +799,7 @@ export class KartaviewService extends AbstractSystem {
         loc:        loc,
         isPano:     false,
         ...changes
-      });
+      }, true);   // (adopts them: they're made for it)
     }
 
     spatial.replaceData('kartaview-images', image);

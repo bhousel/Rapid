@@ -144,74 +144,82 @@ describe('geoMetersToWorld', () => {
 });
 
 
-describe('geomCoverageBoxes', () => {
-  it('returns an empty array for empty coords', () => {
-    assert.deepEqual(Rapid.geomCoverageBoxes([], 1), []);
-  });
+describe('geomSamplesAlong', () => {
+  const samples = (coords, step) => Rapid.geomSamplesAlong(coords, Rapid.geomLineDistances(coords), step);
 
-  it('returns an empty array for a non-positive radius', () => {
-    assert.deepEqual(Rapid.geomCoverageBoxes([[0, 0], [10, 0]], 0), []);
-    assert.deepEqual(Rapid.geomCoverageBoxes([[0, 0], [10, 0]], -1), []);
-  });
-
-  it('covers a single point with one box centered on it', () => {
-    const boxes = Rapid.geomCoverageBoxes([[5, 7]], 2);
-    assert.equal(boxes.length, 1);
-    const box = boxes[0];
-    assert.deepEqual(box.coord, [5, 7]);
-    assert.equal(box.angle, 0);
-    assert.deepEqual([box.minX, box.minY, box.maxX, box.maxY], [3, 5, 7, 9]);
-  });
-
-  it('does not alias the input coordinate in the returned box', () => {
-    const input = [3, 4];
-    const boxes = Rapid.geomCoverageBoxes([input], 1);
-    assert.notStrictEqual(boxes[0].coord, input);   // fresh array
-    assert.deepEqual(boxes[0].coord, input);        // same values
-  });
-
-  it('covers a horizontal line with boxes spaced `step` apart, endpoints included', () => {
+  it('spaces positions `step` apart along a line, both ends included', () => {
     // length 10, step 5 -> samples at 0, 5, 10
-    const boxes = Rapid.geomCoverageBoxes([[0, 0], [10, 0]], 1, 5);
-    assert.equal(boxes.length, 3);
-    assert.deepEqual(boxes.map(b => b.coord), [[0, 0], [5, 0], [10, 0]]);
-    for (const box of boxes) {
-      assert.equal(box.angle, 0);   // horizontal heading
-    }
+    assert.deepEqual(samples([[0, 0], [10, 0]], 5).map(s => s.coord), [[0, 0], [5, 0], [10, 0]]);
   });
 
-  it('every box has half-size `radius`', () => {
-    const radius = 3;
-    const boxes = Rapid.geomCoverageBoxes([[0, 0], [10, 0]], radius, 5);
-    for (const box of boxes) {
-      assert.equal(box.maxX - box.minX, 2 * radius);
-      assert.equal(box.maxY - box.minY, 2 * radius);
-      assert.equal((box.minX + box.maxX) / 2, box.coord[0]);
-      assert.equal((box.minY + box.maxY) / 2, box.coord[1]);
-    }
-  });
-
-  it('rounds the sample count up so the whole line is covered', () => {
+  it('rounds the count up, so no two are more than `step` apart', () => {
     // length 10, step 4 -> ceil(10/4) = 3 intervals -> 4 samples at 0, 3.33, 6.67, 10
-    const boxes = Rapid.geomCoverageBoxes([[0, 0], [10, 0]], 1, 4);
-    assert.equal(boxes.length, 4);
-    assert.deepEqual(boxes[0].coord, [0, 0]);
-    assert.deepEqual(boxes[boxes.length - 1].coord, [10, 0]);
+    const result = samples([[0, 0], [10, 0]], 4);
+    assert.equal(result.length, 4);
+    assert.deepEqual(result[0].coord, [0, 0]);
+    assert.deepEqual(result.at(-1).coord, [10, 0]);
   });
 
-  it('records the heading of the line at each box', () => {
+  it('spaces them evenly along the whole line, however many vertices it has', () => {
+    // A line of length 20 drawn with 40 short segments still gets samples at 0, 5, 10, 15, 20.
+    const coords = [];
+    for (let i = 0; i <= 40; i++) {
+      coords.push([i * 0.5, 0]);
+    }
+    assert.deepEqual(samples(coords, 5).map(s => s.coord[0]), [0, 5, 10, 15, 20]);
+  });
+
+  it('spaces them evenly across vertices, not segment by segment', () => {
+    // Segments of length 3 and 3, step 4: the whole line is 6 long, so 2 intervals of 3, not 2 per segment.
+    assert.deepEqual(samples([[0, 0], [3, 0], [6, 0]], 4).map(s => s.coord), [[0, 0], [3, 0], [6, 0]]);
+  });
+
+  it('records the segment index and position along it for each sample', () => {
+    // length 10 each, step 5 -> samples at 0, 5, 10, 15, 20 along the line.
+    // A sample right on a vertex is at the start of the segment that follows it (t = 0), once.
+    const result = samples([[0, 0], [10, 0], [10, 10]], 5);
+    assert.deepEqual(result.map(s => [s.index, s.t]), [[0, 0], [0, 0.5], [1, 0], [1, 0.5], [1, 1]]);
+  });
+
+  it('skips zero-length segments', () => {
+    const result = samples([[0, 0], [10, 0], [10, 0], [20, 0]], 10);
+    assert.deepEqual(result.map(s => s.coord), [[0, 0], [10, 0], [20, 0]]);
+    assert.ok(!result.some(s => s.index === 1));   // never on the segment with no length
+  });
+
+  it('gives just the start for a line with no length', () => {
+    const result = samples([[5, 5], [5, 5], [5, 5]], 2);
+    assert.equal(result.length, 1);
+    assert.deepEqual(result[0].coord, [5, 5]);
+  });
+
+  it('includes both ends of the line exactly, as copies', () => {
+    const coords = [[0.1, 0.2], [3.7, 1.1], [9.3, 4.4]];
+    const result = samples(coords, 2);
+    assert.deepEqual(result[0].coord, coords[0]);
+    assert.deepEqual(result.at(-1).coord, coords[2]);
+    assert.notEqual(result[0].coord, coords[0]);
+  });
+});
+
+
+describe('geomHeadingAlong', () => {
+  const heading = (coords, d, window) => Rapid.geomHeadingAlong(coords, Rapid.geomLineDistances(coords), d, window);
+
+  it('follows the line around a turn', () => {
     // first segment goes east (angle 0), second goes north (angle +PI/2 in y-up math space)
-    const boxes = Rapid.geomCoverageBoxes([[0, 0], [10, 0], [10, 10]], 1, 5);
-    const eastBoxes = boxes.filter(b => b.angle === 0);
-    const northBoxes = boxes.filter(b => Math.abs(b.angle - Math.PI / 2) < 1e-9);
-    assert.ok(eastBoxes.length > 0);
-    assert.ok(northBoxes.length > 0);
+    const coords = [[0, 0], [10, 0], [10, 10]];
+    assert.equal(heading(coords, 5, 5), 0);
+    assert.ok(Math.abs(heading(coords, 15, 5) - Math.PI / 2) < 1e-9);
   });
 
-  it('measures the heading over a window, so a box right at a sharp corner gets the direction in between', () => {
-    const boxes = Rapid.geomCoverageBoxes([[0, 0], [10, 0], [10, 10]], 1, 5);
-    const corner = boxes.find(b => b.coord[0] === 10 && b.coord[1] === 0);
-    assert.ok(Math.abs(corner.angle - Math.PI / 4) < 1e-9);
+  it('measures over a window, so right at a sharp corner it gets the direction in between', () => {
+    assert.ok(Math.abs(heading([[0, 0], [10, 0], [10, 10]], 10, 5) - Math.PI / 4) < 1e-9);
+  });
+
+  it('shifts the window to stay on the line at its ends', () => {
+    assert.equal(heading([[0, 0], [10, 0], [10, 10]], 0, 5), 0);
+    assert.ok(Math.abs(heading([[0, 0], [10, 0], [10, 10]], 20, 5) - Math.PI / 2) < 1e-9);
   });
 
   it('smooths the heading of a line made of short, noisy segments', () => {
@@ -220,79 +228,8 @@ describe('geomCoverageBoxes', () => {
     for (let i = 0; i <= 40; i++) {
       coords.push([i * 0.5, (i % 2) ? 0.1 : 0]);
     }
-    const boxes = Rapid.geomCoverageBoxes(coords, 2, 4);
-    for (const box of boxes) {
-      assert.ok(Math.abs(box.angle) < 0.03);   // under 2°
-    }
-  });
-
-  it('spaces the boxes evenly along the whole line, however many vertices it has', () => {
-    // A line of length 20 drawn with 40 short segments still gets boxes at 0, 5, 10, 15, 20.
-    const coords = [];
-    for (let i = 0; i <= 40; i++) {
-      coords.push([i * 0.5, 0]);
-    }
-    const boxes = Rapid.geomCoverageBoxes(coords, 1, 5);
-    assert.deepEqual(boxes.map(b => b.coord[0]), [0, 5, 10, 15, 20]);
-  });
-
-  it('spaces the boxes evenly across vertices, not segment by segment', () => {
-    // Segments of length 3 and 3, step 4: the whole line is 6 long, so 2 intervals of 3, not 2 per segment.
-    const boxes = Rapid.geomCoverageBoxes([[0, 0], [3, 0], [6, 0]], 1, 4);
-    assert.deepEqual(boxes.map(b => b.coord), [[0, 0], [3, 0], [6, 0]]);
-  });
-
-  it('records the segment index and position along it for each box', () => {
-    // length 10 each, step 5 -> boxes at 0, 5, 10, 15, 20 along the line.
-    // A box right on a vertex is at the start of the segment that follows it (t = 0).
-    const boxes = Rapid.geomCoverageBoxes([[0, 0], [10, 0], [10, 10]], 1, 5);
-    assert.deepEqual(boxes.map(b => [b.index, b.t]), [[0, 0], [0, 0.5], [1, 0], [1, 0.5], [1, 1]]);
-  });
-
-  it('does not double-cover shared vertices between segments', () => {
-    // corner at [10,0] is shared; it should appear exactly once
-    const boxes = Rapid.geomCoverageBoxes([[0, 0], [10, 0], [10, 10]], 1, 5);
-    const atCorner = boxes.filter(b => b.coord[0] === 10 && b.coord[1] === 0);
-    assert.equal(atCorner.length, 1);
-  });
-
-  it('defaults `step` to `radius` when not provided', () => {
-    // length 10, radius 5 -> step 5 -> samples at 0, 5, 10
-    const boxes = Rapid.geomCoverageBoxes([[0, 0], [10, 0]], 5);
-    assert.equal(boxes.length, 3);
-    assert.deepEqual(boxes.map(b => b.coord), [[0, 0], [5, 0], [10, 0]]);
-  });
-
-  it('skips zero-length segments', () => {
-    // duplicate middle point should not add extra boxes or NaN angles
-    const boxes = Rapid.geomCoverageBoxes([[0, 0], [10, 0], [10, 0], [20, 0]], 1, 10);
-    assert.deepEqual(boxes.map(b => b.coord), [[0, 0], [10, 0], [20, 0]]);
-    for (const box of boxes) {
-      assert.ok(!Number.isNaN(box.angle));
-    }
-  });
-
-  it('falls back to a single box for a fully degenerate polyline', () => {
-    const boxes = Rapid.geomCoverageBoxes([[5, 5], [5, 5], [5, 5]], 2);
-    assert.equal(boxes.length, 1);
-    assert.deepEqual(boxes[0].coord, [5, 5]);
-  });
-
-  it('includes both ends of the line exactly', () => {
-    const coords = [[0.1, 0.2], [3.7, 1.1], [9.3, 4.4]];
-    const boxes = Rapid.geomCoverageBoxes(coords, 1, 2);
-    assert.deepEqual(boxes[0].coord, coords[0]);
-    assert.deepEqual(boxes.at(-1).coord, coords[2]);
-  });
-
-  it('covers a closed ring (first vertex == last vertex)', () => {
-    const ring = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]];
-    const boxes = Rapid.geomCoverageBoxes(ring, 1, 10);
-    assert.ok(boxes.length > 0);
-    // every box center is within the ring's extent
-    for (const box of boxes) {
-      assert.ok(box.coord[0] >= 0 && box.coord[0] <= 10);
-      assert.ok(box.coord[1] >= 0 && box.coord[1] <= 10);
+    for (let d = 0; d <= 20; d += 2.5) {
+      assert.ok(Math.abs(heading(coords, d, 4)) < 0.03);   // under 2°
     }
   });
 });
@@ -408,3 +345,55 @@ describe('geomLineSegments', () => {
 });
 
 
+
+
+describe('geomPointInPolygonTester', () => {
+  // A small seeded random number generator (mulberry32), so a failure can be replayed.
+  function makeRandom(seed) {
+    let a = seed;
+    return () => {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  it('gives the same answers as geomPointInPolygon, for random rings and points (on vertices and edges too)', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const random = makeRandom(seed);
+      const n = 3 + Math.floor(random() * 60);
+      const grid = random() < 0.5;   // (on a grid, many edges are flat, and points land on vertices and edges)
+      const coord = () => grid ? Math.floor(random() * 10) : random() * 10;
+      const ring = [];
+      for (let i = 0; i < n; i++) ring.push([coord(), coord()]);
+      if (random() < 0.5) ring.push(ring[0]);    // closed, or not
+      const isInside = Rapid.geomPointInPolygonTester(ring);
+
+      const points = [...ring, [NaN, 5], [5, NaN], [-1, -1], [11, 11]];
+      for (let i = 0; i < 300; i++) points.push([coord(), grid ? coord() : random() * 12 - 1]);
+      for (const point of points) {
+        assert.equal(isInside(point), Rapid.sdk.geomPointInPolygon(point, ring), `seed ${seed}: ${point}`);
+      }
+    }
+  });
+
+  it('tests a ring of many tall edges (a comb) the plain way, without sorting them into rows', () => {
+    // 20,000 points: sorting into rows would make 50 million entries (half a second, and hundreds of MB)
+    const n = 20000;
+    const comb = [];
+    for (let i = 0; i < n; i++) comb.push([Math.floor(i / 2), (i % 4 === 0 || i % 4 === 3) ? 0 : 100]);
+    const start = performance.now();
+    const isInside = Rapid.geomPointInPolygonTester(comb);
+    const elapsed = performance.now() - start;
+    assert.ok(elapsed < 200, `took ${elapsed} ms`);
+    for (const point of [[0.5, 50], [1.5, 50], [2.5, 50], [3.5, 50], [-1, 50], [5000.5, 99], [5000.5, 101]]) {
+      assert.equal(isInside(point), Rapid.sdk.geomPointInPolygon(point, comb), `${point}`);
+    }
+  });
+
+  it('says no for a ring that goes nowhere up or down, or has no points', () => {
+    assert.equal(Rapid.geomPointInPolygonTester([[0, 1], [5, 1], [9, 1]])([4, 1]), false);
+    assert.equal(Rapid.geomPointInPolygonTester([])([0, 0]), false);
+  });
+});

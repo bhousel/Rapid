@@ -40,11 +40,13 @@ describe('upstream readiness probes', () => {
     await Promise.resolve(); await Promise.resolve();
     expect(f.context.enter).not.toHaveBeenCalled();
   });
-  it('restores native drawing defaults when the provider is hidden', () => {
-    const { viewer } = fixture();
-    const mode = { id: 'draw-line', defaultTags: { highway: 'path', fotoshi: 'photo-a' } };
-    viewer._drawing = { mode, previous: { highway: 'path' } };
-    viewer.hide();
-    expect(mode.defaultTags).toEqual({ highway: 'path' });
+  it('keeps native selection when opening a photo for a linked feature', async () => {
+    const f = fixture();
+    f.choose(['w456', 'n789']);
+    f.viewer.render(select(document.body).select('.photoviewer'), f.image);
+    f.finish();
+    await Promise.resolve(); await Promise.resolve();
+    expect(f.context.selectedIDs()).toEqual(['w456', 'n789']);
+    expect(f.context.enter).not.toHaveBeenCalled();
   });
 });

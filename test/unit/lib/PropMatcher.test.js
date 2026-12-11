@@ -681,4 +681,102 @@ describe('PropMatcher', () => {
     });
   });
 
+
+  describe('conditions as text', () => {
+    const toText = Rapid.PropMatcher.conditionsToText;
+    const fromText = Rapid.PropMatcher.conditionsFromText;
+
+    // Each pair: the conditions, and the text they're written as.
+    const PAIRS = [
+      [[], ''],
+      [[{ key: 'highway' }], 'highway'],
+      [[{ key: 'tunnel', op: '!exists' }], '!tunnel'],
+      [[{ key: 'highway', value: 'footway' }], 'highway=footway'],
+      [[{ key: 'building', value: '*' }], 'building=*'],
+      [[{ key: 'foot', op: '!=', value: 'no' }], 'foot!=no'],
+      [[{ key: 'highway', op: 'in', value: ['footway', 'path', 'steps'] }], 'highway=footway,path,steps'],
+      [[{ key: 'access', op: '!in', value: ['private', 'no'] }], 'access!=private,no'],
+      [[{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }], 'highway=var(path_highway_values)'],
+      [[{ key: 'highway', op: 'in', value: 'var(major_highway_values, minor_highway_values)' }], 'highway=var(major_highway_values, minor_highway_values)'],
+      [[{ key: 'highway', op: '!in', value: 'var(path_highway_values)' }], 'highway!=var(path_highway_values)'],
+      [[{ key: 'name', op: '~', value: '^(Main|High) St' }], 'name~^(Main|High) St'],
+      [[{ key: 'ref', op: '!~', value: '^[A-Z]{2}' }], 'ref!~^[A-Z]{2}'],
+      [[{ key: 'width', op: '>=', value: 1.5 }], 'width>=1.5'],
+      [[{ key: 'lanes', op: '<', value: 3 }], 'lanes<3'],
+      [[{ key: 'crossing:markings', value: 'zebra' }], 'crossing:markings=zebra'],
+      [
+        [{ key: 'highway', value: 'cycleway' }, { key: 'foot', op: 'in', value: ['designated', 'yes'] }, { key: 'tunnel', op: '!exists' }],
+        'highway=cycleway & foot=designated,yes & !tunnel'
+      ]
+    ];
+
+    it('writes conditions as text, and reads the same conditions back', () => {
+      for (const [conditions, text] of PAIRS) {
+        assert.strictEqual(toText(conditions), text);
+        assert.deepEqual(fromText(text), conditions, text);
+      }
+    });
+
+    it('writes what the short form can\'t say as JSON, and reads it back', () => {
+      const awkward = [
+        { key: ['lat', 'lon'] },                                   // several keys
+        { key: '^tiger:', keyOp: '~' },                            // a key pattern
+        { key: 'building', allowNo: true },
+        { key: 'name', value: 'Fish & Chips, Inc.' },              // `&` and `,` mean something in the short form
+        { key: 'highway', op: 'in', value: ['footway'] },          // a list of one (written short, it would come back as `=`)
+        { key: 'layer', value: 1 },                                // a number that must be equal
+        { key: 'note', op: '~', value: 'a & b' }
+      ];
+      for (const condition of awkward) {
+        const text = toText([condition]);
+        assert.strictEqual(text[0], '{', text);
+        assert.deepEqual(fromText(text), [condition], text);
+      }
+
+      // mixed with the short form
+      const mixed = [{ key: 'highway', value: 'footway' }, { key: 'name', value: 'Fish & Chips {1}' }, { key: 'foot' }];
+      assert.strictEqual(toText(mixed), 'highway=footway & {"key":"name","value":"Fish & Chips {1}"} & foot');
+      assert.deepEqual(fromText(toText(mixed)), mixed);
+    });
+
+    it('writes a pattern given as a RegExp', () => {
+      assert.strictEqual(toText([{ key: 'name', op: '~', value: /^Main/ }]), 'name~^Main');
+    });
+
+    it('reads text as a person would type it, with spaces anywhere', () => {
+      assert.deepEqual(fromText('  highway = footway , path&foot != no  '), [
+        { key: 'highway', op: 'in', value: ['footway', 'path'] },
+        { key: 'foot', op: '!=', value: 'no' }
+      ]);
+      assert.deepEqual(fromText('highway = var( path_highway_values )'), [{ key: 'highway', op: 'in', value: 'var( path_highway_values )' }]);
+      assert.deepEqual(fromText('   '), []);
+    });
+
+    it('the conditions it reads work as matchers', () => {
+      const matchers = fromText('highway=cycleway,path & foot=designated,yes & !tunnel').map(props => Rapid.PropMatcher.from(props));
+      assert.isTrue(Rapid.PropMatcher.matchAll(matchers, { highway: 'cycleway', foot: 'designated' }));
+      assert.isFalse(Rapid.PropMatcher.matchAll(matchers, { highway: 'cycleway' }));
+      assert.isFalse(Rapid.PropMatcher.matchAll(matchers, { highway: 'path', foot: 'yes', tunnel: 'yes' }));
+    });
+
+    it('throws for text that isn\'t a list of conditions', () => {
+      const bad = [
+        'highway=',               // no value
+        '=footway',               // no key
+        'highway=footway,',       // an empty value in a list
+        'highway=footway &',      // nothing after the `&`
+        '& highway',              // nothing before it
+        'highway foot',           // two conditions with nothing between them
+        'width>wide',             // not a number
+        'name~(',                 // not a pattern
+        '{"value":"x"}',          // JSON with no key
+        '{"key":"highway"',       // JSON that doesn't end
+        '{"key":"a"} {"key":"b"}'
+      ];
+      for (const text of bad) {
+        assert.throws(() => fromText(text), /PropMatcher|JSON/, undefined, text);
+      }
+    });
+  });
+
 });

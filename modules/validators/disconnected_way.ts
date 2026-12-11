@@ -191,8 +191,9 @@ export function validateDisconnectedWay(context: Context): ValidatorFunction {
     function isConnectedVertex(vertex: OsmNode): boolean {
       // Assume ways overlapping unloaded tiles are connected to the wider road network. - iD#5938
       // Don't worry, as more map tiles are loaded, we'll have additional chances to validate it.
+      // (Merged, not only downloaded: see `EditSystem.isDataMergedAt`.)
       const osm = context.services.osm;
-      if (osm && !osm.isDataLoaded(vertex.loc!)) return true;
+      if (osm && !editor.isDataMergedAtLoc(vertex.loc!)) return true;
 
       // entrances are considered connected
       if (vertex.tags.entrance && vertex.tags.entrance !== 'no') return true;

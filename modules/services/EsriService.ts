@@ -472,7 +472,7 @@ export class EsriService extends AbstractSystem {
         geometry: geom,
         properties: parseTags(properties)
       }
-    });
+    }, true);   // (adopts the feature: nothing else holds the response)
 
 
     /**

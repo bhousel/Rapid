@@ -78,6 +78,7 @@ Fetch the raw files with `curl -fsSL` (or `gh api`), so you get the exact text. 
 - [`design/`](design/README.md) holds design docs for the core systems and cross-cutting designs (graphs and their geometry, data IDs, conflation, editing, validation, spatial indexes, settings, and more). [`design/README.md`](design/README.md) lists each one with its status.
 - **When you make a substantial change to a system that has no design doc yet, start one** (what it owns, the decisions behind it, where it's heading), and point to it from the class JSDoc. These docs are a running record of where each system is going.
 - **Before changing one of those systems, read its design doc.** The class JSDoc of each system points to it. If your change alters the design, update the doc in the same change.
+- **Conflation has words of its own** (sample, run, cut, join, trim, piece, and more), in "Words" near the top of [`design/conflation-system.md`](design/conflation-system.md). Use them with those meanings in the conflation code, its tests and docs (`ConflationSystem`, `lib/end_join.ts`, the accept action, the debug layer), and settle a new word there before using it.
 
 ### Folder-specific instructions
 - Some folders have their own `AGENTS.md` with rules that apply only there (currently [`modules/ui/`](modules/ui/AGENTS.md) and [`modules/pixi/`](modules/pixi/AGENTS.md)). Agents that support nested `AGENTS.md` files load them automatically when working in that folder. If yours doesn't, read the folder's `AGENTS.md` before editing files there.
@@ -625,6 +626,14 @@ what the developer is seeing when they report a problem.
    **Use a tape for anything you'll measure more than once:** `--tape places.tape.json` on either
    script keeps the API's answers in that file the first time, and answers from it after that
    (`scripts/tape.ts`). `*.tape.json` is gitignored: tapes are large and hold OSM data.
+6. After changing how conflation matches lines, or how a line is joined when it's accepted (the
+   accept action, the `almost_junction` and `crossing_ways` fixes, `lib/end_join.ts`), `bun run accept-chain --map <zoom/lat/lon>`
+   accepts a few hundred new lines one after another in that Chrome, as a user does, and counts what
+   that did to the lines still waiting, to the ways it made, and the issues that the validators
+   report on those edits afterwards (the header of `scripts/accept_chain.ts` says what each number
+   means). Run it before with `--out before.json`, and after with the same
+   `--map` and `--lines-from before.json`, so both runs accept the same lines. The tab needs the
+   datasets on with conflation on, and no edits. It takes `--tape` too.
 
 Tips:
 - **Query state rather than squinting at screenshots.** Rapid's context is `globalThis.rapidContext`
@@ -672,6 +681,18 @@ $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
 ```
 Then, here: `RAPID_CDP_URL=http://<device>:9223 bun run measure seattle`. The Wi-Fi network must be
 Private on the device for the firewall rule to apply.
+
+If the page doesn't load on the device ("This site can't be reached", `ERR_CONNECTION_RESET`), the
+8080 rule usually points at an address this computer no longer has: the rules outlive a session, and
+a LAN address doesn't. On the device:
+```powershell
+netsh interface portproxy show v4tov4      # the 8080 row must connect to this computer's address now
+Test-NetConnection <mac> -Port 8080        # can the device reach the server at all?
+Get-Service iphlpsvc                       # the forwarding needs this service running
+```
+Adding a rule again replaces it. This computer's address is `ipconfig getifaddr en0` (or `en1`: use
+the one on the device's network). If `curl http://<device>:9223/json/version` answers from here, the
+debugging side is fine and only the page's rule is wrong.
 
 Anyone on the network who can reach that port controls that browser. Use it only on a network you trust,
 keep the throwaway profile, and remove the forwarding when you're done:

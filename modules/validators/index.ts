@@ -1,15 +1,20 @@
 /**
  * Validators module - Rules that check map data for errors, warnings, and suggestions.
  *
- * Each validator is a factory function that accepts a `Context` and returns a
- * `ValidatorFunction`. Validators are run by the `ValidationSystem` and results
- * are displayed in the issues panel.
+ * Each validator is a factory function that accepts a `Context`, and optionally some
+ * options (see `ValidatorFactory`), and returns a `ValidatorFunction`. Validators are run
+ * by the `ValidationSystem` and results are displayed in the issues panel.
  *
  * @module
  */
 
 // Types
 export type { ValidatorFactory, ValidatorFunction, ValidatorResult } from './types.ts';
+export type { AlmostJunctionOptions } from './almost_junction.ts';
+export type { CloseNodesOptions } from './close_nodes.ts';
+export type { CrossingWaysOptions } from './crossing_ways.ts';
+export type { UnsquareWayOptions } from './unsquare_way.ts';
+export type { YShapedConnectionOptions } from './y_shaped_connection.ts';
 
 // Validators
 export { validateAlmostJunction } from './almost_junction.ts';

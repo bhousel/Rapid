@@ -1,20 +1,26 @@
 # Conflation System Design
 
-This document proposes a `ConflationSystem` for Rapid. It compares features from a third-party dataset
-against the OSM data loaded in the editor, measures how well they match, and helps the user decide
-what to do with each one: add it or skip it.
+`ConflationSystem` compares features from a third-party dataset with the OSM data loaded in the
+editor, and says which are already mapped and which are new: a point or an area as a whole, and a
+line stretch by stretch. Each new stretch of a line becomes a data element of its own, so it can be
+drawn, selected, accepted and ignored on its own.
 
 Conflation runs entirely in the browser, on top of [`SpatialSystem`](./spatial-system.md). This is
 Step 3d of the spatial design, which said the match semantics would live in a dedicated module. This
 doc is that module's design.
 
-> **Status:** In progress. Steps 1–5 are done: `ConflationSystem` matches LineStrings from
-> GeoJSON-backed datasets, with measures, scoring, triage, runs and join points; `PixiLayerRapid`
-> draws the results; and the missing part of a line can be accepted and joined to what exists.
-> Step 6 (the Conflation Settings UI) has a first version (see [Rollout Plan](#rollout-plan)).
-> It builds on `SpatialSystem` box queries, the `editor_*` caches with their `segments` index, and
-> `GeometryPart.computeCoverage(radius)`. The scoring model is provisional until it is aligned with
-> the external matching tools (see [Scoring](#scoring)).
+> **Status:** Built (October to December 2026). Lines, areas (buildings) and points (addresses,
+> things of a kind) from GeoJSON-backed datasets are matched against the stable graph, with rules
+> that each dataset's settings edit. Accepting a new stretch of a line joins it to the way it was
+> cut from, and the validators join its ends and where it crosses (see [Joining](#joining)). It
+> builds on `SpatialSystem` box queries and the `editor_*` caches with their `segments` index.
+> What's left is under [Open Questions](#open-questions-for-review) and in
+> `knowledge/backlog/conflation.md`.
+>
+> This doc says how it works now. How it got here (the measurements, the accept chains, what was
+> tried and dropped, the order it was built in) is in
+> [`conflation-system-log.md`](conflation-system-log.md). When a change makes this doc wrong, fix it
+> here, and put what you measured in the log.
 
 ## Match → Score → Triage → Act
 
@@ -23,19 +29,22 @@ stages, and uses these names everywhere instead:
 
 | Stage | Question | Output |
 |---|---|---|
-| **1. Match** | Which existing features could each new feature be the same as? | Candidate pairs, plus **measures**: distance, angle, overlap, intersection, tags |
-| **2. Score** | How confident are we that a pair is the same thing? | A score from 0 to 1 for each pair and each feature |
+| **1. Match** | Which existing features could each new feature be the same as? | For a line, what matched at each sample. For a point or an area, its **candidates**, with their distance (and for an area, how much of it each covers) |
+| **2. Score** | How confident are we that a pair is the same thing? | *Not in Rapid* (since Dec 5 2026): triage goes by each rule's limits. A score from an external tool would come in here (see [Inputs](#inputs)) |
 | **3. Triage** | Hide it or offer it? | A **status**: `matched` or `unmatched` (plus *partial* geometry for lines) |
 | **4. Act** | What does the user do about it? | Accept new data (maybe part of a line, joined to what exists), skip duplicates, and later merge attributes |
 
 We call stage 3 *triage* rather than *filter*, because it does more than hide things. It sorts each
 feature, or each stretch of a line, into already mapped or new.
 
-**Words in the UI.** "Conflation" appears in exactly one place: the **Conflation Settings** heading
-in `UiRapidDatasetSettings`. The text right under the heading defines the word using the four stages
-(see [Settings UI](#settings-ui-uirapiddatasetsettings)). Every other user-facing string uses the stage
-words, and the statuses appear as **Already mapped** and **New**. In code, "conflation"
-is fine (`ConflationSystem`, `ds.conflation`), since it matches the existing spatial design.
+These four are the middle of a longer flow, from a dataset's file or service to an uploaded edit.
+[`dataset-flow.md`](dataset-flow.md) draws all of it.
+
+**Words in the UI.** "Conflation" appears in one place: the Match step's switch, **Enable matching
+(conflation)** (see [Settings UI](#settings-ui-uirapiddatasetsettings)), and the name of the debug
+view. Every other user-facing string uses the stage words, and the statuses appear as **Already
+mapped** and **New**. In code, "conflation" is fine (`ConflationSystem`, `ds.conflation`), since
+it matches the existing spatial design.
 
 Stages 1 and 2 can also run outside Rapid, for example as server-side matching over whole datasets.
 Rapid's job is mainly stages 3 and 4, with a person in the loop. But Rapid also has to be able to run
@@ -48,6 +57,32 @@ stages 1 and 2 itself, because:
 So Rapid computes the **same measures as the external tools, with the same names and meanings.** A
 "3 m buffer" or "30° angle variance" should mean the same thing everywhere. Rapid can also take
 precomputed scores as input (see [Inputs](#inputs)).
+
+## Words
+
+Each of these words means one thing, in the code, its comments, the tests and this doc. Please use
+them that way. A line goes through them in this order:
+
+```text
+source line → samples → a status for each → runs, with a cut between two → joins at the cuts, and trims → a piece for each run
+```
+
+| Word | Meaning |
+|---|---|
+| **source / target** | The dataset's feature / an OSM feature it's compared with (`ConflationTarget`: a way, a multipolygon, or a node with tags of its own). |
+| **rule** | One row of a dataset's settings, saying when a source and a target are the same thing (`ConflationRule`). Its two **sides** are the conditions on each (`ConflationSide`). |
+| **same** | A rule says the source and a target are one thing: all of its conditions hold (`sameDist`, `sameAngle`, `sameKeys`, `samePreset`, `minOverlap`). |
+| **sample** | A point along a source line where it's tested (`SampleMatch`, `ConflationResult.samples`). A **query box** is only the box searched in the spatial index. |
+| **status** | What triage says about a sample or a feature: `matched` (already mapped), `unmatched` (new), or `unknown` (OSM isn't loaded there). The UI says Already mapped and New. |
+| **run** | A longest stretch of a line whose samples share a status (`LineRun`). |
+| **cut** | Where one run ends and the next begins. Only that. |
+| **join** | Where an accepted line connects to an existing way (`JoinPoint`). At a cut, the matcher knows it (`startJoin`, `endJoin`). At the line's own ends and where it crosses a way, the validators find it when the line is accepted. The UI says "connect". |
+| **trim** | What a join takes off the end of a run, so that it ends where it joins (`trimmedStart`, `trimmedEnd`, `trimPoint`). |
+| **piece** | The data element made for a run, which is drawn, selected, accepted and ignored on its own (`ConflationPieceProps`, `pieceID`, the `.pieces` cache). |
+| **span** | What's left of a range once the acted ranges are taken out (`subtractRanges`). |
+| **sliver** | A stretch too short to be a run, absorbed into the run beside it (`absorbSlivers`, `SampleMatch.absorbed`). |
+| **acted** | Accepted or ignored by the user (`RapidSystem.actedRanges`, `SampleMatch.acted`). |
+| **kind** | What the presets say a feature is (`samePreset`, `_sourceKind`, `_isSameKind`). The almost junction validator's `sameKind` option and `endJoinKind` in `lib/end_join.ts` still use the word for the highway class (path or road) that an end may join: not settled yet. |
 
 ## Guiding use case
 
@@ -70,16 +105,6 @@ street grid:
 - Crossings have to **join the sidewalks at their ends**, whether those sidewalks are already in OSM
   or were accepted a moment ago.
 
-## Problem
-
-- Every visible feature in a Rapid dataset is drawn, whether or not OSM already has it. For datasets
-  that mostly overlap OSM, the user has to sort out duplicates by eye.
-- `RapidDataset.conflated` is a boolean saved in settings and shown as a checkbox in
-  `UiRapidDatasetSettings`, but nothing reads it. It was originally a flag for server-conflated data.
-- The only conflation logic so far is a prototype in `PixiLayerDebug` (a Microsoft-buildings check).
-- Accepting a feature is all-or-nothing: `actionRapidAcceptFeature` copies the whole geometry and
-  joins only through the optional autoconnect step.
-
 ## Goals
 
 1. **Measures that match the external tools:** buffer distance, angle variance, percent overlap,
@@ -87,7 +112,7 @@ street grid:
 2. **Triage.** Matches are hidden, and the rest is offered as new data. (An earlier goal had a third
    outcome, "needs review", with a review queue; it was dropped after the first demo, see Resolved
    Decisions.)
-3. **Partial line matching.** Matching is decided for each coverage box, so the matched and unmatched
+3. **Partial line matching.** Matching is decided for each sample, so the matched and unmatched
    stretches of a line are known separately.
 4. **Joining on accept.** The ends of any accepted line connect to the existing network: to the
    matched way where a partial run begins, and to nearby pedestrian ways at the other ends.
@@ -101,8 +126,8 @@ street grid:
 - Merging tags or geometry from new data into existing OSM features (Goal 6 keeps the data for it).
 - Moving the work to a worker. Start on the main thread, measure, then decide.
 - The reverse query, "which OSM features overlap third-party data" (Spatial Step 4).
-- Exact buffer polygons. Coverage boxes plus a precise refine step are enough
-  (see [spatial-system.md §5](./spatial-system.md)).
+- Exact buffer polygons. A query box at each sample of a line (or around a point or an area) and a
+  precise test after it are enough (see [spatial-system.md §5](./spatial-system.md)).
 - Multi-part features. `actionRapidAcceptFeature` only handles `parts[0]` today, and conflation
   will do the same at first.
 - Converting schemas. Data reaches OSM tagging through the existing data dictionary. Conflation
@@ -132,9 +157,37 @@ plus stable's local index of what the user changed. Stable changes only when the
 conflation won't churn while the user is dragging a node. Accepting a feature is a finished edit, so
 it shows up in stable right away.
 
-**Unknown is not missing.** If OSM data isn't loaded yet where a feature lies (`OsmService.isDataLoaded`),
-the feature's status is `unknown`. It is drawn the way it is drawn today, and recomputed when the data
-arrives. We must never hide a feature, or show it as missing, because of a gap in what we've downloaded.
+**Unknown is not missing.** If OSM data isn't in the editor yet where a feature lies
+(`EditSystem.isDataMergedAt`, asked once for all of a line's samples), the feature's status is `unknown`. It is drawn the way it is drawn
+today, and recomputed when the data arrives. We must never hide a feature, or show it as missing,
+because of a gap in what we've downloaded. "In the editor" is later than "downloaded": a tile's
+request completes, then its data is parsed, then merged a slice at a time over several frames
+(`EditSystem.mergeAsync`). The editor records a tile in the `editor_base-tiles` spatial cache when
+the last slice of it is merged, and that's what's asked.
+What the user already accepted or ignored of a line still drops out, though: what's left is drawn as
+`unknown` runs, each with its own data, so Add doesn't create the accepted stretches again (bug hunt 2,
+item 6; most likely right after a session is restored, before the tiles load).
+
+**Untested features are drawn gray** (Dec 7 2026). An untested line still has its samples, all
+`unknown`, and an untested point its `queryRadius`, so the debug layer shows where they would be
+tested, and that they aren't yet, rather than nothing (an untested area already had its gray marker).
+
+**Untested features load what they need** (Dec 7 2026). The view's tiles alone left some features
+untested for good: a 3 km trail that clipped 2 m into a tile the user never looked at stayed
+`unknown`, and its Add would have added all of it, unchecked. So a result that isn't tested for want
+of data notes the tiles it's missing, and asks `OsmService` for them (`_loadMissing`), as the
+operations' "not downloaded" checks do. `OsmService` keeps a wanted list: it loads those tiles after
+the view's own, four at a time, nearest the view first, retries one that fails after a while, and
+doesn't abort them when the view moves (`loadTileAtLoc`). A tile on the list that nothing asks for
+again in 30 s is dropped, so `getResult` asks again about once a second while it's drawing an
+untested feature; that way a feature's tiles get loaded even when nothing else is merging.
+- Only while OSM data loads for the view (`Context.canLoadOsmData`, z15 and in).
+- A feature that needs more tiles than the list holds (`OsmService.maxWantedTiles`, 50, a line of
+  20 km or so) asks for none, and is tested once the user has looked along it. Of the 1,939
+  Montgomery County trails, none needs that many (the longest crosses 49 tiles, 99% cross 16 or fewer).
+- Before the wanted list, these tiles went into `NetworkSystem`'s queue with the view's, so they held
+  up the view (it loaded in 2.4–3.2 s at z15 instead of 1.1–2.4 s), and `loadTileAtLoc` dropped
+  requests once more than 50 were queued, an old guard from iD (iD#6417). The list replaces both.
 
 ### Target features
 
@@ -163,7 +216,9 @@ data, and back on to see the result of the rules.
 ```ts
 interface ConflationSettings {
   showMatched: boolean;           // draw matched features in a muted style (off by default)
-  rules: ConflationRule[];
+  rules: ConflationRule[];        // when a source feature is the same thing as a target
+  joinEnds: boolean;              // an end of a new line connects to a line of its own kind (see "Joining")
+  joinCrossings: boolean;         // a new line connects to the ways that it crosses (see "Joining")
 }
 
 // A ConflationRule defines the conditions under which a source feature (from the dataset)
@@ -171,9 +226,11 @@ interface ConflationSettings {
 interface ConflationRule {
   source: { geometry: 'point' | 'line' | 'area'; props?: PropMatcherProps[] };
   target: { geometry: 'point' | 'line' | 'area'; props?: PropMatcherProps[] };
-  sameKeys?: string[];   // property keys whose values must be present and equal on both sides
+  sameKeys?: string[];   // property keys whose values must be present and equal on both sides (a list `a;b` agrees with any item)
+  samePreset?: boolean;  // "same": both are the same kind of thing, as the presets say (see below)
   sameDist: number;      // "same": target within this many meters of the source (0 = touching or inside)
   sameAngle?: number;    // "same", lines only: heading difference in degrees (default 30)
+  minOverlap?: number;   // "same", areas only: the targets cover this share of the source, 0–1 (default 0)
 }
 ```
 
@@ -183,7 +240,7 @@ rather than OSM's, leaves room to match one dataset against another later.
 
 **How the fields combine:**
 1. **Within a rule, every condition must hold (AND)** for "same": geometry and props on each side,
-   `sameKeys`, and the distance and angle limits.
+   `sameKeys`, `samePreset`, and the distance and angle limits.
 2. **Across rules, any one rule saying "same" is enough (OR).** Rules are alternative definitions of
    "the same thing". A dataset with sidewalks and crossings can have a rule for each, and one rule can
    say that the source's `living_street` counts as the target's `path`.
@@ -198,7 +255,8 @@ rather than OSM's, leaves room to match one dataset against another later.
    edge, and 0 if the source is inside. So `sameDist: 0` means "touching or inside".
 6. **Geometry has to agree with `target.geometry`.** OSM represents both lines and areas as ways; the
    target's geometry comes from `OsmWay.asFeature`, so a building edge (even an untagged multipolygon
-   outer) is an area, and a `line` target never matches it. `point` targets match OSM points and vertices.
+   outer) is an area, and a `line` target never matches it. `point` targets match OSM points and vertices
+   that have tags of their own (not the bare nodes of ways).
 
 **What rules can express**, from least to most specific (columns show what differs from a plain
 line-to-line rule with `sameDist: 3, sameAngle: 30`):
@@ -211,132 +269,392 @@ line-to-line rule with `sameDist: 3, sameAngle: 30`):
 | Both are footways | `props: [{ key: 'highway', value: 'footway' }]` | same as source | | |
 | Same `highway`, but never match private OSM ways | | `props: [{ key: 'access', op: '!=', value: 'private' }]` | `['highway']` | |
 | A crossing never matches a sidewalk | | | `['highway', 'footway']` | |
+| Both are the same kind of thing, whatever that is | | | `samePreset: true` | |
 | Source `living_street` counts as target `path` or `footway` | `props: [{ key: 'highway', value: 'living_street' }]` | `props: [{ key: 'highway', op: 'in', value: ['path', 'footway'] }]` | | (a second rule) |
-| An address point counts if it falls inside a building | `{ geometry: 'point' }` | `{ geometry: 'area', props: [{ key: 'building' }] }` | `['addr:housenumber']` | `sameDist: 0` |
+| An address counts if OSM has it on an area within 50 m (its building) | `{ geometry: 'point' }` | `{ geometry: 'area' }` | `['addr:housenumber', 'addr:street']` | `sameDist: 50` |
 | A POI counts if it's within 25 m of the same kind of POI | `{ geometry: 'point' }` | `{ geometry: 'point' }` | `['amenity']` | `sameDist: 25` |
 
-The point and area rows are part of the design, but only lines are matched so far.
+Points, lines and areas are all matched.
 
-**Room to grow** without changing this shape: a `minOverlap` field for percent overlap (on the
-external tools' list, and useful for area-to-area), and fuzzy `sameKeys` entries such as
-`{ key: 'name', similarity: 0.8 }` for POI names.
+`minOverlap` is percent overlap, from the external tools' list: for areas, the share of the source
+that the targets cover (see [Areas](#areas-buildings)). **Room to grow** without changing this shape:
+fuzzy `sameKeys` entries such as `{ key: 'name', similarity: 0.8 }` for POI names.
 
 `target.props` is also how a user answers questions like "does a road tagged `sidewalk=both` count as a
 sidewalk?" That kind of match can't be joined to, because there is no sidewalk geometry to connect to
 (see Open Questions).
 
-**Defaults** (`conflationDefaults()`): one line rule, source and target both lines, with no property
-conditions: `sameDist` 3, `sameAngle` 30. Point (`sameDist` 3) and area (`sameDist` 0) rules will join it
-when those geometries are matched. Conflation starts disabled, so existing behavior doesn't change
-until the user turns it on.
+**Defaults** (`conflationDefaults()`): a line rule, source and target both lines, with no property
+conditions on either side: `sameKeys: ['highway']`, `samePreset: true`, `sameDist` 3, `sameAngle` 30.
+And a rule for buildings: `building` on both sides (`props: [{ key: 'building' }]`), `sameDist` 0,
+`minOverlap` 0.5. And four rules for points (see [Points](#points)): an address, by
+`sameKeys: ['addr:housenumber', 'addr:street']` within 50 m of an OSM node or area that has it; and
+the same kind of thing (`samePreset`), within 3 m of an OSM node or inside an OSM area. Settings
+saved before the buildings and point rules existed keep the rules they had. Conflation starts disabled, so existing behavior doesn't change
+until the user turns it on. A new line joins what's there by default (see "Joining" below).
+`conflationSettings(partial)` fills in whatever settings leave out with the defaults: a dataset's
+definition can leave any of it out, and settings saved before a setting existed have none for it.
 
-**Persistence** (Step 6): the settings store only holds string leaves, so `toJSON()`/`fromJSON()`
-need to encode the rules. Custom datasets will save `conflation` with everything else. Service-provided
-datasets save a subset that the user can customize, which gains `conflation` and loses `conflated`.
-The old `conflated` value is dropped when settings load. It never had any effect, so there is
-nothing to migrate.
+### Joining
+
+Being the same thing and being connected are two questions (see
+["Join is a stage of its own"](dataset-flow.md#join-is-a-stage-of-its-own) in `dataset-flow.md`). A
+dataset answers the second with two switches, and what may connect to what isn't its to say
+(Dec 2 2026):
+
+```ts
+interface ConflationSettings {
+  // ...
+  joinEnds: boolean;        // an end of a new line connects to a line of its own kind that it stops at
+  joinCrossings: boolean;   // a new line connects to the ways that it crosses
+}
+```
+
+Both are on by default: accepting a line shouldn't leave a warning that a join could have settled.
+
+- **Ends** (`joinEnds`): made when the line is accepted, by the fix of the almost junction
+  validator (`actionRapidAcceptFeature`'s `joinEnds`), which finds what an end joins with
+  `findEndJoin` (`lib/end_join.ts`). `ConflationSystem` asks the same function one thing: whether a
+  short line is a node or a segment that's already there (see ["When a short line adds
+  nothing"](#when-a-short-line-adds-nothing)). Both read the rules below from `lib/end_join.ts`, so
+  they can't disagree: the reach (`END_JOIN_METERS`), which ways an end may join (`mayJoinEnd`),
+  what's too short to have a direction (`STUB_METERS`) and what's at an end (`END_AT_METERS`). The
+  validator goes by them with `sameKind`:
+  - *An end joins a line of its own kind, within 3 m* (`endJoinKind`, `END_JOIN_METERS`, and
+    `sameKind` in the validator). A line that's walked on joins lines that are walked on (`highway`
+    in `var(path_highway_values)`: a sidewalk joins a path, a cycleway, steps), and a road joins
+    roads (`var(major_highway_values, minor_highway_values)`). **Not the other kind:** a sidewalk's end
+    doesn't join a road. Around Albany, most sidewalk ends near a road are beside a driveway or along
+    a street, not at one (the table in `dataset-flow.md`).
+  - *A line that's in neither* (a stream, a power line, a line with no data mapping yet) joins
+    nothing: when Rapid doesn't know, it leaves the line alone.
+  - *The kinds are `osm_rulesets.json5`'s*: `path_highway` is a path, and the rest of
+    `connected_highway` a road. **Without a schema there are no kinds**, and no end joins anything.
+  - *Only on the same level*: a bridge only joins a bridge, a tunnel only a tunnel, and the two have
+    the same `layer` and `level` (`mayJoinEnd`).
+  - *The reach isn't `sameDist`.* One is how far to the side a way may be and still be the same
+    sidewalk; the other is how far a mapper would drag an end to connect it. Results depend on the
+    OSM data within the larger of the two.
+  - How an end chooses what to join within reach (a node before a new one, what it arrives at and
+    not what it runs along) is under ["What the end of a line joins"](#what-the-end-of-a-line-joins).
+- **Crossings** (`joinCrossings`): made when the line is accepted, by the fix of the crossing ways
+  validator, for every crossing that it can fix without asking (see
+  ["Where a line crosses"](#where-a-line-crosses) below). The validator alone says whether two ways
+  connect there, and how. `ConflationSystem` has no part in it.
+- **Neither is needed at a cut.** Where a new stretch meets a stretch that's already mapped, it
+  joins the way that matched there, with both switches off too. `joinEnds` does decide which of
+  that way's nodes count as junctions there (see `cutJoinAt`). Whether cut joins should follow
+  `joinEnds`, and the rest of the join logic that's still in this system, is open
+  (`knowledge/backlog/conflation.md`).
+
+**A dataset doesn't say what may connect to what.** What it can't do, then: narrow what its lines
+connect to, or give a line that isn't a highway (a stream) ends that join. If that's needed, the
+place for it is probably the validator that makes the join. (A table of join rules for each
+dataset lived for a few hours on Dec 2 2026, and was measured: see the log.)
+
+### What kind of thing a feature is (`samePreset`)
+
+`sameKeys` compares tags one key at a time, and someone has to know which keys say what a feature
+*is*. The presets already know that. So a rule can ask for the same **kind** of thing, where a
+feature's kind is the preset that its tags match:
+
+1. **The source's kind** is the preset it would match if it were accepted: the data mapping turns
+   its attributes into tags (as for `source.props` and `sameKeys`), and `SchemaSystem.matchTags`
+   finds the preset. It's worked out once per feature (`_sourceKind`).
+2. **The target's kind** is the preset that the OSM feature matches (`SchemaSystem.match`, which is
+   remembered on the entity).
+3. **Two presets are the same kind** (`Preset.isSameKindAs`) if they're the same preset, if one is a
+   form of the other, or if both are forms of the same preset. A more specific preset's ID continues
+   the ID of the one it's a form of: `highway/footway/sidewalk` is a form of `highway/footway`. So a
+   sidewalk, a crossing and a plain footway are all the same kind (footways), and a path, a cycleway
+   or a street is another kind.
+4. **A generic preset is no kind** (`Preset.isGeneric`): the fallback presets (`line`, `area`), and a
+   preset that only needs a key to be present (`highway=*`, which catches the values that no other
+   preset knows). A feature that only a generic preset matches is the same kind as nothing, so a
+   source without a data mapping matches nothing under `samePreset`. And two presets that only share
+   a generic one aren't the same kind: a footway and a path share `highway`, a cafe and a restaurant
+   share `amenity`.
+
+**It's about being the same thing, not about joining.** What a line end joins is up to the join
+rules (above): a line may end at something that it isn't. (One case looks like an exception: a line
+beside a single segment of a way, with its ends joined to that segment's two nodes, is already
+mapped whatever the way's kind, as long as its tags pass a rule's target conditions and `sameKeys`.
+That's the rule against a second way between the same two nodes, under "When a short line adds nothing".)
+
+**Without a schema** (tests, a build without one) there are no kinds to compare, and `samePreset`
+isn't applied. Presets change when the schema does, so every `schemachange` flushes the results.
+
+**Why a sidewalk and a crossing are the same kind.** The two datasets agree about where the path
+is, and not about where a sidewalk stops being a sidewalk. A sidewalk line carries on across a
+driveway, an alley or a side street, where OSM has the same path as a `crossing=unmarked` way of 4
+to 20 m; or a crossing line lies along an OSM sidewalk that carries on across the street. With a
+sidewalk and a crossing as different kinds, accepting those stretches would draw a second way along
+each one (measured Dec 1 2026: see the log). So today `samePreset` does for these footways what
+`sameKeys: ['highway']` did, without anyone having to name the key.
+
+**Where this is heading: a dataset with a schema of its own.** `_sourceKind` is the one place
+that says what a source feature is in the target's terms, and there are two ways to answer it:
+
+- **Today:** data mapping → target tags → the target schema's preset. It needs nothing but the
+  mapping, which accepting needs anyway.
+- **Later:** the dataset names a schema scope of its own (the "Schema" field of the Bring Your Own
+  Data proposal). The feature is matched to a preset there, by its own attributes, and that preset
+  lists the target presets it stands for. The list is what `samePreset` compares, so it can say
+  what the ID rule above can't: a vague source kind that covers several target kinds, or a schema
+  whose IDs aren't a hierarchy. It also gives the tags on accept (a source preset with its target
+  presets is a row of the lookup table the data mapping doesn't have yet), and a name and an icon
+  for the feature before it's accepted.
+
+`SchemaSystem` scopes already do the matching part. Tried in the browser (Dec 1 2026): three presets
+merged into an `overture` scope, and `matchTags({ basic_category: 'coffee_shop' }, 'point',
+undefined, 'overture')` returns its coffee shop, with the `osm` scope untouched.
+
+What Overture Places would need from this is in the log (Dec 1 2026).
 
 ### Stage 1: candidates and measures
 
-Each source line is sampled with `part.computeCoverage(spacing)` (cached for each radius), where the
-spacing is the smallest `sameDist` among the line rules (at least 1 m). Each sample's query box
+Each source line is sampled with `geomSamplesAlong(coords, dist, spacing)`, where the spacing is the
+smallest `sameDist` among the line rules (at least 1 m). Each sample's query box
 reaches out to the largest `sameDist`, so every rule's targets are found.
 
-**Samples are evenly spaced along the whole line** (`geomCoverageBoxes`), at most `spacing` apart and
+**Samples are evenly spaced along the whole line**, at most `spacing` apart and
 including both ends, however many vertices the line has. (An earlier version sampled each segment
 separately, with a sample at every vertex, so curves drawn with many short segments were sampled two
 or three times as densely as straight stretches, and counted for more in the measures.) Each sample's
-heading is measured over a window about one spacing long, centered on it (`geomHeadingAlong`), not
-taken from the one segment it sits on. That ignores the noise of short segments on a curve, which
-used to fail the angle test and leave false samples at corners. Right at a sharp turn, the
-heading is in between the two directions, so a boundary there lands a little before the vertex
-(about 0.4 m for a 90° turn at 3 m spacing).
+direction is that of the segment it's on (both segments', on a vertex): see "A sample looks across
+the segment it's on" below.
 The query has two phases: a quick bounding-box search over the RBush index (`SpatialSystem`), then
 a precise test in `ConflationSystem` (a plain filter), using `vec*` and `geom*` helpers from
 `@rapid-sdk/math`. Each segment's distance and angle are computed once, then checked against every
-rule whose source conditions the feature passes, and the target's geometry, props and `sameKeys`
-are checked per rule (cached per target feature).
+rule whose source conditions the feature passes, and the target's geometry, props, `sameKeys` and
+kind (`samePreset`) are checked per rule (cached per target feature).
 
 | Third-party | Phase 1: query boxes vs. | Phase 2: kept per box or feature |
 |---|---|---|
-| **Point** | data index | OSM nodes within the limits (`vecLength`), and OSM areas that contain the point (`geomPointInPolygon`) |
-| **LineString** | `segments` index, **one query per box** | for each OSM way, its closest segment to the box center (point-to-segment distance via `vecProject`) and that segment's heading difference from the box's `angle`. Opposite directions count as the same heading. |
-| **Polygon** | data index (extent grown by `sameDist`) | OSM areas that intersect the polygon (`geomPolygonIntersectsPolygon`) |
+| **Point** | `entitiesInBox`, a box of the largest `sameDist` around the point | each OSM node with tags of its own, line and area that a rule allows (tags first), within `sameDist`: the distance to the node (`vecLength`), to the line, or to the area's edge, and 0 inside the area (`geomPointInPolygon`, holes left out) |
+| **LineString** | `segments` index, **one query per sample** | for each OSM way, the closest segment that crosses the perpendicular to the line through the sample (the distance along that perpendicular, see "beside the line" below) and that segment's heading difference from the segment of the line that the sample is on. Opposite directions count as the same heading. |
+| **Polygon** | `entitiesInBox`, the polygon's extent grown by `sameDist` | each OSM area that a rule allows (tags first, then within `sameDist`), with how much of the polygon it covers (`geomAreaOverlap`, by Clipper2), and how much they all cover together |
 
-Each candidate pair (new feature, OSM entity) gets these **measures**:
+For a point or an area, each candidate (an OSM feature that a rule allows, within its `sameDist`)
+has these **measures**:
 
-| Measure | Lines | Polygons | Points |
-|---|---|---|---|
-| `distance` (m) | mean distance from matched box centers to the OSM way | distance between centroids | distance to node, or 0 if inside the area |
-| `angle` (°) | mean heading difference over matched boxes | n/a | n/a |
-| `overlap` (0–1) | share of the new line's length whose boxes match this OSM way | intersection area ÷ smaller area | n/a |
-| `intersects` | the two geometries cross | the two areas intersect | inside the area |
-| `tags` | some rule's conditions passed (always true for kept candidates) | same | same |
+| Measure | Polygons | Points |
+|---|---|---|
+| `distance` (m) | 0 if they overlap or touch, otherwise the gap between their edges (`geomEdgeDistance`) | distance to the node or line, or to the area's edge (0 inside it) |
+| `overlap` (0–1) | share of the new area that this OSM area covers | n/a |
+
+(Until Dec 5 2026 a candidate also had `angle`, `intersects` and `tags`, which nothing read, and a score.)
+
+A line has no candidates (since Dec 5 2026): each sample records what matched there
+(`SampleMatch.entityIDs`, `wayIDs`), and that's all the runs and their joins need. The candidates
+that lines had, with a mean distance, angle and share of the line for each OSM way, were read by
+nothing but tests.
 
 **The angle test matters for sidewalks.** At a corner, the crossing sidewalk lies within `sameDist` of
 every sidewalk that meets it. Without the angle test, the end of every sidewalk would look matched.
-Each `CoverageBox` already carries its `angle` for this reason.
 
-**Except for stubs.** A source line shorter than a rule's `sameDist` is judged by distance only for
-that rule (and its other conditions, like `sameKeys`, still apply). Its heading is unreliable: a
-1 cm line has a meaningless one. Network datasets like OSW split lines into an edge at every
+**A target is the same where it's beside the line, not anywhere near it** (Dec 1 2026). The distance
+to a target is measured across the line: along the perpendicular through the sample, to where the
+target crosses it (`distanceBeside`). A target that doesn't cross that perpendicular within
+`sameDist` isn't there, however close its nearest point is. (Until Dec 1 2026 it was the distance to
+the target's nearest point, in any direction: a circle of `sameDist` around each sample, which also
+reached ahead of the line's end, so a way that the line was about to meet counted as the line
+itself. See the log.)
+
+- "The line" at a sample is the segment it's on (see "A sample looks across the segment it's on",
+  below). On a vertex it looks across both segments.
+- A stub has no heading to look across, so it still looks all around.
+- A target at an angle to the line is a little further off this way than its nearest point is
+  (by 1 / cos of the angle: 15% at 30°).
+- More short tails are offered: a line that runs on a few meters past the end of what's mapped
+  was sometimes hidden only because a circle still reached back to it (`10636_1`, 3.3 m).
+- It costs the same: the work is the index query around each sample, which both need.
+
+**Except for stubs.** A source line under 1 m long (`STUB_METERS`, or a rule's `sameDist` if that's
+smaller) is judged by distance only for that rule (and its other conditions, like `sameKeys`, still
+apply), and that distance is to the target's nearest point, in any direction. Its heading is
+unreliable: a 1 cm line has a meaningless one. It used to be any line under
+`sameDist` (3 m), but a 2 m connector has a heading, and judged by distance alone it vanished as soon
+as the sidewalk it meets at a right angle was accepted. Network datasets like OSW split lines into an edge at every
 junction, curb ramp and crossing node, so stubs are common: in the agency sidewalk data we tested,
 about 9% of the lines are under 1 m and 2% under 10 cm. Stubs are never thrown away by length, since
 some short edges are real (a curb-ramp connector carrying tactile-paving information); one with
 nothing allowed nearby still comes out New.
 
+**A sample looks across the segment it's on, and where the line is bendy the angle counts for
+less** (Dec 1 2026). The line's direction at a sample is the direction of the segment the sample is
+on: what's drawn there. The sample looks to each side, perpendicular to that segment, and a target
+it finds is compared with that segment's direction. On a vertex (within 10 cm) it's both segments:
+the debug layer draws an X there. A segment of 10 cm or less doesn't count while there's another
+(Dec 3 2026): its direction is noise. An ODOT sidewalk in Albany (`17173_1`) heading southwest ends
+in an 8 mm segment due east, and its last sample looked north and south across that.
+
+One segment can say little about where the line is going: at a corner, in a curve drawn with a few
+long segments, or on a 38 cm segment at a right angle where the line begins. A target that follows
+the same bend can't be within `sameAngle` of it. So where the line is **bendy**, a target may be
+`BENDY_ANGLE_FACTOR` (2) times `sameAngle` off: 60° for the default. Bendy means that the directions
+of two of the line's segments differ by more than `sameAngle`, among the segments within half a
+sample spacing either side of the sample (`bendAt`). The distance, across the line, is what's left
+to tell a target apart there, and it's a strict test: a way that crosses the line, or meets it
+head-on, doesn't cross the perpendicular within `sameDist` at all.
+
+Until Dec 1 2026 the direction was measured over a window (from 1.5 m behind the sample to 1.5 m
+ahead), with patches for turns and ends. Why it changed, and how the limits were chosen, are in the
+log.
+
+**An end is where a line meets other ways, and the angle test has to hold there**, at a T or a
+corner: a line's last sample mustn't match the way it runs into. Looking across the line takes care
+of most of that (a way met head-on isn't beside the line), and the limit, wider or not, of the rest.
+
+**A way doesn't reach past its own end.** `sameDist` is a tolerance to the *side* of a way. The
+distance to a way used to be to its nearest point, its end included, so every way reached `sameDist`
+past its end in all directions. But a network is made of pieces that begin where another ends: so
+the first 3 m of whatever follows a way were "already mapped" by it, and since a stretch under 3 m
+that's left over is absorbed, a short piece was all of it. Now a way counts for a sample only where
+the sample is beside it (`isPastEndOf`): not where the way's nearest point is its first or last node
+and the sample is further past that node than it is off to the side.
+- A sample as far to the side as past the end still counts, so a line offset from a way joins its end
+  on a diagonal, not with a jog to the side. That also shares out the outside of a corner where two
+  ways meet: every point there is beside one of them. And where another way goes straight on from
+  the end node, the sample is beside that way instead.
+- A line that begins or ends right on the way's end node (within 10 cm) only touches it: its end
+  sample doesn't count. A sample in the middle of a line that lands on such a node does: the line
+  runs along the way (an OSM sidewalk split in two, with a line lying on it).
+- "On the node" is compared within a millimeter: world coordinates are large enough that a point on
+  a node projects a hair off it.
+
+Since samples look across the line (above, Dec 1 2026), most of what's past a way's end isn't found
+in the first place. The rule stays for what still is: a line that meets the end of a way at a slant
+crosses the way's last segment there, and a line that begins on a way's end node touches it. (With
+the "further past than to the side" part turned off, the accept chain's numbers were the same on
+two sets of 350 lines, so that part may be removable. The "only touches" part is needed.)
+
 Distances are converted from meters to world units with `geoMetersToWorld` at the feature's latitude,
-the same conversion `computeCoverage` uses.
+the same conversion for every distance in a feature's matching.
+
+### Areas (buildings)
+
+`_conflateArea` matches a source polygon as a whole: it's already mapped or it's new, with no runs.
+The OSM entities in the polygon's extent (grown by the largest `sameDist`) are resolved to their
+features (`OsmWay.asFeature`, so a multipolygon building is one target, its relation, with its
+holes). A rule says "already mapped" when the targets that it allows, together, cover at least
+`minOverlap` of the source. Each candidate carries the share of the source that it covers alone.
+
+**Why the share of the source, and not of the smaller area.** The first version divided by the
+smaller of the two, the usual measure. On 1,943 City of Bellevue buildings (Esri, six places around
+the city, Dec 3 2026) it called 55 buildings mapped where one area was under half the size of the
+other. In 42 of them the dataset's building is a piece of OSM's (a porch, a shed or a tower drawn on
+its own): already mapped, rightly. In the other 13, OSM has a small building inside the dataset's
+big one (a 105 m² shed in a 2,282 m² building, a 141 m² roof in a 3,651 m² one), and the big
+building isn't in OSM at all. Measuring the share of the source covers both: a piece of an OSM
+building is covered, and a building around a shed isn't. It's also what lines measure (how much of
+the new feature is mapped), and it lets several OSM buildings that split one of the dataset's add up.
+
+**The threshold.** `minOverlap` 0.5 ("most of it") isn't sensitive: buildings are mostly either
+covered by 80% or more, or not touched at all, and anywhere from 0.3 to 0.6 calls nearly the same
+ones mapped. The ones in between are mostly OSM's buildings from Microsoft's footprints, which are
+smaller than Esri's or a little off. (Measured on City of Bellevue buildings, Dec 3 2026: see the log.)
+
+**Same kind.** The default rule asks for `building` on both sides, not `samePreset`: most buildings
+are `building=yes`, which is no kind (see "Kinds for areas and points" in Open Questions). A building
+part (`building:part`) is a thing of its own and doesn't match a building, and an area that isn't a
+building (a school's grounds) doesn't match at all.
+
+**What makes a result stale.** An area depends on everything inside it, not only what's near its
+edge, so its result follows every cell of the change grid in its extent (see `_cellsOf`).
+
+### Points
+
+`_conflatePoint` matches a source point as a whole, like an area. A rule says "already mapped" when
+an OSM feature that it allows is within `sameDist` of the point. The targets are the OSM nodes that
+have tags of their own (the bare nodes of ways are no targets), and the features that ways and
+multipolygons stand for (`OsmWay.asFeature`). The distance is to a node, to a line, or to an area's
+edge, and 0 inside an area. The candidates are those within some allowing rule's `sameDist`, nearest
+first. The point is `unknown` until OSM data
+is merged at it and at the corners of the box that its rules look in: an address's building may
+be over a tile's edge.
+
+**What the point datasets are.** Of the catalog's datasets of points, 33 are addresses, one is
+trees (Esri Community Trees), one is survey markers, and Overture Places is the last one. So the
+default rules are for addresses first.
+
+**Addresses.** A dataset's address is mapped if OSM has the same `addr:housenumber` and
+`addr:street` within 50 m, on a node or on an area. The same number on the same street is that
+address, so the distance only has to be big enough: most are on the building the point is in
+(distance 0), and the others on a node or a building a few meters off, where the dataset's point is
+at the door, on the lot, or in a garage.
+- The street is compared too: the same number on another street is another address (a corner
+  building).
+- Street names are compared as they are, with no normalizing yet.
+- A `sameKeys` value that's a list (`9;11;13;15;17`, common in Boston) agrees with any of its items,
+  for every key. Ranges (`717-719`) aren't read: in some places `12-34` is one house number.
+- A dataset's address with a unit (`addr:unit`) is mapped if OSM has the building's address. OSM
+  rarely maps units.
+
+Measured on 2,191 addresses in five US cities, Dec 3 2026: see the log.
+
+**Things of a kind** (a tree, a bench). The point is mapped if OSM has the same kind of thing
+(`samePreset`) within 3 m, or it's an area of that kind and the point is inside it. Trees are hard to
+measure, as trees stand a few meters apart: around Montpellier, 139 of 331 community trees sit exactly on an
+OSM tree (they were imported), and the next nearest are spread from 1 m to 30 m, which is the spacing
+of trees. 3 m keeps neighbors apart. An address only is no kind (its preset, `addr:*=*`, is generic),
+so these rules never match an address to the neighbor's.
+
+**What makes a result stale.** A point depends on what's near it, and on the areas it's in. A
+closed way's change is noted over its whole box (`_noteChange`), if that's no more than `MAX_CELLS`,
+so a building that gets an address far from its edges makes the points in it stale. A bigger area
+(a park, a campus) is noted along its edge only.
 
 ### Scoring
 
-> **Provisional.** The external, server-side matching tools already compute a score from these same
-> parameters. The goal is for Rapid to offer the same capabilities and use the **same formula**, so
-> the same data gets the same result everywhere. We're gathering the details. This doesn't block
-> anything: until we have them, Rapid uses the simple formula below, behind a single function, so it
-> can be swapped out.
+> **No score, since Dec 5 2026.** There was one, provisional until it was aligned with the external
+> matching tools' formula: the share of a line's samples that matched, an area's most coverage, 1 or
+> 0 for a point, and a score for each candidate. It decided nothing (triage goes by each rule's
+> limits, below), and only the debug layer's percentage for an area read it, which is `covered`
+> now. So it went, with the candidates' `angle`, `intersects` and `tags`, which nothing read. If an
+> external tool's score is wanted, it comes in as an input (see [Inputs](#inputs)).
 
-**"Same".** Each coverage box is triaged across all rules:
+**"Same".** Each sample is triaged across all rules:
 
-| Box status | Condition (some rule whose other conditions hold, for the closest segment of a target) |
+| Sample status | Condition (some rule whose other conditions hold, for the closest segment of a target) |
 |---|---|
 | `matched` | distance ≤ `sameDist` **and** heading difference ≤ `sameAngle` |
 | `unmatched` | otherwise |
 
-There used to be a "near" band too (`nearDist`, `nearAngle`), for boxes a little beyond "same" that
+There used to be a "near" band too (`nearDist`, `nearAngle`), for samples a little beyond "same" that
 needed review. It was removed after the first demo; see Resolved Decisions.
 
-```text
-box score       = 1 (matched), 0 (unmatched)
-feature score   = mean box score: the share of the line that is already mapped
-candidate score = its matched boxes ÷ all boxes
-```
-
-The score is for ranking and reporting. Triage comes from the box statuses, not from a threshold on
-the score.
+Points and areas are triaged the same way, by limits: a point is matched if a target is within
+`sameDist`, and an area if the targets within `sameDist` cover at least `minOverlap` of it together
+(`ConflationResult.covered`).
 
 *Why not a threshold on a combined score?* An earlier draft used `overlap × (1 − distance/sameDist)`
 with "matched above 0.8" and "review above 0.3". With agency sidewalks running 1–2 m off OSM and a
 3 m buffer, true matches scored about 0.5 and would all have gone to review. A sidewalk that is half
-mapped would also have gone to review, instead of showing its missing half as new. Limits per box
+mapped would also have gone to review, instead of showing its missing half as new. Limits per sample
 avoid both problems and are easy to explain: "within 3 m and 30° is already mapped."
 
 ### Stage 3: triage status
 
 | Status | UI label | Feature condition | Shown as |
 |---|---|---|---|
-| `matched` | Already mapped | every box is matched | hidden (muted if `showMatched` is on) |
-| `unmatched` | New | otherwise: some boxes are unmatched | shown as today (partial lines as their runs), offered for accept |
-| `unknown` | — | OSM data isn't loaded at one of the boxes | shown as today, and not cached |
+| `matched` | Already mapped | every sample is matched | hidden (muted if `showMatched` is on) |
+| `unmatched` | New | otherwise: some samples are unmatched | shown as today (partial lines as their runs), offered for accept |
+| `unknown` | — | OSM data isn't loaded at one of the samples | shown as today (less what the user acted on), and not cached |
 
-**Partial lines are about geometry, not confidence.** Consecutive boxes with the same status form
+**Partial lines are about geometry, not confidence.** Consecutive samples with the same status form
 **runs**. A line with matched runs and unmatched runs is **partial**: its status is `unmatched` (there is
 new data to offer), its unmatched runs are offered as new, and its matched runs are treated like an
 already-mapped feature.
 
 **Short runs are absorbed.** A run that isn't matched, is shorter than the sample spacing, and sits next to a
 matched run is treated as matched. These are almost always misalignment at the ends of a match,
-such as a new sidewalk that overshoots the OSM one by a meter or two.
+such as a new sidewalk that overshoots the OSM one by a meter or two. And a gap that short is closed
+by the join of whatever continues from there.
+
+The run is measured between its boundaries (found to 10 cm, see below), not between its samples:
+a 20 cm tail is absorbed, and 4.7 m of sidewalk past the end of an OSM way is offered (Nov 30 2026:
+see the log).
 
 ### Match records
 
@@ -346,23 +664,24 @@ type ConflationStatus = 'unknown' | 'unmatched' | 'matched';
 interface ConflationResult {
   dataID: DataID;
   status: ConflationStatus;
-  score: number;                      // feature score, 0–1
+  covered?: number;                   // Polygon only: how much of it the OSM areas cover, 0–1
   partial: boolean;                   // LineString: some runs matched, some not
-  candidates: ConflationCandidate[];  // sorted best first
-  boxes?: BoxMatch[];                 // LineString only: one entry per coverage box, in order
+  candidates: ConflationCandidate[];  // points and areas: sorted best first (a line has none)
+  samples?: SampleMatch[];            // LineString only: one entry per sample, in order
   runs?: LineRun[];                   // LineString only: every run, in order along the line
 }
 
 interface ConflationCandidate {
-  entityID: EntityID;                 // the OSM feature: a way, or e.g. a multipolygon relation
-  score: number;
-  measures: { distance: number; angle: number; overlap: number; intersects: boolean; tags: boolean };
+  entityID: EntityID;                 // the OSM feature: a node, a way, or e.g. a multipolygon relation
+  distance: number;                   // meters
+  overlap?: number;                   // Polygon only: how much of the new area it covers, 0–1
+  coord?: Vec2;                       // for the debug layer's line to it
 }
 
-interface BoxMatch {
-  coord: Vec2;                        // box center, world coordinates
+interface SampleMatch {
+  coord: Vec2;                        // where the sample is, world coordinates
   status: ConflationStatus;           // matched or unmatched
-  entityIDs: EntityID[];              // OSM features that matched this box, closest first
+  entityIDs: EntityID[];              // OSM features that matched this sample, closest first
   wayIDs: EntityID[];                 // for each feature, the way whose segment matched (what a run can join)
 }
 
@@ -370,14 +689,14 @@ interface LineRun {
   status: ConflationStatus;           // matched or unmatched
   range: [number, number];            // the stretch it covers, as fractions of the line's length
   coords: Vec2[];                     // WGS84 sub-line of the original geometry
-  startJoin?: JoinPoint;              // set when this end meets a matched run, or an allowed target line
+  startJoin?: JoinPoint;              // set when this end meets a matched run (a cut)
   endJoin?: JoinPoint;
-  datum?: GeoJSONData<ConflationRunProps>;   // every run, unless it is the source line itself (the whole
+  datum?: GeoJSONData<ConflationPieceProps>;   // every run, unless it is the source line itself (the whole
                                              // line, with no joins to trim it to): just this stretch, to
                                              // draw, select, accept and ignore on its own
 }
 
-interface ConflationRunProps extends GeoJSONProps {   // plus id, datasetID, serviceID, geojson
+interface ConflationPieceProps extends GeoJSONProps {   // plus id, datasetID, serviceID, geojson
   sourceID: DataID;                   // the source feature this run is part of
   startJoin?: JoinPoint;
   endJoin?: JoinPoint;
@@ -402,14 +721,25 @@ See "Feature IDs" in [`rapid-system.md`](rapid-system.md) for how the line's own
 line that the user accepted or ignored. They are cut out of every run, matched ones included, so a
 stretch the user accepted doesn't come back as "already mapped" when it matches the new way. A run
 that was cut doesn't join anything where it was cut, and a sliver left over that is shorter than the
-sample spacing is dropped. A line acted on in full has no runs at all. The result's status is
-triaged from the runs that are left.
+sample spacing is dropped. So is any run shorter than `BOUNDARY_METERS` (unless it's the whole line):
+its piece ID would round to a range of no length. A run next to a dropped sliver takes it into its
+range, so acting on the run covers it too. A line acted on in full has no runs at all. The result's
+status is triaged from the runs that are left.
 
-**Cutting runs out of a line.** A run is cut from the original geometry, not rebuilt from box centers.
-`CoverageBox` carries the segment `index` and parameter `t` of its center, so the start and end of a
-run map to exact positions on the source line.
+**No cut within reach of a line's end** (Bryan, Dec 7 2026). An already-mapped stretch at an end of
+the line, shorter than an end reaches (`END_JOIN_METERS`) or the sample spacing, whichever is longer,
+isn't a run of its own when the run beside it is new. That run takes it in: it's still cut and joined
+where the stretch begins, as before, and the stretch is the first or last part of what its join trims
+off (`trimmedStart`, `trimmedEnd`; its samples are `absorbed`). So the way that's added is the same,
+and acting on the run settles the line to its end. As a run of its own, the stretch was left over
+once the run beside it was acted on: too short to offer, with no run left to take it in, so the line
+never counted as acted on (bug hunt item 9, what was left of it).
 
-**Run boundaries are refined.** Boxes are about one sample spacing apart, so where two neighboring boxes
+**Cutting runs out of a line.** A run is cut from the original geometry, not rebuilt from samples.
+Each sample is a `LinePosition`, with the segment `index` and parameter `t` it's at, so the start and
+end of a run map to exact positions on the source line.
+
+**Run boundaries are refined.** Samples are about one sample spacing apart, so where two neighboring samples
 differ in status, the point where the status changes is found by testing points in between, halving the
 gap until it is under 10 cm (`BOUNDARY_METERS`; about 5 extra tests at 3 m spacing). Neighboring runs
 meet exactly at that boundary, with no gap. Where one side is matched, the boundary is its last (or
@@ -420,9 +750,12 @@ If an existing node of that way is within 1 m of it, the run joins at that node 
 added. In practice, a run joins an existing node where the OSM way ends, and joins mid-segment
 where the new line leaves an OSM way and comes back to it.
 
-**Runs are trimmed to their joins.** After its joins are found, each end of a run is cut at the point
-on the run nearest its `JoinPoint`. Without this, the run could reach past where it connects: the
-extension into the matched stretch, or a join that snapped to a node up to 1 m back, leaves extra
+**Runs are trimmed to their joins.** After its joins are found, each end of a run is cut near its
+`JoinPoint`: walking in from that end, where the run stops getting closer to the join. (Not the
+point nearest the join anywhere on the run: a detour that leaves a node and comes back to it passes
+the node twice, and was once cut down to a stub on its way out.) Without this, the run could reach
+past where it connects: the extension into the matched stretch, or a join that snapped to a node up
+to 1 m back, leaves extra
 geometry beyond the connection. Found on real data at a street corner: the new sidewalk's run went
 ~2 m around the corner past the corner node it joined, which would have added a hook on accept.
 In the straight, partly mapped case the trim changes almost nothing. Trimming only ever shortens a
@@ -436,26 +769,87 @@ Conflation has to work no matter what the dataset already went through:
   and re-matching still catches anything mapped in OSM since the data was prepared, including the
   user's own accepts.
 - **Data with scores already attached:** a feature property (configured for each dataset, for
-  example `match_score` and `match_osm_id`) can supply the score and candidate. Rapid uses it as long
+  example `match_score` and `match_osm_id`) could supply the score and candidate (Rapid has no
+  score of its own since Dec 5 2026). Rapid uses it as long
   as the referenced OSM entity is unchanged in the current graph, and otherwise falls back to its own
   measures. This is a later phase. The input format should come from the external tools' output.
-
 ### Caching and invalidation
 
 - Results are cached by `(datasetID, dataID)`, with the datum each was computed for: a new version of a
-  feature (a new object with the same ID) is computed again. Coverage is cached on each `GeometryPart`
-  (one slot per sample spacing). Compiled property matchers are cached per rule side, and dropped by
-  `invalidate()`, so a rule edited in place is picked up.
-- **`stablechange` and `merge`** from `EditSystem` flush results whose coverage overlaps the extent
-  that changed. A first version can simply flush everything and rely on lazy recomputation.
+  feature (a new object with the same ID) is computed again. Compiled property matchers are cached
+  per rule side, and dropped by `invalidate()`, so a rule edited in place is picked up.
+- **`stablechange` and `merge`** from `EditSystem` make the results near the change stale, and no
+  others (since Dec 1 2026; before, they flushed everything, which was the main cost: see "What
+  matching costs" below). How:
+  - **Changes are noted on a grid** (`_cellChanges`): cells of 16 world units, about 27 m at 45°.
+    Each cell remembers the count of the last change in it (`_changeCount` goes up by one for each
+    edit, and each arrival that brings something).
+  - **A change is noted all along each way it touches**, cell by cell (`_noteChange`): the way as it
+    is now and as it was before. Along all of it, because what looks at any part of a way may
+    depend on the rest (where it ends, whether it's closed). For an edit, the ways come from the
+    `Difference`: what changed, the ways through a node that moved (with their nodes where they
+    were), the members of a multipolygon that changed. For arriving data, the ways that arrived.
+  - **A result remembers the cells it depends on** (`CachedResult.cells`): the ones its line passes
+    through or within reach of, where reach is the largest `sameDist` of its dataset's rules and a
+    meter more. And the change count when it was computed.
+  - **It's stale if one of its cells changed since**, which is checked when it's next asked for
+    (`_isStale`). Nothing is visited when a change happens, so a change costs the same however many
+    results are cached.
+  - **What the user accepted or ignored of a line** is part of its result too, and an ignore
+    changes no OSM data. So a result also remembers the line's acted ranges, and is stale when they
+    differ from `RapidSystem.actedRanges` now.
+  - **A way that arrives again makes nothing stale.** A tile brings every entity on it, and a
+    street that runs through four tiles arrives four times. Each way's shape is remembered as a
+    number (`_arrived`), and a way that arrives with the shape it had is passed over.
+  - **Where it falls back to flushing everything:** a change to more than 2,000 entities (a restored
+    session, a long undo). And a line that passes through more than 256 cells (several km) is stale
+    after any change, rather than listing them.
+  - **An `unknown` result is kept until another tile is merged** (`EditSystem.mergedTileCount`
+    is other than it was). It doesn't look at the OSM data, so no change to that makes it stale:
+    it's waiting for the data to be there, and any tile may be the one. `ConflationSystem` emits
+    `conflationchange` when a tile is recorded (the spatial system's `datachange` for
+    `editor_base-tiles`), also for a tile that brought nothing: the lines on it are new now.
+  - **A line's pieces** (`LineRun.datum`, in the dataset's `.pieces` cache) are replaced when its
+    result is computed again, and the ones it no longer has are removed then.
+  - **Checked against the old way** in the unit tests: a seeded run of random edits, arrivals,
+    undos and ignores, after each of which every line's result must equal one computed from scratch.
+- **What kind of thing a source feature is** (`_kinds`, for `samePreset`) is kept when an edit or
+  arriving data makes results stale: it depends on the feature, the data mapping and the schema,
+  not on OSM data. `invalidate()` drops it (a rule or mapping change, a schema change).
 - **A rule change** flushes that dataset's results, and its pieces (cached under the spatial ID of its
   data, `spatialID`, which is usually its ID).
-- **A schema change that changes what counts as an area** (`SchemaSystem.areaGeneration`) flushes
-  everything: whether an OSM way is a line to match or an area's edge depends on it.
+- **A schema change** (`schemachange`) flushes everything: whether an OSM way is a line to match or
+  an area's edge depends on the schema, and so does the preset that each feature matches
+  (`samePreset`).
 - **Compute lazily:** `getResult(ds, datum)` computes when first asked. The drawing code asks only for
   visible features. If `scheduler` is present, features just outside the viewport can be computed in
   idle time.
-- The system emits **`conflationchange`** after flushing, so the drawing code can update.
+- The system emits **`conflationchange`** when results are flushed or may have become stale, so the
+  drawing code can ask again.
+
+### What matching costs
+
+Measured Dec 1 2026 on Albany, with the two ODOT datasets (the tables are in the log):
+- **A line costs about 3 µs a sample on an M4**, and 17 µs on a Microsoft Surface (Intel HD
+  Graphics 515), which is 4 to 5 times slower at the same work. A third of it is the index search
+  around each sample (`segmentsInBox`); the rest is the test at each sample, and making the runs,
+  joins and pieces. Asking the index once for a line's whole extent, and testing its samples against
+  that answer, would replace thousands of searches with one. Not tried.
+- **What costs is how often lines are matched again, more than the matching.** Every edit and every
+  tile that arrived used to flush every result, and the next draw matched every line in view again:
+  83 ms at zoom 16.6 on the M4, a third of a second on the Surface. Since only the results near a
+  change are worked out again (see "Caching and invalidation"), an edit that changes no OSM data
+  costs 3 ms of matching, and accepting a line works out about 8 results again.
+- **A tile that arrives still matches every line on it at once**, in long tasks shared with
+  validation and drawing. Spreading that over frames, or doing it in idle time, is the next thing to
+  try if it shows.
+- **The source's kind** (the preset lookup for `samePreset`) is worked out when a target first needs
+  it, and kept per feature: it was a quarter of a pass when every line paid it on every pass.
+- **At the zooms where lines are accepted (19 and up), an edit costs nothing to speak of**, on
+  either machine. At zoom 16 to 17 a pass is long on the Surface, but nothing is accepted there.
+- Which of two ways is named at a shared node (a hub connector's way, or the way of a join on a
+  junction node) depends on the order the data loaded in. The results mean the same; 80 to 90 of
+  2,370 lines differ this way between two loads of one build.
 
 ### API sketch
 
@@ -464,9 +858,6 @@ class ConflationSystem extends AbstractSystem {
   // results
   getResult(ds: RapidDataset, datum: AbstractData): ConflationResult | undefined;
   isEnabled(ds: RapidDataset): boolean;
-
-  // accepting
-  getJoins(ds: RapidDataset, datum: AbstractData): LineJoins | undefined;   // where an accepted line's ends connect
 
   // invalidation
   invalidate(datasetID?: DatasetID): void;          // flush one dataset, or all
@@ -489,9 +880,11 @@ When conflation is on for a dataset:
   trimmed to their joins, and lines the user acted on part of; a line with no runs left isn't drawn.
   Each run is styled by its own status, and bound to its own data (`LineRun.datum`), so it can be
   selected, accepted and ignored on its own. That includes an already-mapped run (when `showMatched`
-  is on): until November 3, 2026 it was bound to the whole line, so Add put in the whole line on top of
-  what was mapped and accepted, and Ignore hid the line's new stretches too.
-- Already-mapped points and areas are hidden the same way, once their matchers exist (Step 8).
+  is on), so Add and Ignore act on that stretch, not the whole line.
+- With `showMatched` on, what a run's joins trim off its ends is drawn too, styled like an
+  already-mapped stretch and bound to the run's data (see "What a join at a cut trims off"). So every part of
+  a line can be seen then, whatever was accepted around it.
+- Already-mapped areas and points are hidden the same way (each is matched as a whole).
 
 The layer remembers, for each Pixi feature, which result (or run) it was last drawn from, and rebuilds
 the feature when that changes. It redraws on `conflationchange`. The `isAcceptedOrIgnored` filter
@@ -503,41 +896,252 @@ them into style data is in the backlog, with the other external-data styling ide
 
 ### Accepting and joining
 
-**Selecting a run.** Each run carries its own `GeoJSONData` (`LineRun.datum`): the run's geometry,
-the source's properties, and its joins. Only a run that is the source line itself has none (the whole
-line, with no joins). A whole line with joins is trimmed to them (see `trimEnd`), so it has its own
-data too, and is accepted as trimmed: before November 3, 2026 the source was accepted, with the bits
-that overshoot each join (a crossing drawn curb to curb spiked back across both sidewalks).
-`PixiLayerRapid` binds the run's Pixi feature to that data, so clicking it selects just that stretch,
-the Rapid inspector shows it like any other feature, and **Add This Feature** adds just that stretch.
-The selection and inspector code didn't need to change.
+Accepting a feature is `actionRapidAcceptFeature(datum)`, which `UiRapidInspector` runs when
+the user clicks **Add This Feature**. For a line it does four things, in this order:
 
-**Partial runs.** Accepting builds a way from the run's coordinates and joins each end that has a
-`JoinPoint`:
-- If `nodeID` is set, the new way uses that existing node as its endpoint (the end node it would have
-  created is dropped).
-- Otherwise, the end node moves to `coord` and is inserted into the OSM way's segment (`edge`), using
-  `actionAddMidpoint`. If that segment no longer exists, for example because the run's other end was
-  just inserted into the same segment, the segment that `coord` lies on now is used instead.
-- A join that no longer fits the graph (the way was deleted, or `coord` isn't on it anymore, even on a
-  segment that still exists but moved) is skipped, and the line is still accepted.
-- If both ends would join the same node (a narrow detour by a corner), only the first does: the way
-  would otherwise be closed into a loop.
+1. **Builds a way** from what's selected: a run's own data (`LineRun.datum`), or the source line
+   itself, or a copy of a dataset's OSM way (MapWithAI).
+2. **Joins it where it was cut** from a longer line: the joins that `ConflationSystem` found there,
+   which the piece carries in its props (`startJoin`, `endJoin`). Only the matcher knows which way
+   matched next to a cut.
+3. **Joins its ends** to what they stop at, with the almost junction validator's fix, if the
+   dataset's `joinEnds` is on. Then the same fix runs for the ways around the new one, for the ends
+   of theirs that stop at it.
+4. **Joins it where it crosses a way**, with the crossing ways validator's fix, if the dataset's
+   `joinCrossings` is on (see ["Where a line crosses"](#where-a-line-crosses)).
 
-**Line ends.** An end of a line that isn't next to an already-mapped stretch also gets a `JoinPoint`
-if it lies within a rule's `sameDist` of a target line that the rule allows (`target.geometry`,
-`target.props` and `sameKeys`), at any angle. This is how an accepted crossing connects to the
-sidewalks at its ends, including sidewalks accepted a moment ago, since those are in stable's index
-by then. **`sameKeys` applies to joining, not just matching:** a sidewalk rule with
-`sameKeys: ['highway']` only joins ways with the same `highway`, so a sidewalk that ends beside a
-stream doesn't join the stream (found on real data). The flip side: with `sameKeys` of
-`['highway', 'footway']`, a crossing won't join the sidewalks at its ends either; joining them takes
-a second rule. It does for these datasets what the optional autoconnect step (a power-user setting) does
-only for exactly matching nodes and validator fixes; autoconnect still runs afterwards if enabled.
+Steps 3 and 4 apply whether or not the dataset is matched against the map: only step 2 needs
+matching. The ends are joined before the crossings, since an end that was put on a way doesn't
+cross it.
 
-**Plumbing.** `ConflationSystem.getJoins(ds, datum)` returns `{ start, end }` for a run's data (a
-source line has no joins of its own). `UiRapidInspector` passes that to
-`actionRapidAcceptFeature(datum, joins)`. Without `ConflationSystem`, features are accepted as before.
+#### Selecting a run
+
+Each run carries its own `GeoJSONData` (`LineRun.datum`): the run's geometry, the source's
+properties, and its joins at cuts. Only a run that is the source line itself has none (the whole
+line, with no joins). `PixiLayerRapid` binds the run's Pixi feature to that data, so clicking it
+selects just that stretch, the Rapid inspector shows it like any other feature, and **Add This
+Feature** adds just that stretch. The selection and inspector code didn't need to change.
+
+#### Where a run was cut
+
+Where a new run meets an already-mapped stretch, it joins the way that matched there, whatever
+the dataset's switches say: at the point straight across, or at a node of that way within 1 m of
+that point (`joinPointOnWay`). The join (`JoinPoint`) is on the run, and accepting applies it
+(`applyJoin`):
+- If `nodeID` is set, the new way uses that existing node as its endpoint (the end node it would
+  have created is dropped).
+- Otherwise, the end node moves to `coord` and is inserted into the OSM way's segment (`edge`),
+  using `actionAddMidpoint`. If that segment no longer exists, for example because the run's other
+  end was just inserted into the same segment, the segment that `coord` lies on now is used
+  instead: the closest one within 0.5 m, since a way that doubles back can have more than one that close.
+- A join that no longer fits the graph (the way was deleted, or `coord` isn't on it anymore, even on
+  a segment that still exists but moved) is skipped, and the line is still accepted. A join to a
+  node that moved more than 0.5 m is treated like one to a node that's gone: it falls back to the
+  segment at `coord`, if there still is one.
+- If both ends would join the same node, only the first does: the way would otherwise be closed into
+  a loop. And where a short run between two mapped stretches has both its joins within 10 cm of each
+  other on the line, the end farther from what it joins gives up its join.
+
+**A junction of the matched way comes before a new node** (`cutJoinAt`, Dec 1 2026). If the point
+straight across would make a new node, and a junction of the matched way is within reach of the
+cut, the run joins the junction.
+- *A junction* here is a node that another way the run could join shares (another footway). Not
+  the node where a crossing meets the street it crosses: that's a node of two ways too, and joining
+  a sidewalk to it would connect the sidewalk to the street.
+- *Not behind the cut*: more than 90° off the way the run is heading there (into the mapped
+  stretch). A junction back along the run itself would fold a short run onto its own far end
+  (ODOT `893_1`, before this was ruled out).
+- Of several, the one the run is heading for (`joinCost`, as at a line's end).
+
+This is what the hooked ends needed. A sidewalk line that turns a corner runs beside the first
+meters of the crossing there, and those meters are already mapped, as the crossing: rightly, since
+it's the same stretch of pavement (the kerb ramp), which OSM gives to the crossing and the dataset
+to the sidewalk. What was wrong was where the rest joined: straight across from the cut, at a new
+node on the crossing 1.1 m from the junction where the crossing meets the mapped sidewalk (ODOT
+`sdot_Pedestrian_Sidewalks_5995_1`, Hill Street). Now it joins that junction.
+
+**What a join at a cut trims off** (Dec 1 2026). A run is trimmed to end where it joins, so the
+stretch past that point isn't added. It's still in the run's range, so acting on the run settles
+it, and the run carries it (`LineRun.trimmedStart`, `trimmedEnd`, when it's 10 cm or more):
+`PixiLayerRapid` draws it like an already-mapped stretch when `showMatched` is on, and its samples
+in the debug view are yellow, not red (`SampleMatch.absorbed`). Before, that stretch was drawn
+nowhere, and which part of a short line could be seen changed with each accept nearby. (Making it a
+run of its own was considered: accepting the new run would leave it behind, to be matched again
+later, and a long one could come back as new.)
+
+*A trim isn't a cut.* The debug view's cut marker is only for a line that's cut in two (the match
+changes there, or the user acted on a stretch). A trim has the join's marker at that spot, and the
+selection's halo and the hover glow end at the join. The trimmed stretch still selects the run when
+it's clicked.
+
+#### What the end of a line joins
+
+An end of a line that isn't at a cut joins a line of its own kind (see ["Joining"](#joining))
+within 3 m of it, at any angle, unless the dataset's `joinEnds` is off. It's the almost junction
+validator's fix that makes the join, with `{ sameKind: true }`, and `findEndJoin` that chooses what
+to join. This is how an accepted crossing connects to the sidewalks at its ends, including
+sidewalks accepted a moment ago. The same rules apply to a way that a mapper draws: the Issues
+pane's "connect" fix is the same code.
+
+What may be joined:
+- *A line of the same kind* (`mayJoinEnd`, with `sameKind`): a path joins paths, and a road joins
+  roads. So a sidewalk doesn't join a stream it ends beside, or a road it stops short of.
+- *On the same level*: the validator leaves bridges, tunnels and other layers alone.
+- *Not a way that the line runs along* (`waysAlongEnd`, Dec 2 2026). A line may end at something
+  that it isn't, and a line can also run beside something like that. Around Albany the sidewalk
+  dataset has lines drawn along shared paths that OSM has as `highway=cycleway` with
+  `foot=designated`. No rule says such a sidewalk is the cycleway, so it's new, and every piece of
+  it has both ends within reach of the cycleway. So an end doesn't join a way that's beside it,
+  within reach, and heading the same way (within 30°; a piece under 1 m has no direction, and is
+  judged by distance only). A way that the line arrives at across its direction, or goes on from
+  the end of, is joined: including a way whose own end is within 1 m of the line's end, which is
+  where the two meet. It holds for a way of the same kind too: the sidewalk across the verge isn't
+  something to join.
+
+  Whether a sidewalk drawn along a shared path *is* that path is a matching question, for the
+  dataset's rules. A second rule says so: source `highway=footway`, target
+  `highway=var(path_highway_values) & foot!=no`, 3 m and 30°, no same tags or kind. It's on the ODOT
+  sidewalks since Dec 3 2026, and isn't a default: whether a sidewalk beside a shared path is that
+  path is the dataset's call. (The numbers are in the log, Dec 2.)
+
+**An existing node comes first, and the best one is the one the end is heading for** (Dec 1 2026).
+Of the nodes within reach, the end joins the nearest, where a node counts as further away the more
+it's off the direction the line leaves in: straight ahead it's the distance itself, straight to the
+side twice that, straight behind three times (`joinCost`). Three kinds of place, then:
+- *A junction* (a node of two or more OSM ways), or *the end of a way within 1 m*: where ways meet.
+  If that's the best node, the end joins it, even when another way is closer. A sidewalk that ends
+  near where a crossing meets a sidewalk connects there, not with a new node on the crossing beside
+  it (Albany, Nov 30 2026: the crossing was 1 m from the end, the junction 2.8 m). And a line that
+  ends where another line ends continues it, not the junction 2 m further on.
+- *Any other node* is only a vertex of one way. If it's the best node, the end joins it when it's
+  about as near as the point straight across on the closest way (within 1 m, by the same measure).
+  Otherwise the end joins a junction in reach, if there is one, or else that point straight across.
+  Without this rule, 5 of 110 joins around Albany moved an end sideways to a vertex when the end
+  was already on the way: by 2.5 m for an end that was 1 cm from it (`3318_1`).
+- *The point straight across*, when there's no node worth it: a new node on the closest way.
+
+**What goes past the join is trimmed.** Where a line goes a little past what its end joins, the
+fix drops the nodes of the way in the stretch that's past it, if nothing else uses them and they say
+nothing (otherwise it's no almost junction, and a mapper's call). Before the validator did this,
+the stretch before a moved end could still cross the way it joined, and the crossing fix then
+merged nodes badly: loops, and ways that shared a segment.
+
+**One end per spot** (Dec 2 2026, from ODOT `7860_1`: 2.3 m, running 0.4 m past the end of an OSM
+sidewalk, beside its first step; its far end was joined there, and the way turned around).
+- The two ends of a way don't both connect at one spot (the same node, or two points of one way
+  closer together than an end reaches): only the nearer end does.
+- An end doesn't connect to a spot that the way's other end is nearer to, whether or not that end
+  connects.
+- A connection that would lay the end's own segment along a segment that's there already, or fold
+  a way of two or three nodes onto itself, isn't made, and isn't reported as an almost junction.
+
+**What's left to the user.** An end that stops short of a road (a sidewalk at a driveway) isn't
+joined on accept, because of `sameKind`: the Issues pane reports it, and offers to connect it or to
+mark it as an end. Both can be right. After the 349 lines of the accept chain, 9 almost junctions
+are left. (That's why the Issues pane shows ends that the accept didn't join: the validator that runs
+all the time doesn't take `sameKind`, so it reports a path's end that stops short of a road too.)
+
+**Accepting what's already mapped is allowed** (Bryan, Dec 3 2026). With "show already mapped" on,
+an already-mapped line or run can be selected and accepted, and that adds a duplicate. Rapid lets
+the user make that call, as it allows other mistakes while editing: they may delete the original way
+afterwards and want both to look at while they work, and sometimes there really are two (a paved path
+and a dirt one beside it). An end of an accepted duplicate joins nothing it runs along (see "Not a
+way that the line runs along"), so it connects only where it reaches a junction or a line that's
+already joined there.
+
+*Ends join what's behind them too.* Where OSM has a corner as one node and the dataset has a small
+hub of connectors a meter or two away, a line arriving at the hub runs over or beside the OSM
+junction just before it ends, and joining there (and trimming the last meter) is what connects it.
+Ends that only join what's ahead of them were considered and dropped (Nov 30 2026: see the log).
+
+#### When a short line adds nothing
+
+What's in reach of a line's two ends also says whether the line is new at all, and that has to be
+known before anyone accepts it. So `ConflationSystem` asks `findEndJoin` about the ends of a line
+that matched nothing, with the same rule for what it may join (`mayJoinEnd`), and doesn't keep the answer as
+a join: it only decides whether the line is already mapped.
+- *A line whose two ends would join one node, with nothing of the line between them* (under 10 cm):
+  - *The line passes the node, with neither end within 1 m of it*: a 4.7 m connector that passes
+    0.65 m from a corner's junction, 1.9 m and 2.8 m from its ends (ODOT `6000_1`). Where OSM has a
+    corner as one node, this dataset draws it out as a small hub of connectors. The connector **is
+    that node, already mapped** (Dec 1 2026; for a day it was accepted as a spur with a dog-leg in it).
+  - *All of the line is within 1 m of the node*: this dataset has segments of a few centimeters
+    where lines meet. Also that node, already mapped: accepting one would add a second node in the
+    same place. (Bryan, Dec 2, not decided: maybe these should just be thrown out as bad input.)
+  - *One end is at the node and the other isn't*: the line leaves from the node, so it's new.
+- *A line whose ends would join the two nodes of one segment of a way, within reach of it all along*
+  (`segmentBetween`, Dec 1 2026): it stands for the stretch between them, and accepted, it would be a
+  second way between two nodes that are already connected (ODOT `12262_1`, 3.3 m beside 2.6 m of OSM
+  sidewalk, at 40° to it). With both ends at their nodes, or neither, the line **is that segment,
+  already mapped**; otherwise it's new. A line that goes somewhere else between the same two nodes is new.
+- A longer line that leaves a node's reach and comes back to it is a loop, and new.
+
+The debug view draws the circles at both ends of such a line, since what they found is why it's
+already mapped (`ConflationResult.joinSearches`).
+
+Whether this check, and the choice of a junction at a cut, should be in this system at all is open:
+see `knowledge/backlog/conflation.md`.
+
+#### Where a line crosses
+
+Built Dec 2 2026. Accepting a line also connects it to the ways that it crosses, if its dataset's
+`joinCrossings` is on (`actionRapidAcceptFeature`'s `joinCrossings`, after the ends are joined: an
+end that was put on a way doesn't cross it), matched against the map or not.
+
+**The validator makes the join, and nothing else says what may connect.** `joinCrossings` runs the
+crossing ways validator on the new way and applies its fix to every crossing that it can fix
+without asking (`actionAutofix`). So what's connected, where, and with what tags is what the
+validator would have asked the user for:
+- two highways on different layers, or one on a bridge, aren't a crossing to it, and aren't joined;
+- where a path crosses a street the node is a `highway=crossing`, and where it crosses a service
+  road it's a plain node;
+- a node within 0.75 m is reused, not doubled, unless reusing it would make two ways share a
+  segment (two ways that leave one junction and cross just after it): then fewer nodes are reused,
+  or none, and the connection is a new node;
+- it isn't only highways: a line that crosses a railway gets the level crossing that the
+  validator's fix makes.
+
+**The dataset's switch is the only say, matched or not.** The poweruser autoconnect used to run
+the same fix after this one, whatever the dataset said. It was retired on Dec 2 2026, and the
+switches apply to every dataset now, whether it's matched against the map or not.
+
+**It makes the order of accepts matter less.** At the junction of ODOT `3341_1` (a sidewalk that
+goes 0.43 m past the cycleway it ends at), accepting `3341_1` first trims it onto the cycleway, and the two sidewalks then join its end. Accepting the sidewalks first, the
+end of `3341_1` joins their end node instead, 0.43 m short of the cycleway that it then crosses
+with no node: a crossing ways warning, and the three new ways an island (a disconnected way
+warning each). With the crossing join, the validator's fix reuses the end node (it's within
+0.75 m) and moves it onto the cycleway: the same junction either way.
+
+**What the crossing fix does for an accepted line,** besides finding the crossings. Each was found
+by accepting the crossings dataset around Albany (the counts are in the log):
+- *A path mapped as a crossing gets a crossing node on a service road too*, so
+  `ambiguous_crossing_tags` doesn't report an untagged node there.
+- *A reused crossing node keeps its tags.* They go from whichever of the two says something to the
+  one that doesn't, and when both do, neither is overwritten (`ambiguous_crossing_tags` reports a
+  difference). An ODOT crossing says nothing about the crossing (`footway=crossing` only), and used
+  to delete `crossing=marked` from the OSM node.
+- *A crossing mapped as a node of the street, with no path through it, is reused from up to 3 m*,
+  and slides along the street to where the line crosses. A node that a path already goes through
+  isn't moved.
+- *Reusing nodes mustn't make two ways share a segment.* The fix tries the merge on a copy of the
+  graph first, and if two ways would share a segment it reuses one node, or none.
+
+On the 349 lines of the accept chain, the crossing joins take the issues that the accepts leave
+from about 200 to about 100 (the table, and what's left, are in the log).
+
+#### Not shown before accepting
+
+Neither what an end joins nor where a line gets a crossing node is shown before the line is
+accepted: both are found by the validators on the way that the accept makes. (Until Dec 2 2026 an
+end's join was on the run, which was drawn trimmed to it, with a dot in the debug view.) A dry run
+of the accept on a scratch graph would show both, and the warnings an accept would leave, for about
+0.1 ms a line: deferred, with its design in `knowledge/backlog/conflation.md`.
+
+#### Plumbing and bookkeeping
+
+**Plumbing.** A run's data carries its joins in its props (`startJoin`, `endJoin`), only for its
+ends that are cuts (a source line has none), and `actionRapidAcceptFeature(datum)` reads them there.
+Without `ConflationSystem` there are no pieces, so features are accepted the same way, with no joins at cuts.
 
 **Bookkeeping.** The run's id goes into `acceptIDs` (as with any accepted feature); the source
 feature's own id goes in only when it is accepted whole. `RapidSystem` turns these into acted ranges,
@@ -556,27 +1160,30 @@ part of is drawn whole again.
 
 ### Settings UI (`UiRapidDatasetSettings`)
 
-The existing **Conflation Settings** section keeps its heading, the only place in the UI that says
-"conflation". The instruction text under it changes from "how new data is merged or filtered where
-it overlaps existing data" to a definition in stage words, roughly:
+Since Dec 2 2026 the Dataset Settings screen is a flow chart of the dataset's stages, with a panel
+for each (see ["The settings screen follows the flow"](dataset-flow.md#the-settings-screen-follows-the-flow)
+in `dataset-flow.md`). The word "conflation" is only in the Match step's switch: it means more than
+matching, and the steps have a verb each. What this system's settings are, and where they are on the screen:
 
-> Conflation compares this dataset with the OpenStreetMap data already on the map. Rapid **matches**
-> each new feature with nearby existing features, **scores** how closely they agree, and **triages**
-> them as *Already mapped* (hidden) or *New*. Then you **act**: add what's new.
-
-The final wording goes through normal string review (`rapid_dataset_settings.conflation.*`). Below
-it, the single "Conflation?" checkbox is replaced by:
-- a "Match against OpenStreetMap" switch (`ds.conflated`) and a "Show features that are already
-  mapped" switch (`showMatched`) ✅
-- a table of rules, one row per rule, read like the data mapping table: source → target geometry,
-  "Same Tags" (`sameKeys`), and the "same" distance and angle. "Add Rule" and "Restore
-  Defaults" below it. Invalid fields are outlined, and OK stays disabled until they're fixed. ✅
-- still to do: source and target property conditions per rule (a simple `key=value` list to start,
-  since `PropMatcher.from` already parses that format). Until then, a rule's `props` are kept as they
-  are when the row is edited.
+- **Match** (`UiRapidDatasetMatch`): the "Enable matching (conflation)" switch
+  (`ds.conflated`), and the table of rules, one row per rule: source → target geometry, "Same Tags"
+  (`sameKeys`), a "Same Kind" checkbox (`samePreset`), and the "same" distance and angle. "Add Rule"
+  and "Restore Defaults" below it. Invalid fields are outlined, the step's box in the chart is
+  marked, and OK stays disabled until they're fixed.
+- **Filter** (`UiRapidDatasetFilter`): "Show features that are already mapped" (`showMatched`).
+- **Accept** (`UiRapidDatasetAccept`): two switches, "Connect the ends of a new line" (`joinEnds`)
+  and "Connect a new line where it crosses another line" (`joinCrossings`), each with what it does
+  under it, and then what happens whatever they say (a cut joins the way that matched; an end
+  short of a road is left for the Almost Junction issue). It had a Joining table for its first
+  hours (see ["Joining"](#joining)).
+- Under each side's geometry, in the Match table (`UiRapidRulesTable`), its property conditions as one line of text:
+  `highway=footway,path & foot!=no & !tunnel` (`PropMatcher.conditionsToText` writes it and
+  `conditionsFromText` reads it; a condition that the short form can't say is written as JSON, so
+  nothing is lost). Conditions that the user didn't touch are kept exactly as they were.
+- Each panel says what its step is for, and under a table what its columns mean.
 - still to do: a live count of features in each status in the current view, so users can tune
   parameters and see the effect right away (the modal covers the map, see the backlog item about
-  live tuning)
+  live tuning). The boxes of the flow chart are where the counts would go.
 
 **Every dataset's rules can be changed, including datasets from services.** The services used to
 send data that was already conflated on their servers; that's buggy, and it's being shut down, so
@@ -587,104 +1194,83 @@ definition; for a dataset from a service or an asset file, the user's changes (c
 
 Clicking OK invalidates the dataset's results, and they're recomputed on the next draw.
 
-Later kinds of matching, beyond line to line (Steps 8 and later):
-- **point → point or area:** a source point matches a target point, or a target area by its centroid
-  or by containment.
+Later kinds of matching, beyond what's matched now (Steps 8 and later):
 - **area → line:** a source polygon (for example a sidewalk drawn as an area) is reduced to its
   centerline, and that line is matched against target lines.
 
-## Debug overlay (replaces the prototype)
+## Debug overlay
 
-`PixiLayerDebug`'s Microsoft-buildings check is gone; the polygon matcher (Step 8) replaces it. The
-debug layer now shows how conflation sees each enabled dataset that has conflation on: a small dot at
-every coverage box, colored by status (green matched, red unmatched, gray unknown), and a larger
-blue dot at every join point. The dots draw in a new `debug-over` scene
-group, above the basemap, so lines don't hide them. The layer is off by default. Turn it on from the
-console with `rapidContext.systems.gfx.scene.enableLayers('debug')`.
+`PixiLayerDebug`'s Microsoft-buildings check is gone; the area matcher (Step 8) replaces it. The
+debug layer now shows how conflation sees each enabled dataset that has conflation on:
+- across each sample, a line colored by status (green matched, red unmatched, gray unknown,
+  and yellow for a sample that didn't match but isn't offered as new: absorbed into a matched run, or
+  in a stretch that a join trims off, `SampleMatch.absorbed`), as far as it looks for OSM features to each side (the
+  largest `sameDist`, the result's `queryRadius`, so with one rule it's exactly the test). Its
+  direction comes from `SampleMatch.headings`: straight across the segment the sample is on, across
+  both segments for a sample on a vertex, and a circle for a stub, which looks all around. There's no
+  dot at the sample itself (Dec 3 2026): the sample is where its line crosses the source line, and a dot
+  there covered the line;
+- a translucent blue circle at each end of a line that looked for something to join
+  (`ConflationResult.joinSearches`), as far as it looked, and a larger blue dot at every join it found.
+  A cut has the circle too, where it found a junction to join and so doesn't join straight across;
+- a magenta square at every cut, where the line is divided into runs (a change of status, or a
+  stretch the user acted on; never at the line's own ends, and not where a join trims the end of a
+  run: the join's marker is there, see "A trim isn't a cut").
+
+A point or an area is matched as a whole (Dec 3 2026), so it gets:
+- around a point, a ring colored by its status, as far as it looks (the largest `sameDist`, the
+  result's `queryRadius`). Nothing is drawn on the point itself: a dot there covered the point's own
+  marker, which matters more. Rings are lines 3 pixels wide at 0.9 opacity, like the line across a
+  sample (a `LineMesh` of a unit circle, scaled), not scaled sprites: an address dataset's 50 m rings
+  overlap everywhere, and filled circles, or a ring whose edge grew with it, hid the map at zoom 19.
+  Points in one place (an address's units) get one ring;
+- inside an area (at its pole of inaccessibility), a square colored by its status, and beside it
+  how much of it OSM's areas cover together (its `covered`), as a number: "92%", rounded down so
+  "50%" passes a `minOverlap` of 0.5. Nothing is written for 0%, most new buildings, so a near miss
+  ("31%", red) stands out. The number is a `BitmapText` in a tiny bold monospace font of its own,
+  in the result's color with a black outline, so it doesn't read as a label (Bryan, Dec 4 2026).
+  Until then an area had a dot, a bar for its score, and a line to each OSM area it nearly matched;
+  where a dataset splits one OSM building in 22 (Lansdale), the lines made a fan that said little.
+  the percentage replaced both (the code for them went on Dec 5);
+- a line from a point to each OSM feature that it matched, to `ConflationCandidate.coord`: the
+  place on the feature that the distance is measured to (no line when that's the point itself,
+  inside an area), with no dot at its end, which would cover what it matched.
+
+**It shows what's left to decide.** A feature that the user accepted or ignored has nothing drawn
+for it, and a line that they acted on part of has nothing drawn along that part: its samples are
+marked `SampleMatch.acted` (the ones that no remaining run covers, which takes in a sliver left beside
+an acted stretch). Before Dec 1 2026 an accepted line kept its samples, now green because they
+matched the way that the accept had just made.
+
+So the picture is the two questions the matcher asks: "what's beside the line here?" all along it,
+and "what can this end connect to?" at its ends. (Until Dec 1 2026 every sample had a circle, which
+was what the test did then, and hid the map under a dense line.)
+
+The lines and circles are sprites of a 100 px filled square and circle (`filled-square` and
+`filled-circle` in `PixiTextures`) scaled to size, not features. A line across a sample is 3 pixels
+wide at every zoom. The dots draw in a new `debug-over` scene group, above the basemap, so lines
+don't hide them.
+
+The layer is on while the `conflation` debug flag is (`context.setDebug('conflation')`). The
+Debugging card (`UiDebuggingCard`, ⌘⇧D, or "Show Debugging Panel" in the Map Data pane) turns on one
+debug view at a time, conflation or label placement, and shows a legend for it. The conflation
+legend is in three parts (Bryan, Dec 3 2026): **Match tests**, the shape of the test each kind of
+feature gets (a point's ring, a line's lines across it, an area's square and percentage); **Match results**,
+the colors those shapes take (matched, unmatched, too short to count as new, untested); and
+**Other details** (joins, cuts, where a cut looks to join, what a point matched). The
+shapes and the colors are explained once each, not once for every combination.
 
 ## Prior art: JOSM's Conflation plugin
 
-Some power users know the [Conflation plugin](https://wiki.openstreetmap.org/wiki/JOSM/Plugins/Conflation)
-for JOSM, so it shapes what they expect. Notes from reading its source
-([github.com/JOSM/conflation](https://github.com/JOSM/conflation), plus the utilsplugin2 and jts
-plugins it uses) in October 2026. Its README still calls it experimental; since 2024 it has only had
-translation and build changes. The wiki is out of date in places.
-
-**How it works.** The user selects objects and "freezes" them as the *reference* (the better data)
-and the *subject* (usually OSM), then runs matching once over those selections. Results are three
-lists: **Matches** (with distance, score and a green/orange/red tag-conflict cell), **Reference only**
-and **Subject only**, with arrows drawn between matched pairs. **Conflate** acts on the selected rows
-in one undo step: for a match it merges tags and, by default, replaces the subject's geometry with the
-reference's (utilsplugin2's Replace Geometry, which keeps the OSM way's ID and history); for a
-reference-only object it copies it in as is.
-
-**Matching** comes from JCS/OpenJUMP and is built for whole features, mostly polygons. Each pair gets
-a score from distance (centroid, minimum or Hausdorff) plus optional tag similarity, and one-to-one
-pairs are picked greedily or as mutual best matches. Some things a user may not realize:
-- Distances are in the projection's units (Web Mercator by default), not meters.
-- Any closed way counts as a polygon, whatever its tags.
-- There's no angle test and no partial matching: a short sidewalk beside a long road scores as a
-  match, and a line is matched or not as a whole.
-- New features are never connected to the network. Replace Geometry drops junction nodes shared with
-  other ways (the code has a TODO about it), and its node-reuse limit is in degrees, so in practice
-  unlimited.
-
-| | JOSM Conflation | Rapid |
-|---|---|---|
-| What gets compared | A hand-picked selection, any two layers | A dataset's rules, always against OSM |
-| When | One batch run; results go stale after edits | Live, for what's in view; re-matched after every edit |
-| Geometry | Points, areas; lines only as whole features | Lines, including partly mapped ones (points and areas planned) |
-| Limits | Distance in projected units, tag similarity as a score, optional exact-tag filter | Distance in meters, angle, `sameKeys`, per-side conditions |
-| Matched pairs | A list of one-to-one pairs, with scores | Hidden or muted, no pair list |
-| New features | Copied as they are | Joined to the network at their ends |
-| Matched features | Merge tags, replace geometry | Nothing yet |
-| Ignoring | Remove a match (or send both sides back to unmatched) | Ignore, remembered across restarts |
-
-**What JOSM users will likely expect:**
-- **A list of what's left, with counts,** that they can step through. Our in-view model makes "what's
-  left" hard to see. A count per status for the dataset, with next/previous, would cover it.
-- **Merging tags into features that are already mapped,** e.g. adding `surface` to an existing
-  sidewalk. Many use the plugin for this alone, with Replace Geometry off. It's the most likely next
-  request; per-key policies (fill in missing, overwrite, keep existing) beat a conflict dialog per pair.
-- **Accepting many at once,** in one undo step.
-- **Seeing why something matched,** like the plugin's distance and score columns: "within 2.1 m and
-  12° of w123".
-
-**Where we should explain the difference, not copy it:** decisions are per sample, not per pair, so
-there's no pair list or single score; part of a line can be new; and results follow the live map.
-We don't replace OSM geometry, and shouldn't until it can keep junctions and tagged nodes.
-
-**Worth borrowing later:** an "OSM only" view (in OSM but not in the dataset: maybe gone or
-mis-tagged); a no conflict / difference / conflict badge on matched features, as a first step toward
-tag merging; normalizing values before comparing `sameKeys` (case, accents, `yes`/`true`/`1`);
-mutual-best pairing for points and areas.
-
-## Rollout Plan
-
-Lines come first throughout. Points and polygons follow the same pipeline at a lower priority.
-
-1. **Coverage.** `GeometryPart.computeCoverage(radius)` + `geoMetersToWorld`. ✅ Done.
-2. **Design.** This document. ✅ Done.
-3. **Core, lines.** `ConflationSystem` with the rules model, the line matcher, measures, scoring, statuses,
-   runs and join points. Add segment `index`/`t` to `CoverageBox`. Unit tests against a real
-   `EditSystem`. ✅ Done. Only GeoJSON-backed datasets for now: OSM-backed ones (MapWithAI,
-   Esri) keep their geometry in a separate graph and will follow.
-4. **Drawing.** `PixiLayerRapid` hides matched lines and draws partial lines as runs. Replace the `PixiLayerDebug` prototype with the debug overlay. ✅ Done, and
-   checked in the browser against real OSM sidewalks with a generated in-memory dataset.
-5. **Accepting and joining.** Accept with a run, plus joins for partial runs and for line ends. Test
-   the guiding use case from start to finish on the synthetic street-grid fixture. ✅ Done.
-6. **Settings UI.** In the Conflation Settings section, add the stage-word definition and replace the
-   `conflated` checkbox with the rule fields. First version ✅ done: the definition, the "Match against
-   OpenStreetMap" and "Show features that are already mapped" switches, and a rules table. Still to do:
-   editing each side's `props`, live counts, and live tuning.
-7. ~~**Review queue.**~~ Dropped after the first demo (see Resolved Decisions).
-8. **Points and polygons.** Matchers for the other geometry types.
-9. **Pre-scored input, and measuring.** Use external scores. Profile a city-sized dataset, then decide
-   on incremental invalidation, idle precompute, and moving work to a worker.
+Some power users know JOSM's [Conflation plugin](https://wiki.openstreetmap.org/wiki/JOSM/Plugins/Conflation),
+so it shapes what they expect. It matches a hand-picked selection once, as whole features, in
+one-to-one pairs with a score, then merges tags and replaces geometry. Rapid matches live against
+OSM, sample by sample along a line, and joins what's new to the network. How the plugin works, how
+it compares, and what its users will likely ask for are in the log (October 2026); the requests are
+in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for".
 
 ## Testing
 
-- `geomCoverageBoxes` / `computeCoverage`: covered (Step 1).
 - **All test data is synthetic.** A small street-grid fixture, generated in code, reproduces the
   real-world patterns above: a sidewalk offset 1–2 m from an OSM sidewalk (matched at 3 m, not at
   1 m), a perpendicular crossing (rejected by the angle test), a sidewalk that is partly mapped (one
@@ -713,21 +1299,50 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
 - Real-data cases, rebuilt synthetically: a run whose join snapped to a node behind a corner is
   trimmed to end beside that node; a 1 cm stub at a junction is already mapped (distance only), and
   a stub with nothing nearby is still new.
+- **Accepting lines one after another, in a real browser: `bun run accept-chain`**
+  (`scripts/accept_chain.ts`, Dec 1 2026). It takes the lines that are entirely new around a place,
+  accepts them as the inspector does, in two orders (walking the network, and shuffled), and counts
+  what earlier accepts left of each line when its turn came (whole, eaten, vanished) and what the
+  accepts made (ways with nothing in them, loops, whether lines that touch share a node, and whether
+  a line that left no way leaves a hole). Then it undoes everything. Unit tests can't find these:
+  one line looks fine on its own, and the damage shows a few accepts later. Run it before and after
+  any change to matching or joining, with the same `--map`, saving the first run with `--out` and
+  giving it to the second with `--lines-from`, so both accept the same lines in the same order
+  (which lines are entirely new depends on the build, and on how much the tab has loaded). It also
+  counts a way that a later accept removes (`gone`), and a way made along a segment that another
+  way already has (`doubled`). And, since Dec 2 2026, the issues that the validators report on
+  those edits, by kind (it validates before it undoes): what a user would find under "My Edits"
+  after the same accepts. The tables in the log came from
+  `--map 17.5/44.62544/-123.09912` with the ODOT sidewalk and crossing datasets on. No dataset or
+  result goes in the repo.
+- Joins, from accepting lines one after another in Albany: an end joins the node it's heading for
+  before a junction off to the side, and isn't bent to a vertex when it's on the way already; a line
+  whose ends would join the two nodes of one segment is that segment; an end joins the end of a way it touches
+  before a junction further on; a short line with one junction in reach of both ends joins it once;
+  a line whose far end is the nearest thing to its near end joins at the far end only; a line of a
+  few centimeters at an existing node is that node; a short connector that passes a junction with
+  both ends in reach of it is that junction, and a longer loop there is not; what a join trims off
+  is kept on the run, with its samples marked.
 
 ## Resolved Decisions (from review)
 
-- **Vocabulary.** The stages are Match → Score → Triage → Act. In the UI, "conflation" appears only as
-  the **Conflation Settings** heading, followed immediately by a definition in stage words. Everything
-  else says "Already mapped", "New", or uses the stage verbs. Code keeps "conflation".
+- **Vocabulary.** The stages are Match → Score → Triage → Act. In the UI, "conflation" appears only in
+  the Match step's switch, **Enable matching (conflation)**. Everything else says "Already mapped",
+  "New", or uses the stage verbs. Code keeps "conflation".
 - **Test data is synthetic,** generated in code. No real agency data goes in the repo.
-- **The scoring formula follows the server-side tools,** once we have their definition. That work
-  doesn't block anything; the provisional formula is in one function that can be replaced.
+- **No score** (Dec 5 2026). It was to follow the server-side tools' formula, once we had it; it
+  decided nothing, so it went. An external tool's score would come in as an input (see [Scoring](#scoring)).
 - **Lines come first.** Points and polygons follow the same pipeline later.
-- **Triage uses limits per box, not thresholds on a score** (decided during Step 3, see [Scoring](#scoring)).
+- **Triage uses limits per sample, not thresholds on a score** (decided during Step 3, see [Scoring](#scoring)).
 - **Minimum run length.** A run that isn't matched, is shorter than the sample spacing, and sits next
-  to a matched run is treated as matched.
+  to a matched run is treated as matched. Measured between its boundaries since Nov 30 2026.
 - **No minimum line length; stubs are judged by distance only.** Short source lines are kept (some
-  are real, like curb-ramp connectors), but a line shorter than `sameDist` skips the angle test.
+  are real, like curb-ramp connectors), but a line under 1 m skips the angle test (Nov 30 2026: it
+  was any line under `sameDist`).
+- **A way doesn't reach past its own end** (Nov 30 2026): `sameDist` is to the side. See above.
+- **A sample looks straight across the segment it's on, with twice the angle where the line is
+  bendy** (Dec 1 2026, measured on the Albany data; before that a direction averaged over 3 m, with
+  the line's own segments at a sharp turn). See "A sample looks across the segment it's on" above.
 - **Runs are trimmed to their joins,** so an accepted run ends where it connects.
 - **Join points are the most useful part of the visual feedback** (from live testing, and again at
   the first demo, where the debug view is what made the feature click for people).
@@ -744,16 +1359,43 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
   next/previous and "Accept as new" / "Same as existing" actions.
 - **`sameKeys` applies to joining as well as matching** (found on real data, Oct 26: a new sidewalk
   joined a stream it ended beside). A line end only joins a target that some rule would call the
-  same kind of thing. See [Accepting and joining](#accepting-and-joining).
+  same kind of thing. *Replaced Dec 2 2026*: a line's kind (a path, a road) says what its end may connect to,
+  without saying it's the same thing. See [Joining](#joining).
 - **Rule shape: source and target, and "same"** (decided after testing on real data). Rules
   name conditions for each side, `sameKeys` for values that must agree, and a distance and angle
   limit. Every source feature is tested; rules combine with OR. This replaced an earlier
   `match` block that also acted as a filter on the source, which left features that failed it with no
   result at all.
-- **No default tag condition.** Without one, a sidewalk rule matches roads, railways and waterways
-  (seen on real data). Only the user can say which OSM features are "the same kind of thing", so the
-  default rules have no property conditions and the settings UI (Step 6) asks for them. Reopened:
-  see "Default rules match and join any line" in Open Questions.
+- **"The same kind of thing" comes from the presets** (`samePreset`, Dec 1 2026), and forms of the
+  same preset are the same kind: a sidewalk is a crossing is a footway. The stricter reading (a
+  sidewalk only matches a sidewalk or a plain footway) was built and measured first, and offered 172
+  stretches along crossings that OSM already has. It's for matching only (joining kept `sameKeys`
+  for a day, and has rules of its own since Dec 2).
+  The default line rule has both. See "What kind of thing a feature is".
+- **The default line rule needs the same `highway`** (`sameKeys: ['highway']`, Nov 30 2026). It began
+  with no tag condition, on the reasoning that only the user can say which OSM features are "the same
+  kind of thing". But then a line matched, and its ends joined, fences, streams, power lines and
+  boundaries (the November 2026 bug hunt), which makes bad edits. The cost: a dataset without a data
+  mapping, or one whose mapping gives no `highway`, matches nothing until its rules are changed.
+  `samePreset` now says "the same kind" for matching, and its kind of line (a path, a road) says what a line end may
+  join. `sameKeys: ['highway']` stays in the default rule: it's what keeps a source without a
+  `highway` from matching anything, schema or no schema.
+- **Joining is a question of its own, apart from matching** (Dec 2 2026, Bryan: "joining is sort
+  of a separate step"). See [Joining](#joining), and `dataset-flow.md` for the reasoning and the
+  numbers. Considered and ruled out: "the same defining key, any value" (69 ends onto roads for 8
+  onto paths, around Albany), and a column for it in the matching rules table (three of a matching
+  rule's four "same" fields are ignored or wrong for joining).
+- **A join mustn't leave a warning that it could have settled, or make one** (Dec 2 2026, Bryan:
+  a user shouldn't accept a way, have joins happen, and then see a list of validation warnings
+  about them). So a join where two lines cross is made by the validator's own fix, the kinds of
+  line for ends are the same lists of the schema that the validators read, and what Rapid doesn't know
+  it doesn't join. `accept-chain` counts the issues that a run of accepts leaves, to hold this to
+  numbers. See ["Where a line crosses"](#where-a-line-crosses).
+- **A dataset doesn't say what may connect to what; the validators do** (Dec 2 2026, Bryan: the
+  validators aren't tunable, they do what they do from their code and the schema, and they're
+  very nearly the thing to run on data as it's accepted). The table of join rules went the day it
+  was built, for two switches. Crossings are the crossing ways validator's alone, and ends the
+  almost-junction validator's (since Dec 2), with the rules for them in `lib/end_join.ts`.
 - **Conflation runs even without a data mapping, for now.** Without a mapping, the new features' tags
   are their raw properties, and rules with no tag conditions match everything nearby. That makes the
   difference a mapping makes easy to show. Whether to require a mapping or only warn is open.
@@ -762,56 +1404,75 @@ Lines come first throughout. Points and polygons follow the same pipeline at a l
 
 ## Open Questions (for review)
 
-- **Scoring details** (being gathered): is the buffer drawn around the source or the target? Is
-  overlap measured one way or both ways? How are the parameters combined into a score?
 - **`sidewalk=*` on roads.** Should a sidewalk rule also match roads tagged `sidewalk=*`? Those
   features would be `matched` without anything to join to.
-- **Polygon threshold.** Is intersection ÷ smaller area the right overlap measure for buildings?
 - **Data mapping: require or warn?** Should conflation refuse to run without a data mapping, or run
   and show a warning in the settings UI?
-- **Stubs next to a matching line.** Because stubs are judged by distance only, a real stub that sits
-  within `sameDist` of an allowed target (e.g. a 2 m curb-ramp connector running from an OSM sidewalk
-  to the curb, tagged like a sidewalk) counts as already mapped. Options: skip the angle test only
-  where the heading is truly meaningless (well under 1 m), or tell such stubs apart by tags with
-  `sameKeys` or `target.props`.
+- **Stubs next to a matching line.** Stubs are judged by distance only, so one within `sameDist` of an
+  allowed target counts as already mapped. Since Nov 30 2026 that's only lines under 1 m (a 2 m
+  curb-ramp connector off the side of a sidewalk has a heading, and is new). Left: the ones under a
+  meter, which could be told apart by tags with `sameKeys` or `target.props`.
+- **Accepting line after line: what's left.** Of the 349 lines of the accept chain, 3 of a meter or
+  more arrive eaten or gone on the walk, and 10 shuffled; none leaves a hole (the lines around each
+  are connected). Two causes are left (the analysis is in the log, Dec 1):
+  - *A stub bridged by an end join*: a piece of 1.6 to 2.7 m between two longer lines. When both
+    neighbors are accepted before it, the second one's end joins the first one's end across it, and
+    the stub then lies along that segment, already mapped. Idea: pull an end less far when a piece of
+    the same dataset begins there.
+  - *The other dataset*: a crossing's end beside a sidewalk just accepted, or the reverse, where both
+    cover the same pavement.
+- **A line around the outside of a mapped corner.** A sample looks straight across its own segment,
+  so on a line that wraps a corner further out than the OSM way does, the samples within that offset
+  of the corner look past the OSM corner on both legs, and find nothing. The gap is twice the offset:
+  absorbed up to 1.5 m out, and a new piece of 3 to 6 m at the corner beyond that (measured with a
+  synthetic corner; the same since Dec 1, when samples began to look across the line and not all
+  around). It hasn't shown in Albany, where lines end at corners. If it does: a gap at a bend, with
+  mapped stretches on both sides of it, could be absorbed up to twice `sameDist`.
 - **Merging short edges.** Network data split at every node loses context when matched edge by edge.
   Matching chains of consecutive edges with the same tags might be more robust.
-- **Debug dots for absorbed boxes.** The overlay shows each box's raw status, so a box absorbed into
-  a matched run still shows yellow or red. Color it like its run, or mark it distinctly?
-- **Default rules match and join any line.** With no tag conditions (`conflationDefaults()`), a line
-  is matched against, and its ends join, fences, streams, power lines and boundaries, which makes bad
-  edits (found in the November 2026 bug hunt). The quick fix is a default `sameKeys: ['highway']`. What
-  we probably want is for the default to require the same **defining** key: whichever "top level"
-  tag says what the feature *is* (`highway`, `railway`, `waterway`, `amenity`, `shop`, `leisure`,
-  `natural`, …), as opposed to an attribute like `surface=dirt` or `sport=soccer` that only describes
-  something else. OSM has no fixed list of these. The presets come closest: if a single `k=v` tag
-  matches a preset, `k` is a defining key. So the list would be owned by `SchemaSystem` and change
-  with the presets, and `sameKeys` would need a way to say "the defining key, whatever it is". This
-  revisits the "No default tag condition" decision above.
+- **Joining: what's open.** (How joining got to the validators, and the measurements, are in the
+  log, Dec 2.)
+  - *The join logic that's still in this system*: the joins at a cut, and the short-line check
+    (`knowledge/backlog/conflation.md`).
+  - *Ends that really stop short of a road* (a sidewalk at a driveway, 10 ends in 349 lines). Left
+    to the Issues pane, which offers to connect the end or to mark it `noexit`. Both can be right,
+    which is why it isn't automatic (Bryan: "the main one where I'm unsure what to do").
+  - *Leave an end alone where another line of the dataset begins.* Most ends that a fix moved onto a
+    road had another line of the datasets starting at that very point. Only Rapid knows this, so it
+    would be an option handed to the validator on accept (the ends to skip).
+  - *Lines of a few centimeters* could be thrown out as bad input (Bryan, Dec 2, not decided).
+  - *The end of a mapped way that stops on the new line*, in the middle of it, isn't joined. One of
+    349 lines in the walk (see "Where a line crosses" in the log, Dec 2).
+  - *A shallow merge isn't joined.* A line that meets a path at under `sameAngle`, and ends on it,
+    runs along it by the test above.
+  - *A line that isn't a highway* (a stream) is of no kind that joins, so its ends join nothing, and the
+    almost-junction validator is about highways only. Nobody has asked yet.
+- **A short hook that fails the angle by a little.** Where a line's last few meters turn towards
+  a way that's mapped, and miss `sameAngle` by a few degrees, the hook is a new run of its own
+  with a join at each end, both on that way: a sliver along what's there (ODOT
+  `sdot_Pedestrian_Sidewalks_893_1`, 4.2 m, in a car park). The joins-on-one-segment rule doesn't
+  see it, because the way bends between them.
+- **Kinds for areas and points.** `Preset.isSameKindAs` is right for footways and untested for the
+  rest. A building is the hard case: `building=yes` only matches the generic `building` preset, so
+  under `samePreset` it's no kind, and a house and an apartment block only share that generic
+  preset. And an OSM cafe drawn as a building matches the cafe preset, so a source building
+  footprint is another kind. So the buildings rule asks for `building` on both sides (`props`)
+  instead, since Dec 3 2026. A dataset's own schema (above) can list what it stands for.
+- **Places with addresses.** The default address rules look at the address only, so a place (a
+  cafe at 11 Main Street) is "already mapped" when OSM has 11 Main Street on its building, without
+  the cafe. Right for address datasets, wrong for places. No dataset of places has addresses in
+  its data mapping yet (Overture's are JSON in a string). When one does, its rules will want the
+  address rules dropped, or a condition on the source that it's an address only.
+- **Address spelling.** `sameKeys` compares exactly (besides lists). Street names matched as they
+  are in every city measured; a dataset that writes `Main St` would need its data mapping to spell
+  it out, or `sameKeys` to normalize. Ranges (`717-719`) aren't read.
 - **Which graph.** Stable is used. Is there a case where conflation must reflect edits still in
   progress (staging)? Since graph-geometry step 9, searching staging instead is a one-argument change.
 
 ## Known bugs
 
-Found in the second bug hunt (November 4, 2026), and left for when conflation work picks up again.
-Numbers are the hunt's, so they match its notes. Line numbers are from the time of the hunt.
+Found in the second bug hunt (November 4, 2026). Items 6, 8, 9, 23, 24 and 25 were fixed on
+November 30; what's left is below. Numbers are the hunt's, so they match its notes.
 
-- **6. While part of a line is `unknown` (a tile not loaded), acted ranges are ignored.** `getResult`
-  returns early with no runs, so `PixiLayerRapid` draws the whole source line over the accepted way,
-  and Add creates it again (`acceptIDs` gets both the piece and `test:a`). Likely right after restoring
-  a session. `ConflationSystem.ts:595`, `PixiLayerRapid.ts:478`. *Confirmed.*
-- **8. A run that leaves a node and comes back to it is trimmed to a stub.** `trimEnd` and `trimStart`
-  cut at the nearest point anywhere on the run: with legs at x=60.2 and x=61.0 around a node at x=60.5,
-  the 27 m detour becomes 0.43 m (a 2-node way). Symmetric legs (the #19 test) work.
-  `ConflationSystem.ts:1076`. *Confirmed.*
-- **9. Acting on every run can leave sliver gaps, so the line never counts as acted on.** Slivers
-  shorter than the sample spacing are dropped, and `isAcceptedOrIgnored` needs one range over [0, 1]:
-  e.g. accept `@0-0.7216`, and the next run becomes `@0.7519-1`. 165 of 600 fuzzed lines, only with
-  "show already mapped" on. `ConflationSystem.ts:833`, `RapidSystem.ts:686`. *Confirmed.*
-- **23. The second join of a detour can go into the wrong segment:** `edgeAt` takes the first segment
-  within 0.5 m, not the closest (0.44 m off on a thin ring; 2 of 2,007 fuzzed accepts).
-  `rapid_accept_feature.ts:152`. *Confirmed.*
-- **24. A single matched sample at a line end makes a zero-length run `@0-0`,** which doesn't parse
-  back. A sibling of the first hunt's item 17. `ConflationSystem.ts:801`. *Confirmed.*
-- **25. A join to an existing node doesn't check where the node is now** (the first hunt's item 20
-  covered segments only); hard to reach from the UI. `rapid_accept_feature.ts:124`. *Confirmed.*
+- None left. The last, what was left of item 9 (a sliver at a line's end that no run could take in),
+  was fixed on Dec 7 2026: see "No cut within reach of a line's end" and the log's section 15.

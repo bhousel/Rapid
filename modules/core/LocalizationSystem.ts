@@ -539,6 +539,10 @@ export class LocalizationSystem extends AbstractSystem {
     }
     const locale = searchLocales.shift();  // remove first one
     if (!locale) {
+      // (No locale yet: its strings may have failed to load, and the caller's default is all there is.)
+      if (replacements && ('default' in replacements) && (replacements.default !== undefined)) {
+        return { text: replacements.default, locale: null };
+      }
       const missing = `Missing translation: ${origStringID}`;
       if (!isTestEnvironment) {
         console.error(missing);  // eslint-disable-line
@@ -913,12 +917,13 @@ export class LocalizationSystem extends AbstractSystem {
 
   /**
    * Returns a localized representation of the given length measurement.
+   * A length under a foot is given in inches, and one under a meter in centimeters (or millimeters,
+   * under a centimeter).
    * @param meters     - length in meters
    * @param isImperial - true for U.S. customary units; false for metric
    * @return Text to display
    */
   public displayLength(meters: number, isImperial: boolean): string {
-    const locale = this._currLocaleCode;
     let n = meters * (isImperial ? 3.28084 : 1);
     let unit;
 
@@ -926,20 +931,42 @@ export class LocalizationSystem extends AbstractSystem {
       if (n >= 5280) {
         n /= 5280;
         unit = 'miles';
-      } else {
+      } else if (n >= 1 || n === 0) {
         unit = 'feet';
+      } else {
+        n *= 12;
+        unit = 'inches';
       }
     } else {
       if (n >= 1000) {
         n /= 1000;
         unit = 'kilometers';
-      } else {
+      } else if (n >= 1 || n === 0) {
         unit = 'meters';
+      } else if (n >= 0.01) {
+        n *= 100;
+        unit = 'centimeters';
+      } else {
+        n *= 1000;
+        unit = 'millimeters';
       }
     }
 
-    return this.t(`units.${unit}`, {
-      quantity: n.toLocaleString(locale, { maximumSignificantDigits: 4 })
+    return this.t(`units.${unit}`, { quantity: this._displayQuantity(n) });
+  }
+
+
+  /**
+   * Returns a measurement's number as text, for `displayLength` and `displayArea`: 4 significant
+   * digits, and no more than 2 after the decimal point. With 3 there, "3.089 ft" reads like 3,089 ft.
+   * @param n - The number, in the unit it's shown in
+   * @return Text to display
+   */
+  protected _displayQuantity(n: number): string {
+    return n.toLocaleString(this._currLocaleCode, {
+      maximumSignificantDigits: 4,
+      maximumFractionDigits: 2,
+      roundingPriority: 'lessPrecision'   // whichever of the two rounds more
     });
   }
 
@@ -988,9 +1015,7 @@ export class LocalizationSystem extends AbstractSystem {
       }
     }
 
-    const area = this.t(`units.${unit1}`, {
-      quantity: n1.toLocaleString(locale, { maximumSignificantDigits: 4 })
-    });
+    const area = this.t(`units.${unit1}`, { quantity: this._displayQuantity(n1) });
 
     if (unit2 && n2 !== undefined) {
       const area2 = this.t(`units.${unit2}`, {

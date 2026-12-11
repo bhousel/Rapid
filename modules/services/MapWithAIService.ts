@@ -330,7 +330,7 @@ export class MapWithAIService extends AbstractSystem {
       if (props.type === 'node') {
         if (ds.seen.has(entityID)) continue;   // can skip seen nodes
         ds.seen.add(entityID);
-        entities.push(new OsmNode(context, props));
+        entities.push(new OsmNode(context, props, true));   // (adopts them: nothing else holds the parsed data)
 
       } else if (props.type === 'way') {
         // The MapWithAI service uses a non-deterministic method for splitting ways into segments.
@@ -364,7 +364,7 @@ export class MapWithAIService extends AbstractSystem {
             ds.seenFirstNodeID.add(firstNodeID);
           }
 
-          entities.push(new OsmWay(context, props));
+          entities.push(new OsmWay(context, props, true));   // (adopts them: nothing else holds the parsed data)
         }
       }
     }

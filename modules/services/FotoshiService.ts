@@ -3,7 +3,8 @@ import { MarkerData } from '../data/MarkerData.ts';
 import { Tiler } from '@rapid-sdk/math';
 import { UiFotoshiViewer } from '../ui/UiFotoshiViewer.ts';
 import { createFotoshiHud } from '../ui/fotoshi/hud.js';
-import { fotoshiPhotoIDs } from '../fotoshi/photo_tags.js';
+import { decodeFotoshiCoverage, fotoshiCoverageURL } from '../fotoshi/editor_tiles.ts';
+import type { FotoshiCoverageReference } from '../fotoshi/editor_tiles.ts';
 
 import type { Context } from '../Context.ts';
 import type { Extent, Vec2 } from '@rapid-sdk/math';
@@ -38,6 +39,9 @@ export interface FotoshiSourcePlace {
   overture?: object;
   tags_suggested?: object[];
   tags?: { primary?: Record<string, string>; secondary?: Record<string, string> };
+  coverageIcon?: string;
+  captureDates?: number[];
+  geometryOnly?: boolean;
   preview?: FotoshiSourceImage;
   images?: FotoshiSourceImage[];
 }
@@ -50,7 +54,7 @@ export interface FotoshiImageProps extends MarkerProps {
   source: FotoshiSourceImage;
 }
 
-interface FotoshiPlaceProps extends MarkerProps {
+export interface FotoshiPlaceProps extends MarkerProps {
   source: FotoshiSourcePlace;
   detailsLoaded: boolean;
 }
@@ -63,14 +67,11 @@ export class FotoshiService extends AbstractSystem {
   protected _tiler: Tiler;
   protected _lastv: number | null;
   protected _tileLoads: number;
+  protected _coverageRefs = new Map<string, FotoshiCoverageReference>();
+  protected _placeSelection = 0;
   protected _viewer: UiFotoshiViewer | null;
   protected _hud: ReturnType<typeof createFotoshiHud> | null;
-  protected _localLinks: Map<string, { original: FotoshiSourcePlace; entityID: string }>;
   protected _hoveredPlaceID: string | null;
-  protected _entityPlaces: Map<string, string>;
-  protected _queueHistory: string[];
-  protected _queueIndex: number;
-  protected _queueSeen: Set<string>;
 
   /** @param context - Shared application context */
   public constructor(context: Context) {
@@ -81,64 +82,36 @@ export class FotoshiService extends AbstractSystem {
     this.optionalDependencies = new Set<SystemID>(['editor', 'gfx', 'ui', 'urlhash']);
     this.apiURL = 'https://editors.fotoshi.com/rapid/overlay';
     this._tiler = new Tiler();
-    this._tiler.zoomRange(15);
+    this._tiler.zoomRange(14);
     this._tiler.skipNullIsland(true);
     this._lastv = null;
     this._tileLoads = 0;
     this._viewer = null;
     this._hud = null;
-    this._localLinks = new Map();
     this._hoveredPlaceID = null;
-    this._entityPlaces = new Map();
-    this._queueHistory = [];
-    this._queueIndex = -1;
-    this._queueSeen = new Set();
   }
 
   /** Initialize the service and its edit listener once. */
   public override initAsync(): Promise<void> {
     if (this._initPromise) return this._initPromise;
-    const editor = this.context.systems.editor;
     const gfx = this.context.systems.gfx;
     const l10n = this.context.systems.l10n!;
     const hover = this.context.behaviors.hover;
     const photos = this.context.systems.photos!;
     return this._initPromise = super.initAsync().then(() => {
       l10n.on('localechange', () => { this._refreshViewer(); this._hud?.update(); });
-      editor?.on('stablechange', () => this._reconcileLocalLinks());
       photos.on('photochange', () => {
+        this._placeSelection++;
         if (photos.currPhotoLayerID !== this.id) this._viewer?.hide();
         gfx?.immediateRedraw(this.id);
       });
       hover?.on('hoverchange', (event: any) => {
         const target = event.target;
-        const placeID = target?.layerID === this.id ? this.getImage(target.data?.id)?.props.placeID ?? null : null;
+        const placeID = target?.layerID === this.id
+          ? target.data?.props?.source?.fid ?? this.getImage(target.data?.id)?.props.placeID ?? null : null;
         if (placeID === this._hoveredPlaceID) return;
         this._hoveredPlaceID = placeID;
         gfx?.immediateRedraw(this.id);
-        if (placeID) this.loadPlaceAsync(placeID).then(() => gfx?.immediateRedraw(this.id)).catch(() => {});
-      });
-      this.context.on('modechange', () => {
-        if (!gfx?.scene?.layers.get(this.id)?.enabled || this.context.mode?.id !== 'select' || this._viewer?.isPicking) return;
-        const entityID = this.context.selectedIDs().find(id => /^[nwr]-?\d+$/.test(id));
-        if (!entityID) return;
-        let fid = this._entityPlaces.get(entityID);
-        const entity = editor?.staging.graph.hasEntity(entityID);
-        if (!fid && entity) {
-          const ref = entity.tags['ref:fotoshi']?.split(';').find(id => this.getPlace(id));
-          const photo = fotoshiPhotoIDs(entity.tags).map(id => this.getImage(id)).find(Boolean);
-          const linkedFID = ref ?? photo?.props.placeID;
-          if (linkedFID) {
-            this.rememberLocalLink(linkedFID, entityID);
-            fid = linkedFID;
-          }
-        }
-        const place = fid ? this.getPlace(fid) : undefined;
-        if (place) {
-          if (photos.currPhotoLayerID === this.id && photos.currPhotoID && this.getImage(photos.currPhotoID)?.props.placeID === fid) return;
-          const imageID = place.preview?.oid ?? place.images?.[0]?.oid;
-          if (imageID) photos.selectPhoto(this.id, imageID);
-        }
       });
     });
   }
@@ -169,38 +142,7 @@ export class FotoshiService extends AbstractSystem {
   public get hoveredPlaceID(): string | null { return this._hoveredPlaceID; }
 
   /**
-   * Preserve visit history, then choose the nearest loaded unmapped subject.
-   * @param direction - Previous or next place
-   * @return Whether a place was opened
-   */
-  public stepPlace(direction: number): boolean {
-    const photos = this.context.systems.photos!;
-    const spatial = this.context.systems.spatial!;
-    let fid: string | undefined;
-    if (direction < 0) {
-      if (this._queueIndex <= 0) return false;
-      fid = this._queueHistory[--this._queueIndex];
-    } else if (this._queueIndex < this._queueHistory.length - 1) {
-      fid = this._queueHistory[++this._queueIndex];
-    } else {
-      const center = this.context.viewport.centerLoc();
-      const cos = Math.cos(center[1] * Math.PI / 180);
-      const candidates = spatial.getAllItems<MarkerData<FotoshiPlaceProps>>('fotoshi-places').map(record => record.props.source)
-        .filter(place => !place.osm_id && !this._queueSeen.has(place.fid) && (place.preview || place.images?.length));
-      const distance = (place: FotoshiSourcePlace) => ((place.loc[0] - center[0]) * cos) ** 2 + (place.loc[1] - center[1]) ** 2;
-      candidates.sort((a, b) => distance(a) - distance(b));
-      fid = candidates[0]?.fid;
-      if (!fid) { this._queueSeen.clear(); return false; }
-    }
-    const place = this.getPlace(fid);
-    const oid = place?.preview?.oid ?? place?.images?.[0]?.oid;
-    if (!oid) return false;
-    photos.selectPhoto(this.id, oid);
-    return true;
-  }
-
-  /**
-   * Share gallery reads between hover and selection through NetworkSystem deduplication.
+   * Deduplicate gallery reads on explicit selection through NetworkSystem deduplication.
    * @param placeID - Public provider identity
    */
   public async loadPlaceAsync(placeID: string): Promise<void> {
@@ -209,34 +151,8 @@ export class FotoshiService extends AbstractSystem {
     const place = spatial.getItem<MarkerData<FotoshiPlaceProps>>('fotoshi-places', placeID);
     if (place?.props.detailsLoaded) return;
     const data = await network.fetch<{ place: FotoshiSourcePlace }>(
-      this.apiURL + '/places/' + encodeURIComponent(placeID) + '?include=overture_tags,suggested_tags', { requestID: 'fotoshi-place-' + placeID });
+      this.apiURL + '/places/' + encodeURIComponent(placeID) + '?include=suggested_tags', { requestID: 'fotoshi-place-' + placeID });
     this.cachePlace(data.place, true);
-  }
-
-  /**
-   * Remember an explicit local link; Undo/Redo follows the native graph.
-   * @param placeID - Fotoshi subject
-   * @param entityID - Native target identity
-   */
-  public rememberLocalLink(placeID: string, entityID: string): void {
-    const original = this.getPlace(placeID);
-    if (!original) return;
-    this._localLinks.set(placeID, { original: this._localLinks.get(placeID)?.original ?? original, entityID });
-    this._reconcileLocalLinks();
-  }
-
-  /** Resolve only this session's explicit links, without scanning or fetching OSM data. */
-  protected _reconcileLocalLinks(): void {
-    const editor = this.context.systems.editor;
-    for (const [fid, link] of this._localLinks) {
-      const entity = editor?.staging.graph.hasEntity(link.entityID);
-      const linked = entity && (entity.tags['ref:fotoshi']?.split(';').includes(fid)
-        || fotoshiPhotoIDs(entity.tags).some(id => link.original.images?.some(image => image.oid === id)));
-      const id = linked ? link.entityID.slice(1) : link.original.osm_id;
-      if (this.getPlace(fid)?.osm_id !== id) {
-        this.cachePlace(linked ? { ...link.original, osm_type: link.entityID[0], osm_id: id } : link.original, true);
-      }
-    }
   }
 
   /** Clear only this provider's cached data and inflight requests. */
@@ -246,12 +162,9 @@ export class FotoshiService extends AbstractSystem {
     const spatial = context.systems.spatial!;
     network.clearMatching(id => id.startsWith('fotoshi-'));
     spatial.clearMatching(id => id.startsWith('fotoshi-'));
-    this._localLinks.clear();
     this._hoveredPlaceID = null;
-    this._entityPlaces.clear();
-    this._queueHistory = [];
-    this._queueIndex = -1;
-    this._queueSeen.clear();
+    this._coverageRefs.clear();
+    this._placeSelection++;
     this._lastv = null;
     this._viewer?.hide();
     return Promise.resolve();
@@ -281,7 +194,21 @@ export class FotoshiService extends AbstractSystem {
    */
   public getPlaces(extent: Extent): FotoshiSourcePlace[] {
     const spatial = this.context.systems.spatial!;
-    return spatial.getVisibleItems('fotoshi-places', extent).map(hit => (hit.contents as MarkerData<FotoshiPlaceProps>).props.source);
+    const places = spatial.getVisibleItems('fotoshi-places', extent)
+      .map(hit => (hit.contents as MarkerData<FotoshiPlaceProps>).props.source);
+    const visible = new Set(places.map(place => place.fid));
+    const graph = this.context.systems.editor?.staging.graph;
+    if (!graph) return places;
+    for (const ref of this._coverageRefs.values()) {
+      if (visible.has(ref.fid)) continue;
+      const entity = graph.hasEntity(ref.osm_type + ref.osm_id);
+      if (!entity) continue;
+      const bounds = graph.geometry(entity).world?.extent;
+      if (!bounds?.intersects(extent)) continue;
+      places.push({ ...ref, loc: bounds.center(), geometryOnly: true });
+      visible.add(ref.fid);
+    }
+    return places;
   }
 
   /**
@@ -292,7 +219,7 @@ export class FotoshiService extends AbstractSystem {
     return this.context.systems.spatial!.getItem('fotoshi-places', placeID);
   }
 
-  /** Fetch visible z15 tiles through the shared bounded request queue. */
+  /** Fetch visible z14 coverage through the shared bounded request queue. */
   public loadTiles(): void {
     const context = this.context;
     const gfx = context.systems.gfx;
@@ -305,14 +232,18 @@ export class FotoshiService extends AbstractSystem {
     const needed = new Set(tiles.map(tile => `fotoshi-tile-${tile.id}`));
     network.abortMatching(id => id.startsWith('fotoshi-tile-') && !needed.has(id));
     for (const tile of tiles) {
-      // Fotoshi's database-backed tiles need a smaller origin budget than Mapillary's CDN tiles.
       if (this._tileLoads >= 2) break;
       const requestID = `fotoshi-tile-${tile.id}`;
       if (network.isCompleted(requestID) || network.isInflight(requestID)) continue;
       const [x, y, z] = tile.xyz;
       this._tileLoads++;
-      network.fetch<{ places: FotoshiSourcePlace[] }>(`${this.apiURL}/tiles/${z}/${x}/${y}`, { requestID, timeout: 15000 })
-        .then(data => data.places.forEach(place => this.cachePlace(place)))
+      network.fetchRaw(`${fotoshiCoverageURL}/${z}/${x}/${y}.pbf`, { requestID, timeout: 15000 })
+        .then(async response => {
+          if (!response.ok) return;
+          const { places, references } = decodeFotoshiCoverage(await response.arrayBuffer(), x, y, z);
+          for (const ref of references) this._coverageRefs.set(ref.fid, ref);
+          for (const place of places) this.cachePlace(place);
+        })
         .catch(() => { /* NetworkSystem records failures until the provider is reset. */ })
         .finally(() => {
           this._tileLoads--;
@@ -334,12 +265,9 @@ export class FotoshiService extends AbstractSystem {
     if (!place.fid || !Array.isArray(place.loc) || place.loc.length !== 2 || !place.loc.every(Number.isFinite)) return;
     const previous = spatial.getItem<MarkerData<FotoshiPlaceProps>>('fotoshi-places', place.fid);
     if (previous && !detailsLoaded) return;
-    const prior = previous?.props.source;
-    if (prior?.osm_type && prior.osm_id) this._entityPlaces.delete(prior.osm_type[0] + prior.osm_id);
-    if (place.osm_type && place.osm_id) this._entityPlaces.set(place.osm_type[0] + place.osm_id, place.fid);
     const record = new MarkerData<FotoshiPlaceProps>(context, {
       id: place.fid, loc: place.loc, serviceID: this.id, spatialID: 'fotoshi-places',
-      source: place, detailsLoaded
+      source: { ...previous?.props.source, ...place }, detailsLoaded, type: 'photo'
     });
     spatial.replaceData('fotoshi-places', record);
     const images = place.images ?? (place.preview ? [place.preview] : []);
@@ -374,7 +302,6 @@ export class FotoshiService extends AbstractSystem {
     let image = this.getImage(imageID);
     const placeID = image?.props.placeID ?? urlhash?.getParam('fotoshi_place');
     if (placeID) {
-      this._viewer?.prepareSelection(placeID);
       if (photos.currPhotoLayerID === this.id && photos.currPhotoID === imageID) {
         urlhash?.setParam('fotoshi_place', placeID);
       }
@@ -389,23 +316,29 @@ export class FotoshiService extends AbstractSystem {
     }
     image = this.getImage(imageID);
     if (photos.currPhotoLayerID === this.id && photos.currPhotoID === imageID && image) {
-      if (this._queueHistory[this._queueIndex] !== image.props.placeID) {
-        this._queueHistory = this._queueHistory.slice(0, this._queueIndex + 1);
-        this._queueHistory.push(image.props.placeID);
-        this._queueIndex = this._queueHistory.length - 1;
-      }
-      this._queueSeen.add(image.props.placeID);
-      const place = this.getPlace(image.props.placeID);
-      const entityID = place?.osm_type && place.osm_id ? place.osm_type[0] + place.osm_id : null;
-      const editor = context.systems.editor;
-      if (!/^(draw-|add-)/.test(context.mode?.id ?? '')) {
-        if (entityID && editor?.staging.graph.hasEntity(entityID) && !context.selectedIDs().includes(entityID)) {
-          context.enter('select', { selection: [entityID] });
-        } else if (!entityID && context.selectedIDs().some(id => /^[nwr]-?\d+$/.test(id))) context.enter('browse');
-      }
       this._viewer?.render(context.container().select('.photoviewer .middle-middle'), image);
     }
     return image;
+  }
+
+  /** Resolve a coverage subject to a real photo without changing feature selection. */
+  public async selectPlaceAsync(placeID: string): Promise<void> {
+    const generation = ++this._placeSelection;
+    try {
+      await this.loadPlaceAsync(placeID);
+    } catch {
+      if (generation === this._placeSelection) this._viewer?.error();
+      return;
+    }
+    if (generation !== this._placeSelection || !this.context.systems.gfx?.scene?.layers.get(this.id)?.enabled) return;
+    const photos = this.context.systems.photos!;
+    const first = this.getPlace(placeID)?.images?.find(image => {
+      const date = image.captured_at?.slice(0, 10);
+      return (!photos.usernames || photos.usernames.includes(image.username ?? '')) &&
+        (!photos.fromDate || !!date && date >= photos.fromDate) &&
+        (!photos.toDate || !!date && date <= photos.toDate);
+    });
+    if (first) photos.selectPhoto(this.id, first.oid);
   }
 
   /** Show only while PhotoSystem still selects Fotoshi. */

@@ -4,6 +4,7 @@ import { PixiFeatureLine } from './PixiFeatureLine.ts';
 import { PixiFeaturePolygon } from './PixiFeaturePolygon.ts';
 import { fotoshiPreset } from '../fotoshi/presets.ts';
 import { fotoshiSubjectIsSelected, fotoshiSubjectStyle } from './fotoshi_style.ts';
+import { MarkerData } from '../data/MarkerData.ts';
 
 import type { Extent, Viewport } from '@rapid-sdk/math';
 import type { MatchedStyle } from '../core/StyleSystem.ts';
@@ -11,7 +12,7 @@ import type { PixiScene } from './PixiScene.ts';
 import type { RenderFrame } from './RenderFrame.ts';
 import type { PixiLayerFotoshiScope } from './PixiLayerFotoshiScope.ts';
 import type { Container } from 'pixi.js';
-import type { FotoshiImage } from '../services/FotoshiService.ts';
+import type { FotoshiPlaceProps } from '../services/FotoshiService.ts';
 import type { GeometryPart } from '../lib/GeometryPart.ts';
 
 /** Photo markers use the same batched rendering and hit testing as other providers. */
@@ -79,13 +80,17 @@ export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
     for (const place of places) {
       if (seen.has(place.fid)) continue;
       seen.add(place.fid);
-      const image = service.getImage(place.preview?.oid ?? place.images?.[0]?.oid ?? '');
-      const marker = service.getPlaceMarker(place.fid);
-      if (!image || !marker) continue;
       const id = place.osm_type && place.osm_id ? place.osm_type[0] + place.osm_id : null;
       if (selectedPlace !== place.fid && !this.scene.layers.get(id ? 'fotoshi-existing' : 'fotoshi-new')?.enabled) continue;
       const graph = editor?.staging.graph;
       const entity = id ? graph?.hasEntity(id) : undefined;
+      if (place.geometryOnly && !entity) continue;
+      const marker = service.getPlaceMarker(place.fid) ?? new MarkerData<FotoshiPlaceProps>(this.context, {
+        id: place.fid, loc: place.loc, source: place, serviceID: 'fotoshi', spatialID: 'fotoshi-places', type: 'photo'
+      });
+      if (!place.geometryOnly && place.captureDates?.length && (photos.fromDate || photos.toDate) &&
+        !place.captureDates.some(ms => (!photos.fromDate || ms >= Date.parse(photos.fromDate)) &&
+          (!photos.toDate || ms < Date.parse(photos.toDate) + 86400000))) continue;
       const parts = entity && graph ? graph.geometry(entity).parts : marker.geoms.parts;
       const preset = id ? (entity && graph ? schema?.match(entity, graph) : null)
         : fotoshiPreset(schema, { ...place.tags?.secondary, ...place.tags?.primary }, place.loc);
@@ -101,18 +106,18 @@ export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
           feature = part.type === 'Polygon' ? new PixiFeaturePolygon(this, featureID)
             : part.type === 'LineString' ? new PixiFeatureLine(this, featureID) : new PixiFeaturePoint(this, featureID);
         }
-        feature.data = image;
+        feature.data = marker;
         feature.geometry = part;
         this.syncFeatureClasses(feature);
         if (feature.hasClass('hover')) showing.add(place.fid);
         const staleSelection = fotoshiSubjectIsSelected(feature.style, part.type) !== current;
         if (feature.needsStyle || staleSelection) {
           feature.style = fotoshiSubjectStyle(part.type, { osm: !!id, circular: !!(entity?.type === 'node' && graph?.parentWays(entity).length) || viewport.transform.zoom < 17,
-            overture: !!place.overture_id, selected: current, icon: preset?.props.icon ?? 'maki-marker' });
+            overture: !!place.overture_id, selected: current, icon: preset?.props.icon ?? place.coverageIcon ?? 'maki-marker' });
         }
         this.updateFeature(feature, frame, viewport, ordinary);
         this.retainFeature(feature, frame);
-        this._renderOutline(frame, viewport, featureID, image, part, ordinary, color);
+        this._renderOutline(frame, viewport, featureID, marker, part, ordinary, color);
       }
     }
     return showing;
@@ -128,7 +133,7 @@ export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
    * @param parent - Provider batch container
    * @param color - Yellow or selected green
    */
-  protected _renderOutline(frame: RenderFrame, viewport: Viewport, featureID: string, image: FotoshiImage, part: GeometryPart, parent: Container, color: number): void {
+  protected _renderOutline(frame: RenderFrame, viewport: Viewport, featureID: string, image: MarkerData<FotoshiPlaceProps>, part: GeometryPart, parent: Container, color: number): void {
     if (part.type !== 'Polygon') return;
     const id = featureID + '-outline';
     let outline = this.features.get(id);

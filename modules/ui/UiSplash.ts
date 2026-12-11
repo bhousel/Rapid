@@ -35,7 +35,7 @@ export class UiSplash {
     const l10n = context.systems.l10n!;
     const settings = context.systems.settings;
 
-    const sawPrivacyVersion = parseInt(settings?.get('ui.sawPrivacyVersion') ?? '', 10) || 0;
+//    const sawPrivacyVersion = parseInt(settings?.get('ui.sawPrivacyVersion') ?? '', 10) || 0;
 
     const rtl = l10n.isRTL ? '-rtl' : '';
     settings?.set('ui.sawPrivacyVersion', String(context.privacyVersion));
@@ -74,14 +74,14 @@ export class UiSplash {
 
 
     /* Main section */
-    let markdown = l10n.t('splash.text') + '\n\n';
+    const markdown = l10n.t('splash.text') + '\n\n';
 
-    // If they have seen some privacy version, but not the current one,
-    // prepend with "Our privacy policy has recently been updated."
-    if (sawPrivacyVersion > 0) {
-      markdown += l10n.t('splash.privacy_update') + ' ';
-    }
-    markdown += l10n.t('splash.privacy');
+//    // If they have seen some privacy version, but not the current one,
+//    // prepend with "Our privacy policy has recently been updated."
+//    if (sawPrivacyVersion > 0) {
+//      markdown += l10n.t('splash.privacy_update') + ' ';
+//    }
+//    markdown += l10n.t('splash.privacy');
 
 
     $content

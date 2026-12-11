@@ -24,57 +24,47 @@ are the product reference; Mapillary is the reference for host integration metho
 
 Preserve the provider contract between editors: identifiers, API response
 meaning, attribution, photo eligibility, gallery order and tag-suggestion
-provenance. Mapping actions must preserve their explicit acceptance and
-existing-value safeguards, and the hosted viewer's controls and layout.
+provenance. This contribution is scoped to imagery and evidence review.
 
 Adapt the host integration rather than transplanting iD infrastructure:
 Rapid owns network scheduling, spatial indexes, photo selection, viewer
 visibility, filters, Pixi rendering, edit history and changeset sources.
-Fotoshi admits at most two tile reads at a time into that network system because
-its tiles use a database-backed origin; it does not lower the shared network
-limit or throttle other providers to Mapillary's or Fotoshi's requirements.
+Fotoshi admits at most two CDN tile reads at a time into that network system.
 Do not bring iD's SVG layer, RBush cache, or provider
 switching overrides along with the port. Mapillary follows this same split.
 
 The custom Fotoshi viewer reuses its hosted components and scoped styles inside
 Rapid's viewer shell. `UiFotoshiViewer` injects native graph, history, selection,
-localization and edit callbacks. Presentation stays recognizable across editors;
-no iD infrastructure is carried across to achieve that. The credential is
-deployment configuration, not a reason to remove tools.
+localization and photo callbacks.
 
 Review parity by behavior, not by copied files. In particular, verify that
 switching to Bing Streetside or Mapillary transfers viewer ownership, disabling
 Fotoshi stops new work, delayed Fotoshi responses cannot reclaim selection,
-and OSM attributes still come from Rapid's editable graph. Record any deferred
-mapping tool before review; a smaller preview is not full parity.
+and OSM attributes still come from Rapid's editable graph.
 
 ## Functionality to preserve
 
 - Photo and place identity, public-image eligibility, credit, licence and website/report links.
 - Camera longitude/latitude and bearing; approximate place-sourced locations must not invent a bearing.
 - Gallery navigation, including wrapping; selected photos above other photos at shared coordinates.
-- `fotoshi=<photo_id>` and `ref:fotoshi=<fid>`, legacy-reference recognition, explicit edits and Undo.
+- Read-only photo and feature references, with evidence links for experimental suggestions.
 - Existing OSM source attributes from the current editor graph, including local edits.
-- Independent Fotoshi and Overture suggestions, with provenance and explicit acceptance kept separate.
 - OCR, selection, formatting, Undo, copy and cancellation behavior.
 - An optional integration: disabling it stops its work, and other photo providers remain usable.
 
 ## Preview implementation and review boundaries
 
 The preview includes the compact/expanded hosted viewer, attribution, filmstrip,
-reference buttons with conflict guards, shared Fotoshi/Overture review controls,
-OCR and opening-hours formatting, add/link actions, duplicate warnings, queue
-navigation and legend. Geometry coverage uses native Pixi features and native
+reference links and copy controls, review-only Fotoshi suggestions, OCR with
+opening-hours formatting, and a map legend. Geometry coverage uses native Pixi features and native
 partial area fills. Existing/new visibility is exposed through photo sublayers.
 
 Provider-owned UI components live in `modules/ui/fotoshi/`; data rules and OCR
-live in `modules/fotoshi/`. The service handles fetching and associations; the
-native viewer adapter translates explicit actions into undoable editor edits.
-The OSM layer's own colors and labels remain native. Coverage is a separate
-provider layer, rather than changes to OSM base styling. The hosted preview
-provides the complete workflow for integration review.
+live in `modules/fotoshi/`. The service handles fetching and associations. Dataset
+acceptance and tag writes are follow-up work.
+The OSM layer's own colors and labels remain native. Coverage is drawn in a separate provider layer.
 
-Keep using the overlay API for the full port. The general browser-photo API
+Use the shared z14 coverage tiles for discovery and the overlay API for galleries. The `coverage_refs` layer resolves through already downloaded OSM geometry, including across tile boundaries. The general browser-photo API
 is useful for a photo-only provider, but is not a substitute for the place
 association and independent-suggestion contract.
 
@@ -107,6 +97,8 @@ The server's project-credential support and activation must be verified before
 the hosted preview is described as live. Credentials are not an authorization
 to submit edits: the editor retains its native OSM OAuth and upload controls.
 
+The gateway allows 240 overlay reads and 12 OCR requests per 60 seconds per network key at the edge. Coverage downloads go directly to the public z14 CDN; galleries and OCR use the gateway.
+
 Upstream maintainers do not need Cloudflare infrastructure, API credentials or
 the preview deployment. The gateway bounds responses and inputs, applies separate
 read/OCR limits and preserves backend OCR quotas. Origin checks are an abuse
@@ -115,7 +107,7 @@ control rather than authentication of public data reads.
 ## Preview validation
 
 The focused service and photo-system tests cover independent capture
-coordinates, gallery retention, stale provider selection, bounded proxy reads,
+coordinates, gallery retention, stale provider selection, bounded tile reads,
 credential isolation and filter redraws. DOM tests cover live OSM headings,
 legacy-reference guards and viewer ownership. The browser test uses simulated
 provider responses and checks wrapping, shared-coordinate rendering and viewer

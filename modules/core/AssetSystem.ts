@@ -1,4 +1,5 @@
 import { AbstractSystem } from './AbstractSystem.ts';
+import { FetchTimeoutError } from '../util/fetch_response.ts';
 import { utilCDNPath } from '../util/dependencies.ts';
 import { utilExtractValues } from '../util/string.ts';
 
@@ -37,6 +38,16 @@ type BundlePartID = string;
  * A `BundleAssetSource` describes a bundle - multiple files that are fetched together
  * and returned as a combined object. Each part is keyed by its partID.
  */
+/**
+ * The error that loading an asset rejects with, when it failed (rather than being cancelled): the
+ * original error, as it was, with the file's URL added, for a message that says which file it was.
+ */
+export interface AssetError extends Error {
+  /** The URL of the file that failed to load */
+  assetURL?: string;
+}
+
+
 export interface BundleAssetSource {
   /** Map of PartID to AssetSource for each part of the bundle */
   parts: Record<BundlePartID, AssetSource>;
@@ -105,6 +116,13 @@ export class AssetSystem extends AbstractSystem {
    */
   public fileReplacements: Record<string, string>;
 
+  /**
+   * How long to wait before each new try of an asset request that failed in a way that may not
+   * happen again (it timed out, the connection dropped, the server had an error), in milliseconds.
+   * Startup needs its assets, and one lost request would leave Rapid unable to start.
+   */
+  public retryWaits: number[];
+
   /** Cache of loaded asset data, keyed by asset identifier */
   protected _loaded: Record<AssetID, unknown>;
 
@@ -152,6 +170,7 @@ export class AssetSystem extends AbstractSystem {
     this.origin = 'latest';
     this.filePath = '';
     this.fileReplacements = {};
+    this.retryWaits = [2_000, 5_000];
 
     this._loaded = {};
   }
@@ -307,8 +326,7 @@ export class AssetSystem extends AbstractSystem {
       return Promise.reject(err as Error);
     }
 
-    const network = this.context.systems.network!;
-    return network.fetch(url, { requestID: `asset-${assetID}` as RequestID })
+    return this._fetchAsync(url, `asset-${assetID}`)
       .then(data => {
         if (!data) {
           throw new Error('No data');
@@ -317,10 +335,11 @@ export class AssetSystem extends AbstractSystem {
         return data;
       })
       .catch(err => {
-        if (err?.name !== 'AbortError') {   // a cancelled request isn't worth logging
+        if (err?.name !== 'AbortError' || err instanceof FetchTimeoutError) {   // a cancelled request isn't worth logging
           const info = { assetID, url };
           const message = `AssetSystem: ${err.message}\n`;
           console.error(message, JSON.stringify(info));  // eslint-disable-line no-console
+          if (err && typeof err === 'object') (err as AssetError).assetURL ??= url;
         }
         throw err;   // rethrow as is, so callers can still tell an abort from a failure
       });
@@ -343,7 +362,6 @@ export class AssetSystem extends AbstractSystem {
       return Promise.reject(new Error(`AssetSystem: Unknown bundle assetID "${assetID}"`));
     }
 
-    const network = this.context.systems.network!;
     const partIDs: BundlePartID[] = Object.keys(bundle.parts);
     const partPromises = partIDs.map(partID => {
       const source = bundle.parts[partID];
@@ -353,7 +371,7 @@ export class AssetSystem extends AbstractSystem {
       }
 
       const url = this.getFileURL(path);
-      return network.fetch(url, { requestID: `asset-${assetID}-${partID}` as RequestID })
+      return this._fetchAsync(url, `asset-${assetID}-${partID}`)
         .then(data => {
           if (!data) {
             throw new Error(`No data`);
@@ -361,10 +379,11 @@ export class AssetSystem extends AbstractSystem {
           return { partID, data };
         })
         .catch(err => {
-          if (err?.name !== 'AbortError') {   // a cancelled request isn't worth logging
+          if (err?.name !== 'AbortError' || err instanceof FetchTimeoutError) {   // a cancelled request isn't worth logging
             const info = { assetID, partID, url };
             const message = `AssetSystem: ${err.message}\n`;
             console.error(message, JSON.stringify(info));  // eslint-disable-line no-console
+            if (err && typeof err === 'object') (err as AssetError).assetURL ??= url;
           }
           throw err;   // rethrow as is, so callers can still tell an abort from a failure
         });
@@ -391,4 +410,45 @@ export class AssetSystem extends AbstractSystem {
       });
   }
 
+
+  /**
+   * Fetches an asset's file, trying again (after each of `retryWaits`) if it fails in a way that may
+   * not happen again: it timed out, the connection failed, or the server had an error. A request
+   * that was cancelled, or that the server refused (a 4xx, other than 408 and 429), isn't tried again.
+   * @param url - The file's URL
+   * @param requestID - The request's ID
+   * @return Promise resolved with the parsed file
+   */
+  protected _fetchAsync(url: string, requestID: RequestID): Promise<unknown> {
+    const network = this.context.systems.network!;
+
+    const waits = this.retryWaits;
+    const attempt = (n: number): Promise<unknown> => {
+      return network.fetch(url, { requestID: requestID })
+        .catch(err => {
+          if (n >= waits.length || !isWorthRetrying(err)) throw err;
+          return new Promise(resolve => { globalThis.setTimeout(resolve, waits[n]); })
+            .then(() => attempt(n + 1));
+        });
+    };
+    return attempt(0);
+  }
+
+}
+
+
+/**
+ * Whether a failed request may work if it's tried again.
+ * @param err - What it failed with
+ * @return `true` if it timed out, the connection failed, or the server had an error
+ */
+function isWorthRetrying(err: unknown): boolean {
+  if (err instanceof FetchTimeoutError) return true;
+  if ((err as Error)?.name === 'AbortError') return false;   // cancelled on purpose
+
+  const status = (err as { status?: number })?.status;
+  if (typeof status === 'number' && status >= 400 && status < 500) {
+    return status === 408 || status === 429;   // (Request Timeout, Too Many Requests)
+  }
+  return true;
 }

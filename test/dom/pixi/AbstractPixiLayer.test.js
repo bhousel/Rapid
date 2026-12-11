@@ -206,6 +206,30 @@ describe('AbstractPixiLayer', () => {
       assert.isFalse(layer.features.has('b'));
     });
 
+    it('lets the data\'s geometry be trimmed once the last of its features is destroyed', () => {
+      const trimmed = [];
+      layer._trimData = data => trimmed.push(data.id);
+      const data = { id: 'd1' };
+      const fill = addFeature('d1-fill');
+      const stroke = addFeature('d1-stroke');
+      fill.data = stroke.data = data;
+      layer.bindData('d1-fill', 'd1');
+      layer.bindData('d1-stroke', 'd1');
+      runFrame(makeFrame({ contentChanged: true }), [fill, stroke]);
+
+      for (let i = 0; i < 21; i++) {
+        runFrame(makeFrame({ contentChanged: true }), [stroke]);   // the fill goes unseen
+      }
+      assert.isTrue(fill.destroyed);
+      assert.deepEqual(trimmed, []);    // its stroke is still drawn
+
+      for (let i = 0; i < 21; i++) {
+        runFrame(makeFrame({ contentChanged: true }), []);
+      }
+      assert.isTrue(stroke.destroyed);
+      assert.deepEqual(trimmed, ['d1']);
+    });
+
     // Features that are dirty can be drawn again in a later frame, if this one is out of time or
     // they're outside the view (see "A deadline on the frame" in `design/graphics-system.md`).
     describe('features that wait', () => {

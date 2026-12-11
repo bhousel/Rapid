@@ -8,7 +8,6 @@ import { utilArrayDifference, utilArrayUniq } from '@rapid-sdk/util';
 import type { Context } from '../Context.ts';
 import type { OsmEntity, OsmNode, OsmRelation, OsmWay } from '../data/types.ts';
 import type { Action } from '../actions/types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
 
 
 /**
@@ -736,8 +735,8 @@ export function osmInferRestriction(graph: Graph, turn: Turn): string {
   const toOneWay = (toWay.tags.oneway === 'yes');
 
   let angle = (
-    vecAngle(graph.geometry(fromVertex).parts[0]!.world!.coords as Vec2, graph.geometry(fromNode).parts[0]!.world!.coords as Vec2) -
-    vecAngle(graph.geometry(toVertex).parts[0]!.world!.coords as Vec2, graph.geometry(toNode).parts[0]!.world!.coords as Vec2)
+    vecAngle(fromVertex.worldCoord()!, fromNode.worldCoord()!) -
+    vecAngle(toVertex.worldCoord()!, toNode.worldCoord()!)
   ) * RAD2DEG;
 
   while (angle < 0) {

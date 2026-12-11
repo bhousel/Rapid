@@ -16,6 +16,7 @@ import type { Graph } from '../lib/Graph.ts';
 import type { SessionDifference } from '../lib/SessionDifference.ts';
 import type { ValidationIssue, ValidationSeverity } from '../lib/ValidationIssue.ts';
 import type { ValidatorFactory, ValidatorFunction, ValidatorResult } from '../validators/types.ts';
+import type { Tile } from '@rapid-sdk/math';
 
 /** Wait 5 sec before revalidating provisional entities */
 const RETRY = 5000;
@@ -74,6 +75,11 @@ export class ValidationSystem extends AbstractSystem {
 
   /** Map of ValidatorID to validator function */
   protected _validators: Map<ValidatorID, ValidatorFunction>;
+  /**
+   * The threshold that the `unsquare_way` validator was made with: the user's setting
+   * (`validator.squareDegrees`), or `undefined` for the validator's default
+   */
+  protected _squareDegrees: number | undefined;
   /** Validation cache for base graph (before user edits) */
   protected _base: ValidationCache;
   /** Validation cache for head graph (with user edits) */
@@ -112,6 +118,7 @@ export class ValidationSystem extends AbstractSystem {
     this.optionalDependencies = new Set<SystemID>(['map', 'settings', 'ui', 'urlhash']);
 
     this._validators = new Map<ValidatorID, ValidatorFunction>();
+    this._squareDegrees = undefined;
     this._base = new ValidationCache(context, 'base');
     this._head = new ValidationCache(context, 'head');
 
@@ -150,6 +157,9 @@ export class ValidationSystem extends AbstractSystem {
     // that depend on schema data must fetch it lazily (inside the validation function), or
     // use the `if (!pathVals) return []` guard pattern to fail gracefully when schema is not
     // yet loaded.
+    //
+    // Each is made with its default options here. The ones whose options are the user's settings
+    // are made again once the settings are there (see `_makeUnsquareValidator`).
     const context = this.context;
     for (const factory of Object.values(Validators) as ValidatorFactory[]) {
       if (typeof factory !== 'function') continue;
@@ -158,7 +168,6 @@ export class ValidationSystem extends AbstractSystem {
     };
 
     const editor = context.systems.editor;
-    const scheduler = context.systems.scheduler!;
     const schema = context.systems.schema;
     const settings = context.systems.settings;
     const urlhash = context.systems.urlhash;
@@ -193,6 +202,7 @@ export class ValidationSystem extends AbstractSystem {
         this._disableOverrides = this._parseHashParam(hash.get('validationDisable'));
 
         this._disabledValidatorIDs = this._readDisabledRules();
+        this._makeUnsquareValidator();
 
         // Setup event handlers..
         settings?.on('settingschange', this._settingsChanged);
@@ -205,18 +215,38 @@ export class ValidationSystem extends AbstractSystem {
             }
             this.validateAsync();
           })
-          .on('merge', (entityIDs: EntityID[]) => {
-            // In a task of its own: the merge's is long already on a slow machine (on a Surface
-            // Pro 4, gathering what's related to a tile's entities took 10 to 15 ms of it).
-            scheduler
-              .schedule(() => {
-                this._validateBaseEntitiesAsync(entityIDs);
-                this._validateEditsNearAsync(entityIDs);
-              })
-              .catch((e: Error) => {
-                if (e.name !== 'AbortError') console.error(e);  // eslint-disable-line no-console
-              });
+          .on('merge', (entityIDs: Iterable<EntityID>, tile?: Tile) => {
+            // A slice of a tile's data waits for the rest of the tile (`tilemerged`): validators
+            // that look at what's around an entity ("is the map loaded here?", "what is this end
+            // node connected to?") give up where the data isn't merged yet, and nothing would
+            // validate an entity of an early slice again.
+            if (tile) return;
+            this._validateMergedAsync(entityIDs);
+          })
+          .on('tilemerged', (tile: Tile, entityIDs: Iterable<EntityID>) => {
+            this._validateMergedAsync(entityIDs);
           });
+      });
+  }
+
+
+  /**
+   * Validates what a merge brought into the base graph, and the user's edits near it.
+   * In a task of its own: the merge's is long already on a slow machine (on a Surface Pro 4,
+   * gathering what's related to a tile's entities took 10 to 15 ms of it).
+   * @param entityIDs - The IDs that the merge brought, or whose shape it changed
+   */
+  protected _validateMergedAsync(entityIDs: Iterable<EntityID>): void {
+    const context = this.context;
+    const scheduler = context.systems.scheduler!;
+
+    scheduler
+      .schedule(() => {
+        this._validateBaseEntitiesAsync(entityIDs);
+        this._validateEditsNearAsync(entityIDs);
+      })
+      .catch((e: Error) => {
+        if (e.name !== 'AbortError') console.error(e);  // eslint-disable-line no-console
       });
   }
 
@@ -302,8 +332,29 @@ export class ValidationSystem extends AbstractSystem {
 
 
   /**
-   * Called whenever the user changes the unsquare threshold
-   * It reruns just the "unsquare_way" validation on all buildings.
+   * Makes the `unsquare_way` validator with the user's threshold, if that isn't the one it was
+   * made with. A validator's options are fixed when it's made, so a new threshold is a new validator.
+   * @return `true` if the validator was made again (its issues are for the old threshold then:
+   *   see `revalidateUnsquare`)
+   */
+  protected _makeUnsquareValidator(): boolean {
+    const context = this.context;
+    const settings = context.systems.settings;   // optional
+
+    const parsed = parseFloat(settings?.get('validator.squareDegrees') ?? '');
+    const degrees = isNaN(parsed) ? undefined : parsed;
+    if (degrees === this._squareDegrees) return false;
+
+    this._squareDegrees = degrees;
+    const validator = Validators.validateUnsquareWay(context, { degreeThreshold: degrees });
+    this._validators.set(validator.type, validator);
+    return true;
+  }
+
+
+  /**
+   * Reruns just the "unsquare_way" validation on all buildings.
+   * This happens whenever the user changes the unsquare threshold (see `_settingsChanged`).
    */
   public revalidateUnsquare(): void {
     const checkUnsquareWay = this._validators.get('unsquare_way');
@@ -610,10 +661,16 @@ export class ValidationSystem extends AbstractSystem {
 
 
   /**
-   * Called when settings change. A sync may have brought the disabled rules from another
-   * browser; take them, so that the next toggle doesn't send this browser's old list back.
+   * Called when settings change: the user changed one here, or a sync brought some from another
+   * browser. Takes the unsquare threshold, and the disabled rules, so that the next toggle doesn't
+   * send this browser's old list back.
    */
   protected _settingsChanged(): void {
+    // The unsquare threshold, here or in another of the user's browsers
+    if (this._makeUnsquareValidator()) {
+      this.revalidateUnsquare();
+    }
+
     const disabledIDs = this._readDisabledRules();
     const curr = this._disabledValidatorIDs;
     if (disabledIDs.size === curr.size && [...disabledIDs].every(validatorID => curr.has(validatorID))) return;
@@ -978,7 +1035,10 @@ export class ValidationSystem extends AbstractSystem {
     if (!cache.queuePromise) {
       cache.queuePromise = this._processQueue(cache)
         .then(() => this._revalidateProvisionalEntities(cache))
-        .catch((e: Error) => console.error(e))  // eslint-disable-line
+        .catch((e: Error) => {
+          if (e?.name === 'AbortError') return;   // a reset cancelled it, and dropped this cache
+          console.error(e);  // eslint-disable-line no-console
+        })
         .finally(() => cache.queuePromise = null);
     }
 

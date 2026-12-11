@@ -247,6 +247,20 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
 
   /**
+   * Lets a dataset's feature forget what drawing and matching computed for its shape, once the layer
+   * has forgotten its features (see `AbstractPixiLayer._trimData`): about 2.2 KB a building, which
+   * stayed forever before (Dec 2026). A feature from a file or Esri has a geometry of its own; one
+   * from MapWithAI is an OSM entity, whose shape is its dataset's graph's, so it's left alone.
+   * @param data - The data
+   */
+  protected override _trimData(data: AbstractData): void {
+    if (data instanceof GeoJSONData) {
+      data.geoms.trim();
+    }
+  }
+
+
+  /**
    * Whether a pass would gather a feature's data in the cull box (see `AbstractPixiLayer.cullLater`):
    * if any feature of its data reaches in (a road from MapWithAI is an OSM entity, whose shape is
    * its dataset's graph's, and one part), and a road's end while any road of its does, as a pass
@@ -304,8 +318,9 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 //this._uniforms.u_time = frame/10;
 
     const datasets = [...rapid.datasets.values()].filter(ds => rapid.enabledDatasetIDs.has(ds.id));   // (on the menu, and checked)
+    const view = viewport.visibleExtent();
     for (const ds of datasets) {
-      this._loadTiles(ds, viewZoom);
+      this._loadTiles(ds, viewZoom, view);
     }
 
     const extents = this._gatherExtents(frame, viewport);
@@ -318,14 +333,22 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
 
   /**
-   * Asks a dataset's service for the tiles of data that cover the view (on every frame).
+   * Asks a dataset's service for the tiles of data that cover the view (on every frame), or starts
+   * loading a dataset that Rapid loads itself, if the view reaches it (`RapidDataset.loadIfInView`).
+   * Neither happens while the map is zoomed out too far to show the data (see `render`).
    * @param ds - RapidDataset Object
    * @param viewZoom - The view's zoom
+   * @param view - The view, in WGS84 coordinates
    */
-  protected _loadTiles(ds: RapidDataset, viewZoom: number): void {
+  protected _loadTiles(ds: RapidDataset, viewZoom: number, view: Extent): void {
     const context = this.context;
+    if (!ds.serviceID) {
+      ds.loadIfInView(view);
+      return;
+    }
+
     const service = context.services[ds.serviceID] as any;  // 'mapwithai', 'esri', 'overture'
-    if (!ds.serviceID || !service?.started) return;
+    if (!service?.started) return;
 
     if (viewZoom >= 15) {  // avoid firing off too many API requests
       service.loadTiles(ds.id);
@@ -558,7 +581,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
     for (const d of data.lines) {
       // A line is drawn as its runs unless its one run is the line itself (one with its own data:
-      // see `LineRun.datum`). That includes a line trimmed to where it joins, a line the user has acted
+      // see `LineRun.datum`). That includes a line the user has acted
       // on part of (what's left of it), or all of it (no runs, so nothing is drawn).
       const result = conflation?.getResult(dataset, d);
       const runs = result?.runs;
@@ -692,6 +715,39 @@ export class PixiLayerRapid extends AbstractPixiLayer {
       }
 
       this.retainFeature(feature, frame);
+
+      // What the run's joins trim off its ends isn't added with it, so it's drawn like an already-mapped
+      // stretch, when the dataset shows those: all of the line can be seen then. It belongs to the run
+      // (it's in its range), so it selects the run. It gets no halo or glow of its own, though: those
+      // go around what accepting the run would add, and they end where the run joins.
+      if (!showMatched) continue;
+      const trimmedOffs = [run.trimmedStart, run.trimmedEnd];
+      for (let j = 0; j < trimmedOffs.length; j++) {
+        const coords = trimmedOffs[j];
+        if (!coords) continue;
+
+        const trimmedID = `${featureID}-trimmed${j}`;
+        let trimmed = this.features.get(trimmedID) as PixiFeatureLine | undefined;
+        if (!trimmed) {
+          trimmed = new PixiFeatureLine(this, trimmedID);
+        }
+
+        if (this._drawnFrom.get(trimmed) !== run) {
+          this._drawnFrom.set(trimmed, run);
+          const part = new GeometryPart(context);
+          part.setData({ type: 'LineString', coordinates: coords });
+          trimmed.geometry = part;
+          trimmed.data = run.datum ?? d;
+          trimmed.dirty = true;
+        }
+
+        if (trimmed.dirty) {
+          trimmed.style = this._lineStyle(colorNum, 'matched');
+          this.updateFeature(trimmed, frame, viewport, parentContainer);
+        }
+
+        this.retainFeature(trimmed, frame);
+      }
     }
   }
 

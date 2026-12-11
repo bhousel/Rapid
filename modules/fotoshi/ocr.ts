@@ -1,18 +1,22 @@
-import { formatOpeningHoursText } from './opening_hours.js';
+import { formatOpeningHoursText } from './opening_hours.ts';
 
 // The proxy has a 25s upstream deadline; also bound browser/network stalls.
 export const OCR_REQUEST_TIMEOUT_MS = 30_000;
 
 // The image element's transformed rectangle includes the viewer's pan/zoom.
 // object-fit contributes a second, centered content rectangle inside it.
-export function photoContentRect(rect, naturalWidth, naturalHeight, fit) {
+type ScreenPoint = { x: number; y: number };
+type PhotoRect = Pick<DOMRectReadOnly, 'left' | 'top' | 'width' | 'height'>;
+type Crop = [number, number, number, number];
+
+export function photoContentRect(rect: PhotoRect, naturalWidth: number, naturalHeight: number, fit: string) {
     const scale = (fit === 'contain' ? Math.min : Math.max)(rect.width / naturalWidth, rect.height / naturalHeight);
     const width = naturalWidth * scale;
     const height = naturalHeight * scale;
     return { left: rect.left + (rect.width - width) / 2, top: rect.top + (rect.height - height) / 2, width, height };
 }
 
-export function selectionBox(start, end, photo, frame) {
+export function selectionBox(start: ScreenPoint, end: ScreenPoint, photo: PhotoRect, frame: DOMRectReadOnly): Crop | null {
     const left = Math.max(Math.min(start.x, end.x), photo.left, frame.left);
     const top = Math.max(Math.min(start.y, end.y), photo.top, frame.top);
     const right = Math.min(Math.max(start.x, end.x), photo.left + photo.width, frame.right);
@@ -30,19 +34,23 @@ export const ocrLabels = {
     small: 'Select a larger area.', review: 'Check the text before using it.', clipboard: 'Select the text and copy it with your keyboard.'
 };
 
-export function mountPhotoOcr(stage, { getPhoto, endpoint, labels = ocrLabels }) {
+export function mountPhotoOcr(stage: HTMLElement, { getPhoto, endpoint, labels = ocrLabels }: {
+    getPhoto: () => { id: string } | null;
+    endpoint: string;
+    labels?: typeof ocrLabels;
+}) {
     let active = false;
-    let start = null;
-    let controller;
+    let start: ScreenPoint | null = null;
+    let controller: AbortController | null = null;
     let generation = 0;
-    const el = (tag, className, parent, text) => {
+    const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, parent: HTMLElement, text?: string) => {
         const node = document.createElement(tag);
         node.className = className;
         if (text) node.textContent = text;
         parent.appendChild(node);
         return node;
     };
-    const button = (parent, className, text, click) => {
+    const button = (parent: HTMLElement, className: string, text: string, click: () => void) => {
         const node = el('button', className, parent, text);
         node.type = 'button'; node.addEventListener('click', click); return node;
     };
@@ -65,7 +73,7 @@ export function mountPhotoOcr(stage, { getPhoto, endpoint, labels = ocrLabels })
         }
     }, true);
     document.addEventListener('pointerdown', event => {
-        if (active && !stage.closest('.fotoshi-wrapper').contains(event.target)) reset();
+        if (active && event.target instanceof Node && !stage.closest('.fotoshi-wrapper')?.contains(event.target)) reset();
     }, true);
     const layer = el('div', 'fotoshi-ocr-layer', stage);
     layer.hidden = true;
@@ -75,13 +83,13 @@ export function mountPhotoOcr(stage, { getPhoto, endpoint, labels = ocrLabels })
     hint.hidden = true;
     const instruction = el('span', '', hint, labels.select);
     instruction.setAttribute('role', 'status');
-    button(hint, '', labels.whole, () => read([0, 0, 1, 1]));
-    const panel = el('section', 'fotoshi-ocr-panel', stage.parentElement);
+    const wholeImage = button(hint, '', labels.whole, () => read([0, 0, 1, 1]));
+    const panel = el('section', 'fotoshi-ocr-panel', stage.parentElement!);
     stage.after(panel);
     panel.hidden = true;
     panel.setAttribute('aria-label', labels.result);
     const header = el('div', 'fotoshi-ocr-header', panel);
-    el('strong', '', header, labels.result);
+    const resultTitle = el('strong', '', header, labels.result);
     const close = button(header, 'fotoshi-ocr-dismiss', '', () => { reset(); toggle.focus(); });
     const closeIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     closeIcon.setAttribute('class', 'icon'); closeIcon.setAttribute('aria-hidden', 'true');
@@ -99,13 +107,13 @@ export function mountPhotoOcr(stage, { getPhoto, endpoint, labels = ocrLabels })
     const recovery = el('div', 'fotoshi-ocr-recovery', actions);
     const retry = button(recovery, 'fotoshi-ocr-icon-action', '', open);
     const formatting = el('div', 'fotoshi-ocr-formatting', actions);
-    const history = [];
+    const history: { value: string; start: number; end: number }[] = [];
     const format = button(formatting, 'fotoshi-ocr-format', labels.format, () => {
         const start = text.selectionStart;
         const end = text.selectionEnd;
         const selected = end > start;
         const result = formatOpeningHoursText(selected ? text.value.slice(start, end) : text.value);
-        if (result.error) { status.textContent = labels.format_failed; return; }
+        if ('error' in result) { status.textContent = labels.format_failed; return; }
         const before = { value: text.value, start, end };
         if (selected) text.setRangeText(result.value, start, end, 'select');
         else { text.value = result.value; text.setSelectionRange(0, 0); }
@@ -123,7 +131,7 @@ export function mountPhotoOcr(stage, { getPhoto, endpoint, labels = ocrLabels })
         text.focus(); text.setSelectionRange(before.start, before.end);
         status.textContent = labels.review; updateFormatting();
     });
-    function actionIcon(control, reference, label) {
+    function actionIcon(control: HTMLButtonElement, reference: string, label: string) {
         control.setAttribute('aria-label', label); control.setAttribute('title', label);
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('class', 'icon'); svg.setAttribute('aria-hidden', 'true');
@@ -133,7 +141,7 @@ export function mountPhotoOcr(stage, { getPhoto, endpoint, labels = ocrLabels })
     actionIcon(retry, '#fas-rotate', labels.retry);
     actionIcon(undo, '#rapid-icon-undo', labels.undo);
     function updateFormatting() {
-        format.disabled = text.hidden || !text.value.trim();
+        format.disabled = Boolean(text.hidden || !text.value.trim());
         format.title = labels.format;
         undo.disabled = !history.length;
     }
@@ -168,7 +176,7 @@ export function mountPhotoOcr(stage, { getPhoto, endpoint, labels = ocrLabels })
     }
     function open() {
         reset();
-        const image = stage.querySelector('.fotoshi-image');
+        const image = stage.querySelector<HTMLImageElement>('.fotoshi-image');
         if (!getPhoto() || !image?.naturalWidth) return;
         active = true; layer.hidden = false; hint.hidden = false;
         toggle.setAttribute('aria-pressed', 'true');
@@ -176,10 +184,11 @@ export function mountPhotoOcr(stage, { getPhoto, endpoint, labels = ocrLabels })
         instruction.textContent = labels.select;
     }
     function photoRect() {
-        const image = stage.querySelector('.fotoshi-image');
-        return photoContentRect(image.getBoundingClientRect(), image.naturalWidth, image.naturalHeight, getComputedStyle(image).objectFit);
+        const image = stage.querySelector<HTMLImageElement>('.fotoshi-image');
+        return photoContentRect(image!.getBoundingClientRect(), image!.naturalWidth, image!.naturalHeight, getComputedStyle(image!).objectFit);
     }
-    function draw(end) {
+    function draw(end: ScreenPoint) {
+        if (!start) return null;
         const frame = stage.getBoundingClientRect();
         const photo = photoRect();
         const box = selectionBox(start, end, photo, frame);
@@ -203,7 +212,7 @@ export function mountPhotoOcr(stage, { getPhoto, endpoint, labels = ocrLabels })
     layer.addEventListener('pointercancel', () => { start = null; rectangle.hidden = true; });
     layer.addEventListener('wheel', event => { event.preventDefault(); event.stopPropagation(); }, { passive: false });
 
-    async function read(box) {
+    async function read(box: Crop) {
         const photo = getPhoto();
         if (!photo) return;
         const oid = photo.id;
@@ -237,16 +246,16 @@ export function mountPhotoOcr(stage, { getPhoto, endpoint, labels = ocrLabels })
         }
     }
     // Refresh labels without replacing editable text, selection or undo history.
-    function updateLabels(next) {
-        const key = Object.keys(labels).find(key => labels[key] === status.textContent);
+    function updateLabels(next: typeof ocrLabels) {
+        const key = (Object.keys(labels) as (keyof typeof ocrLabels)[]).find(key => labels[key] === status.textContent);
         labels = next;
         if (key) status.textContent = labels[key];
-        for (const [control, label] of [[toggle, labels.read], [close, labels.close], [retry, labels.retry], [undo, labels.undo], [copy, labels.copy]]) {
+        for (const [control, label] of [[toggle, labels.read], [close, labels.close], [retry, labels.retry], [undo, labels.undo], [copy, labels.copy]] as const) {
             control.setAttribute('aria-label', label); control.setAttribute('title', label);
         }
         instruction.textContent = labels.select;
-        hint.querySelector('button').textContent = labels.whole;
-        header.querySelector('strong').textContent = labels.result;
+        wholeImage.textContent = labels.whole;
+        resultTitle.textContent = labels.result;
         panel.setAttribute('aria-label', labels.result);
         text.setAttribute('aria-label', labels.result);
         format.textContent = labels.format;

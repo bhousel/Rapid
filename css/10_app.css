@@ -315,9 +315,11 @@ ul.hide {
 .content {
   box-shadow: 0 0 30px 0 rgba(0, 0, 0, 0.25);
 }
-.loading {
-  background: url(img/loader_bg.gif);
-  background-size: 5px 5px;
+
+/* Spinners are drawn in CSS, not with images: a relative `url()` resolves against wherever the
+   stylesheet is served, which `context.assetPath` and `assetMap` can't change. */
+@keyframes loading-spin {
+  to { transform: rotate(360deg); }
 }
 
 
@@ -2461,9 +2463,16 @@ button.raw-tag-option svg.icon {
 .tag-reference-loading {
   background-color: #f5f5f5;
 }
+/* The icon turns into a spinner */
 .tag-reference-loading .icon {
-  background-image: url(img/mini-loader.gif);
-  background-position: 0 0;
+  border: 2px solid rgba(0, 0, 0, 0.15);
+  border-top-color: #333;
+  border-radius: 50%;
+  box-sizing: border-box;
+  animation: loading-spin 0.8s linear infinite;
+}
+.tag-reference-loading .icon use {
+  visibility: hidden;
 }
 
 .tag-reference-body {
@@ -4295,6 +4304,11 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
   z-index: 10;
   pointer-events: none;
   overflow: hidden;
+  margin-right: 40px;  /* avoid map-controls */
+}
+.ideditor[dir='rtl'] .info-cards {
+  margin-right: unset;
+  margin-left: 40px;
 }
 
 .card-container h1,
@@ -4397,6 +4411,9 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
 .card-content-location .location-info {
   margin-top: 10px;
 }
+.card-content-measurement .measurement-heading {
+  overflow-wrap: anywhere;   /* a dataset feature's id is long, with no spaces to wrap at */
+}
 
 /* Rendering card: a chart of recent frames, then rows of times (with bars) and text */
 .card-content-rendering .rendering-chart {
@@ -4456,6 +4473,75 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
 }
 .card-content-rendering .rendering-bar-fill.over {
   background: #ff5555;
+}
+
+/* Debugging card: a radio button for each debug view, then a legend for the one that's on */
+.card-content-debugging .debugging-views label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.card-content-debugging .debugging-views li span:not(.localized-text),
+.card-content-debugging .debugging-legend li span:not(.localized-text) {
+  margin: 0;
+  white-space: normal;
+}
+.card-content-debugging .debugging-legend {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+}
+.card-content-debugging .debugging-legend h4 {
+  margin: 6px 0 4px 0;
+  font-weight: bold;
+}
+.card-content-debugging .debugging-legend-item {   /* the swatches in a column 16px wide, so the labels line up */
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  align-items: center;
+  column-gap: 8px;
+  margin-bottom: 4px;
+}
+.card-content-debugging .debugging-swatch {
+  justify-self: center;
+  box-sizing: border-box;
+}
+.card-content-debugging .debugging-swatch-dot {    /* a marker, like the map's small circles */
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid #444;
+}
+.card-content-debugging .debugging-swatch-circle { /* a translucent disc */
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+.card-content-debugging .debugging-swatch-line {   /* a translucent line */
+  width: 16px;
+  height: 3px;
+}
+.card-content-debugging .debugging-swatch-square { /* a marker, like the map's squares */
+  width: 12px;
+  height: 12px;
+  border: 2px solid #444;
+}
+.card-content-debugging .debugging-swatch-chip {   /* a color */
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+.card-content-debugging .debugging-swatch-box {    /* a translucent box */
+  width: 16px;
+  height: 12px;
+}
+.card-content-debugging .debugging-swatch-ring {   /* a circle's edge */
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  background-color: transparent !important;
 }
 
 
@@ -4885,6 +4971,15 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
 
 .loading-modal {
   text-align: center;
+}
+.startup-error .modal-section p {
+  padding-bottom: 10px;
+}
+.startup-error .startup-error-detail {
+  font-family: monospace;
+  font-size: 12px;
+  color: #666;
+  overflow-wrap: anywhere;
 }
 .modal-actions {
   display: flex;
@@ -6075,12 +6170,32 @@ inset reserves space around it to allow the user plenty of space to resize.
 }
 
 
+/* A spinner under the photo, seen until the photo covers it */
+.osc-wrapper,
+.panoramax-image-frame {
+  isolation: isolate;  /* so the spinner's z-index puts it above the black background, and below the photo */
+}
+.osc-wrapper::before,
+.panoramax-image-frame::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 32px;
+  height: 32px;
+  margin: -16px 0 0 -16px;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  border-radius: 50%;
+  box-sizing: border-box;
+  z-index: -1;
+  animation: loading-spin 0.8s linear infinite;
+}
+
+
 /* Kartaview (OpenStreetCam) viewer */
 .osc-wrapper {
   background-color: #000;
-  background-image: url(img/loader-black.gif);
-  background-position: center;
-  background-repeat: no-repeat;
 }
 
 .osc-image-wrap {
@@ -6093,4 +6208,33 @@ inset reserves space around it to allow the user plenty of space to resize.
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+
+/* Panoramax viewer
+   A flat photo is an image you can drag and zoom, like KartaView's; a 360° photo is in Pannellum. */
+.panoramax-wrapper {
+  background-color: #000;
+}
+
+.panoramax-image-frame,
+.panoramax-pano {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.panoramax-image-wrap {
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
+}
+
+.panoramax-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.panoramax-wrapper .pnlm-ui {
+  margin: 10px;
 }

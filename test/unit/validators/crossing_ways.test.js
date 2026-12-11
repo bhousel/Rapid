@@ -688,4 +688,160 @@ describe('validateCrossingWays', () => {
     }
   });
 
+
+  describe('the fix that connects a path to the road it crosses', () => {
+    // A road running north along lon 0, and a path from west to east along lat 0.
+    // The road can have a node `nx` a little north of where they cross (about 1.1 m for each 0.00001°).
+    function roadAndPath(pathTags, roadTags = { highway: 'residential' }, nx = null) {
+      const roadNodes = [new Rapid.OsmNode(context, { id: 'n1', loc: [0, -0.001] })];
+      if (nx) roadNodes.push(new Rapid.OsmNode(context, { id: 'nx', loc: [0, nx.lat], tags: nx.tags }));
+      roadNodes.push(new Rapid.OsmNode(context, { id: 'n2', loc: [0, 0.001] }));
+      load([
+        ...roadNodes,
+        new Rapid.OsmWay(context, { id: 'w1', nodes: roadNodes.map(n => n.id), tags: roadTags }),
+        new Rapid.OsmNode(context, { id: 'n3', loc: [-0.001, 0] }),
+        new Rapid.OsmNode(context, { id: 'n4', loc: [0.001, 0] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n4'], tags: pathTags })
+      ]);
+    }
+
+    // Applies the autofix of the one crossing, and returns the node that connects the two ways
+    function connect(checkCrossingWays = validator) {
+      const editor = context.systems.editor;
+      const issue = checkCrossingWays(graph.entity('w2'), graph).issues[0];
+      assert.isOk(issue?.autoArgs);
+      editor.perform(issue.autoArgs[0]);
+      graph = editor.staging.graph;
+
+      const shared = graph.entity('w2').nodes.filter(nodeID => graph.entity('w1').nodes.includes(nodeID));
+      assert.lengthOf(shared, 1);
+      return graph.entity(shared[0]);
+    }
+
+    const SIDEWALK = { highway: 'footway', footway: 'sidewalk' };
+    const CROSSING = { highway: 'footway', footway: 'crossing' };
+    const MARKED = { highway: 'crossing', crossing: 'marked' };
+
+    it('makes a crossing node where a path crosses a street', () => {
+      roadAndPath(SIDEWALK);
+      assert.strictEqual(connect().tags.highway, 'crossing');
+    });
+
+    it('makes a plain node where a path crosses a service road', () => {
+      roadAndPath(SIDEWALK, { highway: 'service' });
+      assert.deepEqual(connect().tags, {});
+    });
+
+    it('makes a crossing node where a path that\'s mapped as a crossing crosses a service road', () => {
+      roadAndPath(CROSSING, { highway: 'service' });
+      assert.strictEqual(connect().tags.highway, 'crossing');
+    });
+
+    it('gives a new node the crossing tags of a way that\'s mapped as a crossing', () => {
+      roadAndPath({ ...CROSSING, crossing: 'marked', 'crossing:markings': 'zebra' });
+      const node = connect();
+      assert.strictEqual(node.tags.crossing, 'marked');
+      assert.strictEqual(node.tags['crossing:markings'], 'zebra');
+    });
+
+    it('reuses a crossing node a few meters along the road, if no path goes through it yet', () => {
+      roadAndPath(CROSSING, undefined, { lat: 0.00002, tags: MARKED });   // about 2.2 m north
+
+      const node = connect();
+      assert.strictEqual(node.id, 'nx');
+      assert.deepEqual(graph.entity('w1').nodes, ['n1', 'nx', 'n2']);   // the crossing is mapped once
+      assert.deepEqual(node.loc, [0, 0]);                               // where the path crosses
+    });
+
+    it('keeps what a reused node says about the crossing, and gives it to a way that says nothing', () => {
+      roadAndPath(CROSSING, undefined, { lat: 0.00002, tags: { ...MARKED, tactile_paving: 'yes' } });
+
+      const node = connect();
+      assert.strictEqual(node.tags.crossing, 'marked');
+      assert.strictEqual(node.tags.tactile_paving, 'yes');
+      assert.strictEqual(graph.entity('w2').tags.crossing, 'marked');
+    });
+
+    it('overwrites neither when the way and a reused node both say what the crossing is', () => {
+      roadAndPath({ ...CROSSING, crossing: 'unmarked' }, undefined, { lat: 0.000005, tags: MARKED });   // about 0.5 m north
+
+      const node = connect();
+      assert.strictEqual(node.id, 'nx');
+      assert.strictEqual(node.tags.crossing, 'marked');
+      assert.strictEqual(graph.entity('w2').tags.crossing, 'unmarked');
+    });
+
+    it('doesn\'t reuse a crossing node that\'s farther along the road than a crossing is wide', () => {
+      roadAndPath(CROSSING, undefined, { lat: 0.00005, tags: MARKED });   // about 5.5 m north
+
+      const node = connect();
+      assert.notStrictEqual(node.id, 'nx');
+      assert.lengthOf(graph.entity('w1').nodes, 4);
+      assert.deepEqual(graph.entity('nx').loc, [0, 0.00005]);
+    });
+
+    it('doesn\'t move a crossing node that a path goes through already', () => {
+      roadAndPath(CROSSING, undefined, { lat: 0.00002, tags: MARKED });
+      load([
+        new Rapid.OsmNode(context, { id: 'n5', loc: [-0.001, 0.00002] }),
+        new Rapid.OsmWay(context, { id: 'w3', nodes: ['n5', 'nx'], tags: CROSSING })
+      ]);
+
+      const node = connect();
+      assert.notStrictEqual(node.id, 'nx');
+      assert.deepEqual(graph.entity('nx').loc, [0, 0.00002]);
+    });
+
+    it('doesn\'t reuse a node that isn\'t a crossing from that far', () => {
+      roadAndPath(CROSSING, undefined, { lat: 0.00002, tags: {} });
+
+      const node = connect();
+      assert.notStrictEqual(node.id, 'nx');
+      assert.lengthOf(graph.entity('w1').nodes, 4);
+    });
+
+    it('doesn\'t reuse nodes in a way that makes two ways share a segment', () => {
+      // Two footways leave the junction `s` heading east, 11 cm apart after 2.2 m (at `l2` and
+      // `a2`), and cross just after: `w1` turns south, `w2` north. Both of their nodes there are
+      // within 0.75 m of the crossing, but merged into one, both ways would run from `s` to it.
+      const FOOTWAY = { highway: 'footway' };
+      load([
+        new Rapid.OsmNode(context, { id: 's', loc: [0, 0] }),
+        new Rapid.OsmNode(context, { id: 'l2', loc: [0.00002, 0.0000005] }),
+        new Rapid.OsmNode(context, { id: 'l3', loc: [0.0005, -0.0003] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['s', 'l2', 'l3'], tags: FOOTWAY }),
+        new Rapid.OsmNode(context, { id: 'a2', loc: [0.00002, -0.0000005] }),
+        new Rapid.OsmNode(context, { id: 'a3', loc: [0.0005, 0.0003] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['s', 'a2', 'a3'], tags: FOOTWAY })
+      ]);
+      const issue = validator(graph.entity('w2'), graph).issues.find(i => i.entityIds.includes('w1'));
+      assert.isOk(issue?.autoArgs);
+      const result = issue.autoArgs[0](new Rapid.Graph(graph));
+
+      const w1 = result.entity('w1');
+      const w2 = result.entity('w2');
+      const shared = w1.nodes.filter(nodeID => w2.nodes.includes(nodeID) && nodeID !== 's');
+      assert.lengthOf(shared, 1, 'they are connected where they cross');
+      for (let i = 1; i < w1.nodes.length; i++) {
+        assert.isFalse(w2.isAdjacent(w1.nodes[i - 1], w1.nodes[i]), `${w1.nodes[i - 1]} to ${w1.nodes[i]} is in both`);
+      }
+    });
+
+    it('reuses any node from as far as the mergeDist option says', () => {
+      roadAndPath(CROSSING, undefined, { lat: 0.00002, tags: {} });   // about 2.2 m north
+
+      const node = connect(Rapid.validateCrossingWays(context, { mergeDist: 3 }));
+      assert.strictEqual(node.id, 'nx');
+      assert.deepEqual(graph.entity('w1').nodes, ['n1', 'nx', 'n2']);
+    });
+
+    it('reuses a crossing node from only as far as the crossingDist option says', () => {
+      roadAndPath(CROSSING, undefined, { lat: 0.00002, tags: MARKED });   // about 2.2 m north: reused by default
+
+      const node = connect(Rapid.validateCrossingWays(context, { crossingDist: 1 }));
+      assert.notStrictEqual(node.id, 'nx');
+      assert.lengthOf(graph.entity('w1').nodes, 4);
+    });
+  });
+
 });

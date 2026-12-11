@@ -2,6 +2,137 @@
 
 Newest first, by month. Details live in git history and the design docs; these are breadcrumbs.
 
+## December 2026
+
+- **pre.5** (Dec 7) — the version is 3.0.0-pre.5, for TDEI's staging. A new e2e test accepts one
+  piece and ignores another, reloads, restores the session, and checks both stay acted on (it found
+  two things: restoring logged an `AbortError` from the validation queue that the reset cancelled,
+  and the base versions were asked for in whatever order the map had them, so the recording missed).
+  Saved conflation rules lose the `nearDist`/`nearAngle` that nothing reads since Oct 26.
+
+The rest, to Dec 5, was PR #19 (`conflation-followups`, merged Dec 5).
+
+- **Conflation, made simpler** (Dec 5, a sharpen pass) — a node's world coordinates come from
+  `node.worldCoord()` in 34 places (lasso, actions, validators, conflation) instead of building its
+  `Geometry`; the accept action reads a piece's joins from its props (`getJoins` and `LineJoins` are
+  gone); the debug layer's bar and area links are gone; small duplicates went. Words settled, in
+  "Words" in `design/conflation-system.md`: sample (not box), trim (not cut off), piece
+  (`ConflationPieceProps`, `_makePieces`), `_meetsSide` / `_tagsAgree`. Coverage boxes are gone
+  (`GeometryPart.computeCoverage`, `geomCoverageBoxes`): a line is sampled with `geomSamplesAlong`,
+  and has no candidates (its samples say what matched). The end-join rules are in `lib/end_join.ts`
+  once (`END_JOIN_METERS`, `mayJoinEnd`, `STUB_METERS`, `END_AT_METERS`), for the conflation's
+  short-line check and the almost junction validator; the check gained the validator's level test.
+  No score (it decided nothing): an area has `covered`, and a candidate is `{ entityID, distance,
+  overlap, coord }`. The design doc is split: how it works now in `conflation-system.md` (1,450 lines,
+  from 2,040), and the measurements and history in `conflation-system-log.md`. The accept-chain replay on 336 lines around
+  Albany is the same, line for line, before and after. The rest is in `backlog/conflation.md`,
+  "Conflation: simpler".
+- **Big datasets and startup don't freeze Rapid** (Dec 4) — a 448 MB file of 440,099 buildings
+  froze Rapid for 8.5 s at every startup. `featureKey` only hashes when it must, data just parsed
+  is adopted instead of copied (`GeoJSONData`/`MarkerData` take `adopt`, as OSM entities did), and
+  `RapidDataset` makes the features in scheduler slices, so they stream in; the Add Dataset screen
+  shows a progress bar and Cancel stops the load. At startup, the dev build no longer loads Spector
+  (a 1 s GLSL parser) until its panel opens, NSI's setup runs as five idle tasks instead of one of
+  1.5 s, and the preset search index is built in idle slices (or on the first search) instead of
+  after every schema merge. Design: "Load makes the features a slice at a time" in
+  `design/dataset-flow.md`.
+- **A dataset's ID field is picked when it's added, and doesn't change** (Dec 4) — the first of the
+  usual names (`OBJECTID`, `FID`, `id`, …) that each of the first 1,000 features has, with a value of
+  its own. It's the dataset's own `idField` now, not the data mapping's `isID` row, which only shows
+  it. So adding a file loads it once (it used to hash every feature, then load again when the user
+  chose the ID), and what the user accepted or ignored can't be orphaned by a change of ID. Design:
+  "Decided: the ID field doesn't change" in `design/rapid-system.md`.
+- **A GeoJSON file is read as a stream, in a worker** (Dec 4) — `GeoJSONStreamSplitter` splits it
+  into batches of features as its bytes are read, so there's no parse freeze and no 512 MB limit (an
+  896 MB file loads). The worker transfers each batch's bytes; parsing posted objects on the main
+  thread was slower than parsing the whole file there. `WorkerSystem.dispatch` takes an `affinity`
+  key, so a stream's requests all go to the worker that holds it. The Add Dataset bar fills by the
+  bytes read. Design: "A GeoJSON file is read as a stream, in a worker" in `design/dataset-flow.md`.
+- **A geometry's frames are made when they're read, and a dataset's are dropped out of view** (Dec 4)
+  — a LineString's or Polygon's part makes only its world extent with it, so the county's 440,096
+  buildings take 826 MB instead of 1.13 GB. What drawing and matching computed (+2.2 KB a building)
+  used to stay forever; now `PixiLayerRapid` trims a feature's geometry once the layer has forgotten
+  it. Design: "Memory" in `design/dataset-flow.md`.
+- **A dataset loads only where the map shows it** (Dec 4) — a dataset that Rapid loads itself loads
+  once it's enabled, the map is zoomed in to z12, and the view reaches its extent
+  (`RapidDataset.loadIfInView`, from `PixiLayerRapid`), instead of every custom dataset at startup. A
+  load learns the extent, and a custom dataset saves it. At Lansdale, Albany's datasets don't load.
+  Design: `design/rapid-system.md` (Decisions).
+- **A dataset's features keep their coordinates once, and share repeated values** (Dec 4) — a
+  `compact` `GeoJSONData` keeps its GeoJSON without the geometry, and makes it from its `Geometry` when
+  asked; a load keeps one string for each repeated property value. The county's buildings take 525 MB,
+  from 1.13 GB that morning (about 1.2 KB a building, from 2.6 KB).
+- **A lost startup request is tried again, and a failed startup says so** (Dec 4) — an asset request
+  that times out, loses its connection or gets a 5xx is tried again after 2 s and 5 s; a timeout
+  rejects with `FetchTimeoutError` (still an `AbortError`) so `AssetSystem` can tell it from a cancel.
+  If startup still fails, `UiSystem.showStartupError` shows a message with a Try again button (the
+  page was left blank). From the Surface, Nov 27. Design: `design/network-system.md`.
+
+- **Points are matched** (Dec 3, rollout step 8) — four default rules: an address is mapped if OSM
+  has the same number and street within 50 m, on a node or an area; anything else if OSM has the
+  same kind within 3 m, or an area of that kind around it. Most point datasets in the catalog are
+  addresses (33). On 2,191 addresses in five US cities, 98.6% of those OSM has are within 20 m. A
+  `sameKeys` value that's a list (`9;11;13`, common on Boston's buildings) agrees with any item. A
+  closed way's change now makes everything in its box stale (a building that gets an address).
+  Design: "Points" in `design/conflation-system.md`.
+- **Buildings are matched** (Dec 3, rollout step 8) — a dataset's building is already mapped when
+  OSM's buildings cover at least half of it (`ConflationRule.minOverlap`, measured with Clipper2 in
+  `modules/geo/overlap.ts`). The default rule asks for `building` on both sides; `building:part`
+  and other areas don't match. Measuring the share of the smaller area, as first planned, called 13
+  of 1,943 Bellevue buildings mapped because OSM had a shed inside them; the share of the source
+  doesn't. A threshold from 0.3 to 0.6 makes a difference of 19 buildings. The Match table has an
+  Overlap (%) column. Design: "Areas (buildings)" in `design/conflation-system.md`.
+
+- **Validators wait for a tile's data to be merged, not only downloaded** (Dec 3) — the six that
+  give up where the map isn't loaded asked `OsmService.isDataLoaded`, which is true when a tile's
+  request completes, a while before its data is merged a slice at a time. They ask
+  `EditSystem.isDataMergedAt` now, like conflation and the operations, and `ValidationSystem`
+  validates a tile's data once all of it is merged (`tilemerged`), not slice by slice: otherwise an
+  entity of an early slice would keep an empty result. Loading a view of Albany: the same 76 issues
+  as before, and the same number of validations (about 25,000; on the M4 validation ran after the
+  merges anyway).
+
+- **The validators join an accepted line** (Dec 2, `design/conflation-system.md`, "Joining" and
+  "Joining, what's next") — a dataset has two switches, `joinEnds` and `joinCrossings`, and says
+  nothing about what may connect to what. Where a line crosses a way, the crossing ways validator's
+  fix makes the node (a crossing tag where a path crosses a street, a nearby node reused, bridges
+  left alone). Its ends are joined by the almost junction validator's fix, which now finds what an
+  end connects to with the conflation's own finder, moved to `lib/end_join.ts` (`findEndJoin`): 3 m
+  all around, a node before a new one, not a way the line runs along, a trim of what goes past,
+  and only the nearer end of a short way at a spot both ends reach. That's the validator mappers
+  see too: looking straight ahead (from iD) is gone. Accepting passes `sameKind` (a path joins
+  paths, a road joins roads). On 349 lines accepted one after another: the same lines arrive whole
+  as when the conflation joined the ends, and the issues left went from 197 (no crossing joins) to
+  98. On the way: a table of join rules per dataset was built and removed the same day (its
+  crossing rows filtered nothing), and the conflation's end joins went with step 4: a run has a
+  join only where it was cut. The crossing ways fix no longer reuses nodes so that two ways share a
+  segment, and "a path" and "a road" are kinds, not networks (Bryan: "network" means a route in OSM; the
+  lists are `endJoinKind` in `lib/end_join.ts` since Dec 5).
+- **Validators take options** (Dec 2, `design/validation-system.md`, "Options") —
+  `validateX(context, options?)`, plain data, fixed when the validator is made. `almost_junction`
+  (`reachDist`, `sameKind`), `close_nodes`, `crossing_ways`, `unsquare_way` (the user's threshold,
+  which `ValidationSystem` now passes in, and makes the validator again when it changes),
+  `y_shaped_connection`. A contract for validators (detect / present / fix, for PR #5's
+  registration and for workers) is in the backlog.
+- **The Dataset Settings screen is a flow chart** (Dec 2, from Bryan's mockup;
+  `design/dataset-flow.md`, "The settings screen follows the flow") — boxes Source → Transform →
+  Match → Filter → Accept, one panel at a time under them, each with help text, and one component
+  per part. Source became a box because the details above the chart left 157 px for the panel in a
+  720 px window. The Match table edits a side's conditions as text (`PropMatcher.conditionsToText`).
+- **Matching, from the accept-chain stress test and real lines around Albany** (Nov 30 to Dec 1,
+  `design/conflation-system.md`, "Accepting and joining") — the default rule needs the same
+  `highway` and the same kind of thing (`samePreset`, from the presets); a target is the same where
+  it's beside the line, and a sample looks across the segment it's on; a way doesn't reach past its
+  own end; a short connector that passes one junction is that junction; at a cut, a junction of the
+  matched way comes before a new node. `bun run accept-chain` accepts a few hundred lines in a row
+  and counts what each change does (95% of 350 lines arrive whole, from 42%).
+- **What matching costs** (Dec 1) — only the results near a change are worked out again (a grid of
+  27 m cells), and a line isn't matched until its tiles are merged into the editor
+  (`EditSystem.isDataMergedAt`). An edit at zoom 16.6 went from 283 ms of matching on a Surface to 4.
+- **Poweruser features need poweruser mode, and autoconnect is retired** (Dec 1 and 2) —
+  autoconnect was running for everyone. It's gone now: the accept action's joins apply to every
+  dataset by its switches, matched or not, so MapWithAI's roads and unmatched files get them too.
+
 ## November 2026
 
 - **Rapid on weak hardware** (Nov 28 2026, PR #15, `graphics-system-log.md` section 22) — measured on
@@ -106,7 +237,7 @@ Newest first, by month. Details live in git history and the design docs; these a
 - **pre.4 release check** (Nov 10 2026, agency sidewalk and crossing data) — accept with joins,
   autoconnect, undo/redo, Autofix All, panning while editing, backup restore and a faked upload conflict
   all passed, plus ~220 random UI steps with invariant checks. Its one bug (matched Rapid lines taking
-  the pointer in draw mode) became the scene work; the rest is in `backlog.md`.
+  the pointer in draw mode) became the scene work; the rest is in `backlog/rendering.md`.
 
 - **The scene stacks by spatial ID, and a mode says what the pointer can reach** (Nov 11 2026, `design/scene.md`) — every layer draws under `<group>/<spatialID>` (`basemap/osm/lines/<level>`, `points/<dataset>`, `qa/<layer>`), never straight into a group, and `AbstractMode.interactiveSpatialIDs` (`['osm']` for draw, add-point and drag-node) has the scene skip the other subtrees. Fixes drawing not connecting to the OSM line under an already-mapped Rapid line, a photo marker or a QA item (pre.4 release check). Checked live on agency sidewalk data: 22 of 22 OSM midpoints hit in draw mode (was 39 of 50), browse unchanged. See `decisions/rendering.md`.
 - **A data ID's first part is its `spatialID`** (Nov 10 2026, `design/data-ids.md` Terms) — the data prop `namespace` is now `spatialID`, like the `SpatialID` type, `SpatialSystem`'s parameters and `RapidDataset.spatialID` (Bryan found "namespace" confusing: it's the spatial cache's ID, or a resolver's for OSM and vector tiles). Code, tests and docs; data IDs themselves didn't change.
@@ -174,7 +305,7 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 - **TypeScript conversion of `modules/` complete** — every folder is TS. Only the entry points (`index.js`, `main_dev.js`, `main_prod.js`, `headless.js`) and the 2 quarantined React-demo `ui/sections/*.jsx` remain JS.
 - **`DatabaseSystem` + `DragAndDropSystem`** (facebook/Rapid#1078, `design/database-system.md`, `design/draganddrop-system.md`) — an IndexedDB store (`idb`) with a manifest-driven schema; edit backups go to IndexedDB, `UiRestore` lists sessions, and a heartbeat keeps tabs from offering each other's live sessions; files are stored as Blobs; drops go through a claim-based registry.
-- **`KeyboardSystem`** (`design/keyboard-system.md`) — `utilKeybinding` became a system with named scopes that can be turned on and off; one callback per key event across all scopes, matching on `event.key` only. Remapping phases 2–3 are in `backlog.md`.
+- **`KeyboardSystem`** (`design/keyboard-system.md`) — `utilKeybinding` became a system with named scopes that can be turned on and off; one callback per key event across all scopes, matching on `event.key` only. Remapping phases 2–3 are in `backlog/editing.md`.
 - **Operations are `ThingOperation` classes** — 17 factories became `AbstractOperation` subclasses with `run()` and an `operations.available` registry. See `decisions/architecture.md`.
 - **UI rerender guards** — listeners call zero-arg wrappers, so an event's arguments can't be taken for a parent selection.
 

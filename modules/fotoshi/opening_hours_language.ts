@@ -10,7 +10,7 @@ export const extraDayAliases = [
     'domenica dom 日曜日 日曜 日 일요일 일 pazar paz vasárnap v niedziela niedz neděle ne nedeľa воскресенье вс неділя нд неделя nedjelja ned nedelja'
 ];
 
-export function normalizeHoursText(input) {
+export function normalizeHoursText(input: string) {
     return input.normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')
         .toLowerCase().replace(/ı/g, 'i').replace(/ł/g, 'l').replace(/ø/g, 'o')
         .replace(/[’ʼ]/g, '\'').replace(/[–—−~〜～]/g, '-').replace(/\u00a0/g, ' ').trim();
@@ -20,10 +20,10 @@ const heading = /^(?:opening hours|horario(?: de apertura| de funcionamento)?|ho
 const closed = /(?<![\p{L}])(?:closed|off|ferme|fechad[oa]|cerrad[oa]|geschlossen|stengt|chiuso|chiusa|chiusi|kapali|zarva|nieczynne|zamkniete|zavreno|zatvorene|закрыто|выходнои|зачинено|вихіднии|затворено|zatvoreno|zaprto)(?![\p{L}])|定休日|休業|休み|휴무일|휴무/gu;
 const daily = /^(?:daily|every day|tous les jours|todos os dias|todos los dias|taglich|jeden tag|alle dager|tutti i giorni|毎日|매일|her gun|minden nap|codziennie|denne|ежедневно|щодня|всеки ден|svaki dan|vsak dan)(?=\s|\d|$)/u;
 
-export function isHoursHeading(line) { return heading.test(line) && !line.replace(heading, ''); }
-export function isAlwaysOpen(line) { return /^(?:24\s*\/\s*7|open 24 hours(?: daily)?|24時間営業|24시간\s*영업)$/.test(line); }
+export function isHoursHeading(line: string) { return heading.test(line) && !line.replace(heading, ''); }
+export function isAlwaysOpen(line: string) { return /^(?:24\s*\/\s*7|open 24 hours(?: daily)?|24時間営業|24시간\s*영업)$/.test(line); }
 
-export function hasHoursCondition(line) {
+export function hasHoursCondition(line: string) {
     const nativeRange = line.match(/(\d{1,2})\s*[時시](?:\s*\d{1,2}\s*[分분]|半)?\s*-\s*(\d{1,2})\s*[時시]/u);
     if (nativeRange && !/午前|午後|오전|오후/u.test(line) &&
         Number(nativeRange[1]) <= 12 && Number(nativeRange[2]) <= 12 && Number(nativeRange[2]) < Number(nativeRange[1])) return true;
@@ -31,7 +31,7 @@ export function hasHoursCondition(line) {
     return /(?<![\p{L}])(?:except|holidays?|seasonal|summer|winter|appointment|feriados?|saison|feiertag|sauf|feries|vacances|rendez-vous|ete|hiver|festiv\p{L}*|esclus\p{L}*|su appuntamento|bayram\p{L}*|randevu\p{L}*|unnep\p{L}*|kivetel\p{L}*|swiet\p{L}*|svatk\p{L}*|sviatk\p{L}*|празд\p{L}*|свят\p{L}*|празн\p{L}*|praznik\p{L}*)(?![\p{L}])|^(?:ph|sh)\b|on request|祝|第|隔週|予約|不定休|공휴일|격주|째|예약|휴게|점심|(?<![\p{L}])(?:break|pausa|pauza|szunet)(?![\p{L}])/u.test(line);
 }
 
-export function normalizeScheduleLine(input) {
+export function normalizeScheduleLine(input: string) {
     let line = normalizeHoursText(input);
     if (isAlwaysOpen(line)) return '24/7';
     line = line.replace(heading, '')

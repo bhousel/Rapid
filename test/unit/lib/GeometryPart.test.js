@@ -290,6 +290,69 @@ describe('GeometryPart', () => {
   });
 
 
+  describe('frames made when first read', () => {
+    const building = {
+      type: 'Polygon',
+      coordinates: [[ [-75.281, 40.246], [-75.2805, 40.246], [-75.2805, 40.2464], [-75.281, 40.2464], [-75.281, 40.246] ], [ [-75.2808, 40.2461], [-75.2807, 40.2461], [-75.2807, 40.2462], [-75.2808, 40.2461] ]]
+    };
+
+    it('makes only the world extent with the part, the same as the world frame\'s', () => {
+      const part = new Rapid.GeometryPart(context);
+      part.setData(building);
+      assert.isNull(part._world);
+      assert.isNull(part._local);
+
+      // the extent of the outer ring's projected coordinates
+      const projected = building.coordinates[0].map(loc => Rapid.sdk.projWgs84ToWorld(loc));
+      const xs = projected.map(p => p[0]);
+      const ys = projected.map(p => p[1]);
+      assert.deepEqual(part.worldExtent.min, [Math.min(...xs), Math.min(...ys)]);
+      assert.deepEqual(part.worldExtent.max, [Math.max(...xs), Math.max(...ys)]);
+
+      assert.strictEqual(part.world.extent, part.worldExtent);
+      assert.isOk(part._world);
+      assert.isOk(part._local);
+      assert.deepEqual(part.world.flat[0].slice(0, 2), projected[0]);
+    });
+
+    it('a Geometry is made without making its parts\' frames', () => {
+      const geoms = new Rapid.Geometry(context);
+      geoms.setData({ type: 'Feature', properties: {}, geometry: building });
+      assert.isNull(geoms.parts[0]._world);
+      assert.isOk(geoms.world.extent.equals(geoms.parts[0].worldExtent));
+    });
+
+    it('forgets the frames and what came from them when trimmed, and makes the same again', () => {
+      const part = new Rapid.GeometryPart(context);
+      part.setData(building);
+      const world = part.world;
+      const flat = part.local.flat;
+      const poi = part.world.poi;
+      const surround = part.local.surround;
+
+      part.trim();
+      assert.isNull(part._world);
+      assert.isNull(part._local);
+      assert.strictEqual(world.poi, poi);   // (a frame that was handed out is left as it was)
+
+      assert.notStrictEqual(part.world, world);
+      assert.deepEqual(part.local.flat, flat);
+      assert.deepEqual(part.world.poi, poi);
+      assert.deepEqual(part.local.surround, surround);
+      assert.strictEqual(part.worldExtent, world.extent);   // (the extent stays)
+    });
+
+    it('a point\'s frames are made with it, and trimming leaves them', () => {
+      const part = new Rapid.GeometryPart(context);
+      part.setData({ type: 'Point', coordinates: [-75.28, 40.24] });
+      const world = part._world;
+      assert.isOk(world);
+      part.trim();
+      assert.strictEqual(part.world, world);
+    });
+  });
+
+
   describe('lazy derived products', () => {
     const square = {
       type: 'Polygon',
@@ -456,103 +519,6 @@ describe('GeometryPart', () => {
       assert.strictEqual(clone.world.area, area);
       assert.deepEqual(clone.world.hull, hull);
       assert.notStrictEqual(clone.world.hull, hull);   // independent arrays
-    });
-  });
-
-
-  describe('computeCoverage', () => {
-    const point = { type: 'Point', coordinates: [0, 0] };
-    const line = { type: 'LineString', coordinates: [[0, 0], [0.001, 0], [0.001, 0.001]] };
-    const square = {
-      type: 'Polygon',
-      coordinates: [[ [-0.001, -0.001], [0.001, -0.001], [0.001, 0.001], [-0.001, 0.001], [-0.001, -0.001] ]]
-    };
-
-    it('returns an empty array when there is no data', () => {
-      const part = new Rapid.GeometryPart(context);
-      assert.deepEqual(part.computeCoverage(2), []);
-    });
-
-    it('returns an empty array for a non-positive radius', () => {
-      const part = new Rapid.GeometryPart(context);
-      part.setData(line);
-      assert.deepEqual(part.computeCoverage(0), []);
-      assert.deepEqual(part.computeCoverage(-1), []);
-    });
-
-    it('covers a Point with one box centered on it, sized in meters', () => {
-      const part = new Rapid.GeometryPart(context);
-      part.setData(point);
-      const r = Rapid.geoMetersToWorld(2, 0);
-
-      const boxes = part.computeCoverage(2);
-      assert.lengthOf(boxes, 1);
-      assert.deepEqual(boxes[0].coord, part.world.coords);
-      assert.closeTo(boxes[0].maxX - boxes[0].minX, 2 * r, 1e-9);
-      assert.closeTo(boxes[0].maxY - boxes[0].minY, 2 * r, 1e-9);
-    });
-
-    it('covers a LineString with a chain of boxes from end to end', () => {
-      const part = new Rapid.GeometryPart(context);
-      part.setData(line);
-      const r = Rapid.geoMetersToWorld(2, part.orig.extent.center()[1]);
-
-      const boxes = part.computeCoverage(2);
-      assert.isAbove(boxes.length, 2);
-      assert.deepEqual(boxes[0].coord, part.world.outer[0]);
-      assert.deepEqual(boxes[boxes.length - 1].coord, part.world.outer[2]);
-      for (const box of boxes) {
-        assert.closeTo(box.maxX - box.minX, 2 * r, 1e-9);
-      }
-    });
-
-    it('covers a Polygon with its world extent grown by the radius', () => {
-      const part = new Rapid.GeometryPart(context);
-      part.setData(square);
-      const r = Rapid.geoMetersToWorld(3, 0);
-      const extent = part.world.extent;
-
-      const boxes = part.computeCoverage(3);
-      assert.lengthOf(boxes, 1);
-      assert.closeTo(boxes[0].minX, extent.min[0] - r, 1e-9);
-      assert.closeTo(boxes[0].minY, extent.min[1] - r, 1e-9);
-      assert.closeTo(boxes[0].maxX, extent.max[0] + r, 1e-9);
-      assert.closeTo(boxes[0].maxY, extent.max[1] + r, 1e-9);
-      assert.deepEqual(boxes[0].coord, extent.center());
-    });
-
-    it('grows the boxes at higher latitudes, where a meter spans more world units', () => {
-      const equator = new Rapid.GeometryPart(context);
-      equator.setData({ type: 'Point', coordinates: [0, 0] });
-      const north = new Rapid.GeometryPart(context);
-      north.setData({ type: 'Point', coordinates: [0, 60] });
-
-      const eqBox = equator.computeCoverage(2)[0];
-      const northBox = north.computeCoverage(2)[0];
-      assert.closeTo((northBox.maxX - northBox.minX) / (eqBox.maxX - eqBox.minX), 2, 1e-6);  // sec(60°) = 2
-    });
-
-    it('caches the result for the same radius and recomputes for a new one', () => {
-      const part = new Rapid.GeometryPart(context);
-      part.setData(line);
-
-      const first = part.computeCoverage(2);
-      assert.strictEqual(part.computeCoverage(2), first);
-
-      const wider = part.computeCoverage(4);
-      assert.notStrictEqual(wider, first);
-      assert.isBelow(wider.length, first.length);   // wider boxes are spaced further apart
-    });
-
-    it('drops the cached coverage when the data changes', () => {
-      const part = new Rapid.GeometryPart(context);
-      part.setData(line);
-      const first = part.computeCoverage(2);
-
-      part.setData(point);
-      const second = part.computeCoverage(2);
-      assert.notStrictEqual(second, first);
-      assert.lengthOf(second, 1);
     });
   });
 

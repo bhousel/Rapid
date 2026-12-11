@@ -1,5 +1,6 @@
 import { AbstractSystem } from './AbstractSystem.ts';
-import { parsePieceID } from './ConflationSystem.ts';
+import { cleanSettings } from '../geo/clean.ts';
+import { conflationSettings, parsePieceID } from './ConflationSystem.ts';
 import { gpx } from '@tmcw/togeojson';
 import { Extent } from '@rapid-sdk/math';
 import { osmEntityID, splitDataID } from '../data/dataID.ts';
@@ -7,6 +8,7 @@ import { RapidDataset, RapidDataDictionary, TreeStore } from '../lib/index.ts';
 import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
 import { utilIterable } from '../util/iterable.ts';
 
+import type { CleanSettings } from '../geo/clean.ts';
 import type { ConflationSettings } from './ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { EditProps } from '../lib/Edit.ts';
@@ -72,6 +74,8 @@ export interface DatasetChanges {
   conflated?: boolean;
   /** The conflation settings (show matched, and the rules) */
   conflation?: ConflationSettings;
+  /** How the features are cleaned as they're loaded */
+  clean?: CleanSettings;
 }
 
 /**
@@ -186,8 +190,6 @@ export class RapidSystem extends AbstractSystem {
   protected _shownAddedIDs: Set<DatasetID>;
   /** The datasets checked last seen, to find what the user changed */
   protected _shownEnabledIDs: Set<DatasetID>;
-  /** Datasets from asset files whose data has started loading */
-  protected _setupDatasets: WeakSet<RapidDataset>;
   /** What the user saved about each dataset, as last read from or written to `DatabaseSystem` */
   protected _datasetRecords: Map<DatasetID, DatasetRecord>;
   /** The ranges of each line that the user accepted or ignored, as fractions of its length (see `actedRanges`) */
@@ -217,7 +219,6 @@ export class RapidSystem extends AbstractSystem {
     this._isApplyingUrl = false;
     this._shownAddedIDs = new Set<DatasetID>();
     this._shownEnabledIDs = new Set<DatasetID>();
-    this._setupDatasets = new WeakSet<RapidDataset>();
     this._datasetRecords = new Map<DatasetID, DatasetRecord>();
 
     // The addition of "custom" datasets means that RapidSystem needs more dependencies
@@ -684,7 +685,7 @@ export class RapidSystem extends AbstractSystem {
 
   /**
    * Returns `true` if the given dataID is an accepted or ignored feature: the feature itself, or every
-   * piece of a line (e.g. a whole line accepted as trimmed to its joins is the piece `…@0-1`).
+   * piece of a line (e.g. the two runs of a line that's mapped in the middle).
    * These features are hidden from the renderer.
    * Records from older backups name a MapWithAI feature without its dataset, so those match the
    * feature's local ID in any MapWithAI dataset.
@@ -729,6 +730,22 @@ export class RapidSystem extends AbstractSystem {
   public isPoweruser(): boolean {
     const urlhash = this.context.systems.urlhash;
     return urlhash?.getParam('poweruser') === 'true';
+  }
+
+  /**
+   * Returns `true` if a poweruser feature applies right now: the user has turned it on, and
+   * poweruser mode is on. The user's choice for each feature is kept in the `poweruser.*` settings.
+   * Those sync to the user's other browsers, where poweruser mode may be off, so a setting alone
+   * doesn't say whether its feature applies: code that has a poweruser feature asks here, and
+   * doesn't read the setting.
+   * @param  featureFlag - The feature, e.g. `tagnosticRoadCombine` (see `UiRapidPowerUserFeatures`)
+   * @return `true` if the feature is turned on and poweruser mode is on
+   */
+  public isPoweruserFeatureEnabled(featureFlag: string): boolean {
+    const context = this.context;
+    const settings = context.systems.settings;
+
+    return this.isPoweruser() && settings?.get(`poweruser.${featureFlag}`) === 'true';
   }
 
 
@@ -824,7 +841,8 @@ export class RapidSystem extends AbstractSystem {
       record.changes = {
         color: ds.color,
         conflated: ds.conflated,
-        conflation: structuredClone(ds.conflation)
+        conflation: structuredClone(ds.conflation),
+        clean: { ...ds.clean }
       };
     }
     return this._putDatasetRecordAsync(record);
@@ -864,6 +882,7 @@ export class RapidSystem extends AbstractSystem {
     const ds = this.catalog.get(datasetID);
     if (!ds?.custom) return Promise.resolve();   // only the user's own datasets can be deleted
 
+    ds.cancelLoad();   // (if its data is still loading)
     this.catalog.delete(datasetID);
     this.removeDatasets(datasetID);
 
@@ -1097,7 +1116,8 @@ export class RapidSystem extends AbstractSystem {
       if (ds && !ds.custom && !ds.hidden && changes) {
         if (typeof changes.color === 'string')      ds.color = changes.color;
         if (typeof changes.conflated === 'boolean') ds.conflated = changes.conflated;
-        if (changes.conflation)                     ds.conflation = structuredClone(changes.conflation);
+        if (changes.conflation)                     ds.conflation = conflationSettings(changes.conflation);   // (saved before a setting existed, it has none for it)
+        if (changes.clean)                          ds.clean = cleanSettings(changes.clean);
       }
 
       if (!record.dataset) continue;   // not one of the user's own datasets
@@ -1117,17 +1137,9 @@ export class RapidSystem extends AbstractSystem {
       }
 
       // Instantiate the custom dataset and add it to the catalog.
+      // (Its data loads once it's enabled and the map is near it: see `RapidDataset.loadIfInView`.)
       ds = RapidDataset.fromJSON(context, { ...record.dataset, id: datasetID, custom: true });
       this.catalog.set(ds.id, ds);
-      if (ds.serviceID) continue;   // a service will load its data, not Rapid
-
-      ds.setupCustomDatasetAsync()
-        .then(() => {
-          // everything looks ok
-        })
-        .catch((err: any) => {
-          console.error(`Dataset setup failed for ${ds.id}:  `, err);  // eslint-disable-line no-console
-        });
     }
   }
 
@@ -1236,18 +1248,8 @@ export class RapidSystem extends AbstractSystem {
       }
     }
 
-    // Start loading the data for datasets from asset files, once they're added to the Rapid menu.
-    // (A custom dataset that the user added loads its data at startup, see `_loadDatasetSettings`.)
-    for (const datasetID of this.addedDatasetIDs) {
-      const ds = this.catalog.get(datasetID);
-      if (!ds?.assetID || ds.serviceID || this._setupDatasets.has(ds)) continue;
-
-      this._setupDatasets.add(ds);
-      ds.setupCustomDatasetAsync()
-        .catch((err: any) => {
-          console.error(`Dataset setup failed for ${ds.id}:  `, err);  // eslint-disable-line no-console
-        });
-    }
+    // (The data of a dataset that Rapid loads itself loads once it's enabled and the map is near it:
+    // see `RapidDataset.loadIfInView`.)
 
     gfx?.immediateRedraw('rapid');
     this.emit('datasetchange');

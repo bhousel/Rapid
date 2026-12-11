@@ -647,7 +647,7 @@ export class PixiLayerCustomData extends AbstractPixiLayer {
           id: featureKey(feature, undefined, usedKeys),
           spatialID: spatialID,
           geojson: feature
-        });
+        }, true);   // (adopts the feature: nothing else holds the parsed data)
         data.push(d);
         const extent = d.extent();
         if (extent) {

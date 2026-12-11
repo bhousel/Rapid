@@ -60,7 +60,9 @@ export function createFotoshiTagPanel({ t, svgIcon }) {
       $merged.select('.fotoshi-tag-current span').text(d => options.entity?.tags[d.key] || '');
       $merged.each(function(item) {
           const $card = d3_select(this);
-          uiFotoshiTagAction($card.select('.fotoshi-tag-action'), item, options);
+          const $action = $card.select('.fotoshi-tag-action').property('hidden', !!item.review_only)
+              .style('display', item.review_only ? 'none' : null);
+          if (!item.review_only) uiFotoshiTagAction($action, item, options);
       });
       $merged.select('.fotoshi-tag-evidence-toggle')
           .property('hidden', d => !d.evidence?.length)

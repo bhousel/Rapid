@@ -21,5 +21,8 @@ globalThis.d3 = d3;
 import * as PIXI from 'pixi.js';
 globalThis.PIXI = PIXI;
 
-import * as SPECTOR from 'spectorjs';
-globalThis.SPECTOR = SPECTOR;
+// Spector is loaded the first time `UiSpector` is shown, not at startup: loading it builds a GLSL
+// parser, which took 1 s of every startup of the dev build (Dec 2026). Then it's `globalThis.SPECTOR`.
+// (esbuild bundles it, but only runs it when the `import()` does.)
+globalThis.Rapid.loadSpectorAsync = () => import('spectorjs')
+  .then(SPECTOR => globalThis.SPECTOR = SPECTOR);

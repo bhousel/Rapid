@@ -8,6 +8,7 @@ import { PixiLayerMapillarySigns } from '../../../modules/pixi/PixiLayerMapillar
 import { PixiLayerMapRoulette } from '../../../modules/pixi/PixiLayerMapRoulette.ts';
 import { PixiLayerOsmNotes } from '../../../modules/pixi/PixiLayerOsmNotes.ts';
 import { PixiLayerOsmose } from '../../../modules/pixi/PixiLayerOsmose.ts';
+import { PixiLayerPanoramaxPhotos } from '../../../modules/pixi/PixiLayerPanoramaxPhotos.ts';
 import { PixiLayerStreetsidePhotos } from '../../../modules/pixi/PixiLayerStreetsidePhotos.ts';
 
 
@@ -26,7 +27,8 @@ describe('the data layers', () => {
     { Layer: PixiLayerMapillaryDetections, serviceID: 'mapillary', load: 'loadTiles', gets: ['getData'] },
     { Layer: PixiLayerMapillarySigns, serviceID: 'mapillary', load: 'loadTiles', gets: ['getData'] },
     { Layer: PixiLayerKartaPhotos, serviceID: 'kartaview', load: 'loadTiles', gets: ['getImages', 'getSequences'] },
-    { Layer: PixiLayerStreetsidePhotos, serviceID: 'streetside', load: 'loadTiles', gets: ['getImages', 'getSequences'] }
+    { Layer: PixiLayerStreetsidePhotos, serviceID: 'streetside', load: 'loadTiles', gets: ['getImages', 'getSequences'] },
+    { Layer: PixiLayerPanoramaxPhotos, serviceID: 'panoramax', load: 'loadTiles', gets: ['getImages', 'getSequences'] }
   ];
   const viewport = { transform: { zoom: 17, rotation: 0 } };
 
@@ -70,6 +72,40 @@ describe('the data layers', () => {
           assert.strictEqual(call[1], frame.cullBox);
         }
       });
+    });
+  });
+});
+
+
+// When the user turns or zooms the photo in the viewer, its view cone on the map follows: the layer
+// draws the current photo again. Features are bound to their data by data ID, not the photo's ID.
+describe('the photo layers', () => {
+  const LAYERS = [
+    { Layer: PixiLayerKartaPhotos, serviceID: 'kartaview' },
+    { Layer: PixiLayerMapillaryPhotos, serviceID: 'mapillary' },
+    { Layer: PixiLayerStreetsidePhotos, serviceID: 'streetside' },
+    { Layer: PixiLayerPanoramaxPhotos, serviceID: 'panoramax' }
+  ];
+
+  LAYERS.forEach(({ Layer, serviceID }) => {
+    it(`${Layer.name} draws the current photo again when the viewer turns`, () => {
+      const context = new Rapid.MockContext();
+      context.services = { [serviceID]: { started: true, on: () => {} } };
+      context.systems.photos = { currPhotoLayerID: serviceID, currPhotoID: 'p1' };
+      const redrawn = [];
+      const scene = {
+        context: context, gfx: { immediateRedraw: layerID => redrawn.push(layerID) }, layers: new Map(), groups: new Map(),
+        getSpatialContainer: () => new PIXI.Container(),
+        worldContainer: () => new PIXI.Container(),
+        setHitTester: () => {}
+      };
+      const layer = new Layer(scene);
+      const dirtied = [];
+      layer.dirtyData = dataID => dirtied.push(dataID);
+
+      layer._dirtyCurrentPhoto();
+      assert.deepEqual(dirtied, [`${serviceID}-images:p1`]);
+      assert.deepEqual(redrawn, [serviceID]);
     });
   });
 });

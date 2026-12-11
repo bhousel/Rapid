@@ -1,6 +1,6 @@
 import { geoArea } from 'd3-geo';
-import { geomPolygonContainsPolygon, geomPolygonIntersectsPolygon } from '@rapid-sdk/math';
 import { Geometry } from '../lib/Geometry.ts';
+import { geomPointInPolygonTester } from '../geo/geom.ts';
 import { OsmEntity, OsmEntityProps } from './OsmEntity.ts';
 import { osmJoinWays } from '../lib/multipolygon.ts';
 
@@ -556,26 +556,32 @@ export class OsmRelation extends OsmEntity {
       return [geoArea({ type: 'Polygon', coordinates: [o] }) > 2 * Math.PI ? o.reverse() : o];
     });
 
+    // The outer ring that an inner ring goes in: the first that has all of its points inside,
+    // or failing that, the first that has any. (Each outer ring's test is made once, when it's
+    // first needed: a forest's thousands of points of inner rings are tested against it.)
+    const testers: Array<(point: Vec2) => boolean> = [];
     /**
-     *
-     * @param inner
+     * @param inner - The inner ring
+     * @return The index of its outer ring, or `undefined` if no outer ring has any of it
      */
     function findOuter(inner: Vec2[]): number | undefined {
-      let o: number;
-      let outer: Vec2[];
-      for (o = 0; o < outers.length; o++) {
-        outer = outers[o];
-        if (geomPolygonContainsPolygon(outer, inner)) {
-          return o;
+      let firstWithAny: number | undefined;
+      for (let o = 0; o < outers.length; o++) {
+        const isInside = testers[o] ??= geomPointInPolygonTester(outers[o]);
+        let all = true;
+        let any = false;
+        for (const point of inner) {
+          if (isInside(point)) {
+            any = true;
+          } else {
+            all = false;
+            if (any || firstWithAny !== undefined) break;   // (nothing more to learn from this one)
+          }
         }
+        if (all) return o;
+        if (any && firstWithAny === undefined) firstWithAny = o;
       }
-
-      for (o = 0; o < outers.length; o++) {
-        outer = outers[o];
-        if (geomPolygonIntersectsPolygon(outer, inner, false)) {
-          return o;
-        }
-      }
+      return firstWithAny;
     }
 
     for (let inner of inners) {

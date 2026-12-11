@@ -85,7 +85,7 @@ export class OrthogonalizeOperation extends AbstractOperation {
   public disabled(): string | false {
     const context = this.context;
     const editor = context.systems.editor!;
-    const settings = context.systems.settings;
+    const rapid = context.systems.rapid;
     const viewport = context.viewport;
 
     if (!this._actions.length) return '';
@@ -113,7 +113,7 @@ export class OrthogonalizeOperation extends AbstractOperation {
 
     // If the selection is not 80% contained in view
     function tooLarge(): boolean {
-      const allowLargeEdits = settings?.get('poweruser.allowLargeEdits') === 'true';
+      const allowLargeEdits = rapid?.isPoweruserFeatureEnabled('allowLargeEdits') ?? false;
       return !allowLargeEdits && extent.percentContainedIn(viewport.visibleExtent()) < 0.8;
     }
 
@@ -122,7 +122,8 @@ export class OrthogonalizeOperation extends AbstractOperation {
       if (context.inIntro) return false;
       const osm = context.services.osm;
       if (osm) {
-        const missing = coords.filter(loc => !osm.isDataLoaded(loc));
+        // (in the editor, not only downloaded: what the selection connects to has to be there)
+        const missing = coords.filter(loc => !editor.isDataMergedAtLoc(loc));
         if (missing.length) {
           missing.forEach(loc => context.loadTileAtLoc(loc));
           return true;

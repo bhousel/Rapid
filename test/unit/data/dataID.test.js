@@ -56,6 +56,34 @@ describe('dataID', () => {
     });
   });
 
+  describe('featureKey', () => {
+    const feature = (props, x = 0) => ({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: [x, 0] } });
+    const hashOf = f => Rapid.utilHash53(Rapid.utilStableStringify({ geometry: f.geometry, properties: f.properties }));
+
+    it('is the ID field value, with `:` and `,` replaced', () => {
+      const used = new Set();
+      assert.strictEqual(Rapid.featureKey(feature({ OBJECTID: 7 }), 'OBJECTID', used), '7');
+      assert.strictEqual(Rapid.featureKey(feature({ OBJECTID: 'a:b,c' }), 'OBJECTID', used), 'a_b_c');
+    });
+
+    it('adds the hash to a repeated ID value, then a counter to a repeated feature', () => {
+      const used = new Set();
+      const a = feature({ OBJECTID: 7 }, 0);
+      const b = feature({ OBJECTID: 7 }, 1);
+      assert.strictEqual(Rapid.featureKey(a, 'OBJECTID', used), '7');
+      assert.strictEqual(Rapid.featureKey(b, 'OBJECTID', used), `7.${hashOf(b)}`);
+      assert.strictEqual(Rapid.featureKey(b, 'OBJECTID', used), `7.${hashOf(b)}.1`);
+    });
+
+    it('is the hash of the feature without an ID field or an ID value, the same in any order', () => {
+      const a = feature({ name: 'a' });
+      const b = feature({ name: 'b', OBJECTID: '' });
+      assert.strictEqual(Rapid.featureKey(a, undefined, new Set()), hashOf(a));
+      assert.strictEqual(Rapid.featureKey(b, 'OBJECTID', new Set()), hashOf(b));
+      assert.strictEqual(Rapid.featureKey(a, undefined, new Set([hashOf(a)])), `${hashOf(a)}.1`);
+    });
+  });
+
   describe('AbstractData.dataID', () => {
     const context = new Rapid.MockContext();
 

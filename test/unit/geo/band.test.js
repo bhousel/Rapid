@@ -219,6 +219,24 @@ describe('geomAreaBand', () => {
     });
   });
 
+  describe('a detailed outline', () => {
+    it('shrinks the middle from the outline without detail finer than an eighth of the width', () => {
+      // A square whose edges zigzag, 1 in and out every 2: 400 points in all.
+      const ring = [];
+      for (let x = 0; x < 200; x += 2) ring.push(x, 0, x + 1, 1);
+      for (let y = 0; y < 200; y += 2) ring.push(200, y, 199, y + 1);
+      for (let x = 200; x > 0; x -= 2) ring.push(x, 200, x - 1, 199);
+      for (let y = 200; y > 0; y -= 2) ring.push(0, y, 1, y - 1);
+      const band = Rapid.geomAreaBand([ring], 20);
+      assert.equal(band.length, 1);
+      assert.ok(band[0].outer.length > ring.length * 0.9, 'the outside edge is the outline, zigzags and all');
+      assert.equal(band[0].holes.length, 1);
+      assert.ok(band[0].holes[0].length / 2 < 20, `the middle is a plain square, not ${band[0].holes[0].length / 2} points`);
+      const [minX, minY, maxX, maxY] = boxOf(band[0].holes[0]);
+      assert.ok(minX > 20 - 2.5 && minY > 20 - 2.5 && maxX < 180 + 2.5 && maxY < 180 + 2.5, `the middle is ${[minX, minY, maxX, maxY]}`);
+    });
+  });
+
   describe('far from the origin', () => {
     it('works out the same band', () => {
       const near = Rapid.geomAreaBand([rect(0.25, 0.25, 100.25, 100.25)], 10);
@@ -242,7 +260,7 @@ describe('geomAreaBand', () => {
       return ring;
     }
 
-    it('the band is what is inside the area and within the width of its edge, once, and nothing else', () => {
+    it('the band is what is inside the area and within the width of its edge (give or take an eighth), once, and nothing else', () => {
       let withMiddle = 0;
       for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed++) {
         const random = makeRandom(seed);
@@ -259,6 +277,7 @@ describe('geomAreaBand', () => {
         }
 
         const tolerance = width * 0.02 + 0.02;
+        const inside = width / 8 + tolerance;   // (the inside edge doesn't follow detail finer than an eighth of the width)
         for (let i = 0; i < 400; i++) {
           const x = (random() - 0.5) * 220;
           const y = (random() - 0.5) * 220;
@@ -269,9 +288,9 @@ describe('geomAreaBand', () => {
           assert.ok(count <= 1, `${message}: ${x},${y} is in ${count} pieces of the band`);
           if (!inArea) {
             assert.equal(count, 0, `${message}: ${x},${y} is outside the area, and in the band`);
-          } else if (fromEdge < width - tolerance) {
+          } else if (fromEdge < width - inside) {
             assert.equal(count, 1, `${message}: ${x},${y} is ${fromEdge} from the edge, and not in the band`);
-          } else if (fromEdge > width + tolerance) {
+          } else if (fromEdge > width + inside) {
             assert.equal(count, 0, `${message}: ${x},${y} is ${fromEdge} from the edge, and in the band`);
           }
         }

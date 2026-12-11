@@ -361,6 +361,93 @@ describe('Preset', () => {
     });
   });
 
+  describe('isGeneric', () => {
+    it('returns true for the fallback presets', () => {
+      const common = schema.getScope('*');
+      assert.isTrue(common.presets.get('line')?.isGeneric());
+      assert.isTrue(common.presets.get('area')?.isGeneric());   // its `area=yes` doesn't say what it is
+    });
+
+    it('returns true for a preset that only needs a key to be present', () => {
+      const preset = new Rapid.Preset(context, { id: 'highway', tags: { highway: '*' } });
+      assert.isTrue(preset.isGeneric());
+    });
+
+    it('returns false for a preset that needs a tag to have a value', () => {
+      const footway = new Rapid.Preset(context, { id: 'highway/footway', tags: { highway: 'footway' } });
+      const named = new Rapid.Preset(context, { id: 'highway/footway/named', tags: { highway: 'footway', name: '*' } });
+      assert.isFalse(footway.isGeneric());
+      assert.isFalse(named.isGeneric());
+    });
+  });
+
+  describe('isSameKindAs', () => {
+    // A small tree of presets, merged into a scope of their own.
+    const kinds = new Rapid.SchemaSystem(context);
+    const get = (id) => kinds.getScope('osm').presets.get(id);
+
+    beforeAll(() => {
+      return kinds.initAsync().then(() => {
+        context.systems.schema = kinds;
+        kinds.merge({ assetID: 'kinds', scopes: [{ scope: 'osm', presets: {
+          'highway':                  { tags: { highway: '*' }, geometry: ['line'] },
+          'highway/footway':          { tags: { highway: 'footway' }, geometry: ['line'] },
+          'highway/footway/sidewalk': { tags: { footway: 'sidewalk' }, geometry: ['line'] },
+          'highway/footway/crossing': { tags: { footway: 'crossing' }, geometry: ['line'] },
+          'highway/footway/crossing/markings/zebra': { tags: { footway: 'crossing', 'crossing:markings': 'zebra' }, geometry: ['line'] },
+          'highway/footway/crossing/markings/lines': { tags: { footway: 'crossing', 'crossing:markings': 'lines' }, geometry: ['line'] },
+          'highway/path':             { tags: { highway: 'path' }, geometry: ['line'] },
+          'railway/rail':             { tags: { railway: 'rail' }, geometry: ['line'] }
+        } }] });
+      });
+    });
+
+    afterAll(() => {
+      context.systems.schema = schema;
+    });
+
+    it('a preset is the same kind as itself, and as the presets that are forms of it', () => {
+      assert.isTrue(get('highway/footway').isSameKindAs(get('highway/footway')));
+      assert.isTrue(get('highway/footway').isSameKindAs(get('highway/footway/sidewalk')));
+      assert.isTrue(get('highway/footway/sidewalk').isSameKindAs(get('highway/footway')));
+      assert.isTrue(get('highway/footway/crossing/markings/zebra').isSameKindAs(get('highway/footway')));
+    });
+
+    it('two forms of the same preset are the same kind', () => {
+      assert.isTrue(get('highway/footway/sidewalk').isSameKindAs(get('highway/footway/crossing')));
+    });
+
+    it('finds the preset that two share, where a part of their IDs is not a preset', () => {
+      // `highway/footway/crossing/markings` isn't a preset: both are forms of `highway/footway/crossing`
+      assert.isTrue(get('highway/footway/crossing/markings/zebra').isSameKindAs(get('highway/footway/crossing/markings/lines')));
+    });
+
+    it('two presets that only share a generic preset are not the same kind', () => {
+      assert.isFalse(get('highway/footway').isSameKindAs(get('highway/path')));
+      assert.isFalse(get('highway/footway/sidewalk').isSameKindAs(get('highway/path')));
+    });
+
+    it('two presets that share nothing are not the same kind', () => {
+      assert.isFalse(get('highway/footway').isSameKindAs(get('railway/rail')));
+    });
+
+    it('a generic preset is the same kind as nothing, not even itself', () => {
+      assert.isFalse(get('highway').isSameKindAs(get('highway')));
+      assert.isFalse(get('highway').isSameKindAs(get('highway/footway')));
+      assert.isFalse(get('highway/footway').isSameKindAs(get('highway')));
+    });
+
+    it('an ID that only begins with the same letters is not the same kind', () => {
+      const foot = new Rapid.Preset(context, { id: 'highway/foot', scopeID: 'osm', tags: { highway: 'foot' } });
+      assert.isFalse(foot.isSameKindAs(get('highway/footway')));
+    });
+
+    it('presets from different scopes are not the same kind', () => {
+      const other = new Rapid.Preset(context, { id: 'highway/footway', scopeID: 'other', tags: { highway: 'footway' } });
+      assert.isFalse(get('highway/footway').isSameKindAs(other));
+    });
+  });
+
   describe('isBuiltin', () => {
     it('returns true for Presets with no assetID', () => {
       const preset = new Rapid.Preset(context, { id: 'test' });

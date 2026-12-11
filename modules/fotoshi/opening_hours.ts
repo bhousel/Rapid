@@ -1,6 +1,6 @@
 // Deliberately limited sign-text conversion, not a general opening_hours parser.
 // Consume every selected character or fail; never infer missing days or AM/PM.
-import { extraDayAliases, normalizeHoursText, normalizeScheduleLine, isHoursHeading, isAlwaysOpen, hasHoursCondition } from './opening_hours_language.js';
+import { extraDayAliases, normalizeHoursText, normalizeScheduleLine, isHoursHeading, isAlwaysOpen, hasHoursCondition } from './opening_hours_language.ts';
 const aliases = [
     ['Mo', 'monday mon lunes lun montag lundi segunda segunda-feira seg mandag'],
     ['Tu', 'tuesday tue tues dienstag di mardi mar terca terca-feira ter tirsdag martes'],
@@ -10,7 +10,7 @@ const aliases = [
     ['Sa', 'saturday sat samstag samedi sam sabado sab lordag'],
     ['Su', 'sunday sun sonntag so dimanche dim domingo dom sondag']
 ];
-const days = new Map();
+const days = new Map<string, string | null>();
 for (const [index, [day, words]] of aliases.entries()) {
     for (const alias of [day.toLowerCase(), ...words.split(' '), ...extraDayAliases[index].split(' ')]) {
         const word = normalizeHoursText(alias);
@@ -20,7 +20,7 @@ for (const [index, [day, words]] of aliases.entries()) {
     days.set(english + 's', day);
 }
 
-function timeValue(value, end) {
+function timeValue(value: string, end: boolean) {
     const match = value.trim().match(/^(\d{1,2})(?:[:.h](\d{2}))?\s*(am|pm)?$/);
     if (!match) throw new Error('time');
     let hour = Number(match[1]);
@@ -33,7 +33,7 @@ function timeValue(value, end) {
     return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
-function daySelector(value) {
+function daySelector(value: string) {
     if (/^(daily|every day|tous les jours|todos os dias|taglich)$/.test(value.trim())) return 'Mo-Su';
     const normalized = value.trim().replace(/\.(?=[\s,-]|$)/g, '').replace(/(segunda|terca|quarta|quinta|sexta)-feira/g, '$1').replace(/\s*([,-])\s*/g, '$1');
     const tokens = normalized.split(/([,-])/);
@@ -46,9 +46,9 @@ function daySelector(value) {
     }).join('');
 }
 
-function coveredDays(selector) {
+function coveredDays(selector: string) {
     const week = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
-    const covered = new Set();
+    const covered = new Set<number>();
     for (const part of selector.split(',')) {
         const ends = part.split('-');
         if (ends.length > 2) throw new Error('days');
@@ -63,7 +63,7 @@ function coveredDays(selector) {
     return covered;
 }
 
-export function formatOpeningHours(input) {
+export function formatOpeningHours(input: unknown): { value: string } | { error: string } {
     if (typeof input !== 'string' || !input.trim() || input.length > 4000) return { error: 'Select a short, complete opening-hours schedule.' };
     try {
         if (input.split(/\r?\n/).some(line => hasHoursCondition(normalizeHoursText(line)))) throw new Error('condition');
@@ -71,7 +71,7 @@ export function formatOpeningHours(input) {
         if (/^(?:24\s*\/\s*7|open 24 hours(?: daily)?)$/.test(normalized)) return { value: '24/7' };
         const rules = normalized.split(/[;\n]+/).map(rule => rule.trim()).filter(Boolean);
         const result = [];
-        const covered = new Set();
+        const covered = new Set<number>();
         for (let index = 0; index < rules.length; index++) {
             let rule = rules[index];
             // A heading alone is harmless; never discard an unknown line.
@@ -114,7 +114,7 @@ export function formatOpeningHours(input) {
 }
 
 // Whole OCR text: keep unrelated text, but never omit an unparsed schedule rule.
-export function formatOpeningHoursText(input) {
+export function formatOpeningHoursText(input: unknown) {
     if (typeof input !== 'string' || !input.trim() || input.length > 12000) {
         return { error: 'No readable opening-hours text to format.' };
     }
@@ -150,7 +150,7 @@ export function formatOpeningHoursText(input) {
     }
     if (!schedule.length) return { error: 'No recognizable opening hours found; nothing was changed.' };
     const formatted = formatOpeningHours(schedule.join('\n'));
-    if (formatted.error) return formatted;
+    if ('error' in formatted) return formatted;
     const selected = new Set(indexes);
     const output = [];
     for (let index = 0; index < lines.length; index++) {
