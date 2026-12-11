@@ -1612,23 +1612,6 @@ img.dataset-thumbnail.inverted {
 }
 
 /* The Transform step: Sources, Rules and Preview side by side, left to right as the data goes */
-.modal-dataset-settings .transform-intro {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin: 6px 0 14px 0;
-  padding: 10px 14px;
-  border-inline-start: 3px solid #da26d3;
-  border-radius: 4px;
-  background: #da26d31a;
-  line-height: 1.5;
-}
-.modal-dataset-settings .transform-intro-icon .icon {
-  width: 18px;
-  height: 18px;
-  margin-top: 2px;
-  color: #e88ae4;
-}
 .modal-dataset-settings .transform-columns {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.4fr) minmax(0, 0.9fr);
@@ -1673,11 +1656,11 @@ img.dataset-thumbnail.inverted {
 }
 
 /* A tree of fields (Sources, and the feature that Preview shows), like a browser's developer tools */
-.modal-dataset-settings .transform-tree {
+.rapid-modal .transform-tree {
   font-family: monospace;
   font-size: 12px;
 }
-.modal-dataset-settings .tree-row {
+.rapid-modal .tree-row {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1686,11 +1669,11 @@ img.dataset-thumbnail.inverted {
   border-radius: 3px;
 }
 @media (hover: hover) {
-  .modal-dataset-settings .tree-row:hover {
+  .rapid-modal .tree-row:hover {
     background: #3a3a3a;
   }
 }
-.modal-dataset-settings .tree-name {
+.rapid-modal .tree-name {
   display: flex;
   flex: 1 1 auto;
   align-items: baseline;
@@ -1698,11 +1681,11 @@ img.dataset-thumbnail.inverted {
   min-width: 0;
   white-space: nowrap;
 }
-.modal-dataset-settings .tree-row.related {
+.rapid-modal .tree-row.related {
   background: #4a1548;
 }
 /* the header of Sources, and of Rules: small, and it stays at the top as the column scrolls */
-.modal-dataset-settings .tree-header {
+.rapid-modal .tree-header {
   display: flex;
   gap: 4px;
   position: sticky;
@@ -1716,85 +1699,85 @@ img.dataset-thumbnail.inverted {
   font-family: sans-serif;
   font-size: 11px;
 }
-.modal-dataset-settings .tree-header-name {
+.rapid-modal .tree-header-name {
   flex: 1 1 auto;
 }
-.modal-dataset-settings .tree-header-count,
-.modal-dataset-settings .tree-count {
+.rapid-modal .tree-header-count,
+.rapid-modal .tree-count {
   flex: 0 0 56px;
   text-align: end;
 }
-.modal-dataset-settings .tree-header-used,
-.modal-dataset-settings .tree-used {
+.rapid-modal .tree-header-used,
+.rapid-modal .tree-used {
   flex: 0 0 44px;
   text-align: end;
 }
 /* (room for the buttons that show on hover) */
-.modal-dataset-settings .tree-header::after {
+.rapid-modal .tree-header::after {
   content: '';
   flex: 0 0 44px;
 }
-.modal-dataset-settings .tree-row:not(.leaf) .tree-name {
+.rapid-modal .tree-row:not(.leaf) .tree-name {
   cursor: pointer;
 }
-.modal-dataset-settings .tree-toggle {
+.rapid-modal .tree-toggle {
   flex: 0 0 12px;
   width: 12px;
 }
-.modal-dataset-settings .tree-toggle .icon {
+.rapid-modal .tree-toggle .icon {
   width: 10px;
   height: 10px;
   color: #aaa;
   transition: transform 100ms;
 }
-.modal-dataset-settings .tree-row.leaf .tree-toggle .icon {
+.rapid-modal .tree-row.leaf .tree-toggle .icon {
   visibility: hidden;
 }
-.modal-dataset-settings .tree-row.open .tree-toggle .icon {
+.rapid-modal .tree-row.open .tree-toggle .icon {
   transform: rotate(90deg);
 }
-.modal-dataset-settings .tree-key {
+.rapid-modal .tree-key {
   flex: 0 0 auto;
   color: #e88ae4;
 }
-.modal-dataset-settings .tree-key::after {
+.rapid-modal .tree-key::after {
   content: ':';
   color: #999;
 }
-.modal-dataset-settings .tree-row.unread .tree-key {
+.rapid-modal .tree-row.unread .tree-key {
   color: #b98ab7;
 }
-.modal-dataset-settings .tree-value {
+.rapid-modal .tree-value {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   color: #9cc3f5;
 }
-.modal-dataset-settings .tree-value.text {
+.rapid-modal .tree-value.text {
   color: #b5d99c;
 }
-.modal-dataset-settings .tree-value.summary {
+.rapid-modal .tree-value.summary {
   color: #999;
   font-style: italic;
 }
-.modal-dataset-settings .tree-count,
-.modal-dataset-settings .tree-used {
+.rapid-modal .tree-count,
+.rapid-modal .tree-used {
   color: #999;
   font-family: sans-serif;
   font-size: 11px;
 }
-.modal-dataset-settings .tree-row.absent .tree-key {
+.rapid-modal .tree-row.absent .tree-key {
   opacity: 0.6;
 }
-.modal-dataset-settings .tree-actions {
+.rapid-modal .tree-actions {
   flex: 0 0 44px;
   visibility: hidden;
 }
-.modal-dataset-settings .tree-row:hover .tree-actions:not(.locked) {
+.rapid-modal .tree-row:hover .tree-actions:not(.locked) {
   visibility: visible;
 }
-.modal-dataset-settings .tree-actions .rapid-row-action {
+.rapid-modal .tree-actions .rapid-row-action {
   width: 22px;
   height: 22px;
 }
@@ -1876,8 +1859,15 @@ img.dataset-thumbnail.inverted {
   font-size: 12px;
   cursor: default;
 }
-.modal.rapid-modal .transform-row .transform-copyall-text {
+/* the keys of the tags a rule gives, worked out from its f(x) */
+.modal.rapid-modal .transform-row td.transform-tags {
+  font-family: monospace;
+  word-break: break-word;
+}
+.modal.rapid-modal .transform-row td.transform-tags.empty,
+.modal.rapid-modal .transform-row.copyall td.transform-tags {
   color: #bbb;
+  font-family: inherit;
   font-style: italic;
 }
 .modal.rapid-modal .transform-table tfoot td {
@@ -1885,12 +1875,12 @@ img.dataset-thumbnail.inverted {
 }
 
 /* Preview: a loaded feature, the fields that go in and the tags that come out */
-.modal-dataset-settings .transform-sample-row {
+.rapid-modal .transform-sample-row {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-.modal-dataset-settings .transform-sample-label {
+.rapid-modal .transform-sample-label {
   color: #bbb;
   font-size: 12px;
   white-space: nowrap;
@@ -1969,22 +1959,42 @@ img.dataset-thumbnail.inverted {
   overflow-y: auto;
 }
 
+/* Rules, field names and tags are code: they read left to right in every locale */
+.rapid-modal .tree-key,
+.rapid-modal .tree-value,
+.modal-dataset-settings .transform-row td.transform-sources,
+.modal-dataset-settings .transform-row td.transform-tags,
+.modal-dataset-settings .preview-tag,
+.modal-transform-rule textarea.rule-expression,
+.modal-transform-rule .rule-test-key,
+.modal-transform-rule textarea.rule-test-value,
+.modal-transform-rule .rule-result,
+.modal-transform-table .lookup-row input,
+.modal-transform-table .lookup-row textarea,
+.modal-transform-table input.table-name {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 /* The editors of a rule and of a lookup table, on top of Dataset Settings */
 .modal.rapid-modal.modal-transform-rule {
   width: calc(100% - 120px);
-  max-width: 980px;
+  max-width: 1300px;
 }
 .modal.rapid-modal.modal-transform-table {
   width: calc(100% - 120px);
   max-width: 820px;
 }
-.modal-transform-rule .rule-locked {
-  grid-column: 1 / -1;
-}
+/* left to right, as the data goes: the source fields, then the rule and its test; the help under them */
 .modal-transform-rule .rule-body {
   display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 12px 24px;
+  align-items: start;
+}
+.modal-transform-rule .rule-locked,
+.modal-transform-rule .rule-help-wrap {
+  grid-column: 1 / -1;
 }
 .modal-transform-rule .rule-label,
 .modal-transform-table .rule-label {
@@ -1993,9 +2003,38 @@ img.dataset-thumbnail.inverted {
   font-weight: bold;
   color: #fff;
 }
-.modal-transform-rule .rule-editor .rule-label:first-child,
-.modal-transform-rule .rule-side .rule-label:first-child {
+.modal-transform-rule .rule-editor .rule-label:first-child {
   margin-top: 0;
+}
+/* the source fields, as Source Fields on the screen under it shows them */
+.modal-transform-rule .rule-side {
+  padding: 10px 12px;
+  border: 1px solid #555;
+  border-radius: 8px;
+  background: #2a2a2a;
+}
+.modal-transform-rule .rule-side-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-bottom: 4px;
+}
+.modal-transform-rule h4.rule-side-heading {
+  flex: 1 1 auto;
+  margin: 0;
+}
+.modal-transform-rule .rule-fields-hint {
+  margin-bottom: 8px;
+  color: #999;
+  font-size: 12px;
+}
+.rapid-modal .transform-tree.no-used .tree-used,
+.rapid-modal .transform-tree.no-used .tree-header-used {
+  display: none;
+}
+.rapid-modal .tree-row.insertable .tree-name {
+  cursor: pointer;
 }
 .modal.rapid-modal .rule-editor textarea.rule-expression {
   display: block;
@@ -2008,19 +2047,24 @@ img.dataset-thumbnail.inverted {
   font-size: 13px;
   line-height: 1.5;
 }
-.modal.rapid-modal .rule-editor input.rule-target,
 .modal.rapid-modal .modal-transform-table input.table-name {
   width: 100%;
   margin: 0;
   font-family: monospace;
 }
-.modal-transform-rule .rule-error {
+.modal-transform-rule .rule-error,
+.modal-transform-rule .rule-warning {
   margin-top: 4px;
   color: #e8a197;
   font-size: 12px;
 }
+.modal-transform-rule .rule-warning {
+  color: #f0c674;
+}
 .modal-transform-rule .rule-result {
+  min-height: 80px;
   padding: 6px 8px;
+  border: 1px solid #555;
   border-radius: 4px;
   background: #2a2a2a;
   font-family: monospace;
@@ -2031,47 +2075,68 @@ img.dataset-thumbnail.inverted {
   color: #999;
   font-family: inherit;
 }
+.modal-transform-rule .rule-result.error {
+  color: #e8a197;
+  font-family: inherit;
+}
+/* the test: the values of the fields the rule reads, going in, then the tags coming out */
+.modal-transform-rule .rule-test-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0 4px 0;
+}
+.modal-transform-rule .rule-test-head .rule-label {
+  margin: 0;
+}
+.modal-transform-rule .rule-test-reset {
+  font-size: 12px;
+}
+/* (a grid, so the values line up whatever the fields' names) */
+.modal-transform-rule .rule-test-fields {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 6px 8px;
+  align-items: start;
+}
+.modal-transform-rule .rule-test-row {
+  display: contents;
+}
+.modal-transform-rule .rule-test-fields .rule-note {
+  grid-column: 1 / -1;
+}
+.modal-transform-rule .rule-test-key {
+  padding-top: 6px;
+  overflow-wrap: anywhere;
+  color: #e88ae4;
+  font-family: monospace;
+  font-size: 12px;
+}
+.modal.rapid-modal .rule-test-row textarea.rule-test-value {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 52px;
+  margin: 0;
+  field-sizing: content;
+  resize: vertical;
+  font-family: monospace;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.modal-transform-rule .rule-note {
+  color: #999;
+  font-size: 12px;
+}
 .modal-transform-rule .rule-count {
   margin-top: 4px;
   color: #999;
   font-size: 12px;
 }
-.modal-transform-rule .rule-fields {
-  display: flex;
-  flex-flow: row wrap;
-  gap: 4px;
-  max-height: 360px;
-  overflow-y: auto;
-}
-.modal.rapid-modal .rule-fields button.rule-field {
-  flex: 0 1 auto;
-  width: auto;
-  min-width: 0;
-  max-width: 100%;
-  height: auto;
-  text-wrap: wrap;
-  overflow-wrap: anywhere;
-  text-align: start;
-  margin: 0;
-  padding: 2px 6px;
-  border: 1px solid #555;
-  border-radius: 4px;
-  background: #2a2a2a;
-  color: #e88ae4;
-  font-family: monospace;
-  font-size: 12px;
-}
-.modal.rapid-modal .rule-fields button.rule-field.nested {
-  color: #c9a6c8;
-}
-@media (hover: hover) {
-  .modal.rapid-modal .rule-fields button.rule-field:not(:disabled):hover {
-    border-color: #da26d3;
-    background: #4a1548;
-  }
-}
 .modal-transform-rule .rule-help {
-  margin-top: 18px;
+  margin-top: 6px;
+  max-width: none;
 }
 .modal-transform-rule .step-help,
 .modal-transform-table .step-help {

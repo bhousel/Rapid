@@ -36,7 +36,7 @@ describe('UiRapidDatasetSettings', () => {
       custom: true,
       conflated: true,
       conflation: defaults(),
-      dictionary: { transforms: [{ order: 0, value: 'highway', target: 'highway' }] },
+      dictionary: { transforms: [{ order: 0, value: '{"highway": highway}' }] },
       color: '#da26d3',
       sourceUrl: 'https://example.com/test.geojson',
       thumbnailUrl: '',
@@ -477,9 +477,9 @@ describe('UiRapidDatasetSettings', () => {
     it('gives the transforms back in order, without the rows that aren\'t filled in', () => {
       const ds = dataset();
       ds.dictionary.transforms = [
-        { order: 5, value: 'b', target: 'b' },
-        { order: 2, value: ' "footway" ', target: 'highway ' },
-        { order: 3, target: 'y' },
+        { order: 5, value: '{"b": b}' },
+        { order: 2, value: ' {"highway": "footway"} ' },
+        { order: 3, value: ' ' },
         { order: 4, copyAll: true }
       ];
       const info = step(Rapid.UiRapidDatasetTransform, ds).check();
@@ -487,37 +487,38 @@ describe('UiRapidDatasetSettings', () => {
       assert.isTrue(info.isOk);
       assert.isFalse(info.isDefault);
       assert.deepEqual(info.transforms, [
-        { order: 0, value: '"footway"', target: 'highway' },
+        { order: 0, value: '{"highway": "footway"}' },
         { order: 2, copyAll: true },
-        { order: 3, value: 'b', target: 'b' }
+        { order: 3, value: '{"b": b}' }
       ]);
       assert.deepEqual(ds.dictionary.transforms.map(row => row.order), [5, 2, 3, 4]);   // the dataset's own aren't touched
     });
 
     it('isn\'t OK while an expression can\'t be parsed, and marks its f(x)', () => {
       const ds = dataset();
-      ds.dictionary.transforms = [{ order: 0, value: 'width >', target: 'width' }];
+      ds.dictionary.transforms = [{ order: 0, value: '{"width": width >}' }];
       const Transform = step(Rapid.UiRapidDatasetTransform, ds);
       assert.isFalse(Transform.check().isOk);
       assert.isFalse(Transform.status().isOk);
 
       $container.call(Transform.render);
       assert.isTrue($container.select('.transform-fx').classed('invalid'));
-      assert.match($container.select('.transform-fx').attr('title'), /^width >\n\n/);
+      assert.match($container.select('.transform-fx').attr('title'), /^\{"width": width >\}\n\n/);
     });
 
-    it('shows the fields each rule reads, and the tags that the rules give the feature in Preview', () => {
+    it('shows the fields each rule reads, the tags it gives, and the tags that the rules give the feature in Preview', () => {
       const ds = dataset();
       ds.dictionary.transforms = [
         { order: 0, value: 'road_type == "3" ? {"highway": "footway", "footway": "sidewalk"} : {}' },
-        { order: 1, value: 'fields["addr:street"]', target: 'addr:street' },
-        { order: 2, value: 'width', target: 'width' },
-        { order: 3, value: '"path"', target: 'highway' }
+        { order: 1, value: '{"addr:street": fields["addr:street"]}' },
+        { order: 2, value: '{"width": width}' },
+        { order: 3, value: '{"highway": "path"}' }
       ];
       withFeatures([{ road_type: '3', 'addr:street': 'Main St' }, { road_type: '1', 'addr:street': 'Pine St', width: 2 }], () => {
         const Transform = rendered(ds);
 
         assert.deepEqual(texts($container, '.transform-row .transform-sources'), ['road_type', 'addr:street', 'width', '']);
+        assert.deepEqual(texts($container, '.transform-row .transform-tags'), ['footway, highway', 'addr:street', 'width', 'highway']);
         assert.deepEqual(texts($container, '.preview-tag'), ['highway=path', 'footway=sidewalk', 'addr:street=Main St'], 'a later rule overrides a tag');
         assert.deepEqual([...Transform._results(Transform._features()).values()].map(result => result.given), [1, 2, 1, 2], 'the features each rule gives a tag to');
 
@@ -558,7 +559,7 @@ describe('UiRapidDatasetSettings', () => {
 
     it('lists the fields of the loaded data as a tree, which opens into JSON, and adds a rule for one', () => {
       const ds = dataset();
-      ds.dictionary.transforms = [{ order: 0, value: 'names.primary', target: 'name' }];
+      ds.dictionary.transforms = [{ order: 0, value: '{"name": names.primary}' }];
       withFeatures([{ 'addr:street': 'Main St', names: '{"primary":"A","common":{"en-US":"B"}}' }, { names: '{"primary":"C"}' }], () => {
         const Transform = rendered(ds);
 
@@ -579,7 +580,7 @@ describe('UiRapidDatasetSettings', () => {
           [['fields["addr:street"]', 1], ['names', 2], ['names.primary', 2], ['names.common', 1]]);
 
         click(treeRow('addr:street'), '.sources-action-add');
-        assert.deepEqual(Transform.check().transforms[1], { order: 1, value: 'fields["addr:street"]', target: 'addr:street' });
+        assert.deepEqual(Transform.check().transforms[1], { order: 1, value: '{"addr:street": fields["addr:street"]}' });
         assert.strictEqual(treeRow('addr:street').select('.tree-used').text(), '1');
       });
     });
@@ -592,11 +593,15 @@ describe('UiRapidDatasetSettings', () => {
 
         click($container, '.transform-add-more');
         assert.isTrue(Transform.RuleEditor.isShown);
-        assert.deepEqual(texts($modals, '.rule-field'), ['SURFACE', 'fields["addr:street"]']);
+        assert.deepEqual(texts($modals, '.rule-fields .tree-key'), ['SURFACE', 'addr:street'], 'the source fields, as the screen shows them');
+        assert.deepEqual(texts($modals, '.rule-fields .tree-value'), ['"paved"', '"Main St"']);
 
         const textarea = $modals.select('.rule-expression').node();
-        $modals.selectAll('.rule-field').filter(d => d.path === 'fields["addr:street"]').node().dispatchEvent(new Event('click'));
+        const editorRow = (key) => $modals.selectAll('.rule-fields .tree-row').filter(d => d.label === key);
+        click(editorRow('addr:street'), '.tree-name');
         assert.strictEqual(textarea.value, 'fields["addr:street"]', 'a field, put in where the cursor is');
+        assert.isTrue(editorRow('addr:street').classed('related'), 'the fields the rule reads are marked');
+        assert.isFalse(editorRow('SURFACE').classed('related'));
 
         textarea.value = 'SURFACE ==';
         textarea.dispatchEvent(new Event('input'));
@@ -605,17 +610,41 @@ describe('UiRapidDatasetSettings', () => {
 
         textarea.value = 'SURFACE == "paved" ? "asphalt" : ""';
         textarea.dispatchEvent(new Event('input'));
-        const target = $modals.select('.rule-target').node();
-        target.value = 'surface';
-        target.dispatchEvent(new Event('input'));
+        assert.match($modals.select('.rule-result').text(), /not a map/, 'a value needs a key');
+
+        textarea.value = '{surface: SURFACE == "paved" ? "asphalt" : ""}';
+        textarea.dispatchEvent(new Event('input'));
+        assert.isFalse($modals.select('.rule-warning').classed('hide'), 'a key that isn\'t in quotes is a field');
+        assert.match($modals.select('.rule-warning').text(), /rule\.unquoted/);
+
+        textarea.value = '{"surface": SURFACE == "paved" ? "asphalt" : ""}';
+        textarea.dispatchEvent(new Event('input'));
+        assert.isTrue($modals.select('.rule-warning').classed('hide'));
         assert.strictEqual($modals.select('.rule-result').text(), 'surface=asphalt');
         assert.isTrue($modals.select('.rule-error').classed('hide'));
+
+        // It's tested on the values of the feature shown, which can be changed to try others
+        assert.deepEqual(texts($modals, '.rule-test-key'), ['SURFACE']);
+        const testValue = $modals.select('.rule-test-value').node();
+        assert.strictEqual(testValue.value, 'paved');
+        testValue.value = 'gravel';
+        testValue.dispatchEvent(new Event('input'));
+        assert.match($modals.select('.rule-result').text(), /result\.nothing/);
+        click($modals, '.rule-test-reset');
+        assert.strictEqual(testValue.value, 'paved');
+        assert.strictEqual($modals.select('.rule-result').text(), 'surface=asphalt');
+
+        // Its buttons step through the features, as the screen's do, and the test starts from that one
+        click($modals, '.rule-side .transform-sample-next');
+        assert.strictEqual($modals.select('.rule-side .transform-sample-label').text(), $container.select('.transform-sources .transform-sample-label').text());
+        assert.strictEqual($modals.select('.rule-test-value').node().value, 'gravel');
+        click($modals, '.rule-side .transform-sample-prev');
         assert.deepEqual(Transform.check().transforms, [], 'nothing changes until OK');
 
         click($modals, '.ok-button');
         assert.isFalse(Transform.RuleEditor.isShown);
         assert.isTrue($modals.selectAll('.rule-locked').empty() || $modals.select('.rule-locked').classed('hide'));
-        assert.deepEqual(Transform.check().transforms, [{ order: 0, value: 'SURFACE == "paved" ? "asphalt" : ""', target: 'surface' }]);
+        assert.deepEqual(Transform.check().transforms, [{ order: 0, value: '{"surface": SURFACE == "paved" ? "asphalt" : ""}' }]);
         assert.deepEqual(texts($container, '.preview-tag'), ['surface=asphalt']);
 
         // Cancel leaves the rule as it was
@@ -624,7 +653,7 @@ describe('UiRapidDatasetSettings', () => {
         again.value = 'x';
         again.dispatchEvent(new Event('input'));
         click($modals, '.cancel-button');
-        assert.strictEqual(Transform.check().transforms[0].value, 'SURFACE == "paved" ? "asphalt" : ""');
+        assert.strictEqual(Transform.check().transforms[0].value, '{"surface": SURFACE == "paved" ? "asphalt" : ""}');
       });
     });
 
@@ -744,7 +773,7 @@ describe('UiRapidDatasetSettings', () => {
       const Transform = rendered(dataset());
 
       click($container, '.transform-add-copyall');
-      assert.deepEqual(Transform.check().transforms, [{ order: 0, copyAll: true }, { order: 1, value: 'highway', target: 'highway' }]);
+      assert.deepEqual(Transform.check().transforms, [{ order: 0, copyAll: true }, { order: 1, value: '{"highway": highway}' }]);
       assert.isTrue($container.select('.transform-add-copyall').classed('hide'));
       assert.isTrue($container.select('.transform-row').classed('copyall'));
       assert.isTrue($container.select('.transform-fx').property('disabled'));
@@ -790,14 +819,34 @@ describe('UiRapidDatasetSettings', () => {
       }
     });
 
+    it('offers to load some data in the rule\'s editor too', () => {
+      let loads = 0;
+      const ds = dataset({ loadState: 'none', setupCustomDatasetAsync: () => { loads++; ds.loadState = 'loading'; return Promise.resolve(); } });
+      context.systems.spatial = { getAllItems: () => [] };
+      try {
+        const Transform = rendered(ds);
+        click($container, '.transform-fx');
+        assert.isTrue(Transform.RuleEditor.isShown);
+        assert.match($modals.select('.rule-fields .sources-no-data').text(), /sources\.no_data/);
+
+        click($modals, '.rule-fields .sources-load');
+        assert.strictEqual(loads, 1);
+        assert.match($modals.select('.rule-fields .sources-no-data').text(), /sources\.loading/, 'it says so in both places');
+        assert.match($container.select('.transform-sources .sources-no-data').text(), /sources\.loading/);
+        Transform.reset();
+      } finally {
+        delete context.systems.spatial;
+      }
+    });
+
     it('can make a rule for each field', () => {
       withFeatures([{ SURFACE: 'paved', 'addr:street': 'Main St', names: '{"primary":"A"}' }], () => {
         const Transform = rendered(dataset({ dictionary: null }));
         click($container, '.transform-create-each');
         assert.deepEqual(Transform.check().transforms, [
-          { order: 0, value: 'SURFACE', target: 'SURFACE' },
-          { order: 1, value: 'fields["addr:street"]', target: 'addr:street' },
-          { order: 2, value: 'names', target: 'names' }
+          { order: 0, value: '{"SURFACE": SURFACE}' },
+          { order: 1, value: '{"addr:street": fields["addr:street"]}' },
+          { order: 2, value: '{"names": names}' }
         ]);
       });
     });
@@ -808,11 +857,10 @@ describe('UiRapidDatasetSettings', () => {
 
       assert.isTrue($container.select('.transform-table').classed('disabled'));
       assert.strictEqual($container.selectAll('.transform-add-more').size(), 0);
-      assert.isTrue($container.select('.transform-target input').property('disabled'));
       assert.isTrue($container.select('.tables-add').classed('hide'));
 
       click($container, '.transform-fx');
-      assert.strictEqual($modals.select('.rule-expression').property('value'), 'highway');
+      assert.strictEqual($modals.select('.rule-expression').property('value'), '{"highway": highway}');
       assert.isTrue($modals.select('.rule-expression').property('disabled'));
       assert.isTrue($modals.select('.ok-button').classed('hide'));
       assert.isFalse($modals.select('.rule-locked').classed('hide'));

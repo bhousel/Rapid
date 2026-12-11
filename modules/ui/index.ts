@@ -82,6 +82,7 @@ export { UiRapidInspector } from './UiRapidInspector.ts';
 export { UiRapidLookupTableEditor } from './UiRapidLookupTableEditor.ts';
 export { UiRapidPowerUserFeatures } from './UiRapidPowerUserFeatures.ts';
 export { UiRapidRulesTable } from './UiRapidRulesTable.ts';
+export { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 export { UiRapidTransformRuleEditor } from './UiRapidTransformRuleEditor.ts';
 export { UiRestore } from './UiRestore.ts';
 export { UiScale } from './UiScale.ts';

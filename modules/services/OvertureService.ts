@@ -30,52 +30,52 @@ const SUBCLASS = '(subclass_rules != null && size(subclass_rules) > 0 ? subclass
  * Each dataset's data mapping: how Overture's fields become OSM tags (see `design/transform.md`).
  * The tables they look up are Rapid's own, in `data/rapid_datasets.json5`. A field the feature
  * doesn't have gives no tag, and neither does an empty string (CEL's `? :` takes two of a type, so
- * `"yes" : ""`, not `"yes" : null`). Values for stretches of a road (`subclass_rules`,
+ * `{"surface": … ? road_surface[0].value : ""}`, not `: null`), or an empty map. Values for stretches of a road (`subclass_rules`,
  * `road_surface`) are read from the last of them, since a road is cut by stretch in Clean (see
  * `getAvailableDatasets`).
  */
 const MAPPINGS: Record<DatasetID, Array<Omit<RapidDataTransform, 'order'>>> = {
   'overture-buildings': [
     { value: 'lookup("overture-building-class", class, lookup("overture-building-subtype", subtype, {"building": "yes"}))' },
-    { target: 'height',                      value: 'string(round(double(height), 2))' },
-    { target: 'min_height',                  value: 'string(round(double(min_height), 2))' },
-    { target: 'building:levels',             value: 'num_floors' },
-    { target: 'building:levels:underground', value: 'num_floors_underground' },
-    { target: 'building:min_level',          value: 'min_floor' },
-    { target: 'roof:shape',                  value: 'roof_shape' },
-    { target: 'roof:height',                 value: 'roof_height' },
-    { target: 'roof:direction',              value: 'roof_direction' },
-    { target: 'roof:orientation',            value: 'roof_orientation' },
-    { target: 'roof:material',               value: 'roof_material' },
-    { target: 'roof:colour',                 value: 'roof_color' },
-    { target: 'building:material',           value: 'facade_material' },
-    { target: 'building:colour',             value: 'facade_color' },
-    { target: 'name',                        value: 'names.primary' }
+    { value: '{"height": string(round(double(height), 2))}' },
+    { value: '{"min_height": string(round(double(min_height), 2))}' },
+    { value: '{"building:levels": num_floors}' },
+    { value: '{"building:levels:underground": num_floors_underground}' },
+    { value: '{"building:min_level": min_floor}' },
+    { value: '{"roof:shape": roof_shape}' },
+    { value: '{"roof:height": roof_height}' },
+    { value: '{"roof:direction": roof_direction}' },
+    { value: '{"roof:orientation": roof_orientation}' },
+    { value: '{"roof:material": roof_material}' },
+    { value: '{"roof:colour": roof_color}' },
+    { value: '{"building:material": facade_material}' },
+    { value: '{"building:colour": facade_color}' },
+    { value: '{"name": names.primary}' }
   ],
   'overture-tomtom-roads': [
     { value: 'lookup("overture-road-class", subtype + "/" + (class != null ? class : ""))' },
     { value: `lookup("overture-road-subclass", ${SUBCLASS})` },
     { value: `${SUBCLASS} == "link" && class in ["motorway", "trunk", "primary", "secondary", "tertiary"] ? {"highway": class + "_link"} : {}` },
-    { target: 'name',     value: 'names.primary' },
-    { target: 'surface',  value: 'road_surface[size(road_surface) - 1].value != "unknown" ? road_surface[size(road_surface) - 1].value : ""' },
-    { target: 'maxspeed', value: '!("when" in speed_limits[0]) && "max_speed" in speed_limits[0] ? string(speed_limits[0].max_speed.value) + (speed_limits[0].max_speed.unit == "mph" ? " mph" : "") : ""' },
-    { target: 'layer',    value: 'string(level_rules[size(level_rules) - 1].value)' },
-    { target: 'width',    value: 'string(width_rules[size(width_rules) - 1].value)' },
-    { target: 'bridge',   value: 'road_flags.exists(f, "is_bridge" in f.values) ? "yes" : ""' },
-    { target: 'tunnel',   value: 'road_flags.exists(f, "is_tunnel" in f.values) ? "yes" : ""' },
-    { target: 'covered',  value: 'road_flags.exists(f, "is_covered" in f.values) ? "yes" : ""' },
-    { target: 'indoor',   value: 'road_flags.exists(f, "is_indoor" in f.values) ? "yes" : ""' }
+    { value: '{"name": names.primary}' },
+    { value: '{"surface": road_surface[size(road_surface) - 1].value != "unknown" ? road_surface[size(road_surface) - 1].value : ""}' },
+    { value: '{"maxspeed": !("when" in speed_limits[0]) && "max_speed" in speed_limits[0] ? string(speed_limits[0].max_speed.value) + (speed_limits[0].max_speed.unit == "mph" ? " mph" : "") : ""}' },
+    { value: '{"layer": string(level_rules[size(level_rules) - 1].value)}' },
+    { value: '{"width": string(width_rules[size(width_rules) - 1].value)}' },
+    { value: 'road_flags.exists(f, "is_bridge" in f.values) ? {"bridge": "yes"} : {}' },
+    { value: 'road_flags.exists(f, "is_tunnel" in f.values) ? {"tunnel": "yes"} : {}' },
+    { value: 'road_flags.exists(f, "is_covered" in f.values) ? {"covered": "yes"} : {}' },
+    { value: 'road_flags.exists(f, "is_indoor" in f.values) ? {"indoor": "yes"} : {}' }
   ],
   'overture-places': [
     { value: 'lookup("overture-place-category", basic_category)' },
-    { target: 'name',           value: 'names.primary' },
-    { target: 'brand',          value: 'brand.names.primary' },
-    { target: 'brand:wikidata', value: 'brand.wikidata' },
-    { target: 'phone',          value: 'phones.filter(p, p != "").join(";")' },
-    { target: 'website',        value: 'websites.filter(w, w != "").join(";")' },
-    { target: 'email',          value: 'emails[0]' },
-    { target: 'addr:postcode',  value: 'addresses[0].postcode' },
-    { target: 'addr:city',      value: 'addresses[0].locality' }
+    { value: '{"name": names.primary}' },
+    { value: '{"brand": brand.names.primary}' },
+    { value: '{"brand:wikidata": brand.wikidata}' },
+    { value: '{"phone": phones.filter(p, p != "").join(";")}' },
+    { value: '{"website": websites.filter(w, w != "").join(";")}' },
+    { value: '{"email": emails[0]}' },
+    { value: '{"addr:postcode": addresses[0].postcode}' },
+    { value: '{"addr:city": addresses[0].locality}' }
   ]
 };
 

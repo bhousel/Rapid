@@ -38,8 +38,23 @@ That's enough for data that's already a table of OSM-shaped columns. It isn't fo
 
 **Step 1** (Dec 10): rows are expressions in CEL, and the Transform step shows what they give.
 
-A row is `{ order, value, target }`: `value` is its f(x), and without a `target` it gives a group of
-tags. A `{ order, copyAll: true }` row copies every source field that no other row reads, as it is.
+A row is `{ order, value }`: `value` is its f(x), which gives a map of tags, whose keys name them:
+`{"surface": SURFACE}`, `{"highway": "footway", "footway": "sidewalk"}`. A `{ order, copyAll: true }`
+row copies every source field that no other row reads, as it is.
+
+Until Dec 11 a row could instead have a `target`, the one tag that its f(x)'s value went in. That
+made two kinds of rows, and a Target Tag field that was hard to explain, so every row now
+gives a map. A row with a `target` is read as a map of that one tag (`SURFACE` with target `surface`
+becomes `{"surface": SURFACE}`). A rule that gives one tag is a little longer to write, but the
+seeds write it, and a rule's tags can still be known without running it: `Expression.keys` reads the
+quoted keys of the maps it can give, and `RapidDataDictionary.keysOf` adds the keys of the tables
+whose tags it gives. Two things to know when writing a map:
+- **A key needs quotes.** CEL reads `{name: …}` as a map keyed by the *field* `name`'s value; the
+  rule editor warns about it (`Expression.unquotedKeys`).
+- **A map gives all its tags or none.** If one of its values fails (`names.primary` where `names`
+  has no `primary`), the row gives the feature no tags at all, so tags that come from unrelated
+  fields are better in rows of their own. A value that's only empty or `null` leaves out just its
+  tag.
 `Expression` (`modules/lib/Expression.ts`) parses an expression once and evaluates it for each
 feature; `RapidDataDictionary` keeps its rows' expressions parsed, and applies them.
 
@@ -52,30 +67,34 @@ feature; `RapidDataDictionary` keeps its rows' expressions parsed, and applies t
   of a vector tile feature is a string (`prepareVTFeatures` makes them strings, to hash them), so an
   expression that needs a number says so: `double(height)`. (The worker could keep the source's types
   later.)
-- **What an expression gives becomes a tag value:** a number its digits, a boolean `yes` or `no`, a
-  list its values joined by `;`. Empty, `null`, or the wrong kind (a map for a row with a target, a
-  value for a row without one) gives no tag. So does a field or key the feature doesn't have, which
-  the Transform step shows as "no tag: this feature has no `footway`", not as an error.
+- **A map's values become tag values:** a number its digits, a boolean `yes` or `no`, a list its
+  values joined by `;`. Empty, `null`, or a value a tag can't have gives no tag. An expression that
+  gives something other than a map is an error. A field or key the feature doesn't have gives no
+  tags, which the Transform step shows as "no tag: this feature has no `footway`", not as an error.
 - **Rapid adds `round()`** so far. CEL has the rest that step 1 needs (`? :`, `in`, `size`,
   `join`, `lowerAscii`, `filter`, `map`, `double()`, `string()`).
-- **A mapping of before is read as rows of today:** `copy` becomes the field's expression, `* → *` a
-  `copyAll` row, `constant` a string, and `ignore` no row. The `isID` row's field is kept as the
+- **A mapping of before is read as rows of today:** `copy` becomes a map of the field's value
+  (`{"surface": SURFACE}`), `* → *` a `copyAll` row, `constant` a map of a string, and `ignore` no row. The `isID` row's field is kept as the
   mapping's `idField` (as Esri's layer's `objectIdField` is), for a dataset without an ID field of
   its own. The rows are saved in the new form.
 - **`copyAll` copies only the fields that no other row reads**, where `* → *` copied all of them.
-  With a row `TYPE → highway`, the feature no longer also gets a `TYPE` tag.
+  With a row `{"highway": TYPE}`, the feature no longer also gets a `TYPE` tag.
 
 The Transform step (reworked Dec 11 from Bryan's wireframe, still a prototype) is three columns,
 left to right as the data goes:
-- **Sources**: the fields of the loaded features as a tree, like a browser's developer tools, which
+- **Source Fields** (`UiRapidSourceFields`): the fields of the loaded features as a tree, like a browser's developer tools, which
   opens into the ones that hold JSON. Each shows its value in one loaded feature (buttons in the
   heading step through them), how many of the first 1,000 have it, and the rules that read it. + adds
   a rule for a field, and the table button makes a lookup table of its values. This takes the place
   of "detect", which made an `ignore` row for each field; with no rules, the column offers to copy
-  every field, or to make a rule for each field (`field → field`).
-- **Rules**: each rule's order, the fields it reads, an f(x) button, and its target tag. The f(x)
-  opens in an editor of its own (`UiRapidTransformRuleEditor`), on top of the screen, which shows
-  what the rule gives that feature and how many features it gives a tag to, as it's written.
+  every field, or to make a rule for each field (`{"field": field}`).
+- **Rules**: each rule's order, the fields it reads, an f(x) button, and the tags it gives. The f(x)
+  opens in an editor of its own (`UiRapidTransformRuleEditor`), on top of the screen: the same
+  tree of source fields on the left (a click puts one in the rule, and the ones it reads are
+  marked; its buttons step through the features with the screen's), the rule on the right, and
+  under the rule a test of it, the values of the
+  fields it reads (from that feature, and they can be changed) and the tags it gives them, with
+  how many of the loaded features it gives a tag to.
 - **Preview**: the tags that the rules give that feature, and any rule that fails for it.
 With the pointer over a field, a rule or a tag, the others it's connected to are marked. Under the
 columns are the lookup tables (the ones the rules use, and the user's own), each opened in an editor
@@ -93,8 +112,8 @@ expressions JavaScript runs without RE2's guarantee (see "Regular expressions", 
 **Step 2** (Dec 10): lookup tables. A `RapidLookupTable` (`modules/lib/RapidLookupTable.ts`) gives a
 group of tags for each value: `{ id: 'road_types', rows: { 3: { highway: 'footway', footway:
 'sidewalk', surface: 'paved' } } }`. A row uses one with `lookup("road_types", road_type)`, which
-gives the tags for the feature's value (none for a value the table doesn't have), so it's a row
-without a target, or `lookup(...)["surface"]` for one tag.
+gives the tags for the feature's value (none for a value the table doesn't have), or
+`{"surface": lookup(...)["surface"]}` for one of them.
 
 - **A value is found by its text:** a field that holds the number `3` finds the row `"3"`, and the
   value is trimmed. A list or a map isn't a value.
@@ -288,7 +307,8 @@ some target tags.
 ### 1. A row is source fields → f(x) → target tags
 
 Every row has an expression, its **f(x)**. The expression gives either one value, for a row with
-one target key, or a group of tags, for a row with no target key (need 11). The Transform step
+one target key, or a group of tags, for a row with no target key (need 11). (Since Dec 11 it always
+gives a map of tags: see "Built so far".) The Transform step
 shows each row as the fields it reads, its f(x), and the tags it gives, with what they come to for
 the sample feature, so the table reads like a very small visual program:
 
@@ -546,10 +566,10 @@ failures, see "Seeing what it does"). `round()` and `lookup()` are Rapid's; the 
 {
   transforms: [
     { value: 'lookup("overture-building", subtype + "/" + class)' },   // a group: building, and maybe building:use
-    { target: 'height',          value: 'string(round(double(height), 1))' },
-    { target: 'building:levels', value: 'num_floors' },
-    { target: 'roof:shape',      value: 'roof_shape' },
-    { target: 'name',            value: 'names.primary' }
+    { value: '{"height": string(round(double(height), 1))}' },
+    { value: '{"building:levels": num_floors}' },
+    { value: '{"roof:shape": roof_shape}' },
+    { value: '{"name": names.primary}' }
   ]
 }
 ```

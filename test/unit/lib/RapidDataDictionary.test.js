@@ -14,16 +14,16 @@ describe('RapidDataDictionary', () => {
 
 
   describe('applyTransforms', () => {
-    it('gives a row\'s target tag the value of its expression', () => {
+    it('gives the tags of the map that a row\'s expression gives', () => {
       const dict = dictionary([
-        { order: 0, value: 'SURFACE', target: 'surface' },
-        { order: 1, value: '"footway"', target: 'highway' },
-        { order: 2, value: 'string(round(double(width_ft) * 0.3048, 1))', target: 'width' }
+        { order: 0, value: '{"surface": SURFACE}' },
+        { order: 1, value: '{"highway": "footway"}' },
+        { order: 2, value: '{"width": string(round(double(width_ft) * 0.3048, 1))}' }
       ]);
       assert.deepEqual(dict.applyTransforms({ SURFACE: 'paved', width_ft: '5', OBJECTID: 7 }), { surface: 'paved', highway: 'footway', width: '1.5' });
     });
 
-    it('gives a group of tags from a row without a target', () => {
+    it('gives tags only where a condition is true', () => {
       const dict = dictionary([
         { order: 0, value: 'road_type == "3" ? {"highway": "footway", "footway": "sidewalk", "surface": "paved"} : {}' }
       ]);
@@ -33,7 +33,7 @@ describe('RapidDataDictionary', () => {
 
     it('applies the rows in order: a later row overrides an earlier one', () => {
       const dict = dictionary([
-        { order: 1, value: '"service"', target: 'highway' },
+        { order: 1, value: '{"highway": "service"}' },
         { order: 0, value: '{"highway": "footway", "surface": "paved"}' }
       ]);
       assert.deepEqual(dict.applyTransforms({}), { highway: 'service', surface: 'paved' });
@@ -41,20 +41,21 @@ describe('RapidDataDictionary', () => {
 
     it('gives no tag where an expression fails or gives nothing', () => {
       const dict = dictionary([
-        { order: 0, value: 'name', target: 'name' },
-        { order: 1, value: 'height >', target: 'height' },
-        { order: 2, value: 'ref', target: 'ref' },
-        { order: 3, value: 'note', target: 'note' }
+        { order: 0, value: '{"name": name}' },
+        { order: 1, value: '{"height": height >}' },
+        { order: 2, value: '{"ref": ref}' },
+        { order: 3, value: '{"note": note}' },
+        { order: 4, value: '{"name": names.primary, "ref": "A"}' }
       ]);
-      assert.deepEqual(dict.applyTransforms({ ref: '  ', note: null }), {});
+      assert.deepEqual(dict.applyTransforms({ ref: '  ', note: null, names: {} }), {}, 'a map whose value fails gives none of its tags');
     });
 
     it('makes numbers, booleans and lists into tag values', () => {
       const dict = dictionary([
-        { order: 0, value: 'levels', target: 'building:levels' },
-        { order: 1, value: 'size(name)', target: 'n' },
-        { order: 2, value: 'is_lit', target: 'lit' },
-        { order: 3, value: 'phones', target: 'phone' }
+        { order: 0, value: '{"building:levels": levels}' },
+        { order: 1, value: '{"n": size(name)}' },
+        { order: 2, value: '{"lit": is_lit}' },
+        { order: 3, value: '{"phone": phones}' }
       ]);
       const tags = dict.applyTransforms({ levels: 3, name: 'abc', is_lit: false, phones: '["1", "2"]' });
       assert.deepEqual(tags, { 'building:levels': '3', n: '3', lit: 'no', phone: '1;2' });
@@ -63,7 +64,7 @@ describe('RapidDataDictionary', () => {
     it('copies, with a `copyAll` row, every field that no other row reads', () => {
       const dict = dictionary([
         { order: 0, copyAll: true },
-        { order: 1, value: 'TYPE == "sw" ? "sidewalk" : "crossing"', target: 'footway' }
+        { order: 1, value: '{"footway": TYPE == "sw" ? "sidewalk" : "crossing"}' }
       ]);
       const tags = dict.applyTransforms({ TYPE: 'sw', surface: 'paved', width: 1.5, empty: '' });
       assert.deepEqual(tags, { surface: 'paved', width: '1.5', footway: 'sidewalk' });
@@ -80,12 +81,26 @@ describe('RapidDataDictionary', () => {
   describe('applyRow', () => {
     it('says why a row gave nothing', () => {
       const dict = dictionary([]);
-      assert.strictEqual(dict.applyRow({ order: 0, value: 'height', target: 'height' }, {}).missing, 'height');
-      assert.strictEqual(dict.applyRow({ order: 0, value: 'names.primary', target: 'name' }, { names: '{}' }).missing, 'primary');
-      assert.match(dict.applyRow({ order: 0, value: 'height + 1', target: 'height' }, { height: 'x' }).error, /overload/);
-      assert.match(dict.applyRow({ order: 0, value: '{"a": "b"}', target: 'x' }, {}).error, /group/);
-      assert.match(dict.applyRow({ order: 0, value: '"b"' }, {}).error, /no target/);
-      assert.isUndefined(dict.applyRow({ order: 0, value: '"b"', target: 'a' }, {}).error);
+      assert.strictEqual(dict.applyRow({ order: 0, value: '{"height": height}' }, {}).missing, 'height');
+      assert.strictEqual(dict.applyRow({ order: 0, value: '{"name": names.primary}' }, { names: '{}' }).missing, 'primary');
+      assert.match(dict.applyRow({ order: 0, value: '{"height": height + 1}' }, { height: 'x' }).error, /overload/);
+      assert.match(dict.applyRow({ order: 0, value: '"b"' }, {}).error, /not a map/);
+      assert.deepEqual(dict.applyRow({ order: 0, value: 'x == "1" ? {"a": "b"} : {}' }, { x: '2' }), { tags: {} }, 'no tags, and that\'s not an error');
+      assert.deepEqual(dict.applyRow({ order: 0, value: '{"a": "b"}' }, {}), { tags: { a: 'b' } });
+    });
+  });
+
+
+  describe('keysOf', () => {
+    it('lists the keys of the tags a row can give', () => {
+      const roadTypes = new Rapid.RapidLookupTable('road_types', [['3', { highway: 'footway', footway: 'sidewalk' }], ['5', { surface: 'paved' }]]);
+      const dict = dictionary([]);
+      dict.tableOverrides = new Map([['road_types', roadTypes]]);
+      assert.deepEqual(dict.keysOf({ order: 0, value: '{"surface": SURFACE}' }), ['surface']);
+      assert.deepEqual(dict.keysOf({ order: 0, value: 'x ? {"bridge": "yes"} : {"layer": "0"}' }), ['bridge', 'layer']);
+      assert.deepEqual(dict.keysOf({ order: 0, value: 'lookup("road_types", road_type, {"highway": "road"})' }), ['footway', 'highway', 'surface']);
+      assert.deepEqual(dict.keysOf({ order: 0, value: '{"surface": lookup("road_types", road_type)["surface"]}' }), ['surface'], 'not a table it only reads from');
+      assert.deepEqual(dict.keysOf({ order: 0, copyAll: true }), []);
     });
   });
 
@@ -108,7 +123,7 @@ describe('RapidDataDictionary', () => {
       const ctx = new Rapid.MockContext();
       ctx.systems.rapid = { tables: new Map([['road_types', roadTypes]]) };
       const dict = new Rapid.RapidDataDictionary(ctx);
-      dict.transforms = [{ order: 0, value: 'lookup("road_types", road_type)["footway"]', target: 'footway' }];
+      dict.transforms = [{ order: 0, value: '{"footway": lookup("road_types", road_type)["footway"]}' }];
       assert.deepEqual(dict.applyTransforms({ road_type: '5' }), { footway: 'crossing' });
     });
 
@@ -128,7 +143,7 @@ describe('RapidDataDictionary', () => {
     it('lists the tables the rows use', () => {
       const dict = dictionary([
         { order: 0, value: 'lookup("road_types", road_type)' },
-        { order: 1, value: 'lookup("surfaces", SURF)["surface"]', target: 'surface' },
+        { order: 1, value: '{"surface": lookup("surfaces", SURF)["surface"]}' },
         { order: 2, copyAll: true }
       ]);
       assert.deepEqual([...dict.tablesUsed()], ['road_types', 'surfaces']);
@@ -140,8 +155,8 @@ describe('RapidDataDictionary', () => {
     it('lists the fields that the rows read', () => {
       const dict = dictionary([
         { order: 0, copyAll: true },
-        { order: 1, value: 'SURFACE', target: 'surface' },
-        { order: 2, value: 'lookup_ok ? fields["addr:street"] : ""', target: 'addr:street' }
+        { order: 1, value: '{"surface": SURFACE}' },
+        { order: 2, value: '{"addr:street": lookup_ok ? fields["addr:street"] : ""}' }
       ]);
       assert.deepEqual([...dict.fieldsRead()].sort(), ['SURFACE', 'addr:street', 'lookup_ok']);
       assert.deepEqual([...dict.fieldsRead(dict.transforms[1])].sort(), ['addr:street', 'lookup_ok']);
@@ -153,13 +168,13 @@ describe('RapidDataDictionary', () => {
     it('round-trips', () => {
       const dict = dictionary([
         { order: 0, copyAll: true },
-        { order: 1, value: 'SURFACE', target: 'surface' },
+        { order: 1, value: '{"surface": SURFACE}' },
         { order: 2, value: '{"highway": "footway"}' }
       ]);
       dict.idField = 'OBJECTID';
       const json = dict.toJSON();
       assert.deepEqual(json, {
-        transforms: [{ order: 0, copyAll: true }, { order: 1, value: 'SURFACE', target: 'surface' }, { order: 2, value: '{"highway": "footway"}' }],
+        transforms: [{ order: 0, copyAll: true }, { order: 1, value: '{"surface": SURFACE}' }, { order: 2, value: '{"highway": "footway"}' }],
         idField: 'OBJECTID'
       });
       assert.deepEqual(Rapid.RapidDataDictionary.fromJSON(context, json).toJSON(), json);
@@ -177,15 +192,31 @@ describe('RapidDataDictionary', () => {
         ]
       });
       assert.deepEqual(dict.transforms, [
-        { order: 1, value: 'SURFACE', target: 'surface' },
-        { order: 2, value: 'fields["addr:street"]', target: 'addr:street' },
-        { order: 3, value: 'name', target: 'name' },
-        { order: 4, value: '"foot \\"way\\""', target: 'highway' },
+        { order: 1, value: '{"surface": SURFACE}' },
+        { order: 2, value: '{"addr:street": fields["addr:street"]}' },
+        { order: 3, value: '{"name": name}' },
+        { order: 4, value: '{"highway": "foot \\"way\\""}' },
         { order: 5, copyAll: true }
       ]);
       assert.strictEqual(dict.idField, 'OBJECTID');
       assert.deepEqual(dict.applyTransforms({ OBJECTID: 1, SURFACE: 'paved', 'addr:street': 'Main St', name: 'A', other: 'x' }),
         { surface: 'paved', 'addr:street': 'Main St', name: 'A', highway: 'foot "way"', OBJECTID: '1', other: 'x' });
+    });
+
+    it('reads a row with a target tag as a map of that one tag', () => {
+      const dict = Rapid.RapidDataDictionary.fromJSON(context, {
+        transforms: [
+          { order: 0, value: 'names.primary', target: 'name' },
+          { order: 1, value: 'x ? "yes" : ""', target: 'bridge' },
+          { order: 2, value: '{"highway": "footway"}' }
+        ]
+      });
+      assert.deepEqual(dict.transforms, [
+        { order: 0, value: '{"name": names.primary}' },
+        { order: 1, value: '{"bridge": x ? "yes" : ""}' },
+        { order: 2, value: '{"highway": "footway"}' }
+      ]);
+      assert.deepEqual(dict.applyTransforms({ names: { primary: 'Main St' }, x: true }), { name: 'Main St', bridge: 'yes', highway: 'footway' });
     });
 
     it('skips rows that aren\'t rows', () => {

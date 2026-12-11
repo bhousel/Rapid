@@ -134,7 +134,6 @@ async function buildData() {
     'fas-caret-right',
     'fas-chevron-left',
     'fas-chevron-right',
-    'fas-circle-info',
     'fas-eye',
     'fas-eye-slash',
     'fas-filter',

@@ -89,7 +89,7 @@ describe('RapidDataset', () => {
       assert.strictEqual(json.hidden, false);
       assert.notProperty(json, 'custom');
       assert.notProperty(json, 'filtered');
-      assert.deepEqual(json.dictionary, { transforms: [{ order: 0, value: 'a', target: 'a' }], idField: 'a' });   // (read from a mapping of before)
+      assert.deepEqual(json.dictionary, { transforms: [{ order: 0, value: '{"a": a}' }], idField: 'a' });   // (read from a mapping of before)
     });
 
     it('fills in conflation settings that a definition leaves out, like the rules', () => {
@@ -155,7 +155,7 @@ describe('RapidDataset', () => {
       assert.isTrue(ds.conflated);
       assert.isFalse(ds.hidden);
       assert.deepEqual(ds.dictionary.transforms, [
-        { order: 1, value: 'highway', target: 'highway' }
+        { order: 1, value: '{"highway": highway}' }
       ]);
       assert.strictEqual(ds.idField, 'OBJECTID');
     });

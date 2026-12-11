@@ -5,8 +5,8 @@ import { select } from 'd3-selection';
 import { uiIcon } from './icon.ts';
 import { rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidLookupTableEditor } from './UiRapidLookupTableEditor.ts';
+import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 import { UiRapidTransformRuleEditor } from './UiRapidTransformRuleEditor.ts';
-import { utilNoAuto } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
@@ -14,7 +14,7 @@ import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { LookupTableEditorOptions } from './UiRapidLookupTableEditor.ts';
 import type { RapidDataTransform, RapidTransformResult } from '../lib/RapidDataDictionary.ts';
-import type { RuleEditorField } from './UiRapidTransformRuleEditor.ts';
+import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
 
 
 /**
@@ -42,35 +42,6 @@ export interface TransformInfo {
   deletedTables: TableID[];
 }
 
-/**
- * A field of the loaded features, or a place inside one that holds JSON, as the tree of Sources
- * (and the feature in Preview) shows it (see `_fieldTree` and `_valueTree`).
- */
-interface FieldNode {
-  /** How an expression names it: `SURFACE`, `fields["addr:street"]`, `names.primary` */
-  path: string;
-  /** The source field it's in */
-  field: string;
-  /** The tag that a rule for it would give, at first: the last name in its path */
-  target: string;
-  /** What the tree calls it: its name, or its place in a list (`[0]`) */
-  label: string;
-  /** How deep in the tree it is (a source field is 0) */
-  depth: number;
-  /** Whether it holds a value, a group of named values, or a list */
-  kind: 'value' | 'object' | 'list';
-  /** A value it has, as text (empty for a group or a list) */
-  example: string;
-  /** `true` if that value is text (it's shown in quotes) */
-  isText: boolean;
-  /** How many values a group or list holds */
-  size: number;
-  /** How many of the features tried have it */
-  count: number;
-  /** What it holds, by label, in the order they're first seen */
-  children: Map<string, FieldNode>;
-}
-
 /** What a rule gives, for the sample feature and for the features tried (see `_results`) */
 interface RowResult {
   /** What it gives the sample feature */
@@ -89,10 +60,6 @@ interface OutTag {
 
 // How many of the loaded features each rule is tried on, to count what it gives, and to find fields
 const MAX_TRIED = 1000;
-// How many fields and paths Sources shows, how deep into JSON it goes, and how many items of a list Preview shows
-const MAX_PATHS = 200;
-const MAX_DEPTH = 4;
-const MAX_ITEMS = 50;
 // How close the map comes to load a service's tiles, and how many times (half a second apart) the screen checks for them
 const LOAD_ZOOM = 17;
 const MAX_LOAD_TRIES = 40;
@@ -101,32 +68,13 @@ const MAX_TABLE_VALUES = 200;
 
 
 /**
- * Returns the nodes of a tree that are showing: each node, then what it holds if it's open.
- * @param  nodes - The nodes at the top of the tree
- * @param  expanded - The paths of the nodes that are open
- * @return The nodes, in the order they're shown
- */
-function visibleNodes(nodes: Iterable<FieldNode>, expanded: Set<string>): FieldNode[] {
-  const result: FieldNode[] = [];
-  const visit = (node: FieldNode): void => {
-    result.push(node);
-    if (expanded.has(node.path)) {
-      for (const child of node.children.values()) visit(child);
-    }
-  };
-  for (const node of nodes) visit(node);
-  return result;
-}
-
-
-/**
  * `UiRapidDatasetTransform` is the Transform step of the Dataset Settings screen: the rules that
  * say how the dataset's attributes become OSM tags (its data dictionary, see `RapidDataDictionary`
  * and `design/transform.md`). It's three columns, left to right as the data goes:
  * - Sources: the fields that the loaded data has, as a tree that opens into the ones holding JSON,
  *   with the values of one loaded feature (buttons step through them)
- * - Rules: each reads some source fields, computes with its f(x), and gives a target tag, or a
- *   group of tags. The f(x) is written in an editor of its own, opened from the rule.
+ * - Rules: each reads some source fields, and computes with its f(x) a map of the tags it gives.
+ *   The f(x) is written in an editor of its own, opened from the rule.
  * - Preview: the tags that the rules give that feature
  * With the pointer over a field, a rule or a tag, the others it's connected to are marked.
  * Under them are the lookup tables, each edited in an editor of its own.
@@ -140,11 +88,11 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
   protected _dict: RapidDataDictionary;
   /** Which of the loaded features the Preview shows */
   protected _sampleIndex: number;
-  /** The paths that are open in the tree of Sources */
-  protected _expanded: Set<string>;
   /** The timer that checks for data being loaded (see `_loadSomeData`), while it's waiting */
   protected _loadTimer: ReturnType<typeof setTimeout> | null;
 
+  /** The tree of the loaded features' fields, in Source Fields */
+  public SourceFields: UiRapidSourceFields;
   /** The editor of a rule's f(x), and the rule it's open for (`null` for a new rule) */
   public RuleEditor: UiRapidTransformRuleEditor;
   protected _ruleUUID: string | null;
@@ -160,15 +108,30 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this._transforms = [];
     this._dict = new RapidDataDictionary(context);
     this._sampleIndex = 0;
-    this._expanded = new Set<string>();
     this._loadTimer = null;
 
+    this.SourceFields = new UiRapidSourceFields(context);
     this.RuleEditor = new UiRapidTransformRuleEditor(context);
     this._ruleUUID = null;
     this.TableEditor = new UiRapidLookupTableEditor(context);
     this._dict.tableOverrides = this.TableEditor.tables;   // (the rules give the tags of the tables as they're changed)
 
-    this.RuleEditor.on('save', (value: string, target: string) => this._saveRule(value, target));
+    this.SourceFields.on('change', () => { this.emit('change'); });
+    this.SourceFields.on('sample', (index: number) => this._showSample(index));
+    this.SourceFields.on('hover', (node: HTMLElement, d: FieldNode | null) => this._highlight(node, d ? { source: d } : null));
+    this.SourceFields.on('add', (d: FieldNode) => {
+      this._transforms.push({ order: 9999, value: RapidDataDictionary.tagExpression(d.tag, d.path) });
+      this.emit('change');
+    });
+    this.SourceFields.on('load', () => this._loadSomeData());
+    this.SourceFields.on('table', (d: FieldNode) => {
+      const tableID = this._makeTable(d, this._loaded());
+      this.emit('change');
+      this._openTable(tableID);
+    });
+    this.RuleEditor.on('save', (value: string) => this._saveRule(value));
+    this.RuleEditor.on('sample', (index: number) => this._showSample(index));
+    this.RuleEditor.on('load', () => this._loadSomeData());
     this.TableEditor.on('change', () => { this.emit('change'); });
     this.TableEditor.on('rename', (oldID: TableID, newID: TableID) => this._renameLookups(oldID, newID));
   }
@@ -182,7 +145,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const orig = this.dataset?.dictionary?.transforms;
     this._transforms = (orig ? structuredClone(orig) : []);
     this._sampleIndex = 0;
-    this._expanded.clear();
+    this.SourceFields.reset();
     if (this._loadTimer !== null) {
       globalThis.clearTimeout(this._loadTimer);
       this._loadTimer = null;
@@ -224,10 +187,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       if (this._dict.expression(value).error) {
         isOk = false;
       }
-      const transform: RapidDataTransform = { order: row.order, value: value };
-      const target = row.target?.trim();
-      if (target) transform.target = target;
-      transforms.push(transform);
+      transforms.push({ order: row.order, value: value });
     }
 
     // Is this a "default" data dictionary (one that copies source attributes directly to target tags)?
@@ -300,21 +260,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .attr('class', 'dataset-step dataset-transform');
 
     $$transform
-      .append('h3')
-      .attr('class', 'step-heading');
-
-    const $$intro: D3EnterSelection = $$transform
-      .append('div')
-      .attr('class', 'transform-intro');
-
-    $$intro
-      .append('div')
-      .attr('class', 'transform-intro-icon')
-      .call(uiIcon('#fas-circle-info'));
-
-    $$intro
-      .append('div')
-      .attr('class', 'transform-intro-text');
+      .call(this._renderAbout);
 
     $$transform
       .append('div')
@@ -354,10 +300,13 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     // update
     $transform = $transform.merge($$transform);
 
-    $transform.select('.step-heading')
-      .text(l10n.t(`${prefix}.heading`));
-    $transform.select('.transform-intro-text')
-      .text(l10n.t(`${prefix}.about`) + ' ' + l10n.t(`${prefix}.intro`));
+    $transform
+      .call(this._renderAbout);
+    $transform.select('.step-about').selectAll('.transform-intro')
+      .data([0])
+      .join('p')
+      .attr('class', 'step-instructions transform-intro')
+      .text(l10n.t(`${prefix}.intro`));
 
     const $instructionsWrap: D3Selection = $transform.selectAll('.transform-instructions-wrap');
     $instructionsWrap.html('');  // clear
@@ -373,15 +322,17 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         .text(l10n.t(`${prefix}.${column}.heading`));
     }
 
-    this._renderSampleNav($transform.select('.transform-sources .transform-column-tools'), features);
-    this._renderSources($transform.select('.transform-sources .transform-column-body'), features, isLocked);
+    const sourceOptions = this._sourceOptions(features, isLocked);
+    const $sources: D3Selection = $transform.select('.transform-sources .transform-column-body');
+    this.SourceFields.renderNav($transform.select('.transform-sources .transform-column-tools'), sourceOptions);
+    this.SourceFields.renderTree($sources, sourceOptions);
     this._renderRules($transform.select('.transform-rules .transform-column-body'), features, results, info, isLocked);
     this._renderPreview($transform.select('.transform-preview .transform-column-body'), features, results);
     this._renderTableList($transform.select('.transform-tables'), isLocked);
 
     // The editors of a rule's f(x) and of a lookup table show what changed here too.
     if (this.RuleEditor.isShown) {
-      this.RuleEditor.update({ dict: this._dict, features: features, sampleIndex: this._sampleIndex, fields: this._ruleFields(features) });
+      this.RuleEditor.update({ dict: this._dict, features: features, loaded: sourceOptions.loaded, loadState: sourceOptions.loadState, sampleIndex: this._sampleIndex });
     }
     this.TableEditor.update(this._tableOptions());
   }
@@ -430,331 +381,46 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
 
   /**
-   * Renders which loaded feature Sources shows the values of (and Preview the tags of), with
-   * buttons to show the one before or after it.
-   * @param $parent - Parent D3Selection that this content should render itself into
-   * @param features - The features that the rules are tried on
+   * Shows the values of another of the loaded features, in Source Fields and in the rule's editor,
+   * and its tags in Preview.
+   * @param index - Which of the features
    */
-  protected _renderSampleNav($parent: D3Selection, features: GeoJSONData[]): void {
-    const context = this.context;
-    const l10n = context.systems.l10n!;
+  protected _showSample(index: number): void {
+    this._sampleIndex = index;
+    this.emit('change');
+  }
 
-    const prefix = 'rapid_dataset_settings.transform.sources';  // prefix for text strings
-    const total = features.length;
-    const loaded = (total < MAX_TRIED) ? total : this._loaded().length;
 
-    let $nav: D3Selection = $parent.selectAll('.transform-sample-row')
-      .data([0]);
-
-    // enter
-    const $$nav: D3EnterSelection = $nav
-      .enter()
-      .append('div')
-      .attr('class', 'transform-sample-row');
-
-    $$nav
-      .append('span')
-      .attr('class', 'transform-sample-label');
-
-    const step = (by: number) => (e: PointerEvent) => {
-      (e?.currentTarget as HTMLElement | undefined)?.blur();
-      const n = this._features().length;
-      if (!n) return;
-      this._sampleIndex = (this._sampleIndex + by + n) % n;
-      this.emit('change');
+  /**
+   * Returns what Source Fields shows: the features' fields, with the values of the feature shown,
+   * and the rules that read each.
+   * @param  features - The features that the rules are tried on
+   * @param  isLocked - `true` if the rules can't be changed
+   * @return The options for `UiRapidSourceFields`
+   */
+  protected _sourceOptions(features: GeoJSONData[], isLocked: boolean): SourceFieldsOptions {
+    return {
+      features: features,
+      loaded: (features.length < MAX_TRIED) ? features.length : this._loaded().length,
+      loadState: this._loadState(),
+      sampleIndex: this._sampleIndex,
+      readBy: this._readBy(),
+      hasCopyAll: this._transforms.some(row => row.copyAll),
+      actions: 'rules',
+      isLocked: isLocked
     };
-
-    $$nav
-      .append('button')
-      .attr('class', 'minor transform-sample-prev')
-      .on('click', step(-1))
-      .call(uiIcon('#fas-chevron-left'));
-
-    $$nav
-      .append('button')
-      .attr('class', 'minor transform-sample-next')
-      .on('click', step(1))
-      .call(uiIcon('#fas-chevron-right'));
-
-    // update
-    $nav = $nav.merge($$nav);
-
-    const n = (this._sampleIndex + 1).toLocaleString(l10n.localeCode);
-    $nav
-      .classed('hide', !total)
-      .attr('title', (loaded > total) ? l10n.t(`${prefix}.sample_some`, { total: total.toLocaleString(l10n.localeCode), loaded: loaded.toLocaleString(l10n.localeCode) }) : null);
-    $nav.select('.transform-sample-label')
-      .text(l10n.t(`${prefix}.sample`, { n: n, total: total.toLocaleString(l10n.localeCode) }));
-    $nav.selectAll('button')
-      .classed('hide', total < 2);
-    $nav.select('.transform-sample-prev')
-      .attr('title', l10n.t(`${prefix}.previous`));
-    $nav.select('.transform-sample-next')
-      .attr('title', l10n.t(`${prefix}.next`));
   }
 
 
   /**
-   * Renders Sources: the fields that the loaded features have, as a tree, like a browser's
-   * developer tools show an object. A field that holds JSON opens to show what it holds. Each shows
-   * its value in the feature that Preview is for, how many of the features have it, and which rules
-   * read it. A rule for one can be added from here, or a lookup table made of its values.
-   * With no data loaded, it offers to load some.
-   * @param $parent - Parent D3Selection that this content should render itself into
-   * @param features - The features that the rules are tried on
-   * @param isLocked - `true` if the rules can't be changed
+   * Returns whether the dataset's data is loading, or failed to load, for the note that Source
+   * Fields shows while there's none.
+   * @return `loading`, `failed`, or `null` for neither
    */
-  protected _renderSources($parent: D3Selection, features: GeoJSONData[], isLocked: boolean): void {
-    const context = this.context;
-    const l10n = context.systems.l10n!;
-
-    const prefix = 'rapid_dataset_settings.transform.sources';  // prefix for text strings
-    const expanded = this._expanded;
-    const shown = visibleNodes(this._fieldTree(features).values(), expanded);
-    const readBy = this._readBy();
-    const hasCopyAll = this._transforms.some(row => row.copyAll);
-    const total = features.length.toLocaleString(l10n.localeCode);
-
-    // The values of the feature that Preview is for, by their paths
-    const values = new Map<string, FieldNode>();
-    const sample = features[this._sampleIndex];
-    if (sample) {
-      const visit = (node: FieldNode): void => {
-        values.set(node.path, node);
-        for (const child of node.children.values()) visit(child);
-      };
-      for (const node of this._valueTree(sample.properties).values()) visit(node);
-    }
-
-    this._renderLoadNote($parent, features);
-
-    let $tree: D3Selection = $parent.selectAll('.sources-tree')
-      .data(shown.length ? [0] : []);
-
-    // exit
-    $tree.exit()
-      .remove();
-
-    // enter
-    const $$tree: D3EnterSelection = $tree
-      .enter()
-      .append('div')
-      .attr('class', 'transform-tree sources-tree');
-
-    const $$header: D3EnterSelection = $$tree
-      .append('div')
-      .attr('class', 'tree-header');
-
-    for (const column of ['name', 'count', 'used']) {
-      $$header
-        .append('span')
-        .attr('class', `tree-header-${column}`);
-    }
-
-    // update
-    $tree = $tree.merge($$tree);
-
-    for (const column of ['name', 'count', 'used']) {
-      $tree.select(`.tree-header-${column}`)
-        .text(l10n.t(`${prefix}.header.${column}`));
-    }
-    $tree.select('.tree-header-name')
-      .attr('title', l10n.t(`${prefix}.header.name_title`));
-
-    let $rows: D3Selection = $tree.selectAll('.tree-row')
-      .data(shown, (d: FieldNode) => d.path);
-
-    // exit
-    $rows.exit()
-      .remove();
-
-    // enter
-    const $$rows: D3EnterSelection = $rows
-      .enter()
-      .append('div')
-      .attr('class', 'tree-row')
-      .on('mouseenter', (e: PointerEvent, d: FieldNode) => this._highlight(e.currentTarget as HTMLElement, { source: d }))
-      .on('mouseleave', (e: PointerEvent) => this._highlight(e.currentTarget as HTMLElement, null));
-
-    const $$name: D3EnterSelection = $$rows
-      .append('div')
-      .attr('class', 'tree-name')
-      .on('click', (e: PointerEvent, d: FieldNode) => {
-        if (d.kind === 'value') return;
-        if (expanded.has(d.path)) {
-          expanded.delete(d.path);
-        } else {
-          expanded.add(d.path);
-        }
-        this.emit('change');
-      });
-
-    $$name
-      .append('span')
-      .attr('class', 'tree-toggle')
-      .call(uiIcon('#fas-caret-right'));
-
-    $$name
-      .append('span')
-      .attr('class', 'tree-key');
-
-    $$name
-      .append('span')
-      .attr('class', 'tree-value');
-
-    $$rows
-      .append('span')
-      .attr('class', 'tree-count');
-
-    $$rows
-      .append('span')
-      .attr('class', 'tree-used');
-
-    const $$actions: D3EnterSelection = $$rows
-      .append('div')
-      .attr('class', 'rapid-row-actions tree-actions');
-
-    $$actions
-      .append('label')
-      .attr('class', 'sources-action-table rapid-row-action')
-      .on('click', (e: PointerEvent, d: FieldNode) => {
-        e.preventDefault();
-        const tableID = this._makeTable(d, this._loaded());
-        this.emit('change');
-        this._openTable(tableID);
-      })
-      .call(uiIcon('#fas-th-list'));
-
-    $$actions
-      .append('label')
-      .attr('class', 'sources-action-add rapid-row-action')
-      .on('click', (e: PointerEvent, d: FieldNode) => {
-        e.preventDefault();
-        this._transforms.push({ order: 9999, value: d.path, target: d.target });
-        this.emit('change');
-      })
-      .call(uiIcon('#fas-plus'));
-
-    // update
-    $rows = $rows.merge($$rows).order();
-
-    const isRead = (d: FieldNode): boolean => readBy.has(d.field) || hasCopyAll;
-
-    $rows
-      .classed('nested', (d: FieldNode) => d.depth > 0)
-      .classed('open', (d: FieldNode) => expanded.has(d.path))
-      .classed('leaf', (d: FieldNode) => d.kind === 'value')
-      .classed('absent', (d: FieldNode) => !!sample && !values.has(d.path))
-      .classed('unread', (d: FieldNode) => !d.depth && !isRead(d))
-      .style('--tree-depth', (d: FieldNode) => d.depth)
-      .attr('title', (d: FieldNode) => {
-        const lines = [l10n.t(`${prefix}.count`, { n: d.count.toLocaleString(l10n.localeCode), total: total })];
-        if (!values.has(d.path)) lines.push(l10n.t(`${prefix}.absent`));
-        if (d.depth) return lines.join('\n');
-        const orders = readBy.get(d.field);
-        if (orders) {
-          lines.push(l10n.t(`${prefix}.read_by`, { rules: orders.join(', ') }));
-        } else {
-          lines.push(hasCopyAll ? l10n.t(`${prefix}.copied_title`) : l10n.t(`${prefix}.left_out`));
-        }
-        return lines.join('\n');
-      });
-
-    $rows.select('.tree-key')
-      .text((d: FieldNode) => d.label);
-
-    // The value in the feature that Preview is for (the feature may not have it)
-    $rows.select('.tree-value')
-      .each((d: FieldNode, i: number, nodes: ArrayLike<HTMLElement>) => {
-        const value = values.get(d.path);
-        let text = '';
-        if (value?.kind === 'object') {
-          text = l10n.t(`${prefix}.group`, { n: value.size });
-        } else if (value?.kind === 'list') {
-          text = l10n.t(`${prefix}.list`, { n: value.size });
-        } else if (value) {
-          text = value.isText ? JSON.stringify(value.example) : value.example;
-        }
-        select(nodes[i])
-          .classed('text', !!value?.isText)
-          .classed('summary', !!value && value.kind !== 'value')
-          .text(text);
-      });
-
-    $rows.select('.tree-count')
-      .text((d: FieldNode) => d.count.toLocaleString(l10n.localeCode));
-
-    $rows.select('.tree-used')
-      .text((d: FieldNode) => {
-        if (d.depth) return '';
-        const orders = readBy.get(d.field);
-        if (orders) return orders.join(', ');
-        return hasCopyAll ? l10n.t(`${prefix}.copied`) : '';
-      });
-
-    $rows.select('.tree-actions')
-      .classed('locked', isLocked);   // (it keeps its room, so the columns line up with the header)
-    $rows.select('.sources-action-table')
-      .classed('hide', (d: FieldNode) => d.kind !== 'value')   // (only for a field of values, not one of groups)
-      .attr('title', l10n.t(`${prefix}.make_table`));
-    $rows.select('.sources-action-add')
-      .attr('title', l10n.t(`${prefix}.add`));
-  }
-
-
-  /**
-   * Renders the note that no data is loaded, with a link that loads some, or says that it's loading.
-   * @param $parent - Parent D3Selection that this content should render itself into
-   * @param features - The features that the rules are tried on
-   */
-  protected _renderLoadNote($parent: D3Selection, features: GeoJSONData[]): void {
+  protected _loadState(): SourceFieldsOptions['loadState'] {
     const ds = this.dataset;
-    const context = this.context;
-    const l10n = context.systems.l10n!;
-
-    const prefix = 'rapid_dataset_settings.transform.sources';  // prefix for text strings
-    const isLoading = this._loadTimer !== null || ds?.loadState === 'loading';
-
-    let $note: D3Selection = $parent.selectAll('.sources-no-data')
-      .data(features.length ? [] : [0]);
-
-    // exit
-    $note.exit()
-      .remove();
-
-    // enter
-    const $$note: D3EnterSelection = $note
-      .enter()
-      .append('div')
-      .attr('class', 'step-note sources-no-data');
-
-    $$note
-      .append('span')
-      .attr('class', 'sources-no-data-text');
-
-    $$note
-      .append('a')
-      .attr('href', '#')
-      .attr('class', 'sources-load')
-      .on('click', (e: PointerEvent) => {
-        e.preventDefault();
-        this._loadSomeData();
-      });
-
-    // update
-    $note = $note.merge($$note);
-
-    let text = l10n.t(`${prefix}.no_data`);
-    if (isLoading) {
-      text = l10n.t(`${prefix}.loading`);
-    } else if (ds?.loadState === 'failed') {
-      text = l10n.t(`${prefix}.failed`);
-    }
-    $note.select('.sources-no-data-text')
-      .text(text + ' ');
-    $note.select('.sources-load')
-      .classed('hide', isLoading)
-      .text(l10n.t(`${prefix}.load`));
+    if (this._loadTimer !== null || ds?.loadState === 'loading') return 'loading';
+    return (ds?.loadState === 'failed') ? 'failed' : null;
   }
 
 
@@ -827,7 +493,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
   /**
    * Renders Rules: for each, its order, the fields it reads, a button that opens its f(x), and the
-   * tag it gives. With no rules, it offers ways to start.
+   * tags it gives. With no rules, it offers ways to start.
    * @param $parent - Parent D3Selection that this content should render itself into
    * @param features - The features that the rules are tried on
    * @param results - What each rule gives, by its uuid (see `_results`)
@@ -841,7 +507,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const prefix = 'rapid_dataset_settings.transform';  // prefix for text strings
     const transforms = this._transforms;
     const hasRules = transforms.length > 0;
-    const columns = ['order', 'sources', 'value', 'target'];
+    const columns = ['order', 'sources', 'value', 'tags'];
 
     // With no rules, ways to start.
     const $empty: D3Selection = $parent.selectAll('.rules-empty')
@@ -1026,23 +692,9 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .append('span')
       .attr('class', 'transform-fx-text');
 
-    const $$target: D3EnterSelection = $$rows
+    $$rows
       .append('td')
-      .attr('class', 'transform-target');
-
-    $$target
-      .append('input')
-      .attr('class', 'field-input')
-      .call(utilNoAuto)
-      .on('change', (e: Event, d: PartialDataTransform) => {
-        const row = this._transforms.find(row => row.uuid === d.uuid);
-        if (row) row.target = (e.currentTarget as HTMLInputElement).value;
-        this.emit('change');
-      });
-
-    $$target
-      .append('div')
-      .attr('class', 'transform-copyall-text');
+      .attr('class', 'transform-tags');
 
     if (!isLocked) {
       $$rows
@@ -1069,6 +721,10 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       return (!d.copyAll && value) ? this._dict.expression(value) : null;
     };
     const errorOf = (d: PartialDataTransform): string | undefined => expressionOf(d)?.error ?? results.get(d.uuid!)?.sample?.error;
+    const keysOf = (d: PartialDataTransform): string[] => {
+      const expr = expressionOf(d);
+      return (expr && !expr.error) ? this._dict.keysOf({ order: 0, value: expr.text }) : [];
+    };
 
     $rows
       .classed('copyall', (d: PartialDataTransform) => !!d.copyAll);
@@ -1096,15 +752,12 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     $rows.selectAll('.transform-fx-text')
       .text((d: PartialDataTransform) => d.copyAll ? l10n.t(`${prefix}.copy_all_row.button`) : 'f(x)');
 
-    $rows.selectAll('.transform-target .field-input')
-      .classed('hide', (d: PartialDataTransform) => !!d.copyAll)
-      .property('disabled', isLocked)
-      .attr('placeholder', l10n.t(`${prefix}.fields.target.placeholder`))
-      .property('value', (d: PartialDataTransform) => d.target ?? '');
-
-    $rows.selectAll('.transform-target .transform-copyall-text')
-      .classed('hide', (d: PartialDataTransform) => !d.copyAll)
-      .text(l10n.t(`${prefix}.copy_all_row.target`));
+    $rows.selectAll('.transform-tags')
+      .classed('empty', (d: PartialDataTransform) => !d.copyAll && !keysOf(d).length)
+      .text((d: PartialDataTransform) => {
+        if (d.copyAll) return l10n.t(`${prefix}.copy_all_row.tags`);
+        return keysOf(d).join(', ') || (expressionOf(d)?.error ? '' : l10n.t(`${prefix}.fields.tags.unknown`));
+      });
   }
 
 
@@ -1167,7 +820,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       const value = row.value?.trim();
       if (!row.copyAll && (!value || dict.expression(value).error)) continue;
 
-      const transform: RapidDataTransform = row.copyAll ? { order: row.order ?? 0, copyAll: true } : { order: row.order ?? 0, value: value, target: row.target?.trim() || undefined };
+      const transform: RapidDataTransform = row.copyAll ? { order: row.order ?? 0, copyAll: true } : { order: row.order ?? 0, value: value };
       const read = row.copyAll ? dict.fieldsRead() : undefined;
 
       let given = 0;
@@ -1269,7 +922,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
 
   /**
-   * Opens the editor of a rule's f(x) (and its target tag), on top of the screen. It shows what
+   * Opens the editor of a rule's f(x), on top of the screen. It shows what
    * the rule gives the feature shown as it's written. OK puts the rule in the table.
    * @param uuid - The rule's uuid, or `null` to write a new rule
    */
@@ -1287,13 +940,13 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this.RuleEditor.show({
       heading: row ? l10n.t(`${prefix}.heading`, { order: row.order ?? 0 }) : l10n.t(`${prefix}.heading_new`),
       value: row?.value ?? '',
-      target: row?.target ?? '',
       isLocked: !ds.custom,
       lockedNote: this._lockedNote(),
       dict: this._dict,
       features: features,
-      sampleIndex: this._sampleIndex,
-      fields: this._ruleFields(features)
+      loaded: (features.length < MAX_TRIED) ? features.length : this._loaded().length,
+      loadState: this._loadState(),
+      sampleIndex: this._sampleIndex
     });
   }
 
@@ -1301,31 +954,16 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
   /**
    * Puts the rule written in the f(x) editor in the table.
    * @param value - Its f(x)
-   * @param target - Its target tag
    */
-  protected _saveRule(value: string, target: string): void {
+  protected _saveRule(value: string): void {
     const uuid = this._ruleUUID;
     const row = uuid ? this._transforms.find(row => row.uuid === uuid) : undefined;
     if (row) {
       row.value = value;
-      row.target = target;
     } else if (value.trim()) {
-      this._transforms.push({ order: 9999, value: value, target: target });
+      this._transforms.push({ order: 9999, value: value });
     }
     this.emit('change');
-  }
-
-
-  /**
-   * Returns the fields that a rule can name, for its editor: the source fields, and the values
-   * inside those that hold JSON.
-   * @param  features - The features that the rules are tried on
-   * @return The fields
-   */
-  protected _ruleFields(features: GeoJSONData[]): RuleEditorField[] {
-    return visibleNodes(this._fieldTree(features).values(), new Set(this._allPaths(features)))
-      .filter(d => d.kind === 'value' || !d.depth)
-      .map(d => ({ path: d.path, isNested: d.depth > 0, example: d.example }));
   }
 
 
@@ -1562,7 +1200,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
    * @return The new table's ID
    */
   protected _makeTable(field: FieldNode, features: GeoJSONData[]): TableID {
-    const tableID = this._newTableID(field.target);
+    const tableID = this._newTableID(field.tag);
 
     // The values the features have, the most common first
     const expr = this._dict.expression(field.path);
@@ -1620,120 +1258,6 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
 
   /**
-   * Finds the fields that the features have, and what's inside those that hold JSON, as a tree.
-   * The items of a list are put together as its first item (`[0]`), which stands for all of them.
-   * @param  features - The features to look at
-   * @return The source fields, in the order they're first seen, each holding what's inside it
-   */
-  protected _fieldTree(features: GeoJSONData[]): Map<string, FieldNode> {
-    const roots = new Map<string, FieldNode>();
-    let size = 0;
-
-    const visit = (seen: Set<string>, siblings: Map<string, FieldNode>, label: string, path: string, field: string, target: string, val: unknown, depth: number): void => {
-      if (val === null || val === undefined || val === '') return;
-
-      const kind = Array.isArray(val) ? 'list' : (typeof val === 'object') ? 'object' : 'value';
-      let node = siblings.get(label);
-      if (!node) {
-        if (size >= MAX_PATHS) return;
-        size++;
-        node = { path: path, field: field, target: target, label: label, depth: depth, kind: kind, example: '', isText: false, size: 0, count: 0, children: new Map() };
-        siblings.set(label, node);
-      }
-      if (!seen.has(path)) {
-        seen.add(path);
-        node.count++;
-      }
-      if (kind === 'value' && !node.example) {
-        node.example = String(val);
-        node.isText = (typeof val === 'string');
-      }
-
-      if (depth >= MAX_DEPTH || kind === 'value') return;
-      if (Array.isArray(val)) {
-        node.size = Math.max(node.size, val.length);
-        for (const item of val) {
-          visit(seen, node.children, '[0]', `${path}[0]`, field, target, item, depth + 1);
-        }
-      } else {
-        const entries = Object.entries(val as Record<string, unknown>);
-        node.size = Math.max(node.size, entries.length);
-        for (const [k, v] of entries) {
-          const step = Expression.isIdentifier(k) ? `.${k}` : `[${JSON.stringify(k)}]`;
-          visit(seen, node.children, k, path + step, field, k, v, depth + 1);
-        }
-      }
-    };
-
-    for (const feature of features) {
-      const seen = new Set<string>();    // (a feature counts once for each path)
-      const values = Expression.activation(feature.properties).fields as Record<string, unknown>;
-      for (const [k, v] of Object.entries(values)) {
-        visit(seen, roots, k, Expression.fieldReference(k), k, k, v, 0);
-      }
-    }
-
-    return roots;
-  }
-
-
-  /**
-   * Returns the paths of every node in the tree of the features' fields.
-   * @param  features - The features to look at
-   * @return The paths
-   */
-  protected _allPaths(features: GeoJSONData[]): string[] {
-    const paths: string[] = [];
-    const visit = (node: FieldNode): void => {
-      paths.push(node.path);
-      for (const child of node.children.values()) visit(child);
-    };
-    for (const node of this._fieldTree(features).values()) visit(node);
-    return paths;
-  }
-
-
-  /**
-   * Returns one feature's fields as a tree: each value as it is, and every item of a list (up to
-   * `MAX_ITEMS`).
-   * @param  properties - The feature's source values
-   * @return The source fields, each holding what's inside it
-   */
-  protected _valueTree(properties: Record<string, unknown>): Map<string, FieldNode> {
-    const values = Expression.activation(properties).fields as Record<string, unknown>;
-
-    const make = (label: string, path: string, field: string, target: string, val: unknown, depth: number): FieldNode => {
-      const kind = Array.isArray(val) ? 'list' : (val !== null && typeof val === 'object') ? 'object' : 'value';
-      const node: FieldNode = {
-        path: path, field: field, target: target, label: label, depth: depth, kind: kind,
-        example: (kind === 'value') ? String(val) : '', isText: (typeof val === 'string'), size: 0, count: 1, children: new Map()
-      };
-      if (Array.isArray(val)) {
-        node.size = val.length;
-        val.slice(0, MAX_ITEMS).forEach((item, i) => {
-          node.children.set(`[${i}]`, make(`[${i}]`, `${path}[${i}]`, field, target, item, depth + 1));
-        });
-      } else if (kind === 'object') {
-        const entries = Object.entries(val as Record<string, unknown>);
-        node.size = entries.length;
-        for (const [k, v] of entries) {
-          const step = Expression.isIdentifier(k) ? `.${k}` : `[${JSON.stringify(k)}]`;
-          node.children.set(k, make(k, path + step, field, k, v, depth + 1));
-        }
-      }
-      return node;
-    };
-
-    const roots = new Map<string, FieldNode>();
-    for (const [k, v] of Object.entries(values)) {
-      if (v === null || v === undefined || v === '') continue;
-      roots.set(k, make(k, Expression.fieldReference(k), k, k, v, 0));
-    }
-    return roots;
-  }
-
-
-  /**
    * Create a default transform.
    * This just adds a row that copies all source attributes directly to target tags.
    */
@@ -1750,8 +1274,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
   protected _createForEachField(): void {
     if (this._transforms.length > 0) return;   // there are transforms already
     let order = 0;
-    for (const node of this._fieldTree(this._features()).values()) {
-      this._transforms.push({ order: order++, value: node.path, target: node.field });
+    for (const node of UiRapidSourceFields.fieldTree(this._features()).values()) {
+      this._transforms.push({ order: order++, value: RapidDataDictionary.tagExpression(node.field, node.path) });
     }
   }
 }

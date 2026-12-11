@@ -15,7 +15,7 @@ const DATASET = {
         idField: 'id',
         dictionary: {
           transforms: [
-            { order: 0, value: 'highway', target: 'highway' },
+            { order: 0, value: '{"highway": highway}' },
             { order: 1, value: 'footway == "sidewalk" ? {"footway": "sidewalk", "surface": "paved"} : {}' }
           ]
         }
@@ -124,6 +124,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   // Preview shows the loaded sidewalk going in, and the tags the rules give it coming out.
   const rules = panel.locator('.transform-rules .transform-row');
   await expect(rules.locator('.transform-sources')).toHaveText(['highway', 'footway']);
+  await expect(rules.locator('.transform-tags')).toHaveText(['highway', 'footway, surface']);
   await expect(panel.locator('.sources-tree .tree-key')).toHaveText(['id', 'highway', 'footway']);
   await expect(panel.locator('.sources-tree .tree-used')).toHaveText(['', '0', '1']);
   await expect(panel.locator('.transform-preview .preview-tag')).toHaveText(['highway=footway', 'footway=sidewalk', 'surface=paved']);

@@ -86,6 +86,32 @@ describe('Expression', () => {
   });
 
 
+  describe('keys', () => {
+    it('lists the quoted keys of the maps it can give', () => {
+      const expr = new Rapid.Expression('x ? {"bridge": "yes", "layer": "1"} : cel.bind(n, name, {"name": n})');
+      assert.deepEqual(expr.keys, ['bridge', 'layer', 'name']);
+      assert.deepEqual(expr.unquotedKeys, []);
+    });
+
+    it('leaves out the keys of a map it only reads from', () => {
+      assert.deepEqual(new Rapid.Expression('{"surface": {"p": "paved"}[SURFACE]}').keys, ['surface']);
+    });
+
+    it('lists the tables whose tags it gives, and the tags it gives for a value they don\'t have', () => {
+      const expr = new Rapid.Expression('lookup("a", x, lookup("b", y, {"building": "yes"}))');
+      assert.deepEqual(expr.tablesGiven, ['a', 'b']);
+      assert.deepEqual(expr.keys, ['building']);
+      assert.deepEqual(new Rapid.Expression('{"surface": lookup("s", x)["surface"]}').tablesGiven, []);
+    });
+
+    it('lists the keys written as a name, which CEL reads as a field', () => {
+      const expr = new Rapid.Expression('{name: names.primary, "ref": ref}');
+      assert.deepEqual(expr.keys, ['ref']);
+      assert.deepEqual(expr.unquotedKeys, ['name']);
+    });
+  });
+
+
   describe('fieldReference', () => {
     it('names a field by itself if CEL allows it, else as an entry of `fields`', () => {
       assert.strictEqual(Rapid.Expression.fieldReference('SURFACE'), 'SURFACE');

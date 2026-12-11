@@ -112,6 +112,18 @@ export class Expression {
   public readonly map: ExpressionMap;
   /** The lookup tables it uses, by a constant name, in the order it uses them */
   public readonly lookups: ExpressionLookup[];
+  /**
+   * The keys that it gives by name, sorted: the quoted keys of the maps it can give (see `resultMaps`),
+   * like `name` in `{"name": names.primary}`.
+   */
+  public readonly keys: string[];
+  /**
+   * The keys of those maps that are written as a name, not in quotes (`{name: …}`), sorted. CEL reads
+   * each as a variable, so the key is the value of the field of that name.
+   */
+  public readonly unquotedKeys: string[];
+  /** The lookup tables whose tags it can give as they are (`lookup("road_types", road_type)`) */
+  public readonly tablesGiven: TableID[];
 
   /** The parsed expression, or `null` if it couldn't be parsed */
   protected _parsed: ParseResult | null;
@@ -130,6 +142,9 @@ export class Expression {
     this.fields = [];
     this.map = options.map ?? 'fields';
     this.lookups = [];
+    this.keys = [];
+    this.unquotedKeys = [];
+    this.tablesGiven = [];
     this._parsed = null;
     this._usesMap = false;
 
@@ -138,6 +153,20 @@ export class Expression {
       this._usesMap = usesName(this._parsed.ast, this.map);
       this.fields = namedFields(this._parsed.ast, this.map).filter(field => !(Expression.isIdentifier(field) && environment.hasVariable(field)));   // (not a constant)
       this.lookups = namedLookups(this._parsed.ast);
+
+      const given = resultMaps(this._parsed.ast);
+      const keys = new Set<string>();
+      const unquotedKeys = new Set<string>();
+      for (const [key] of given.maps.flatMap(map => map.args as Array<[ASTNode, ASTNode]>)) {
+        if (key?.op === 'value' && typeof key.args === 'string') {
+          keys.add(key.args);
+        } else if (key?.op === 'id') {
+          unquotedKeys.add(key.args);
+        }
+      }
+      this.keys = [...keys].sort();
+      this.unquotedKeys = [...unquotedKeys].sort();
+      this.tablesGiven = [...new Set<TableID>(given.tables)];
     } catch (err) {
       this.error = (err instanceof Error ? err.message.split('\n')[0] : String(err)) || 'Error';
     }
@@ -300,6 +329,38 @@ function usesName(ast: ASTNode, name: string): boolean {
     return visit(val.args);
   };
   return visit(ast);
+}
+
+
+/**
+ * Returns the maps that an expression can give as its value, as it's written: the map it is, those
+ * that either side of a `? :` gives, what `cel.bind()` gives, and the tags a `lookup()` gives for a
+ * value its table doesn't have. Also the tables whose tags it gives, by a constant name.
+ * @param  ast - The parsed expression
+ * @return The maps' nodes, and the tables' IDs
+ */
+function resultMaps(ast: ASTNode): { maps: ASTNode[], tables: TableID[] } {
+  const maps: ASTNode[] = [];
+  const tables: TableID[] = [];
+
+  const visit = (node: ASTNode | undefined): void => {
+    if (!node) return;
+    if (node.op === 'map') {
+      maps.push(node);
+    } else if (node.op === '?:') {
+      visit(node.args[1]);
+      visit(node.args[2]);
+    } else if (node.op === 'rcall' && node.args[0] === 'bind' && node.args[1]?.op === 'id' && node.args[1].args === 'cel') {
+      visit(node.args[2][2]);
+    } else if (node.op === 'call' && node.args[0] === 'lookup') {
+      const [table, , otherwise] = node.args[1];
+      if (table?.op === 'value' && typeof table.args === 'string') tables.push(table.args);
+      visit(otherwise);
+    }
+  };
+
+  visit(ast);
+  return { maps: maps, tables: tables };
 }
 
 

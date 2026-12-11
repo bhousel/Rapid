@@ -1828,13 +1828,13 @@
       "transform": {
         "heading": "Transform",
         "about": "Convert the attributes of this data into OpenStreetMap tags. The steps after this one use the target tags, not the source attributes. These will be the tags that the feature gets when you add it to the map.",
-        "intro": "Sources lists the fields of the loaded data, with their values in one feature. Rules turn them into tags, in order. Preview shows the tags that come out for that feature. Point at a field, a rule or a tag to see how they connect.",
+        "intro": "Source Fields lists the fields of the loaded data, with their values in one feature. Rules turn them into tags, in order. Preview shows the tags that come out for that feature. Point at a field, a rule or a tag to see how they connect.",
         "locked": "This step is locked because this dataset is provided by {name}.",
         "is_missing": "There are no rules for this dataset. Rapid can still show the data, but you will not be able to accept it.",
         "add_transform": "To get started, you can:",
         "default_transform": "Copy every field as it is (for source data that already uses OpenStreetMap tags).",
         "for_each_field": "Make a rule for each field, which copies it to a tag of the same name. Then change or delete each rule.",
-        "one_by_one": "Or add rules one at a time: with Add a Rule, or with + beside a field in Sources.",
+        "one_by_one": "Or add rules one at a time: with Add a Rule, or with + beside a field in Source Fields.",
         "is_default": "These rules copy every field as it is. This is the default setting for source data that already uses OpenStreetMap's tags.",
         "add_more": "Add a Rule",
         "add_copy_all": "Copy the Rest",
@@ -1848,7 +1848,7 @@
           }
         },
         "sources": {
-          "heading": "Sources",
+          "heading": "Source Fields",
           "sample": "{n} of {total}",
           "sample_some": "The first {total} of the {loaded} loaded features",
           "previous": "The feature before",
@@ -1878,6 +1878,7 @@
           "copied_title": "Copied by the rule that copies the rest",
           "left_out": "No rule reads it: it's left out",
           "add": "Add a rule for this field",
+          "insert": "Add this field to the Rule Definition",
           "make_table": "Make a lookup table of this field's values, and a rule that gives their tags"
         },
         "rules": {
@@ -1901,16 +1902,16 @@
             "label": "Rule",
             "placeholder": "A field, or an expression"
           },
-          "target": {
-            "label": "Target",
-            "placeholder": "(a group of tags)"
+          "tags": {
+            "label": "Tags",
+            "unknown": "(depends on the data)"
           }
         },
         "copy_all_row": {
           "sources": "Every field that no other rule reads",
           "button": "copy",
           "value": "Copies each field as it is",
-          "target": "(the same names)"
+          "tags": "(the same names)"
         },
         "result": {
           "nothing": "(no tag)",
@@ -1922,10 +1923,15 @@
           "heading_new": "A New Rule",
           "empty": "(no value yet)",
           "value": "Rule Definition",
-          "target": "Target Tag",
-          "result": "Result",
-          "fields": "Fields (click to add to the Rule Definition)",
-          "count": "That's for feature {n}. The rule gives a tag to {given} of {total} features.",
+          "unquoted": "{key} isn't in quotes, so it's read as a field: the tag is named by the value of the field {key}. To name the tag {key}, write \"{key}\".",
+          "fields": "Click a field to add it to the Rule Definition.",
+          "test_source": "Test Source",
+          "test_reset": "Use feature {n}",
+          "test_reset_title": "Test the rule on the values of the feature shown in Sources (feature {n})",
+          "test_missing": "(not there)",
+          "test_none": "The rule reads no fields.",
+          "test_result": "Test Result",
+          "count": "In the loaded data, the rule gives a tag to {given} of {total} features.",
           "close": "Close"
         },
         "tables": {
@@ -1962,15 +1968,15 @@
         "help": {
           "value": {
             "term": "Rule Definition",
-            "help": "An expression that computes the target tag's value from the source fields: a field (SURFACE), a value in quotes (\"footway\"), or a formula (string(round(double(width_ft) * 0.3048, 1))). A field with characters other than letters, digits and _ in its name is written like fields[\"addr:street\"]. Expressions are written in CEL, the Common Expression Language. If an expression fails for a feature (the feature doesn't have the field), the rule gives that feature no tag."
+            "help": "An expression that gives the rule's tags, as a map from each tag's key, in quotes, to its value: {\"surface\": SURFACE}, {\"highway\": \"footway\", \"footway\": \"sidewalk\"}. A value can be a field (SURFACE), text in quotes (\"footway\"), or a formula (string(round(double(width_ft) * 0.3048, 1))). A field with characters other than letters, digits and _ in its name is written like fields[\"addr:street\"]. Expressions are written in CEL, the Common Expression Language. A tag whose value is empty is left out, and if an expression fails for a feature (the feature doesn't have the field), the rule gives that feature no tags."
           },
-          "group": {
-            "term": "No target tag",
-            "help": "The f(x) gives a group of tags, as a map: road_type == \"3\" ? {\"highway\": \"footway\", \"footway\": \"sidewalk\"} : {}"
+          "condition": {
+            "term": "? :",
+            "help": "Gives tags only to some features: road_type == \"3\" ? {\"highway\": \"footway\", \"footway\": \"sidewalk\"} : {}. The map after ? is for the features where the condition is true, and the one after : for the others ({} gives no tags)."
           },
           "lookup": {
             "term": "lookup()",
-            "help": "lookup(\"road_types\", road_type) gives the tags that a lookup table lists for the feature's road_type. To make a table of a field's values, use the table button beside the field in Sources."
+            "help": "lookup(\"road_types\", road_type) gives the tags that a lookup table lists for the feature's road_type. To make a table of a field's values, use the table button beside the field in Source Fields."
           }
         }
       },

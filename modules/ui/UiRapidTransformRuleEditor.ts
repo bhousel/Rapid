@@ -1,23 +1,14 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { rapidRenderHelp } from './UiRapidDatasetStep.ts';
 import { UiModal } from './UiModal.ts';
+import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 import { utilNoAuto } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
+import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
 import type { RapidDataDictionary, RapidDataTransform, RapidTransformResult } from '../lib/RapidDataDictionary.ts';
-
-
-/** A field that a rule can name, as the editor lists it */
-export interface RuleEditorField {
-  /** How an expression names it: `SURFACE`, `fields["addr:street"]`, `names.primary` */
-  path: string;
-  /** `true` if it's inside another field (one that holds JSON) */
-  isNested: boolean;
-  /** A value it has, as text (empty for a group or a list) */
-  example: string;
-}
 
 /** What the editor shows: the rule, and what to try it on */
 export interface RuleEditorOptions {
@@ -25,8 +16,6 @@ export interface RuleEditorOptions {
   heading: string;
   /** The rule's f(x) */
   value: string;
-  /** The rule's target tag (empty for a group of tags) */
-  target: string;
   /** `true` if the rule can't be changed (it can still be read) */
   isLocked: boolean;
   /** Why it can't be changed, localized, or `null` */
@@ -35,30 +24,39 @@ export interface RuleEditorOptions {
   dict: RapidDataDictionary;
   /** The features that the rule is tried on */
   features: GeoJSONData[];
-  /** Which of them the result is shown for */
+  /** How many features are loaded (more than `features`, if only the first of them are tried) */
+  loaded: number;
+  /** While there are no features: whether data is loading, or failed to load (see `SourceFieldsOptions`) */
+  loadState: SourceFieldsOptions['loadState'];
+  /** Which of them the test starts from */
   sampleIndex: number;
-  /** The fields that the rule can name */
-  fields: RuleEditorField[];
 }
 
 
 /**
  * `UiRapidTransformRuleEditor` is where one rule of the Transform step is written, on top of the
- * Dataset Settings screen: its f(x) and its target tag, the fields it can name (a click puts one
- * in the f(x)), and what the rule gives as it's written. See `UiRapidDatasetTransform`.
+ * Dataset Settings screen. Left to right, as the data goes: the source fields, as the screen
+ * under it shows them (a click puts one in the f(x)), then the rule's f(x), and a test of the
+ * rule: the values of the fields it reads (from the feature shown, and they can be changed), and
+ * the tags it gives them. See `UiRapidDatasetTransform`.
  *
  * Events available:
- * - `save`:  Fires when the user presses OK, with the rule's f(x) and target tag
+ * - `save`:    Fires when the user presses OK, with the rule's f(x)
+ * - `sample`:  Fires with the index of the feature to show, from the buttons of the source fields
+ * - `load`:    Fires when the user asks to load some data, while there's none
  */
 export class UiRapidTransformRuleEditor extends EventEmitter {
   public context: Context;
   public Modal: UiModal | null;
+  /** The tree of the loaded features' fields (a tree of its own, with its own fields opened) */
+  public SourceFields: UiRapidSourceFields;
 
   /** What the editor shows, while it's open */
   protected _options: RuleEditorOptions | null;
-  /** The f(x) and the target tag as they're written (they're kept until OK or Cancel) */
+  /** The f(x) as it's written (it's kept until OK or Cancel) */
   protected _value: string;
-  protected _target: string;
+  /** The values that the rule is tested on, as they're typed, by field (see `_testSource`) */
+  protected _testValues: Map<string, string>;
 
 
   /**
@@ -68,11 +66,20 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
     super();
     this.context = context;
     this.Modal = null;
+    this.SourceFields = new UiRapidSourceFields(context);
     this._options = null;
     this._value = '';
-    this._target = '';
+    this._testValues = new Map<string, string>();
 
     this.close = this.close.bind(this);
+
+    this.SourceFields.on('change', () => this.render());
+    this.SourceFields.on('insert', (d: FieldNode) => this._insert(d.path));
+    this.SourceFields.on('load', () => { this.emit('load'); });
+    this.SourceFields.on('sample', (index: number) => {
+      this.update({ sampleIndex: index });
+      this.emit('sample', index);
+    });
   }
 
 
@@ -94,7 +101,7 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
 
     this._options = options;
     this._value = options.value;
-    this._target = options.target;
+    this._testValues.clear();
 
     this.Modal = new UiModal(context).show();
     this.Modal.$modal!
@@ -111,12 +118,15 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
 
 
   /**
-   * Shows what changed on the screen under the editor (the features, the fields), keeping the rule
-   * as it's written.
+   * Shows what changed on the screen under the editor (the features, the feature shown), keeping
+   * the rule as it's written. Another feature starts the test over from its values.
    * @param options - What changed
    */
-  public update(options: Partial<Omit<RuleEditorOptions, 'value' | 'target'>>): void {
+  public update(options: Partial<Omit<RuleEditorOptions, 'value'>>): void {
     if (!this._options) return;
+    if (options.sampleIndex !== undefined && options.sampleIndex !== this._options.sampleIndex) {
+      this._testValues.clear();
+    }
     this._options = { ...this._options, ...options };
     this.render();
   }
@@ -176,6 +186,31 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
       .append('div')
       .attr('class', 'step-note rule-locked');
 
+    // Left to right: the source fields, then the rule and its test.
+    const $$side: D3EnterSelection = $$body
+      .append('div')
+      .attr('class', 'rule-side');
+
+    const $$sideHead: D3EnterSelection = $$side
+      .append('div')
+      .attr('class', 'rule-side-head');
+
+    $$sideHead
+      .append('h4')
+      .attr('class', 'rule-side-heading');
+
+    $$sideHead
+      .append('div')
+      .attr('class', 'rule-side-tools');
+
+    $$side
+      .append('div')
+      .attr('class', 'rule-fields-hint');
+
+    $$side
+      .append('div')
+      .attr('class', 'rule-fields');
+
     const $$editor: D3EnterSelection = $$body
       .append('div')
       .attr('class', 'rule-editor');
@@ -200,21 +235,35 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
       .attr('class', 'rule-error');
 
     $$editor
-      .append('label')
-      .attr('class', 'rule-label rule-target-label');
+      .append('div')
+      .attr('class', 'rule-warning');
 
-    $$editor
-      .append('input')
-      .attr('class', 'field-input rule-target')
-      .call(utilNoAuto)
-      .on('input', (e: Event) => {
-        this._target = (e.currentTarget as HTMLInputElement).value;
+    // The test: values going in, then the tags coming out
+    const $$testHead: D3EnterSelection = $$editor
+      .append('div')
+      .attr('class', 'rule-test-head');
+
+    $$testHead
+      .append('label')
+      .attr('class', 'rule-label rule-test-source-label');
+
+    $$testHead
+      .append('a')
+      .attr('href', '#')
+      .attr('class', 'rule-test-reset')
+      .on('click', (e: PointerEvent) => {
+        e.preventDefault();
+        this._testValues.clear();
         this._renderResult();
       });
 
     $$editor
+      .append('div')
+      .attr('class', 'rule-test-fields');
+
+    $$editor
       .append('label')
-      .attr('class', 'rule-label rule-result-label');
+      .attr('class', 'rule-label rule-test-result-label');
 
     $$editor
       .append('div')
@@ -224,17 +273,10 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
       .append('div')
       .attr('class', 'rule-count');
 
-    const $$side: D3EnterSelection = $$body
+    // Under everything, what a rule can be
+    $$body
       .append('div')
-      .attr('class', 'rule-side');
-
-    $$side
-      .append('label')
-      .attr('class', 'rule-label rule-fields-label');
-
-    $$side
-      .append('div')
-      .attr('class', 'rule-fields');
+      .attr('class', 'rule-help-wrap');
 
     $body = $body.merge($$body);
 
@@ -247,41 +289,29 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
       .property('disabled', isLocked)
       .attr('placeholder', l10n.t('rapid_dataset_settings.transform.fields.value.placeholder'))
       .property('value', this._value);
-    $body.select('.rule-target-label')
-      .text(l10n.t(`${prefix}.target`));
-    $body.select('.rule-target')
-      .property('disabled', isLocked)
-      .attr('placeholder', l10n.t('rapid_dataset_settings.transform.fields.target.placeholder'))
-      .property('value', this._target);
-    $body.select('.rule-result-label')
-      .text(l10n.t(`${prefix}.result`));
-    $body.select('.rule-fields-label')
+    $body.select('.rule-test-source-label')
+      .text(l10n.t(`${prefix}.test_source`));
+    $body.select('.rule-test-reset')
+      .classed('hide', !options.features[options.sampleIndex])
+      .attr('title', l10n.t(`${prefix}.test_reset_title`, { n: options.sampleIndex + 1 }))
+      .text(l10n.t(`${prefix}.test_reset`, { n: options.sampleIndex + 1 }));
+    $body.select('.rule-test-result-label')
+      .text(l10n.t(`${prefix}.test_result`));
+    $body.select('.rule-side-heading')
+      .text(l10n.t('rapid_dataset_settings.transform.sources.heading'));
+    $body.select('.rule-fields-hint')
+      .classed('hide', isLocked)
       .text(l10n.t(`${prefix}.fields`));
 
-    // The fields it can name: a click adds one in the Rule Definition, where the cursor is.
-    $body.select('.rule-fields').selectAll('.rule-field')
-      .data(options.fields, (d: RuleEditorField) => d.path)
-      .join(
-        $$enter => $$enter
-          .append('button')
-          .attr('class', 'rule-field')
-          .on('click', (e: PointerEvent, d: RuleEditorField) => {
-            const textarea = $body.select('.rule-expression').node() as HTMLTextAreaElement | null;
-            if (!textarea || textarea.disabled) return;
-            textarea.setRangeText(d.path, textarea.selectionStart, textarea.selectionEnd, 'end');
-            textarea.focus();
-            textarea.dispatchEvent(new Event('input'));
-          })
-      )
-      .classed('nested', (d: RuleEditorField) => d.isNested)
-      .property('disabled', isLocked)
-      .attr('title', (d: RuleEditorField) => d.example ? `${d.path}: ${d.example}` : d.path)
-      .text((d: RuleEditorField) => d.path);
+    // The source fields, as the screen under it shows them: a click adds one to the Rule Definition.
+    const sourceOptions = this._sourceOptions();
+    this.SourceFields.renderNav($body.select('.rule-side-tools'), sourceOptions);
+    this.SourceFields.renderTree($body.select('.rule-fields'), sourceOptions);
 
     // What the f(x) can be
-    rapidRenderHelp(context, $body.select('.rule-editor'), 'rule-help', [
+    rapidRenderHelp(context, $body.select('.rule-help-wrap'), 'rule-help', [
       'rapid_dataset_settings.transform.help.value',
-      'rapid_dataset_settings.transform.help.group',
+      'rapid_dataset_settings.transform.help.condition',
       'rapid_dataset_settings.transform.help.lookup'
     ]);
 
@@ -299,9 +329,8 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
       .attr('class', 'button ok-button action')
       .on('click', () => {
         const value = this._value;
-        const target = this._target;
         this.close();
-        this.emit('save', value, target);
+        this.emit('save', value);
       });
 
     $$buttons
@@ -322,8 +351,101 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
 
 
   /**
-   * Renders what the rule gives, as it's written: whether its f(x) can be read, what it gives the
-   * feature shown, and how many of the features it gives a tag to.
+   * Returns what the source fields show: the features' fields, with the values of the feature
+   * shown, and the fields that the rule reads marked.
+   * @return The options for `UiRapidSourceFields`
+   */
+  protected _sourceOptions(): SourceFieldsOptions {
+    const options = this._options!;
+    return {
+      features: options.features,
+      loaded: options.loaded,
+      loadState: options.loadState,
+      sampleIndex: options.sampleIndex,
+      readBy: null,
+      hasCopyAll: false,
+      actions: 'insert',
+      isLocked: options.isLocked,
+      isMarked: (d: FieldNode) => this._reads(d)
+    };
+  }
+
+
+  /**
+   * Returns `true` if the rule, as it's written, reads a field (or, inside JSON, names its path).
+   * @param  d - The field
+   * @return `true` if it reads it
+   */
+  protected _reads(d: FieldNode): boolean {
+    const options = this._options;
+    const value = this._value.trim();
+    if (!options || !value) return false;
+
+    const expr = options.dict.expression(value);
+    if (expr.error || !expr.fields.includes(d.field)) return false;
+    return !d.depth || value.includes(d.path);
+  }
+
+
+  /**
+   * Puts a field in the Rule Definition, where the cursor is.
+   * @param path - How the rule names the field
+   */
+  protected _insert(path: string): void {
+    const textarea = this.Modal?.$content?.select('.rule-expression').node() as HTMLTextAreaElement | null | undefined;
+    if (!textarea || textarea.disabled) return;
+    textarea.setRangeText(path, textarea.selectionStart, textarea.selectionEnd, 'end');
+    textarea.focus();
+    textarea.dispatchEvent(new Event('input'));
+  }
+
+
+  /**
+   * Returns the value that a field of the feature shown has, as text to test the rule with: text as
+   * it is, a number by its digits, and a group or a list as JSON.
+   * @param  field - The field
+   * @return The text (empty if the feature doesn't have the field)
+   */
+  protected _sampleText(field: string): string {
+    const options = this._options;
+    const val = options?.features[options.sampleIndex]?.properties[field];
+    if (val === null || val === undefined) return '';
+    return (typeof val === 'object') ? JSON.stringify(val) : String(val);
+  }
+
+
+  /**
+   * Returns the values that the rule is tested on: the fields it reads, each as typed in the test
+   * (or as the feature shown has it, until it's changed). A field left empty isn't there. A field
+   * whose value is a number in the feature stays a number while it's typed as one.
+   * @param  fields - The fields the rule reads
+   * @return The source values
+   */
+  protected _testSource(fields: string[]): Record<string, unknown> {
+    const options = this._options;
+    const sample = options?.features[options.sampleIndex];
+    const source: Record<string, unknown> = {};
+
+    for (const field of fields) {
+      const text = this._testValues.get(field) ?? this._sampleText(field);
+      if (text === '') continue;
+      const original = sample?.properties[field];
+      if (typeof original === 'number' && text.trim() !== '' && isFinite(Number(text))) {
+        source[field] = Number(text);
+      } else if (typeof original === 'boolean' && (text === 'true' || text === 'false')) {
+        source[field] = (text === 'true');
+      } else {
+        source[field] = text;   // (text that holds JSON is read as JSON, see `Expression`)
+      }
+    }
+    return source;
+  }
+
+
+  /**
+   * Renders what the rule gives, as it's written: whether its f(x) can be read (and a warning for a
+   * tag's key that isn't in quotes), the source fields it reads, the values it's tested on and the
+   * tags it gives them, and how many of the loaded features it gives a tag to.
    */
   protected _renderResult(): void {
     const options = this._options;
@@ -338,38 +460,107 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
     const features = options.features;
     const value = this._value.trim();
     const expr = value ? dict.expression(value) : null;
-    const sample = features[options.sampleIndex];
+    const isValid = !!expr && !expr.error;
 
-    let sampleResult: RapidTransformResult | null = null;
+    // The fields it reads, each with a value to test it on
+    const fields = isValid ? expr.fields : [];
+    const $fields: D3Selection = $content.select('.rule-test-fields');
+
+    let $rows: D3Selection = $fields.selectAll('.rule-test-row')
+      .data(fields, (d: string) => d);
+
+    $rows.exit()
+      .remove();
+
+    const $$rows: D3EnterSelection = $rows
+      .enter()
+      .append('div')
+      .attr('class', 'rule-test-row');
+
+    $$rows
+      .append('span')
+      .attr('class', 'rule-test-key');
+
+    $$rows
+      .append('textarea')
+      .attr('class', 'field-input rule-test-value')
+      .attr('rows', '2')
+      .attr('spellcheck', 'false')
+      .call(utilNoAuto)
+      .on('input', (e: Event, field: string) => {
+        this._testValues.set(field, (e.currentTarget as HTMLTextAreaElement).value);
+        this._renderResult();
+      });
+
+    $rows = $rows.merge($$rows).order();
+
+    $rows.select('.rule-test-key')
+      .text((field: string) => field);
+    $rows.select('.rule-test-value')
+      .attr('placeholder', l10n.t(`${prefix}.rule.test_missing`))
+      .each((field: string, i: number, nodes: ArrayLike<HTMLTextAreaElement>) => {
+        const node = nodes[i];
+        if (node === document.activeElement) return;   // (leave what's being typed alone)
+        node.value = this._testValues.get(field) ?? this._sampleText(field);
+      });
+
+    this._renderNote($fields, 'rule-test-none', (isValid && !fields.length) ? l10n.t(`${prefix}.rule.test_none`) : null);
+
+    // The tags it gives those values
+    let result: RapidTransformResult | null = null;
     let given = 0;
-    if (expr && !expr.error) {
-      const transform: RapidDataTransform = { order: 0, value: value, target: this._target.trim() || undefined };
+    if (isValid) {
+      const transform: RapidDataTransform = { order: 0, value: value };
       for (const feature of features) {
         if (Object.keys(dict.applyRow(transform, feature.properties).tags).length) given++;
       }
-      if (sample) sampleResult = dict.applyRow(transform, sample.properties);
+      result = dict.applyRow(transform, this._testSource(fields));
     }
 
-    const error = expr?.error ?? sampleResult?.error;
     $content.select('.rule-expression')
-      .classed('invalid', !!error);
+      .classed('invalid', !!expr?.error);
     $content.select('.rule-error')
-      .classed('hide', !error)
-      .text(error ?? '');
+      .classed('hide', !expr?.error)
+      .text(expr?.error ?? '');
+
+    const unquoted = isValid ? expr.unquotedKeys[0] : undefined;
+    $content.select('.rule-warning')
+      .classed('hide', !unquoted)
+      .text(unquoted ? l10n.t(`${prefix}.rule.unquoted`, { key: unquoted }) : '');
 
     let text = '';
-    if (!sample) {
-      text = l10n.t(`${prefix}.preview.no_data`);
-    } else if (sampleResult?.missing) {
-      text = l10n.t(`${prefix}.result.missing`, { field: sampleResult.missing });
-    } else if (sampleResult) {
-      text = Object.entries(sampleResult.tags).map(([k, v]) => `${k}=${v}`).join('\n') || l10n.t(`${prefix}.result.nothing`);
+    if (result?.error) {
+      text = result.error;
+    } else if (result?.missing) {
+      text = l10n.t(`${prefix}.result.missing`, { field: result.missing });
+    } else if (result) {
+      text = Object.entries(result.tags).map(([k, v]) => `${k}=${v}`).join('\n') || l10n.t(`${prefix}.result.nothing`);
     }
     $content.select('.rule-result')
-      .classed('nothing', !sampleResult || !Object.keys(sampleResult.tags).length)
+      .classed('error', !!result?.error)
+      .classed('nothing', !result?.error && (!result || !Object.keys(result.tags).length))
       .text(text);
 
+    // The source fields that it reads, as it's written
+    $content.selectAll('.rule-fields .tree-row')
+      .classed('related', (d: FieldNode) => this._reads(d));
+
     $content.select('.rule-count')
-      .text((sample && expr && !expr.error) ? l10n.t(`${prefix}.rule.count`, { n: options.sampleIndex + 1, given: given, total: features.length }) : '');
+      .text((isValid && features.length) ? l10n.t(`${prefix}.rule.count`, { given: given.toLocaleString(l10n.localeCode), total: features.length.toLocaleString(l10n.localeCode) }) : '');
+  }
+
+
+  /**
+   * Renders a note, or takes it away.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   * @param className - A class for the note
+   * @param text - The note's text, localized, or `null` for no note
+   */
+  protected _renderNote($parent: D3Selection, className: string, text: string | null): void {
+    $parent.selectAll(`.${className}`)
+      .data(text ? [text] : [])
+      .join('div')
+      .attr('class', `rule-note ${className}`)
+      .text(d => d);
   }
 }

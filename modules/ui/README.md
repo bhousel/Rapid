@@ -105,7 +105,8 @@ The data, note, QA and detection editors are composed from smaller `…Header`, 
 | `UiRapidDatasetStep.ts` | Base class for a step's panel on that screen |
 | `UiRapidDatasetSource.ts` | Source step: where a dataset comes from, its name, thumbnail and color |
 | `UiRapidDatasetTransform.ts` | Transform step: how a dataset's attributes become OSM tags (its data dictionary) |
-| `UiRapidTransformRuleEditor.ts` | Where one rule of the Transform step is written: its f(x) and target tag, and what it gives |
+| `UiRapidSourceFields.ts` | The tree of a dataset's source fields, with one feature's values: in the Transform step and in its rule editor |
+| `UiRapidTransformRuleEditor.ts` | Where one rule of the Transform step is written: its f(x), the source fields it can read, and what it gives |
 | `UiRapidLookupTableEditor.ts` | Where a lookup table's values and their tags are changed; keeps the changes to tables until they're saved |
 | `UiRapidDatasetMatch.ts` | Match step: the switch for matching against OSM, and the rules for "the same thing" |
 | `UiRapidDatasetFilter.ts` | Filter step: which features are shown |

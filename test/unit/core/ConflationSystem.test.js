@@ -439,7 +439,7 @@ describe('ConflationSystem', () => {
 
     it('source conditions use the tags after the data mapping', () => {
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, value: 'TYPE', target: 'highway' }];
+      ds.dictionary.transforms = [{ order: 0, value: '{"highway": TYPE}' }];
       enable([lineRule({ source: { geometry: 'line', props: [{ key: 'highway', value: 'footway' }] } })]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       assert.strictEqual(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], { TYPE: 'footway' })).status, 'matched');
@@ -526,8 +526,8 @@ describe('ConflationSystem', () => {
     it('the source\'s kind comes from its tags after the data mapping', () => {
       ds.dictionary = new Rapid.RapidDataDictionary(context);
       ds.dictionary.transforms = [
-        { order: 0, value: '"footway"', target: 'highway' },
-        { order: 1, value: 'TYPE', target: 'footway' }
+        { order: 0, value: '{"highway": "footway"}' },
+        { order: 1, value: '{"footway": TYPE}' }
       ];
       enable([sameKind()]);
       assert.strictEqual(statusBeside(SIDEWALK, { TYPE: 'sidewalk' }), 'matched');
@@ -2048,7 +2048,7 @@ describe('ConflationSystem', () => {
 
       // With a data mapping that makes it a footway, it's in one.
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, value: '"footway"', target: 'highway' }];
+      ds.dictionary.transforms = [{ order: 0, value: '{"highway": "footway"}' }];
       conflation.invalidate();
       const mapped = withEndJoins(feature('c', [[70, 0.5], [70, 40]], { kind: 'sidewalk' }));
       assert.strictEqual(mapped.runs[0].startJoin.wayID, 'w1');

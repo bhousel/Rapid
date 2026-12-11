@@ -9,17 +9,14 @@ import type { RapidLookupTable } from './RapidLookupTable.ts';
 /**
  * A `RapidDataTransform` is a row of a data mapping: it reads some source fields, computes, and
  * gives some target tags (see `design/transform.md`).
- * - A row with a `target` gives that one tag, whose value its expression computes.
- * - A row without one gives a group of tags: its expression computes a map of them.
+ * - A row's expression gives a map of tags, whose keys name them: `{"surface": SURFACE}`.
  * - A `copyAll` row copies every source field that no other row reads, as it is.
  */
 export interface RapidDataTransform {
   /** The order to apply the row in: a later row can override a tag that an earlier one set */
   order: number;
-  /** The row's f(x): an expression in CEL (see `Expression`), like `SURFACE` or `"footway"` */
+  /** The row's f(x): an expression in CEL (see `Expression`) that gives a map of tags, like `{"surface": SURFACE}` */
   value?: string;
-  /** The tag that the row gives, or none if its expression gives a group of tags */
-  target?: string;
   /** `true` if the row copies every source field that no other row reads, as it is */
   copyAll?: boolean;
 }
@@ -28,7 +25,7 @@ export interface RapidDataTransform {
 export interface RapidTransformResult {
   /** The tags it gives (none if its expression gave nothing, or failed) */
   tags: Record<string, string>;
-  /** Why it gave nothing, if its expression failed, or gave the wrong kind of value */
+  /** Why it gave nothing, if its expression failed, or didn't give a map */
   error?: string;
   /** The field (or the key in a path) that the feature doesn't have, if that's why its expression failed */
   missing?: string;
@@ -97,9 +94,8 @@ export class RapidDataDictionary {
         const item: Partial<RapidDataTransform> = { order: t.order };
         if (t.copyAll) {
           item.copyAll = true;
-        } else {
-          if (t.value)   item.value = t.value;
-          if (t.target)  item.target = t.target;
+        } else if (t.value) {
+          item.value = t.value;
         }
         return item;
       });
@@ -113,11 +109,12 @@ export class RapidDataDictionary {
   /**
    * Reconstructs a `RapidDataDictionary` from its JSON form (see `toJSON`), or from a
    * data dictionary in an asset file.
-   * A mapping from before rows were expressions has rows with a `function`, which are read as rows
-   * of today:
-   * - `copy` from a field to a tag becomes the field's expression (`SURFACE` → `surface`),
+   * A row from before rows gave only maps is read as a row of today:
+   * - A row with an expression and a `target` gives that tag the expression's value
+   *   (`{"surface": SURFACE}`, see `tagExpression`).
+   * - `copy` from a field to a tag gives the tag the field's value (`{"surface": SURFACE}`),
    *   and `copy` from `*` to `*` becomes a `copyAll` row.
-   * - `constant` becomes a string (`"footway"` → `highway`).
+   * - `constant` gives the tag a string (`{"highway": "footway"}`).
    * - `ignore` makes no row: a field that no row reads is left out anyway.
    * - The source of the `isID` row is kept as `idField`.
    * @param context - Global shared application context
@@ -150,22 +147,32 @@ export class RapidDataDictionary {
         if (copyAll === true) {
           item = { order: order, copyAll: true };
         } else if (typeof t.value === 'string') {
-          item = { order: order, value: t.value };
-          if (target) item.target = target;
+          item = { order: order, value: target ? RapidDataDictionary.tagExpression(target, t.value) : t.value };
         } else if (t.function === 'copy' && source) {
           if (source === '*') {
             item = { order: order, copyAll: true };
           } else {
-            item = { order: order, value: Expression.fieldReference(source), target: target || source };
+            item = { order: order, value: RapidDataDictionary.tagExpression(target || source, Expression.fieldReference(source)) };
           }
         } else if (t.function === 'constant' && target && typeof t.params === 'string') {
-          item = { order: order, value: JSON.stringify(t.params), target: target };
+          item = { order: order, value: RapidDataDictionary.tagExpression(target, JSON.stringify(t.params)) };
         }
 
         if (item) dict.transforms.push(item);
       }
     }
     return dict;
+  }
+
+
+  /**
+   * Returns the expression of a row that gives one tag a value: `{"surface": SURFACE}`.
+   * @param  key - The tag's key
+   * @param  value - The expression that gives its value
+   * @return The row's expression
+   */
+  public static tagExpression(key: string, value: string): string {
+    return `{${JSON.stringify(key)}: ${value.trim()}}`;
   }
 
 
@@ -218,6 +225,41 @@ export class RapidDataDictionary {
 
 
   /**
+   * Returns the keys of the tags that a row can give, as it's written: the quoted keys of its maps,
+   * and the keys of the lookup tables whose tags it gives. (A `copyAll` row gives none by name.)
+   * @param  row - The row
+   * @return The keys, sorted
+   */
+  public keysOf(row: RapidDataTransform): string[] {
+    const value = row.value?.trim();
+    if (row.copyAll || !value) return [];
+
+    const expr = this.expression(value);
+    const keys = new Set<string>(expr.keys);
+    for (const tableID of expr.tablesGiven) {
+      const table = this._table(tableID);
+      for (const tags of table?.rows.values() ?? []) {
+        for (const key of Object.keys(tags)) keys.add(key);
+      }
+    }
+    return [...keys].sort();
+  }
+
+
+  /**
+   * Returns a lookup table, as a row's `lookup()` finds it.
+   * @param  tableID - The table
+   * @return The table, or `undefined` if there's no such table
+   */
+  protected _table(tableID: TableID): RapidLookupTable | undefined {
+    const context = this.context;
+    const rapid = context.systems.rapid;   // (not in every test)
+
+    return this.tableOverrides?.get(tableID) ?? rapid?.tables.get(tableID);
+  }
+
+
+  /**
    * Returns the tags of a lookup table for a value: what a row's `lookup()` gives.
    * @param  tableID - The table
    * @param  value - The value to look up
@@ -225,10 +267,7 @@ export class RapidDataDictionary {
    * @throws Error if there's no such table
    */
   protected _lookup(tableID: TableID, value: unknown): Record<string, string> | undefined {
-    const context = this.context;
-    const rapid = context.systems.rapid;   // (not in every test)
-
-    const table = this.tableOverrides?.get(tableID) ?? rapid?.tables.get(tableID);
+    const table = this._table(tableID);
     if (!table) {
       throw new Error(`There is no table "${tableID}"`);
     }
@@ -237,10 +276,9 @@ export class RapidDataDictionary {
 
 
   /**
-   * Applies one row to a feature's source values.
-   * A value that's empty, `null`, or not a value a tag can have (like a map, for a row with a
-   * target) gives no tag. A number becomes its digits, a boolean `yes` or `no`, and a list its
-   * values joined by `;`.
+   * Applies one row to a feature's source values. Its expression gives a map of tags.
+   * A tag whose value is empty, `null`, or not a value a tag can have (like a map) is left out.
+   * A number becomes its digits, a boolean `yes` or `no`, and a list its values joined by `;`.
    * @param  row - The row
    * @param  source - The feature's source values, which aren't changed
    * @param  read - The fields that the other rows read (for a `copyAll` row), see `fieldsRead`
@@ -266,7 +304,8 @@ export class RapidDataDictionary {
     const expr = this.expression(row.value);
     const nothing = (error: string): RapidTransformResult => {
       const missing = expr.fields.find(field => !Object.hasOwn(source, field)) ?? error.match(/^No such key: (.+)$/)?.[1];
-      return missing ? { tags: tags, missing: missing } : { tags: tags, error: error };
+      if (missing) return { tags: tags, missing: missing };
+      return error ? { tags: tags, error: error } : { tags: tags };
     };
 
     let result: unknown;
@@ -276,31 +315,19 @@ export class RapidDataDictionary {
       return nothing(err instanceof Error ? err.message.split('\n')[0] : String(err));
     }
 
-    if (row.target) {
-      if (isGroup(result)) {
-        return { tags: tags, error: 'gives a group of tags, but the row has a target tag' };
-      }
-      const val = tagValue(result);
-      if (val !== undefined) {
-        tags[row.target] = val;
-      } else if (result === null) {
-        return nothing('');
-      }
-
-    } else {
-      if (result === null) return nothing('');
-      if (!isGroup(result)) {
-        return { tags: tags, error: 'gives a value, but the row has no target tag' };
-      }
-      const entries = (result instanceof Map) ? [...result.entries()] : Object.entries(result);
-      for (const [k, v] of entries) {
-        const key = (typeof k === 'string') ? k.trim() : '';
-        const val = tagValue(v);
-        if (key && val !== undefined) tags[key] = val;
-      }
+    if (result === null) return nothing('');
+    if (!isGroup(result)) {
+      return { tags: tags, error: 'gives a value, not a map of tags: write it like {"tag": value}' };
+    }
+    const entries = (result instanceof Map) ? [...result.entries()] : Object.entries(result);
+    for (const [k, v] of entries) {
+      const key = (typeof k === 'string') ? k.trim() : '';
+      const val = tagValue(v);
+      if (key && val !== undefined) tags[key] = val;
     }
 
-    return { tags: tags };
+    // No tags, where the feature doesn't have a field it reads: that's why (`{"surface": SURFACE}`).
+    return Object.keys(tags).length ? { tags: tags } : nothing('');
   }
 
 
