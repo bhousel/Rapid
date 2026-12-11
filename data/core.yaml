@@ -1476,9 +1476,10 @@ en:
       is_missing: There is no transform for this dataset. Rapid can still show the data, but you will not be able to accept it.
       add_transform:  "To get started, you can:"
       default_transform: Copy every attribute as-is (for source data that already uses OpenStreetMap tags).
-      detect_transform: Detect the attributes present in the data, and make a row for each.
+      one_by_one: "Or add a row for each attribute that you want to keep: with Add a Row, or with + beside a field in the list of fields below."
       is_default: This transform copies every attribute as-is. This is the default setting for source data that already uses OpenStreetMap's tags.
-      add_more: Add More
+      add_more: Add a Row
+      add_copy_all: Copy the Rest
       remove_all: Remove All
       summary:    # the line under Transform in the flow chart
         none: Not set up
@@ -1486,38 +1487,60 @@ en:
         rows:
           one: "{n} row"
           other: "{n} rows"
+      sample:
+        label: "Results are for feature {n} of the {total} loaded."
+        label_some: "Results are for feature {n} of the first {total} of the {loaded} loaded."
+        no_data: No data is loaded yet. To see what each row gives a feature, move the map to where this dataset has data.
+        previous: The feature before
+        next: The feature after
       fields:
         order:
           label: Order
-        isid:
-          label: ID?
-        source:
-          label: Source Attribute
-        function:
-          label: Function
-          ignore: Ignore
-          copy: Copy
-          constant: Constant
+        sources:
+          label: Source Fields
+        value:
+          label: f(x)
+          placeholder: "A field, or an expression"
         target:
           label: Target Tag
-        params:
-          label: Parameters
+          placeholder: (a group of tags)
+        result:
+          label: Result
+      copy_all_row:
+        sources: Every field that no other row reads
+        value: Copied as it is
+        target: (the same names)
+      result:
+        nothing: (no tag)
+        missing: "(no tag: this feature has no {field})"
+        count: "{given} of {total}"
+        title: How many of the loaded features this row gives a tag to
+      data_fields:
+        heading: Fields in the Loaded Data
+        about: "The fields that the {n} loaded features have. For a field that holds a group of values, each of them is listed too, by its path. Use them in an f(x) by name."
+        path: Field
+        example: Example
+        count: Features
+        rows: Rows
+        copied: copied
+        left_out: left out
+        add: Add a row for this field
       help:
-        copy:
-          term: copy
-          help: "Copies the tag value from the source. The target tag can have a different name than the source."
-        constant:
-          term: constant
-          help: "Assigns a constant tag to every feature. Enter the tag value in the Parameters field."
-        ignore:
-          term: ignore
-          help: "Leaves the attribute out."
+        value:
+          term: f(x)
+          help: "An expression that computes the target tag's value from the source fields: a field (SURFACE), a value in quotes (\"footway\"), or a formula (string(round(double(width_ft) * 0.3048, 1))). A field with characters other than letters, digits and _ in its name is written like fields[\"addr:street\"]. Expressions are written in CEL, the Common Expression Language. If an expression fails for a feature (the feature doesn't have the field), the row gives that feature no tag."
+        group:
+          term: No target tag
+          help: "The f(x) gives a group of tags, as a map: road_type == \"3\" ? {\"highway\": \"footway\", \"footway\": \"sidewalk\"} : {}"
+        copy_all:
+          term: Copy the rest
+          help: "A row that copies every source field that no other row reads, as it is."
         order:
           term: Order
           help: "Rows are applied in order. A later row can override a tag that an earlier one set."
-        isid:
-          term: ID?
-          help: "Marks this attribute as a unique identifier (for example OBJECTID or GUID). Only one attribute can be the identifier. Rapid uses this identifier to remember which data is accepted or ignored."
+        result:
+          term: Result
+          help: "What the row gives the feature shown, and how many of the loaded features it gives a tag to."
     match:
       heading: Match
       about: "Compare the incoming data against what is already on the map, to tell what is new from what is already mapped. Lines will be tested along their length and cut into new or already mapped sections."

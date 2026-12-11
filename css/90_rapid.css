@@ -1653,11 +1653,105 @@ img.dataset-thumbnail.inverted {
 }
 .modal.rapid-modal .transform-row td {
   background: #333;
+  vertical-align: top;
 }
 .modal.rapid-modal .transform-row input {
   display: inline;
   margin: 0;
   width: 100%;
+}
+.modal-dataset-settings .transform-table th.transform-value {
+  width: 40%;
+}
+.modal-dataset-settings .transform-table th.transform-result {
+  width: 22%;
+}
+/* the fields a row reads, worked out from its f(x) */
+.modal.rapid-modal .transform-row td.transform-sources {
+  color: #bbb;
+  font-family: monospace;
+  word-break: break-word;
+}
+/* a row's f(x): as tall as its text, like the conditions of a rule */
+.modal.rapid-modal .transform-row textarea.transform-expression {
+  display: block;
+  margin: 0;
+  width: 100%;
+  min-height: 22px;
+  field-sizing: content;
+  resize: vertical;
+  font-family: monospace;
+  word-break: break-word;
+}
+.modal.rapid-modal .transform-row .transform-copyall-text {
+  color: #bbb;
+  font-style: italic;
+}
+/* what a row gives the sample feature, and how many features it gives a tag to */
+.modal.rapid-modal .transform-row .transform-result-tags {
+  font-family: monospace;
+  white-space: pre-line;
+  word-break: break-word;
+}
+.modal.rapid-modal .transform-row .transform-result-tags.nothing {
+  color: #999;
+  font-family: inherit;
+}
+.modal.rapid-modal .transform-row .transform-result-tags.error {
+  color: #e8a197;
+  font-family: inherit;
+}
+.modal.rapid-modal .transform-row .transform-result-count {
+  color: #999;
+  font-size: 11px;
+}
+/* which loaded feature the results are for */
+.modal-dataset-settings .transform-sample-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.modal.rapid-modal .transform-sample-row button.minor {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+}
+
+/* The fields of the loaded data, under the table of transforms */
+.modal-dataset-settings .transform-fields-wrap {
+  margin-top: 16px;
+}
+.modal-dataset-settings .transform-fields {
+  margin-top: 6px;
+}
+.modal.rapid-modal .fields-row td {
+  background: #2c2c2c;
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+.modal.rapid-modal .fields-row .rapid-row-action {
+  width: 22px;
+  height: 22px;
+}
+.modal.rapid-modal .fields-row td.fields-path {
+  font-family: monospace;
+  word-break: break-word;
+}
+.modal.rapid-modal .fields-row.nested td.fields-path {
+  color: #bbb;
+}
+.modal.rapid-modal .fields-row.unread td.fields-rows {
+  color: #999;
+  font-style: italic;
+}
+.modal.rapid-modal .fields-row td.fields-example {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* set the delete button apart from neighbor buttons */

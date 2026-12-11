@@ -89,7 +89,7 @@ describe('RapidDataset', () => {
       assert.strictEqual(json.hidden, false);
       assert.notProperty(json, 'custom');
       assert.notProperty(json, 'filtered');
-      assert.deepEqual(json.dictionary, { transforms: [{ order: 0, function: 'copy', source: 'a', target: 'a', isID: true }] });
+      assert.deepEqual(json.dictionary, { transforms: [{ order: 0, value: 'a', target: 'a' }], idField: 'a' });   // (read from a mapping of before)
     });
 
     it('fills in conflation settings that a definition leaves out, like the rules', () => {
@@ -155,9 +155,9 @@ describe('RapidDataset', () => {
       assert.isTrue(ds.conflated);
       assert.isFalse(ds.hidden);
       assert.deepEqual(ds.dictionary.transforms, [
-        { order: 1, function: 'copy', source: 'highway', target: 'highway' },
-        { order: 0, function: 'ignore', source: 'OBJECTID', isID: true }
+        { order: 1, value: 'highway', target: 'highway' }
       ]);
+      assert.strictEqual(ds.idField, 'OBJECTID');
     });
 
     it('does not modify the object it is given', () => {
@@ -193,7 +193,7 @@ describe('RapidDataset', () => {
       return data.find(d => d.properties.name === name)?.dataID;
     }
 
-    it('idField is the dataset\'s own, before the data mapping\'s `isID` transform', () => {
+    it('idField is the dataset\'s own, before the one the data mapping\'s source named', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'own', idField: 'OBJECTID' });
       ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
       assert.strictEqual(ds.idField, 'OBJECTID');
@@ -221,7 +221,7 @@ describe('RapidDataset', () => {
       assert.strictEqual(idOf(loaded(ds), 'a'), 'picked:7');
     });
 
-    it('idField is the source of the data mapping\'s `isID` transform, if any', () => {
+    it('idField is the one the data mapping\'s source named (an `isID` row of before), if any', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'idfield' });
       assert.isUndefined(ds.idField);
       ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: '*', target: '*' }] });

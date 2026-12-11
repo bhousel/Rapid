@@ -1,44 +1,61 @@
+import { Expression } from './Expression.ts';
 import { TreeStore } from '../lib/TreeStore.ts';
 
 import type { Context } from '../Context.ts';
 
 
 /**
- * A `RapidDataTransform` lists the known data fields and any transformations
- * that should occur when data is accepted in Rapid.
- * - 'ignore' - the source attribute is ignored completely
- * - 'copy' - source value is copied exactly to the target field
- * - 'constant' - the target field is set to a constant value
+ * A `RapidDataTransform` is a row of a data mapping: it reads some source fields, computes, and
+ * gives some target tags (see `design/transform.md`).
+ * - A row with a `target` gives that one tag, whose value its expression computes.
+ * - A row without one gives a group of tags: its expression computes a map of them.
+ * - A `copyAll` row copies every source field that no other row reads, as it is.
  */
 export interface RapidDataTransform {
-  /** The order to apply the transformation */
+  /** The order to apply the row in: a later row can override a tag that an earlier one set */
   order: number;
-  /** The function that should be performed */
-  function: string;
-  /** The name of the source field, if any */
-  source?: string;
-  /** The name of the target field, if any */
+  /** The row's f(x): an expression in CEL (see `Expression`), like `SURFACE` or `"footway"` */
+  value?: string;
+  /** The tag that the row gives, or none if its expression gives a group of tags */
   target?: string;
-  /** Parameters used to perform the function, if any */
-  params?: string;
-  /** true if this field is the identifier field */
-  isID?: boolean;
+  /** `true` if the row copies every source field that no other row reads, as it is */
+  copyAll?: boolean;
+}
+
+/** What a row gives for one feature (see `RapidDataDictionary.applyRow`) */
+export interface RapidTransformResult {
+  /** The tags it gives (none if its expression gave nothing, or failed) */
+  tags: Record<string, string>;
+  /** Why it gave nothing, if its expression failed, or gave the wrong kind of value */
+  error?: string;
+  /** The field (or the key in a path) that the feature doesn't have, if that's why its expression failed */
+  missing?: string;
 }
 
 
 /**
- * A `RapidDataDictionary` contains a mapping from source attributes to target attributes.
+ * A `RapidDataDictionary` is a dataset's data mapping: how its features' source fields become OSM
+ * tags, in rows that apply in order (see `design/transform.md`).
  *
  * Properties available:
- * - `transforms` - `Array` of `RapidDataTransform` objects,
- *    applied in order to convert source attributes to target tags
+ * - `transforms` - `Array` of `RapidDataTransform` rows
+ * - `idField`    - the ID field that the mapping's source named, for a dataset without one of its own
  */
 export class RapidDataDictionary {
 
   /** Global shared application context */
   public context: Context;
-  /** Data transformation rules */
+  /** The rows */
   public transforms: RapidDataTransform[];
+  /**
+   * The source field that identifies features, as the mapping's source named it: an Esri layer's
+   * `objectIdField`, or the `isID` row of a mapping from before rows were expressions. It's only
+   * for a dataset that doesn't have an ID field of its own (see `RapidDataset.idField`).
+   */
+  public idField: string | undefined;
+
+  /** The rows' expressions, parsed, by their text */
+  protected _parsed: Map<string, Expression>;
 
 
   /**
@@ -47,20 +64,8 @@ export class RapidDataDictionary {
   public constructor(context: Context) {
     this.context = context;
     this.transforms = [];
-
-    // // sample data
-    // this.transforms = [
-    //   { order: 0, source: 'OBJECTID',         function: 'ignore',   isID: true },
-    //   { order: 1, source: 'addr:housenumber', function: 'copy',     target: 'addr:housenumber'  },
-    //   { order: 2, source: 'addr:street',      function: 'copy',     target: 'addr:street'       },
-    //   { order: 3, source: 'addr:unit',        function: 'copy',     target: 'addr:unit'         },
-    //   { order: 4, source: 'addr:city',        function: 'copy',     target: 'addr:city'         },
-    //   { order: 5, source: 'addr:state',       function: 'copy',     target: 'addr:state'        },
-    //   { order: 6, source: 'addr:postcode',    function: 'copy',     target: 'addr:postcode'     },
-    //   { order: 7, source: 'addr:floor',       function: 'copy',     target: 'addr:floor'        },
-    //   { order: 8, source: 'source',           function: 'copy',     target: 'source'            },
-    //   { order: 9, source: 'building',         function: 'copy',     target: 'building'          }
-    // ];
+    this.idField = undefined;
+    this._parsed = new Map<string, Expression>();
   }
 
 
@@ -72,19 +77,18 @@ export class RapidDataDictionary {
     const result: Record<string, unknown> = {};
 
     if (this.transforms.length > 0) {
-      result.transforms = this.transforms.map((t: RapidDataTransform) => {
-        const item: Partial<RapidDataTransform> = {
-          order: t.order,
-          function: t.function
-        };
-        if (t.source)  item.source = t.source;
-        if (t.target)  item.target = t.target;
-        if (t.params)  item.params = t.params;
-        if (t.isID)    item.isID = true;
-
+      result.transforms = this.transforms.map(t => {
+        const item: Partial<RapidDataTransform> = { order: t.order };
+        if (t.copyAll) {
+          item.copyAll = true;
+        } else {
+          if (t.value)   item.value = t.value;
+          if (t.target)  item.target = t.target;
+        }
         return item;
       });
     }
+    if (this.idField) result.idField = this.idField;
 
     return result;
   }
@@ -93,6 +97,13 @@ export class RapidDataDictionary {
   /**
    * Reconstructs a `RapidDataDictionary` from its JSON form (see `toJSON`), or from a
    * data dictionary in an asset file.
+   * A mapping from before rows were expressions has rows with a `function`, which are read as rows
+   * of today:
+   * - `copy` from a field to a tag becomes the field's expression (`SURFACE` → `surface`),
+   *   and `copy` from `*` to `*` becomes a `copyAll` row.
+   * - `constant` becomes a string (`"footway"` → `highway`).
+   * - `ignore` makes no row: a field that no row reads is left out anyway.
+   * - The source of the `isID` row is kept as `idField`.
    * @param context - Global shared application context
    * @param json - The data dictionary, in plain JSON types
    * @return A new `RapidDataDictionary`
@@ -100,25 +111,42 @@ export class RapidDataDictionary {
   public static fromJSON(context: Context, json: Record<string, unknown>): RapidDataDictionary {
     const dict = new RapidDataDictionary(context);
 
+    if (typeof json.idField === 'string' && json.idField) {
+      dict.idField = json.idField;
+    }
+
     if (Array.isArray(json.transforms)) {
       for (const t of json.transforms) {
         if (!TreeStore.isPlainObject(t)) continue;
-        if (typeof t.function !== 'string') continue;
 
         const order: unknown = t.order;
         if (typeof order !== 'number' || !Number.isFinite(order)) continue;
 
+        const source = (typeof t.source === 'string') ? t.source : '';
+        const target = (typeof t.target === 'string') ? t.target : '';
         const isID: unknown = t.isID;
-        const item: RapidDataTransform = {
-          function:  t.function,
-          order:     order,
-        };
-        if (typeof t.source === 'string')  item.source = t.source;
-        if (typeof t.target === 'string')  item.target = t.target;
-        if (typeof t.params === 'string')  item.params = t.params;
-        if (typeof isID === 'boolean')     item.isID   = isID;
+        const copyAll: unknown = t.copyAll;
+        if (isID === true && source && source !== '*') {
+          dict.idField ??= source;
+        }
 
-        dict.transforms.push(item);
+        let item: RapidDataTransform | null = null;
+        if (copyAll === true) {
+          item = { order: order, copyAll: true };
+        } else if (typeof t.value === 'string') {
+          item = { order: order, value: t.value };
+          if (target) item.target = target;
+        } else if (t.function === 'copy' && source) {
+          if (source === '*') {
+            item = { order: order, copyAll: true };
+          } else {
+            item = { order: order, value: Expression.fieldReference(source), target: target || source };
+          }
+        } else if (t.function === 'constant' && target && typeof t.params === 'string') {
+          item = { order: order, value: JSON.stringify(t.params), target: target };
+        }
+
+        if (item) dict.transforms.push(item);
       }
     }
     return dict;
@@ -126,46 +154,149 @@ export class RapidDataDictionary {
 
 
   /**
-   * Applies the transforms in order to convert the source data into the target data.
-   * Input data that is not strings will be converted to strings.
-   * Empty, null, undefined, data will be ignored.
-   * Returns a new object, does not modify source.
-   * @param   source - source tags, as key=value pairs - will not be modified
-   * @return  target tags, as key=value pairs
+   * Returns a row's expression, parsed (once for each text).
+   * @param  text - The expression
+   * @return The parsed expression
+   */
+  public expression(text: string): Expression {
+    let expr = this._parsed.get(text);
+    if (!expr) {
+      expr = new Expression(text);
+      this._parsed.set(text, expr);
+    }
+    return expr;
+  }
+
+
+  /**
+   * Returns the source fields that the rows read, other than `copyAll` rows.
+   * @param  except - A row whose fields to leave out, if any
+   * @return The fields
+   */
+  public fieldsRead(except?: RapidDataTransform): Set<string> {
+    const fields = new Set<string>();
+    for (const row of this.transforms) {
+      if (row === except || row.copyAll || !row.value) continue;
+      for (const field of this.expression(row.value).fields) {
+        fields.add(field);
+      }
+    }
+    return fields;
+  }
+
+
+  /**
+   * Applies one row to a feature's source values.
+   * A value that's empty, `null`, or not a value a tag can have (like a map, for a row with a
+   * target) gives no tag. A number becomes its digits, a boolean `yes` or `no`, and a list its
+   * values joined by `;`.
+   * @param  row - The row
+   * @param  source - The feature's source values, which aren't changed
+   * @param  read - The fields that the other rows read (for a `copyAll` row), see `fieldsRead`
+   * @return What the row gives
+   */
+  public applyRow(row: RapidDataTransform, source: Record<string, unknown>, read?: Set<string>): RapidTransformResult {
+    const tags: Record<string, string> = {};
+
+    if (row.copyAll) {
+      const skip = read ?? this.fieldsRead(row);
+      for (const [k, v] of Object.entries(source)) {
+        if (skip.has(k)) continue;
+        const val = tagValue(v);
+        if (val !== undefined) tags[k] = val;
+      }
+      return { tags: tags };
+    }
+
+    if (!row.value) return { tags: tags };
+
+    let result: unknown;
+    try {
+      result = this.expression(row.value).evaluate(source);
+    } catch (err) {
+      const message = (err instanceof Error ? err.message.split('\n')[0] : String(err));
+      const missing = message.match(/^(?:Unknown variable|No such key): (.+)$/);
+      return missing ? { tags: tags, missing: missing[1] } : { tags: tags, error: message };
+    }
+
+    if (row.target) {
+      if (isGroup(result)) {
+        return { tags: tags, error: 'gives a group of tags, but the row has a target tag' };
+      }
+      const val = tagValue(result);
+      if (val !== undefined) tags[row.target] = val;
+
+    } else {
+      if (!isGroup(result)) {
+        return { tags: tags, error: 'gives a value, but the row has no target tag' };
+      }
+      const entries = (result instanceof Map) ? [...result.entries()] : Object.entries(result);
+      for (const [k, v] of entries) {
+        const key = (typeof k === 'string') ? k.trim() : '';
+        const val = tagValue(v);
+        if (key && val !== undefined) tags[key] = val;
+      }
+    }
+
+    return { tags: tags };
+  }
+
+
+  /**
+   * Applies the rows in order to a feature's source values, to give its target tags.
+   * A row whose expression fails for the feature gives nothing.
+   * @param   source - The feature's source values (its properties) - will not be modified
+   * @return  The target tags
    */
   public applyTransforms(source: Record<string, unknown>): Record<string, string> {
     const results: Record<string, string> = {};
     const rows = this.transforms   // sort without modifying
-      .toSorted((a: RapidDataTransform, b: RapidDataTransform) => a.order - b.order);
+      .toSorted((a, b) => a.order - b.order);
+    const read = rows.some(row => row.copyAll) ? this.fieldsRead() : undefined;
 
     for (const row of rows) {
-      // 'ignore':  Information only, can be ignored
-      if (row.function === 'ignore') continue;
-
-      // 'copy':  copy the source row to the target row, '*' means match all
-      if (row.function === 'copy') {
-        if (!row.source || !row.target) continue;
-        for (const [kIn, vIn] of Object.entries(source)) {
-          if (row.source === kIn || row.source === '*') {
-            const kOut = (row.target === '*') ? kIn : row.target;
-            const vOut = (typeof vIn === 'string' ? vIn : String(vIn)).trim();
-            if (vOut !== '' && vOut !== 'null' && vOut !== 'undefined') {
-              results[kOut] = vOut;
-            }
-          }
-        }
-      }
-
-      // 'constant':  make a target row, use the value in params as the value
-      if (row.function === 'constant') {
-        if (!row.params || !row.target) continue;
-        results[row.target] = row.params;
-      }
-
-      // no other functions implemented yet.
+      Object.assign(results, this.applyRow(row, source, read).tags);
     }
 
     return results;
   }
 
+}
+
+
+/**
+ * Returns `true` if what an expression gave is a group of tags (a map).
+ * @param  val - What it gave
+ * @return `true` if it's a map
+ */
+function isGroup(val: unknown): val is Record<string, unknown> | Map<unknown, unknown> {
+  if (val instanceof Map) return true;
+  if (!val || typeof val !== 'object' || Array.isArray(val) || ArrayBuffer.isView(val)) return false;
+  const proto = Object.getPrototypeOf(val);
+  return proto === Object.prototype || proto === null;
+}
+
+
+/**
+ * Returns a value as a tag's value.
+ * @param  val - A source value, or what an expression gave
+ * @return The tag value, or `undefined` if it's empty or can't be one
+ */
+function tagValue(val: unknown): string | undefined {
+  let str: string | undefined;
+  if (typeof val === 'string') {
+    str = val;
+  } else if (typeof val === 'bigint') {
+    str = val.toString();
+  } else if (typeof val === 'number') {
+    str = Number.isFinite(val) ? String(val) : undefined;
+  } else if (typeof val === 'boolean') {
+    str = val ? 'yes' : 'no';
+  } else if (Array.isArray(val)) {
+    const vals = val.map(tagValue).filter(v => v !== undefined);
+    str = vals.length ? vals.join(';') : undefined;
+  }
+
+  str = str?.trim();
+  return (str && str !== 'null' && str !== 'undefined') ? str : undefined;
 }

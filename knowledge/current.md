@@ -32,7 +32,9 @@ conflation's conditions, rows as source fields → f(x) → target tags (one val
 user-defined lookup tables that datasets can share, cutting by stretch in Clean, and "already in
 OSM" left to conflation against live OSM (not Overture's `sources`). Clean gets CEL rows too, for
 leaving features out, and applies to vector tile sources. The tags always say what kind of thing a
-feature is. Next: build its step 1 (CEL rows in Transform).
+feature is. Step 1 is built (Dec 10): rows are CEL expressions (`Expression`, `@marcbachmann/cel-js`),
+a row can give a group of tags, JSON text is read as JSON, and the Transform step shows what each
+row gives a loaded feature, with the loaded data's fields and paths. Next: step 2, lookup tables.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design

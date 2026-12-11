@@ -1,20 +1,19 @@
-import { select } from 'd3-selection';
+import { Expression } from '../lib/Expression.ts';
+import { RapidDataDictionary } from '../lib/RapidDataDictionary.ts';
 import { uiIcon } from './icon.ts';
-import { UiCombobox } from './UiCombobox.ts';
 import { rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
-import { utilHashcode } from '@rapid-sdk/util';
 import { utilNoAuto } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
-import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
+import type { RapidDataTransform, RapidTransformResult } from '../lib/RapidDataDictionary.ts';
 
 
 /**
  * We create a "partial" type because on this screen the values may not be filled in completely.
- * The 'order' and 'key' fields are guaranteed by running the transforms through `check` */
+ * The 'order' and 'uuid' fields are guaranteed by running the transforms through `check` */
 interface PartialDataTransform extends Partial<RapidDataTransform> {
   /** Unique row identifier for the html table */
   uuid?:  string | undefined;
@@ -29,20 +28,55 @@ export interface TransformInfo {
   isOk: boolean
   /* `true` if this is a "default" dictionary that simply copies all source data to target tags */
   isDefault: boolean
-  /* The transforms, in order. None means the dataset has no data dictionary. */
+  /* The transforms, in order (without empty rows). None means the dataset has no data dictionary. */
   transforms: RapidDataTransform[];
 }
+
+/** A field of the loaded features, or a path into one that holds JSON (see `_fieldPaths`) */
+interface FieldPath {
+  /** How an expression names it: `SURFACE`, `fields["addr:street"]`, `names.primary` */
+  path: string;
+  /** The source field it's in */
+  field: string;
+  /** The tag that a row for it would give, at first: the last name in its path */
+  target: string;
+  /** A value it has, as text (empty if it holds an object or a list) */
+  example: string;
+  /** How many of the features tried have it */
+  count: number;
+}
+
+/** What a row gives, for the sample feature and for the features tried (see `_results`) */
+interface RowResult {
+  /** What it gives the sample feature */
+  sample: RapidTransformResult | null;
+  /** How many of the features tried it gives a tag to */
+  given: number;
+}
+
+// How many of the loaded features each row is tried on, to count what it gives, and to find fields
+const MAX_TRIED = 1000;
+// How many fields and paths the list of fields shows, and how deep into JSON its paths go
+const MAX_PATHS = 200;
+const MAX_DEPTH = 4;
 
 
 /**
  * `UiRapidDatasetTransform` is the Transform step of the Dataset Settings screen: the table that
- * says how the dataset's attributes become OSM tags (its data dictionary, see `RapidDataDictionary`).
+ * says how the dataset's attributes become OSM tags (its data dictionary, see `RapidDataDictionary`
+ * and `design/transform.md`). Each row reads some source fields, computes with its f(x), and gives
+ * a target tag, or a group of tags. The table shows what each row gives a feature of the loaded
+ * data, and under it are the fields that the loaded data has.
  * Only a custom dataset's can be changed.
  */
 export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
   /** A copy of the dataset dictionary transforms */
   protected _transforms: PartialDataTransform[];
+  /** Works out what the rows give, as they are on this screen (it keeps their expressions parsed) */
+  protected _dict: RapidDataDictionary;
+  /** Which of the loaded features the results are shown for */
+  protected _sampleIndex: number;
 
 
   /**
@@ -51,6 +85,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
   public constructor(context: Context) {
     super(context, 'transform');
     this._transforms = [];
+    this._dict = new RapidDataDictionary(context);
+    this._sampleIndex = 0;
   }
 
 
@@ -60,21 +96,20 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
   public reset(): void {
     const orig = this.dataset?.dictionary?.transforms;
     this._transforms = (orig ? structuredClone(orig) : []);
+    this._sampleIndex = 0;
   }
 
 
   /**
-   * Checks the transforms: puts the rows in order, and fills in what a row's function implies.
-   * The row of the dataset's ID field is marked `isID`, and only that one: the ID field is picked when
-   * the dataset is added, and the data mapping can't change it (see `RapidDataset.idField`).
+   * Checks the transforms: puts the rows in order, and checks that each row's expression can be
+   * parsed. A row with no expression is left out of the result (it's one the user hasn't filled in).
    * @return a TransformInfo result set
    */
   public check(): TransformInfo {
-    const idField = this.dataset?.idField;
-
     // Sort the rows by order ascending, then check each row.
     let counter = 0;
-    const seen = new Set<number>();
+    let isOk = true;
+    const transforms: RapidDataTransform[] = [];
     const rows = this._transforms   // sort in-place, send unordered rows to the end
       .sort((a: PartialDataTransform, b: PartialDataTransform) => (a.order ?? 9999) - (b.order ?? 9999));
 
@@ -87,51 +122,29 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         row.uuid = crypto.randomUUID().slice(0, 8);
       }
 
-      // mark the ID field's row
-      row.isID = !!idField && row.source === idField;
-
-      // check function
-      if (row.function === 'copy') {
-        // "copy" should have a 'source' and 'target'
-        // default target = source if needed
-        if (!row.target) {
-          row.target = row.source;
-        }
-
-      } else if (row.function === 'ignore') {
-        // "ignore" should have a 'source' only
-        // remove target and params if present
-        row.target = '';
-        row.params = '';
-
-      } else if (row.function === 'constant') {
-        // "constant" should have no source,
-        // and a 'target' and 'params'
-        row.source = '';
+      if (row.copyAll) {
+        transforms.push({ order: row.order, copyAll: true });
+        continue;
       }
 
-      // check for duplicate rows
-      const template = `${row.source ?? ''}:${row.function ?? ''}:${row.target ?? ''}`;
-      const hash = utilHashcode(template);
-      if (seen.has(hash)) {
-        // warn
-      } else {
-        seen.add(hash);
+      const value = row.value?.trim();
+      if (!value) continue;
+      if (this._dict.expression(value).error) {
+        isOk = false;
       }
+      const transform: RapidDataTransform = { order: row.order, value: value };
+      const target = row.target?.trim();
+      if (target) transform.target = target;
+      transforms.push(transform);
     }
 
     // Is this a "default" data dictionary (one that copies source attributes directly to target tags)?
-    const isDefault = (
-      rows.length === 1
-      && rows[0].source === '*'
-      && rows[0].function === 'copy'
-      && rows[0].target === '*'
-    );
+    const isDefault = (transforms.length === 1 && !!transforms[0].copyAll);
 
     return {
-      isOk: true,  // for now
+      isOk: isOk,
       isDefault: isDefault,
-      transforms: rows as RapidDataTransform[]   // assume the rows are valid, for now
+      transforms: transforms
     };
   }
 
@@ -179,6 +192,10 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const info = this.check();
     const transforms = this._transforms;
     const hasTransforms = transforms.length > 0;
+    this._dict.transforms = info.transforms;
+
+    const features = this._features();
+    if (this._sampleIndex >= features.length) this._sampleIndex = 0;
 
     let $transform: D3Selection = $parent.selectAll('.dataset-transform')
       .data([0]);
@@ -195,6 +212,10 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     $$transform
       .append('div')
       .attr('class', 'transform-instructions-wrap');
+
+    $$transform
+      .append('div')
+      .attr('class', 'transform-sample');
 
     // update
     $transform = $transform.merge($$transform);
@@ -242,15 +263,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
         $list
           .append('li')
-          .append('a')
-          .attr('href', '#')
-          .attr('class', 'transform-detect')
-          .on('click', (e: PointerEvent) => {
-            e.preventDefault();
-            this._detect();
-            this.emit('change');
-          })
-          .text(l10n.t(`${prefix}.detect_transform`));
+          .text(l10n.t(`${prefix}.one_by_one`));
       }
 
     } else if (info.isDefault) {
@@ -259,10 +272,130 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         .text(l10n.t(`${prefix}.is_default`));
     }
 
+    this._renderSample($transform.selectAll('.transform-sample'), features);
+    this._renderTable($transform, features, isLocked);
+    this._renderFields($transform, features, isLocked);
 
-    // Render the table of transforms..
-    let $table: D3Selection = $transform.selectAll('.transform-table')
-      .data(hasTransforms ? [0] : []);
+    // Under the table, what its columns mean.
+    $transform.call($selection => this._renderHelp($selection, 'transform-help', (hasTransforms || !isLocked) ? [
+      `${prefix}.help.value`,
+      `${prefix}.help.group`,
+      `${prefix}.help.copy_all`,
+      `${prefix}.help.order`,
+      `${prefix}.help.result`
+    ] : []));
+  }
+
+
+  /**
+   * Returns the loaded features that the rows are tried on: the first of the dataset's loaded data.
+   * @return The features (none if no data is loaded)
+   */
+  protected _features(): GeoJSONData[] {
+    return this._loaded().slice(0, MAX_TRIED);
+  }
+
+
+  /**
+   * Returns the dataset's loaded features.
+   * @return The features (none if no data is loaded)
+   */
+  protected _loaded(): GeoJSONData[] {
+    const ds = this.dataset;
+    const context = this.context;
+    const spatial = context.systems.spatial;   // (not on a screen without a map)
+    if (!ds || !spatial) return [];
+
+    return spatial.getAllItems<GeoJSONData>(ds.spatialID).filter(d => !!d?.properties);
+  }
+
+
+  /**
+   * Renders the line that says which loaded feature the results are for, with buttons to show
+   * the one before or after it.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   * @param features - The features that the rows are tried on
+   */
+  protected _renderSample($parent: D3Selection, features: GeoJSONData[]): void {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const prefix = 'rapid_dataset_settings.transform.sample';  // prefix for text strings
+    const total = features.length;
+    const loaded = (total < MAX_TRIED) ? total : this._loaded().length;
+
+    let $sample: D3Selection = $parent.selectAll('.transform-sample-row')
+      .data([0]);
+
+    // enter
+    const $$sample: D3EnterSelection = $sample
+      .enter()
+      .append('div')
+      .attr('class', 'transform-sample-row');
+
+    $$sample
+      .append('span')
+      .attr('class', 'transform-sample-label');
+
+    const step = (by: number) => (e: PointerEvent) => {
+      (e?.currentTarget as HTMLElement | undefined)?.blur();
+      const n = this._features().length;
+      if (!n) return;
+      this._sampleIndex = (this._sampleIndex + by + n) % n;
+      this.emit('change');
+    };
+
+    $$sample
+      .append('button')
+      .attr('class', 'minor transform-sample-prev')
+      .on('click', step(-1))
+      .call(uiIcon('#fas-chevron-left'));
+
+    $$sample
+      .append('button')
+      .attr('class', 'minor transform-sample-next')
+      .on('click', step(1))
+      .call(uiIcon('#fas-chevron-right'));
+
+    // update
+    $sample = $sample.merge($$sample);
+
+    let label = l10n.t(`${prefix}.no_data`);
+    if (loaded > total) {
+      label = l10n.t(`${prefix}.label_some`, { n: this._sampleIndex + 1, total: total, loaded: loaded });
+    } else if (total) {
+      label = l10n.t(`${prefix}.label`, { n: this._sampleIndex + 1, total: total });
+    }
+    $sample.select('.transform-sample-label')
+      .text(label);
+    $sample.selectAll('button')
+      .classed('hide', total < 2);
+    $sample.select('.transform-sample-prev')
+      .attr('title', l10n.t(`${prefix}.previous`));
+    $sample.select('.transform-sample-next')
+      .attr('title', l10n.t(`${prefix}.next`));
+  }
+
+
+  /**
+   * Renders the table of rows: for each, the fields it reads, its f(x), the tag it gives, and what
+   * it gives the sample feature.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   * @param features - The features that the rows are tried on
+   * @param isLocked - `true` if the rows can't be changed
+   */
+  protected _renderTable($parent: D3Selection, features: GeoJSONData[], isLocked: boolean): void {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const prefix = 'rapid_dataset_settings.transform';  // prefix for text strings
+    const transforms = this._transforms;
+    const showTable = transforms.length > 0 || !isLocked;
+    const results = this._results(features);
+    const columns = ['order', 'sources', 'value', 'target', 'result'];
+
+    let $table: D3Selection = $parent.selectAll('.transform-table')
+      .data(showTable ? [0] : []);
 
     // exit
     $table.exit()
@@ -270,33 +403,19 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     // enter
     const $$table: D3EnterSelection = $table.enter()
-      .append('table')
-      .attr('class', 'transform-table')
-      .classed('disabled', isLocked);
+      .insert('table', '.transform-fields-wrap')
+      .attr('class', 'transform-table');
 
     /* Table Heading */
     const $$headRow: D3EnterSelection = $$table
       .append('thead')
       .append('tr');
 
-    $$headRow
-      .append('th')
-      .attr('class', 'transform-order shrink');
-    $$headRow
-      .append('th')
-      .attr('class', 'transform-isid shrink');
-    $$headRow
-      .append('th')
-      .attr('class', 'transform-source');
-    $$headRow
-      .append('th')
-      .attr('class', 'transform-function');
-    $$headRow
-      .append('th')
-      .attr('class', 'transform-target');
-    $$headRow
-      .append('th')
-      .attr('class', 'transform-params');
+    for (const column of columns) {
+      $$headRow
+        .append('th')
+        .attr('class', `transform-${column}` + (column === 'order' ? ' shrink' : ''));
+    }
 
     if (!isLocked) {
       $$headRow
@@ -309,7 +428,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .append('tbody');
 
     /* Table Footer */
-    if (!isLocked) {   // Add "Add More", "Remove All" buttons, if not locked.
+    if (!isLocked) {   // Add "Add a Row", "Copy the Rest", "Remove All" buttons, if not locked.
       const $$tableActions: D3EnterSelection = $$table
         .append('tfoot')
         .append('tr')
@@ -327,6 +446,16 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
       $$tableActions
         .append('button')
+        .attr('class', 'minor transform-add-copyall')
+        .on('click', (e: PointerEvent) => {
+          (e?.currentTarget as HTMLElement | undefined)?.blur();
+          if (this._transforms.some(row => row.copyAll)) return;
+          this._transforms.unshift({ order: -1, copyAll: true });   // (first, so the other rows override what it copies)
+          this.emit('change');
+        });
+
+      $$tableActions
+        .append('button')
         .attr('class', 'minor transform-remove-all')
         .on('click', (e: PointerEvent) => {
           (e?.currentTarget as HTMLElement | undefined)?.blur();    // avoid keeping focus on the button - iD#4641
@@ -338,21 +467,19 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     // update
     $table = $table.merge($$table);
 
-    $table.selectAll('thead th.transform-order')
-      .text(l10n.t(`${prefix}.fields.order.label`));
-    $table.selectAll('thead th.transform-isid')
-      .text(l10n.t(`${prefix}.fields.isid.label`));
-    $table.selectAll('thead th.transform-source')
-      .text(l10n.t(`${prefix}.fields.source.label`));
-    $table.selectAll('thead th.transform-function')
-      .text(l10n.t(`${prefix}.fields.function.label`));
-    $table.selectAll('thead th.transform-target')
-      .text(l10n.t(`${prefix}.fields.target.label`));
-    $table.selectAll('thead th.transform-params')
-      .text(l10n.t(`${prefix}.fields.params.label`));
+    $table
+      .classed('disabled', isLocked);
+
+    for (const column of columns) {
+      $table.selectAll(`thead th.transform-${column}`)
+        .text(l10n.t(`${prefix}.fields.${column}.label`));
+    }
 
     $table.selectAll('tfoot .transform-add-more')
       .text(l10n.t(`${prefix}.add_more`));
+    $table.selectAll('tfoot .transform-add-copyall')
+      .classed('hide', transforms.some(row => row.copyAll))
+      .text(l10n.t(`${prefix}.add_copy_all`));
     $table.selectAll('tfoot .transform-remove-all')
       .text(l10n.t(`${prefix}.remove_all`));
 
@@ -376,67 +503,59 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .append('td')
       .attr('class', 'transform-order');
 
-    // (It shows which row is the ID field: that can't be changed here, see `check`.)
     $$rows
       .append('td')
-      .attr('class', 'transform-isid')
-      .append('input')
-      .attr('id', (d: PartialDataTransform) => `transform-isid-${d.uuid}`)
-      .attr('class', 'field-input')
-      .attr('type', 'checkbox')
-      .call(utilNoAuto)
-      .property('disabled', true)
-      .classed('disabled', true);
+      .attr('class', 'transform-sources');
 
     // Sets a field of the row that an input belongs to, from the input.
-    const changed = (field: 'source' | 'function' | 'target' | 'params') => (e: Event, d: PartialDataTransform) => {
+    const changed = (field: 'value' | 'target') => (e: Event, d: PartialDataTransform) => {
       const val = (e.currentTarget as HTMLInputElement).value;
       const row = this._transforms.find(row => row.uuid === d.uuid);
       if (row) row[field] = val;
       this.emit('change');
     };
 
-    $$rows
+    // (A textarea, so that a long expression wraps, and all of it can be read.)
+    const $$value: D3EnterSelection = $$rows
       .append('td')
-      .attr('class', 'transform-source')
-      .append('input')
-      .attr('id', (d: PartialDataTransform) => `transform-source-${d.uuid}`)
-      .attr('class', 'field-input')
-      .call(utilNoAuto)
-      .on('change', changed('source'));
+      .attr('class', 'transform-value');
 
-    $$rows
-      .append('td')
-      .attr('class', 'transform-function')
-      .append('input')
-      .attr('id', (d: PartialDataTransform) => `transform-function-${d.uuid}`)
-      .attr('class', 'field-input')
+    $$value
+      .append('textarea')
+      .attr('class', 'field-input transform-expression')
+      .attr('rows', '1')
       .call(utilNoAuto)
-      .each((d: PartialDataTransform, i: number, nodes: ArrayLike<HTMLInputElement>) => {
-        const comboData = ['ignore','copy','constant'].map((s: string) => ({ value: s }));
-        const combo = new UiCombobox(context, 'rapid-dark').data(comboData);
-        select(nodes[i])
-          .call(combo.attach)
-          .on('change', changed('function'));
-      });
+      .on('change', changed('value'));
 
-    $$rows
+    $$value
+      .append('div')
+      .attr('class', 'transform-copyall-text');
+
+    const $$target: D3EnterSelection = $$rows
       .append('td')
-      .attr('class', 'transform-target')
+      .attr('class', 'transform-target');
+
+    $$target
       .append('input')
-      .attr('id', (d: PartialDataTransform) => `transform-target-${d.uuid}`)
       .attr('class', 'field-input')
       .call(utilNoAuto)
       .on('change', changed('target'));
 
-    $$rows
+    $$target
+      .append('div')
+      .attr('class', 'transform-copyall-text');
+
+    const $$result: D3EnterSelection = $$rows
       .append('td')
-      .attr('class', 'transform-params')
-      .append('input')
-      .attr('id', (d: PartialDataTransform) => `transform-params-${d.uuid}`)
-      .attr('class', 'field-input')
-      .call(utilNoAuto)
-      .on('change', changed('params'));
+      .attr('class', 'transform-result');
+
+    $$result
+      .append('div')
+      .attr('class', 'transform-result-tags');
+
+    $$result
+      .append('div')
+      .attr('class', 'transform-result-count');
 
     if (!isLocked) {
       const $$actions: D3EnterSelection = $$rows
@@ -460,42 +579,291 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     // update
     $rows = $rows.merge($$rows).order();
 
+    const expressionOf = (d: PartialDataTransform): Expression | null => {
+      const value = d.value?.trim();
+      return (!d.copyAll && value) ? this._dict.expression(value) : null;
+    };
+
+    $rows
+      .classed('copyall', (d: PartialDataTransform) => !!d.copyAll);
+
     $rows.selectAll('.transform-order')
       .text((d: PartialDataTransform) => d.order);
 
-    $rows.selectAll('.transform-isid .field-input')
-      .property('checked', (d: PartialDataTransform) => d.isID)
-      .property('value', (d: PartialDataTransform) => d.isID ? 'true': 'false');
+    $rows.selectAll('.transform-sources')
+      .text((d: PartialDataTransform) => d.copyAll ? l10n.t(`${prefix}.copy_all_row.sources`) : (expressionOf(d)?.fields.join(', ') ?? ''));
 
-    $rows.selectAll('.transform-source .field-input')
-      .property('disabled', (d: PartialDataTransform) => isLocked || d.function === 'constant')
-      .classed('disabled', (d: PartialDataTransform) => isLocked || d.function === 'constant')
-      .property('value', (d: PartialDataTransform) => d.source);
-
-    $rows.selectAll('.transform-function .field-input')
+    $rows.selectAll('.transform-value .field-input')
+      .classed('hide', (d: PartialDataTransform) => !!d.copyAll)
+      .classed('invalid', (d: PartialDataTransform) => !!expressionOf(d)?.error)
       .property('disabled', isLocked)
-      .classed('disabled', isLocked)
-      .property('value', (d: PartialDataTransform) => d.function);
+      .attr('title', (d: PartialDataTransform) => expressionOf(d)?.error ?? null)
+      .attr('placeholder', l10n.t(`${prefix}.fields.value.placeholder`))
+      .property('value', (d: PartialDataTransform) => d.value ?? '');
 
     $rows.selectAll('.transform-target .field-input')
-      .property('disabled', (d: PartialDataTransform) => isLocked || d.function === 'ignore')
-      .classed('disabled', (d: PartialDataTransform) => isLocked || d.function === 'ignore')
-      .property('value', (d: PartialDataTransform) => d.target);
+      .classed('hide', (d: PartialDataTransform) => !!d.copyAll)
+      .property('disabled', isLocked)
+      .attr('placeholder', l10n.t(`${prefix}.fields.target.placeholder`))
+      .property('value', (d: PartialDataTransform) => d.target ?? '');
 
-    $rows.selectAll('.transform-params .field-input')
-      .property('disabled', (d: PartialDataTransform) => isLocked || d.function !== 'constant')
-      .classed('disabled', (d: PartialDataTransform) => isLocked || d.function !== 'constant')
-      .property('value', (d: PartialDataTransform) => d.params);
+    $rows.selectAll('.transform-value .transform-copyall-text')
+      .classed('hide', (d: PartialDataTransform) => !d.copyAll)
+      .text(l10n.t(`${prefix}.copy_all_row.value`));
+    $rows.selectAll('.transform-target .transform-copyall-text')
+      .classed('hide', (d: PartialDataTransform) => !d.copyAll)
+      .text(l10n.t(`${prefix}.copy_all_row.target`));
+
+    // What the row gives the sample feature, and how many of the features tried it gives a tag to.
+    const resultOf = (d: PartialDataTransform): RowResult | undefined => results.get(d.uuid!);
+    const errorOf = (d: PartialDataTransform): string | undefined => expressionOf(d)?.error ?? resultOf(d)?.sample?.error;
+
+    $rows.selectAll('.transform-result-tags')
+      .classed('error', (d: PartialDataTransform) => !!errorOf(d))
+      .classed('nothing', (d: PartialDataTransform) => {
+        const sample = resultOf(d)?.sample;
+        return !errorOf(d) && !!sample && !Object.keys(sample.tags).length;
+      })
+      .text((d: PartialDataTransform) => {
+        const error = errorOf(d);
+        if (error) return error;
+        const sample = resultOf(d)?.sample;
+        if (!sample) return '';
+        if (sample.missing) return l10n.t(`${prefix}.result.missing`, { field: sample.missing });
+        const tags = Object.entries(sample.tags).map(([k, v]) => `${k}=${v}`);
+        return tags.length ? tags.join('\n') : l10n.t(`${prefix}.result.nothing`);
+      });
+
+    $rows.selectAll('.transform-result-count')
+      .attr('title', l10n.t(`${prefix}.result.title`))
+      .text((d: PartialDataTransform) => {
+        const result = resultOf(d);
+        return (result && features.length) ? l10n.t(`${prefix}.result.count`, { given: result.given, total: features.length }) : '';
+      });
+  }
 
 
-    // Under the table, what its columns mean.
-    $transform.call($selection => this._renderHelp($selection, 'transform-help', hasTransforms ? [
-      `${prefix}.help.copy`,
-      `${prefix}.help.constant`,
-      `${prefix}.help.ignore`,
-      `${prefix}.help.order`,
-      `${prefix}.help.isid`
-    ] : []));
+  /**
+   * Works out what each row gives the sample feature, and how many of the features tried it gives
+   * a tag to.
+   * @param  features - The features that the rows are tried on
+   * @return What each row gives, by its uuid (none for a row the user hasn't filled in)
+   */
+  protected _results(features: GeoJSONData[]): Map<string, RowResult> {
+    const results = new Map<string, RowResult>();
+    const dict = this._dict;
+    const sample = features[this._sampleIndex];
+
+    for (const row of this._transforms) {
+      const value = row.value?.trim();
+      if (!row.copyAll && (!value || dict.expression(value).error)) continue;
+
+      const transform: RapidDataTransform = row.copyAll ? { order: row.order ?? 0, copyAll: true } : { order: row.order ?? 0, value: value, target: row.target?.trim() || undefined };
+      const read = row.copyAll ? dict.fieldsRead() : undefined;
+
+      let given = 0;
+      for (const feature of features) {
+        const result = dict.applyRow(transform, feature.properties, read);
+        if (Object.keys(result.tags).length) given++;
+      }
+      results.set(row.uuid!, {
+        sample: sample ? dict.applyRow(transform, sample.properties, read) : null,
+        given: given
+      });
+    }
+    return results;
+  }
+
+
+  /**
+   * Renders the list of the fields that the loaded features have (and the paths into those that
+   * hold JSON), with a value of each, how many features have it, and which rows read it.
+   * A row for one can be added from here.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   * @param features - The features that the rows are tried on
+   * @param isLocked - `true` if the rows can't be changed
+   */
+  protected _renderFields($parent: D3Selection, features: GeoJSONData[], isLocked: boolean): void {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const prefix = 'rapid_dataset_settings.transform.data_fields';  // prefix for text strings
+    const paths = this._fieldPaths(features);
+    const hasCopyAll = this._transforms.some(row => row.copyAll);
+
+    // Which rows read each field
+    const readBy = new Map<string, number[]>();
+    for (const row of this._transforms) {
+      const value = row.value?.trim();
+      if (row.copyAll || !value) continue;
+      for (const field of this._dict.expression(value).fields) {
+        const orders = readBy.get(field) ?? [];
+        orders.push(row.order ?? 0);
+        readBy.set(field, orders);
+      }
+    }
+
+    let $wrap: D3Selection = $parent.selectAll('.transform-fields-wrap')
+      .data(paths.length ? [0] : []);
+
+    // exit
+    $wrap.exit()
+      .remove();
+
+    // enter
+    const $$wrap: D3EnterSelection = $wrap
+      .enter()
+      .insert('div', '.transform-help')
+      .attr('class', 'transform-fields-wrap');
+
+    $$wrap
+      .append('h4')
+      .attr('class', 'transform-fields-heading');
+
+    $$wrap
+      .append('p')
+      .attr('class', 'transform-fields-about');
+
+    const $$headRow: D3EnterSelection = $$wrap
+      .append('table')
+      .attr('class', 'transform-fields')
+      .append('thead')
+      .append('tr');
+
+    for (const column of ['path', 'example', 'count', 'rows']) {
+      $$headRow
+        .append('th')
+        .attr('class', `fields-${column}`);
+    }
+    $$headRow
+      .append('th')
+      .attr('class', 'fields-actions shrink');
+
+    $$wrap.select('table')
+      .append('tbody');
+
+    // update
+    $wrap = $wrap.merge($$wrap);
+
+    $wrap.select('.transform-fields-heading')
+      .text(l10n.t(`${prefix}.heading`));
+    $wrap.select('.transform-fields-about')
+      .text(l10n.t(`${prefix}.about`, { n: features.length }));
+    for (const column of ['path', 'example', 'count', 'rows']) {
+      $wrap.selectAll(`thead th.fields-${column}`)
+        .text(l10n.t(`${prefix}.${column}`));
+    }
+
+    let $rows: D3Selection = $wrap.select('tbody').selectAll('.fields-row')
+      .data(paths, (d: FieldPath) => d.path);
+
+    // exit
+    $rows.exit()
+      .remove();
+
+    // enter
+    const $$rows: D3EnterSelection = $rows
+      .enter()
+      .append('tr')
+      .attr('class', 'fields-row');
+
+    for (const column of ['path', 'example', 'count', 'rows']) {
+      $$rows
+        .append('td')
+        .attr('class', `fields-${column}`);
+    }
+
+    $$rows
+      .append('td')
+      .attr('class', 'fields-actions')
+      .append('div')
+      .attr('class', 'rapid-row-actions')
+      .append('label')
+      .attr('class', 'fields-action-add rapid-row-action')
+      .on('click', (e: PointerEvent, d: FieldPath) => {
+        e.preventDefault();
+        this._transforms.push({ order: 9999, value: d.path, target: d.target });
+        this.emit('change');
+      })
+      .call(uiIcon('#fas-plus'));
+
+    // update
+    $rows = $rows.merge($$rows).order();
+
+    const isTopLevel = (d: FieldPath): boolean => d.path === Expression.fieldReference(d.field);
+    const rowsOf = (d: FieldPath): string => {
+      const orders = readBy.get(d.field);
+      if (orders) return orders.join(', ');
+      if (!isTopLevel(d)) return '';
+      return hasCopyAll ? l10n.t(`${prefix}.copied`) : l10n.t(`${prefix}.left_out`);
+    };
+
+    $rows
+      .classed('nested', (d: FieldPath) => !isTopLevel(d))
+      .classed('unread', (d: FieldPath) => !readBy.has(d.field) && !hasCopyAll);
+    $rows.select('.fields-path')
+      .text((d: FieldPath) => d.path);
+    $rows.select('.fields-example')
+      .attr('title', (d: FieldPath) => d.example || null)
+      .text((d: FieldPath) => d.example);
+    $rows.select('.fields-count')
+      .text((d: FieldPath) => d.count.toLocaleString(l10n.localeCode));
+    $rows.select('.fields-rows')
+      .text(rowsOf);
+    $rows.select('.fields-actions')
+      .classed('hide', isLocked);
+    $rows.select('.fields-action-add')
+      .attr('title', l10n.t(`${prefix}.add`));
+  }
+
+
+  /**
+   * Finds the fields that the features have, and the paths into those that hold JSON (a list's
+   * first item stands for all of them), in the order they're first seen.
+   * @param  features - The features to look at
+   * @return The fields and paths (at most `MAX_PATHS`)
+   */
+  protected _fieldPaths(features: GeoJSONData[]): FieldPath[] {
+    const found = new Map<string, FieldPath>();
+
+    for (const feature of features) {
+      const seen = new Set<string>();    // (a feature counts once for each path)
+      const values = Expression.activation(feature.properties).fields as Record<string, unknown>;
+
+      const visit = (path: string, field: string, target: string, val: unknown, depth: number): void => {
+        if (val === null || val === undefined || val === '') return;
+
+        let item = found.get(path);
+        if (!item) {
+          if (found.size >= MAX_PATHS) return;
+          item = { path: path, field: field, target: target, example: '', count: 0 };
+          found.set(path, item);
+        }
+        if (!seen.has(path)) {
+          seen.add(path);
+          item.count++;
+        }
+        if (!item.example && typeof val !== 'object') {
+          item.example = String(val);
+        }
+
+        if (depth >= MAX_DEPTH || typeof val !== 'object') return;
+        if (Array.isArray(val)) {
+          visit(`${path}[0]`, field, target, val[0], depth + 1);
+        } else {
+          for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+            const step = Expression.isIdentifier(k) ? `.${k}` : `[${JSON.stringify(k)}]`;
+            visit(path + step, field, k, v, depth + 1);
+          }
+        }
+      };
+
+      for (const [k, v] of Object.entries(values)) {
+        visit(Expression.fieldReference(k), k, k, v, 0);
+      }
+    }
+
+    return [...found.values()];
   }
 
 
@@ -505,63 +873,6 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
    */
   protected _createDefault(): void {
     if (this._transforms.length > 0) return;   // there are transforms already
-    this._transforms.push({ order: 0, source: '*', function: 'copy', target: '*' });
-  }
-
-
-  /**
-   * Detect the transforms by scanning the data to look for whatever attributes are present.
-   * Add a transform row for each source data attribute that we find.
-   * By default, each source attribute will be ignored, and users can choose to keep
-   * only the fields that contain useful data.
-   * (The row of the dataset's ID field is marked `isID` by `check`.)
-   * Note that this currently only works with "GeoJSON"-like data.
-   */
-  protected _detect(): void {
-    const ds = this.dataset;
-    if (!ds) return;   // need a dataset to do anything
-
-    if (this._transforms.length > 0) return;   // there are transforms already
-
-    const context = this.context;
-    const spatial = context.systems.spatial!;
-    const data = spatial.getAllItems<GeoJSONData>(ds.spatialID);
-    if (!data.length) return;  // no data to look at
-
-    // We have data, so we'll take a look at it.
-    // Gather whatever fields we find in the data.
-    const seen = new Set<string>();
-    let counter = 0;
-    let iterSinceChange = 0;
-
-    for (const d of data) {
-      // Create transform rows for each property key that we haven't seen yet..
-      const startSize = seen.size;
-      for (const k of Object.keys(d.properties)) {
-        if (seen.has(k)) continue;
-        seen.add(k);
-
-        const transform: RapidDataTransform = {
-          order: counter++,
-          function: 'ignore',
-          source: k,
-          target: k
-        };
-        this._transforms.push(transform);
-      }
-
-      // Have we gathered any new fields on this iteration?
-      const endSize = seen.size;
-      if (startSize !== endSize) {
-        iterSinceChange = 0;
-      } else {
-        iterSinceChange++;
-      }
-
-      // Stop looking - don't need to look at 1000s of features if they are all the same.
-      if (iterSinceChange > 50) {
-        break;
-      }
-    }
+    this._transforms.push({ order: 0, copyAll: true });
   }
 }

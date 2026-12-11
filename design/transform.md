@@ -5,15 +5,14 @@ How a dataset's features get their OSM tags: the Transform stage of the dataset 
 (`RapidDataDictionary`, `modules/lib/RapidDataDictionary.ts`) and set up in the Dataset Settings
 screen's Transform step (`UiRapidDatasetTransform`).
 
-> **Status:** Agreed (Dec 10 2026), after a few rounds of discussion. What's built today is three
-> functions per row: ignore, copy and constant. This doc collects what real data needs (Overture's
-> three datasets, agency data, and a user's), and proposes where to take it: rows as source
-> fields → f(x) → target tags, in CEL (decided Dec 10, for the mapping and for conflation's
-> conditions). Nothing below is built yet. The decisions are at the end.
+> **Status:** Agreed (Dec 10 2026), after a few rounds of discussion; step 1 built Dec 10. This doc
+> collects what real data needs (Overture's three datasets, agency data, and a user's), and where to
+> take it: rows as source fields → f(x) → target tags, in CEL (for the mapping and for conflation's
+> conditions). What step 1 built is in [Built so far](#built-so-far). The decisions are at the end.
 
-## What it does today
+## What it did before
 
-A data mapping is a list of rows (`RapidDataTransform`), applied in order to a feature's properties
+Until Dec 10, a data mapping was a list of rows (`RapidDataTransform`), applied in order to a feature's properties
 (`applyTransforms`), each one of:
 
 | Function | Row | Example |
@@ -22,9 +21,10 @@ A data mapping is a list of rows (`RapidDataTransform`), applied in order to a f
 | `copy` | a source field (or `*`), a target key (or `*`) | `SURFACE` → `surface`; `*` → `*` copies everything |
 | `constant` | a target key, a value | `highway` = `footway` |
 
-Copy trims the value and drops empty ones (`''`, `null`, `undefined`). The MapWithAI datasets copy
-everything, Esri's are made from the layer's fields (`copy` for editable ones, to their alias), and
-a custom dataset starts with `* → *`.
+(A mapping in this form is still read: see [Built so far](#built-so-far).) Copy trimmed the value
+and dropped empty ones (`''`, `null`, `undefined`). The MapWithAI datasets copied
+everything, Esri's were made from the layer's fields (`copy` for editable ones, to their alias), and
+a custom dataset started with `* → *`.
 
 The mapping is applied where tags are needed, and nothing is stored: by conflation (a rule's source
 conditions, `sameKeys`, the source's preset), by the Rapid inspector (the tags it shows), and by
@@ -32,6 +32,51 @@ conditions, `sameKeys`, the source's preset), by the Rapid inspector (the tags i
 sidewalks take 24 ms to transform.
 
 That's enough for data that's already a table of OSM-shaped columns. It isn't for most data.
+
+## Built so far
+
+**Step 1** (Dec 10): rows are expressions in CEL, and the Transform step shows what they give.
+
+A row is `{ order, value, target }`: `value` is its f(x), and without a `target` it gives a group of
+tags. A `{ order, copyAll: true }` row copies every source field that no other row reads, as it is.
+`Expression` (`modules/lib/Expression.ts`) parses an expression once and evaluates it for each
+feature; `RapidDataDictionary` keeps its rows' expressions parsed, and applies them.
+
+- **A field is a variable** (`SURFACE`). A name that CEL doesn't allow is an entry of `fields`
+  (`fields["addr:street"]`). That includes the names of CEL's types and namespaces, which win over
+  a variable: a field named `type`, `list` or `int` has to be written `fields["type"]`.
+- **JSON text is read as JSON**, when a value starts with `{` or `[` and parses, once for each
+  feature, so `names.primary` works on Overture's features.
+- **Values are given as the source has them.** A GeoJSON file's numbers are numbers, but every value
+  of a vector tile feature is a string (`prepareVTFeatures` makes them strings, to hash them), so an
+  expression that needs a number says so: `double(height)`. (The worker could keep the source's types
+  later.)
+- **What an expression gives becomes a tag value:** a number its digits, a boolean `yes` or `no`, a
+  list its values joined by `;`. Empty, `null`, or the wrong kind (a map for a row with a target, a
+  value for a row without one) gives no tag. So does a field or key the feature doesn't have, which
+  the Transform step shows as "no tag: this feature has no `footway`", not as an error.
+- **Rapid adds `round()`** so far. CEL has the rest that step 1 needs (`? :`, `in`, `size`,
+  `join`, `lowerAscii`, `filter`, `map`, `double()`, `string()`).
+- **A mapping of before is read as rows of today:** `copy` becomes the field's expression, `* → *` a
+  `copyAll` row, `constant` a string, and `ignore` no row. The `isID` row's field is kept as the
+  mapping's `idField` (as Esri's layer's `objectIdField` is), for a dataset without an ID field of
+  its own. The rows are saved in the new form.
+- **`copyAll` copies only the fields that no other row reads**, where `* → *` copied all of them.
+  With a row `TYPE → highway`, the feature no longer also gets a `TYPE` tag.
+
+The Transform step's table has, for each row, the source fields it reads (from its expression), its
+f(x), its target tag (empty for a group), and what it gives one loaded feature, with how many of the
+first 1,000 loaded features it gives a tag to. Buttons step through the loaded features. Under the
+table, the fields of the loaded features are listed, with the paths into those that hold JSON, a
+value of each, how many features have it, and the rows that read it (or "left out"); + adds a row
+for one. That list takes the place of "detect", which made an `ignore` row for each field.
+
+Measured on 15,868 ODOT sidewalks in Chrome (M4): two rows take 25 ms for all of them (81 ms the
+first time, which makes each feature's variables), a group row 16 ms, and copying everything 12 to
+17 ms, against 11 ms before. `@marcbachmann/cel-js` adds 84 kB minified (24 kB gzipped).
+
+Not done yet: field names offered as the f(x) is typed, and a limit on `matches()`, whose regular
+expressions JavaScript runs without RE2's guarantee (see "Regular expressions", below).
 
 ## What real data needs
 
@@ -396,10 +441,10 @@ them as already mapped.)
 
 ## Steps
 
-1. **CEL, and rows as source fields → f(x) → target tags.** A row gives one value or a group of
-   tags. JSON text in a property is read as JSON, so `names.primary` works. The field list shows the
-   fields and paths of the loaded features, with example values. Today's rows are read as
-   expressions (`RapidDataDictionary.fromJSON` reads the old form).
+1. ✅ **CEL, and rows as source fields → f(x) → target tags** (Dec 10). A row gives one value or a
+   group of tags. JSON text in a property is read as JSON, so `names.primary` works. The field
+   list shows the fields and paths of the loaded features, with example values. The old rows are
+   read as expressions (`RapidDataDictionary.fromJSON` reads the old form).
 2. **Lookup tables**, owned by `RapidSystem` and kept in `DatabaseSystem`, used by rows. With steps 1
    and 2, the Overture building and road mappings can be written, and the user's `road_type` table.
 3. **Conflation's conditions in CEL.**

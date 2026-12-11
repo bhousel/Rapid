@@ -48,8 +48,11 @@ export interface DatasetInputScope {
 export interface DatasetInputProps extends Omit<Partial<RapidDatasetProps>, 'id' | 'assetID' | 'custom' | 'extent'> {
   /** Bounding extent of the dataset, as `[[minLon, minLat], [maxLon, maxLat]]` */
   extent?: [Vec2, Vec2];
-  /** Data dictionary: how the source attributes become OSM tags */
-  dictionary?: { transforms?: Partial<RapidDataTransform>[] };
+  /**
+   * Data dictionary: how the source attributes become OSM tags. (A definition from before rows were
+   * expressions has rows with a `function`, which `RapidDataDictionary.fromJSON` reads too.)
+   */
+  dictionary?: { transforms?: Partial<RapidDataTransform>[], idField?: string };
 }
 
 

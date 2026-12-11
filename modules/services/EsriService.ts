@@ -1,7 +1,7 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { Extent, Tiler } from '@rapid-sdk/math';
 import { GeoJSONData } from '../data/index.ts';
-import { RapidDataDictionary, RapidDataset } from '../lib/index.ts';
+import { Expression, RapidDataDictionary, RapidDataset } from '../lib/index.ts';
 import { utilQsString } from '@rapid-sdk/util';
 
 import type { Context } from '../Context.ts';
@@ -253,13 +253,16 @@ export class EsriService extends AbstractSystem {
 
             // Assumption: an `objectIdField` will always be present
             // when we are talking to an ArcGIS featureserver.
+            if (layer.objectIdField === f.name) {
+              dictionary.idField ??= f.name;
+            }
 
+            // An editable field is copied to the tag its alias names. (A field that no row reads is left out.)
+            if (!f.editable) continue;
             const transform: RapidDataTransform = {
               order: counter++,
-              function: f.editable ? 'copy' : 'ignore',
-              source: f.name,
-              target: f.editable ? f.alias : undefined,
-              isID: (layer.objectIdField === f.name)
+              value: Expression.fieldReference(f.name),
+              target: f.alias
             };
             dictionary.transforms.push(transform);
           }

@@ -36,7 +36,7 @@ describe('actionRapidAcceptFeature', () => {
         const mockDataset = new Rapid.RapidDataset(context, { id: 'mock', serviceID: 'mock' });
         mockDataset.dictionary = new Rapid.RapidDataDictionary(context);
         mockDataset.dictionary.transforms = [
-          { order: 0, function: 'copy', source: '*', target: '*' }   // just copy everything
+          { order: 0, copyAll: true }   // just copy everything
         ];
 
         rapid.catalog.set(mockDataset.id, mockDataset);
@@ -161,7 +161,7 @@ describe('actionRapidAcceptFeature, joining what it adds', () => {
     const mockDataset = new Rapid.RapidDataset(context, { id: 'mock', serviceID: 'mock' });
     mockDataset.dictionary = new Rapid.RapidDataDictionary(context);
     mockDataset.dictionary.transforms = [
-      { order: 0, function: 'copy', source: '*', target: '*' }   // just copy everything
+      { order: 0, copyAll: true }   // just copy everything
     ];
     context.systems.rapid.catalog.set(mockDataset.id, mockDataset);
   });

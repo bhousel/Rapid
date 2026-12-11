@@ -231,9 +231,13 @@
       "type": "object",
       "properties": {
         "transforms": {
-          "description": "The source attributes, and what happens to each when a feature is accepted. Applied in order.",
+          "description": "The rows that give a feature its tags from its source attributes. Applied in order: a later row can override a tag that an earlier one set.",
           "type": "array",
           "items": { "$ref": "#/definitions/transform" }
+        },
+        "idField": {
+          "description": "The source attribute that identifies features, as the mapping's source named it. Only for a dataset without an idField of its own.",
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -243,32 +247,40 @@
       "type": "object",
       "properties": {
         "order": {
-          "description": "The order to apply this transform.",
+          "description": "The order to apply this row.",
           "type": "number"
         },
+        "value": {
+          "description": "The row's expression, in CEL (see design/transform.md): it gives the target tag's value, or, for a row without a target, a map of tags.",
+          "type": "string"
+        },
+        "target": {
+          "description": "The tag key that the row gives. Without one, the expression gives a group of tags.",
+          "type": "string"
+        },
+        "copyAll": {
+          "description": "Whether the row copies every source attribute that no other row reads, as it is.",
+          "type": "boolean"
+        },
         "function": {
-          "description": "'ignore' drops the source attribute, 'copy' copies its value to the target tag, 'constant' sets the target tag to a fixed value (params).",
+          "description": "Deprecated, read as an expression: 'copy' copies the source attribute to the target tag, 'constant' sets the target tag to params, 'ignore' makes no row.",
           "type": "string",
           "enum": ["ignore", "copy", "constant"]
         },
         "source": {
-          "description": "The source attribute name.",
-          "type": "string"
-        },
-        "target": {
-          "description": "The target tag key.",
+          "description": "Deprecated: the source attribute of a 'copy' or 'ignore' row ('*' for every attribute).",
           "type": "string"
         },
         "params": {
-          "description": "Parameters for the function (e.g. the value for 'constant').",
+          "description": "Deprecated: the value of a 'constant' row.",
           "type": "string"
         },
         "isID": {
-          "description": "Whether this source attribute identifies the feature. The dataset's idField takes its place: a definition without an idField takes this attribute as its idField.",
+          "description": "Deprecated: whether this source attribute identifies the feature. The dataset's idField takes its place: a definition without an idField takes this attribute as its idField.",
           "type": "boolean"
         }
       },
-      "required": ["order", "function"],
+      "required": ["order"],
       "additionalProperties": false
     }
   }

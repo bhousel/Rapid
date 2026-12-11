@@ -12,11 +12,11 @@ const DATASET = {
         color: '#ff00ff',
         sourceUrl: '/test/e2e/data/paths.geojson',   // made absolute in the page
         conflated: false,
+        idField: 'id',
         dictionary: {
           transforms: [
-            { order: 0, function: 'ignore', source: 'id', isID: true },
-            { order: 1, function: 'copy', source: 'highway', target: 'highway' },
-            { order: 2, function: 'copy', source: 'footway', target: 'footway' }
+            { order: 0, value: 'highway', target: 'highway' },
+            { order: 1, value: 'footway == "sidewalk" ? {"footway": "sidewalk", "surface": "paved"} : {}' }
           ]
         }
       }
@@ -76,7 +76,7 @@ test('shows a Rapid dataset, and adds a feature from it to OSM', async ({ page, 
     const ways = editor.intersects().filter(entity => entity.type === 'way' && entity.isNew());
     return ways.map(way => ({ tags: way.tags, nodes: way.nodes.length }));
   });
-  expect(added).toEqual([{ tags: { highway: 'footway', footway: 'sidewalk' }, nodes: 2 }]);
+  expect(added).toEqual([{ tags: { highway: 'footway', footway: 'sidewalk', surface: 'paved' }, nodes: 2 }]);   // (surface from the mapping's group of tags)
 
   // ..and the Rapid layer doesn't show it anymore, though it keeps its features while the view
   // doesn't change: accepting it asks the layer for a redraw
@@ -114,11 +114,20 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   const flow = settings.getByRole('tablist');
   await expect(flow.getByRole('tab')).toHaveText([/^Source/, /^Clean/, /^Transform/, /^Match/, /^Filter/, /^Accept/]);
   await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Transform/);
-  await expect(flow.getByRole('tab', { name: /Transform/ })).toContainText('3 rows');
+  await expect(flow.getByRole('tab', { name: /Transform/ })).toContainText('2 rows');
   await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('Off');
   await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges, drops');
   const panel = settings.getByRole('tabpanel');
   await expect(panel.getByRole('heading', { name: 'Transform' })).toBeVisible();
+
+  // Transform: each row shows the fields it reads, and what it gives the loaded sidewalk.
+  // Under the rows are the fields that the loaded data has.
+  const transforms = panel.locator('.transform-table .transform-row');
+  await expect(transforms.locator('.transform-sources')).toHaveText(['highway', 'footway']);
+  await expect(transforms.locator('.transform-result-tags')).toHaveText(['highway=footway', 'footway=sidewalk\nsurface=paved']);
+  await expect(transforms.locator('.transform-result-count')).toHaveText(['1 of 1', '1 of 1']);
+  await expect(panel.locator('.transform-fields tbody .fields-path')).toHaveText(['id', 'highway', 'footway']);
+  await expect(panel.locator('.transform-fields tbody .fields-rows')).toHaveText(['left out', '0', '1']);
 
   // The heading says which dataset this is, whichever step is showing
   await expect(settings.locator('.modal-heading')).toContainText('E2E paths');
@@ -196,7 +205,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     joinEnds: true,
     joinCrossings: false,
     clean: { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04 },
-    numTransforms: 3
+    numTransforms: 2
   });
 
   expect(consoleErrors).toEqual([]);

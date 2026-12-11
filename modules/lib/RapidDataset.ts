@@ -329,14 +329,13 @@ export class RapidDataset {
    * The source property that identifies features. Data IDs are built from it when the data is loaded
    * (see `featureKey`), so it doesn't change: what the user accepted or ignored is remembered by them.
    * It's picked when a dataset is added (`detectIDField`). A dataset that doesn't have one of its own
-   * takes the data mapping's `isID` field, as datasets did before (`fromJSON` keeps it).
+   * takes the one its data mapping's source named (`RapidDataDictionary.idField`), as datasets did
+   * before (`fromJSON` keeps it).
    * @return  The property name, or `undefined` (a feature's key is a hash of its contents)
    * @readonly
    */
   public get idField(): string | undefined {
-    if (this._idField) return this._idField;
-    const transform = this.dictionary?.transforms.find(t => t.isID && t.source && t.source !== '*');
-    return transform?.source;
+    return this._idField ?? this.dictionary?.idField;
   }
 
 
@@ -441,7 +440,8 @@ export class RapidDataset {
       ds.dictionary = RapidDataDictionary.fromJSON(context, dictJSON);
     }
 
-    // A definition from before datasets had an `idField` names it in its data mapping (`isID`).
+    // A definition from before datasets had an `idField` names it in its data mapping (`isID`, see
+    // `RapidDataDictionary.fromJSON`).
     // It's kept as the dataset's own, so that changing the mapping can't change the features' ids.
     ds._idField ??= ds.idField;
 

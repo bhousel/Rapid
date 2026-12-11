@@ -36,7 +36,7 @@ describe('UiRapidDatasetSettings', () => {
       custom: true,
       conflated: true,
       conflation: defaults(),
-      dictionary: { transforms: [{ order: 0, function: 'copy', source: 'highway', target: 'highway' }] },
+      dictionary: { transforms: [{ order: 0, value: 'highway', target: 'highway' }] },
       color: '#da26d3',
       sourceUrl: 'https://example.com/test.geojson',
       thumbnailUrl: '',
@@ -371,38 +371,106 @@ describe('UiRapidDatasetSettings', () => {
 
 
   describe('UiRapidDatasetTransform', () => {
-    it('gives the transforms back in order', () => {
+    // Features as the dataset's loaded data, for the step to try the rows on
+    function withFeatures(properties, fn) {
+      context.systems.spatial = { getAllItems: () => properties.map(p => ({ properties: p })) };
+      try {
+        fn();
+      } finally {
+        delete context.systems.spatial;
+      }
+    }
+
+    it('gives the transforms back in order, without the rows that aren\'t filled in', () => {
       const ds = dataset();
       ds.dictionary.transforms = [
-        { order: 5, function: 'copy', source: 'b', target: 'b' },
-        { order: 2, function: 'constant', source: 'x', target: 'highway', params: 'footway' },
-        { order: 3, function: 'ignore', source: 'id', target: 'y', isID: true }
+        { order: 5, value: 'b', target: 'b' },
+        { order: 2, value: ' "footway" ', target: 'highway ' },
+        { order: 3, target: 'y' },
+        { order: 4, copyAll: true }
       ];
       const info = step(Rapid.UiRapidDatasetTransform, ds).check();
 
       assert.isTrue(info.isOk);
       assert.isFalse(info.isDefault);
-      assert.deepEqual(info.transforms.map(row => [row.order, row.function, row.source, row.target]), [
-        [0, 'constant', '', 'highway'],   // a constant has no source
-        [1, 'ignore', 'id', ''],          // an ignored attribute has no target
-        [2, 'copy', 'b', 'b']
+      assert.deepEqual(info.transforms, [
+        { order: 0, value: '"footway"', target: 'highway' },
+        { order: 2, copyAll: true },
+        { order: 3, value: 'b', target: 'b' }
       ]);
-      assert.deepEqual(ds.dictionary.transforms.map(row => row.order), [5, 2, 3]);   // the dataset's own aren't touched
+      assert.deepEqual(ds.dictionary.transforms.map(row => row.order), [5, 2, 3, 4]);   // the dataset's own aren't touched
     });
 
-    it('marks the row of the dataset\'s ID field, which it can\'t change', () => {
-      const ds = dataset({ idField: 'OBJECTID' });
-      ds.dictionary.transforms = [
-        { order: 0, function: 'copy', source: 'name', target: 'name', isID: true },   // (from an older mapping)
-        { order: 1, function: 'ignore', source: 'OBJECTID' }
-      ];
+    it('isn\'t OK while an expression can\'t be parsed, and marks it', () => {
+      const ds = dataset();
+      ds.dictionary.transforms = [{ order: 0, value: 'width >', target: 'width' }];
       const Transform = step(Rapid.UiRapidDatasetTransform, ds);
-      const info = Transform.check();
-      assert.deepEqual(info.transforms.map(row => [row.source, row.isID]), [['name', false], ['OBJECTID', true]]);
+      assert.isFalse(Transform.check().isOk);
+      assert.isFalse(Transform.status().isOk);
 
       $container.call(Transform.render);
-      const $boxes = $container.selectAll('.transform-isid input');
-      assert.deepEqual($boxes.nodes().map(node => [node.checked, node.disabled]), [[false, true], [true, true]]);
+      assert.isTrue($container.select('.transform-expression').classed('invalid'));
+      assert.isTrue($container.select('.transform-result-tags').classed('error'));
+    });
+
+    it('shows the fields a row reads, and what it gives the sample feature', () => {
+      const ds = dataset();
+      ds.dictionary.transforms = [
+        { order: 0, value: 'road_type == "3" ? {"highway": "footway", "footway": "sidewalk"} : {}' },
+        { order: 1, value: 'fields["addr:street"]', target: 'addr:street' },
+        { order: 2, value: 'width', target: 'width' }
+      ];
+      withFeatures([{ road_type: '3', 'addr:street': 'Main St' }, { road_type: '1', 'addr:street': 'Pine St', width: 2 }], () => {
+        const Transform = step(Rapid.UiRapidDatasetTransform, ds);
+        Transform.on('change', () => $container.call(Transform.render));   // as the screen does
+        $container.call(Transform.render);
+
+        const texts = sel => $container.selectAll(sel).nodes().map(node => node.textContent);
+        assert.deepEqual(texts('.transform-row .transform-sources'), ['road_type', 'addr:street', 'width']);
+        assert.deepEqual(texts('.transform-result-tags').slice(0, 2), ['highway=footway\nfootway=sidewalk', 'addr:street=Main St']);
+        assert.match(texts('.transform-result-tags')[2], /result\.missing/, 'the feature has no width, which isn\'t an error');
+        assert.deepEqual($container.selectAll('.transform-result-tags').nodes().map(node => node.classList.contains('nothing')), [false, false, true]);
+        assert.deepEqual([...Transform._results(Transform._features()).values()].map(result => result.given), [1, 2, 1], 'the features each row gives a tag to');
+
+        $container.select('.transform-sample-next').node().dispatchEvent(new Event('click'));
+        assert.deepEqual(texts('.transform-result-tags').slice(1), ['addr:street=Pine St', 'width=2']);
+        assert.match(texts('.transform-result-tags')[0], /result\.nothing/, 'nothing, for the second feature');
+      });
+    });
+
+    it('lists the fields of the loaded data, and the paths into JSON, and adds a row for one', () => {
+      const ds = dataset();
+      ds.dictionary.transforms = [{ order: 0, value: 'names.primary', target: 'name' }];
+      withFeatures([{ 'addr:street': 'Main St', names: '{"primary":"A","common":{"en-US":"B"}}' }, { names: '{"primary":"C"}' }], () => {
+        const Transform = step(Rapid.UiRapidDatasetTransform, ds);
+        Transform.on('change', () => $container.call(Transform.render));
+        $container.call(Transform.render);
+
+        const rows = $container.selectAll('.fields-row').nodes().map(node =>
+          ['.fields-path', '.fields-example', '.fields-count', '.fields-rows'].map(sel => node.querySelector(sel).textContent));
+        assert.deepEqual(rows, [
+          ['fields["addr:street"]', 'Main St', '1', 'Missing en translation: rapid_dataset_settings.transform.data_fields.left_out'],
+          ['names', '', '2', '0'],
+          ['names.primary', 'A', '2', '0'],
+          ['names.common', '', '1', '0'],
+          ['names.common["en-US"]', 'B', '1', '0']
+        ]);
+
+        $container.select('.fields-row .fields-action-add').node().dispatchEvent(new Event('click'));
+        assert.deepEqual(Transform.check().transforms[1], { order: 1, value: 'fields["addr:street"]', target: 'addr:street' });
+        assert.strictEqual($container.select('.fields-row .fields-rows').text(), '1');
+      });
+    });
+
+    it('adds a row that copies the rest, first', () => {
+      const Transform = step(Rapid.UiRapidDatasetTransform, dataset());
+      Transform.on('change', () => $container.call(Transform.render));
+      $container.call(Transform.render);
+
+      $container.select('.transform-add-copyall').node().dispatchEvent(new Event('click'));
+      assert.deepEqual(Transform.check().transforms, [{ order: 0, copyAll: true }, { order: 1, value: 'highway', target: 'highway' }]);
+      assert.isTrue($container.select('.transform-add-copyall').classed('hide'));
+      assert.isTrue($container.select('.transform-row').classed('copyall'));
     });
 
     it('is off without transforms, and offers to make some', () => {
@@ -411,7 +479,7 @@ describe('UiRapidDatasetSettings', () => {
       assert.isTrue(Transform.status().isOff);
 
       $container.call(Transform.render);
-      assert.strictEqual($container.selectAll('.transform-table').size(), 0);
+      assert.strictEqual($container.selectAll('.transform-row').size(), 0);
 
       $container.select('.transform-create-default').node().dispatchEvent(new Event('click'));
       assert.isTrue(Transform.check().isDefault);
@@ -425,7 +493,8 @@ describe('UiRapidDatasetSettings', () => {
 
       assert.isTrue($container.select('.transform-table').classed('disabled'));
       assert.strictEqual($container.selectAll('.transform-add-more').size(), 0);
-      assert.isTrue($container.select('.transform-source input').property('disabled'));
+      assert.isTrue($container.select('.transform-expression').property('disabled'));
+      assert.isTrue($container.select('.transform-target input').property('disabled'));
     });
   });
 

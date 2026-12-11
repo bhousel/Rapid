@@ -53,6 +53,7 @@
     "@mapbox/polylabel": "^1.0.2",
     "@mapbox/sexagesimal": "^1.2.0",
     "@mapbox/vector-tile": "^3.0.0",
+    "@marcbachmann/cel-js": "^8.0.0",
     "@openstreetmap/id-tagging-schema": "^7.3.0",
     "@rapid-sdk/math": "1.0.0-pre.5",
     "@rapid-sdk/util": "1.0.0-pre.5",
