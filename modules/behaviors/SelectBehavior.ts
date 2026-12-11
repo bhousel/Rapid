@@ -378,7 +378,11 @@ export class SelectBehavior extends AbstractBehavior {
 
     // Clicked on a photo..
     } else if (photos && data.type === 'photo') {
-      photos.selectPhoto(layerID, data.id);   // the photo's own ID, not its data ID
+      if (layerID === 'fotoshi' && data instanceof MarkerData && data.props.spatialID === 'fotoshi-places') {
+        void context.services.fotoshi?.selectPlaceAsync(data.id);
+      } else {
+        photos.selectPhoto(layerID, data.id);   // the photo's own ID, not its data ID
+      }
       return;
 
     // Clicked a selectable feature..

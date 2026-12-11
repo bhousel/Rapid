@@ -1,0 +1,56 @@
+import { test, expect, startRapid, TEST_MAP } from './fixtures.js';
+
+test('Fotoshi keeps the photo visible during OCR and preserves native multiselection', async ({ page }) => {
+  const photoURL = 'https://cdn.fotoshi.com/images/fixture-640.jpeg';
+  await page.route('https://cdn.fotoshi.com/images/fixture-*.jpeg', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="180"><rect width="300" height="180" fill="white"/></svg>'
+  }));
+  await page.route('https://editors.fotoshi.com/rapid/ocr', route =>
+    route.fulfill({ json: { text: 'Monday-Friday 9am-5pm' } }));
+  await startRapid(page, TEST_MAP);
+  const selected = await page.evaluate(async photoURL => {
+    const context = rapidContext, editor = context.systems.editor;
+    const nodes = [0, 0.0001].map(offset => new Rapid.OsmNode(context, {
+      loc: [-85.6323 + offset, 41.9495], tags: { amenity: 'cafe' }
+    }));
+    editor.perform(graph => nodes.reduce((result, node) => result.replace(node), graph).commit());
+    editor.commit({ stringID: 'operations.add.annotation.point' });
+    const ids = nodes.map(node => node.id);
+    context.enter('select', { selection: ids });
+    const [node] = nodes;
+    const place = {
+      fid: 'fixture-feature', loc: node.loc, osm_type: 'n', osm_id: node.id.slice(1),
+      images: [{ oid: 'fixture-photo', display_url: photoURL }],
+      tags_suggested: [{ key: 'outdoor_seating', value: 'yes', mapping_version: 'fpi_osm_attributes_v2',
+        evidence: [{ photo_id: 'fixture-photo', text: 'Outdoor tables' }] }]
+    };
+    await context.services.fotoshi.startAsync();
+    context.services.fotoshi.cachePlace(place, true);
+    context.systems.gfx.scene.enableLayers('fotoshi');
+    context.systems.photos.selectPhoto('fotoshi', 'fixture-photo');
+    return ids;
+  }, photoURL);
+  const viewer = page.locator('.fotoshi-wrapper');
+  await expect(viewer).toBeVisible();
+  expect(await page.evaluate(() => rapidContext.selectedIDs())).toEqual(selected);
+  await expect(viewer.locator('.fotoshi-id-button:visible')).toHaveCount(0);
+  await viewer.locator('.fotoshi-tag-panel-open').click();
+  await expect(viewer.locator('.fotoshi-tag-card .fotoshi-tag-action:visible')).toHaveCount(0);
+  await expect(viewer.locator('.fotoshi-tag-evidence-toggle')).toBeVisible();
+  await viewer.locator('.fotoshi-tag-panel-back').click();
+  await page.waitForFunction(() => document.querySelector('.fotoshi-image')?.naturalWidth > 0);
+  await viewer.locator('.fotoshi-ocr-toggle').click();
+  await viewer.locator('.fotoshi-ocr-hint button').click();
+  const panel = viewer.locator('.fotoshi-ocr-panel');
+  await expect(panel.locator('textarea')).toHaveValue('Monday-Friday 9am-5pm');
+  const stage = await viewer.locator('.fotoshi-stage').boundingBox();
+  expect((await panel.boundingBox()).y).toBeGreaterThanOrEqual(stage.y + stage.height - 1);
+  await panel.locator('.fotoshi-ocr-format').click();
+  await expect(panel.locator('textarea')).toHaveValue('Mo-Fr 09:00-17:00');
+  await panel.locator('.fotoshi-ocr-undo').click();
+  await expect(panel.locator('textarea')).toHaveValue('Monday-Friday 9am-5pm');
+  await panel.locator('.fotoshi-ocr-dismiss').click();
+  await expect(panel).toBeHidden();
+  expect(await page.evaluate(() => rapidContext.selectedIDs())).toEqual(selected);
+});
