@@ -26,6 +26,13 @@ loaded), and conflation leaves it `unknown` until it is, and asks the source for
 Step 6 the same day: tiles, PMTiles too, are fetched, decoded and prepared in a worker
 (`VectorTileService.worker.ts`); only assembling is left on the main thread (about 40% less main-thread
 time for Seattle's tiles). The operations' `notDownloaded` copies are `EditSystem.ensureDataMergedAt`.
+Step 5 starts with a design doc for the data mapping, agreed Dec 10 after a few rounds:
+[`design/transform.md`](../design/transform.md). Decided: CEL for the mapping and
+conflation's conditions, rows as source fields → f(x) → target tags (one value or a group of tags),
+user-defined lookup tables that datasets can share, cutting by stretch in Clean, and "already in
+OSM" left to conflation against live OSM (not Overture's `sources`). Clean gets CEL rows too, for
+leaving features out, and applies to vector tile sources. The tags always say what kind of thing a
+feature is. Next: build its step 1 (CEL rows in Transform).
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design

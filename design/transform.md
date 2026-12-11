@@ -1,0 +1,434 @@
+# Transform: from source attributes to OSM tags
+
+How a dataset's features get their OSM tags: the Transform stage of the dataset flow
+([`dataset-flow.md`](dataset-flow.md), stage 4), done by a dataset's data mapping
+(`RapidDataDictionary`, `modules/lib/RapidDataDictionary.ts`) and set up in the Dataset Settings
+screen's Transform step (`UiRapidDatasetTransform`).
+
+> **Status:** Agreed (Dec 10 2026), after a few rounds of discussion. What's built today is three
+> functions per row: ignore, copy and constant. This doc collects what real data needs (Overture's
+> three datasets, agency data, and a user's), and proposes where to take it: rows as source
+> fields → f(x) → target tags, in CEL (decided Dec 10, for the mapping and for conflation's
+> conditions). Nothing below is built yet. The decisions are at the end.
+
+## What it does today
+
+A data mapping is a list of rows (`RapidDataTransform`), applied in order to a feature's properties
+(`applyTransforms`), each one of:
+
+| Function | Row | Example |
+|---|---|---|
+| `ignore` | a source field | `OBJECTID` (information only) |
+| `copy` | a source field (or `*`), a target key (or `*`) | `SURFACE` → `surface`; `*` → `*` copies everything |
+| `constant` | a target key, a value | `highway` = `footway` |
+
+Copy trims the value and drops empty ones (`''`, `null`, `undefined`). The MapWithAI datasets copy
+everything, Esri's are made from the layer's fields (`copy` for editable ones, to their alias), and
+a custom dataset starts with `* → *`.
+
+The mapping is applied where tags are needed, and nothing is stored: by conflation (a rule's source
+conditions, `sameKeys`, the source's preset), by the Rapid inspector (the tags it shows), and by
+`actionRapidAcceptFeature` (the tags the new feature gets). All 15,868 features of an agency's
+sidewalks take 24 ms to transform.
+
+That's enough for data that's already a table of OSM-shaped columns. It isn't for most data.
+
+## What real data needs
+
+From the data in hand: Overture's buildings, roads and places in downtown Seattle (Dec 10, about
+20,000 to 25,000 features each, from Overture's z14 tiles), and agency sidewalk data.
+
+1. **Renaming a field.** `SURFACE` → `surface`. Today's `copy`.
+2. **A table of values.** An agency's `SURF_TYPE` of `1` means `surface=concrete`. Overture's
+   places have a `basic_category` (233 different values in downtown Seattle: `restaurant` 1,340,
+   `professional_service` 1,116, `financial_service` 986, …) that becomes one or more OSM tags
+   (`amenity=restaurant`; `office=lawyer`; a value with no OSM equivalent becomes nothing). A
+   value can become several tags, and a table can be big: it wants to be data of its own, shared
+   by datasets, not typed into a row. There is prior art for Overture's categories
+   (github.com/cbeddow/overture2osm, older than Overture's current categories).
+3. **Values inside values.** Vector tiles hold only flat values, so Overture keeps everything
+   structured as JSON text in one property:
+   - `names` = `{"primary":"Pike St"}` → `name=Pike St`
+   - `addresses` = `[{"freeform":"503 S Royal Brougham Way","locality":"Seattle","postcode":"98134-1521",…}]`
+   - `phones` = `["+18004574492"]` → `phone=+1-800-457-4492`, several joined with `;`
+   - `taxonomy` = `{"primary":"…","hierarchy":["travel_and_transportation",…]}`
+   - `brand` (7,246 of 20,502 places) with a Wikidata ID → `brand:wikidata`
+
+   A field has to be able to name a path into its value: `names.primary`, `addresses[0].postcode`.
+4. **Arithmetic and formatting.** Overture's building `height` is `5.489569187164307` (meters; in
+   one building, from Microsoft's model): `height=5.5` reads better. An agency's widths are in feet. Phone numbers want a format.
+5. **Splitting and joining text.** `freeform` = `503 S Royal Brougham Way` →
+   `addr:housenumber=503`, `addr:street=South Royal Brougham Way` (number and street split, the
+   street's abbreviations spelled out, as OSM wants).
+6. **Conditions across fields.** Overture's roads say what a segment is in two fields:
+   `class=footway` and `subclass=sidewalk` → `highway=footway` + `footway=sidewalk`;
+   `class=footway` and `subclass=crosswalk` → `highway=footway` + `footway=crossing`. A tag that
+   depends on more than one field, or on a field only when another has some value.
+7. **Values for a stretch of a line.** 7,184 of 24,578 Overture road segments have values that hold
+   only along part of the segment, given as fractions of its length (`between`):
+   `subclass_rules` = `[{"value":"sidewalk","between":[0,0.105]},{"value":"crosswalk","between":[0.105,0.929]},{"value":"sidewalk","between":[0.929,1]}]`.
+   One segment is a sidewalk, then a crossing, then a sidewalk: three OSM ways, or one way split
+   twice. That changes the feature's geometry, not only its tags.
+8. **Where it came from.** Overture's `sources` says which dataset gave the feature its shape:
+   80% of the buildings and 99% of the road segments in downtown Seattle came from OSM, with the
+   way and version (`record_id` = `w898255730@3`). (So in Seattle, only about 20% of the buildings
+   and 1% of the road segments could be new to OSM.) Rapid still matches them against live OSM
+   by their shape, and doesn't trust that ID (see "Already in OSM" below).
+9. **Leaving some out.** 5,257 of the 20,502 places have a `confidence` below 0.7, and 1,033 are
+   `operating_status=permanently_closed`. An agency dataset may have features marked retired or
+   proposed. These shouldn't be offered at all, which is a filter, not a tag.
+10. **What kind of thing it is.** Conflation asks which preset a feature's tags match (`samePreset`),
+    and Overture's places come with a category of their own (`basic_category`). See "Where a schema
+    of the dataset's own fits" in `dataset-flow.md`.
+
+11. **One field, several tags.** From a user's data: `road_type` = `3` means a sidewalk, paved:
+    `highway=footway` + `footway=sidewalk` + `surface=paved` (OSM's tags for what the data calls a
+    sidewalk). One value of one field decides several tags at once, and every value has its own set.
+    Needs 2 and 6 are the same shape: a table whose rows give groups of tags, and conditions whose
+    branches do.
+
+Today's mapping does 1, and the rest only for data whose columns are already OSM tags.
+
+## Proposal
+
+The table stays, and its rows still apply in order (a later row can override what an earlier one
+set). What changes is what a row can say: each row reads some source fields, computes, and gives
+some target tags.
+
+### 1. A row is source fields → f(x) → target tags
+
+Every row has an expression, its **f(x)**. The expression gives either one value, for a row with
+one target key, or a group of tags, for a row with no target key (need 11). The Transform step
+shows each row as the fields it reads, its f(x), and the tags it gives, with what they come to for
+the sample feature, so the table reads like a very small visual program:
+
+```
+  Source fields          f(x)                                         Target tags
+  ─────────────────────  ───────────────────────────────────────────  ──────────────────────────────
+  SURFACE                SURFACE                                      surface
+                         "footway"                                    highway
+  road_type              lookup("road_types", road_type)              highway, footway, surface  (a group)
+  class, subclass        class == "footway" && subclass == "sidewalk"  highway, footway           (a group)
+                           ? {"highway": "footway", "footway": "sidewalk"}
+                           : {}
+  width_ft               string(round(double(width_ft) * 0.3048, 1))  width
+```
+
+Today's functions are the simplest expressions, so the table looks the same for data that needs
+nothing more:
+
+| Today | As a row |
+|---|---|
+| `copy`: `SURFACE` → `surface` | `SURFACE` → `surface` |
+| `constant`: `highway` = `footway` | `"footway"` → `highway` |
+| `ignore`: `OBJECTID` | (no row; the field list shows the fields that no row reads) |
+| `copy`: `*` → `*` | (a row of its own kind: copy every field that no other row reads) |
+
+A row whose f(x) is only a field or a constant shows as today's dropdowns. The **f(x)** button
+opens its expression, the way a spreadsheet cell shows its formula. A row's source fields are the
+fields its expression names (CEL can list them), so they don't have to be entered separately. A
+value that's empty, or an expression that fails (a field the feature doesn't have), gives no tag.
+
+Checked with `cel-js` 8.0.0 (Dec 10): an expression can give a group of tags as a map
+(`road_type == "3" ? {"highway": "footway", "footway": "sidewalk", "surface": "paved"} : {}`), and a
+Rapid function can too (`lookup("road_types", road_type)` gave the same group from a table).
+
+### 2. Fields name paths
+
+A field is a path into the feature's properties: `names.primary`, `addresses[0].postcode`,
+`sources[*].dataset`. A property that holds JSON text (Overture's) is read as JSON when a path goes
+into it, once per feature. The field list on the Transform screen shows the paths it finds in the
+loaded features, with example values, and how many features have each (Overture needs them most,
+since its fields are nested and no one knows them by heart).
+
+### 3. Tables of values are data
+
+A lookup table maps a value to one or more tags:
+
+```json5
+{
+  id: 'overture-category',
+  rows: {
+    restaurant:          { amenity: 'restaurant' },
+    attorney_or_law_firm: { office: 'lawyer' },
+    bakery:              { shop: 'bakery' },
+    public_transit_facility_or_service: {}     // no OSM equivalent: nothing
+  }
+}
+```
+
+A row uses a table by its ID: `lookup("overture-category", basic_category)`. A table gives a group
+of tags, so one row can set `highway`, `footway` and `surface` together (needs 6 and 11).
+
+**Who owns a table** (Bryan, Dec 10: the user defines them, and a table may be used by more than
+one dataset). Proposed: tables are things of their own, beside datasets:
+- `RapidSystem` owns them, as it owns the catalog of datasets, and a user's tables are kept in
+  `DatabaseSystem`, as a user's datasets are.
+- A dataset's mapping names the tables it uses. A table that only one dataset uses is still a table
+  of its own (simpler than two kinds), and the Transform step can make one from the values a field
+  has in the loaded data (the distinct values, each with an empty group to fill in).
+- Rapid's own tables (Overture's categories) come from asset files, as Rapid's own datasets do, so a
+  user can copy one and change it.
+- Exporting a dataset's definition takes the tables it uses along.
+
+### 4. The expression language
+
+See [Choosing the expression language](#choosing-the-expression-language) below. What it has to be:
+
+- **Safe to run when someone else wrote it.** Mappings are kept in the catalog, exported and
+  imported (rapid-system's next step), and could be published. An expression must not be able to
+  reach the network, the page, or the user's data, and must finish.
+- **Pure.** The same feature gives the same tags. Conflation and the inspector apply the mapping
+  whenever they need tags, and keep nothing.
+- **Fast enough for every feature.** It runs for each feature at Match (hundreds of thousands, for a
+  county's buildings), so it's compiled once and evaluated many times.
+- **Readable by someone who has used a spreadsheet**, since the person setting up a dataset knows
+  the data, not necessarily a programming language.
+- **Serializable as text or JSON**, to keep with the dataset's definition.
+
+### 5. Beyond tags: what a feature-level rule can do
+
+Needs 7, 9 and 10 aren't one tag each. Leaving out and cutting are about which features there
+are, and go in Clean, which gets CEL rows of its own (see "Clean gets CEL rows too", below). Need 8
+isn't a rule at all:
+
+- **Leave out** (need 9): a condition, like
+  `double(confidence) < 0.7 || operating_status == "permanently_closed"`.
+  A left-out feature isn't drawn or offered (the Filter step's switch is about what's shown, not
+  what's offered). It's a row of the Clean step (Bryan, Dec 10). Conflation's rules have
+  conditions already (`PropMatcher`, on the transformed tags), and they become CEL too (Bryan,
+  Dec 10: "anything we can do to simplify"): `highway=var(path_highway_values) & foot!=no` would be
+  `highway in path_highway_values && foot != "no"`, with the rulesets' lists of values given to CEL
+  as constants (`registerConstant`).
+- **Already in OSM** (need 8): decided against using the OSM ID that Overture gives (Bryan,
+  Dec 10). Conflation keeps matching every feature against live OSM by its shape, as it does for any
+  dataset, because:
+  - Overture lags OSM: the way it copied may have been changed, split, merged or deleted since.
+  - OSM IDs aren't stable: mappers move a way somewhere else, or delete a thing and draw it again.
+  The `sources` field can still be shown in the inspector, but it doesn't decide what's mapped.
+- **Split by stretch** (need 7). One Overture segment, 100 m long, says in `subclass_rules` that
+  its first 10 m are a sidewalk, the next 82 m a crossing, and the last 7 m a sidewalk again. In
+  OSM that's three ways, with different tags. A row can't give a feature three sets of tags: the
+  feature has to be cut into three pieces first (this is linear referencing), and then each piece is
+  mapped as usual, seeing the
+  value for its own stretch (`subclass` = `crosswalk` for the middle one).
+  Cutting changes the feature's shape and makes new features, each with its own data ID
+  (`<GERS ID>@0.105-0.929`, as conflation names the pieces of a line, see "Words" in
+  `conflation-system.md`). Transform never changes shapes, and changing it doesn't load the data
+  again. Clean does both. So cutting by stretch is done with Clean (decided, Bryan, Dec 10), and
+  set up in the Clean step: which fields hold stretches, and which of them to cut at.
+  A feature from vector tiles can only be cut once it's assembled and complete: `between` is a
+  fraction of the whole segment's length, and a tile holds only part of it. So it's cut on the main
+  thread after assembly (or in a worker later, with assembly), not in the worker that prepares each
+  tile's features.
+- **Kind** (need 10): not a rule. The tags always say what a feature is (Bryan, Dec 10): its
+  preset is the one its tags match, as for any OSM feature. A source's own category, like
+  Overture's `basic_category`, becomes good tags through a table.
+
+#### Clean gets CEL rows too
+
+(Bryan, Dec 10: "maybe we should just put CEL rows on the Clean step too?") Each step then has rows
+in the same language, and a clear job:
+- **Clean decides which features there are, and their shapes:** leave out when, cut by stretch at.
+  Its rows see the source fields, as Transform's do, and also `length` (meters, for a line) and
+  `area` (square meters), so a user can write a rule about size too.
+- **Transform gives each of those features its tags.** It never adds, removes or reshapes one.
+- **Match's conditions** see the tags that Transform gave.
+
+Leaving out in Clean also costs less: a left-out feature never becomes data, so it isn't indexed,
+drawn or conflated. Of Overture's 20,502 places in downtown Seattle, 5,257 have a low confidence
+and 1,033 are closed (some are both).
+
+What it changes in Clean:
+- **Changing a row loads the data again,** as Clean's settings do now. That's slower to try than
+  Transform. The Clean step can show what a row would do to the features loaded now, before OK.
+- **Clean isn't locked for a service's data any more.** Today only data that Rapid loads itself is
+  cleaned. Overture needs leaving out and cutting, so a vector tile source applies Clean too:
+  leaving out in the worker, as each tile's features are prepared (every piece of a feature has its
+  properties), and cutting after assembly (above). Esri could follow, where `EsriService` makes its
+  features.
+- **The three settings stay numbers** (`mergeMeters`, `minLineMeters`, `minAreaMeters`). They're
+  the common case, and easier to set as numbers than as `length < 0.2`.
+- **Data IDs don't change** when a feature is left out. Cutting makes new ones, as above.
+
+### 6. Seeing what it does
+
+The Transform step shows the result as it's set up: a sample of loaded features with their source
+values and the tags they'd get, how many features get each tag, and the ones where an expression
+failed or gave a value OSM wouldn't take (longer than 255 characters, a key the schema doesn't
+know). The preset each sample matches says whether the tags make sense together.
+
+### 7. Overture first
+
+Overture's three datasets would be the first to get mappings of this kind, shipped with Rapid (as
+assets, like the catalog's other datasets), which also makes them worked examples:
+
+- **Buildings:** `building` from `subtype`/`class` (a table), `height` rounded, `building:levels`
+  from `num_floors`, `roof:shape` from `roof_shape`, `name` from `names.primary`.
+- **Roads:** `highway` (and `footway`, `service`, …) from `class` and `subclass` (a table of
+  pairs), `name`, `surface` from `road_surface` (by stretch), `maxspeed` from `speed_limits`.
+  Split by stretch: `subclass_rules`, `road_surface`.
+- **Places:** tags from `basic_category` (a table, the big one), `name`, `addr:*` from
+  `addresses` (split), `phone`, `website`, `brand:wikidata`. Left out: low `confidence`,
+  `operating_status` not `open`.
+
+The inspector for Overture's features becomes the Rapid inspector (step 5 of
+[`vector-tiles.md`](vector-tiles.md)), which shows the mapped tags and has accept and ignore.
+
+## Choosing the expression language
+
+Looked at on Dec 10 2026: ways to run code that someone else wrote, ready-made expression
+languages, and how other tools map GIS attributes to OSM tags. Timings are for one three-way lookup,
+evaluated 100,000 times in Bun on an M-series Mac (plain JavaScript: 4 ms); sizes are minified and
+gzipped.
+
+### Running JavaScript safely is possible, and heavy
+
+| Way | What it is | Cost | Safe? |
+|---|---|---|---|
+| A Web Worker | a thread of its own | none | **No:** a worker has `fetch` and Rapid's IndexedDB. It does give a timeout (`terminate()`). |
+| An iframe with `sandbox="allow-scripts"` and a CSP of `default-src 'none'` | an opaque origin, no network | a message for each batch | Yes, enforced by the browser |
+| SES / Hardened JS (`Compartment`) | only the globals it's given | 29 kB | Only in a worker: `lockdown()` freezes the realm (Pixi's too), and nothing bounds the time. Needs `unsafe-eval`. |
+| ShadowRealm | a TC39 proposal | | At Stage 2.7, shipped nowhere, and can't stop an endless loop |
+| QuickJS compiled to wasm (`quickjs-emscripten`) | a JavaScript interpreter of its own, with memory and time limits | 232 kB; 356 ms (one call a feature), 190 ms (batched) | Yes. It's what Figma moved its plugins to in 2019, after an escape from the sandbox that shared their page's VM. Needs `wasm-unsafe-eval`. |
+
+So a JavaScript f(x) is doable: QuickJS, in a worker, with a time limit. But it's a big dependency,
+and a mapping that anyone might share shouldn't need a whole programming language to be safe.
+**Leave JavaScript for later**, as an escape hatch if a ready-made language falls short.
+
+### Ready-made expression languages
+
+| Language | Looks like | Speed | Size | Safety | Notes |
+|---|---|---|---|---|---|
+| **MapLibre style expressions** (`@maplibre/maplibre-gl-style-spec`) | `["match", ["get","SURF"], "1", "concrete", "unknown"]` | 7 ms | 22 kB | Pure, no globals, JSON | Has `match`, `case`, `coalesce`, `concat`, `downcase`, `number-format`, `in`, `split`/`join`, `slice`, `at`, nested `get`. No regex, no trim, no JSON parsing, no searching an array. A fixed set of operators: can't add Rapid's own. Only a dependency of a dependency today. |
+| **CEL** (Common Expression Language, `@marcbachmann/cel-js`) | `class == "footway" && subclass == "sidewalk" ? "sidewalk" : ""` | 8 ms | 25 kB | Always finishes (no loops, only bounded `map`/`filter`/`exists`), only sees what it's given | Typed, with maps and lists (`names.primary`). The host adds functions (`json()`, `lookup()`). A specification with implementations in Go, Java, C++ and Rust (Kubernetes, Envoy and Firebase rules use it). `matches()` uses JavaScript's RegExp, so a bad pattern could be slow. |
+| **JSONata** | `$eval(names).primary` | 296 ms, async | 30 kB | No globals; recursion means it may not finish | The best at nested JSON and searching arrays (`between` stretches), known from ETL tools. 40 times slower than CEL, and needs a time limit. |
+| Jexl | `SURF|lower == "paved"` | 56 ms, async | 6 kB | Safe | Readable, but unmaintained since 2020 (a fork exists) |
+| FEEL (`feelin`) | `if SURF = "1" then "concrete" else null` | 1,867 ms | 60 kB | Safe | The most readable for non-programmers; slow |
+| expr-eval, filtrex | | | | **No** | expr-eval had a code execution bug in 2025 (CVE-2025-12735); filtrex compiles to `new Function` |
+| Excel formulas (HyperFormula, formula.js) | `IF(SURF="1","concrete","")` | | | | HyperFormula's license is no longer open (reported Nov 2026); formula.js is only the functions, and Excel's formulas are about cells, not fields |
+| ArcGIS Arcade, QGIS expressions | | | | | No open evaluator for the web |
+
+### Other tools that map attributes to OSM tags
+
+They're all code or flat tables: ogr2osm and osm_conflate take Python, JOSM's OpenData plugin Java,
+MapRoulette's cooperative challenges compute the tags beforehand, and Esri's publishers rename their
+fields to OSM's before publishing. The Overture category crosswalks (overture2osm, overturetoosm,
+the OSM wiki's "Overture categories" page) are tables from category to tags, keyed on Overture's old
+`categories`, which Overture replaced with `taxonomy` and `basic_category` in September 2026.
+Overture publishes no mapping to OSM of its own. So nothing exists to adopt as a format; a table
+for the categories is the part to reuse.
+
+### Proposed: CEL, with Rapid's functions
+
+**Decided** (Bryan, Dec 10), for the mapping and for conflation's conditions. CEL fits what the
+expressions have to be:
+- It's safe by its design, not by a sandbox: it can't loop, and sees only the feature's values and
+  the functions Rapid gives it. Nothing needs `unsafe-eval` or wasm.
+- It's as fast as plain JavaScript once compiled (8 ms for 100,000), and small.
+- A row's expression is one line of text, which reads like a spreadsheet formula with `? :`
+  instead of `IF`: `round(height, 1)`, `lookup("overture-category", basic_category)`,
+  `names.primary`, `phones.join(";")`.
+- Rapid adds the functions that OSM data needs, and the user doesn't have to write them:
+  `lookup(table, value)`, `json(text)`, `replace(text, pattern, with)`, `title(text)`,
+  `round(number, places)`, `feet_to_meters(n)`, `phone(text)`, `address_parts(text)`, and, for
+  stretches, `longest(list)` (the value that covers most of the line). (CEL has `join`,
+  `lowerAscii`, `in`, `filter` and `map` already; it has no `replace` of its own.)
+- It's a specification with other implementations, so a mapping could also run outside Rapid (a
+  command-line tool that prepares data, a server that checks it).
+
+Against it: it's C-like, not Excel-like (`&&`, `==`), and `@marcbachmann/cel-js` has one main
+maintainer. MapLibre's expressions are the safer dependency, and familiar to anyone who has written
+a map style, but JSON arrays are hard to type into a box, and Rapid couldn't add `lookup()` or
+`address_parts()`. JSONata is better at Overture's nested arrays, and slower and unbounded.
+
+**Regular expressions** are where CEL isn't safe by itself (a pattern can take exponential time on
+some inputs). Either Rapid's own `replace()` checks or limits patterns, or the transform runs in a
+worker that can be stopped. (Transforming in the worker as features are prepared, and keeping the
+tags, would also take it off the main thread; but a changed mapping would then load the data
+again, as Clean does.)
+
+What a mapping could look like, for Overture's buildings. A field the feature doesn't have makes
+its expression fail, and a failed expression leaves the tag out (the Transform step counts the
+failures, see "Seeing what it does"). `round()` and `lookup()` are Rapid's; the rest is CEL:
+
+```json5
+{
+  transforms: [
+    { value: 'lookup("overture-building", subtype + "/" + class)' },   // a group: building, and maybe building:use
+    { target: 'height',          value: 'string(round(double(height), 1))' },
+    { target: 'building:levels', value: 'num_floors' },
+    { target: 'roof:shape',      value: 'roof_shape' },
+    { target: 'name',            value: 'names.primary' }
+  ]
+}
+```
+
+and, in its Clean settings:
+
+```json5
+{
+  leaveOut: ['is_underground == "true"']
+}
+```
+
+## What a changed mapping does to what was accepted
+
+(Bryan, Dec 10: maybe like a changed ID field, where it's simplest to forget what was accepted and
+start over.) It's less of a problem than the ID field, because a mapping doesn't name features:
+- What the user accepted or ignored is remembered by data ID, which comes from the ID field, not
+  from the mapping. A changed mapping doesn't change any data ID, so those records still point at
+  the right features.
+- A feature that was accepted is an OSM edit now, with the tags it got then. A changed mapping
+  doesn't change it (and shouldn't: the user may have edited it since).
+- What changes is everything that's worked out again: the tags the rest of the features would get,
+  so what matches, and what the inspector shows. That already happens, since nothing is stored.
+
+So a changed mapping can leave the accepted features alone. What does change data IDs is cutting
+by stretch, which is why it's proposed for Clean, with the data loaded again, as for the ID field.
+A changed "leave out" rule hides or shows features, but doesn't rename them.
+
+The Transform step does say when there are some (Bryan, Dec 10): a warning across its top,
+"⚠️ You've already accepted 3 features from this dataset", so the user knows that those keep the
+tags they got. The count is what `RapidSystem.acceptIDs` holds for the dataset: the accepted
+features in the edits not yet saved. (Once they're uploaded, they're OSM's, and conflation sees
+them as already mapped.)
+
+## Steps
+
+1. **CEL, and rows as source fields → f(x) → target tags.** A row gives one value or a group of
+   tags. JSON text in a property is read as JSON, so `names.primary` works. The field list shows the
+   fields and paths of the loaded features, with example values. Today's rows are read as
+   expressions (`RapidDataDictionary.fromJSON` reads the old form).
+2. **Lookup tables**, owned by `RapidSystem` and kept in `DatabaseSystem`, used by rows. With steps 1
+   and 2, the Overture building and road mappings can be written, and the user's `road_type` table.
+3. **Conflation's conditions in CEL.**
+4. **CEL rows in Clean:** leave out, and Clean for vector tile sources.
+5. **Cutting by stretch**, in Clean.
+6. **The Overture places mapping** (the category table), and accept for Overture (vector-tiles
+   step 5).
+
+## Decisions
+
+- **CEL is the expression language**, for the mapping and for conflation's conditions (Bryan,
+  Dec 10). `PropMatcher` is shared with the rulesets and the style selectors, so CEL conditions
+  there could serve them too; for now, conflation's rules are the ones that move.
+- **The user defines lookup tables, and a table may be shared by datasets** (Bryan, Dec 10).
+- **Leaving features out is a CEL row of the Clean step**, which gets rows too (Bryan, Dec 10).
+- **Already in OSM is decided by conflation, against live OSM**, not by the OSM ID a source gives
+  (Bryan, Dec 10): sources lag OSM, and OSM IDs aren't stable.
+- **Cutting by stretch is done in Clean** (Bryan, Dec 10).
+- **A changed mapping leaves accepted features alone**, and the Transform step warns that there are
+  some (Bryan, Dec 10).
+
+- **The tags always say what kind of thing a feature is**; the mapping doesn't say it separately
+  (Bryan, Dec 10).
+
+## Open questions
+
+None for now; more will come up as the steps are built.
+
+## Ideas for later
+
+- Friendlier names in the f(x) box, like a spreadsheet's (`if()`, `and`), on top of CEL's `? :` and
+  `&&` (Bryan, Dec 10: few people will write expressions, so not yet).

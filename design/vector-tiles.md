@@ -260,7 +260,8 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
    from (the hash a file dataset falls back on doesn't work for pieces of tiles). Overture's
    properties are nested (names, sources, addresses), not a flat table of attributes, so its
    dictionaries may need a redesign of `RapidDataDictionary` (Bryan, Dec 10: that's fine). Moving
-   Overture from `UiOvertureInspector` to the Rapid inspector is part of this step too. Accepting a
+   Overture from `UiOvertureInspector` to the Rapid inspector is part of this step too. The data
+   mapping's redesign is in [`transform.md`](transform.md). Accepting a
    feature that isn't complete (step 4) would add only what's loaded, and record the whole feature as
    accepted. Decided Dec 10 (Bryan): the accept waits until the feature is complete.
 6. ✅ **Fetch, decode and prepare in the worker** (Dec 10; planned as "decode PMTiles in the
