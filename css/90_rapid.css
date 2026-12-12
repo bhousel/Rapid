@@ -685,6 +685,10 @@ button.rapid-inspector-close svg {
 .rapid-row-actions .rapid-row-action.hide {
   display: none;
 }
+/* (one that can't be used here keeps its room, so the buttons line up from row to row) */
+.rapid-row-actions .rapid-row-action.unused {
+  visibility: hidden;
+}
 @media (hover: hover) {
   .rapid-row-actions:not(.disabled) .rapid-row-action:hover {
     background: #8885;

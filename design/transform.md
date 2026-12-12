@@ -53,8 +53,14 @@ whose tags it gives. Two things to know when writing a map:
   rule editor warns about it (`Expression.unquotedKeys`).
 - **A map gives all its tags or none.** If one of its values fails (`names.primary` where `names`
   has no `primary`), the row gives the feature no tags at all, so tags that come from unrelated
-  fields are better in rows of their own. A value that's only empty or `null` leaves out just its
-  tag.
+  fields are better in rows of their own.
+- **A tag given `null` or `""` is taken away**, if an earlier row gave it (Dec 11): after a
+  `copyAll` row, `{"COST": null}` leaves out the field `COST`. Rows apply in order, so this makes
+  "a later row overrides an earlier one" cover taking a tag away too. Except where the feature
+  doesn't have a field the row reads: then the row only gives the tags it has values for, so
+  `{"name": alt_name}` after a row that gave `name` keeps that `name` on features without
+  `alt_name` (`RapidTransformResult.removes`). The Transform step moves a row up or down with the
+  arrows beside its ✕, since its place in the order now says more.
 `Expression` (`modules/lib/Expression.ts`) parses an expression once and evaluates it for each
 feature; `RapidDataDictionary` keeps its rows' expressions parsed, and applies them.
 
@@ -68,7 +74,8 @@ feature; `RapidDataDictionary` keeps its rows' expressions parsed, and applies t
   expression that needs a number says so: `double(height)`. (The worker could keep the source's types
   later.)
 - **A map's values become tag values:** a number its digits, a boolean `yes` or `no`, a list its
-  values joined by `;`. Empty, `null`, or a value a tag can't have gives no tag. An expression that
+  values joined by `;`. Empty or `null` gives no tag (and takes away an earlier row's, as above),
+  and a value a tag can't have (a map) gives no tag. An expression that
   gives something other than a map is an error. A field or key the feature doesn't have gives no
   tags, which the Transform step shows as "no tag: this feature has no `footway`", not as an error.
 - **Rapid adds `round()`** so far. CEL has the rest that step 1 needs (`? :`, `in`, `size`,

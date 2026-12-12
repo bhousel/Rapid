@@ -1445,10 +1445,12 @@ en:
         match: Match
         filter: Filter
         accept: Accept
-    rules:    # used by the tables of rules (the Match step's)
+    rules:    # used by the tables of rules (the Match step's, and the Transform step's move buttons)
       add_rule: Add Rule
       restore_defaults: Restore Defaults
       order: "#"
+      move_up: Move this rule up
+      move_down: Move this rule down
       any_tags: (no rule definition yet, so any tags)    # tooltip of the f(x) button of a rule without a condition: any two features of its geometries can be the same
     clean:
       heading: Clean
@@ -1561,7 +1563,8 @@ en:
       result:
         nothing: (no tag)
         missing: "(no tag: this feature has no {field})"
-        count: "Gives a tag to {given} of {total} features"
+        removes: "{key} taken away"
+        count: "Changes the tags of {given} of {total} features"
       rule:
         heading: "Rule {order}"
         heading_new: A New Rule
@@ -1575,7 +1578,7 @@ en:
         test_missing: (not there)
         test_none: The rule reads no fields.
         test_result: Test Result
-        count: "In the loaded data, the rule gives a tag to {given} of {total} features."
+        count: "In the loaded data, the rule changes the tags of {given} of {total} features."
         close: Close
       tables:
         list_heading: Lookup Tables
@@ -1608,7 +1611,7 @@ en:
       help:
         value:
           term: Rule Definition
-          help: "An expression that gives the rule's tags, as a map from each tag's key, in quotes, to its value: {\"surface\": SURFACE}, {\"highway\": \"footway\", \"footway\": \"sidewalk\"}. A value can be a field (SURFACE), text in quotes (\"footway\"), or a formula (string(round(double(width_ft) * 0.3048, 1))). A field with characters other than letters, digits and _ in its name is written like fields[\"addr:street\"]. Expressions are written in CEL, the Common Expression Language. A tag whose value is empty is left out, and if an expression fails for a feature (the feature doesn't have the field), the rule gives that feature no tags."
+          help: "An expression that gives the rule's tags, as a map from each tag's key, in quotes, to its value: {\"surface\": SURFACE}, {\"highway\": \"footway\", \"footway\": \"sidewalk\"}. A value can be a field (SURFACE), text in quotes (\"footway\"), or a formula (string(round(double(width_ft) * 0.3048, 1))). A field with characters other than letters, digits and _ in its name is written like fields[\"addr:street\"]. Expressions are written in CEL, the Common Expression Language. Rules apply in order, so a later rule's tag replaces an earlier one's. A tag given null or \"\" is taken away, if an earlier rule gave it: {\"COST\": null}. If an expression fails for a feature (the feature doesn't have the field), the rule gives that feature no tags, and takes none away."
         condition:
           term: "? :"
           help: "Gives tags only to some features: road_type == \"3\" ? {\"highway\": \"footway\", \"footway\": \"sidewalk\"} : {}. The map after ? is for the features where the condition is true, and the one after : for the others ({} gives no tags)."

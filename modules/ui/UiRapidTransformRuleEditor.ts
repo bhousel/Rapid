@@ -512,7 +512,8 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
     if (isValid) {
       const transform: RapidDataTransform = { order: 0, value: value };
       for (const feature of features) {
-        if (Object.keys(dict.applyRow(transform, feature.properties).tags).length) given++;
+        const tried = dict.applyRow(transform, feature.properties);
+        if (Object.keys(tried.tags).length || tried.removes?.length) given++;
       }
       result = dict.applyRow(transform, this._testSource(fields));
     }
@@ -534,11 +535,15 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
     } else if (result?.missing) {
       text = l10n.t(`${prefix}.result.missing`, { field: result.missing });
     } else if (result) {
-      text = Object.entries(result.tags).map(([k, v]) => `${k}=${v}`).join('\n') || l10n.t(`${prefix}.result.nothing`);
+      const lines = Object.entries(result.tags).map(([k, v]) => `${k}=${v}`);
+      for (const k of result.removes ?? []) {
+        lines.push(l10n.t(`${prefix}.result.removes`, { key: k }));
+      }
+      text = lines.join('\n') || l10n.t(`${prefix}.result.nothing`);
     }
     $content.select('.rule-result')
       .classed('error', !!result?.error)
-      .classed('nothing', !result?.error && (!result || !Object.keys(result.tags).length))
+      .classed('nothing', !result?.error && (!result || !(Object.keys(result.tags).length || result.removes?.length)))
       .text(text);
 
     // The source fields that it reads, as it's written

@@ -169,6 +169,16 @@ describe('UiRapidDatasetSettings', () => {
         $container.select('.rule-action-trash').node().dispatchEvent(new Event('click'));
         assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 0);
 
+        // A row moves up or down, by click or by keyboard (rules are tried in order)
+        $container.select('.rules-restore-defaults').node().click();
+        const conditions = () => Match.check().rules.map(rule => rule.when ?? '');
+        const before = conditions();
+        $container.selectAll('.rule-row .rapid-row-move-down').nodes()[0].dispatchEvent(new Event('click'));
+        assert.deepEqual(conditions(), [before[1], before[0], ...before.slice(2)]);
+        $container.selectAll('.rule-row .rapid-row-move-up').nodes()[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+        assert.deepEqual(conditions(), before);
+        $container.selectAll('.rule-action-trash').nodes().forEach(node => node.dispatchEvent(new Event('click')));
+
         $container.select('.rules-restore-defaults').node().click();
         assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 6);   // lines, buildings, and four for points
         assert.deepEqual($container.selectAll('.rule-row .rule-order').nodes().map(node => node.textContent), ['0', '1', '2', '3', '4', '5']);
@@ -680,7 +690,7 @@ describe('UiRapidDatasetSettings', () => {
         assert.strictEqual(testValue.value, 'paved');
         testValue.value = 'gravel';
         testValue.dispatchEvent(new Event('input'));
-        assert.match($modals.select('.rule-result').text(), /result\.nothing/);
+        assert.match($modals.select('.rule-result').text(), /result\.removes/, '"" takes the tag away');
         click($modals, '.rule-test-reset');
         assert.strictEqual(testValue.value, 'paved');
         assert.strictEqual($modals.select('.rule-result').text(), 'surface=asphalt');
@@ -828,6 +838,35 @@ describe('UiRapidDatasetSettings', () => {
       assert.isTrue($container.select('.transform-add-copyall').classed('hide'));
       assert.isTrue($container.select('.transform-row').classed('copyall'));
       assert.isTrue($container.select('.transform-fx').property('disabled'));
+    });
+
+    it('moves a rule up or down, so that it applies before or after the others', () => {
+      const ds = dataset();
+      ds.dictionary.transforms = [
+        { order: 0, copyAll: true },
+        { order: 1, value: '{"COST": null}' },
+        { order: 2, value: '{"highway": "footway"}' }
+      ];
+      withFeatures([{ COST: 31200, CARD: '1' }], () => {
+        const Transform = rendered(ds);
+        const rows = () => $container.selectAll('.transform-row');
+        assert.deepEqual(texts($container, '.preview-tag-key'), ['CARD', 'highway'], 'the later rule takes COST away');
+        assert.deepEqual(rows().nodes().map(node => d3.select(node).select('.rapid-row-move-up').classed('unused')), [true, false, false]);
+        assert.deepEqual(rows().nodes().map(node => d3.select(node).select('.rapid-row-move-down').classed('unused')), [false, false, true]);
+
+        click(rows().filter((d, i) => i === 0), '.rapid-row-move-down');
+        assert.deepEqual(Transform.check().transforms, [
+          { order: 0, value: '{"COST": null}' },
+          { order: 1, copyAll: true },
+          { order: 2, value: '{"highway": "footway"}' }
+        ]);
+        assert.deepEqual(texts($container, '.transform-row .transform-order'), ['0', '1', '2']);
+        assert.deepEqual(rows().nodes().map(node => node.classList.contains('copyall')), [false, true, false]);
+        assert.deepEqual(texts($container, '.preview-tag-key'), ['COST', 'CARD', 'highway'], 'copied after it was taken away');
+
+        click(rows().filter((d, i) => i === 2), '.rapid-row-move-up');
+        assert.deepEqual(Transform.check().transforms.map(row => row.value ?? 'copy'), ['{"COST": null}', '{"highway": "footway"}', 'copy']);
+      });
     });
 
     it('is off without rules, and offers to make some', () => {

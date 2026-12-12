@@ -10,6 +10,7 @@ import type { ConflationGeometry, ConflationRule } from '../core/ConflationSyste
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { ExpressionEnvironment } from '../lib/Expression.ts';
+import type { LocalizationSystem } from '../core/LocalizationSystem.ts';
 
 
 /**
@@ -279,6 +280,11 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
       .append('div')
       .attr('class', 'rapid-row-actions');
 
+    rapidAppendMoveActions($$actions, (d: R, by: number) => {
+      this.rows = rapidMoveRow(this.rows, d.uuid, by);
+      this.emit('change');
+    });
+
     $$actions
       .append('label')
       .attr('class', 'rule-action-trash rapid-row-action')
@@ -299,6 +305,8 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
 
     $rows.select('.rule-order')
       .text((d: R) => String(this.rows.indexOf(d)));
+
+    rapidUpdateMoveActions($rows, this.rows.length, l10n);
 
     for (const column of columns) {
       const $inputs: D3Selection = $rows.select(`.field-${column.field}`)
@@ -361,4 +369,64 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
 
     return { source: { geometry: source }, target: { geometry: target }, when: when };
   }
+}
+
+
+/**
+ * Returns rows with one row moved up or down by one place.
+ * @param rows - The rows, in order
+ * @param uuid - The uuid of the row to move
+ * @param by - -1 to move it up, 1 to move it down
+ * @return The rows in their new order (the same rows if it can't move that way)
+ */
+export function rapidMoveRow<T extends { uuid?: string }>(rows: T[], uuid: Nullable<string>, by: number): T[] {
+  const i = rows.findIndex(row => row.uuid === uuid);
+  const j = i + by;
+  if (i === -1 || j < 0 || j >= rows.length) return rows;
+
+  const moved = rows.slice();
+  [moved[i], moved[j]] = [moved[j], moved[i]];
+  return moved;
+}
+
+
+/**
+ * Adds the buttons that move a row up or down to the actions of new rows. They work by keyboard too.
+ * @param $$actions - The actions of the new rows (each row's `.rapid-row-actions`)
+ * @param onMove - Called with the row's datum, and -1 to move it up or 1 to move it down
+ */
+export function rapidAppendMoveActions($$actions: D3EnterSelection, onMove: (d: any, by: number) => void): void {
+  for (const [direction, by] of [['up', -1], ['down', 1]] as const) {
+    $$actions
+      .append('label')
+      .attr('class', `rapid-row-move-${direction} rapid-row-action`)
+      .attr('role', 'button')
+      .attr('tabindex', '0')
+      .on('click', (e: PointerEvent, d: unknown) => {
+        e.preventDefault();
+        onMove(d, by);
+      })
+      .on('keydown', (e: KeyboardEvent, d: unknown) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        onMove(d, by);
+      })
+      .call(uiIcon(`#fas-arrow-${direction}`));
+  }
+}
+
+
+/**
+ * Updates the buttons that move rows: the first row can't move up, nor the last one down.
+ * @param $rows - The rows, in order
+ * @param count - How many rows there are
+ * @param l10n - The localization system, for the buttons' titles
+ */
+export function rapidUpdateMoveActions($rows: D3Selection, count: number, l10n: LocalizationSystem): void {
+  $rows.select('.rapid-row-move-up')
+    .classed('unused', (d: unknown, i: number) => i === 0)
+    .attr('title', l10n.t('rapid_dataset_settings.rules.move_up'));
+  $rows.select('.rapid-row-move-down')
+    .classed('unused', (d: unknown, i: number) => i === count - 1)
+    .attr('title', l10n.t('rapid_dataset_settings.rules.move_down'));
 }

@@ -39,6 +39,26 @@ describe('RapidDataDictionary', () => {
       assert.deepEqual(dict.applyTransforms({}), { highway: 'service', surface: 'paved' });
     });
 
+    it('takes away a tag that a row gives null or "", if an earlier row gave it', () => {
+      const dict = dictionary([
+        { order: 0, copyAll: true },
+        { order: 1, value: '{"COST": null}' },
+        { order: 2, value: '{"highway": "footway", "surface": "paved"}' },
+        { order: 3, value: 'TYPE == "sw" ? {"surface": ""} : {}' }
+      ]);
+      assert.deepEqual(dict.applyTransforms({ COST: 31200, CARD: '1', TYPE: 'sw' }), { CARD: '1', highway: 'footway' });
+      assert.deepEqual(dict.applyTransforms({ COST: 31200, TYPE: 'cr' }), { highway: 'footway', surface: 'paved' });
+    });
+
+    it('takes nothing away for a feature without a field that the row reads', () => {
+      const dict = dictionary([
+        { order: 0, value: '{"name": name}' },
+        { order: 1, value: '{"name": alt_name, "ref": ref}' }
+      ]);
+      assert.deepEqual(dict.applyTransforms({ name: 'Main', ref: 'A' }), { name: 'Main', ref: 'A' }, 'no alt_name: the earlier name stays');
+      assert.deepEqual(dict.applyTransforms({ name: 'Main', alt_name: null, ref: 'A' }), { ref: 'A' }, 'alt_name is there, and null');
+    });
+
     it('gives no tag where an expression fails or gives nothing', () => {
       const dict = dictionary([
         { order: 0, value: '{"name": name}' },
@@ -87,6 +107,12 @@ describe('RapidDataDictionary', () => {
       assert.match(dict.applyRow({ order: 0, value: '"b"' }, {}).error, /not a map/);
       assert.deepEqual(dict.applyRow({ order: 0, value: 'x == "1" ? {"a": "b"} : {}' }, { x: '2' }), { tags: {} }, 'no tags, and that\'s not an error');
       assert.deepEqual(dict.applyRow({ order: 0, value: '{"a": "b"}' }, {}), { tags: { a: 'b' } });
+    });
+
+    it('lists the tags a row takes away', () => {
+      const dict = dictionary([]);
+      assert.deepEqual(dict.applyRow({ order: 0, value: '{"a": null, "b": " ", "c": "d", "e": {}}' }, {}), { tags: { c: 'd' }, removes: ['a', 'b'] });
+      assert.deepEqual(dict.applyRow({ order: 0, value: '{"a": x}' }, {}), { tags: {}, missing: 'x' });
     });
   });
 

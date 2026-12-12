@@ -133,7 +133,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await rules.nth(1).locator('.transform-fx').click();
   const editor = page.locator('.modal-transform-rule');
   await expect(editor.locator('.rule-result')).toHaveText('footway=sidewalk\nsurface=paved');
-  await expect(editor.locator('.rule-count')).toContainText('gives a tag to 1 of 1');
+  await expect(editor.locator('.rule-count')).toContainText('changes the tags of 1 of 1');
   await editor.locator('.cancel-button').click();
   await expect(editor).toHaveCount(0);
 

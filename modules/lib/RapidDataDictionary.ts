@@ -10,6 +10,7 @@ import type { RapidLookupTable } from './RapidLookupTable.ts';
  * A `RapidDataTransform` is a row of a data mapping: it reads some source fields, computes, and
  * gives some target tags (see `design/transform.md`).
  * - A row's expression gives a map of tags, whose keys name them: `{"surface": SURFACE}`.
+ * - A tag it gives `null` or `""` is taken away, if an earlier row gave it: `{"cost": null}`.
  * - A `copyAll` row copies every source field that no other row reads, as it is.
  */
 export interface RapidDataTransform {
@@ -25,6 +26,8 @@ export interface RapidDataTransform {
 export interface RapidTransformResult {
   /** The tags it gives (none if its expression gave nothing, or failed) */
   tags: Record<string, string>;
+  /** The tags it takes away: the ones it gives `null` or `""`, which an earlier row may have given */
+  removes?: string[];
   /** Why it gave nothing, if its expression failed, or didn't give a map */
   error?: string;
   /** The field (or the key in a path) that the feature doesn't have, if that's why its expression failed */
@@ -277,7 +280,10 @@ export class RapidDataDictionary {
 
   /**
    * Applies one row to a feature's source values. Its expression gives a map of tags.
-   * A tag whose value is empty, `null`, or not a value a tag can have (like a map) is left out.
+   * A tag whose value is `null` or `""` is one it takes away (`removes`), unless the feature
+   * doesn't have a field that the row reads: then the row only gives the tags it has values for, so
+   * `{"name": alt_name}` doesn't take away an earlier row's `name` from features without `alt_name`.
+   * A tag whose value isn't one a tag can have (like a map) is left out.
    * A number becomes its digits, a boolean `yes` or `no`, and a list its values joined by `;`.
    * @param  row - The row
    * @param  source - The feature's source values, which aren't changed
@@ -319,11 +325,22 @@ export class RapidDataDictionary {
     if (!isGroup(result)) {
       return { tags: tags, error: 'gives a value, not a map of tags: write it like {"tag": value}' };
     }
+    const removes: string[] = [];
     const entries = (result instanceof Map) ? [...result.entries()] : Object.entries(result);
     for (const [k, v] of entries) {
       const key = (typeof k === 'string') ? k.trim() : '';
+      if (!key) continue;
       const val = tagValue(v);
-      if (key && val !== undefined) tags[key] = val;
+      if (val !== undefined) {
+        tags[key] = val;
+      } else if (v === null || (typeof v === 'string' && !v.trim())) {
+        removes.push(key);
+      }
+    }
+
+    const isMissing = expr.fields.some(field => !Object.hasOwn(source, field));
+    if (removes.length && !isMissing) {
+      return { tags: tags, removes: removes };
     }
 
     // No tags, where the feature doesn't have a field it reads: that's why (`{"surface": SURFACE}`).
@@ -344,7 +361,11 @@ export class RapidDataDictionary {
     const read = rows.some(row => row.copyAll) ? this.fieldsRead() : undefined;
 
     for (const row of rows) {
-      Object.assign(results, this.applyRow(row, source, read).tags);
+      const result = this.applyRow(row, source, read);
+      Object.assign(results, result.tags);
+      for (const key of result.removes ?? []) {
+        delete results[key];
+      }
     }
 
     return results;

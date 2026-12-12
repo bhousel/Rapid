@@ -1,6 +1,7 @@
 import { Expression } from '../lib/Expression.ts';
 import { RapidDataDictionary } from '../lib/RapidDataDictionary.ts';
 import { RapidLookupTable } from '../lib/RapidLookupTable.ts';
+import { rapidAppendMoveActions, rapidMoveRow, rapidUpdateMoveActions } from './UiRapidRulesTable.ts';
 import { select } from 'd3-selection';
 import { uiIcon } from './icon.ts';
 import { rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
@@ -697,11 +698,19 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .attr('class', 'transform-tags');
 
     if (!isLocked) {
-      $$rows
+      const $$actions: D3EnterSelection = $$rows
         .append('td')
         .attr('class', 'transform-actions')
         .append('div')
-        .attr('class', 'rapid-row-actions')
+        .attr('class', 'rapid-row-actions');
+
+      rapidAppendMoveActions($$actions, (d: PartialDataTransform, by: number) => {
+        this._transforms = rapidMoveRow(this._transforms, d.uuid, by);
+        this._transforms.forEach((row, index) => row.order = index);
+        this.emit('change');
+      });
+
+      $$actions
         .append('label')
         .attr('class', 'transform-action-trash rapid-row-action')
         .on('click', (e: PointerEvent, d: PartialDataTransform) => {
@@ -730,7 +739,9 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .classed('copyall', (d: PartialDataTransform) => !!d.copyAll);
 
     $rows.selectAll('.transform-order')
-      .text((d: PartialDataTransform) => d.order);
+      .text((d: PartialDataTransform) => String(d.order));
+
+    rapidUpdateMoveActions($rows, transforms.length, l10n);
 
     $rows.selectAll('.transform-sources')
       .text((d: PartialDataTransform) => d.copyAll ? l10n.t(`${prefix}.copy_all_row.sources`) : (expressionOf(d)?.fields.join(', ') ?? ''));
@@ -826,7 +837,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       let given = 0;
       for (const feature of features) {
         const result = dict.applyRow(transform, feature.properties, read);
-        if (Object.keys(result.tags).length) given++;
+        if (Object.keys(result.tags).length || result.removes?.length) given++;
       }
       results.set(row.uuid!, {
         sample: sample ? dict.applyRow(transform, sample.properties, read) : null,
@@ -851,7 +862,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const prefix = 'rapid_dataset_settings.transform.preview';  // prefix for text strings
     const sample = features[this._sampleIndex];
 
-    // The tags that come out, each from the last rule that set it (as `applyTransforms` does)
+    // The tags that come out, each from the last rule that set it, less the ones a later rule took away (as `applyTransforms` does)
     const out = new Map<string, OutTag>();
     const problems: { order: number, text: string }[] = [];
     for (const row of this._transforms) {
@@ -859,6 +870,9 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       if (!result) continue;
       for (const [k, v] of Object.entries(result.tags)) {
         out.set(k, { key: k, value: v, uuid: row.uuid! });
+      }
+      for (const k of result.removes ?? []) {
+        out.delete(k);
       }
       if (result.error) {
         problems.push({ order: row.order ?? 0, text: result.error });

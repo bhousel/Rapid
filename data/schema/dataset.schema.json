@@ -269,7 +269,7 @@
           "type": "number"
         },
         "value": {
-          "description": "The row's expression, in CEL (see design/transform.md): it gives a map of tags, like {\"surface\": SURFACE}.",
+          "description": "The row's expression, in CEL (see design/transform.md): it gives a map of tags, like {\"surface\": SURFACE}. A tag it gives null or \"\" is taken away, if an earlier row gave it.",
           "type": "string"
         },
         "target": {

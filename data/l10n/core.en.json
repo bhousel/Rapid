@@ -1779,6 +1779,8 @@
         "add_rule": "Add Rule",
         "restore_defaults": "Restore Defaults",
         "order": "#",
+        "move_up": "Move this rule up",
+        "move_down": "Move this rule down",
         "any_tags": "(no rule definition yet, so any tags)"
       },
       "clean": {
@@ -1894,14 +1896,14 @@
             "label": "#"
           },
           "sources": {
-            "label": "Source"
+            "label": "Source Fields"
           },
           "value": {
             "label": "Rule",
             "placeholder": "A field, or an expression"
           },
           "tags": {
-            "label": "Tags",
+            "label": "Target Tags",
             "unknown": "(depends on the data)"
           }
         },
@@ -1914,7 +1916,8 @@
         "result": {
           "nothing": "(no tag)",
           "missing": "(no tag: this feature has no {field})",
-          "count": "Gives a tag to {given} of {total} features"
+          "removes": "{key} taken away",
+          "count": "Changes the tags of {given} of {total} features"
         },
         "rule": {
           "heading": "Rule {order}",
@@ -1929,7 +1932,7 @@
           "test_missing": "(not there)",
           "test_none": "The rule reads no fields.",
           "test_result": "Test Result",
-          "count": "In the loaded data, the rule gives a tag to {given} of {total} features.",
+          "count": "In the loaded data, the rule changes the tags of {given} of {total} features.",
           "close": "Close"
         },
         "tables": {
@@ -1966,7 +1969,7 @@
         "help": {
           "value": {
             "term": "Rule Definition",
-            "help": "An expression that gives the rule's tags, as a map from each tag's key, in quotes, to its value: {\"surface\": SURFACE}, {\"highway\": \"footway\", \"footway\": \"sidewalk\"}. A value can be a field (SURFACE), text in quotes (\"footway\"), or a formula (string(round(double(width_ft) * 0.3048, 1))). A field with characters other than letters, digits and _ in its name is written like fields[\"addr:street\"]. Expressions are written in CEL, the Common Expression Language. A tag whose value is empty is left out, and if an expression fails for a feature (the feature doesn't have the field), the rule gives that feature no tags."
+            "help": "An expression that gives the rule's tags, as a map from each tag's key, in quotes, to its value: {\"surface\": SURFACE}, {\"highway\": \"footway\", \"footway\": \"sidewalk\"}. A value can be a field (SURFACE), text in quotes (\"footway\"), or a formula (string(round(double(width_ft) * 0.3048, 1))). A field with characters other than letters, digits and _ in its name is written like fields[\"addr:street\"]. Expressions are written in CEL, the Common Expression Language. Rules apply in order, so a later rule's tag replaces an earlier one's. A tag given null or \"\" is taken away, if an earlier rule gave it: {\"COST\": null}. If an expression fails for a feature (the feature doesn't have the field), the rule gives that feature no tags, and takes none away."
           },
           "condition": {
             "term": "? :",
