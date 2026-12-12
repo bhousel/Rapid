@@ -13,7 +13,7 @@ import type { AbstractData } from '../data/AbstractData.ts';
 import type { Context } from '../Context.ts';
 import type { Difference } from '../lib/Difference.ts';
 import type { EndJoinQuery, JoinPoint } from '../lib/end_join.ts';
-import type { ExpressionEnvironment, ExpressionSide } from '../lib/Expression.ts';
+import type { ExpressionEnvironment, ExpressionMap, ExpressionValues } from '../lib/Expression.ts';
 import type { LinePosition } from '../geo/geom.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { GeometryPart } from '../lib/GeometryPart.ts';
@@ -30,12 +30,12 @@ import type { Vec2 } from '@rapid-sdk/math';
 import type { VectorTileService } from '../services/VectorTileService.ts';
 
 
-/** Default max heading difference (degrees) between a source line and a target line. */
+/** Default max heading difference (degrees) between a source line and a candidate line. */
 const DEFAULT_MAX_ANGLE = 30;
-/** Default least share of a source building that target buildings must cover (see `ConflationRule.minOverlap`). */
+/** Default least share of a source building that candidate buildings must cover (see `ConflationRule.minOverlap`). */
 const DEFAULT_MIN_OVERLAP = 0.5;
 /** What makes two addresses the same, in the default rules for points: the same number on the same street. */
-const SAME_ADDRESS = 'same(source["addr:housenumber"], target["addr:housenumber"]) && same(source["addr:street"], target["addr:street"])';
+const SAME_ADDRESS = 'same(tags["addr:housenumber"], candidate["addr:housenumber"]) && same(tags["addr:street"], candidate["addr:street"])';
 /**
  * How far apart two points of the same address may be, in meters, in the default rules. OSM's may be
  * on the building and the dataset's at the door, or on the lot. (Of addresses that OSM has within
@@ -44,7 +44,7 @@ const SAME_ADDRESS = 'same(source["addr:housenumber"], target["addr:housenumber"
 const ADDRESS_METERS = 50;
 /**
  * Where a source line is bendy (its direction changes by more than `sameAngle` around a sample), the
- * direction at the sample says less, and a target may differ from it by this many times `sameAngle`.
+ * direction at the sample says less, and a candidate may differ from it by this many times `sameAngle`.
  */
 const BENDY_ANGLE_FACTOR = 2;
 /** Lines are sampled at least this far apart (meters), so a `sameDist` of 0 still gives a usable spacing. */
@@ -68,33 +68,40 @@ const REACH_MARGIN_METERS = 1;
 /** How often (ms) an `unknown` result asks again for the OSM tiles it's missing, while it's being drawn (see `_loadMissing`). */
 const ASK_AGAIN_MS = 1000;
 /** A building on both sides: `building` present, and not `no` (the default rule for areas) */
-const BOTH_BUILDINGS = 'source.building != null && source.building != "no" && target.building != null && target.building != "no"';
+const BOTH_BUILDINGS = 'tags.building != null && tags.building != "no" && candidate.building != null && candidate.building != "no"';
 /** Where a side of a rule (see `ConflationSystem._sideOf`) keeps the way to find what kind of thing its feature is */
 const KIND = Symbol('kind');
 /** The tags of a side that a rule's part doesn't read */
 const NO_TAGS: Record<string, unknown> = Object.freeze({}) as Record<string, unknown>;
+/** The source's side, for a rule's part that doesn't read it */
+const NO_SOURCE: ExpressionValues = Object.freeze({ source: NO_TAGS, tags: NO_TAGS });
 /**
- * Whether two features are the same kind of thing: what `sameKind(source, target)` gives in a rule's
+ * The maps that a rule's formula reads (see `ConflationRule.formula`): the source feature's fields
+ * (`source`) and tags (`tags`), and the candidate's tags (`candidate`).
+ */
+export const RULE_MAPS: ExpressionMap[] = ['source', 'tags', 'candidate'];
+/**
+ * Whether two features are the same kind of thing: what `sameKind(tags, candidate)` gives in a rule's
  * condition. Each side knows what kind of thing its feature is (see `ConflationSystem._sourceSide`):
  * the preset it matches, or `null` if its tags don't say (`Preset.isGeneric`). Two presets are the
  * same kind if `Preset.isSameKindAs` says so. A side that doesn't know (there's no schema) is the same
  * kind as anything.
  * @param source - The source's tags
- * @param target - The target's tags
+ * @param candidate - The candidate's tags
  * @return `true` if they're the same kind
  */
-function sameKindOf(source: unknown, target: unknown): boolean {
+function sameKindOf(source: unknown, candidate: unknown): boolean {
   const kindOf = (side: unknown): Nullable<Preset> => (side as Record<symbol, (() => Nullable<Preset>) | undefined> | null)?.[KIND]?.();
   const sourceKind = kindOf(source);
   if (sourceKind === undefined) return true;
   if (!sourceKind) return false;
-  const targetKind = kindOf(target);
-  if (targetKind === undefined) return true;
-  return !!targetKind && sourceKind.isSameKindAs(targetKind);
+  const candidateKind = kindOf(candidate);
+  if (candidateKind === undefined) return true;
+  return !!candidateKind && sourceKind.isSameKindAs(candidateKind);
 }
 
 /** Which OSM geometries count as each kind of geometry named in a rule. */
-const TARGET_GEOMETRY: Record<ConflationGeometry, GeometryType[]> = {
+const CANDIDATE_GEOMETRY: Record<ConflationGeometry, GeometryType[]> = {
   point: ['point', 'vertex'],
   line: ['line'],
   area: ['area']
@@ -104,62 +111,63 @@ const TARGET_GEOMETRY: Record<ConflationGeometry, GeometryType[]> = {
 /** A kind of geometry, as named in a conflation rule. */
 export type ConflationGeometry = 'point' | 'line' | 'area';
 
-/** A target feature: what a way or a multipolygon stands for (see `OsmWay.asFeature`), or a node. */
-type ConflationTarget = OsmFeature | { entity: OsmNode; geometry: 'point' | 'vertex'; tags: OsmTags };
+/** A candidate feature: what a way or a multipolygon stands for (see `OsmWay.asFeature`), or a node. */
+type CandidateFeature = OsmFeature | { entity: OsmNode; geometry: 'point' | 'vertex'; tags: OsmTags };
 
-/** One side of a rule: the source (the dataset's feature) or the target (the OSM feature). */
+/** One side of a rule: the source (the dataset's feature) or the candidate (the OSM feature). */
 export interface ConflationSide {
   /** The geometry this side must have */
   geometry: ConflationGeometry;
-  /** Of before (Dec 2026): a condition on this side's tags alone, read as part of the rule's `when` (see `ruleCondition`) */
-  when?: string;
-  /** Of before (Dec 2026): the conditions of before `when`, read as CEL too (see `sideCondition`) */
+  /** Of Rapid 3.0.0-pre.5, before CEL: conditions on this side's tags, read as part of the rule's `formula` (see `ruleCondition`) */
   props?: PropMatcherProps[];
 }
 
 /**
- * A `ConflationRule` defines when a source feature and a target feature are the same thing.
- * - All of a rule's conditions must hold (AND): its geometries, its `when`, and its limits.
+ * A `ConflationRule` defines when a source feature and a candidate feature are the same thing.
+ * - All of a rule's conditions must hold (AND): its geometries, its `formula`, and its limits.
  * - A dataset can have several rules, and any one of them saying "same" is enough (OR).
  * - The source's tags are those after the dataset's data mapping.
- * - Distances are measured from the source to the target.
+ * - Distances are measured from the source to the candidate.
  */
 export interface ConflationRule {
   /** The source feature's geometry */
   source: ConflationSide;
-  /** The target feature's geometry */
-  target: ConflationSide;
+  /** The candidate feature's geometry */
+  candidate: ConflationSide;
+  /** Of Rapid 3.0.0-pre.5: the candidate's side, read as `candidate` (see `conflationSettings`) */
+  target?: ConflationSide;
   /**
-   * The rule's condition on the two features' tags, in CEL (see `Expression`): whether, by their
-   * tags, they can be the same thing. `source` and `target` are their tags, and it gives `true` or
-   * `false`: `same(source.highway, target.highway) && sameKind(source, target)`.
+   * The rule's formula, in CEL (see `Expression`): whether, by their tags, the two features can be
+   * the same thing. `tags` is the source's tags (after the data mapping), `source` its source fields,
+   * and `candidate` the candidate's tags. It gives `true` or `false`:
+   * `same(tags.highway, candidate.highway) && sameKind(tags, candidate)`.
    * - A tag the feature doesn't have is `null`, and the schema's lists are constants of their names
-   *   (`target.highway in path_highway_values`).
+   *   (`candidate.highway in path_highway_values`).
    * - `same(a, b)`: both values are there, and the same. A list (`9;11;13`) is the same as any of
    *   its items: an address `11` is the same as a building's `9;11;13`.
-   * - `sameKind(source, target)`: the target is the same kind of thing as the source, by the presets
+   * - `sameKind(tags, candidate)`: the candidate is the same kind of thing as the source, by the presets
    *   their tags match. Two presets are the same kind if they're the same, one is a form of the
    *   other, or both are forms of the same preset: a sidewalk, a crossing and a plain footway are all
    *   footways, and a path isn't (`Preset.isSameKindAs`). A source whose tags don't say what it is
    *   is the same kind as nothing.
    * - A condition that can't be parsed, fails, or gives anything but `true` doesn't hold.
-   * None means any tags. A rule of before (Dec 2026) has its sides' conditions, `sameKeys` and
+   * None means any tags. A rule of Rapid 3.0.0-pre.5 has its sides' conditions, `sameKeys` and
    * `samePreset` instead, which are read as one (see `ruleCondition`).
    */
-  when?: string;
-  /** Of before (Dec 2026): keys whose values must be the same on both sides, read as `same()` in `when` */
+  formula?: string;
+  /** Of Rapid 3.0.0-pre.5: keys whose values must be the same on both sides, read as `same()` in `formula` */
   sameKeys?: string[];
-  /** Of before (Dec 2026): whether the two must be the same kind of thing, read as `sameKind()` in `when` */
+  /** Of Rapid 3.0.0-pre.5: whether the two must be the same kind of thing, read as `sameKind()` in `formula` */
   samePreset?: boolean;
   /**
-   * "Same": the target is within this distance of the source, in meters (0 means touching or inside).
-   * For a line, it's to the side: the target is beside the line, this close (see `_conflateLine`).
+   * "Same": the candidate is within this distance of the source, in meters (0 means touching or inside).
+   * For a line, it's to the side: the candidate is beside the line, this close (see `_conflateLine`).
    */
   sameDist: number;
   /** "Same", lines only: the heading difference is at most this, in degrees (default 30) */
   sameAngle?: number;
   /**
-   * "Same", areas only: the targets cover at least this share of the source's area, together, 0–1
+   * "Same", areas only: the candidates cover at least this share of the source's area, together, 0–1
    * (default 0: touching, or as close as `sameDist`, is enough). A building that OSM has a little off,
    * or as several buildings, is mostly covered. A building beside one that OSM has barely is, and so
    * is a building around a shed that OSM has (see `_conflateArea`).
@@ -171,8 +179,8 @@ export interface ConflationRule {
 interface RuleTest {
   /** The part that reads only the source, or `null` for none */
   source: Expression | null;
-  /** The part that reads only the target, or `null` for none */
-  target: Expression | null;
+  /** The part that reads only the candidate, or `null` for none */
+  candidate: Expression | null;
   /** The part that reads both, or `null` for none */
   pair: Expression | null;
   /** Why the condition can't be read, or `null` if it can (a rule whose condition can't be read says "same" for nothing) */
@@ -258,8 +266,8 @@ export interface ConflationCandidate {
   overlap?: number;
   /**
    * Points and areas: where the candidate is, in world coordinates, for the debug layer to draw a
-   * line to. For a point, the place on the target that its distance is measured to (the point
-   * itself, inside an area). For an area, a place inside the target (its pole of inaccessibility).
+   * line to. For a point, the place on the candidate that its distance is measured to (the point
+   * itself, inside an area). For an area, a place inside the candidate (its pole of inaccessibility).
    */
   coord?: Vec2;
 }
@@ -275,7 +283,7 @@ export interface SampleMatch {
   /** For each of `entityIDs`, the OSM way whose segment matched (the way that a run can join) */
   wayIDs: EntityID[];
   /**
-   * The directions of the line that this sample was tested across, in radians: a target is looked for
+   * The directions of the line that this sample was tested across, in radians: a candidate is looked for
    * to each side, perpendicular to each. Usually one, the direction of the segment that the sample is
    * on. Both segments' where it's on a vertex. None for a stub (a line too short to have a
    * direction), which is tested all around. The debug layer draws these.
@@ -367,7 +375,7 @@ export interface ConflationResult {
   /** Lines: one entry per sample, in order along the line (`unknown` ones, for a line that can't be tested yet) */
   samples?: SampleMatch[];
   /**
-   * Lines: how far each sample looks for targets, to each side of the line, in world units (the largest
+   * Lines: how far each sample looks for candidates, to each side of the line, in world units (the largest
    * `sameDist` of the rules whose source conditions the line meets). Points: how far the point
    * looks, all around. The debug layer draws it.
    */
@@ -569,12 +577,12 @@ export function conflationDefaults(): ConflationSettings {
   return {
     showMatched: false,
     rules: [
-      { source: { geometry: 'line' }, target: { geometry: 'line' }, when: 'same(source.highway, target.highway) && sameKind(source, target)', sameDist: 3, sameAngle: DEFAULT_MAX_ANGLE },
-      { source: { geometry: 'area' }, target: { geometry: 'area' }, when: BOTH_BUILDINGS, sameDist: 0, minOverlap: DEFAULT_MIN_OVERLAP },
-      { source: { geometry: 'point' }, target: { geometry: 'point' }, when: SAME_ADDRESS, sameDist: ADDRESS_METERS },
-      { source: { geometry: 'point' }, target: { geometry: 'area' }, when: SAME_ADDRESS, sameDist: ADDRESS_METERS },
-      { source: { geometry: 'point' }, target: { geometry: 'point' }, when: 'sameKind(source, target)', sameDist: 3 },
-      { source: { geometry: 'point' }, target: { geometry: 'area' }, when: 'sameKind(source, target)', sameDist: 0 }
+      { source: { geometry: 'line' }, candidate: { geometry: 'line' }, formula: 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)', sameDist: 3, sameAngle: DEFAULT_MAX_ANGLE },
+      { source: { geometry: 'area' }, candidate: { geometry: 'area' }, formula: BOTH_BUILDINGS, sameDist: 0, minOverlap: DEFAULT_MIN_OVERLAP },
+      { source: { geometry: 'point' }, candidate: { geometry: 'point' }, formula: SAME_ADDRESS, sameDist: ADDRESS_METERS },
+      { source: { geometry: 'point' }, candidate: { geometry: 'area' }, formula: SAME_ADDRESS, sameDist: ADDRESS_METERS },
+      { source: { geometry: 'point' }, candidate: { geometry: 'point' }, formula: 'sameKind(tags, candidate)', sameDist: 3 },
+      { source: { geometry: 'point' }, candidate: { geometry: 'area' }, formula: 'sameKind(tags, candidate)', sameDist: 0 }
     ],
     joinEnds: true,
     joinCrossings: true
@@ -583,14 +591,14 @@ export function conflationDefaults(): ConflationSettings {
 
 
 /**
- * Returns the target that an OSM entity stands for: what a way or a multipolygon stands for (see
+ * Returns the candidate that an OSM entity stands for: what a way or a multipolygon stands for (see
  * `OsmWay.asFeature`), or a node with tags of its own.
  * @param entity - The OSM entity
  * @param graph - The graph it's in
- * @return The target, or `undefined` for a node of a way (the most of what's near) or a relation
+ * @return The candidate, or `undefined` for a node of a way (the most of what's near) or a relation
  *   that isn't a multipolygon
  */
-function targetOf(entity: OsmEntity, graph: Graph): ConflationTarget | undefined {
+function candidateOf(entity: OsmEntity, graph: Graph): CandidateFeature | undefined {
   if (entity.type === 'node') {
     const node = entity as OsmNode;
     if (!node.hasInterestingTags()) return undefined;
@@ -605,51 +613,29 @@ function targetOf(entity: OsmEntity, graph: Graph): ConflationTarget | undefined
 
 
 /**
- * Returns the condition of before (Dec 2026) on one side of a rule, in CEL, about that side's tags
- * alone: its `when`, or the conditions of before that (`props`, see `PropMatcher.conditionsToCEL`).
- * @param side - The rule's source or target
- * @return The condition, or an empty string for any tags
- */
-export function sideCondition(side: ConflationSide): string {
-  if (side.when !== undefined) return side.when.trim();
-  return side.props?.length ? PropMatcher.conditionsToCEL(side.props) : '';
-}
-
-
-/**
- * Returns a rule's condition, in CEL (see `ConflationRule.when`). A rule of before (Dec 2026) has
- * a condition on each side, `sameKeys` and `samePreset` instead, which are read as one:
- * `highway == "footway"` on the source becomes `source.highway == "footway"`, a key `highway`
- * becomes `same(source.highway, target.highway)`, and `samePreset` becomes `sameKind(source, target)`.
+ * Returns a rule's formula, in CEL (see `ConflationRule.formula`). A rule of Rapid 3.0.0-pre.5 has
+ * conditions on each side (`props`), `sameKeys` and `samePreset` instead, which are read as one:
+ * `highway=footway` on the source becomes `tags.highway == "footway"`, a key `highway` becomes
+ * `same(tags.highway, candidate.highway)`, and `samePreset` becomes `sameKind(tags, candidate)`.
  * @param rule - The rule
- * @param environment - The environment that its conditions are parsed in, which knows the schema's
- *   lists (a name that isn't one of them is a tag). See `ConflationSystem.environment`.
- * @return The condition, or an empty string for any tags
+ * @return The formula, or an empty string for any tags
  */
-export function ruleCondition(rule: ConflationRule, environment?: ExpressionEnvironment): string {
-  if (rule.when !== undefined) return rule.when.trim();
+export function ruleCondition(rule: ConflationRule): string {
+  if (rule.formula !== undefined) return rule.formula.trim();
 
   const parts: string[] = [];
   const wrap = (text: string): string => /\|\||\?/.test(text) ? `(${text})` : text;
-  const ref = (side: ExpressionSide, key: string): string => Expression.isIdentifier(key) ? `${side}.${key}` : `${side}[${JSON.stringify(key)}]`;
 
-  for (const side of ['source', 'target'] as const) {
-    const text = rule[side] ? sideCondition(rule[side]) : '';
-    if (!text) continue;
-    const expr = new Expression(text, { environment: environment, map: 'tags' });
-    if (expr.error) {
-      parts.push(`(${text})`);   // (as it was: it can't be read, so the rule doesn't hold)
-      continue;
-    }
-    for (const part of new Expression(expr.onSide(side), { environment: environment, map: 'pair' }).conjuncts()) {
-      parts.push(wrap(part.text));
-    }
+  for (const side of ['source', 'candidate'] as const) {
+    const props = rule[side]?.props;
+    if (!props?.length) continue;
+    parts.push(...props.map(p => wrap(PropMatcher.conditionsToCEL([p], (side === 'source') ? 'tags' : 'candidate'))));
   }
   for (const key of rule.sameKeys ?? []) {
-    parts.push(`same(${ref('source', key)}, ${ref('target', key)})`);
+    parts.push(`same(${Expression.fieldReference(key, 'tags')}, ${Expression.fieldReference(key, 'candidate')})`);
   }
   if (rule.samePreset) {
-    parts.push('sameKind(source, target)');
+    parts.push('sameKind(tags, candidate)');
   }
   return parts.join(' && ');
 }
@@ -666,17 +652,13 @@ export function conflationSettings(settings?: Partial<ConflationSettings> | null
   const result = { ...conflationDefaults(), ...structuredClone(settings ?? {}) };
 
   // Rules saved before the "near" band was dropped (Oct 26 2026) still carry it, and nothing reads it.
-  // Rules saved before conditions were CEL (Dec 2026) have them as `props`. (Rules saved before a
-  // rule had one condition are read as they are, by `ruleCondition`: what the schema's lists are
-  // isn't known here.)
+  // Rules of Rapid 3.0.0-pre.5 call the candidate's side `target`.
   for (const rule of result.rules) {
     Reflect.deleteProperty(rule, 'nearDist');
     Reflect.deleteProperty(rule, 'nearAngle');
-    for (const side of [rule.source, rule.target]) {
-      if (!side?.props) continue;
-      const when = sideCondition(side);
-      Reflect.deleteProperty(side, 'props');
-      if (when) side.when = when;
+    if (rule.target) {
+      rule.candidate ??= rule.target;
+      Reflect.deleteProperty(rule, 'target');
     }
   }
   return result;
@@ -723,8 +705,8 @@ export class ConflationSystem extends AbstractSystem {
   protected _arrived: WeakMap<OsmEntity, number>;
   /** Each rule's condition, parsed, in its parts (see `_testOf`) */
   protected _tests: WeakMap<ConflationRule, RuleTest>;
-  /** Each target's side of a rule: its tags, and the way to find what kind of thing it is (see `_targetSide`) */
-  protected _targetSides: WeakMap<OsmEntity, Record<string | symbol, unknown>>;
+  /** Each candidate's side of a rule: its tags, and the way to find what kind of thing it is (see `_candidateSide`) */
+  protected _candidateSides: WeakMap<OsmEntity, Record<string | symbol, unknown>>;
   /** The environment that conditions are parsed in, with the schema's lists as constants (made when it's needed) */
   protected _environment: ExpressionEnvironment | null;
   /**
@@ -753,7 +735,7 @@ export class ConflationSystem extends AbstractSystem {
     this._cellChanges = new Map<number, number>();
     this._arrived = new WeakMap<OsmEntity, number>();
     this._tests = new WeakMap<ConflationRule, RuleTest>();
-    this._targetSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
+    this._candidateSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
     this._environment = null;
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     this._missing = new Map<TileID, Vec2>();
@@ -823,7 +805,7 @@ export class ConflationSystem extends AbstractSystem {
     this._arrived = new WeakMap<OsmEntity, number>();
     spatial.clearMatching(spatialID => spatialID.endsWith(PIECES_SUFFIX));
     this._tests = new WeakMap<ConflationRule, RuleTest>();
-    this._targetSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
+    this._candidateSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
     this._environment = null;
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     return Promise.resolve();
@@ -1152,7 +1134,7 @@ export class ConflationSystem extends AbstractSystem {
     // place, so their conditions are parsed again too (it's cheap).
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     this._tests = new WeakMap<ConflationRule, RuleTest>();
-    this._targetSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
+    this._candidateSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
     this._environment = null;
     this._flush(datasetID);
   }
@@ -1213,7 +1195,7 @@ export class ConflationSystem extends AbstractSystem {
 
   /**
    * The environment that rules' conditions are parsed in: with the schema's lists as constants
-   * (`target.highway in path_highway_values`), and `sameKind()`. Without a schema there's no list,
+   * (`candidate.highway in path_highway_values`), and `sameKind()`. Without a schema there's no list,
    * and a condition that names one holds for nothing.
    * @return The environment (made when it's first needed, and again after `invalidate`)
    */
@@ -1236,7 +1218,7 @@ export class ConflationSystem extends AbstractSystem {
   /**
    * Returns a rule's condition, parsed, in the parts that the features are checked by: the part
    * that reads only the source (checked once for each source feature), the part that reads only
-   * the target (once for each target), and the part that reads both (for each pair). They're the
+   * the candidate (once for each candidate), and the part that reads both (for each pair). They're the
    * condition's top-level `&&`s, put together (see `Expression.conjuncts`).
    * @param rule - The rule
    * @return The parts (cached until the rules may have changed, see `invalidate`)
@@ -1246,21 +1228,22 @@ export class ConflationSystem extends AbstractSystem {
     if (test) return test;
 
     const environment = this.environment;
-    test = { source: null, target: null, pair: null, error: null };
-    const text = ruleCondition(rule, environment);
+    test = { source: null, candidate: null, pair: null, error: null };
+    const text = ruleCondition(rule);
     if (text) {
-      const expr = new Expression(text, { environment: environment, map: 'pair' });
+      const expr = new Expression(text, { environment: environment, maps: RULE_MAPS });
       if (expr.error) {
         test.error = expr.error;
       } else {
-        const groups: Record<'source' | 'target' | 'pair', string[]> = { source: [], target: [], pair: [] };
+        const groups: Record<'source' | 'candidate' | 'pair', string[]> = { source: [], candidate: [], pair: [] };
         for (const part of expr.conjuncts()) {
-          const group = part.reads.has('target') ? (part.reads.has('source') ? 'pair' : 'target') : 'source';
+          const readsSource = part.reads.has('source') || part.reads.has('tags');
+          const group = part.reads.has('candidate') ? (readsSource ? 'pair' : 'candidate') : 'source';
           groups[group].push(`(${part.text})`);
         }
-        const make = (parts: string[]): Expression | null => parts.length ? new Expression(parts.join(' && '), { environment: environment, map: 'pair' }) : null;
+        const make = (parts: string[]): Expression | null => parts.length ? new Expression(parts.join(' && '), { environment: environment, maps: RULE_MAPS }) : null;
         test.source = make(groups.source);
-        test.target = make(groups.target);
+        test.candidate = make(groups.candidate);
         test.pair = make(groups.pair);
       }
     }
@@ -1274,14 +1257,14 @@ export class ConflationSystem extends AbstractSystem {
    * anything but `true`, doesn't hold.
    * @param expr - The part, or `null` for none (which holds)
    * @param source - The source's side (see `_sourceSide`)
-   * @param target - The target's side (see `_targetSide`)
+   * @param candidate - The candidate's side (see `_candidateSide`)
    * @return `true` if it holds
    */
-  protected _holds(expr: Expression | null, source: Record<string | symbol, unknown>, target: Record<string | symbol, unknown>): boolean {
+  protected _holds(expr: Expression | null, source: ExpressionValues, candidate: Record<string | symbol, unknown>): boolean {
     if (!expr) return true;
     if (expr.error) return false;
     try {
-      return expr.evaluate({ source: source, target: target }) === true;
+      return expr.evaluate({ source: source.source, tags: source.tags, candidate: candidate }) === true;
     } catch {
       return false;
     }
@@ -1295,91 +1278,94 @@ export class ConflationSystem extends AbstractSystem {
    * @param source - The source's side (see `_sourceSide`)
    * @return `true` if it meets it
    */
-  protected _meetsSource(rule: ConflationRule, source: Record<string | symbol, unknown>): boolean {
+  protected _meetsSource(rule: ConflationRule, source: ExpressionValues): boolean {
     const test = this._testOf(rule);
     return !test.error && this._holds(test.source, source, NO_TAGS);
   }
 
 
   /**
-   * Whether a rule allows a target feature to be the same thing as the source, by its geometry and
-   * the two features' tags: the target has the rule's target geometry, and the rule's condition
+   * Whether a rule allows a candidate feature to be the same thing as the source, by its geometry and
+   * the two features' tags: the candidate has the rule's candidate geometry, and the rule's condition
    * holds for the two (the part about the source alone is `_meetsSource`).
    * @param rule - The rule
-   * @param feature - The target feature (see `ConflationTarget`)
+   * @param feature - The candidate feature (see `CandidateFeature`)
    * @param source - The source's side (see `_sourceSide`)
-   * @param graph - The graph that the target is in
+   * @param graph - The graph that the candidate is in
    * @return `true` if the rule allows it
    */
-  protected _allows(rule: ConflationRule, feature: ConflationTarget, source: Record<string | symbol, unknown>, graph: Graph): boolean {
-    if (!TARGET_GEOMETRY[rule.target.geometry].includes(feature.geometry)) return false;
+  protected _allows(rule: ConflationRule, feature: CandidateFeature, source: ExpressionValues, graph: Graph): boolean {
+    if (!CANDIDATE_GEOMETRY[rule.candidate.geometry].includes(feature.geometry)) return false;
 
     const test = this._testOf(rule);
     if (test.error) return false;
-    if (!test.target && !test.pair) return true;
+    if (!test.candidate && !test.pair) return true;
 
-    const target = this._targetSide(feature, graph);
-    return this._holds(test.target, NO_TAGS, target) && this._holds(test.pair, source, target);
+    const candidate = this._candidateSide(feature, graph);
+    return this._holds(test.candidate, NO_SOURCE, candidate) && this._holds(test.pair, source, candidate);
   }
 
 
   /**
-   * Returns a source feature's side of a rule: its tags, which also know what kind of thing it is,
-   * for `sameKind()` (see `_sourceKind`).
+   * Returns a source feature's side of a rule: its source fields (`source`), and its tags (`tags`),
+   * which also know what kind of thing it is, for `sameKind()` (see `_sourceKind`).
    * @param datum - The source feature
    * @param sourceTags - The source feature's tags, after the data mapping
    * @param geometry - The source feature's geometry
    * @param loc - Where the source feature is, as `[lon, lat]`
    * @return The side
    */
-  protected _sourceSide(datum: AbstractData, sourceTags: Record<string, unknown>, geometry: ConflationGeometry, loc: Vec2): Record<string | symbol, unknown> {
-    return { ...sourceTags, [KIND]: () => this._sourceKind(datum, sourceTags, geometry, loc) };
+  protected _sourceSide(datum: AbstractData, sourceTags: Record<string, unknown>, geometry: ConflationGeometry, loc: Vec2): ExpressionValues {
+    return {
+      source: (datum instanceof GeoJSONData) ? datum.properties : NO_TAGS,
+      tags: { ...sourceTags, [KIND]: () => this._sourceKind(datum, sourceTags, geometry, loc) }
+    };
   }
 
 
   /**
-   * Returns a target feature's side of a rule: its tags, which also know what kind of thing it is,
+   * Returns a candidate feature's side of a rule: its tags, which also know what kind of thing it is,
    * for `sameKind()` (the preset it matches). Kept for the entity, which doesn't change.
-   * @param feature - The target feature (see `ConflationTarget`)
-   * @param graph - The graph that the target is in
+   * @param feature - The candidate feature (see `CandidateFeature`)
+   * @param graph - The graph that the candidate is in
    * @return The side
    */
-  protected _targetSide(feature: ConflationTarget, graph: Graph): Record<string | symbol, unknown> {
+  protected _candidateSide(feature: CandidateFeature, graph: Graph): Record<string | symbol, unknown> {
     const context = this.context;
     const schema = context.systems.schema;   // optional
 
     const entity = feature.entity;
-    let side = this._targetSides.get(entity);
+    let side = this._candidateSides.get(entity);
     if (!side) {
       side = { ...feature.tags, [KIND]: () => schema ? schema.match(entity, graph) : undefined };
-      this._targetSides.set(entity, side);
+      this._candidateSides.set(entity, side);
     }
     return side;
   }
 
 
   /**
-   * Tests a rule's condition on two features' tags, as written (for the editor of a rule, see
+   * Tests a rule's formula on two features, as written (for the editor of a rule, see
    * `UiRapidMatchRuleEditor`): whether it holds, and whether each of its parts does. What kind of
    * thing each feature is, for `sameKind()`, is the preset its tags match.
-   * @param when - The condition (see `ConflationRule.when`)
-   * @param source - The source's tags (after the data mapping), and its geometry
-   * @param target - The target's tags, and its geometry
+   * @param formula - The formula (see `ConflationRule.formula`)
+   * @param source - The source's tags (after the data mapping), its source fields, and its geometry
+   * @param candidate - The candidate's tags, and its geometry
    * @return Whether it holds, and each of its top-level `&&`s; or why it can't be read
    */
   public testRule(
-    when: string,
-    source: { tags: Record<string, string>, geometry: ConflationGeometry },
-    target: { tags: Record<string, string>, geometry: ConflationGeometry }
+    formula: string,
+    source: { tags: Record<string, string>, fields: Record<string, unknown>, geometry: ConflationGeometry },
+    candidate: { tags: Record<string, string>, geometry: ConflationGeometry }
   ): RuleTestResult {
     const context = this.context;
     const schema = context.systems.schema;   // optional
 
     const environment = this.environment;
-    const text = when.trim();
+    const text = formula.trim();
     if (!text) return { error: null, holds: true, parts: [] };
 
-    const expr = new Expression(text, { environment: environment, map: 'pair' });
+    const expr = new Expression(text, { environment: environment, maps: RULE_MAPS });
     if (expr.error) return { error: expr.error, holds: false, parts: [] };
 
     const kindOf = (tags: Record<string, string>, geometry: ConflationGeometry): Nullable<Preset> => {
@@ -1388,18 +1374,18 @@ export class ConflationSystem extends AbstractSystem {
       return (preset && !preset.isGeneric()) ? preset : null;
     };
     const sourceSide = { ...source.tags, [KIND]: () => kindOf(source.tags, source.geometry) };
-    const targetSide = { ...target.tags, [KIND]: () => kindOf(target.tags, target.geometry) };
+    const candidateSide = { ...candidate.tags, [KIND]: () => kindOf(candidate.tags, candidate.geometry) };
 
     let error: string | null = null;
     const holds = (e: Expression): boolean => {
       try {
-        return e.evaluate({ source: sourceSide, target: targetSide }) === true;
+        return e.evaluate({ source: source.fields, tags: sourceSide, candidate: candidateSide }) === true;
       } catch (err) {
         error ??= (err instanceof Error ? err.message.split('\n')[0] : String(err));
         return false;
       }
     };
-    const parts = expr.conjuncts().map(part => ({ text: part.text, holds: holds(new Expression(part.text, { environment: environment, map: 'pair' })) }));
+    const parts = expr.conjuncts().map(part => ({ text: part.text, holds: holds(new Expression(part.text, { environment: environment, maps: RULE_MAPS })) }));
     return { error: error, holds: holds(expr), parts: parts };
   }
 
@@ -1408,8 +1394,8 @@ export class ConflationSystem extends AbstractSystem {
    * What kind of thing a source feature is: the preset that it would match if it were accepted,
    * which is the preset that its tags match after the data mapping.
    *
-   * (This is the one place that says what a source feature is, in the target's terms. A dataset
-   * with a schema of its own could answer here with the target presets that its own preset stands
+   * (This is the one place that says what a source feature is, in the candidate's terms. A dataset
+   * with a schema of its own could answer here with the candidate presets that its own preset stands
    * for. See "What kind of thing a feature is" in `design/conflation-system.md`.)
    *
    * The answer is remembered for the feature (`_kinds`): finding a preset for a place is slow next
@@ -1517,19 +1503,19 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Matches a source LineString against target (OSM) features.
+   * Matches a source LineString against candidate (OSM) features.
    * The segment index holds OSM ways; each one is resolved to the feature it represents
    * (`OsmWay.asFeature`), so an untagged multipolygon edge counts as its relation.
    *
    * The source is sampled at points along its length, and each sample is triaged on
-   * its own: *matched* if some rule says a target feature is the same there (beside the line within
+   * its own: *matched* if some rule says a candidate feature is the same there (beside the line within
    * `sameDist`, heading the same way within `sameAngle`, and all the rule's conditions hold), and
    * *unmatched* otherwise. Consecutive samples with the same status form runs.
    *
    * "Beside" is measured across the line: along the perpendicular to the segment that the sample is
-   * on, to where the target crosses it. A target that's only ahead of the line's end, or behind its
+   * on, to where the candidate crosses it. A candidate that's only ahead of the line's end, or behind its
    * start, is near the line but not beside it. That's something for the end to join, not a stretch
-   * that's mapped. "Heading the same way" compares the target with that same segment, more loosely
+   * that's mapped. "Heading the same way" compares the candidate with that same segment, more loosely
    * where the line is bendy.
    * @param datum - The source feature
    * @param rules - The rules whose source geometry is 'line'
@@ -1572,7 +1558,7 @@ export class ConflationSystem extends AbstractSystem {
     const queryR = geoMetersToWorld(queryMeters, lat);
 
     // Samples are spaced by the smallest `sameDist`, so runs have that resolution.
-    // Each query box reaches out to the largest `sameDist`, so every rule's targets are found.
+    // Each query box reaches out to the largest `sameDist`, so every rule's candidates are found.
     const spacing = Math.max(MIN_SAMPLE_METERS, Math.min(...rules.map(rule => rule.sameDist)));
     const source = part.world!.outer!;
     const sourceMeters = geomPathLength(source) * metersPerWorld;
@@ -1702,7 +1688,7 @@ export class ConflationSystem extends AbstractSystem {
       return feature;
     };
 
-    // How far an end of the line may be from this target and still join it, in meters: -1 if the
+    // How far an end of the line may be from this candidate and still join it, in meters: -1 if the
     // line may not join it (cached). By the rule that the almost junction validator goes by when the
     // line is accepted (`mayJoinEnd`, with `sameKind`, as `actionRapidAcceptFeature` asks).
     const joinReach = (feature: OsmFeature): number => {
@@ -1720,10 +1706,10 @@ export class ConflationSystem extends AbstractSystem {
       return (feature?.geometry === 'line') ? joinReach(feature) : -1;
     };
 
-    // Whether this target's tags let the rule `active[r]` say it's the same thing as the line,
+    // Whether this candidate's tags let the rule `active[r]` say it's the same thing as the line,
     // whatever kind of thing each is: the rule's condition, with `sameKind()` left out (it holds for
     // a side that doesn't know its kind) (cached).
-    const kindless = { ...sourceTags };
+    const kindless: ExpressionValues = { source: sourceSide.source, tags: { ...sourceTags } };
     const tagsAgree = (r: number, feature: OsmFeature): boolean => {
       const key = `${r}:${feature.entity.id}`;
       let ok = agrees.get(key);
@@ -1734,7 +1720,7 @@ export class ConflationSystem extends AbstractSystem {
       return ok;
     };
 
-    // Whether the rule `active[r]` allows this target to be the same thing as the line: its
+    // Whether the rule `active[r]` allows this candidate to be the same thing as the line: its
     // geometry, and the rule's whole condition, `sameKind()` too (cached).
     const ruleAllows = (r: number, feature: OsmFeature): boolean => {
       const key = `${r}:${feature.entity.id}`;
@@ -1746,7 +1732,7 @@ export class ConflationSystem extends AbstractSystem {
       return ok;
     };
 
-    // Whether any rule allows this target to be the same thing as the line (cached).
+    // Whether any rule allows this candidate to be the same thing as the line (cached).
     const someRuleAllows = (feature: OsmFeature): boolean => {
       const entityID = feature.entity.id;
       let ok = allowedBySome.get(entityID);
@@ -1757,9 +1743,9 @@ export class ConflationSystem extends AbstractSystem {
       return ok;
     };
 
-    // For each target feature that some rule says is the same at a position on the source line,
+    // For each candidate feature that some rule says is the same at a position on the source line,
     // finds its closest segment there.
-    // A target is the same where it's beside the line: it crosses the perpendicular to the line
+    // A candidate is the same where it's beside the line: it crosses the perpendicular to the line
     // through the position, within `sameDist`. (Not: anywhere within `sameDist` of the position.
     // That reaches ahead of a line's end too, where a way that the line is about to meet would
     // count as the line itself, and the last `sameDist` of the line as already mapped.)
@@ -1817,7 +1803,7 @@ export class ConflationSystem extends AbstractSystem {
           // sidewalk at a right angle isn't that sidewalk.
           // Where the line is bendy, the one segment a position is on says less about which way the
           // line is going: at a corner, in a curve drawn with a few long segments, or on a segment of
-          // a few centimeters that points somewhere else. A target that follows the same bend can't
+          // a few centimeters that points somewhere else. A candidate that follows the same bend can't
           // be within `sameAngle` of it. So the limit is wider there, and the distance, across the
           // line, is what's left to tell them apart.
           const isStub = isStubFor(rule);
@@ -1839,7 +1825,7 @@ export class ConflationSystem extends AbstractSystem {
       return best;
     };
 
-    // Triages a position on the line by its best target features there.
+    // Triages a position on the line by its best candidate features there.
     const matchOf = (pos: LinePosition, best: Map<EntityID, SampleHit>): SampleMatch => {
       const hits = [...best.values()];
       const status: ConflationStatus = hits.length ? 'matched' : 'unmatched';
@@ -1895,7 +1881,7 @@ export class ConflationSystem extends AbstractSystem {
         coord: coord,
         outward: (which === 'start') ? heading + Math.PI : heading,
         local: localAt(endPos),
-        // (the test that says where a target is the same, in `hitsAt`: looser where the line is bendy)
+        // (the test that says where a candidate is the same, in `hitsAt`: looser where the line is bendy)
         maxAngle: (bendAt(distOf(endPos)) > sameAngle) ? Math.min(90, BENDY_ANGLE_FACTOR * sameAngle) : sameAngle,
         isStub: sourceMeters < STUB_METERS,
         metersPerWorld: metersPerWorld,
@@ -1990,7 +1976,7 @@ export class ConflationSystem extends AbstractSystem {
       return isInReach ? wayID : undefined;
     };
 
-    // Triage each sample by its best target features.
+    // Triage each sample by its best candidate features.
     for (const sample of samples) {
       sampleMatches.push(matchOf(sample, hitsAt(sample)));
     }
@@ -2287,19 +2273,19 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Matches a source Polygon against target (OSM) areas.
+   * Matches a source Polygon against candidate (OSM) areas.
    * The OSM entities near the polygon are resolved to the features they represent
-   * (`OsmWay.asFeature`), so a building drawn as a multipolygon is one target, the relation.
+   * (`OsmWay.asFeature`), so a building drawn as a multipolygon is one candidate, the relation.
    *
-   * A rule says the source is already mapped when the targets that it allows (all its conditions
+   * A rule says the source is already mapped when the candidates that it allows (all its conditions
    * on tags hold, and they're within `sameDist`: 0 if they overlap or touch, otherwise the gap
    * between their edges) cover at least `minOverlap` of the source, together. So a building that
    * OSM has as several buildings, or has a little off, is mapped, and a building around a shed
    * that OSM has is new. An area is matched or not as a whole: it has no runs.
    *
-   * The candidates are the targets that some rule allows, each with the share of the source that it
+   * `candidates` lists the candidates that some rule allows, each with the share of the source that it
    * covers, best first: the ones that cover too little are there too, so the debug layer can show
-   * what nearly matched. `covered` is the most of the source that one rule's targets cover.
+   * what nearly matched. `covered` is the most of the source that one rule's candidates cover.
    * @param datum - The source feature
    * @param rules - The rules whose source geometry is 'area'
    * @param sourceTags - The source feature's tags, after the data mapping
@@ -2344,12 +2330,12 @@ export class ConflationSystem extends AbstractSystem {
 
     const seen = new Set<EntityID>();
     const candidates: ConflationCandidate[] = [];
-    const nearBy = new Map<ConflationRule, { areas: Vec2[][][]; overlaps: number[] }>();   // the targets within each rule's limits
+    const nearBy = new Map<ConflationRule, { areas: Vec2[][][]; overlaps: number[] }>();   // the candidates within each rule's limits
     let sourceArea = 0;
 
     for (const entity of editor.entitiesInBox(box, graph)) {
       if (entity.type === 'node') continue;
-      const feature = targetOf(entity, graph);
+      const feature = candidateOf(entity, graph);
       if (!feature || feature.geometry !== 'area' || seen.has(feature.entity.id)) continue;
       seen.add(feature.entity.id);
 
@@ -2358,25 +2344,25 @@ export class ConflationSystem extends AbstractSystem {
       const allowing = active.filter(rule => this._allows(rule, feature, sourceSide, graph));
       if (!allowing.length) continue;
 
-      const target = graph.geometry(feature.entity).parts
+      const areas = graph.geometry(feature.entity).parts
         .filter(p => p.type === 'Polygon' && p.world)
         .map(p => p.world!.coords as Vec2[][]);
-      if (!target.length) continue;
+      if (!areas.length) continue;
 
-      const measured = geomAreaOverlap(source, target);
+      const measured = geomAreaOverlap(source, areas);
       sourceArea = measured.areaA;
       const intersects = measured.intersection > 0;
-      const distance = intersects ? 0 : geomEdgeDistance(source, target) * metersPerWorld;
+      const distance = intersects ? 0 : geomEdgeDistance(source, areas) * metersPerWorld;
 
       const near = allowing.filter(rule => distance <= rule.sameDist);
       if (!near.length) continue;
 
       const overlap = sourceArea > 0 ? Math.min(1, measured.intersection / sourceArea) : 0;
       for (const rule of near) {
-        const targets = nearBy.get(rule) ?? { areas: [], overlaps: [] };
-        targets.areas.push(...target);
-        targets.overlaps.push(overlap);
-        nearBy.set(rule, targets);
+        const allowed = nearBy.get(rule) ?? { areas: [], overlaps: [] };
+        allowed.areas.push(...areas);
+        allowed.overlaps.push(overlap);
+        nearBy.set(rule, allowed);
       }
       candidates.push({
         entityID: feature.entity.id,
@@ -2388,13 +2374,13 @@ export class ConflationSystem extends AbstractSystem {
 
     candidates.sort((a, b) => (b.overlap! - a.overlap!) || (a.distance - b.distance));
 
-    // How much of the source each rule's targets cover, together. (With one target, that's its own
-    // share: the targets are measured together only when there are more.)
+    // How much of the source each rule's candidates cover, together. (With one candidate, that's its own
+    // share: the candidates are measured together only when there are more.)
     let mostCovered = 0;
     let isMatched = false;
-    for (const [rule, targets] of nearBy) {
-      const covered = (targets.overlaps.length === 1) ? targets.overlaps[0]
-        : (sourceArea > 0 ? Math.min(1, geomAreaOverlap(source, targets.areas).intersection / sourceArea) : 0);
+    for (const [rule, allowed] of nearBy) {
+      const covered = (allowed.overlaps.length === 1) ? allowed.overlaps[0]
+        : (sourceArea > 0 ? Math.min(1, geomAreaOverlap(source, allowed.areas).intersection / sourceArea) : 0);
       mostCovered = Math.max(mostCovered, covered);
       if (covered >= (rule.minOverlap ?? 0)) isMatched = true;
     }
@@ -2410,16 +2396,16 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Matches a source Point against target (OSM) features: nodes (points and vertices), and the
+   * Matches a source Point against candidate (OSM) features: nodes (points and vertices), and the
    * features that ways and multipolygons stand for (`OsmWay.asFeature`).
    *
-   * A rule says the source is already mapped when a target that it allows (all its conditions on
+   * A rule says the source is already mapped when a candidate that it allows (all its conditions on
    * tags hold) is within `sameDist`: the distance to a node, to a line, or to the edge of an area,
    * and 0 inside an area. So a tree is mapped if OSM has a tree within a few meters, and an address
    * if OSM has that address on a node nearby or on the building that it's in. A point is matched or
    * not as a whole: it has no runs.
    *
-   * The candidates are the targets within some allowing rule's `sameDist`, nearest first.
+   * `candidates` lists the candidates within some allowing rule's `sameDist`, nearest first.
    * @param datum - The source feature
    * @param rules - The rules whose source geometry is 'point'
    * @param sourceTags - The source feature's tags, after the data mapping
@@ -2449,7 +2435,7 @@ export class ConflationSystem extends AbstractSystem {
     const queryR = geoMetersToWorld(Math.max(0, ...active.map(rule => rule.sameDist)) + REACH_MARGIN_METERS, loc[1]);
     const box = { minX: point[0] - queryR, minY: point[1] - queryR, maxX: point[0] + queryR, maxY: point[1] + queryR };
 
-    // Everywhere it looks must be loaded: a target just over a tile's edge counts too.
+    // Everywhere it looks must be loaded: a candidate just over a tile's edge counts too.
     const corners: Vec2[] = [[box.minX, box.minY], [box.maxX, box.minY], [box.maxX, box.maxY], [box.minX, box.maxY]];
     if (!this._isLoaded([point, ...corners])) {
       // (With how far it would look, so the debug layer shows it, gray.)
@@ -2463,7 +2449,7 @@ export class ConflationSystem extends AbstractSystem {
     const candidates: ConflationCandidate[] = [];
 
     for (const entity of editor.entitiesInBox(box, graph)) {
-      const feature = targetOf(entity, graph);
+      const feature = candidateOf(entity, graph);
       if (!feature || seen.has(feature.entity.id)) continue;
       seen.add(feature.entity.id);
 
@@ -2586,15 +2572,15 @@ export class ConflationSystem extends AbstractSystem {
 
 
 /**
- * Returns how far a point is from a target feature: from a node, from a line, or from the edge of
- * an area (0 inside it, holes left out), and the place on the target that's that far.
+ * Returns how far a point is from a candidate feature: from a node, from a line, or from the edge of
+ * an area (0 inside it, holes left out), and the place on the candidate that's that far.
  * @param point - The point, in world coordinates
- * @param feature - The target feature
- * @param graph - The graph that the target is in
- * @return The distance, in world units (`Infinity` if the target has no shape to measure to), and
+ * @param feature - The candidate feature
+ * @param graph - The graph that the candidate is in
+ * @return The distance, in world units (`Infinity` if the candidate has no shape to measure to), and
  *   the place, in world coordinates (the point itself, inside an area)
  */
-function pointDistance(point: Vec2, feature: ConflationTarget, graph: Graph): { distance: number; coord: Vec2 } {
+function pointDistance(point: Vec2, feature: CandidateFeature, graph: Graph): { distance: number; coord: Vec2 } {
   if (feature.geometry === 'point' || feature.geometry === 'vertex') {
     const coord = (feature.entity as OsmNode).worldCoord();
     return coord ? { distance: vecLength(point, coord), coord: coord } : { distance: Infinity, coord: point };

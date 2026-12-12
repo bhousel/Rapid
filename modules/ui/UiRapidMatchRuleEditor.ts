@@ -11,37 +11,39 @@ import type { Expression } from '../lib/Expression.ts';
 import type { RuleTestResult } from '../core/ConflationSystem.ts';
 
 
-/** A pair of features to test a rule on: a source feature of the dataset, and a target near it */
+/** A pair of features to test a rule on: a source feature of the dataset, and a candidate near it */
 export interface MatchSample {
-  /** The source feature's tags, after the data mapping */
-  source: Record<string, string>;
+  /** The source feature's source fields (`source`) */
+  fields: Record<string, unknown>;
+  /** The source feature's tags, after the data mapping (`tags`) */
+  tags: Record<string, string>;
   /** The tags of an OSM feature near it that a rule says is the same thing, or `null` if there's none */
-  target: Record<string, string> | null;
+  candidate: Record<string, string> | null;
 }
 
 /** What the editor shows: the rule, and what to test it on */
 export interface MatchRuleEditorOptions {
   /** The editor's heading, localized */
   heading: string;
-  /** The rule's condition (see `ConflationRule.when`) */
+  /** The rule's formula (see `ConflationRule.formula`) */
   value: string;
   /** How many source features there are to test the rule on */
   sampleCount: number;
   /** Which of them the test starts from */
   sampleIndex: number;
-  /** Returns one of them, and a target near it */
+  /** Returns one of them, and a candidate near it */
   sampleAt: (index: number) => MatchSample;
   /** Parses a condition, as the rules are */
   parse: (text: string) => Expression;
-  /** Tests a condition on a source's tags and a target's (see `ConflationSystem.testRule`), or `null` if it can't be tested here */
-  test: ((when: string, source: Record<string, string>, target: Record<string, string>) => RuleTestResult) | null;
+  /** Tests a formula on a source (its fields and tags) and a candidate's tags (see `ConflationSystem.testRule`), or `null` if it can't be tested here */
+  test: ((formula: string, source: { fields: Record<string, unknown>, tags: Record<string, string> }, candidate: Record<string, string>) => RuleTestResult) | null;
 }
 
 
 /**
  * `UiRapidMatchRuleEditor` is where the condition of one rule of the Match step is written, on top of
  * the Dataset Settings screen: whether, by their tags, a feature of the dataset (the source) and a
- * feature on the map (the target) can be the same thing (see `ConflationRule.when`). Left to right:
+ * feature on the map (the candidate) can be the same thing (see `ConflationRule.formula`). Left to right:
  * the tags it's tested on (a feature of the dataset's, after its data mapping, and an OSM feature
  * near it that a rule says is the same thing; both can be changed), then the condition, and whether
  * it holds for them, part by part. See `UiRapidDatasetMatch`.
@@ -61,7 +63,7 @@ export class UiRapidMatchRuleEditor extends EventEmitter {
   protected _sampleIndex: number;
   /** The tags that the rule is tested on, as they're typed (`null` until they're changed: the sample's) */
   protected _sourceText: string | null;
-  protected _targetText: string | null;
+  protected _candidateText: string | null;
 
 
   /**
@@ -75,7 +77,7 @@ export class UiRapidMatchRuleEditor extends EventEmitter {
     this._value = '';
     this._sampleIndex = 0;
     this._sourceText = null;
-    this._targetText = null;
+    this._candidateText = null;
 
     this.close = this.close.bind(this);
   }
@@ -101,7 +103,7 @@ export class UiRapidMatchRuleEditor extends EventEmitter {
     this._value = options.value;
     this._sampleIndex = Math.max(0, Math.min(options.sampleIndex, options.sampleCount - 1));
     this._sourceText = null;
-    this._targetText = null;
+    this._candidateText = null;
 
     this.Modal = new UiModal(context).show();
     this.Modal.$modal!
@@ -184,7 +186,7 @@ export class UiRapidMatchRuleEditor extends EventEmitter {
       .append('div')
       .attr('class', 'rule-side-tools');
 
-    for (const which of ['source', 'target']) {
+    for (const which of ['source', 'candidate']) {
       const $$head: D3EnterSelection = $$side
         .append('div')
         .attr('class', 'rule-test-head');
@@ -201,7 +203,7 @@ export class UiRapidMatchRuleEditor extends EventEmitter {
           .on('click', (e: PointerEvent) => {
             e.preventDefault();
             this._sourceText = null;
-            this._targetText = null;
+            this._candidateText = null;
             this.render();
           });
       }
@@ -217,7 +219,7 @@ export class UiRapidMatchRuleEditor extends EventEmitter {
           if (which === 'source') {
             this._sourceText = text;
           } else {
-            this._targetText = text;
+            this._candidateText = text;
           }
           this._renderResult();
         });
@@ -251,10 +253,6 @@ export class UiRapidMatchRuleEditor extends EventEmitter {
       .attr('class', 'rule-error');
 
     $$editor
-      .append('div')
-      .attr('class', 'rule-warning');
-
-    $$editor
       .append('label')
       .attr('class', 'rule-label rule-test-result-label');
 
@@ -277,8 +275,8 @@ export class UiRapidMatchRuleEditor extends EventEmitter {
       .text(l10n.t(`${prefix}.test_heading`));
     $body.select('.match-source-label')
       .text(l10n.t(`${prefix}.source_tags`));
-    $body.select('.match-target-label')
-      .text(l10n.t(`${prefix}.target_tags`));
+    $body.select('.match-candidate-label')
+      .text(l10n.t(`${prefix}.candidate_tags`));
     $body.select('.rule-test-reset')
       .classed('hide', !sample)
       .attr('title', l10n.t(`${prefix}.reset_title`, { n: this._sampleIndex + 1 }))
@@ -286,15 +284,15 @@ export class UiRapidMatchRuleEditor extends EventEmitter {
     $body.selectAll('.match-tags')
       .attr('placeholder', l10n.t('rapid_dataset_settings.transform.tables.tags_placeholder'));
     $body.select('.match-source-tags')
-      .property('value', this._sourceText ?? tagsToText(sample?.source ?? {}));
-    $body.select('.match-target-tags')
-      .property('value', this._targetText ?? tagsToText(sample?.target ?? {}));
+      .property('value', this._sourceText ?? tagsToText(sample?.tags ?? {}));
+    $body.select('.match-candidate-tags')
+      .property('value', this._candidateText ?? tagsToText(sample?.candidate ?? {}));
     $body.select('.match-source-note')
       .classed('hide', !!sample)
       .text(l10n.t('rapid_dataset_settings.transform.sources.no_data'));
-    $body.select('.match-target-note')
-      .classed('hide', !sample || !!sample.target || this._targetText !== null)
-      .text(l10n.t(`${prefix}.no_target`));
+    $body.select('.match-candidate-note')
+      .classed('hide', !sample || !!sample.candidate || this._candidateText !== null)
+      .text(l10n.t(`${prefix}.no_candidate`));
     $body.select('.rule-expression-label')
       .text(l10n.t(`${prefix}.value`));
     $body.select('.rule-expression')
@@ -306,7 +304,7 @@ export class UiRapidMatchRuleEditor extends EventEmitter {
     rapidRenderSampleNav(context, $body.select('.rule-side-tools'), { total: options.sampleCount, loaded: options.sampleCount, sampleIndex: this._sampleIndex }, (index: number) => {
       this._sampleIndex = index;
       this._sourceText = null;
-      this._targetText = null;
+      this._candidateText = null;
       this.render();
     });
 
@@ -352,9 +350,8 @@ export class UiRapidMatchRuleEditor extends EventEmitter {
 
 
   /**
-   * Renders what the condition gives, as it's written: whether it can be read (and a warning for a
-   * name by itself, which isn't a tag), whether it holds for the tags it's tested on, and whether
-   * each of its parts does.
+   * Renders what the formula gives, as it's written: whether it can be read, whether it holds for
+   * the features it's tested on, and whether each of its parts does.
    */
   protected _renderResult(): void {
     const options = this._options;
@@ -367,27 +364,25 @@ export class UiRapidMatchRuleEditor extends EventEmitter {
     const prefix = 'rapid_dataset_settings.match.rule';  // prefix for text strings
     const value = this._value.trim();
     const expr = value ? options.parse(value) : null;
-    const loose = (expr && !expr.error) ? expr.fields[0] : undefined;
 
     const source = textToTags(($content.select('.match-source-tags').node() as HTMLTextAreaElement | null)?.value ?? '');
-    const target = textToTags(($content.select('.match-target-tags').node() as HTMLTextAreaElement | null)?.value ?? '');
+    const candidate = textToTags(($content.select('.match-candidate-tags').node() as HTMLTextAreaElement | null)?.value ?? '');
     $content.select('.match-source-tags')
       .classed('invalid', !source);
-    $content.select('.match-target-tags')
-      .classed('invalid', !target);
+    $content.select('.match-candidate-tags')
+      .classed('invalid', !candidate);
 
     $content.select('.rule-expression')
       .classed('invalid', !!expr?.error);
     $content.select('.rule-error')
       .classed('hide', !expr?.error)
       .text(expr?.error ?? '');
-    $content.select('.rule-warning')
-      .classed('hide', !loose)
-      .text(loose ? l10n.t(`${prefix}.loose`, { name: loose }) : '');
 
-    // Whether it holds for the tags (none to test while they can't be read, or there's no target)
-    const hasTarget = !!target && Object.keys(target).length > 0;
-    const result = (options.test && source && target && hasTarget && !expr?.error) ? options.test(value, source, target) : null;
+    // Whether it holds for the tags (none to test while they can't be read, or there's no candidate)
+    const hasCandidate = !!candidate && Object.keys(candidate).length > 0;
+    const sample = options.sampleCount ? options.sampleAt(this._sampleIndex) : null;
+    const fields = sample?.fields ?? {};
+    const result = (options.test && source && candidate && hasCandidate && !expr?.error) ? options.test(value, { fields: fields, tags: source }, candidate) : null;
 
     let text = '';
     if (result?.error) {

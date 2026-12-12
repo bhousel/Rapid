@@ -138,7 +138,7 @@
           "default": 0.04
         },
         "leaveOut": {
-          "description": "Conditions on a feature's source fields, in CEL (see design/transform.md): a feature for which any is true is left out, like 'double(confidence) < 0.7'.",
+          "description": "Conditions on a feature's source fields, in CEL (see design/transform.md): source holds the fields, and a feature for which any is true is left out, like 'double(source.confidence) < 0.7'.",
           "type": "array",
           "items": { "type": "string" }
         },
@@ -184,21 +184,25 @@
           "description": "The geometry of the source features this rule tests.",
           "$ref": "#/definitions/conflationSide"
         },
-        "target": {
-          "description": "The geometry of the OpenStreetMap features this rule compares them with.",
+        "candidate": {
+          "description": "The geometry of the match candidates, the OpenStreetMap features this rule compares them with.",
           "$ref": "#/definitions/conflationSide"
         },
-        "when": {
-          "description": "The condition on the two features' tags, in CEL (see design/conflation-system.md): source and target are their tags, and it gives true or false, like 'same(source.highway, target.highway) && sameKind(source, target)'. same(a, b): both values are there and the same (a list `9;11;13` agrees with any of its items). sameKind(source, target): the presets their tags match are the same kind. A tag a feature doesn't have is null; the schema's lists are constants of their names. Without one, any tags.",
+        "target": {
+          "description": "Deprecated (Rapid 3.0.0-pre.5), read as 'candidate'.",
+          "$ref": "#/definitions/conflationSide"
+        },
+        "formula": {
+          "description": "The rule's formula, in CEL (see design/conflation-system.md): whether the two features can be the same thing. tags is the source's tags (after the data mapping), source its source fields, and candidate the match candidate's tags. It gives true or false, like 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)'. same(a, b): both values are there and the same (a list `9;11;13` agrees with any of its items). sameKind(tags, candidate): the presets their tags match are the same kind. A tag or field a feature doesn't have is null; the schema's lists are constants of their names. Without one, any tags.",
           "type": "string"
         },
         "sameKeys": {
-          "description": "Deprecated, read as same() in 'when': tag keys whose values must be the same on both features.",
+          "description": "Deprecated (Rapid 3.0.0-pre.5), read as same() in 'formula': tag keys whose values must be the same on both features.",
           "type": "array",
           "items": { "type": "string" }
         },
         "samePreset": {
-          "description": "Deprecated, read as sameKind() in 'when': whether both features must be the same kind of thing.",
+          "description": "Deprecated (Rapid 3.0.0-pre.5), read as sameKind() in 'formula': whether both features must be the same kind of thing.",
           "type": "boolean"
         },
         "sameDist": {
@@ -213,13 +217,13 @@
           "maximum": 180
         },
         "minOverlap": {
-          "description": "Least overlap for areas: the share (0-1) of the source's area that the targets cover together.",
+          "description": "Least overlap for areas: the share (0-1) of the source's area that the candidates cover together.",
           "type": "number",
           "minimum": 0,
           "maximum": 1
         }
       },
-      "required": ["source", "target", "sameDist"],
+      "required": ["source", "candidate", "sameDist"],
       "additionalProperties": false
     },
 
@@ -231,12 +235,8 @@
           "type": "string",
           "enum": ["point", "line", "area"]
         },
-        "when": {
-          "description": "Deprecated, read as part of the rule's 'when': the condition on this side's tags alone, in CEL, like 'highway in path_highway_values && foot != \"no\"'.",
-          "type": "string"
-        },
         "props": {
-          "description": "Deprecated, read as part of the rule's 'when': property conditions on this side. All must match.",
+          "description": "Deprecated (Rapid 3.0.0-pre.5), read as part of the rule's 'formula': property conditions on this side. All must match.",
           "type": "array",
           "items": { "$ref": "matcher.schema.json" }
         }
@@ -269,19 +269,15 @@
           "type": "number"
         },
         "value": {
-          "description": "The row's expression, in CEL (see design/transform.md): it gives a map of tags, like {\"surface\": SURFACE}. A tag it gives null or \"\" is taken away, if an earlier row gave it.",
+          "description": "The row's formula, in CEL (see design/transform.md): it gives a map of tags, like {\"surface\": source.SURFACE}, where source holds the feature's fields. The formula 'source' copies every field. A tag it gives null or \"\" is taken away, if an earlier row gave it.",
           "type": "string"
         },
         "target": {
-          "description": "Deprecated: the tag key of a row whose expression gives that tag's value. It's read as a map of that one tag, and of a 'copy' or 'constant' row, the tag it gives.",
+          "description": "Deprecated (Rapid 3.0.0-pre.5): of a 'copy' or 'constant' row, the tag it gives.",
           "type": "string"
         },
-        "copyAll": {
-          "description": "Whether the row copies every source attribute that no other row reads, as it is.",
-          "type": "boolean"
-        },
         "function": {
-          "description": "Deprecated, read as an expression: 'copy' copies the source attribute to the target tag, 'constant' sets the target tag to params, 'ignore' makes no row.",
+          "description": "Deprecated (Rapid 3.0.0-pre.5), read as a formula: 'copy' copies the source attribute to the target tag, 'constant' sets the target tag to params, 'ignore' makes no row.",
           "type": "string",
           "enum": ["ignore", "copy", "constant"]
         },

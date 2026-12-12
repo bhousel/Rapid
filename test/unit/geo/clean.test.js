@@ -23,7 +23,7 @@ describe('cleanSettings', () => {
   });
 
   it('keeps the conditions that leave features out, trimmed, without empty ones', () => {
-    assert.deepEqual(Rapid.cleanSettings({ leaveOut: [' a == "b" ', '', 3, 'c'] }).leaveOut, ['a == "b"', 'c']);
+    assert.deepEqual(Rapid.cleanSettings({ leaveOut: [' source.a == "b" ', '', 3, 'source.c'] }).leaveOut, ['source.a == "b"', 'source.c']);
     assert.deepEqual(Rapid.cleanSettings({ leaveOut: 'a' }).leaveOut, []);
   });
 
@@ -38,8 +38,8 @@ describe('cleanSettings', () => {
 
 describe('cleanLeavesOut', () => {
   it('leaves out a feature for which any condition is true', () => {
-    const conditions = Rapid.cleanConditions(['double(confidence) < 0.7', 'operating_status == "permanently_closed"', 'height >']);
-    assert.lengthOf(conditions, 2, 'one that can\'t be parsed leaves nothing out');
+    const conditions = Rapid.cleanConditions(['double(source.confidence) < 0.7', 'source.operating_status == "permanently_closed"', 'source.height >', 'height == null']);
+    assert.lengthOf(conditions, 2, 'one that can\'t be parsed, or names a field by itself, leaves nothing out');
     assert.isTrue(Rapid.cleanLeavesOut(conditions, { confidence: '0.5', operating_status: 'open' }));
     assert.isTrue(Rapid.cleanLeavesOut(conditions, { confidence: 0.9, operating_status: 'permanently_closed' }));
     assert.isFalse(Rapid.cleanLeavesOut(conditions, { confidence: 0.9, operating_status: 'open' }));

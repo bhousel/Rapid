@@ -3,11 +3,11 @@ import { Environment, serialize } from '@marcbachmann/cel-js';
 import type { ASTNode, ParseResult } from '@marcbachmann/cel-js';
 
 
-/** A use of a lookup table in an expression: `lookup("road_types", road_type)` */
+/** A use of a lookup table in an expression: `lookup("road_types", source.road_type)` */
 export interface ExpressionLookup {
   /** The table it names */
   table: TableID;
-  /** The expression that gives the value it looks up (`road_type`) */
+  /** The expression that gives the value it looks up (`source.road_type`) */
   value: string;
 }
 
@@ -20,53 +20,53 @@ export interface ExpressionFunctions {
   lookup?: (table: TableID, value: unknown) => Record<string, string> | undefined;
   /**
    * Named values that an expression can use, like the lists of the schema's rulesets
-   * (`highway in path_highway_values`). A list is a list of strings.
+   * (`candidate.highway in path_highway_values`). A list is a list of strings.
    */
   constants?: Map<string, string | string[]>;
   /**
-   * Returns `true` if two features are the same kind of thing: what `sameKind(source, target)`
+   * Returns `true` if two features are the same kind of thing: what `sameKind(tags, candidate)`
    * gives, in a conflation rule (see `ConflationSystem`). It's handed the two maps of tags.
    */
-  sameKind?: (source: unknown, target: unknown) => boolean;
+  sameKind?: (source: unknown, candidate: unknown) => boolean;
 }
 
 /** The language that an expression is parsed in, with Rapid's functions (see `Expression.environment`) */
 export type ExpressionEnvironment = Environment;
 
 /**
- * What an expression's variables stand for:
- * - `fields`: a dataset's source fields (a data mapping's row). All of them are `fields`, and a value
- *   that holds JSON text is read as JSON.
- * - `tags`: a feature's tags (a condition on one feature). All of them are `tags`.
- * - `pair`: two features' tags, as the maps `source` and `target` (a conflation rule, which says
- *   whether the two are the same thing): `same(source.highway, target.highway)`.
+ * A map of values that an expression reads (see `design/transform.md`). Which ones it can read
+ * depends on the step of the dataset's flow:
+ * - `source`: a feature's source fields, as its data has them (Clean, Transform, and the steps after).
+ *   A value that holds JSON text is read as JSON.
+ * - `tags`: the feature's tags, after the Transform step (the steps after it).
+ * - `candidate`: the tags of a feature on the map that the Match step compares it with.
  */
-export type ExpressionMap = 'fields' | 'tags' | 'pair';
+export type ExpressionMap = 'source' | 'tags' | 'candidate';
 
-/** The two features that a conflation rule compares (see `ExpressionMap`) */
-export type ExpressionSide = 'source' | 'target';
+/** The values that an expression is evaluated on: each map that it reads (one it's not given has nothing) */
+export type ExpressionValues = Partial<Record<ExpressionMap, Record<string | symbol, unknown>>>;
 
 /** A part of an expression that must hold: one of its top-level `&&`s (see `Expression.conjuncts`) */
 export interface ExpressionConjunct {
   /** The part, as it's written */
   text: string;
-  /** Which of `source` and `target` it reads (for a `pair` expression) */
-  reads: Set<ExpressionSide>;
+  /** The maps that it reads */
+  reads: Set<ExpressionMap>;
 }
 
 /** How to parse an expression (see `Expression`'s constructor) */
 export interface ExpressionOptions {
   /** The environment to parse it in, if not the one without outside functions (see `Expression.environment`) */
   environment?: ExpressionEnvironment;
-  /** What its variables stand for (default `fields`) */
-  map?: ExpressionMap;
+  /** The maps that it can read (default `source`) */
+  maps?: ExpressionMap[];
 }
 
 
 // The language that expressions are written in: CEL, with the functions that Rapid adds
 // (see `design/transform.md`). It holds no state, so one is shared.
 const ENVIRONMENT = new Environment({
-  unlistedVariablesAreDyn: true,         // a feature's fields aren't known ahead
+  unlistedVariablesAreDyn: true,         // (a name that isn't a map is found by `Expression`, see `names`)
   homogeneousAggregateLiterals: false    // a group of tags can mix strings and numbers
 });
 
@@ -77,7 +77,7 @@ ENVIRONMENT.registerFunction('round(double, int): double', (x: number, places: b
 });
 ENVIRONMENT.registerFunction('round(int, int): int', (x: bigint) => x);
 
-// `same(source.highway, target.highway)`: the two values are there, and the same. A value that's a
+// `same(tags.highway, candidate.highway)`: the two values are there, and the same. A value that's a
 // list (`9;11;13`, as OSM tags hold several) is the same as any of its items.
 ENVIRONMENT.registerFunction('same(dyn, dyn): bool', (a: unknown, b: unknown) => {
   if (a === null || a === undefined || a === '' || b === null || b === undefined || b === '') return false;
@@ -89,43 +89,49 @@ ENVIRONMENT.registerFunction('same(dyn, dyn): bool', (a: unknown, b: unknown) =>
 });
 
 
-// Names that can't stand for a field in an expression: CEL's reserved words, the names of its
-// types and namespaces (which win over a field of that name), and `fields` and `tags` (see `activation`).
+// Every map of values (see `ExpressionMap`)
+const MAPS = new Set<string>(['source', 'tags', 'candidate']);
+
+// CEL's reserved words: a key in a path can't be one (`source.in`), so it's written in brackets (`source["in"]`)
 const RESERVED = new Set<string>([
   'as', 'break', 'const', 'continue', 'else', 'false', 'for', 'function', 'if', 'import', 'in',
-  'let', 'loop', 'namespace', 'null', 'package', 'return', 'true', 'var', 'void', 'while',
-  'bool', 'bytes', 'double', 'dyn', 'google', 'int', 'list', 'map', 'null_type', 'optional',
-  'string', 'type', 'uint',
-  'fields', 'tags'
+  'let', 'loop', 'namespace', 'null', 'package', 'return', 'true', 'var', 'void', 'while'
 ]);
 
-// The macros that bind a variable of their own (`sources.filter(s, s.dataset == "OpenStreetMap")`)
+// The names of CEL's types, which an expression can name by themselves (`type(x) == string`)
+const TYPES = new Set<string>([
+  'bool', 'bytes', 'double', 'dyn', 'int', 'list', 'map', 'null_type', 'optional', 'string', 'type', 'uint'
+]);
+
+// The macros that bind a variable of their own (`source.sources.filter(s, s.dataset == "OpenStreetMap")`)
 const COMPREHENSIONS = new Set<string>(['all', 'exists', 'exists_one', 'filter', 'map']);
 
-// The variables that each feature's values give an expression, by what they stand for and the values' object
-const ACTIVATIONS: Record<ExpressionMap, WeakMap<object, Record<string, unknown>>> = {
-  fields: new WeakMap<object, Record<string, unknown>>(),
-  tags: new WeakMap<object, Record<string, unknown>>(),
-  pair: new WeakMap<object, Record<string, unknown>>()   // (not used: a pair's maps are given as they are)
-};
+// A feature's source values, as expressions read them (see `Expression.sourceValues`), by its values' object
+const SOURCE_VALUES = new WeakMap<object, Record<string, unknown>>();
+
+// A map's values, with `null` for the keys it doesn't have that expressions have read (see `evaluate`)
+const FILLED = new WeakMap<object, Record<string | symbol, unknown>>();
+
+// The values of a map that an expression isn't given
+const NO_VALUES: Record<string, unknown> = Object.freeze({}) as Record<string, unknown>;
 
 
 /**
- * An `Expression` computes a value from a feature's source fields: the f(x) of a row of a data
- * mapping (see `RapidDataDictionary` and `design/transform.md`). It's written in CEL, which can't
- * loop or reach anything but the values it's given, so an expression someone else wrote is safe to
- * run. It's parsed once, and evaluated for each feature.
+ * An `Expression` is a formula: a little bit of code that computes a value from a feature's values,
+ * such as the f(x) of a row of a data mapping (see `RapidDataDictionary` and `design/transform.md`).
+ * It's written in CEL, which can't loop or reach anything but the values it's given, so an
+ * expression someone else wrote is safe to run. It's parsed once, and evaluated for each feature.
  *
- * A field is a variable (`SURFACE`), or, if its name isn't one CEL allows, an entry of `fields`
- * (`fields["addr:street"]`). A value that holds JSON text is read as JSON, so a path can go into it
- * (`names.primary`). A field that the feature doesn't have is `null`. For an expression about tags
- * (a conflation rule's condition, `highway == "footway"`), the tags are variables in the same way,
- * and all of them are `tags` (`tags["addr:street"]`).
+ * It reads its values from maps (see `ExpressionMap`): a source field is `source.SURFACE`, or,
+ * if its name can't be a key in a path, `source["addr:street"]`. A value that holds JSON text is
+ * read as JSON, so a path can go into it (`source.names.primary`). A value that the feature doesn't
+ * have is `null`. A name by itself that isn't a map, a constant or a variable that the expression
+ * makes (`SURFACE`) is an error.
  *
- * `lookup("road_types", road_type)` gives the tags of a lookup table for a value (see
- * `RapidLookupTable`), and `lookup("road_types", road_type, {"highway": "road"})` gives those that
- * come third for a value the table doesn't have. It's only there in an environment that has the
- * tables (`Expression.environment`).
+ * `lookup("road_types", source.road_type)` gives the tags of a lookup table for a value (see
+ * `RapidLookupTable`), and `lookup("road_types", source.road_type, {"highway": "road"})` gives
+ * those that come third for a value the table doesn't have. It's only there in an environment that
+ * has the tables (`Expression.environment`).
  */
 export class Expression {
 
@@ -133,38 +139,42 @@ export class Expression {
   public readonly text: string;
   /** Why it couldn't be parsed, or `null` if it could */
   public readonly error: string | null;
+  /** The maps that it can read */
+  public readonly maps: ExpressionMap[];
   /**
-   * The source fields (or tags) it names, sorted. A field it only reaches through a variable it
-   * makes isn't one, nor is a constant.
+   * The keys of each map that it reads by name (`source.SURFACE`, `candidate["addr:street"]`), sorted.
+   * A key it only reaches through a variable it makes isn't one.
    */
+  public readonly reads: Record<ExpressionMap, string[]>;
+  /** The source fields that it reads by name, sorted (`reads.source`) */
   public readonly fields: string[];
-  /** What its variables stand for */
-  public readonly map: ExpressionMap;
+  /**
+   * The maps that it reads as a whole, not only by name (`source`, `source[k]`, `"x" in source`):
+   * it can read any of their values.
+   */
+  public readonly wholeMaps: Set<ExpressionMap>;
+  /**
+   * The names it uses by themselves that stand for nothing: not a map, a constant or a variable it
+   * makes (`SURFACE`, where a field is `source.SURFACE`), sorted. Any is an `error`.
+   */
+  public readonly names: string[];
   /** The lookup tables it uses, by a constant name, in the order it uses them */
   public readonly lookups: ExpressionLookup[];
   /**
    * The keys that it gives by name, sorted: the quoted keys of the maps it can give (see `resultMaps`),
-   * like `name` in `{"name": names.primary}`.
+   * like `name` in `{"name": source.names.primary}`.
    */
   public readonly keys: string[];
   /**
    * The keys of those maps that are written as a name, not in quotes (`{name: …}`), sorted. CEL reads
-   * each as a variable, so the key is the value of the field of that name.
+   * each as a name by itself, which stands for nothing (see `names`).
    */
   public readonly unquotedKeys: string[];
-  /** The lookup tables whose tags it can give as they are (`lookup("road_types", road_type)`) */
+  /** The lookup tables whose tags it can give as they are (`lookup("road_types", source.road_type)`) */
   public readonly tablesGiven: TableID[];
-  /**
-   * For a `pair` expression, the tags of each feature that it reads by a constant key
-   * (`source.highway`, `target["addr:street"]`), sorted. (Its `fields` are the names it uses by
-   * themselves, which stand for nothing: a tag is `source.highway`, not `highway`.)
-   */
-  public readonly sides: Record<ExpressionSide, string[]>;
 
   /** The parsed expression, or `null` if it couldn't be parsed */
   protected _parsed: ParseResult | null;
-  /** Whether it uses the map of all the values (`fields` or `tags`) */
-  protected _usesMap: boolean;
 
 
   /**
@@ -175,28 +185,24 @@ export class Expression {
     const environment = options.environment ?? ENVIRONMENT;
     this.text = text;
     this.error = null;
-    this.fields = [];
-    this.map = options.map ?? 'fields';
+    this.maps = options.maps ?? ['source'];
+    this.reads = { source: [], tags: [], candidate: [] };
+    this.fields = this.reads.source;
+    this.wholeMaps = new Set<ExpressionMap>();
+    this.names = [];
     this.lookups = [];
     this.keys = [];
     this.unquotedKeys = [];
     this.tablesGiven = [];
-    this.sides = { source: [], target: [] };
     this._parsed = null;
-    this._usesMap = false;
 
     try {
       this._parsed = environment.parse(text);
-      const maps = (this.map === 'pair') ? ['source', 'target'] : [this.map];
-      this._usesMap = (this.map !== 'pair') && usesName(this._parsed.ast, this.map);
-      const named = namedFields(this._parsed.ast, maps);
-      if (this.map !== 'pair') {
-        named.fields = [...new Set<string>([...named.fields, ...(named.keys.get(this.map) ?? [])])].sort();
-      }
-      this.fields = named.fields.filter(field => !(Expression.isIdentifier(field) && environment.hasVariable(field)));   // (not a constant)
-      if (this.map === 'pair') {
-        this.sides = { source: named.keys.get('source') ?? [], target: named.keys.get('target') ?? [] };
-      }
+      const named = namedFields(this._parsed.ast, this.maps);
+      this.reads = named.keys;
+      this.fields = this.reads.source;
+      this.wholeMaps = named.wholeMaps;
+      this.names = named.names.filter(name => !TYPES.has(name) && !environment.hasVariable(name));   // (not a constant)
       this.lookups = namedLookups(this._parsed.ast);
 
       const given = resultMaps(this._parsed.ast);
@@ -214,64 +220,65 @@ export class Expression {
       this.tablesGiven = [...new Set<TableID>(given.tables)];
     } catch (err) {
       this.error = (err instanceof Error ? err.message.split('\n')[0] : String(err)) || 'Error';
+      return;
+    }
+
+    // A name by itself that stands for nothing: a key not in quotes, or a field written as it was before (Dec 2026)
+    const name = this.names[0];
+    if (name !== undefined) {
+      if (this.unquotedKeys.includes(name)) {
+        this.error = `Unknown name ${name}: write the key in quotes, {"${name}": …}`;
+      } else {
+        this.error = `Unknown name ${name}: write ${this.maps.map(map => Expression.fieldReference(name, map)).join(' or ')}`;
+      }
     }
   }
 
 
   /**
-   * Evaluates the expression for one feature. A field it names that the feature doesn't have is `null`.
-   * @param  source - The feature's source values (its properties, or its tags), which aren't changed
+   * Evaluates the expression for one feature. A value it reads by name that the feature doesn't
+   * have is `null`.
+   * @param  values - The feature's values: its source values (its properties), and its tags and a
+   *   candidate's, for the maps the expression reads. They aren't changed.
    * @return The value it computes, as CEL gives it (a bigint for an int, an object for a map)
    * @throws Error if it couldn't be parsed, or fails for this feature (a key a path names isn't there,
    *   or a value isn't of a type that a function takes)
    */
-  public evaluate(source: Record<string, unknown>): unknown {
-    if (!this._parsed) {
+  public evaluate(values: ExpressionValues): unknown {
+    if (!this._parsed || this.error) {
       throw new Error(this.error ?? 'Error');
     }
 
-    const map = this.map;
-    let vars = Expression.activation(source, map);
+    const vars: Record<string, unknown> = {};
+    for (const map of this.maps) {
+      const given = values[map] ?? NO_VALUES;
+      let mapValues = (map === 'source') ? Expression.sourceValues(given) : given;
 
-    // A tag that a feature doesn't have is null (on a copy of its tags, which keeps what else it holds).
-    if (map === 'pair') {
-      for (const side of ['source', 'target'] as const) {
-        const tags = (vars[side] ?? {}) as Record<string, unknown>;
-        const absent = this.sides[side].filter(key => !Object.hasOwn(tags, key));
-        if (!absent.length && vars[side]) continue;
-        const filled: Record<string, unknown> = { ...tags };
-        for (const key of absent) {
-          filled[key] = null;
+      // A key it reads that the feature doesn't have is null, on a copy of the values. An expression
+      // that reads only by name shares one copy for each map's values, since `null` is the same for each.
+      const absent = this.reads[map].filter(key => !Object.hasOwn(mapValues, key));
+      if (absent.length) {
+        let filled = this.wholeMaps.has(map) ? undefined : FILLED.get(mapValues);
+        if (!filled) {
+          filled = { ...mapValues };
+          if (!this.wholeMaps.has(map)) FILLED.set(mapValues, filled);
         }
-        vars = { ...vars, [side]: filled };
+        for (const key of absent) {
+          filled[key] ??= null;
+        }
+        mapValues = filled;
       }
+      vars[map] = mapValues;
     }
-
-    const missing = this.fields.filter(field => !Object.hasOwn(source, field));
-    if (!missing.length) return this._parsed(vars);
-
-    // The missing fields are null: as variables, on top of the others (CEL reads them as properties),
-    // and, if the expression uses the map of them all, there too (it looks there for its own entries).
-    const withNulls: Record<string, unknown> = Object.create(vars);
-    for (const field of missing) {
-      withNulls[field] = null;
-    }
-    if (this._usesMap) {
-      const values = { ...(vars[map] as Record<string, unknown>) };
-      for (const field of missing) {
-        values[field] = null;
-      }
-      withNulls[map] = values;
-    }
-    return this._parsed(withNulls);
+    return this._parsed(vars);
   }
 
 
   /**
    * Returns the parts of the expression that must all hold: its top-level `&&`s, each as it's
-   * written (`a && (b || c)` is `a` and `b || c`), and which features each reads. A conflation rule
-   * checks a part that reads only the source once for each source feature, and one that reads only
-   * the target once for each target.
+   * written (`a && (b || c)` is `a` and `b || c`), and which maps each reads. A conflation rule
+   * checks a part that reads only the source feature once for each source feature, and one that
+   * reads only the candidate once for each candidate.
    * @return The parts, in order (none if it couldn't be parsed)
    */
   public conjuncts(): ExpressionConjunct[] {
@@ -283,53 +290,11 @@ export class Expression {
         for (const arg of node.args as ASTNode[]) visit(arg);
         return;
       }
-      const reads = new Set<ExpressionSide>();
-      if (usesName(node, 'source')) reads.add('source');
-      if (usesName(node, 'target')) reads.add('target');
+      const reads = new Set<ExpressionMap>(this.maps.filter(map => usesName(node, map)));
       parts.push({ text: this.text.slice(node.start, node.end), reads: reads });
     };
     visit(this._parsed.ast);
     return parts;
-  }
-
-
-  /**
-   * Returns the expression with the tags it reads as one feature's: a condition on a feature's
-   * tags (`highway == "footway" && tags["addr:street"] != null`) as a condition on the source or
-   * the target of a `pair` expression (`source.highway == "footway" && source["addr:street"] != null`).
-   * @param  side - Which feature
-   * @return The expression's text (as it was, if it couldn't be parsed)
-   */
-  public onSide(side: ExpressionSide): string {
-    if (!this._parsed) return this.text;
-
-    const fields = new Set<string>(this.fields);
-    const edits: Array<{ start: number, end: number, text: string }> = [];
-    const isNode = (val: unknown): val is ASTNode => !!val && typeof val === 'object' && 'op' in val;
-    const visit = (val: unknown): void => {
-      if (Array.isArray(val)) {
-        for (const item of val) visit(item);
-        return;
-      }
-      if (!isNode(val)) return;
-      if (val.op === 'id') {
-        const name = val.args as string;
-        if (name === this.map) {
-          edits.push({ start: val.start, end: val.end, text: side });
-        } else if (fields.has(name)) {
-          edits.push({ start: val.start, end: val.end, text: `${side}.${name}` });
-        }
-        return;
-      }
-      if (val.op !== 'value') visit(val.args);
-    };
-    visit(this._parsed.ast);
-
-    let text = this.text;
-    for (const edit of edits.sort((a, b) => b.start - a.start)) {
-      text = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
-    }
-    return text;
   }
 
 
@@ -359,10 +324,10 @@ export class Expression {
     }
     const sameKind = functions.sameKind;
     if (sameKind) {
-      environment.registerFunction('sameKind(map, map): bool', (source: unknown, target: unknown) => sameKind(source, target));
+      environment.registerFunction('sameKind(map, map): bool', (source: unknown, candidate: unknown) => sameKind(source, candidate));
     }
     for (const [name, value] of functions.constants ?? []) {
-      if (!Expression.isIdentifier(name)) continue;
+      if (!Expression.isIdentifier(name) || MAPS.has(name)) continue;
       if (Array.isArray(value)) {
         environment.registerConstant(name, 'list<string>', value);
       } else {
@@ -374,20 +339,20 @@ export class Expression {
 
 
   /**
-   * Returns how an expression names a field: by itself if CEL allows the name, else as an entry
-   * of `fields` (or `tags`).
-   * @param  field - The field's name (or the tag's key)
-   * @param  map - What the expression's variables stand for (default `fields`)
-   * @return The expression that gives its value, like `SURFACE` or `fields["addr:street"]`
+   * Returns how an expression reads a value of a map: as a key in a path if CEL allows the name,
+   * else in brackets.
+   * @param  key - The field's name (or the tag's key)
+   * @param  map - The map (default `source`)
+   * @return The expression that gives its value, like `source.SURFACE` or `source["addr:street"]`
    */
-  public static fieldReference(field: string, map: ExpressionMap = 'fields'): string {
-    return Expression.isIdentifier(field) ? field : `${map}[${JSON.stringify(field)}]`;
+  public static fieldReference(key: string, map: ExpressionMap = 'source'): string {
+    return Expression.isIdentifier(key) ? `${map}.${key}` : `${map}[${JSON.stringify(key)}]`;
   }
 
 
   /**
-   * Returns `true` if a name can stand by itself in an expression: as a field (`SURFACE`), or as the
-   * key in a path (`names.primary`). Another needs brackets (`fields["addr:street"]`, `names["en-US"]`).
+   * Returns `true` if a name can be a key in a path (`source.SURFACE`, `source.names.primary`).
+   * Another needs brackets (`source["addr:street"]`, `names["en-US"]`).
    * @param  name - The name
    * @return `true` if it can
    */
@@ -397,34 +362,25 @@ export class Expression {
 
 
   /**
-   * Returns the variables that a feature's values give an expression: each field, and all of them
-   * as `fields` (or each tag, and all of them as `tags`). A field's value that holds JSON text (an
-   * object or a list, as Overture's nested values come) is given as what it holds. They're made once
+   * Returns a feature's source values as expressions read them (`source`): a value that holds JSON
+   * text (an object or a list, as Overture's nested values come) is what it holds. They're made once
    * for each object of values (data is immutable, so its properties don't change).
-   * @param  source - The feature's values
-   * @param  map - What they stand for (default `fields`)
-   * @return The variables
+   * @param  properties - The feature's source values
+   * @return The values (the same object, if none holds JSON)
    */
-  public static activation(source: Record<string, unknown>, map: ExpressionMap = 'fields'): Record<string, unknown> {
-    if (map === 'pair') return source;   // (`source` and `target`, each a map of tags)
+  public static sourceValues(properties: Record<string | symbol, unknown>): Record<string, unknown> {
+    let values = SOURCE_VALUES.get(properties);
+    if (values) return values;
 
-    const cache = ACTIVATIONS[map];
-    let vars = cache.get(source);
-    if (vars) return vars;
-
-    // (The source object stands for `fields` itself, unless some value is read as JSON.)
-    let values = source;
-    if (map === 'fields') {
-      for (const [k, v] of Object.entries(source)) {
-        const val = (typeof v === 'string') ? readJSON(v) : v;
-        if (val === v) continue;
-        if (values === source) values = { ...source };
-        values[k] = val;
-      }
+    values = properties as Record<string, unknown>;
+    for (const [k, v] of Object.entries(properties)) {
+      const val = (typeof v === 'string') ? readJSON(v) : v;
+      if (val === v) continue;
+      if (values === properties) values = { ...properties } as Record<string, unknown>;
+      values[k] = val;
     }
-    vars = { ...values, [map]: values };
-    cache.set(source, vars);
-    return vars;
+    SOURCE_VALUES.set(properties, values);
+    return values;
   }
 }
 
@@ -527,60 +483,96 @@ function namedLookups(ast: ASTNode): ExpressionLookup[] {
 }
 
 
+
+
 /**
- * Returns the fields that an expression names: its variables (other than those that its
- * comprehensions make, and the maps), and the entries of each map that it names by a constant
- * (`fields["addr:street"]`, `source.highway`).
+ * Calls a function for each node of a parsed expression, its own first.
  * @param  ast - The parsed expression
- * @param  maps - The names of the maps of values (`fields`, `tags`, or `source` and `target`)
- * @return The variables, sorted, and the entries of each map, sorted
+ * @param  fn - The function
  */
-function namedFields(ast: ASTNode, maps: string[]): { fields: string[], keys: Map<string, string[]> } {
-  const found = new Set<string>();
-  const bound = new Set<string>();
-  const keys = new Map<string, Set<string>>(maps.map(map => [map, new Set<string>()]));
-
+function eachNode(ast: ASTNode, fn: (node: ASTNode) => void): void {
   const isNode = (val: unknown): val is ASTNode => !!val && typeof val === 'object' && 'op' in val;
-  const mapOf = (node: ASTNode): Set<string> | undefined => (node.op === 'id') ? keys.get(node.args) : undefined;
-
-  const visit = (node: ASTNode): void => {
-    if (node.op === 'id') {
-      if (!keys.has(node.args)) found.add(node.args);
+  const visit = (val: unknown): void => {
+    if (Array.isArray(val)) {
+      for (const item of val) visit(item);   // (a call's arguments, a map's entries: [key, value])
       return;
     }
-    if (node.op === '.' && mapOf(node.args[0])) {
-      mapOf(node.args[0])!.add(node.args[1]);
-      return;
-    }
-    if (node.op === '[]' && mapOf(node.args[0]) && node.args[1].op === 'value' && typeof node.args[1].args === 'string') {
-      mapOf(node.args[0])!.add(node.args[1].args);
-      return;
-    }
-    if (node.op === 'rcall' && COMPREHENSIONS.has(node.args[0])) {
-      const first = node.args[2][0];
-      if (first?.op === 'id') bound.add(first.args);
-    }
-    if (node.op === 'value') return;
-
-    const args: unknown = node.args;
-    for (const arg of (Array.isArray(args) ? args : [args])) {
-      if (isNode(arg)) {
-        visit(arg);
-      } else if (Array.isArray(arg)) {
-        for (const item of arg) {
-          if (isNode(item)) {
-            visit(item);
-          } else if (Array.isArray(item)) {   // a map's entries: [key, value]
-            for (const part of item) if (isNode(part)) visit(part);
-          }
-        }
-      }
-    }
+    if (!isNode(val)) return;
+    fn(val);
+    if (val.op !== 'value' && val.op !== 'id') visit(val.args);
   };
-
   visit(ast);
+}
+
+
+/**
+ * Returns the names that an expression uses by themselves, other than those that its
+ * comprehensions and `cel.bind()` make (and the `cel` of `cel.bind()`).
+ * @param  ast - The parsed expression
+ * @return Each use of a name, as its node, in the order they're found
+ */
+function freeNames(ast: ASTNode): ASTNode[] {
+  const bound = new Set<string>();
+  const skip = new Set<ASTNode>();
+  const ids: ASTNode[] = [];
+
+  eachNode(ast, node => {
+    if (node.op === 'id') {
+      ids.push(node);
+    } else if (node.op === 'rcall') {
+      const [name, receiver, args] = node.args as [string, ASTNode, ASTNode[]];
+      const isBind = (name === 'bind' && receiver?.op === 'id' && receiver.args === 'cel');
+      if (isBind) skip.add(receiver);
+      if ((isBind || COMPREHENSIONS.has(name)) && args?.[0]?.op === 'id') bound.add(args[0].args);
+    }
+  });
+  return ids.filter(node => !skip.has(node) && !bound.has(node.args as string));
+}
+
+
+/**
+ * Returns what an expression reads: the keys of each of its maps that it names by a constant
+ * (`source.SURFACE`, `candidate["addr:street"]`), the maps it reads as a whole, and the other names it
+ * uses by themselves (see `freeNames`).
+ * @param  ast - The parsed expression
+ * @param  maps - The maps that it can read
+ * @return The keys of each map, sorted; the maps read as a whole; and the other names, sorted
+ */
+function namedFields(ast: ASTNode, maps: ExpressionMap[]): { keys: Record<ExpressionMap, string[]>, wholeMaps: Set<ExpressionMap>, names: string[] } {
+  // The names that a path or brackets go into, and the key they name
+  const keyed = new Map<ASTNode, string>();
+  eachNode(ast, node => {
+    if (node.op !== '.' && node.op !== '[]') return;
+    const [obj, key] = node.args as [ASTNode | undefined, unknown];
+    if (obj?.op !== 'id') return;
+    if (node.op === '.' && typeof key === 'string') {
+      keyed.set(obj, key);
+    } else if (node.op === '[]' && (key as ASTNode)?.op === 'value' && typeof (key as ASTNode).args === 'string') {
+      keyed.set(obj, (key as ASTNode).args as string);
+    }
+  });
+
+  const keys: Record<ExpressionMap, Set<string>> = { source: new Set<string>(), tags: new Set<string>(), candidate: new Set<string>() };
+  const wholeMaps = new Set<ExpressionMap>();
+  const names = new Set<string>();
+  for (const node of freeNames(ast)) {
+    const name = node.args as string;
+    const map = maps.find(m => m === name);
+    if (!map) {
+      names.add(name);
+      continue;
+    }
+    const key = keyed.get(node);
+    if (key !== undefined) {
+      keys[map].add(key);
+    } else {
+      wholeMaps.add(map);
+    }
+  }
+
   return {
-    fields: [...found].filter(field => !bound.has(field)).sort(),
-    keys: new Map<string, string[]>([...keys].map(([map, set]) => [map, [...set].sort()]))
+    keys: { source: [...keys.source].sort(), tags: [...keys.tags].sort(), candidate: [...keys.candidate].sort() },
+    wholeMaps: wholeMaps,
+    names: [...names].sort()
   };
 }

@@ -9,17 +9,15 @@ import type { RapidLookupTable } from './RapidLookupTable.ts';
 /**
  * A `RapidDataTransform` is a row of a data mapping: it reads some source fields, computes, and
  * gives some target tags (see `design/transform.md`).
- * - A row's expression gives a map of tags, whose keys name them: `{"surface": SURFACE}`.
+ * - A row's formula gives a map of tags, whose keys name them: `{"surface": source.SURFACE}`.
  * - A tag it gives `null` or `""` is taken away, if an earlier row gave it: `{"cost": null}`.
- * - A `copyAll` row copies every source field that no other row reads, as it is.
+ * - A row whose formula is `source` copies every source field (see `isCopy`).
  */
 export interface RapidDataTransform {
   /** The order to apply the row in: a later row can override a tag that an earlier one set */
   order: number;
-  /** The row's f(x): an expression in CEL (see `Expression`) that gives a map of tags, like `{"surface": SURFACE}` */
+  /** The row's formula, f(x): an expression in CEL (see `Expression`) that gives a map of tags, like `{"surface": source.SURFACE}` */
   value?: string;
-  /** `true` if the row copies every source field that no other row reads, as it is */
-  copyAll?: boolean;
 }
 
 /** What a row gives for one feature (see `RapidDataDictionary.applyRow`) */
@@ -95,11 +93,7 @@ export class RapidDataDictionary {
     if (this.transforms.length > 0) {
       result.transforms = this.transforms.map(t => {
         const item: Partial<RapidDataTransform> = { order: t.order };
-        if (t.copyAll) {
-          item.copyAll = true;
-        } else if (t.value) {
-          item.value = t.value;
-        }
+        if (t.value) item.value = t.value;
         return item;
       });
     }
@@ -112,11 +106,9 @@ export class RapidDataDictionary {
   /**
    * Reconstructs a `RapidDataDictionary` from its JSON form (see `toJSON`), or from a
    * data dictionary in an asset file.
-   * A row from before rows gave only maps is read as a row of today:
-   * - A row with an expression and a `target` gives that tag the expression's value
-   *   (`{"surface": SURFACE}`, see `tagExpression`).
-   * - `copy` from a field to a tag gives the tag the field's value (`{"surface": SURFACE}`),
-   *   and `copy` from `*` to `*` becomes a `copyAll` row.
+   * A row of before CEL (Rapid 3.0.0-pre.5) is read as a row of today:
+   * - `copy` from a field to a tag gives the tag the field's value (`{"surface": source.SURFACE}`),
+   *   and `copy` from `*` to `*` copies every field (`source`).
    * - `constant` gives the tag a string (`{"highway": "footway"}`).
    * - `ignore` makes no row: a field that no row reads is left out anyway.
    * - The source of the `isID` row is kept as `idField`.
@@ -141,19 +133,16 @@ export class RapidDataDictionary {
         const source = (typeof t.source === 'string') ? t.source : '';
         const target = (typeof t.target === 'string') ? t.target : '';
         const isID: unknown = t.isID;
-        const copyAll: unknown = t.copyAll;
         if (isID === true && source && source !== '*') {
           dict.idField ??= source;
         }
 
         let item: RapidDataTransform | null = null;
-        if (copyAll === true) {
-          item = { order: order, copyAll: true };
-        } else if (typeof t.value === 'string') {
-          item = { order: order, value: target ? RapidDataDictionary.tagExpression(target, t.value) : t.value };
+        if (typeof t.value === 'string') {
+          item = { order: order, value: t.value };
         } else if (t.function === 'copy' && source) {
           if (source === '*') {
-            item = { order: order, copyAll: true };
+            item = { order: order, value: COPY };
           } else {
             item = { order: order, value: RapidDataDictionary.tagExpression(target || source, Expression.fieldReference(source)) };
           }
@@ -169,7 +158,17 @@ export class RapidDataDictionary {
 
 
   /**
-   * Returns the expression of a row that gives one tag a value: `{"surface": SURFACE}`.
+   * Returns `true` if a row copies every source field as it is: its formula is `source`.
+   * @param  row - The row
+   * @return `true` if it does
+   */
+  public static isCopy(row: Partial<RapidDataTransform>): boolean {
+    return row.value?.trim() === COPY;
+  }
+
+
+  /**
+   * Returns the expression of a row that gives one tag a value: `{"surface": source.SURFACE}`.
    * @param  key - The tag's key
    * @param  value - The expression that gives its value
    * @return The row's expression
@@ -195,30 +194,13 @@ export class RapidDataDictionary {
 
 
   /**
-   * Returns the source fields that the rows read, other than `copyAll` rows.
-   * @param  except - A row whose fields to leave out, if any
-   * @return The fields
-   */
-  public fieldsRead(except?: RapidDataTransform): Set<string> {
-    const fields = new Set<string>();
-    for (const row of this.transforms) {
-      if (row === except || row.copyAll || !row.value) continue;
-      for (const field of this.expression(row.value).fields) {
-        fields.add(field);
-      }
-    }
-    return fields;
-  }
-
-
-  /**
    * Returns the lookup tables that the rows use.
    * @return The tables' IDs
    */
   public tablesUsed(): Set<TableID> {
     const tableIDs = new Set<TableID>();
     for (const row of this.transforms) {
-      if (row.copyAll || !row.value) continue;
+      if (!row.value) continue;
       for (const tableID of this.expression(row.value).tables) {
         tableIDs.add(tableID);
       }
@@ -229,13 +211,13 @@ export class RapidDataDictionary {
 
   /**
    * Returns the keys of the tags that a row can give, as it's written: the quoted keys of its maps,
-   * and the keys of the lookup tables whose tags it gives. (A `copyAll` row gives none by name.)
+   * and the keys of the lookup tables whose tags it gives. (A row that copies gives none by name.)
    * @param  row - The row
    * @return The keys, sorted
    */
   public keysOf(row: RapidDataTransform): string[] {
     const value = row.value?.trim();
-    if (row.copyAll || !value) return [];
+    if (!value) return [];
 
     const expr = this.expression(value);
     const keys = new Set<string>(expr.keys);
@@ -282,27 +264,15 @@ export class RapidDataDictionary {
    * Applies one row to a feature's source values. Its expression gives a map of tags.
    * A tag whose value is `null` or `""` is one it takes away (`removes`), unless the feature
    * doesn't have a field that the row reads: then the row only gives the tags it has values for, so
-   * `{"name": alt_name}` doesn't take away an earlier row's `name` from features without `alt_name`.
+   * `{"name": source.alt_name}` doesn't take away an earlier row's `name` from features without `alt_name`.
    * A tag whose value isn't one a tag can have (like a map) is left out.
    * A number becomes its digits, a boolean `yes` or `no`, and a list its values joined by `;`.
    * @param  row - The row
    * @param  source - The feature's source values, which aren't changed
-   * @param  read - The fields that the other rows read (for a `copyAll` row), see `fieldsRead`
    * @return What the row gives
    */
-  public applyRow(row: RapidDataTransform, source: Record<string, unknown>, read?: Set<string>): RapidTransformResult {
+  public applyRow(row: RapidDataTransform, source: Record<string, unknown>): RapidTransformResult {
     const tags: Record<string, string> = {};
-
-    if (row.copyAll) {
-      const skip = read ?? this.fieldsRead(row);
-      for (const [k, v] of Object.entries(source)) {
-        if (skip.has(k)) continue;
-        const val = tagValue(v);
-        if (val !== undefined) tags[k] = val;
-      }
-      return { tags: tags };
-    }
-
     if (!row.value) return { tags: tags };
 
     // A row that gives nothing, or fails, where the feature doesn't have a field it names, gives
@@ -316,7 +286,7 @@ export class RapidDataDictionary {
 
     let result: unknown;
     try {
-      result = expr.evaluate(source);
+      result = expr.evaluate({ source: source });
     } catch (err) {
       return nothing(err instanceof Error ? err.message.split('\n')[0] : String(err));
     }
@@ -343,7 +313,7 @@ export class RapidDataDictionary {
       return { tags: tags, removes: removes };
     }
 
-    // No tags, where the feature doesn't have a field it reads: that's why (`{"surface": SURFACE}`).
+    // No tags, where the feature doesn't have a field it reads: that's why (`{"surface": source.SURFACE}`).
     return Object.keys(tags).length ? { tags: tags } : nothing('');
   }
 
@@ -358,10 +328,9 @@ export class RapidDataDictionary {
     const results: Record<string, string> = {};
     const rows = this.transforms   // sort without modifying
       .toSorted((a, b) => a.order - b.order);
-    const read = rows.some(row => row.copyAll) ? this.fieldsRead() : undefined;
 
     for (const row of rows) {
-      const result = this.applyRow(row, source, read);
+      const result = this.applyRow(row, source);
       Object.assign(results, result.tags);
       for (const key of result.removes ?? []) {
         delete results[key];
@@ -372,6 +341,10 @@ export class RapidDataDictionary {
   }
 
 }
+
+
+// The formula of a row that copies every source field as it is (see `RapidDataDictionary.isCopy`)
+const COPY = 'source';
 
 
 /**

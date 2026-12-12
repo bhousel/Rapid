@@ -1451,7 +1451,7 @@ en:
       order: "#"
       move_up: Move this rule up
       move_down: Move this rule down
-      any_tags: (no rule definition yet, so any tags)    # tooltip of the f(x) button of a rule without a condition: any two features of its geometries can be the same
+      any_tags: (no formula yet, so any tags)    # tooltip of the f(x) button of a rule without a formula: any two features of its geometries can be the same
     clean:
       heading: Clean
       about: "Fix issues with the data before anything else sees it. Changing these settings loads the data again. What you have already accepted or ignored is kept."
@@ -1477,18 +1477,18 @@ en:
           help: "Leave it empty or 0 to keep every area."
       leave_out:
         label: Leave out features where
-        placeholder: "A condition, like status == \"retired\""
+        placeholder: "A condition, like source.status == \"retired\""
         add: Add a Condition
         count: "{n} of the {total} loaded now"
-        help: "A feature is left out if any of these is true for its source fields, such as double(confidence) < 0.7 or operating_status == \"permanently_closed\". They're written in CEL, like the Transform step's f(x), and a field the feature doesn't have is null. The count is of the features loaded now: a feature that a condition left out already isn't loaded."
+        help: "A feature is left out if any of these is true for its source fields, such as double(source.confidence) < 0.7 or source.operating_status == \"permanently_closed\". They're formulas, like the Transform step's rules: source holds the feature's fields, and a field the feature doesn't have is null. The count is of the features loaded now: a feature that a condition left out already isn't loaded."
       cut_at:
         label: Cut lines at the stretches of
         placeholder: Fields, separated by commas
         found: "Fields in the loaded data that have values for stretches of a line:"
-        help: "Some data gives a value for a stretch of a line, as a fraction of its length, like Overture's subclass_rules: [{\"value\": \"sidewalk\", \"between\": [0, 0.1]}, {\"value\": \"crosswalk\", \"between\": [0.1, 0.9]}, ...]. A line is cut where the stretches of these fields start and end, and each piece keeps only the values for its stretch, without between, so the Transform step can read them like subclass_rules[0].value. A line from tiles is cut once all of its tiles are loaded."
+        help: "Some data gives a value for a stretch of a line, as a fraction of its length, like Overture's subclass_rules: [{\"value\": \"sidewalk\", \"between\": [0, 0.1]}, {\"value\": \"crosswalk\", \"between\": [0.1, 0.9]}, ...]. A line is cut where the stretches of these fields start and end, and each piece keeps only the values for its stretch, without between, so the Transform step can read them like source.subclass_rules[0].value. A line from tiles is cut once all of its tiles are loaded."
     transform:
       heading: Transform
-      about: "Convert the attributes of this data into OpenStreetMap tags. The steps after this one use the target tags, not the source attributes. These will be the tags that the feature gets when you add it to the map."
+      about: "Convert the attributes of this data into OpenStreetMap tags. These will be the tags that the feature gets when you add it to the map. The steps after this one can use both: the tags, and the source fields they came from."
       intro: "Source Fields lists the fields of the loaded data, with their values in one feature. Rules turn them into tags, in order. Preview shows the tags that come out for that feature. Point at a field, a rule or a tag to see how they connect."
       locked: This step is locked because this dataset is provided by {name}.
       is_missing: There are no rules for this dataset. Rapid can still show the data, but you will not be able to accept it.
@@ -1498,7 +1498,7 @@ en:
       one_by_one: "Or add rules one at a time: with Add a Rule, or with + beside a field in Source Fields."
       is_default: These rules copy every field as it is. This is the default setting for source data that already uses OpenStreetMap's tags.
       add_more: Add a Rule
-      add_copy_all: Copy the Rest
+      add_copy_all: Copy Every Field
       remove_all: Remove All
       summary:    # the line under Transform in the flow chart
         none: Not set up
@@ -1530,11 +1530,9 @@ en:
         count: "In {n} of {total} features"
         absent: The feature shown doesn't have it.
         read_by: "Read by rule {rules}"
-        copied: copied
-        copied_title: Copied by the rule that copies the rest
         left_out: "No rule reads it: it's left out"
         add: Add a rule for this field
-        insert: Add this field to the Rule Definition
+        insert: Add this field to the Formula
         make_table: Make a lookup table of this field's values, and a rule that gives their tags
       rules:
         heading: Rules
@@ -1549,17 +1547,13 @@ en:
           label: "#"
         sources:
           label: Source Fields
+          every: Every field    # in the Source Fields column, for a rule that reads all of them, like the one that copies every field
         value:
-          label: Rule
-          placeholder: "A field, or an expression"
+          label: Formula
+          placeholder: "A formula, like {\"surface\": source.SURFACE}"
         tags:
           label: Target Tags
           unknown: (depends on the data)
-      copy_all_row:
-        sources: Every field that no other rule reads
-        button: copy
-        value: Copies each field as it is
-        tags: (the same names)
       result:
         nothing: (no tag)
         missing: "(no tag: this feature has no {field})"
@@ -1569,9 +1563,8 @@ en:
         heading: "Rule {order}"
         heading_new: A New Rule
         empty: (no value yet)
-        value: Rule Definition
-        unquoted: "{key} isn't in quotes, so it's read as a field: the tag is named by the value of the field {key}. To name the tag {key}, write \"{key}\"."
-        fields: Click a field to add it to the Rule Definition.
+        value: Formula
+        fields: Click a field to add it to the Formula.
         test_source: Test Source
         test_reset: "Use feature {n}"
         test_reset_title: "Test the rule on the values of the feature shown in Sources (feature {n})"
@@ -1582,7 +1575,7 @@ en:
         close: Close
       tables:
         list_heading: Lookup Tables
-        list_about: "A lookup table gives a group of tags for each value of a field. A rule uses one like this: lookup(\"road_types\", road_type). Tables are shared: every dataset's rules can use them."
+        list_about: "A lookup table gives a group of tags for each value of a field. A rule uses one like this: lookup(\"road_types\", source.road_type). Tables are shared: every dataset's rules can use them."
         list:
           id: Table
           values: Values
@@ -1610,14 +1603,14 @@ en:
           other: "Add the {n} Values That Are Missing"
       help:
         value:
-          term: Rule Definition
-          help: "An expression that gives the rule's tags, as a map from each tag's key, in quotes, to its value: {\"surface\": SURFACE}, {\"highway\": \"footway\", \"footway\": \"sidewalk\"}. A value can be a field (SURFACE), text in quotes (\"footway\"), or a formula (string(round(double(width_ft) * 0.3048, 1))). A field with characters other than letters, digits and _ in its name is written like fields[\"addr:street\"]. Expressions are written in CEL, the Common Expression Language. Rules apply in order, so a later rule's tag replaces an earlier one's. A tag given null or \"\" is taken away, if an earlier rule gave it: {\"COST\": null}. If an expression fails for a feature (the feature doesn't have the field), the rule gives that feature no tags, and takes none away."
+          term: Formula
+          help: "A little bit of code that gives the rule's tags, as a map from each tag's key, in quotes, to its value: {\"surface\": source.SURFACE}, {\"highway\": \"footway\", \"footway\": \"sidewalk\"}. source holds the feature's fields. A value can be a field (source.SURFACE), text in quotes (\"footway\"), or a calculation (string(round(double(source.width_ft) * 0.3048, 1))). A field with characters other than letters, digits and _ in its name is written like source[\"addr:street\"]. The formula source by itself copies every field. Formulas are written in CEL, the Common Expression Language. Rules apply in order, so a later rule's tag replaces an earlier one's. A tag given null or \"\" is taken away, if an earlier rule gave it: {\"COST\": null}. If a formula fails for a feature (the feature doesn't have the field), the rule gives that feature no tags, and takes none away."
         condition:
           term: "? :"
-          help: "Gives tags only to some features: road_type == \"3\" ? {\"highway\": \"footway\", \"footway\": \"sidewalk\"} : {}. The map after ? is for the features where the condition is true, and the one after : for the others ({} gives no tags)."
+          help: "Gives tags only to some features: source.road_type == \"3\" ? {\"highway\": \"footway\", \"footway\": \"sidewalk\"} : {}. The map after ? is for the features where the condition is true, and the one after : for the others ({} gives no tags)."
         lookup:
           term: lookup()
-          help: "lookup(\"road_types\", road_type) gives the tags that a lookup table lists for the feature's road_type. To make a table of a field's values, use the table button beside the field in Source Fields."
+          help: "lookup(\"road_types\", source.road_type) gives the tags that a lookup table lists for the feature's road_type. To make a table of a field's values, use the table button beside the field in Source Fields."
     match:
       heading: Match
       about: "Compare the incoming data against what is already on the map, to tell what is new from what is already mapped. Lines will be tested along their length and cut into new or already mapped sections."
@@ -1625,7 +1618,7 @@ en:
         label: Enable matching (conflation)
         help: "When enabled, data from this dataset will be matched against data already on the base map."
       rules_heading: Rules
-      rules_instruction: "If the conditions on a row are met, the source and target are considered the same feature. Rule testing stops after any one rule matches."
+      rules_instruction: "If the conditions on a row are met, the source and its match candidate are considered the same feature. Rule testing stops after any one rule matches."
       no_rules: There are no match rules, so nothing will be matched (all incoming data will be considered new).
       summary:    # the line under Match in the flow chart
         off: "Off"
@@ -1636,10 +1629,10 @@ en:
       fields:
         source:
           label: Source
-        target:
-          label: Target
-        when:
-          label: Rule
+        candidate:
+          label: Candidate
+        formula:
+          label: Formula
         samedist:
           label: Same Distance (m)
         sameangle:
@@ -1648,17 +1641,17 @@ en:
           label: Overlap (%)
       help:
         sides:
-          term: Source, Target
-          help: "Which features the row is about: points, lines or areas. The source is a feature of this dataset, and the target is a feature already on the map."
+          term: Source, Candidate
+          help: "Which features the row is about: points, lines or areas. The source is a feature of this dataset, and the match candidate is a feature already on the map that it is compared with."
         rule:
-          term: Rule Definition
-          help: "Whether, by their tags, the two can be the same thing: an expression in CEL, the language of the Transform step's rules, that gives true or false. source is the source's tags (after the Transform step), and target is the target's: source.highway == \"footway\" && target.foot != \"no\". A tag a feature doesn't have is null. The schema's lists of values can be named, like target.highway in path_highway_values. With no rule definition, any tags will do."
+          term: Formula
+          help: "Whether the two can be the same thing: a formula in CEL, like the Transform step's, that gives true or false. tags is the source's tags (after the Transform step), source its source fields (before it), and candidate the match candidate's tags: tags.highway == \"footway\" && candidate.foot != \"no\". A tag or a field that a feature doesn't have is null. The schema's lists of values can be named, like candidate.highway in path_highway_values. With no formula, any tags will do."
         same:
           term: same()
-          help: "same(source.highway, target.highway): both have the tag, with the same value. A list of values (9;11;13) counts if one of them is the same. (source.highway == target.highway would also be true when neither has a highway.)"
+          help: "same(tags.highway, candidate.highway): both have the tag, with the same value. A list of values (9;11;13) counts if one of them is the same. (tags.highway == candidate.highway would also be true when neither has a highway.)"
         samekind:
           term: sameKind()
-          help: "sameKind(source, target): both are the same kind of thing, such as a footway or a cafe, as the presets say. A sidewalk and a crossing are both footways; a path is not."
+          help: "sameKind(tags, candidate): both are the same kind of thing, such as a footway or a cafe, as the presets say. A sidewalk and a crossing are both footways; a path is not."
         samedist:
           term: Same Distance
           help: "How far apart the two features may be, in meters. For a line, it is how far to the side."
@@ -1670,17 +1663,16 @@ en:
           help: "For areas, how much of their surface must overlap, in percent."
       rule:
         heading: "Rule {order}"
-        value: Rule Definition
-        placeholder: "same(source.highway, target.highway) && sameKind(source, target)"
+        value: Formula
+        placeholder: "same(tags.highway, candidate.highway) && sameKind(tags, candidate)"
         test_heading: Test Features
         source_tags: Source Tags
-        target_tags: Target Tags
+        candidate_tags: Candidate Tags
         reset_title: "Test the rule on feature {n} of the dataset, and a feature on the map near it that a rule says is the same thing"
-        no_target: No feature on the map near this one is the same thing, by the rules. Type a target's tags to test the rule on them.
+        no_candidate: No feature on the map near this one is the same thing, by the rules. Type a match candidate's tags to test the rule on them.
         result: Test Result
         holds: The rule says they can be the same thing.
         fails: The rule says they are not the same thing.
-        loose: "{name} by itself isn't a tag: write source.{name} or target.{name}."
     filter:
       heading: Filter
       about: "Choose which features of this dataset are shown on the map."

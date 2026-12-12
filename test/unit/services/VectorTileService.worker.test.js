@@ -85,7 +85,7 @@ describe('VectorTileService.worker listeners', () => {
         result({ id: 'p2', confidence: 0.9 }, point, 'place'),
         result({ id: 'p3', confidence: 0.9, operating_status: 'permanently_closed' }, point, 'place'),
         result({ id: 'p4' }, point, 'place')
-      ], xyz, { leaveOut: ['double(confidence) < 0.7', 'operating_status == "permanently_closed"'] });
+      ], xyz, { leaveOut: ['double(source.confidence) < 0.7', 'source.operating_status == "permanently_closed"'] });
       assert.deepEqual(prepared.map(p => p.stableID), ['p2', 'p4'], '(a condition that fails leaves nothing out)');
     });
   });

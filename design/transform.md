@@ -6,7 +6,8 @@ How a dataset's features get their OSM tags: the Transform stage of the dataset 
 screen's Transform step (`UiRapidDatasetTransform`).
 
 > **Status:** Agreed (Dec 10 2026), after a few rounds of discussion; steps 1 to 3 built Dec 10,
-> steps 4 to 6 Dec 11. All six steps are built.
+> steps 4 to 6 Dec 11. All six steps are built. Step 7 (Dec 12): every formula reads its values from
+> named maps, `source`, `tags` and `candidate`.
 > This doc collects what real data needs (Overture's three datasets, agency data, and a user's), and
 > where to take it: rows as source fields → f(x) → target tags, in CEL (for the mapping and for
 > conflation's conditions). What's built is in [Built so far](#built-so-far). The decisions are at the end.
@@ -38,37 +39,38 @@ That's enough for data that's already a table of OSM-shaped columns. It isn't fo
 
 **Step 1** (Dec 10): rows are expressions in CEL, and the Transform step shows what they give.
 
-A row is `{ order, value }`: `value` is its f(x), which gives a map of tags, whose keys name them:
-`{"surface": SURFACE}`, `{"highway": "footway", "footway": "sidewalk"}`. A `{ order, copyAll: true }`
-row copies every source field that no other row reads, as it is.
+A row is `{ order, value }`: `value` is its f(x), a formula that gives a map of tags, whose keys
+name them: `{"surface": source.SURFACE}`, `{"highway": "footway", "footway": "sidewalk"}`. The
+formula `source` copies every source field, as it is. (Some examples further on are from before
+step 7, when a field was a name by itself: `SURFACE` is now `source.SURFACE`.)
 
 Until Dec 11 a row could instead have a `target`, the one tag that its f(x)'s value went in. That
 made two kinds of rows, and a Target Tag field that was hard to explain, so every row now
-gives a map. A row with a `target` is read as a map of that one tag (`SURFACE` with target `surface`
-becomes `{"surface": SURFACE}`). A rule that gives one tag is a little longer to write, but the
+gives a map. (A row with a `target` was read as a map of that one tag until Dec 12, when the
+upgrades of Dec 10–12 formulas were dropped.) A rule that gives one tag is a little longer to write, but the
 seeds write it, and a rule's tags can still be known without running it: `Expression.keys` reads the
 quoted keys of the maps it can give, and `RapidDataDictionary.keysOf` adds the keys of the tables
 whose tags it gives. Two things to know when writing a map:
-- **A key needs quotes.** CEL reads `{name: …}` as a map keyed by the *field* `name`'s value; the
-  rule editor warns about it (`Expression.unquotedKeys`).
+- **A key needs quotes.** CEL reads `{name: …}` as a map keyed by the value of a name `name`, which
+  stands for nothing, so it's an error that says to quote it (`Expression.unquotedKeys`).
 - **A map gives all its tags or none.** If one of its values fails (`names.primary` where `names`
   has no `primary`), the row gives the feature no tags at all, so tags that come from unrelated
   fields are better in rows of their own.
 - **A tag given `null` or `""` is taken away**, if an earlier row gave it (Dec 11): after a
-  `copyAll` row, `{"COST": null}` leaves out the field `COST`. Rows apply in order, so this makes
+  row that copies every field, `{"COST": null}` leaves out the field `COST`. Rows apply in order, so this makes
   "a later row overrides an earlier one" cover taking a tag away too. Except where the feature
   doesn't have a field the row reads: then the row only gives the tags it has values for, so
-  `{"name": alt_name}` after a row that gave `name` keeps that `name` on features without
+  `{"name": source.alt_name}` after a row that gave `name` keeps that `name` on features without
   `alt_name` (`RapidTransformResult.removes`). The Transform step moves a row up or down with the
   arrows beside its ✕, since its place in the order now says more.
 `Expression` (`modules/lib/Expression.ts`) parses an expression once and evaluates it for each
 feature; `RapidDataDictionary` keeps its rows' expressions parsed, and applies them.
 
-- **A field is a variable** (`SURFACE`). A name that CEL doesn't allow is an entry of `fields`
-  (`fields["addr:street"]`). That includes the names of CEL's types and namespaces, which win over
-  a variable: a field named `type`, `list` or `int` has to be written `fields["type"]`.
+- **A field is a key of `source`** (`source.SURFACE`), or, if its name can't be a key in a path, in
+  brackets (`source["addr:street"]`, and CEL's reserved words: `source["in"]`). Until Dec 12 a field
+  was a variable by itself, and all of them were `fields` (see step 7).
 - **JSON text is read as JSON**, when a value starts with `{` or `[` and parses, once for each
-  feature, so `names.primary` works on Overture's features.
+  feature, so `source.names.primary` works on Overture's features.
 - **Values are given as the source has them.** A GeoJSON file's numbers are numbers, but every value
   of a vector tile feature is a string (`prepareVTFeatures` makes them strings, to hash them), so an
   expression that needs a number says so: `double(height)`. (The worker could keep the source's types
@@ -80,12 +82,15 @@ feature; `RapidDataDictionary` keeps its rows' expressions parsed, and applies t
   tags, which the Transform step shows as "no tag: this feature has no `footway`", not as an error.
 - **Rapid adds `round()`** so far. CEL has the rest that step 1 needs (`? :`, `in`, `size`,
   `join`, `lowerAscii`, `filter`, `map`, `double()`, `string()`).
-- **A mapping of before is read as rows of today:** `copy` becomes a map of the field's value
-  (`{"surface": SURFACE}`), `* → *` a `copyAll` row, `constant` a map of a string, and `ignore` no row. The `isID` row's field is kept as the
+- **A mapping of Rapid 3.0.0-pre.5 is read as rows of today:** `copy` becomes a map of the field's value
+  (`{"surface": source.SURFACE}`), `* → *` a row that copies every field (`source`), `constant` a map
+  of a string, and `ignore` no row. The `isID` row's field is kept as the
   mapping's `idField` (as Esri's layer's `objectIdField` is), for a dataset without an ID field of
   its own. The rows are saved in the new form.
-- **`copyAll` copies only the fields that no other row reads**, where `* → *` copied all of them.
-  With a row `{"highway": TYPE}`, the feature no longer also gets a `TYPE` tag.
+- **Copying every field copies all of them** (since Dec 12). From Dec 10 to 12 a `copyAll` row
+  copied only the fields that no other row read, so a row `{"highway": TYPE}` also kept `TYPE` off.
+  That made the copy row work unlike any other, and surprised Bryan, who hadn't known it. A later
+  row takes a copied field away instead: `{"TYPE": null}`.
 
 The Transform step (reworked Dec 11 from Bryan's wireframe, still a prototype) is three columns,
 left to right as the data goes:
@@ -153,8 +158,9 @@ a default for the values a table doesn't have.
 `highway in path_highway_values && foot != "no"`, in place of its `PropMatcher` conditions (`props`).
 See "A side's condition is CEL" in `conflation-system.md`.
 
-- **An expression is about fields or about tags** (`Expression`'s `map`): a condition's variables are
-  tags, and all of them are `tags` (`tags["addr:street"]`). Tags aren't read as JSON.
+- **An expression is about fields or about tags.** Until step 7 that was `Expression`'s `map`: a
+  condition's variables were tags, and all of them were `tags`. Now it's the maps it reads (`maps`).
+  Tags aren't read as JSON.
 - **A field or tag the feature doesn't have is `null`**, in both: `tunnel == null`, `foot != "no"`.
   (In step 1 it was an error.) The Transform step still says "this feature has no `footway`" where a
   row gives nothing because of one.
@@ -248,6 +254,35 @@ out) in 270 ms, 26,805 buildings in 460 ms, 19,161 road pieces in 850 ms. 3,484 
 Not done yet: access and oneway (Overture's `access_restrictions`, with conditions), street
 addresses, review of the category table, and conflation on by default for Overture (its rules are
 the defaults, and it's off, as for any dataset that a service provides).
+
+**Step 7** (Dec 12): one way to read values, in every step. Bryan asked for the source fields in a map,
+so a formula reads `source.Name`, and the copy rule could be plain CEL. A formula reads **named maps**,
+and nothing else by itself (`ExpressionMap`):
+- **`source`**: the feature's source fields, as its data has them (Clean, Transform, and every step after).
+- **`tags`**: its tags, after the Transform step (the steps after it).
+- **`candidate`**: the tags of the feature on the map that Match compares it with, its match
+  candidate (called `target` until later on Dec 12: the word also means a data mapping's tags).
+
+So a Match rule is `same(tags.highway, candidate.highway) && sameKind(tags, candidate)`, and it can
+read the source fields as well, which the help used to say it couldn't: `same(source.ROAD_NAME, candidate.name)`.
+- **A name by itself is an error** that says how to write it (`Unknown name SURFACE: write
+  source.SURFACE`), where it used to be a field. It took the place of the editors' warnings about a
+  name by itself and a key without quotes.
+- **The copy rule is a rule like the others**, the formula `source`. Its button puts it first. A
+  formula that reads `source` as a whole (`Expression.wholeMaps`) reads every field, which Source
+  Fields shows.
+- **Formulas saved from Dec 10 to 12 aren't read as they were.** They named fields by themselves,
+  and Match's `when` had `source` for the tags. The CEL formulas were a day or two old and only
+  Bryan had saved any, so there's no code to upgrade them: his were fixed by hand. What pre.5 saved
+  (`copy`/`constant` rows, `props`, `sameKeys`, `samePreset`) is still read.
+- **A Match rule's formula is saved as `formula`** (`ConflationRule.formula`), not `when`, whose
+  `source` meant the tags.
+- **Words:** the UI calls a rule's code its **formula**, as spreadsheets do (the f(x) button is
+  Excel's), where it said "Rule Definition".
+
+A key of a map that a formula reads by name, and that the feature doesn't have, is `null` (on a
+copy of the values, shared by the formulas that read only by name). A formula that reads a map as
+a whole gets the values as they are, so `"x" in source` is false when there's no `x`.
 
 ## What real data needs
 

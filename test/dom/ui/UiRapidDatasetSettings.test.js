@@ -17,13 +17,13 @@ describe('UiRapidDatasetSettings', () => {
   });
 
   const ANY_LINE = { geometry: 'line' };
-  const SAME_LINE = 'same(source.highway, target.highway) && sameKind(source, target)';
+  const SAME_LINE = 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)';
 
   // Settings like the ones a dataset starts with (see `conflationDefaults`)
   function defaults() {
     return {
       showMatched: false,
-      rules: [{ source: { geometry: 'line' }, target: { geometry: 'line' }, when: SAME_LINE, sameDist: 3, sameAngle: 30 }],
+      rules: [{ source: { geometry: 'line' }, candidate: { geometry: 'line' }, formula: SAME_LINE, sameDist: 3, sameAngle: 30 }],
       joinEnds: true,
       joinCrossings: true
     };
@@ -36,7 +36,7 @@ describe('UiRapidDatasetSettings', () => {
       custom: true,
       conflated: true,
       conflation: defaults(),
-      dictionary: { transforms: [{ order: 0, value: '{"highway": highway}' }] },
+      dictionary: { transforms: [{ order: 0, value: '{"highway": source.highway}' }] },
       color: '#da26d3',
       sourceUrl: 'https://example.com/test.geojson',
       thumbnailUrl: '',
@@ -66,19 +66,19 @@ describe('UiRapidDatasetSettings', () => {
       assert.deepEqual(info.rules, ds.conflation.rules);
     });
 
-    it('reads a rule of before as one condition, and gives it back that way', () => {
+    it('reads a rule of Rapid 3.0.0-pre.5 as one formula, and gives it back that way', () => {
       const ds = dataset();
       ds.conflation.rules = [{
         source: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }, { key: 'tunnel', op: '!exists' }] },
-        target: { geometry: 'line', when: 'foot != "no"' },
+        candidate: { geometry: 'line', props: [{ key: 'foot', op: '!=', value: 'no' }] },
         sameKeys: ['highway'], samePreset: true, sameDist: 3
       }];
       context.systems.conflation = { environment: Rapid.Expression.environment({ constants: new Map([['path_highway_values', ['path', 'footway']]]) }) };
       try {
         const Match = step(Rapid.UiRapidDatasetMatch, ds);
-        const when = 'source.highway in path_highway_values && source.tunnel == null && target.foot != "no" && same(source.highway, target.highway) && sameKind(source, target)';
-        assert.strictEqual(Match.RulesTable.rows[0].when, when);
-        assert.deepEqual(Match.check().rules, [{ source: ANY_LINE, target: ANY_LINE, when: when, sameDist: 3 }]);
+        const formula = 'tags.highway in path_highway_values && tags.tunnel == null && candidate.foot != "no" && same(tags.highway, candidate.highway) && sameKind(tags, candidate)';
+        assert.strictEqual(Match.RulesTable.rows[0].formula, formula);
+        assert.deepEqual(Match.check().rules, [{ source: ANY_LINE, candidate: ANY_LINE, formula: formula, sameDist: 3 }]);
       } finally {
         delete context.systems.conflation;
       }
@@ -87,14 +87,14 @@ describe('UiRapidDatasetSettings', () => {
     it('marks what can\'t be read, and isn\'t ok until it\'s fixed', () => {
       const Match = step(Rapid.UiRapidDatasetMatch);
       const row = Match.RulesTable.rows[0];
-      row.when = 'source.highway ==';
+      row.formula = 'tags.highway ==';
       row.sameDist = 'near';
 
       assert.isFalse(Match.check().isOk);
-      assert.sameMembers([...row.invalid], ['when', 'sameDist']);
+      assert.sameMembers([...row.invalid], ['formula', 'sameDist']);
       assert.isFalse(Match.status().isOk);
 
-      row.when = 'source.highway == "footway"';
+      row.formula = 'tags.highway == "footway"';
       row.sameDist = '5';
       assert.isTrue(Match.check().isOk);
       assert.isTrue(Match.status().isOk);
@@ -102,28 +102,28 @@ describe('UiRapidDatasetSettings', () => {
 
     it('has no condition left when the text is cleared', () => {
       const Match = step(Rapid.UiRapidDatasetMatch);
-      Match.RulesTable.rows[0].when = '  ';
+      Match.RulesTable.rows[0].formula = '  ';
 
       const info = Match.check();
       assert.isTrue(info.isOk);
-      assert.notProperty(info.rules[0], 'when');
+      assert.notProperty(info.rules[0], 'formula');
     });
 
     it('only gives back the rows that are valid', () => {
       const ds = dataset();
       ds.conflation.rules = [
-        { source: ANY_LINE, target: ANY_LINE, sameDist: 3 },
-        { source: ANY_LINE, target: ANY_LINE, sameDist: 3 },
-        { source: ANY_LINE, target: ANY_LINE, when: SAME_LINE, sameDist: 3 }
+        { source: ANY_LINE, candidate: ANY_LINE, sameDist: 3 },
+        { source: ANY_LINE, candidate: ANY_LINE, sameDist: 3 },
+        { source: ANY_LINE, candidate: ANY_LINE, formula: SAME_LINE, sameDist: 3 }
       ];
       const Match = step(Rapid.UiRapidDatasetMatch, ds);
       const rows = Match.RulesTable.rows;
-      rows[0].when = 'source.highway == "footway" &&';
+      rows[0].formula = 'tags.highway == "footway" &&';
       rows[1].source = 'squiggle';
 
       const info = Match.check();
       assert.isFalse(info.isOk);
-      assert.sameMembers([...rows[0].invalid], ['when']);
+      assert.sameMembers([...rows[0].invalid], ['formula']);
       assert.sameMembers([...rows[1].invalid], ['source']);
       assert.isEmpty(rows[2].invalid);
       assert.deepEqual(info.rules, [ds.conflation.rules[2]]);
@@ -159,19 +159,19 @@ describe('UiRapidDatasetSettings', () => {
         $container.select('.rule-row .transform-fx').node().dispatchEvent(new Event('click'));
         assert.isTrue(Match.RuleEditor.isShown);
         const textarea = $modals.select('.rule-expression').node();
-        textarea.value = 'target.highway == "steps"';
+        textarea.value = 'candidate.highway == "steps"';
         textarea.dispatchEvent(new Event('input'));
         $modals.select('.ok-button').node().dispatchEvent(new Event('click'));
         assert.isFalse(Match.RuleEditor.isShown);
-        assert.strictEqual(Match.check().rules[0].when, 'target.highway == "steps"');
-        assert.strictEqual($container.select('.rule-row .transform-fx').attr('title'), 'target.highway == "steps"');
+        assert.strictEqual(Match.check().rules[0].formula, 'candidate.highway == "steps"');
+        assert.strictEqual($container.select('.rule-row .transform-fx').attr('title'), 'candidate.highway == "steps"');
 
         $container.select('.rule-action-trash').node().dispatchEvent(new Event('click'));
         assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 0);
 
         // A row moves up or down, by click or by keyboard (rules are tried in order)
         $container.select('.rules-restore-defaults').node().click();
-        const conditions = () => Match.check().rules.map(rule => rule.when ?? '');
+        const conditions = () => Match.check().rules.map(rule => rule.formula ?? '');
         const before = conditions();
         $container.selectAll('.rule-row .rapid-row-move-down').nodes()[0].dispatchEvent(new Event('click'));
         assert.deepEqual(conditions(), [before[1], before[0], ...before.slice(2)]);
@@ -198,9 +198,9 @@ describe('UiRapidDatasetSettings', () => {
         context.systems.conflation = {
           environment: Rapid.Expression.environment({ sameKind: () => true }),
           cachedResult: () => ({ candidates: [] }),
-          testRule: (when, source, target) => {
-            results.push([when, source, target]);
-            return { error: null, holds: source.tags.highway === target.tags.highway, parts: [{ text: 'a', holds: true }, { text: 'b', holds: false }] };
+          testRule: (formula, source, candidate) => {
+            results.push([formula, source, candidate]);
+            return { error: null, holds: source.tags.highway === candidate.tags.highway, parts: [{ text: 'a', holds: true }, { text: 'b', holds: false }] };
           }
         };
         try {
@@ -208,16 +208,16 @@ describe('UiRapidDatasetSettings', () => {
           $container.call(Match.render);
           $container.select('.rule-row .transform-fx').node().dispatchEvent(new Event('click'));
 
-          // The source's tags are the feature's after the data mapping; there's no target yet
+          // The source's tags are the feature's after the data mapping; there's no candidate yet
           assert.strictEqual($modals.select('.match-source-tags').property('value'), 'highway=footway');
-          assert.strictEqual($modals.select('.match-target-tags').property('value'), '');
-          assert.isFalse($modals.select('.match-target-note').classed('hide'));
-          assert.strictEqual($modals.select('.match-result').text(), '', 'nothing to test without a target');
+          assert.strictEqual($modals.select('.match-candidate-tags').property('value'), '');
+          assert.isFalse($modals.select('.match-candidate-note').classed('hide'));
+          assert.strictEqual($modals.select('.match-result').text(), '', 'nothing to test without a candidate');
 
-          const targetTags = $modals.select('.match-target-tags').node();
-          targetTags.value = 'highway=footway\nfootway=sidewalk';
-          targetTags.dispatchEvent(new Event('input'));
-          assert.deepEqual(results.at(-1), [SAME_LINE, { tags: { highway: 'footway' }, geometry: 'line' }, { tags: { highway: 'footway', footway: 'sidewalk' }, geometry: 'line' }]);
+          const candidateTags = $modals.select('.match-candidate-tags').node();
+          candidateTags.value = 'highway=footway\nfootway=sidewalk';
+          candidateTags.dispatchEvent(new Event('input'));
+          assert.deepEqual(results.at(-1), [SAME_LINE, { fields: { highway: 'footway' }, tags: { highway: 'footway' }, geometry: 'line' }, { tags: { highway: 'footway', footway: 'sidewalk' }, geometry: 'line' }]);
           assert.isTrue($modals.select('.match-result').classed('holds'));
           assert.deepEqual($modals.selectAll('.match-part').nodes().map(node => node.className), ['match-part holds', 'match-part fails']);
 
@@ -225,11 +225,12 @@ describe('UiRapidDatasetSettings', () => {
           $modals.select('.transform-sample-next').node().dispatchEvent(new Event('click'));
           assert.strictEqual($modals.select('.match-source-tags').property('value'), 'highway=path');
 
-          // A name by itself isn't a tag
+          // A name by itself is nothing: the error says how to write it
           const textarea = $modals.select('.rule-expression').node();
           textarea.value = 'highway == "footway"';
           textarea.dispatchEvent(new Event('input'));
-          assert.isFalse($modals.select('.rule-warning').classed('hide'));
+          assert.isFalse($modals.select('.rule-error').classed('hide'));
+          assert.match($modals.select('.rule-error').text(), /tags\.highway/);
           Match.RuleEditor.close();
         } finally {
           delete context.systems.spatial;
@@ -410,7 +411,7 @@ describe('UiRapidDatasetSettings', () => {
     });
 
     it('takes conditions that leave features out, and says how many of the loaded features each would', () => {
-      const ds = dataset({ spatialID: 'test', clean: { mergeMeters: 0, minLineMeters: 0, minAreaMeters: 0, leaveOut: ['status == "retired"'] } });
+      const ds = dataset({ spatialID: 'test', clean: { mergeMeters: 0, minLineMeters: 0, minAreaMeters: 0, leaveOut: ['source.status == "retired"'] } });
       context.systems.spatial = { getAllItems: () => [{ properties: { status: 'retired' } }, { properties: { status: 'active' } }, { properties: {} }] };
       try {
         const Clean = step(Rapid.UiRapidDatasetClean, ds);
@@ -418,22 +419,26 @@ describe('UiRapidDatasetSettings', () => {
         $container.call(Clean.render);
         assert.isFalse(Clean.status().isOff);
         assert.match(Clean.status().summary, /drops/);
-        assert.strictEqual($container.select('.leaveout-condition').property('value'), 'status == "retired"');
+        assert.strictEqual($container.select('.leaveout-condition').property('value'), 'source.status == "retired"');
         assert.match($container.select('.leaveout-count').text(), /leave_out\.count/);
 
         $container.select('.leaveout-add').node().dispatchEvent(new Event('click'));
         const textarea = $container.selectAll('.leaveout-condition').nodes()[1];
-        textarea.value = 'status ==';
+        textarea.value = 'source.status ==';
         textarea.dispatchEvent(new Event('change'));
         assert.isFalse(Clean.check().isOk);
         assert.isTrue(textarea.classList.contains('invalid'));
 
-        textarea.value = ' status == "active" ';
+        textarea.value = 'status == "active"';
         textarea.dispatchEvent(new Event('change'));
-        assert.deepEqual(Clean.check().clean.leaveOut, ['status == "retired"', 'status == "active"']);
+        assert.isFalse(Clean.check().isOk, 'a field by itself is nothing');
+
+        textarea.value = ' source.status == "active" ';
+        textarea.dispatchEvent(new Event('change'));
+        assert.deepEqual(Clean.check().clean.leaveOut, ['source.status == "retired"', 'source.status == "active"']);
 
         $container.select('.leaveout-action-trash').node().dispatchEvent(new Event('click'));
-        assert.deepEqual(Clean.check().clean.leaveOut, ['status == "active"']);
+        assert.deepEqual(Clean.check().clean.leaveOut, ['source.status == "active"']);
       } finally {
         delete context.systems.spatial;
       }
@@ -481,9 +486,9 @@ describe('UiRapidDatasetSettings', () => {
 
         $container.select('.leaveout-add').node().dispatchEvent(new Event('click'));
         const textarea = $container.select('.leaveout-condition').node();
-        textarea.value = 'double(confidence) < 0.7';
+        textarea.value = 'double(source.confidence) < 0.7';
         textarea.dispatchEvent(new Event('change'));
-        assert.deepEqual(Clean.check().clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: ['double(confidence) < 0.7'], cutAt: [] });
+        assert.deepEqual(Clean.check().clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: ['double(source.confidence) < 0.7'], cutAt: [] });
         assert.isFalse(Clean.status().isOff);
       } finally {
         context.services = services;
@@ -538,10 +543,10 @@ describe('UiRapidDatasetSettings', () => {
     it('gives the transforms back in order, without the rows that aren\'t filled in', () => {
       const ds = dataset();
       ds.dictionary.transforms = [
-        { order: 5, value: '{"b": b}' },
+        { order: 5, value: '{"b": source.b}' },
         { order: 2, value: ' {"highway": "footway"} ' },
         { order: 3, value: ' ' },
-        { order: 4, copyAll: true }
+        { order: 4, value: 'source' }
       ];
       const info = step(Rapid.UiRapidDatasetTransform, ds).check();
 
@@ -549,8 +554,8 @@ describe('UiRapidDatasetSettings', () => {
       assert.isFalse(info.isDefault);
       assert.deepEqual(info.transforms, [
         { order: 0, value: '{"highway": "footway"}' },
-        { order: 2, copyAll: true },
-        { order: 3, value: '{"b": b}' }
+        { order: 2, value: 'source' },
+        { order: 3, value: '{"b": source.b}' }
       ]);
       assert.deepEqual(ds.dictionary.transforms.map(row => row.order), [5, 2, 3, 4]);   // the dataset's own aren't touched
     });
@@ -570,9 +575,9 @@ describe('UiRapidDatasetSettings', () => {
     it('shows the fields each rule reads, the tags it gives, and the tags that the rules give the feature in Preview', () => {
       const ds = dataset();
       ds.dictionary.transforms = [
-        { order: 0, value: 'road_type == "3" ? {"highway": "footway", "footway": "sidewalk"} : {}' },
-        { order: 1, value: '{"addr:street": fields["addr:street"]}' },
-        { order: 2, value: '{"width": width}' },
+        { order: 0, value: 'source.road_type == "3" ? {"highway": "footway", "footway": "sidewalk"} : {}' },
+        { order: 1, value: '{"addr:street": source["addr:street"]}' },
+        { order: 2, value: '{"width": source.width}' },
         { order: 3, value: '{"highway": "path"}' }
       ];
       withFeatures([{ road_type: '3', 'addr:street': 'Main St' }, { road_type: '1', 'addr:street': 'Pine St', width: 2 }], () => {
@@ -620,7 +625,7 @@ describe('UiRapidDatasetSettings', () => {
 
     it('lists the fields of the loaded data as a tree, which opens into JSON, and adds a rule for one', () => {
       const ds = dataset();
-      ds.dictionary.transforms = [{ order: 0, value: '{"name": names.primary}' }];
+      ds.dictionary.transforms = [{ order: 0, value: '{"name": source.names.primary}' }];
       withFeatures([{ 'addr:street': 'Main St', names: '{"primary":"A","common":{"en-US":"B"}}' }, { names: '{"primary":"C"}' }], () => {
         const Transform = rendered(ds);
 
@@ -638,10 +643,10 @@ describe('UiRapidDatasetSettings', () => {
           ['common', 'Missing en translation: rapid_dataset_settings.transform.sources.group']
         ]);
         assert.deepEqual($container.selectAll('.sources-tree .tree-row').data().map(d => [d.path, d.count]),
-          [['fields["addr:street"]', 1], ['names', 2], ['names.primary', 2], ['names.common', 1]]);
+          [['source["addr:street"]', 1], ['source.names', 2], ['source.names.primary', 2], ['source.names.common', 1]]);
 
         click(treeRow('addr:street'), '.sources-action-add');
-        assert.deepEqual(Transform.check().transforms[1], { order: 1, value: '{"addr:street": fields["addr:street"]}' });
+        assert.deepEqual(Transform.check().transforms[1], { order: 1, value: '{"addr:street": source["addr:street"]}' });
         assert.strictEqual(treeRow('addr:street').select('.tree-used').text(), '1');
       });
     });
@@ -660,27 +665,29 @@ describe('UiRapidDatasetSettings', () => {
         const textarea = $modals.select('.rule-expression').node();
         const editorRow = (key) => $modals.selectAll('.rule-fields .tree-row').filter(d => d.label === key);
         click(editorRow('addr:street'), '.tree-name');
-        assert.strictEqual(textarea.value, 'fields["addr:street"]', 'a field, put in where the cursor is');
+        assert.strictEqual(textarea.value, 'source["addr:street"]', 'a field, put in where the cursor is');
         assert.isTrue(editorRow('addr:street').classed('related'), 'the fields the rule reads are marked');
         assert.isFalse(editorRow('SURFACE').classed('related'));
 
-        textarea.value = 'SURFACE ==';
+        textarea.value = 'source.SURFACE ==';
         textarea.dispatchEvent(new Event('input'));
         assert.isTrue($modals.select('.rule-expression').classed('invalid'));
         assert.isFalse($modals.select('.rule-error').classed('hide'));
 
-        textarea.value = 'SURFACE == "paved" ? "asphalt" : ""';
+        textarea.value = '{"surface": SURFACE}';
+        textarea.dispatchEvent(new Event('input'));
+        assert.match($modals.select('.rule-error').text(), /source\.SURFACE/, 'a field by itself is nothing: the error says how to write it');
+
+        textarea.value = 'source.SURFACE == "paved" ? "asphalt" : ""';
         textarea.dispatchEvent(new Event('input'));
         assert.match($modals.select('.rule-result').text(), /not a map/, 'a value needs a key');
 
-        textarea.value = '{surface: SURFACE == "paved" ? "asphalt" : ""}';
+        textarea.value = '{surface: source.SURFACE == "paved" ? "asphalt" : ""}';
         textarea.dispatchEvent(new Event('input'));
-        assert.isFalse($modals.select('.rule-warning').classed('hide'), 'a key that isn\'t in quotes is a field');
-        assert.match($modals.select('.rule-warning').text(), /rule\.unquoted/);
+        assert.match($modals.select('.rule-error').text(), /in quotes/, 'a key that isn\'t in quotes');
 
-        textarea.value = '{"surface": SURFACE == "paved" ? "asphalt" : ""}';
+        textarea.value = '{"surface": source.SURFACE == "paved" ? "asphalt" : ""}';
         textarea.dispatchEvent(new Event('input'));
-        assert.isTrue($modals.select('.rule-warning').classed('hide'));
         assert.strictEqual($modals.select('.rule-result').text(), 'surface=asphalt');
         assert.isTrue($modals.select('.rule-error').classed('hide'));
 
@@ -705,7 +712,7 @@ describe('UiRapidDatasetSettings', () => {
         click($modals, '.ok-button');
         assert.isFalse(Transform.RuleEditor.isShown);
         assert.isTrue($modals.selectAll('.rule-locked').empty() || $modals.select('.rule-locked').classed('hide'));
-        assert.deepEqual(Transform.check().transforms, [{ order: 0, value: '{"surface": SURFACE == "paved" ? "asphalt" : ""}' }]);
+        assert.deepEqual(Transform.check().transforms, [{ order: 0, value: '{"surface": source.SURFACE == "paved" ? "asphalt" : ""}' }]);
         assert.deepEqual(texts($container, '.preview-tag'), ['surface=asphalt']);
 
         // Cancel leaves the rule as it was
@@ -714,7 +721,7 @@ describe('UiRapidDatasetSettings', () => {
         again.value = 'x';
         again.dispatchEvent(new Event('input'));
         click($modals, '.cancel-button');
-        assert.strictEqual(Transform.check().transforms[0].value, '{"surface": SURFACE == "paved" ? "asphalt" : ""}');
+        assert.strictEqual(Transform.check().transforms[0].value, '{"surface": source.SURFACE == "paved" ? "asphalt" : ""}');
       });
     });
 
@@ -728,7 +735,7 @@ describe('UiRapidDatasetSettings', () => {
         assert.isTrue(Transform.TableEditor.isShown);
 
         const info = Transform.check();
-        assert.deepEqual(info.transforms, [{ order: 0, value: 'lookup("road_type", road_type)' }]);
+        assert.deepEqual(info.transforms, [{ order: 0, value: 'lookup("road_type", source.road_type)' }]);
         assert.deepEqual(info.tables.map(table => table.toJSON()), [{ id: 'road_type', rows: { 3: {}, 5: {} } }]);
         assert.deepEqual(texts($container, '.tables-row .tables-id'), ['road_type']);
 
@@ -747,7 +754,7 @@ describe('UiRapidDatasetSettings', () => {
         const name = $modals.select('.table-name').node();
         name.value = 'road_types';
         name.dispatchEvent(new Event('change'));
-        assert.deepEqual(Transform.check().transforms, [{ order: 0, value: 'lookup("road_types", road_type)' }]);
+        assert.deepEqual(Transform.check().transforms, [{ order: 0, value: 'lookup("road_types", source.road_type)' }]);
         assert.deepEqual(Transform.check().tables.map(table => table.id), ['road_types']);
         assert.deepEqual(values(), [['3', '2'], ['5', '1']]);
         assert.deepEqual(texts($container, '.tables-row .tables-id'), ['road_types']);
@@ -756,7 +763,7 @@ describe('UiRapidDatasetSettings', () => {
 
     it('keeps tags that can\'t be read as typed, and isn\'t OK until they can', () => {
       const ds = dataset();
-      ds.dictionary.transforms = [{ order: 0, value: 'lookup("t", a)' }];
+      ds.dictionary.transforms = [{ order: 0, value: 'lookup("t", source.a)' }];
       withFeatures([{ a: '1' }], () => {
         const Transform = rendered(ds);
 
@@ -789,7 +796,7 @@ describe('UiRapidDatasetSettings', () => {
       context.systems.rapid = { tables: new Map([['road_types', roadTypes]]), catalog: new Map([['other', other]]), isUserTable: () => true };
       try {
         const ds = dataset();
-        ds.dictionary.transforms = [{ order: 0, value: 'lookup("road_types", road_type)' }];
+        ds.dictionary.transforms = [{ order: 0, value: 'lookup("road_types", source.road_type)' }];
         withFeatures([{ road_type: '3' }, { road_type: '7' }, { road_type: '8' }], () => {
           const Transform = rendered(ds);
 
@@ -830,20 +837,24 @@ describe('UiRapidDatasetSettings', () => {
       }
     });
 
-    it('adds a rule that copies the rest, first', () => {
-      const Transform = rendered(dataset());
+    it('adds a rule that copies every field, first, which is a rule like the others', () => {
+      withFeatures([{ highway: 'footway', width: 2 }], () => {
+        const Transform = rendered(dataset());
 
-      click($container, '.transform-add-copyall');
-      assert.deepEqual(Transform.check().transforms, [{ order: 0, copyAll: true }, { order: 1, value: '{"highway": highway}' }]);
-      assert.isTrue($container.select('.transform-add-copyall').classed('hide'));
-      assert.isTrue($container.select('.transform-row').classed('copyall'));
-      assert.isTrue($container.select('.transform-fx').property('disabled'));
+        click($container, '.transform-add-copyall');
+        assert.deepEqual(Transform.check().transforms, [{ order: 0, value: 'source' }, { order: 1, value: '{"highway": source.highway}' }]);
+        assert.isTrue($container.select('.transform-add-copyall').classed('hide'));
+        assert.isTrue($container.select('.transform-row').classed('copyall'));
+        assert.isFalse($container.select('.transform-fx').property('disabled'));
+        assert.deepEqual(texts($container, '.transform-row .transform-sources'), ['Missing en translation: rapid_dataset_settings.transform.fields.sources.every', 'highway']);
+        assert.deepEqual(texts($container, '.sources-tree .tree-used'), ['0, 1', '0'], 'it reads every field');
+      });
     });
 
     it('moves a rule up or down, so that it applies before or after the others', () => {
       const ds = dataset();
       ds.dictionary.transforms = [
-        { order: 0, copyAll: true },
+        { order: 0, value: 'source' },
         { order: 1, value: '{"COST": null}' },
         { order: 2, value: '{"highway": "footway"}' }
       ];
@@ -857,7 +868,7 @@ describe('UiRapidDatasetSettings', () => {
         click(rows().filter((d, i) => i === 0), '.rapid-row-move-down');
         assert.deepEqual(Transform.check().transforms, [
           { order: 0, value: '{"COST": null}' },
-          { order: 1, copyAll: true },
+          { order: 1, value: 'source' },
           { order: 2, value: '{"highway": "footway"}' }
         ]);
         assert.deepEqual(texts($container, '.transform-row .transform-order'), ['0', '1', '2']);
@@ -865,7 +876,7 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual(texts($container, '.preview-tag-key'), ['COST', 'CARD', 'highway'], 'copied after it was taken away');
 
         click(rows().filter((d, i) => i === 2), '.rapid-row-move-up');
-        assert.deepEqual(Transform.check().transforms.map(row => row.value ?? 'copy'), ['{"COST": null}', '{"highway": "footway"}', 'copy']);
+        assert.deepEqual(Transform.check().transforms.map(row => row.value), ['{"COST": null}', '{"highway": "footway"}', 'source']);
       });
     });
 
@@ -934,9 +945,9 @@ describe('UiRapidDatasetSettings', () => {
         const Transform = rendered(dataset({ dictionary: null }));
         click($container, '.transform-create-each');
         assert.deepEqual(Transform.check().transforms, [
-          { order: 0, value: '{"SURFACE": SURFACE}' },
-          { order: 1, value: '{"addr:street": fields["addr:street"]}' },
-          { order: 2, value: '{"names": names}' }
+          { order: 0, value: '{"SURFACE": source.SURFACE}' },
+          { order: 1, value: '{"addr:street": source["addr:street"]}' },
+          { order: 2, value: '{"names": source.names}' }
         ]);
       });
     });
@@ -950,7 +961,7 @@ describe('UiRapidDatasetSettings', () => {
       assert.isTrue($container.select('.tables-add').classed('hide'));
 
       click($container, '.transform-fx');
-      assert.strictEqual($modals.select('.rule-expression').property('value'), '{"highway": highway}');
+      assert.strictEqual($modals.select('.rule-expression').property('value'), '{"highway": source.highway}');
       assert.isTrue($modals.select('.rule-expression').property('disabled'));
       assert.isTrue($modals.select('.ok-button').classed('hide'));
       assert.isFalse($modals.select('.rule-locked').classed('hide'));
@@ -1120,7 +1131,7 @@ describe('UiRapidDatasetSettings', () => {
       const ds = dataset();
       const Settings = screenFor(ds);
 
-      Settings.Match.RulesTable.rows[0].when = 'target.highway ==';
+      Settings.Match.RulesTable.rows[0].formula = 'candidate.highway ==';
       Settings.render();
       assert.isTrue($container.select('.flow-step-match').classed('invalid'));
       assert.isTrue($container.select('.ok-button').classed('disabled'));
@@ -1128,8 +1139,8 @@ describe('UiRapidDatasetSettings', () => {
       assert.strictEqual(Settings.step, 'transform');
       $container.select('.ok-button').node().click();
       assert.strictEqual(Settings.step, 'match');
-      assert.isTrue($container.select('.rule-row .field-when').classed('invalid'));
-      assert.strictEqual(ds.conflation.rules[0].when, SAME_LINE);   // nothing was saved
+      assert.isTrue($container.select('.rule-row .field-formula').classed('invalid'));
+      assert.strictEqual(ds.conflation.rules[0].formula, SAME_LINE);   // nothing was saved
     });
 
     it('saves the lookup tables that were changed, and deletes the ones deleted, on OK', () => {
@@ -1147,7 +1158,7 @@ describe('UiRapidDatasetSettings', () => {
       try {
         const ds = dataset({ getThumbnail: () => '', clean: {}, loadState: 'none' });
         ds.dictionary = new Rapid.RapidDataDictionary(context);
-        ds.dictionary.transforms = [{ order: 0, value: 'lookup("t", a)' }];
+        ds.dictionary.transforms = [{ order: 0, value: 'lookup("t", source.a)' }];
         const Settings = screenFor(ds);
 
         const $t = $container.selectAll('.tables-row').filter(d => d === 't');
@@ -1166,7 +1177,7 @@ describe('UiRapidDatasetSettings', () => {
         Settings._clickedOk();
         assert.deepEqual(saved.map(table => table.toJSON()), [{ id: 't', rows: { x: { highway: 'path' } } }]);
         assert.deepEqual(deleted, ['mine']);
-        assert.deepEqual(ds.dictionary.toJSON().transforms, [{ order: 0, value: 'lookup("t", a)' }]);
+        assert.deepEqual(ds.dictionary.toJSON().transforms, [{ order: 0, value: 'lookup("t", source.a)' }]);
       } finally {
         delete context.systems.rapid;
         delete context.systems.gfx;

@@ -43,7 +43,12 @@ CEL conditions (`CleanSettings.leaveOut`), also for vector tile sources, in the 
 Clean cuts lines by stretch (`cutAt`, pieces `<id>@a-b`), a vector tile line once complete. Step 6 (Dec 11):
 Overture's mappings (`OvertureService` `MAPPINGS`, tables in `rapid_datasets.json5`), shown in the
 Rapid inspector with accept (waits until complete); `UiOvertureInspector` removed. All six steps of
-transform.md are built. Open: review the place category table, access/oneway, street addresses.
+transform.md are built. Step 7 (Dec 12): every formula reads named maps, `source` (fields), `tags`
+(after Transform) and `candidate` (Match's OSM feature, its match candidate; was `target`); a name by itself is an error, the copy rule is
+the formula `source` (copies every field), and a Match rule's formula is `ConflationRule.formula`.
+CEL formulas saved before Dec 12 aren't upgraded (only Bryan had any); pre.5's mappings and rules
+still are. The UI says "Formula" for a rule's code. Open: review the place category table,
+access/oneway, street addresses, a pass over CEL's string functions.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design

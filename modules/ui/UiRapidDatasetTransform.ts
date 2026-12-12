@@ -178,11 +178,6 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         row.uuid = crypto.randomUUID().slice(0, 8);
       }
 
-      if (row.copyAll) {
-        transforms.push({ order: row.order, copyAll: true });
-        continue;
-      }
-
       const value = row.value?.trim();
       if (!value) continue;
       if (this._dict.expression(value).error) {
@@ -192,7 +187,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     }
 
     // Is this a "default" data dictionary (one that copies source attributes directly to target tags)?
-    const isDefault = (transforms.length === 1 && !!transforms[0].copyAll);
+    const isDefault = (transforms.length === 1 && RapidDataDictionary.isCopy(transforms[0]));
 
     return {
       isOk: isOk && this.TableEditor.isOk,
@@ -363,14 +358,14 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
 
   /**
-   * Returns which rules read each source field.
+   * Returns which rules read each source field by name (see `_readAll` for those that read them all).
    * @return The orders of the rules that read each field, by the field
    */
   protected _readBy(): Map<string, number[]> {
     const readBy = new Map<string, number[]>();
     for (const row of this._transforms) {
       const value = row.value?.trim();
-      if (row.copyAll || !value) continue;
+      if (!value) continue;
       for (const field of this._dict.expression(value).fields) {
         const orders = readBy.get(field) ?? [];
         orders.push(row.order ?? 0);
@@ -378,6 +373,32 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       }
     }
     return readBy;
+  }
+
+
+  /**
+   * Returns which rules read every source field: those that read the whole of `source`, like the
+   * rule that copies every field (`source`).
+   * @return The orders of the rules
+   */
+  protected _readAll(): number[] {
+    const orders: number[] = [];
+    for (const row of this._transforms) {
+      const value = row.value?.trim();
+      if (value && this._readsAll(value)) orders.push(row.order ?? 0);
+    }
+    return orders;
+  }
+
+
+  /**
+   * Returns `true` if a rule's formula reads every source field (the whole of `source`).
+   * @param  value - The formula
+   * @return `true` if it does
+   */
+  protected _readsAll(value: string): boolean {
+    const expr = this._dict.expression(value);
+    return !expr.error && expr.wholeMaps.has('source');
   }
 
 
@@ -406,7 +427,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       loadState: this._loadState(),
       sampleIndex: this._sampleIndex,
       readBy: this._readBy(),
-      hasCopyAll: this._transforms.some(row => row.copyAll),
+      readAll: this._readAll(),
       actions: 'rules',
       isLocked: isLocked
     };
@@ -617,8 +638,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         .attr('class', 'minor transform-add-copyall')
         .on('click', (e: PointerEvent) => {
           (e?.currentTarget as HTMLElement | undefined)?.blur();
-          if (this._transforms.some(row => row.copyAll)) return;
-          this._transforms.unshift({ order: -1, copyAll: true });   // (first, so the other rules override what it copies)
+          if (this._transforms.some(row => RapidDataDictionary.isCopy(row))) return;
+          this._transforms.unshift({ order: -1, value: 'source' });   // (first, so the other rules override what it copies)
           this.emit('change');
         });
 
@@ -649,7 +670,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     $table.selectAll('tfoot .transform-add-more')
       .text(l10n.t(`${prefix}.add_more`));
     $table.selectAll('tfoot .transform-add-copyall')
-      .classed('hide', transforms.some(row => row.copyAll))
+      .classed('hide', transforms.some(row => RapidDataDictionary.isCopy(row)))
       .text(l10n.t(`${prefix}.add_copy_all`));
     $table.selectAll('tfoot .transform-remove-all')
       .classed('hide', !hasRules)
@@ -688,7 +709,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .attr('class', 'transform-fx')
       .on('click', (e: PointerEvent, d: PartialDataTransform) => {
         (e?.currentTarget as HTMLElement | undefined)?.blur();
-        if (!d.copyAll) this._openRule(d.uuid!);
+        this._openRule(d.uuid!);
       })
       .append('span')
       .attr('class', 'transform-fx-text');
@@ -727,7 +748,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     const expressionOf = (d: PartialDataTransform): Expression | null => {
       const value = d.value?.trim();
-      return (!d.copyAll && value) ? this._dict.expression(value) : null;
+      return value ? this._dict.expression(value) : null;
     };
     const errorOf = (d: PartialDataTransform): string | undefined => expressionOf(d)?.error ?? results.get(d.uuid!)?.sample?.error;
     const keysOf = (d: PartialDataTransform): string[] => {
@@ -736,7 +757,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     };
 
     $rows
-      .classed('copyall', (d: PartialDataTransform) => !!d.copyAll);
+      .classed('copyall', (d: PartialDataTransform) => RapidDataDictionary.isCopy(d));
 
     $rows.selectAll('.transform-order')
       .text((d: PartialDataTransform) => String(d.order));
@@ -744,14 +765,16 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     rapidUpdateMoveActions($rows, transforms.length, l10n);
 
     $rows.selectAll('.transform-sources')
-      .text((d: PartialDataTransform) => d.copyAll ? l10n.t(`${prefix}.copy_all_row.sources`) : (expressionOf(d)?.fields.join(', ') ?? ''));
+      .text((d: PartialDataTransform) => {
+        const expr = expressionOf(d);
+        if (expr && !expr.error && expr.wholeMaps.has('source')) return l10n.t(`${prefix}.fields.sources.every`);
+        return expr?.fields.join(', ') ?? '';
+      });
 
     $rows.selectAll('.transform-fx')
       .classed('invalid', (d: PartialDataTransform) => !!errorOf(d))
-      .classed('empty', (d: PartialDataTransform) => !d.copyAll && !d.value?.trim())
-      .property('disabled', (d: PartialDataTransform) => !!d.copyAll)
+      .classed('empty', (d: PartialDataTransform) => !d.value?.trim())
       .attr('title', (d: PartialDataTransform) => {
-        if (d.copyAll) return l10n.t(`${prefix}.copy_all_row.value`);
         const lines = [d.value?.trim() || l10n.t(`${prefix}.rule.empty`)];
         const error = errorOf(d);
         if (error) lines.push(error);
@@ -761,12 +784,11 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       });
 
     $rows.selectAll('.transform-fx-text')
-      .text((d: PartialDataTransform) => d.copyAll ? l10n.t(`${prefix}.copy_all_row.button`) : 'f(x)');
+      .text('f(x)');
 
     $rows.selectAll('.transform-tags')
-      .classed('empty', (d: PartialDataTransform) => !d.copyAll && !keysOf(d).length)
+      .classed('empty', (d: PartialDataTransform) => !keysOf(d).length)
       .text((d: PartialDataTransform) => {
-        if (d.copyAll) return l10n.t(`${prefix}.copy_all_row.tags`);
         return keysOf(d).join(', ') || (expressionOf(d)?.error ? '' : l10n.t(`${prefix}.fields.tags.unknown`));
       });
   }
@@ -781,16 +803,18 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
    */
   protected _highlight(node: HTMLElement, from: { uuid?: string, source?: FieldNode } | null): void {
     const $panel = select(node.closest('.dataset-transform'));
-    const readBy = this._readBy();
 
-    // The fields a rule reads (a rule that copies the rest reads the fields no other rule reads)
+    // The fields a rule reads by name (a rule that reads the whole of `source` reads every field)
     const fieldsOf = (row: PartialDataTransform): Set<string> => {
-      if (row.copyAll) return new Set<string>();
       const value = row.value?.trim();
       return new Set<string>(value ? this._dict.expression(value).fields : []);
     };
+    const readsAll = (row: PartialDataTransform): boolean => {
+      const value = row.value?.trim();
+      return !!value && this._readsAll(value);
+    };
     const reads = (row: PartialDataTransform, d: FieldNode): boolean => {
-      if (row.copyAll) return !d.depth && !readBy.has(d.field);
+      if (readsAll(row)) return !d.depth;
       if (!fieldsOf(row).has(d.field)) return false;
       return !d.depth || !!row.value?.includes(d.path);   // (a field inside JSON: the rule names its path)
     };
@@ -798,7 +822,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     let rows: PartialDataTransform[] = [];
     if (from?.source) {
       const source = from.source;
-      rows = this._transforms.filter(row => row.copyAll ? (!source.depth && !readBy.has(source.field)) : fieldsOf(row).has(source.field));
+      rows = this._transforms.filter(row => readsAll(row) ? !source.depth : fieldsOf(row).has(source.field));
     } else if (from?.uuid) {
       rows = this._transforms.filter(row => row.uuid === from.uuid);
     }
@@ -829,18 +853,17 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     for (const row of this._transforms) {
       const value = row.value?.trim();
-      if (!row.copyAll && (!value || dict.expression(value).error)) continue;
+      if (!value || dict.expression(value).error) continue;
 
-      const transform: RapidDataTransform = row.copyAll ? { order: row.order ?? 0, copyAll: true } : { order: row.order ?? 0, value: value };
-      const read = row.copyAll ? dict.fieldsRead() : undefined;
+      const transform: RapidDataTransform = { order: row.order ?? 0, value: value };
 
       let given = 0;
       for (const feature of features) {
-        const result = dict.applyRow(transform, feature.properties, read);
+        const result = dict.applyRow(transform, feature.properties);
         if (Object.keys(result.tags).length || result.removes?.length) given++;
       }
       results.set(row.uuid!, {
-        sample: sample ? dict.applyRow(transform, sample.properties, read) : null,
+        sample: sample ? dict.applyRow(transform, sample.properties) : null,
         given: given
       });
     }
@@ -1222,7 +1245,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     for (const feature of features) {
       let key: string | undefined;
       try {
-        key = RapidLookupTable.keyOf(expr.evaluate(feature.properties));
+        key = RapidLookupTable.keyOf(expr.evaluate({ source: feature.properties }));
       } catch {
         key = undefined;   // (the feature doesn't have the field)
       }
@@ -1238,7 +1261,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
   /**
    * Counts the values that the rules look up in a table, in the features: for
-   * `lookup("road_types", road_type)`, how many features have each `road_type`.
+   * `lookup("road_types", source.road_type)`, how many features have each `road_type`.
    * @param  tableID - The table
    * @param  features - The features to count in
    * @return How many features look up each value
@@ -1248,7 +1271,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const valueExprs = new Set<string>();
     for (const row of this._transforms) {
       const value = row.value?.trim();
-      if (row.copyAll || !value) continue;
+      if (!value) continue;
       for (const lookup of this._dict.expression(value).lookups) {
         if (lookup.table === tableID) valueExprs.add(lookup.value);
       }
@@ -1260,7 +1283,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       for (const feature of features) {
         let key: string | undefined;
         try {
-          key = RapidLookupTable.keyOf(expr.evaluate(feature.properties));
+          key = RapidLookupTable.keyOf(expr.evaluate({ source: feature.properties }));
         } catch {
           key = undefined;   // (the feature doesn't have the field)
         }
@@ -1277,7 +1300,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
    */
   protected _createDefault(): void {
     if (this._transforms.length > 0) return;   // there are transforms already
-    this._transforms.push({ order: 0, copyAll: true });
+    this._transforms.push({ order: 0, value: 'source' });
   }
 
 

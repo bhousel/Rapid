@@ -89,7 +89,7 @@ describe('RapidDataset', () => {
       assert.strictEqual(json.hidden, false);
       assert.notProperty(json, 'custom');
       assert.notProperty(json, 'filtered');
-      assert.deepEqual(json.dictionary, { transforms: [{ order: 0, value: '{"a": a}' }], idField: 'a' });   // (read from a mapping of before)
+      assert.deepEqual(json.dictionary, { transforms: [{ order: 0, value: '{"a": source.a}' }], idField: 'a' });   // (read from a mapping of before)
     });
 
     it('fills in conflation settings that a definition leaves out, like the rules', () => {
@@ -155,7 +155,7 @@ describe('RapidDataset', () => {
       assert.isTrue(ds.conflated);
       assert.isFalse(ds.hidden);
       assert.deepEqual(ds.dictionary.transforms, [
-        { order: 1, value: '{"highway": highway}' }
+        { order: 1, value: '{"highway": source.highway}' }
       ]);
       assert.strictEqual(ds.idField, 'OBJECTID');
     });
@@ -312,7 +312,7 @@ describe('RapidDataset', () => {
       const features = [line(0, { name: 'a', status: 'retired' }), line(10, { name: 'b', status: 'active' }), line(20, { name: 'c' })];
       const all = await load(ds, features);
 
-      ds.clean = Rapid.cleanSettings({ leaveOut: ['status == "retired"', 'name == "nope"'] });
+      ds.clean = Rapid.cleanSettings({ leaveOut: ['source.status == "retired"', 'source.name == "nope"'] });
       const kept = await load(ds, features);
       assert.deepEqual(kept.map(d => d.properties.name).sort(), ['b', 'c']);
       assert.strictEqual(idOf(kept, 'b'), idOf(all, 'b'));

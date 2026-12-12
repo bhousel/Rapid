@@ -1,6 +1,7 @@
 import { Expression } from './Expression.ts';
 import { isVarRef, resolveVarRef } from './Variable.ts';
 
+import type { ExpressionMap } from './Expression.ts';
 import type { Variable } from './Variable.ts';
 
 /**
@@ -586,17 +587,18 @@ export class PropMatcher {
    * A tag the feature doesn't have is `null` there, so:
    * ```
    * highway=footway,path & foot!=no & !tunnel
-   * highway in ["footway", "path"] && foot != "no" && tunnel == null
+   * tags.highway in ["footway", "path"] && tags.foot != "no" && tags.tunnel == null
    * ```
    * - A list of the schema's (`var(path_highway_values)`) is a constant of the same name.
    * - A regular expression on a value ignores case, as here, by comparing in lower case (unless the
    *   pattern has an escape, which lower case could change: then case counts).
-   * - A comparison of numbers reads the value as a number: `double(width) > 2`.
+   * - A comparison of numbers reads the value as a number: `double(tags.width) > 2`.
    * @param conditions - The conditions
+   * @param map - The map of tags they're about (default `tags`; a Match rule's candidate is `candidate`)
    * @return The expression. No conditions is an empty string.
    */
-  public static conditionsToCEL(conditions: PropMatcherProps[]): string {
-    const parts = conditions.map(props => new PropMatcher(props).toCEL());
+  public static conditionsToCEL(conditions: PropMatcherProps[], map: ExpressionMap = 'tags'): string {
+    const parts = conditions.map(props => new PropMatcher(props).toCEL(map));
     if (parts.length === 1) return parts[0];
     return parts.map(part => / \|\| /.test(part) ? `(${part})` : part).join(' && ');
   }
@@ -604,9 +606,10 @@ export class PropMatcher {
 
   /**
    * Writes this condition as an expression in CEL about a feature's tags (see `conditionsToCEL`).
+   * @param map - The map of tags it's about (default `tags`)
    * @return The expression
    */
-  public toCEL(): string {
+  public toCEL(map: ExpressionMap = 'tags'): string {
     const op = this.op;
     const value = this.props.value;
     const allowNo = this._allowNo;
@@ -660,14 +663,14 @@ export class PropMatcher {
     // A pattern of keys: any key like it, whose value holds
     if (this.keyOp === '~') {
       const pattern = JSON.stringify(this.key as string);
-      if (op === '!exists') return `!tags.exists(k, k.matches(${pattern}))`;
-      const test = onValue('tags[k]');
-      return `tags.exists(k, k.matches(${pattern})${test === 'true' ? '' : ` && ${test}`})`;
+      if (op === '!exists') return `!${map}.exists(k, k.matches(${pattern}))`;
+      const test = onValue(`${map}[k]`);
+      return `${map}.exists(k, k.matches(${pattern})${test === 'true' ? '' : ` && ${test}`})`;
     }
 
     // Several keys: any of them that's there, whose value holds
     if (this.keyOp === 'in' && Array.isArray(this.key)) {
-      const refs = this.key.map(key => Expression.fieldReference(key, 'tags'));
+      const refs = this.key.map(key => Expression.fieldReference(key, map));
       if (op === '!exists') return refs.map(r => `${r} == null`).join(' && ');
       const tests = refs.map(r => {
         const test = onValue(r);
@@ -678,7 +681,7 @@ export class PropMatcher {
 
     // One key. A tag that isn't there is null, which most tests say as they should: it isn't
     // "footway", and it isn't in a list. Where null would make the test fail, it's said first.
-    const r = Expression.fieldReference(this.key as string, 'tags');
+    const r = Expression.fieldReference(this.key as string, map);
     switch (op) {
       case '!exists':
         return `${r} == null`;

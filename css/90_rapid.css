@@ -1639,7 +1639,7 @@ img.dataset-thumbnail.inverted {
   width: auto;
 }
 .modal.rapid-modal .rules-table th.rule-order,
-.modal.rapid-modal .rules-table th.rule-when {
+.modal.rapid-modal .rules-table th.rule-formula {
   width: 1%;
 }
 
@@ -2091,14 +2091,10 @@ img.dataset-thumbnail.inverted {
   margin: 0;
   font-family: monospace;
 }
-.modal-transform-rule .rule-error,
-.modal-transform-rule .rule-warning {
+.modal-transform-rule .rule-error {
   margin-top: 4px;
   color: #e8a197;
   font-size: 12px;
-}
-.modal-transform-rule .rule-warning {
-  color: #f0c674;
 }
 .modal-transform-rule .rule-result {
   min-height: 80px;

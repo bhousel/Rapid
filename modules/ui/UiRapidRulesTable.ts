@@ -1,7 +1,7 @@
 import { select } from 'd3-selection';
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { Expression } from '../lib/Expression.ts';
-import { ruleCondition } from '../core/ConflationSystem.ts';
+import { RULE_MAPS, ruleCondition } from '../core/ConflationSystem.ts';
 import { uiIcon } from './icon.ts';
 import { UiCombobox } from './UiCombobox.ts';
 import { utilNoAuto } from '../util/index.ts';
@@ -23,10 +23,10 @@ export interface RuleRow {
   uuid: string;
   /** Source geometry: 'point', 'line', or 'area' */
   source: string;
-  /** Target (OpenStreetMap) geometry: 'point', 'line', or 'area' */
-  target: string;
-  /** The rule's condition on the two features' tags, in CEL (see `ConflationRule.when`) */
-  when: string;
+  /** Candidate (OpenStreetMap) geometry: 'point', 'line', or 'area' */
+  candidate: string;
+  /** The rule's formula, in CEL (see `ConflationRule.formula`) */
+  formula: string;
   /** The fields of this row that aren't valid, if any */
   invalid?: Set<string>;
 }
@@ -76,7 +76,7 @@ export interface RulesTableProps<R extends RuleRow = RuleRow> {
 
 /**
  * `UiRapidRulesTable` is a table of rules that the user can edit, one row per rule. A rule has a
- * source geometry and a target geometry, and a condition on the two features' tags (see
+ * source geometry and a candidate geometry, and a condition on the two features' tags (see
  * `ConflationRule` in `ConflationSystem`), which is behind an f(x) button: it's written in an editor
  * of its own. The columns are the owner's: the Match step's, so far.
  *
@@ -335,15 +335,14 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
   /**
    * Returns the fields of a row for a rule: its geometries and its condition.
    * @param rule - The rule
-   * @param environment - The environment that its condition is parsed in (see `ruleCondition`)
    * @return A row with only those fields: the owner adds its own
    */
-  public static rowOf(rule: ConflationRule, environment?: ExpressionEnvironment): RuleRow {
+  public static rowOf(rule: ConflationRule): RuleRow {
     return {
       uuid: crypto.randomUUID().slice(0, 8),
       source: rule.source.geometry,
-      target: rule.target.geometry,
-      when: ruleCondition(rule, environment)
+      candidate: rule.candidate.geometry,
+      formula: ruleCondition(rule)
     };
   }
 
@@ -355,19 +354,19 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
    * @param environment - The environment that its condition is parsed in
    * @return The rule's geometries and condition, or `null` if they aren't valid
    */
-  public static checkRow(row: RuleRow, environment?: ExpressionEnvironment): Pick<ConflationRule, 'source' | 'target' | 'when'> | null {
+  public static checkRow(row: RuleRow, environment?: ExpressionEnvironment): Pick<ConflationRule, 'source' | 'candidate' | 'formula'> | null {
     const invalid = (row.invalid ??= new Set<string>());
     const isGeometry = (s: string): s is ConflationGeometry => (s === 'point' || s === 'line' || s === 'area');
     const source = row.source.trim();
-    const target = row.target.trim();
-    const when = row.when.trim();
+    const candidate = row.candidate.trim();
+    const formula = row.formula.trim();
 
     if (!isGeometry(source)) invalid.add('source');
-    if (!isGeometry(target)) invalid.add('target');
-    if (when && new Expression(when, { environment: environment, map: 'pair' }).error) invalid.add('when');
-    if (!isGeometry(source) || !isGeometry(target) || invalid.has('when')) return null;
+    if (!isGeometry(candidate)) invalid.add('candidate');
+    if (formula && new Expression(formula, { environment: environment, maps: RULE_MAPS }).error) invalid.add('formula');
+    if (!isGeometry(source) || !isGeometry(candidate) || invalid.has('formula')) return null;
 
-    return { source: { geometry: source }, target: { geometry: target }, when: when };
+    return { source: { geometry: source }, candidate: { geometry: candidate }, formula: formula };
   }
 }
 

@@ -234,10 +234,6 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
       .append('div')
       .attr('class', 'rule-error');
 
-    $$editor
-      .append('div')
-      .attr('class', 'rule-warning');
-
     // The test: values going in, then the tags coming out
     const $$testHead: D3EnterSelection = $$editor
       .append('div')
@@ -363,7 +359,7 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
       loadState: options.loadState,
       sampleIndex: options.sampleIndex,
       readBy: null,
-      hasCopyAll: false,
+      readAll: [],
       actions: 'insert',
       isLocked: options.isLocked,
       isMarked: (d: FieldNode) => this._reads(d)
@@ -523,11 +519,6 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
     $content.select('.rule-error')
       .classed('hide', !expr?.error)
       .text(expr?.error ?? '');
-
-    const unquoted = isValid ? expr.unquotedKeys[0] : undefined;
-    $content.select('.rule-warning')
-      .classed('hide', !unquoted)
-      .text(unquoted ? l10n.t(`${prefix}.rule.unquoted`, { key: unquoted }) : '');
 
     let text = '';
     if (result?.error) {

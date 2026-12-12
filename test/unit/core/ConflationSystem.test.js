@@ -96,11 +96,11 @@ describe('ConflationSystem', () => {
   }
 
   // A line rule like a user might set up: "same" within 3 m / 30°.
-  // By default the target must be a footway.
+  // By default the candidate must be a footway.
   function lineRule(overrides = {}) {
     return Object.assign({
       source: { geometry: 'line' },
-      target: { geometry: 'line', when: 'highway == "footway"' },
+      candidate: { geometry: 'line', props: [{ key: 'highway', value: 'footway' }] },
       sameDist: 3,
       sameAngle: 30
     }, overrides);
@@ -163,7 +163,7 @@ describe('ConflationSystem', () => {
     const dictionary = ds.dictionary;
     if (!dictionary) {
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, copyAll: true }];
+      ds.dictionary.transforms = [{ order: 0, value: 'source' }];
     }
     context.systems.rapid.catalog = new Map([[ds.id, ds]]);
     context.services.osm = undefined;   // with no OSM service, the validators take the map's data as all here
@@ -276,19 +276,19 @@ describe('ConflationSystem', () => {
     it('datasets start with conflation disabled, a line rule with no property conditions, a rule for buildings, and rules for points', () => {
       assert.isFalse(ds.conflated);
       assert.isFalse(conflation.isEnabled(ds));
-      assert.deepEqual(ds.conflation.rules.map(r => `${r.source.geometry}>${r.target.geometry}`),
+      assert.deepEqual(ds.conflation.rules.map(r => `${r.source.geometry}>${r.candidate.geometry}`),
         ['line>line', 'area>area', 'point>point', 'point>area', 'point>point', 'point>area']);
       const line = ds.conflation.rules.find(r => r.source.geometry === 'line');
-      assert.strictEqual(line.when, 'same(source.highway, target.highway) && sameKind(source, target)');
+      assert.strictEqual(line.formula, 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)');
       const building = ds.conflation.rules.find(r => r.source.geometry === 'area');
-      assert.strictEqual(building.when, 'source.building != null && source.building != "no" && target.building != null && target.building != "no"');
+      assert.strictEqual(building.formula, 'tags.building != null && tags.building != "no" && candidate.building != null && candidate.building != "no"');
       assert.strictEqual(building.sameDist, 0);
       assert.isAbove(building.minOverlap, 0);
 
       // Points: an address by its number and street, and anything else by its kind
       const points = ds.conflation.rules.filter(r => r.source.geometry === 'point');
-      const address = 'same(source["addr:housenumber"], target["addr:housenumber"]) && same(source["addr:street"], target["addr:street"])';
-      assert.deepEqual(points.map(r => r.when), [address, address, 'sameKind(source, target)', 'sameKind(source, target)']);
+      const address = 'same(tags["addr:housenumber"], candidate["addr:housenumber"]) && same(tags["addr:street"], candidate["addr:street"])';
+      assert.deepEqual(points.map(r => r.formula), [address, address, 'sameKind(tags, candidate)', 'sameKind(tags, candidate)']);
     });
 
     it('datasets start with their lines joining what\'s there, at their ends and where they cross', () => {
@@ -312,70 +312,78 @@ describe('ConflationSystem', () => {
       assert.deepEqual(Rapid.conflationSettings().rules, Rapid.conflationDefaults().rules);
     });
 
-    it('conflationSettings reads the conditions of before (`props`) as CEL', () => {
-      const rule = lineRule({ source: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }, { key: 'foot', op: '!=', value: 'no' }] } });
-      const settings = Rapid.conflationSettings({ rules: [rule] });
-      assert.deepEqual(settings.rules[0].source, { geometry: 'line', when: 'highway in path_highway_values && foot != "no"' });
-      assert.deepEqual(settings.rules[0].target, { geometry: 'line', when: 'highway == "footway"' });
-      assert.property(rule.source, 'props');   // the given settings aren't changed
-    });
-
     it('a rule\'s conditions are CEL, with the schema\'s lists, and a condition that fails isn\'t met', () => {
       osmWay(1, [[0, 0], [100, 0]], { highway: 'path', foot: 'designated' });
       const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
-      const status = when => {
-        enable([lineRule({ target: { geometry: 'line', when: when } })]);
+      const status = formula => {
+        enable([lineRule({ candidate: { geometry: 'line' }, formula: formula })]);
         conflation.invalidate();
         return conflation.getResult(ds, a).status;
       };
-      assert.strictEqual(status('highway in path_highway_values && foot != "no"'), 'matched');
-      assert.strictEqual(status('highway in path_highway_values && tunnel == null'), 'matched', 'a tag that isn\'t there is null');
-      assert.strictEqual(status('highway in major_highway_values'), 'unmatched');
-      assert.strictEqual(status('double(width) > 2.0'), 'unmatched', 'fails: there\'s no width');
-      assert.strictEqual(status('highway'), 'unmatched', 'not true: a string');
-      assert.strictEqual(status('highway ='), 'unmatched', 'can\'t be parsed');
+      assert.strictEqual(status('candidate.highway in path_highway_values && candidate.foot != "no"'), 'matched');
+      assert.strictEqual(status('candidate.highway in path_highway_values && candidate.tunnel == null'), 'matched', 'a tag that isn\'t there is null');
+      assert.strictEqual(status('candidate.highway in major_highway_values'), 'unmatched');
+      assert.strictEqual(status('double(candidate.width) > 2.0'), 'unmatched', 'fails: there\'s no width');
+      assert.strictEqual(status('candidate.highway'), 'unmatched', 'not true: a string');
+      assert.strictEqual(status('candidate.highway ='), 'unmatched', 'can\'t be parsed');
       assert.strictEqual(status(''), 'matched', 'none: any tags');
     });
 
-    it('a rule\'s condition reads both features\' tags, as `source` and `target`', () => {
+    it('a rule\'s formula reads both features\' tags, as `tags` and `candidate`, and the source\'s fields as `source`', () => {
       osmWay(1, [[0, 0], [100, 0]], { highway: 'footway', footway: 'sidewalk', surface: 'asphalt' });
-      const a = feature('a', [[0, 1.5], [100, 1.5]], { highway: 'footway', surface: 'asphalt' });
-      const status = when => {
-        enable([{ source: { geometry: 'line' }, target: { geometry: 'line' }, when: when, sameDist: 3, sameAngle: 30 }]);
+      ds.dictionary = new Rapid.RapidDataDictionary(context);
+      ds.dictionary.transforms = [{ order: 0, value: 'source' }, { order: 1, value: '{"SURFACE": null, "surface": source.SURFACE}' }];
+      const a = feature('a', [[0, 1.5], [100, 1.5]], { highway: 'footway', SURFACE: 'asphalt' });
+      const status = formula => {
+        enable([{ source: { geometry: 'line' }, candidate: { geometry: 'line' }, formula: formula, sameDist: 3, sameAngle: 30 }]);
         conflation.invalidate();
         return conflation.getResult(ds, a).status;
       };
-      assert.strictEqual(status('same(source.highway, target.highway) && same(source.surface, target.surface)'), 'matched');
-      assert.strictEqual(status('source.highway == "footway" && target.footway == "sidewalk"'), 'matched', 'a part about one side alone');
-      assert.strictEqual(status('same(source.footway, target.footway)'), 'unmatched', 'same() needs both values');
-      assert.strictEqual(status('source.footway == target.crossing'), 'matched', 'two tags that aren\'t there are both null');
-      assert.strictEqual(status('source.highway == "path" || same(source.surface, target.surface)'), 'matched');
-      assert.strictEqual(status('target.highway in major_highway_values'), 'unmatched', 'the schema\'s lists');
-      assert.strictEqual(status('source.highway =='), 'unmatched', 'can\'t be parsed');
+      assert.strictEqual(status('same(tags.highway, candidate.highway) && same(tags.surface, candidate.surface)'), 'matched');
+      assert.strictEqual(status('tags.highway == "footway" && candidate.footway == "sidewalk"'), 'matched', 'a part about one side alone');
+      assert.strictEqual(status('same(tags.footway, candidate.footway)'), 'unmatched', 'same() needs both values');
+      assert.strictEqual(status('tags.footway == candidate.crossing'), 'matched', 'two tags that aren\'t there are both null');
+      assert.strictEqual(status('tags.highway == "path" || same(tags.surface, candidate.surface)'), 'matched');
+      assert.strictEqual(status('same(source.SURFACE, candidate.surface) && tags.SURFACE == null'), 'matched', 'the source\'s fields, before the Transform step');
+      assert.strictEqual(status('candidate.highway in major_highway_values'), 'unmatched', 'the schema\'s lists');
+      assert.strictEqual(status('tags.highway =='), 'unmatched', 'can\'t be parsed');
+      assert.strictEqual(status('highway == "footway"'), 'unmatched', 'a name by itself is nothing');
       assert.strictEqual(status(''), 'matched', 'none: any tags');
     });
 
-    it('ruleCondition reads a rule of before as one condition', () => {
-      const environment = conflation.environment;
-      const read = rule => Rapid.ruleCondition({ source: { geometry: 'line' }, target: { geometry: 'line' }, sameDist: 3, ...rule }, environment);
-      assert.strictEqual(read({ when: ' same(source.a, target.a) ' }), 'same(source.a, target.a)', 'a rule of today, as it is');
+    it('ruleCondition reads a rule of Rapid 3.0.0-pre.5 as one formula', () => {
+      const read = rule => Rapid.ruleCondition({ source: { geometry: 'line' }, candidate: { geometry: 'line' }, sameDist: 3, ...rule });
+      assert.strictEqual(read({ formula: ' same(source.a, candidate.a) ' }), 'same(source.a, candidate.a)', 'a rule of today, as it is');
       assert.strictEqual(read({
-        source: { geometry: 'line', when: 'highway in path_highway_values && tags["addr:street"] != null' },
-        target: { geometry: 'line', when: 'foot != "no" || highway == "footway"' },
+        source: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }, { key: 'addr:street' }] },
+        candidate: { geometry: 'line', props: [{ key: 'foot', op: '!=', value: 'no' }, { key: 'highway', op: 'in', value: ['footway', 'path'] }] },
         sameKeys: ['highway', 'addr:street'],
         samePreset: true
-      }), 'source.highway in path_highway_values && source["addr:street"] != null && (target.foot != "no" || target.highway == "footway") && ' +
-        'same(source.highway, target.highway) && same(source["addr:street"], target["addr:street"]) && sameKind(source, target)');
+      }), 'tags.highway in path_highway_values && tags["addr:street"] != null && tags["addr:street"] != "no" && ' +
+        'candidate.foot != "no" && candidate.highway in ["footway", "path"] && ' +
+        'same(tags.highway, candidate.highway) && same(tags["addr:street"], candidate["addr:street"]) && sameKind(tags, candidate)');
       assert.strictEqual(read({}), '');
     });
 
     it('testRule says whether a condition holds for two features\' tags, and which parts do', () => {
-      const result = conflation.testRule('same(source.highway, target.highway) && target.surface == "paved"',
-        { tags: { highway: 'footway' }, geometry: 'line' }, { tags: { highway: 'footway', surface: 'gravel' }, geometry: 'line' });
+      const result = conflation.testRule('same(tags.highway, candidate.highway) && source.WIDTH == "2" && candidate.surface == "paved"',
+        { tags: { highway: 'footway' }, fields: { WIDTH: '2' }, geometry: 'line' }, { tags: { highway: 'footway', surface: 'gravel' }, geometry: 'line' });
       assert.isFalse(result.holds);
-      assert.deepEqual(result.parts, [{ text: 'same(source.highway, target.highway)', holds: true }, { text: 'target.surface == "paved"', holds: false }]);
+      assert.deepEqual(result.parts, [
+        { text: 'same(tags.highway, candidate.highway)', holds: true },
+        { text: 'source.WIDTH == "2"', holds: true },
+        { text: 'candidate.surface == "paved"', holds: false }
+      ]);
       assert.isNull(result.error);
-      assert.match(conflation.testRule('source.highway ==', { tags: {}, geometry: 'line' }, { tags: {}, geometry: 'line' }).error, /./);
+      assert.match(conflation.testRule('tags.highway ==', { tags: {}, fields: {}, geometry: 'line' }, { tags: {}, geometry: 'line' }).error, /./);
+    });
+
+    it('conflationSettings reads the side that a rule of Rapid 3.0.0-pre.5 calls `target` as `candidate`', () => {
+      const rule = { source: { geometry: 'line' }, target: { geometry: 'area', props: [{ key: 'building' }] }, sameDist: 3 };
+      const settings = Rapid.conflationSettings({ rules: [rule] });
+      assert.deepEqual(settings.rules[0].candidate, { geometry: 'area', props: [{ key: 'building' }] });
+      assert.notProperty(settings.rules[0], 'target');
+      assert.property(rule, 'target');   // the given settings aren't changed
     });
 
     it('conflationSettings drops the "near" band that old rules carry', () => {
@@ -393,7 +401,7 @@ describe('ConflationSystem', () => {
     });
 
     it('returns undefined when no rule covers the source geometry', () => {
-      enable([{ source: { geometry: 'point' }, target: { geometry: 'point' }, sameDist: 3 }]);
+      enable([{ source: { geometry: 'point' }, candidate: { geometry: 'point' }, sameDist: 3 }]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       assert.isUndefined(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK)));
     });
@@ -404,14 +412,14 @@ describe('ConflationSystem', () => {
     // The three requests that the rule shape was designed around, from least to most specific.
 
     it('"a nearby line counts, regardless of tagging"', () => {
-      enable([lineRule({ target: { geometry: 'line' } })]);
+      enable([lineRule({ candidate: { geometry: 'line' } })]);
       osmWay(1, [[0, 0], [100, 0]], RAILWAY);
       assert.strictEqual(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK)).status, 'matched');
     });
 
     it('"both have a highway tag, any value"', () => {
       const both = [{ key: 'highway' }];
-      enable([lineRule({ source: { geometry: 'line', props: both }, target: { geometry: 'line', props: both } })]);
+      enable([lineRule({ source: { geometry: 'line', props: both }, candidate: { geometry: 'line', props: both } })]);
       osmWay(1, [[0, 0], [100, 0]], LIVING_STREET);
       osmWay(2, [[0, 50], [100, 50]], RAILWAY);
 
@@ -422,7 +430,7 @@ describe('ConflationSystem', () => {
     });
 
     it('"both have the same highway value"', () => {
-      enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'] })]);
+      enable([lineRule({ candidate: { geometry: 'line' }, sameKeys: ['highway'] })]);
       osmWay(1, [[0, 0], [100, 0]], LIVING_STREET);
       osmWay(2, [[0, 50], [100, 50]], SIDEWALK);
 
@@ -435,7 +443,7 @@ describe('ConflationSystem', () => {
     });
 
     it('sameKeys can require several keys to agree, so a crossing never matches a sidewalk', () => {
-      enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway', 'footway'] })]);
+      enable([lineRule({ candidate: { geometry: 'line' }, sameKeys: ['highway', 'footway'] })]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       assert.strictEqual(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], CROSSING)).status, 'unmatched');
       assert.strictEqual(conflation.getResult(ds, feature('b', [[0, 1.5], [100, 1.5]], SIDEWALK)).status, 'matched');
@@ -451,10 +459,10 @@ describe('ConflationSystem', () => {
 
     it('any one rule saying "same" is enough (OR across rules)', () => {
       enable([
-        lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'] }),
-        lineRule({   // the source's `living_street` counts as the target's `path` or `footway`
+        lineRule({ candidate: { geometry: 'line' }, sameKeys: ['highway'] }),
+        lineRule({   // the source's `living_street` counts as the candidate's `path` or `footway`
           source: { geometry: 'line', props: [{ key: 'highway', value: 'living_street' }] },
-          target: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: ['path', 'footway'] }] }
+          candidate: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: ['path', 'footway'] }] }
         })
       ]);
       osmWay(1, [[0, 0], [100, 0]], PATH);
@@ -463,13 +471,13 @@ describe('ConflationSystem', () => {
       assert.strictEqual(conflation.getResult(ds, feature('b', [[0, 1.5], [100, 1.5]], SIDEWALK)).status, 'unmatched');
     });
 
-    it('target conditions can exclude features, like private ways', () => {
-      enable([lineRule({ target: { geometry: 'line', props: [{ key: 'access', op: '!=', value: 'private' }] } })]);
+    it('candidate conditions can exclude features, like private ways', () => {
+      enable([lineRule({ candidate: { geometry: 'line', props: [{ key: 'access', op: '!=', value: 'private' }] } })]);
       osmWay(1, [[0, 0], [100, 0]], { ...SIDEWALK, access: 'private' });
       assert.strictEqual(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK)).status, 'unmatched');
     });
 
-    it('target conditions use the OSM feature\'s tags', () => {
+    it('candidate conditions use the OSM feature\'s tags', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [100, 0]], RESIDENTIAL);   // a road, not a footway
       assert.strictEqual(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK)).status, 'unmatched');
@@ -477,7 +485,7 @@ describe('ConflationSystem', () => {
 
     it('source conditions use the tags after the data mapping', () => {
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, value: '{"highway": TYPE}' }];
+      ds.dictionary.transforms = [{ order: 0, value: '{"highway": source.TYPE}' }];
       enable([lineRule({ source: { geometry: 'line', props: [{ key: 'highway', value: 'footway' }] } })]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       assert.strictEqual(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], { TYPE: 'footway' })).status, 'matched');
@@ -498,7 +506,7 @@ describe('ConflationSystem', () => {
       'railway/rail':             { tags: { railway: 'rail' }, geometry: ['line'] }
     };
     const FOOTWAY = { highway: 'footway' };
-    const sameKind = () => lineRule({ target: { geometry: 'line' }, samePreset: true });
+    const sameKind = () => lineRule({ candidate: { geometry: 'line' }, samePreset: true });
     // A source line beside a longer OSM way with several segments. (Beside a single segment, with
     // both its ends joining that segment's nodes, a line is already mapped whatever its kind:
     // accepting it would add a second way between the same two nodes.)
@@ -546,7 +554,7 @@ describe('ConflationSystem', () => {
       assert.strictEqual(statusBeside(RAILWAY, SIDEWALK), 'unmatched');
     });
 
-    it('a target that only a generic preset matches is no kind of thing', () => {
+    it('a candidate that only a generic preset matches is no kind of thing', () => {
       enable([sameKind()]);
       assert.strictEqual(statusBeside({ highway: 'something' }, SIDEWALK), 'unmatched');
     });
@@ -565,14 +573,14 @@ describe('ConflationSystem', () => {
       ds.dictionary = new Rapid.RapidDataDictionary(context);
       ds.dictionary.transforms = [
         { order: 0, value: '{"highway": "footway"}' },
-        { order: 1, value: '{"footway": TYPE}' }
+        { order: 1, value: '{"footway": source.TYPE}' }
       ];
       enable([sameKind()]);
       assert.strictEqual(statusBeside(SIDEWALK, { TYPE: 'sidewalk' }), 'matched');
     });
 
     it('a rule without samePreset does not compare kinds', () => {
-      enable([lineRule({ target: { geometry: 'line' } })]);
+      enable([lineRule({ candidate: { geometry: 'line' } })]);
       assert.strictEqual(statusBeside(PATH, SIDEWALK), 'matched');
     });
 
@@ -582,7 +590,7 @@ describe('ConflationSystem', () => {
       assert.strictEqual(statusBeside(PATH, SIDEWALK), 'matched');
     });
 
-    it('a line end joins a target of another kind', () => {
+    it('a line end joins a candidate of another kind', () => {
       // A sidewalk that ends at a path: the path isn't the sidewalk, but the sidewalk connects to it.
       enable([sameKind()]);
       osmWay(1, [[0, 0], [100, 0]], PATH);
@@ -597,7 +605,7 @@ describe('ConflationSystem', () => {
       // A short diagonal across a segment of a way, with an end at each of its nodes. Across a
       // footway, the diagonal is that segment, already mapped. A path is another `highway`: no
       // rule takes it for the sidewalk, so the sidewalk is new.
-      enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'], samePreset: true })]);
+      enable([lineRule({ candidate: { geometry: 'line' }, sameKeys: ['highway'], samePreset: true })]);
       osmWay(1, [[0, 0], [3, 0]], PATH);
       osmWay(2, [[0, 40], [3, 40]], FOOTWAY);
 
@@ -644,7 +652,7 @@ describe('ConflationSystem', () => {
 
     it('the default line rule needs the same kind', () => {
       const rule = Rapid.conflationDefaults().rules.find(r => r.source.geometry === 'line');
-      assert.include(rule.when, 'sameKind(source, target)');
+      assert.include(rule.formula, 'sameKind(tags, candidate)');
       enable(Rapid.conflationDefaults().rules);
       assert.strictEqual(statusBeside(SIDEWALK, SIDEWALK), 'matched');
     });
@@ -674,16 +682,16 @@ describe('ConflationSystem', () => {
       assert.isTrue(result.samples.every(sample => !sample.entityIDs.length));
     });
 
-    it('lines never match OSM areas unless the target asks for them, like building edges along a sidewalk', () => {
+    it('lines never match OSM areas unless the candidate asks for them, like building edges along a sidewalk', () => {
       // A building whose south edge runs along y = 0, 1.5 m from the new sidewalk.
       // (`area=yes` because there is no schema here to say that `building` suggests an area.)
       osmWay(1, [[0, 0], [100, 0], [100, 20], [0, 20], [0, 0]], { building: 'yes', area: 'yes' });
       const a = feature('a', [[0, -1.5], [100, -1.5]], SIDEWALK);
 
-      enable([lineRule({ target: { geometry: 'line' } })]);
+      enable([lineRule({ candidate: { geometry: 'line' } })]);
       assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched');
 
-      enable([lineRule({ target: { geometry: 'area' } })]);   // explicitly asked for
+      enable([lineRule({ candidate: { geometry: 'area' } })]);   // explicitly asked for
       conflation.invalidate();
       assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
     });
@@ -700,10 +708,10 @@ describe('ConflationSystem', () => {
       editor.merge([mp]);
       const a = feature('a', [[0, -1.5], [100, -1.5]], SIDEWALK);
 
-      enable([lineRule({ target: { geometry: 'line' } })]);   // a line target, no tag conditions
+      enable([lineRule({ candidate: { geometry: 'line' } })]);   // a line candidate, no tag conditions
       assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched');
 
-      enable([lineRule({ target: { geometry: 'area' } })]);   // explicitly asked for areas
+      enable([lineRule({ candidate: { geometry: 'area' } })]);   // explicitly asked for areas
       conflation.invalidate();
       const result = conflation.getResult(ds, a);
       assert.strictEqual(result.status, 'matched');
@@ -715,7 +723,7 @@ describe('ConflationSystem', () => {
       osmWay(1, [[0, 0], [50, 0], [50, 20], [0, 20], [0, 0]], { building: 'yes', area: 'yes' });
       const a = feature('a', [[0, -1.5], [150, -1.5]], SIDEWALK);
 
-      enable([lineRule({ target: { geometry: 'area' } })]);
+      enable([lineRule({ candidate: { geometry: 'area' } })]);
       const result = conflation.getResult(ds, a);
       assert.isTrue(result.partial);
       const run = result.runs.find(r => r.status === 'unmatched');
@@ -1056,7 +1064,7 @@ describe('ConflationSystem', () => {
         'building/house': { tags: { building: 'house' }, geometry: ['area'] },
         'building/garage': { tags: { building: 'garage' }, geometry: ['area'] }
       });
-      enable([{ ...buildingRule(), when: buildingRule().when + ' && sameKind(source, target)' }]);
+      enable([{ ...buildingRule(), formula: buildingRule().formula + ' && sameKind(tags, candidate)' }]);
       osmWay(1, square(0, 0, 20), { building: 'house' });
       assert.strictEqual(conflation.getResult(ds, area('a', [square(0, 0, 20)], { building: 'house' })).status, 'matched');
       assert.strictEqual(conflation.getResult(ds, area('b', [square(0, 0, 20)], { building: 'garage' })).status, 'unmatched');
@@ -1194,8 +1202,8 @@ describe('ConflationSystem', () => {
       assert.lengthOf(result.candidates, 0);
     });
 
-    it('the nodes of ways, with no tags of their own, are no targets', () => {
-      enable([{ source: { geometry: 'point' }, target: { geometry: 'point' }, sameDist: 3 }]);
+    it('the nodes of ways, with no tags of their own, are no candidates', () => {
+      enable([{ source: { geometry: 'point' }, candidate: { geometry: 'point' }, sameDist: 3 }]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       assert.strictEqual(conflation.getResult(ds, point('a', [0, 1], TREE)).status, 'unmatched');
       osmNode(2, [50, 1], { highway: 'street_lamp' });
@@ -1203,7 +1211,7 @@ describe('ConflationSystem', () => {
     });
 
     it('a point can match a line, by the distance to it', () => {
-      enable([{ source: { geometry: 'point' }, target: { geometry: 'line' }, sameDist: 3 }]);
+      enable([{ source: { geometry: 'point' }, candidate: { geometry: 'line' }, sameDist: 3 }]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       const result = conflation.getResult(ds, point('a', [50, 2], TREE));
       assert.strictEqual(result.status, 'matched');
@@ -1240,7 +1248,7 @@ describe('ConflationSystem', () => {
     // The accept action looks the dataset up in the Rapid catalog, and needs a data mapping.
     function setupAccept() {
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, copyAll: true }];
+      ds.dictionary.transforms = [{ order: 0, value: 'source' }];
       context.systems.rapid.catalog = new Map([[ds.id, ds]]);
     }
 
@@ -1424,7 +1432,7 @@ describe('ConflationSystem', () => {
       assert.deepEqual(result.runs.map(r => r.status), ['matched']);
     });
 
-    it('where a line is bendy, a target may be further off the direction of the segment a sample is on', () => {
+    it('where a line is bendy, a candidate may be further off the direction of the segment a sample is on', () => {
       // Like ODOT sidewalk `4634_1` in Albany: the line comes into a straight OSM sidewalk at 35°, over
       // its first 3.3 m, then runs beside it. The sample at 2.9 m is still on that first segment, 35°
       // off the sidewalk, but the line bends right there, and the segment isn't where it's going.
@@ -1980,15 +1988,15 @@ describe('ConflationSystem', () => {
       assert.isUndefined(onBridge.runs[0].endJoin);
     });
 
-    it('line ends only join target lines that some rule allows', () => {
-      enable([lineRule()]);   // targets must be footways
+    it('line ends only join candidate lines that some rule allows', () => {
+      enable([lineRule()]);   // candidates must be footways
       osmWay(1, [[0, 0], [100, 0]], RESIDENTIAL);
       const x = feature('x', [[50, 0.5], [50, 19.5]], CROSSING);
       assert.isUndefined(withEndJoins(x).runs[0].startJoin);
     });
 
     it('line ends only join lines of their own kind, so a sidewalk never joins a stream', () => {
-      enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'] })]);
+      enable([lineRule({ candidate: { geometry: 'line' }, sameKeys: ['highway'] })]);
       osmWay(1, [[0, 0], [100, 0]], { waterway: 'stream' });
       osmWay(2, [[0, 20], [100, 20]], SIDEWALK);
       const x = feature('x', [[50, 0.5], [50, 19.5]], CROSSING);
@@ -2001,7 +2009,7 @@ describe('ConflationSystem', () => {
     it('what a line end joins is not up to the rules for being the same thing', () => {
       // "A crossing is never the same as a sidewalk" (`sameKeys` with `footway`) says nothing about
       // what the crossing connects to: the sidewalks at its ends.
-      enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway', 'footway'] })]);
+      enable([lineRule({ candidate: { geometry: 'line' }, sameKeys: ['highway', 'footway'] })]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       osmWay(2, [[0, 20], [100, 20]], SIDEWALK);
       const x = feature('x', [[50, 0.5], [50, 19.5]], CROSSING);
@@ -2016,7 +2024,7 @@ describe('ConflationSystem', () => {
       // A sidewalk drawn along a shared path that OSM has as a cycleway. No rule says the sidewalk
       // is the cycleway (another `highway`), and a sidewalk may end at one: both are walked on.
       const CYCLEWAY = { highway: 'cycleway', foot: 'designated' };
-      const sameHighway = () => lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'] });
+      const sameHighway = () => lineRule({ candidate: { geometry: 'line' }, sameKeys: ['highway'] });
 
       it('is not joined by the ends of the line', () => {
         enable([sameHighway()]);
@@ -2051,7 +2059,7 @@ describe('ConflationSystem', () => {
       it('is not joined either if it is the same kind of thing, further off than sameDist', () => {
         // A sidewalk 2.5 m from a mapped sidewalk, across the verge: new by a rule that asks for
         // 1.5 m, and in reach of the join.
-        enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'], sameDist: 1.5 })]);
+        enable([lineRule({ candidate: { geometry: 'line' }, sameKeys: ['highway'], sameDist: 1.5 })]);
         osmWay(1, [[-50, 0], [0, 0], [50, 0], [100, 0], [150, 0]], SIDEWALK);
 
         const result = withEndJoins(feature('a', [[0, 2.5], [50, 2.5]], SIDEWALK));
@@ -2313,7 +2321,7 @@ describe('ConflationSystem', () => {
 
     it('leaves out the stretches the user acted on, while OSM data is not loaded', () => {
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, copyAll: true }];
+      ds.dictionary.transforms = [{ order: 0, value: 'source' }];
       enable([lineRule()]);
       const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
       acted.set('test:a', [[0, 0.6]]);   // accepted before a restart
@@ -2368,7 +2376,7 @@ describe('ConflationSystem', () => {
     });
 
     it('a point is drawn with how far it would look, while OSM data is not loaded', () => {
-      enable([{ source: { geometry: 'point' }, target: { geometry: 'point' }, sameDist: 10 }]);
+      enable([{ source: { geometry: 'point' }, candidate: { geometry: 'point' }, sameDist: 10 }]);
       withOsmService();
       const result = conflation.getResult(ds, point('p', [0, 0], {}));
       assert.strictEqual(result.status, 'unknown');
@@ -2396,7 +2404,7 @@ describe('ConflationSystem', () => {
       });
 
       it('asks for the tiles around a point, as far as it looks', () => {
-        enable([{ source: { geometry: 'point' }, target: { geometry: 'point' }, sameDist: 10 }]);
+        enable([{ source: { geometry: 'point' }, candidate: { geometry: 'point' }, sameDist: 10 }]);
         withTileLoading();
         conflation.getResult(ds, point('p', [95, 50], {}));
         assert.sameMembers(loaded, ['0,0', '1,0']);
@@ -2702,7 +2710,7 @@ describe('ConflationSystem', () => {
         const pick = (array) => array[Math.floor(random() * array.length)];
         const between = (min, max) => min + random() * (max - min);
 
-        enable([lineRule({ target: { geometry: 'line' }, sameKeys: ['highway'] })]);
+        enable([lineRule({ candidate: { geometry: 'line' }, sameKeys: ['highway'] })]);
 
         // Streets 150 m apart, with a sidewalk way along some of each, in pieces.
         let nextWay = 1;
@@ -2825,13 +2833,13 @@ describe('ConflationSystem', () => {
     });
 
     it('picks up a rule edited in place after invalidate()', () => {
-      enable([lineRule({ target: { geometry: 'line' } })]);   // no tag conditions yet
+      enable([lineRule({ candidate: { geometry: 'line' } })]);   // no tag conditions yet
       osmWay(1, [[0, 0], [100, 0]], RESIDENTIAL);
       const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
       assert.strictEqual(conflation.getResult(ds, a).status, 'matched');   // matches the road
 
       // Edit the same rule object, the way a user might in the console or settings UI.
-      ds.conflation.rules[0].target.props = [{ key: 'highway', value: 'footway' }];
+      ds.conflation.rules[0].candidate.props = [{ key: 'highway', value: 'footway' }];
       conflation.invalidate();
       assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched');
     });
@@ -2852,7 +2860,7 @@ describe('ConflationSystem', () => {
     it('a changed lookup table flushes the datasets whose mappings use it', () => {
       enable([lineRule({ source: { geometry: 'line', props: [{ key: 'highway', value: 'footway' }] } })]);
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, value: 'lookup("types", TYPE)' }];
+      ds.dictionary.transforms = [{ order: 0, value: 'lookup("types", source.TYPE)' }];
       context.systems.rapid.tables = new Map([['types', new Rapid.RapidLookupTable('types', [['sw', SIDEWALK]])]]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       const a = feature('a', [[0, 1.5], [100, 1.5]], { TYPE: 'sw' });
@@ -3135,7 +3143,7 @@ describe('ConflationSystem', () => {
 
       enable([lineRule()]);
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, copyAll: true }];
+      ds.dictionary.transforms = [{ order: 0, value: 'source' }];
 
       const left = [];
       for (let n = 0; n < 300; n++) {

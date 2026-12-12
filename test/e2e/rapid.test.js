@@ -15,8 +15,8 @@ const DATASET = {
         idField: 'id',
         dictionary: {
           transforms: [
-            { order: 0, value: '{"highway": highway}' },
-            { order: 1, value: 'footway == "sidewalk" ? {"footway": "sidewalk", "surface": "paved"} : {}' }
+            { order: 0, value: '{"highway": source.highway}' },
+            { order: 1, value: 'source.footway == "sidewalk" ? {"footway": "sidewalk", "surface": "paved"} : {}' }
           ]
         }
       }
@@ -160,7 +160,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   // ..and leave out the steps: a condition in CEL, which says how many of the loaded features it would
   await panel.getByRole('button', { name: 'Add a Condition' }).click();
   const leaveOut = panel.locator('.leaveout-condition');
-  await leaveOut.fill('highway == "steps"');
+  await leaveOut.fill('source.highway == "steps"');
   await leaveOut.blur();
   await expect(panel.locator('.leaveout-count')).toHaveText('0 of the 1 loaded now');
 
@@ -181,7 +181,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     await ruleEditor.locator('.rule-expression').fill(text);
     return ruleEditor;
   };
-  let ruleEditor = await editRule('target.highway ==');
+  let ruleEditor = await editRule('candidate.highway ==');
   await expect(ruleEditor.locator('.rule-error')).toBeVisible();
   await ruleEditor.getByRole('button', { name: 'OK' }).click();
   await expect(fx).toHaveClass(/invalid/);
@@ -194,7 +194,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Match/);
   await expect(settings).toBeVisible();
 
-  ruleEditor = await editRule('target.highway in ["footway", "steps"]');
+  ruleEditor = await editRule('candidate.highway in ["footway", "steps"]');
   await expect(ruleEditor.locator('.rule-error')).toBeHidden();
   await ruleEditor.getByRole('button', { name: 'OK' }).click();
   await expect(flow.getByRole('tab', { name: /Match/ })).not.toHaveClass(/invalid/);
@@ -215,7 +215,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     return {
       conflated: ds.conflated,
       showMatched: ds.conflation.showMatched,
-      rules: ds.conflation.rules.map(rule => rule.when ?? null),
+      rules: ds.conflation.rules.map(rule => rule.formula ?? null),
       joinEnds: ds.conflation.joinEnds,
       joinCrossings: ds.conflation.joinCrossings,
       clean: ds.clean,
@@ -226,16 +226,16 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     conflated: true,
     showMatched: true,
     rules: [
-      'target.highway in ["footway", "steps"]',
-      'source.building != null && source.building != "no" && target.building != null && target.building != "no"',
-      'same(source["addr:housenumber"], target["addr:housenumber"]) && same(source["addr:street"], target["addr:street"])',
-      'same(source["addr:housenumber"], target["addr:housenumber"]) && same(source["addr:street"], target["addr:street"])',
-      'sameKind(source, target)',
-      'sameKind(source, target)'
+      'candidate.highway in ["footway", "steps"]',
+      'tags.building != null && tags.building != "no" && candidate.building != null && candidate.building != "no"',
+      'same(tags["addr:housenumber"], candidate["addr:housenumber"]) && same(tags["addr:street"], candidate["addr:street"])',
+      'same(tags["addr:housenumber"], candidate["addr:housenumber"]) && same(tags["addr:street"], candidate["addr:street"])',
+      'sameKind(tags, candidate)',
+      'sameKind(tags, candidate)'
     ],
     joinEnds: true,
     joinCrossings: false,
-    clean: { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: ['highway == "steps"'], cutAt: [] },
+    clean: { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: ['source.highway == "steps"'], cutAt: [] },
     numTransforms: 2
   });
 

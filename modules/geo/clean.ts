@@ -286,7 +286,7 @@ export function cleanLeavesOut(conditions: Expression[], properties: Record<stri
   const source = properties ?? {};
   for (const condition of conditions) {
     try {
-      if (condition.evaluate(source) === true) return true;
+      if (condition.evaluate({ source: source }) === true) return true;
     } catch {
       // (it fails for this feature: it doesn't leave it out)
     }

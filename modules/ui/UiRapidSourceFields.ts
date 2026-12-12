@@ -13,7 +13,7 @@ import type { GeoJSONData } from '../data/GeoJSONData.ts';
  * Fields shows it (see `UiRapidSourceFields.fieldTree` and `valueTree`).
  */
 export interface FieldNode {
-  /** How an expression names it: `SURFACE`, `fields["addr:street"]`, `names.primary` */
+  /** How an expression names it: `source.SURFACE`, `source["addr:street"]`, `source.names.primary` */
   path: string;
   /** The source field it's in */
   field: string;
@@ -49,8 +49,8 @@ export interface SourceFieldsOptions {
   sampleIndex: number;
   /** The rules that read each source field, by their order, for the Rules column, or `null` for no such column */
   readBy: Map<string, number[]> | null;
-  /** `true` if a rule copies every field that no other rule reads */
-  hasCopyAll: boolean;
+  /** The rules that read every source field (the whole of `source`), by their order */
+  readAll: number[];
   /**
    * What a row's buttons do: `rules` adds a rule for the field, or makes a lookup table of its
    * values; `insert` puts the field in a rule (as a click on a field of values does too).
@@ -140,7 +140,7 @@ export class UiRapidSourceFields extends EventEmitter {
     const features = options.features;
     const shown = visibleNodes(UiRapidSourceFields.fieldTree(features).values(), expanded);
     const readBy = options.readBy;
-    const hasCopyAll = options.hasCopyAll;
+    const readAll = options.readAll;
     const isInsert = options.actions === 'insert';
     const isLocked = options.isLocked;
     const total = features.length.toLocaleString(l10n.localeCode);
@@ -268,7 +268,12 @@ export class UiRapidSourceFields extends EventEmitter {
         this.emit('change');
       });
 
-    const isRead = (d: FieldNode): boolean => !!readBy?.has(d.field) || hasCopyAll;
+    // The rules that read a field: those that name it, and those that read every field
+    const ordersOf = (d: FieldNode): number[] => {
+      if (!readBy) return [];
+      return [...new Set<number>([...(readBy.get(d.field) ?? []), ...readAll])].sort((a, b) => a - b);
+    };
+    const isRead = (d: FieldNode): boolean => ordersOf(d).length > 0;
 
     $rows
       .classed('nested', (d: FieldNode) => d.depth > 0)
@@ -283,11 +288,11 @@ export class UiRapidSourceFields extends EventEmitter {
         const lines = [l10n.t(`${prefix}.count`, { n: d.count.toLocaleString(l10n.localeCode), total: total })];
         if (!values.has(d.path)) lines.push(l10n.t(`${prefix}.absent`));
         if (d.depth || !readBy) return lines.join('\n');
-        const orders = readBy.get(d.field);
-        if (orders) {
+        const orders = ordersOf(d);
+        if (orders.length) {
           lines.push(l10n.t(`${prefix}.read_by`, { rules: orders.join(', ') }));
         } else {
-          lines.push(hasCopyAll ? l10n.t(`${prefix}.copied_title`) : l10n.t(`${prefix}.left_out`));
+          lines.push(l10n.t(`${prefix}.left_out`));
         }
         return lines.join('\n');
       });
@@ -319,9 +324,7 @@ export class UiRapidSourceFields extends EventEmitter {
     $rows.select('.tree-used')
       .text((d: FieldNode) => {
         if (d.depth || !readBy) return '';
-        const orders = readBy.get(d.field);
-        if (orders) return orders.join(', ');
-        return hasCopyAll ? l10n.t(`${prefix}.copied`) : '';
+        return ordersOf(d).join(', ');
       });
 
     $rows.select('.sources-action-table')
@@ -435,7 +438,7 @@ export class UiRapidSourceFields extends EventEmitter {
 
     for (const feature of features) {
       const seen = new Set<string>();    // (a feature counts once for each path)
-      const values = Expression.activation(feature.properties).fields as Record<string, unknown>;
+      const values = Expression.sourceValues(feature.properties);
       for (const [k, v] of Object.entries(values)) {
         visit(seen, roots, k, Expression.fieldReference(k), k, k, v, 0);
       }
@@ -452,7 +455,7 @@ export class UiRapidSourceFields extends EventEmitter {
    * @return The source fields, each holding what's inside it
    */
   public static valueTree(properties: Record<string, unknown>): Map<string, FieldNode> {
-    const values = Expression.activation(properties).fields as Record<string, unknown>;
+    const values = Expression.sourceValues(properties);
 
     const make = (label: string, path: string, field: string, tag: string, val: unknown, depth: number): FieldNode => {
       const kind = Array.isArray(val) ? 'list' : (val !== null && typeof val === 'object') ? 'object' : 'value';

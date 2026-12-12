@@ -69,9 +69,9 @@ source line → samples → a status for each → runs, with a cut between two �
 
 | Word | Meaning |
 |---|---|
-| **source / target** | The dataset's feature / an OSM feature it's compared with (`ConflationTarget`: a way, a multipolygon, or a node with tags of its own). |
-| **rule** | One row of a dataset's settings, saying when a source and a target are the same thing (`ConflationRule`). Its two **sides** are the source and the target (`ConflationSide`): a geometry each. Its **condition** (`when`) is about both features' tags. |
-| **same** | A rule says the source and a target are one thing: all of its conditions hold (its geometries, its condition, `sameDist`, `sameAngle`, `minOverlap`). |
+| **source / candidate** | The dataset's feature / an OSM feature it's compared with, its **match candidate** (`CandidateFeature`: a way, a multipolygon, or a node with tags of its own). A rule's formula reads the candidate's tags as `candidate`. For a point or an area, `ConflationResult.candidates` lists the candidates that some rule allows, with how they measured (`ConflationCandidate`). Until Dec 12 2026 the candidate was the **target**, as the log and Rapid 3.0.0-pre.5's saved rules still say. |
+| **rule** | One row of a dataset's settings, saying when a source and a candidate are the same thing (`ConflationRule`). Its two **sides** are the source and the candidate (`ConflationSide`): a geometry each. Its **formula** (`formula`) is about both features' tags. |
+| **same** | A rule says the source and a candidate are one thing: all of its conditions hold (its geometries, its condition, `sameDist`, `sameAngle`, `minOverlap`). |
 | **sample** | A point along a source line where it's tested (`SampleMatch`, `ConflationResult.samples`). A **query box** is only the box searched in the spatial index. |
 | **status** | What triage says about a sample or a feature: `matched` (already mapped), `unmatched` (new), or `unknown` (OSM isn't loaded there, or the feature isn't complete yet). The UI says Already mapped and New. |
 | **run** | A longest stretch of a line whose samples share a status (`LineRun`). |
@@ -202,7 +202,7 @@ untested feature; that way a feature's tiles get loaded even when nothing else i
   up the view (it loaded in 2.4–3.2 s at z15 instead of 1.1–2.4 s), and `loadTileAtLoc` dropped
   requests once more than 50 were queued, an old guard from iD (iD#6417). The list replaces both.
 
-### Target features
+### Candidate features
 
 The matcher should compare against *features*, not raw OSM ways. OSM spreads one feature across
 several entities. The usual case is a multipolygon: its outer and inner ways are untagged closed ways
@@ -229,58 +229,65 @@ data, and back on to see the result of the rules.
 ```ts
 interface ConflationSettings {
   showMatched: boolean;           // draw matched features in a muted style (off by default)
-  rules: ConflationRule[];        // when a source feature is the same thing as a target
+  rules: ConflationRule[];        // when a source feature is the same thing as a candidate
   joinEnds: boolean;              // an end of a new line connects to a line of its own kind (see "Joining")
   joinCrossings: boolean;         // a new line connects to the ways that it crosses (see "Joining")
 }
 
 // A ConflationRule defines the conditions under which a source feature (from the dataset)
-// and a target feature (from OSM) are considered the same thing.
+// and a candidate feature (from OSM) are considered the same thing.
 interface ConflationRule {
   source: { geometry: 'point' | 'line' | 'area' };
-  target: { geometry: 'point' | 'line' | 'area' };
-  when?: string;         // the condition on both features' tags, in CEL: `same(source.highway, target.highway)`
-  sameDist: number;      // "same": target within this many meters of the source (0 = touching or inside)
+  candidate: { geometry: 'point' | 'line' | 'area' };
+  formula?: string;      // whether the two can be the same thing, in CEL: `same(tags.highway, candidate.highway)`
+  sameDist: number;      // "same": candidate within this many meters of the source (0 = touching or inside)
   sameAngle?: number;    // "same", lines only: heading difference in degrees (default 30)
-  minOverlap?: number;   // "same", areas only: the targets cover this share of the source, 0–1 (default 0)
+  minOverlap?: number;   // "same", areas only: the candidates cover this share of the source, 0–1 (default 0)
 }
 ```
 
-The words **source** and **target** match the data dictionary's terms: the source is the dataset's
-feature, the target is the feature already in the basemap (OSM today). Keeping the rule in these terms,
-rather than OSM's, leaves room to match one dataset against another later.
+The words **source** and **candidate** say what each feature is to the matcher: the source is the
+dataset's feature, and a match candidate is a feature already in the basemap (OSM today) that it's
+compared with. ("Target" was the word until Dec 12 2026: it also means the tags a data mapping
+gives, and more.) Keeping the rule in these terms, rather than OSM's, leaves room to match one
+dataset against another later.
 
-**A rule's condition is one CEL expression about both features** (Dec 11 2026), the language of the
-data mapping's rows (see [`transform.md`](transform.md)). `source` and `target` are the two features'
-tags (the source's after its data mapping), and it gives `true` or `false`:
+**A rule's condition is one CEL formula about both features** (Dec 11 2026), the language of the
+data mapping's rows (see [`transform.md`](transform.md)). `tags` is the source's tags (after its data
+mapping), `source` its source fields (before it), and `candidate` the candidate's tags; it gives `true` or
+`false`:
 
 ```
-source.highway in path_highway_values && target.foot != "no" && same(source.highway, target.highway) && sameKind(source, target)
+tags.highway in path_highway_values && candidate.foot != "no" && same(tags.highway, candidate.highway) && sameKind(tags, candidate)
 ```
 
-- A tag the feature doesn't have is `null`, so `target.tunnel == null` says there's no `tunnel`, and
-  `target.foot != "no"` holds without one. The schema's lists (the rulesets' variables) are constants
-  of their names. A condition that can't be parsed, fails (`double(target.width) > 2.0` with no
+(From Dec 11 to 12 the rule's formula was `when`, with `source` for the source's tags, and couldn't
+read its fields. Since Dec 12 it's `formula`; see step 7 in [`transform.md`](transform.md).)
+
+- A tag the feature doesn't have is `null`, so `candidate.tunnel == null` says there's no `tunnel`, and
+  `candidate.foot != "no"` holds without one. The schema's lists (the rulesets' variables) are constants
+  of their names. A condition that can't be parsed, fails (`double(candidate.width) > 2.0` with no
   `width`), or gives anything but `true` doesn't hold.
 - **`same(a, b)`**: both values are there, and the same; a list (`9;11;13`) is the same as any of its
-  items. It's there because `source.surface == target.surface` is also true when neither has a
+  items. It's there because `tags.surface == candidate.surface` is also true when neither has a
   `surface` (`null == null`).
-- **`sameKind(source, target)`**: the two are the same kind of thing, as the presets say (see below).
+- **`sameKind(tags, candidate)`**: the two are the same kind of thing, as the presets say (see below).
   Each side's tags know how to find their feature's kind (a symbol key that CEL doesn't see), so the
   function can ask for it only when a rule gets that far.
 - **It's checked in three parts**, split at its top-level `&&`s (`Expression.conjuncts`): the parts
-  that read only `source` are checked once for each source feature (a rule they fail can't say "same"
-  for it), the parts that read only `target` once for each target, and the parts that read both for
+  that read only the source feature (`tags`, `source`) are checked once for each source feature (a rule they fail can't say "same"
+  for it), the parts that read only `candidate` once for each candidate, and the parts that read both for
   each pair (`ConflationSystem._testOf`). So a rule costs what the side conditions and `sameKeys` did.
 - **Geometries and distances stay numbers.** They aren't a test of a pair: they say which OSM features
   are looked at at all, how far to look, and how far apart to sample a line.
 
-Until Dec 11 a rule had a condition on each side (`source.when`, `target.when`, CEL since Dec 10,
-`PropMatcher` conditions in `props` before that), `sameKeys` and `samePreset`. A rule of before is read
-as one condition (`ruleCondition`): a side's condition gets its side's name in front of its tags
-(rewritten on CEL's parsed form, so the schema's lists keep their names), a key becomes `same()`, and
-`samePreset` becomes `sameKind()`. It's read that way where the schema's lists are known (the
-conflation system's `environment`), and saved in the new form when its dataset's settings are saved.
+In Rapid 3.0.0-pre.5 a rule had `PropMatcher` conditions on each side (`props`), `sameKeys` and
+`samePreset`, and called the candidate's side `target` (`conflationSettings` reads it as
+`candidate`). A rule like that is read as one formula (`ruleCondition`): a side's conditions are
+written in CEL about that side's map (`PropMatcher.conditionsToCEL`, `tags` or `candidate`), a key
+becomes `same()`, and `samePreset` becomes `sameKind()`. It's saved in the new form when its
+dataset's settings are saved. (CEL side conditions, `when`, came and went between pre.5 and Dec 12:
+nobody but Bryan had saved one, so they aren't read.)
 On 984 ODOT sidewalks in view, matching them all takes 71 ms with CEL against 65–72 ms before
 `PropMatcher`'s conditions became CEL.
 
@@ -289,51 +296,51 @@ On 984 ODOT sidewalks in view, matching them all takes 71 ms with CEL against 65
    condition on their tags, and the distance and angle limits.
 2. **Across rules, any one rule saying "same" is enough (OR).** Rules are alternative definitions of
    "the same thing". A dataset with sidewalks and crossings can have a rule for each, and one rule can
-   say that the source's `living_street` counts as the target's `path`.
+   say that the source's `living_street` counts as the candidate's `path`.
 3. **Every source feature is tested**, if some rule covers its geometry. Failing the part of a rule's
    condition about the source alone means that rule can't say "same" for it; it doesn't mean "no result". A feature no
    rule could call "same" comes out New. Only a feature whose geometry no rule covers gets no result.
 4. **The source's tags are the ones after the data mapping.** The data mapping translates source attributes
-   into the target's vocabulary, the same way it does when a feature is accepted. Vocabulary fixes can
+   into OSM's vocabulary, the same way it does when a feature is accepted. Vocabulary fixes can
    go there, or in a second rule. A dataset without a mapping uses its raw properties.
-5. **Distances are measured from the source to the target.** Lines are sampled along their length, so
-   this measures how much of the source is already mapped. For an area target, the distance is to its
+5. **Distances are measured from the source to the candidate.** Lines are sampled along their length, so
+   this measures how much of the source is already mapped. For an area candidate, the distance is to its
    edge, and 0 if the source is inside. So `sameDist: 0` means "touching or inside".
-6. **Geometry has to agree with `target.geometry`.** OSM represents both lines and areas as ways; the
-   target's geometry comes from `OsmWay.asFeature`, so a building edge (even an untagged multipolygon
-   outer) is an area, and a `line` target never matches it. `point` targets match OSM points and vertices
+6. **Geometry has to agree with `candidate.geometry`.** OSM represents both lines and areas as ways; the
+   candidate's geometry comes from `OsmWay.asFeature`, so a building edge (even an untagged multipolygon
+   outer) is an area, and a `line` candidate never matches it. `point` candidates match OSM points and vertices
    that have tags of their own (not the bare nodes of ways).
 
 **What rules can express**, from least to most specific (columns show what differs from a plain
 line-to-line rule with `sameDist: 3, sameAngle: 30`):
 
-| Request | Condition (`when`) | Distances |
+| Request | Formula (`formula`) | Distances |
 |---|---|---|
 | A nearby line counts, regardless of tagging | (none) | |
-| Both have `highway`, any value | `source.highway != null && target.highway != null` | |
-| Both have the same `highway` value | `same(source.highway, target.highway)` | |
-| Both are footways | `source.highway == "footway" && target.highway == "footway"` | |
-| Same `highway`, but never match private OSM ways | `same(source.highway, target.highway) && target.access != "private"` | |
-| A crossing never matches a sidewalk | `same(source.highway, target.highway) && same(source.footway, target.footway)` | |
-| Both are the same kind of thing, whatever that is | `sameKind(source, target)` | |
-| Source `living_street` counts as target `path` or `footway` | `source.highway == "living_street" && target.highway in ["path", "footway"]` (a second rule) | |
-| An address counts if OSM has it on an area within 50 m (its building) | `same(source["addr:housenumber"], target["addr:housenumber"]) && same(source["addr:street"], target["addr:street"])`, target `area` | `sameDist: 50` |
-| A POI counts if it's within 25 m of the same kind of POI | `same(source.amenity, target.amenity)`, point to point | `sameDist: 25` |
+| Both have `highway`, any value | `tags.highway != null && candidate.highway != null` | |
+| Both have the same `highway` value | `same(tags.highway, candidate.highway)` | |
+| Both are footways | `tags.highway == "footway" && candidate.highway == "footway"` | |
+| Same `highway`, but never match private OSM ways | `same(tags.highway, candidate.highway) && candidate.access != "private"` | |
+| A crossing never matches a sidewalk | `same(tags.highway, candidate.highway) && same(tags.footway, candidate.footway)` | |
+| Both are the same kind of thing, whatever that is | `sameKind(tags, candidate)` | |
+| Source `living_street` counts as candidate `path` or `footway` | `tags.highway == "living_street" && candidate.highway in ["path", "footway"]` (a second rule) | |
+| An address counts if OSM has it on an area within 50 m (its building) | `same(tags["addr:housenumber"], candidate["addr:housenumber"]) && same(tags["addr:street"], candidate["addr:street"])`, candidate `area` | `sameDist: 50` |
+| A POI counts if it's within 25 m of the same kind of POI | `same(tags.amenity, candidate.amenity)`, point to point | `sameDist: 25` |
 
 Points, lines and areas are all matched.
 
 `minOverlap` is percent overlap, from the external tools' list: for areas, the share of the source
-that the targets cover (see [Areas](#areas-buildings)). **Room to grow** without changing this shape:
-more functions, like a fuzzy `similar(source.name, target.name, 0.8)` for POI names.
+that the candidates cover (see [Areas](#areas-buildings)). **Room to grow** without changing this shape:
+more functions, like a fuzzy `similar(tags.name, candidate.name, 0.8)` for POI names.
 
-The target's condition is also how a user answers questions like "does a road tagged `sidewalk=both` count as a
+The candidate's condition is also how a user answers questions like "does a road tagged `sidewalk=both` count as a
 sidewalk?" That kind of match can't be joined to, because there is no sidewalk geometry to connect to
 (see Open Questions).
 
-**Defaults** (`conflationDefaults()`): a line rule, source and target both lines:
-`same(source.highway, target.highway) && sameKind(source, target)`, `sameDist` 3, `sameAngle` 30.
-And a rule for buildings: `building` on both sides (`source.building != null && source.building != "no"`,
-and the same for `target`), `sameDist` 0, `minOverlap` 0.5. And four rules for points (see
+**Defaults** (`conflationDefaults()`): a line rule, source and candidate both lines:
+`same(tags.highway, candidate.highway) && sameKind(tags, candidate)`, `sameDist` 3, `sameAngle` 30.
+And a rule for buildings: `building` on both sides (`tags.building != null && tags.building != "no"`,
+and the same for `candidate`), `sameDist` 0, `minOverlap` 0.5. And four rules for points (see
 [Points](#points)): an address, by the same `addr:housenumber` and `addr:street` (`same()`) within 50 m
 of an OSM node or area that has it; and the same kind of thing (`sameKind()`), within 3 m of an OSM
 node or inside an OSM area. Settings
@@ -408,7 +415,7 @@ feature's kind is the preset that its tags match:
 1. **The source's kind** is the preset it would match if it were accepted: the data mapping turns
    its attributes into tags (as for `source.props` and `sameKeys`), and `SchemaSystem.matchTags`
    finds the preset. It's worked out once per feature (`_sourceKind`).
-2. **The target's kind** is the preset that the OSM feature matches (`SchemaSystem.match`, which is
+2. **The candidate's kind** is the preset that the OSM feature matches (`SchemaSystem.match`, which is
    remembered on the entity).
 3. **Two presets are the same kind** (`Preset.isSameKindAs`) if they're the same preset, if one is a
    form of the other, or if both are forms of the same preset. A more specific preset's ID continues
@@ -425,7 +432,7 @@ feature's kind is the preset that its tags match:
 **It's about being the same thing, not about joining.** What a line end joins is up to the join
 rules (above): a line may end at something that it isn't. (One case looks like an exception: a line
 beside a single segment of a way, with its ends joined to that segment's two nodes, is already
-mapped whatever the way's kind, as long as its tags pass a rule's target conditions and `sameKeys`.
+mapped whatever the way's kind, as long as its tags pass a rule's candidate conditions and `sameKeys`.
 That's the rule against a second way between the same two nodes, under "When a short line adds nothing".)
 
 **Without a schema** (tests, a build without one) there are no kinds to compare, and `samePreset`
@@ -440,15 +447,15 @@ each one (measured Dec 1 2026: see the log). So today `samePreset` does for thes
 `sameKeys: ['highway']` did, without anyone having to name the key.
 
 **Where this is heading: a dataset with a schema of its own.** `_sourceKind` is the one place
-that says what a source feature is in the target's terms, and there are two ways to answer it:
+that says what a source feature is in OSM's terms, and there are two ways to answer it:
 
-- **Today:** data mapping → target tags → the target schema's preset. It needs nothing but the
+- **Today:** data mapping → OSM tags → the preset of OSM's schema. It needs nothing but the
   mapping, which accepting needs anyway.
 - **Later:** the dataset names a schema scope of its own (the "Schema" field of the Bring Your Own
   Data proposal). The feature is matched to a preset there, by its own attributes, and that preset
-  lists the target presets it stands for. The list is what `samePreset` compares, so it can say
-  what the ID rule above can't: a vague source kind that covers several target kinds, or a schema
-  whose IDs aren't a hierarchy. It also gives the tags on accept (a source preset with its target
+  lists the OSM presets it stands for. The list is what `samePreset` compares, so it can say
+  what the ID rule above can't: a vague source kind that covers several OSM kinds, or a schema
+  whose IDs aren't a hierarchy. It also gives the tags on accept (a source preset with its OSM
   presets is a row of the lookup table the data mapping doesn't have yet), and a name and an icon
   for the feature before it's accepted.
 
@@ -462,7 +469,7 @@ What Overture Places would need from this is in the log (Dec 1 2026).
 
 Each source line is sampled with `geomSamplesAlong(coords, dist, spacing)`, where the spacing is the
 smallest `sameDist` among the line rules (at least 1 m). Each sample's query box
-reaches out to the largest `sameDist`, so every rule's targets are found.
+reaches out to the largest `sameDist`, so every rule's candidates are found.
 
 **Samples are evenly spaced along the whole line**, at most `spacing` apart and
 including both ends, however many vertices the line has. (An earlier version sampled each segment
@@ -473,8 +480,8 @@ the segment it's on" below.
 The query has two phases: a quick bounding-box search over the RBush index (`SpatialSystem`), then
 a precise test in `ConflationSystem` (a plain filter), using `vec*` and `geom*` helpers from
 `@rapid-sdk/math`. Each segment's distance and angle are computed once, then checked against every
-rule whose condition about the source alone the feature passes, and the target's geometry and the
-rest of the rule's condition are checked per rule (cached per target feature).
+rule whose condition about the source alone the feature passes, and the candidate's geometry and the
+rest of the rule's condition are checked per rule (cached per candidate feature).
 
 | Third-party | Phase 1: query boxes vs. | Phase 2: kept per box or feature |
 |---|---|---|
@@ -500,18 +507,18 @@ nothing but tests.
 **The angle test matters for sidewalks.** At a corner, the crossing sidewalk lies within `sameDist` of
 every sidewalk that meets it. Without the angle test, the end of every sidewalk would look matched.
 
-**A target is the same where it's beside the line, not anywhere near it** (Dec 1 2026). The distance
-to a target is measured across the line: along the perpendicular through the sample, to where the
-target crosses it (`distanceBeside`). A target that doesn't cross that perpendicular within
+**A candidate is the same where it's beside the line, not anywhere near it** (Dec 1 2026). The distance
+to a candidate is measured across the line: along the perpendicular through the sample, to where the
+candidate crosses it (`distanceBeside`). A candidate that doesn't cross that perpendicular within
 `sameDist` isn't there, however close its nearest point is. (Until Dec 1 2026 it was the distance to
-the target's nearest point, in any direction: a circle of `sameDist` around each sample, which also
+the candidate's nearest point, in any direction: a circle of `sameDist` around each sample, which also
 reached ahead of the line's end, so a way that the line was about to meet counted as the line
 itself. See the log.)
 
 - "The line" at a sample is the segment it's on (see "A sample looks across the segment it's on",
   below). On a vertex it looks across both segments.
 - A stub has no heading to look across, so it still looks all around.
-- A target at an angle to the line is a little further off this way than its nearest point is
+- A candidate at an angle to the line is a little further off this way than its nearest point is
   (by 1 / cos of the angle: 15% at 30°).
 - More short tails are offered: a line that runs on a few meters past the end of what's mapped
   was sometimes hidden only because a circle still reached back to it (`10636_1`, 3.3 m).
@@ -519,7 +526,7 @@ itself. See the log.)
 
 **Except for stubs.** A source line under 1 m long (`STUB_METERS`, or a rule's `sameDist` if that's
 smaller) is judged by distance only for that rule (and its other conditions, like `sameKeys`, still
-apply), and that distance is to the target's nearest point, in any direction. Its heading is
+apply), and that distance is to the candidate's nearest point, in any direction. Its heading is
 unreliable: a 1 cm line has a meaningless one. It used to be any line under
 `sameDist` (3 m), but a 2 m connector has a heading, and judged by distance alone it vanished as soon
 as the sidewalk it meets at a right angle was accepted. Network datasets like OSW split lines into an edge at every
@@ -530,19 +537,19 @@ nothing allowed nearby still comes out New.
 
 **A sample looks across the segment it's on, and where the line is bendy the angle counts for
 less** (Dec 1 2026). The line's direction at a sample is the direction of the segment the sample is
-on: what's drawn there. The sample looks to each side, perpendicular to that segment, and a target
+on: what's drawn there. The sample looks to each side, perpendicular to that segment, and a candidate
 it finds is compared with that segment's direction. On a vertex (within 10 cm) it's both segments:
 the debug layer draws an X there. A segment of 10 cm or less doesn't count while there's another
 (Dec 3 2026): its direction is noise. An ODOT sidewalk in Albany (`17173_1`) heading southwest ends
 in an 8 mm segment due east, and its last sample looked north and south across that.
 
 One segment can say little about where the line is going: at a corner, in a curve drawn with a few
-long segments, or on a 38 cm segment at a right angle where the line begins. A target that follows
-the same bend can't be within `sameAngle` of it. So where the line is **bendy**, a target may be
+long segments, or on a 38 cm segment at a right angle where the line begins. A candidate that follows
+the same bend can't be within `sameAngle` of it. So where the line is **bendy**, a candidate may be
 `BENDY_ANGLE_FACTOR` (2) times `sameAngle` off: 60° for the default. Bendy means that the directions
 of two of the line's segments differ by more than `sameAngle`, among the segments within half a
 sample spacing either side of the sample (`bendAt`). The distance, across the line, is what's left
-to tell a target apart there, and it's a strict test: a way that crosses the line, or meets it
+to tell a candidate apart there, and it's a strict test: a way that crosses the line, or meets it
 head-on, doesn't cross the perpendicular within `sameDist` at all.
 
 Until Dec 1 2026 the direction was measured over a window (from 1.5 m behind the sample to 1.5 m
@@ -583,8 +590,8 @@ the same conversion for every distance in a feature's matching.
 
 `_conflateArea` matches a source polygon as a whole: it's already mapped or it's new, with no runs.
 The OSM entities in the polygon's extent (grown by the largest `sameDist`) are resolved to their
-features (`OsmWay.asFeature`, so a multipolygon building is one target, its relation, with its
-holes). A rule says "already mapped" when the targets that it allows, together, cover at least
+features (`OsmWay.asFeature`, so a multipolygon building is one candidate, its relation, with its
+holes). A rule says "already mapped" when the candidates that it allows, together, cover at least
 `minOverlap` of the source. Each candidate carries the share of the source that it covers alone.
 
 **Why the share of the source, and not of the smaller area.** The first version divided by the
@@ -613,8 +620,8 @@ edge, so its result follows every cell of the change grid in its extent (see `_c
 ### Points
 
 `_conflatePoint` matches a source point as a whole, like an area. A rule says "already mapped" when
-an OSM feature that it allows is within `sameDist` of the point. The targets are the OSM nodes that
-have tags of their own (the bare nodes of ways are no targets), and the features that ways and
+an OSM feature that it allows is within `sameDist` of the point. The candidates are the OSM nodes that
+have tags of their own (the bare nodes of ways are no candidates), and the features that ways and
 multipolygons stand for (`OsmWay.asFeature`). The distance is to a node, to a line, or to an area's
 edge, and 0 inside an area. The candidates are those within some allowing rule's `sameDist`, nearest
 first. The point is `unknown` until OSM data
@@ -663,7 +670,7 @@ so a building that gets an address far from its edges makes the points in it sta
 
 **"Same".** Each sample is triaged across all rules:
 
-| Sample status | Condition (some rule whose other conditions hold, for the closest segment of a target) |
+| Sample status | Condition (some rule whose other conditions hold, for the closest segment of a candidate) |
 |---|---|
 | `matched` | distance ≤ `sameDist` **and** heading difference ≤ `sameAngle` |
 | `unmatched` | otherwise |
@@ -671,8 +678,8 @@ so a building that gets an address far from its edges makes the points in it sta
 There used to be a "near" band too (`nearDist`, `nearAngle`), for samples a little beyond "same" that
 needed review. It was removed after the first demo; see Resolved Decisions.
 
-Points and areas are triaged the same way, by limits: a point is matched if a target is within
-`sameDist`, and an area if the targets within `sameDist` cover at least `minOverlap` of it together
+Points and areas are triaged the same way, by limits: a point is matched if a candidate is within
+`sameDist`, and an area if the candidates within `sameDist` cover at least `minOverlap` of it together
 (`ConflationResult.covered`).
 
 *Why not a threshold on a combined score?* An earlier draft used `overlap × (1 − distance/sameDist)`
@@ -890,7 +897,7 @@ Measured Dec 1 2026 on Albany, with the two ODOT datasets (the tables are in the
 - **A tile that arrives still matches every line on it at once**, in long tasks shared with
   validation and drawing. Spreading that over frames, or doing it in idle time, is the next thing to
   try if it shows.
-- **The source's kind** (the preset lookup for `samePreset`) is worked out when a target first needs
+- **The source's kind** (the preset lookup for `samePreset`) is worked out when a candidate first needs
   it, and kept per feature: it was a quarter of a pass when every line paid it on every pass.
 - **At the zooms where lines are accepted (19 and up), an edit costs nothing to speak of**, on
   either machine. At zoom 16 to 17 a pass is long on the Surface, but nothing is accepted there.
@@ -1046,7 +1053,7 @@ What may be joined:
   something to join.
 
   Whether a sidewalk drawn along a shared path *is* that path is a matching question, for the
-  dataset's rules. A second rule says so: source `highway == "footway"`, target
+  dataset's rules. A second rule says so: source `highway == "footway"`, candidate
   `highway in path_highway_values && foot != "no"`, 3 m and 30°, no same tags or kind. It's on the ODOT
   sidewalks since Dec 3 2026, and isn't a default: whether a sidewalk beside a shared path is that
   path is the dataset's call. (The numbers are in the log, Dec 2.)
@@ -1198,7 +1205,7 @@ and the run next to it joins it. Undo needs nothing special: undoing removes the
 annotation, `stablechange` fires, and the run reappears. **Ignore** works on a run's data the same way.
 
 Since the acted range hides the accepted run, it stays hidden even if the accepted way doesn't satisfy
-any rule's target conditions or `sameKeys`. But then the rest of the line won't join it, and the run
+any rule's candidate conditions or `sameKeys`. But then the rest of the line won't join it, and the run
 next to it is drawn as new right up to it. The `UiRapidDatasetSettings` page should warn when a
 dataset's mapped tags don't satisfy its own rules.
 
@@ -1213,7 +1220,7 @@ in `dataset-flow.md`). The word "conflation" is only in the Match step's switch:
 matching, and the steps have a verb each. What this system's settings are, and where they are on the screen:
 
 - **Match** (`UiRapidDatasetMatch`): the "Enable matching (conflation)" switch
-  (`ds.conflated`), and the table of rules, one row per rule: source → target geometry, an f(x)
+  (`ds.conflated`), and the table of rules, one row per rule: source → candidate geometry, an f(x)
   button for its condition, and the "same" distance, angle and overlap. "Add Rule" and "Restore
   Defaults" below it. The f(x) opens the condition in an editor of its own
   (`UiRapidMatchRuleEditor`, since Dec 11 2026, like the Transform step's): it's tested on a feature
@@ -1247,7 +1254,7 @@ Clicking OK invalidates the dataset's results, and they're recomputed on the nex
 
 Later kinds of matching, beyond what's matched now (Steps 8 and later):
 - **area → line:** a source polygon (for example a sidewalk drawn as an area) is reduced to its
-  centerline, and that line is matched against target lines.
+  centerline, and that line is matched against candidate lines.
 
 ## Debug overlay
 
@@ -1329,7 +1336,7 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
   sidewalks. No real agency data goes in the repo.
 - Rules: the three requests the shape was designed around (any tagging; both have `highway`; same
   `highway` value), several `sameKeys`, OR across rules, source conditions that fail (New, not "no
-  result"), target exclusions, and source conditions checked after the data mapping.
+  result"), candidate exclusions, and source conditions checked after the data mapping.
 - Triage: a 1.5 m offset is already mapped at `sameDist` 3 and new at `sameDist` 1. A line leaving
   at 40° is new at `sameAngle` 30, and partly mapped at 60. Short overshoots at the end of a match
   are absorbed.
@@ -1340,7 +1347,7 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
 - Accepting, through the real accept action and a real `EditSystem`: a partial run's data carries its
   joins; accepting the missing part of a sidewalk reuses the existing sidewalk's end node and leaves
   the whole line already mapped; a detour's run adds two nodes to the existing way (both ends on the
-  same segment); a crossing joins the sidewalks at both ends; line ends only join allowed targets;
+  same segment); a crossing joins the sidewalks at both ends; line ends only join allowed candidates;
   and a join that no longer fits the graph is skipped. Runs disappear after recompute, and undo
   brings them back.
 - Piece IDs and acted ranges: a run's id is the same each time it's computed; an accepted run stays
@@ -1405,20 +1412,20 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
   distance and one angle are easier to explain.
 - **No "needs review" status and no review queue** (dropped with the "near" band, Oct 26). Triage is
   just already mapped or new. They can come back if something turns out to need a person, such as a
-  target that is the same by distance and angle but disagrees on `sameKeys`. The design they had: an
+  candidate that is the same by distance and angle but disagrees on `sameKeys`. The design they had: an
   `uncertain` status with an amber casing, and a queue of the uncertain features in view, with
   next/previous and "Accept as new" / "Same as existing" actions.
 - **`sameKeys` applies to joining as well as matching** (found on real data, Oct 26: a new sidewalk
-  joined a stream it ended beside). A line end only joins a target that some rule would call the
+  joined a stream it ended beside). A line end only joins a candidate that some rule would call the
   same kind of thing. *Replaced Dec 2 2026*: a line's kind (a path, a road) says what its end may connect to,
   without saying it's the same thing. See [Joining](#joining).
-- **Rule shape: source and target, and "same"** (decided after testing on real data). Rules
+- **Rule shape: source and candidate, and "same"** (decided after testing on real data). Rules
   name conditions for each side, `sameKeys` for values that must agree, and a distance and angle
   limit. Every source feature is tested; rules combine with OR. This replaced an earlier
   `match` block that also acted as a filter on the source, which left features that failed it with no
   result at all.
 - **A rule's condition is one CEL expression about both features** (Dec 11 2026, Bryan's call):
-  `same(source.highway, target.highway) && sameKind(source, target)`, written behind an f(x) button
+  `same(tags.highway, candidate.highway) && sameKind(tags, candidate)` (as written since Dec 12), behind an f(x) button
   in the Match step, as the Transform step's rules are. It took the place of a condition on each side,
   `sameKeys` and `samePreset`: one way of saying what makes two features the same, and a rule reads
   as one sentence. The geometries and limits stayed numbers, since they say where to look, not
@@ -1458,8 +1465,8 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
 - **Conflation runs even without a data mapping, for now.** Without a mapping, the new features' tags
   are their raw properties, and rules with no tag conditions match everything nearby. That makes the
   difference a mapping makes easy to show. Whether to require a mapping or only warn is open.
-- **OSM targets are resolved to the feature they represent.** An untagged way in a multipolygon is
-  really the relation (an area, with the relation's tags). See [Target features](#target-features).
+- **OSM candidates are resolved to the feature they represent.** An untagged way in a multipolygon is
+  really the relation (an area, with the relation's tags). See [Candidate features](#candidate-features).
 
 ## Open Questions (for review)
 
@@ -1468,7 +1475,7 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
 - **Data mapping: require or warn?** Should conflation refuse to run without a data mapping, or run
   and show a warning in the settings UI?
 - **Stubs next to a matching line.** Stubs are judged by distance only, so one within `sameDist` of an
-  allowed target counts as already mapped. Since Nov 30 2026 that's only lines under 1 m (a 2 m
+  allowed candidate counts as already mapped. Since Nov 30 2026 that's only lines under 1 m (a 2 m
   curb-ramp connector off the side of a sidewalk has a heading, and is new). Left: the ones under a
   meter, which could be told apart by tags with `sameKeys` or `target.props`.
 - **Accepting line after line: what's left.** Of the 349 lines of the accept chain, 3 of a meter or

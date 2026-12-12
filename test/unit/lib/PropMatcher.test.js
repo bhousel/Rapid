@@ -792,10 +792,10 @@ describe('PropMatcher.conditionsToCEL', () => {
   function celHolds(conditions, tags) {
     const text = Rapid.PropMatcher.conditionsToCEL(conditions);
     if (!text) return true;
-    const expr = new Rapid.Expression(text, { environment: environment, map: 'tags' });
+    const expr = new Rapid.Expression(text, { environment: environment, maps: ['tags'] });
     assert.isNull(expr.error, text);
     try {
-      return expr.evaluate(tags) === true;
+      return expr.evaluate({ tags: tags }) === true;
     } catch {
       return false;
     }
@@ -811,15 +811,15 @@ describe('PropMatcher.conditionsToCEL', () => {
   it('writes conditions in CEL', () => {
     const cel = conditions => Rapid.PropMatcher.conditionsToCEL(conditions);
     assert.strictEqual(cel([]), '');
-    assert.strictEqual(cel([{ key: 'building' }]), 'building != null && building != "no"');
+    assert.strictEqual(cel([{ key: 'building' }]), 'tags.building != null && tags.building != "no"');
     assert.strictEqual(cel([{ key: 'highway', op: 'in', value: ['footway', 'path'] }, { key: 'foot', op: '!=', value: 'no' }, { key: 'tunnel', op: '!exists' }]),
-      'highway in ["footway", "path"] && foot != "no" && tunnel == null');
-    assert.strictEqual(cel([{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }]), 'highway in path_highway_values');
+      'tags.highway in ["footway", "path"] && tags.foot != "no" && tags.tunnel == null');
+    assert.strictEqual(cel([{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }]), 'tags.highway in path_highway_values');
     assert.strictEqual(cel([{ key: 'addr:street', value: 'Main St' }]), 'tags["addr:street"] == "Main St"');
-    assert.strictEqual(cel([{ key: 'name', op: '~', value: '^Main' }]), 'name != null && name.lowerAscii().matches("^main")');
-    assert.strictEqual(cel([{ key: 'width', op: '>', value: 2 }]), 'width != null && double(width) > 2');
-    assert.strictEqual(cel([{ key: '^tiger:', keyOp: '~' }, { key: 'a' }]), 'tags.exists(k, k.matches("^tiger:") && tags[k] != "no") && a != null && a != "no"');
-    assert.strictEqual(cel([{ key: 'c', op: '!~', value: 'y' }, { key: 'd' }]), '(c == null || !c.lowerAscii().matches("y")) && d != null && d != "no"');
+    assert.strictEqual(cel([{ key: 'name', op: '~', value: '^Main' }]), 'tags.name != null && tags.name.lowerAscii().matches("^main")');
+    assert.strictEqual(cel([{ key: 'width', op: '>', value: 2 }]), 'tags.width != null && double(tags.width) > 2');
+    assert.strictEqual(cel([{ key: '^tiger:', keyOp: '~' }, { key: 'a' }]), 'tags.exists(k, k.matches("^tiger:") && tags[k] != "no") && tags.a != null && tags.a != "no"');
+    assert.strictEqual(cel([{ key: 'c', op: '!~', value: 'y' }, { key: 'd' }]), '(tags.c == null || !tags.c.lowerAscii().matches("y")) && tags.d != null && tags.d != "no"');
   });
 
   it('says what PropMatcher says, for every kind of condition, on many tags', () => {

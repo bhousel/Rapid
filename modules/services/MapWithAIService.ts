@@ -191,7 +191,7 @@ export class MapWithAIService extends AbstractSystem {
 
     const dictionary = new RapidDataDictionary(context);
     dictionary.transforms = [
-      { order: 0, copyAll: true }   // just copy everything
+      { order: 0, value: 'source' }   // just copy everything
     ];
     return Promise.resolve(dictionary);
   }

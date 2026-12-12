@@ -1,4 +1,4 @@
-import { conflationDefaults } from '../core/ConflationSystem.ts';
+import { conflationDefaults, RULE_MAPS } from '../core/ConflationSystem.ts';
 import { Expression } from '../lib/Expression.ts';
 import { UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidMatchRuleEditor } from './UiRapidMatchRuleEditor.ts';
@@ -53,7 +53,7 @@ const MAX_SAMPLES = 1000;
  * @param result - The result, if there is one
  * @return The OSM feature's ID, or `undefined` if there's none
  */
-function targetOf(result: ConflationResult | undefined): EntityID | undefined {
+function candidateOf(result: ConflationResult | undefined): EntityID | undefined {
   return result?.candidates[0]?.entityID ?? result?.samples?.find(sample => sample.status === 'matched' && sample.entityIDs?.length)?.entityIDs[0];
 }
 
@@ -94,13 +94,13 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       prefix: 'rapid_dataset_settings.match',
       columns: [
         { id: 'source', field: 'source', type: 'geometry' },
-        { id: 'target', field: 'target', type: 'geometry' },
-        { id: 'when', field: 'when', type: 'fx' },
+        { id: 'candidate', field: 'candidate', type: 'geometry' },
+        { id: 'formula', field: 'formula', type: 'fx' },
         { id: 'samedist', field: 'sameDist', type: 'number' },
         { id: 'sameangle', field: 'sameAngle', type: 'number', max: 180 },
         { id: 'minoverlap', field: 'minOverlap', type: 'number', max: 100 }
       ],
-      newRow: () => this._rowFromRule({ source: { geometry: 'line' }, target: { geometry: 'line' }, sameDist: 3 }),
+      newRow: () => this._rowFromRule({ source: { geometry: 'line' }, candidate: { geometry: 'line' }, sameDist: 3 }),
       defaultRows: () => conflationDefaults().rules.map(rule => this._rowFromRule(rule))
     });
 
@@ -112,7 +112,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
     this.RulesTable.on('edit', (uuid: string) => this._openRule(uuid));
     this.RuleEditor.on('save', (value: string) => {
       const row = this.RulesTable.rows.find(row => row.uuid === this._ruleUUID);
-      if (row) row.when = value;
+      if (row) row.formula = value;
       this.emit('change');
     });
   }
@@ -160,8 +160,8 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       delete rule.sameKeys;
       delete rule.samePreset;
       rule.source = checked.source;
-      rule.target = checked.target;
-      if (checked.when) rule.when = checked.when; else delete rule.when;
+      rule.candidate = checked.candidate;
+      if (checked.formula) rule.formula = checked.formula; else delete rule.formula;
       rule.sameDist = Number(row.sameDist);
 
       if (row.sameAngle.trim()) rule.sameAngle = Number(row.sameAngle); else delete rule.sameAngle;
@@ -325,18 +325,18 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
     const environment = this._environment();
     const source = (row.source.trim() || 'line') as ConflationGeometry;
-    const target = (row.target.trim() || 'line') as ConflationGeometry;
+    const candidate = (row.candidate.trim() || 'line') as ConflationGeometry;
     const features = this._features(source);
 
     this._ruleUUID = uuid;
     this.RuleEditor.show({
       heading: l10n.t('rapid_dataset_settings.match.rule.heading', { order: rows.indexOf(row) }),
-      value: row.when,
+      value: row.formula,
       sampleCount: features.length,
       sampleIndex: 0,
       sampleAt: (index: number) => this._sample(features[index]),
-      parse: (text: string) => new Expression(text, { environment: environment, map: 'pair' }),
-      test: conflation ? (when, sourceTags, targetTags) => conflation.testRule(when, { tags: sourceTags, geometry: source }, { tags: targetTags, geometry: target }) : null
+      parse: (text: string) => new Expression(text, { environment: environment, maps: RULE_MAPS }),
+      test: conflation ? (formula, sample, candidateTags) => conflation.testRule(formula, { ...sample, geometry: source }, { tags: candidateTags, geometry: candidate }) : null
     });
   }
 
@@ -360,8 +360,8 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
     const others: GeoJSONData[] = [];
     for (const d of spatial.getAllItems<GeoJSONData>(ds.spatialID)) {
       if (!d?.properties || d.geoms?.parts[0]?.type !== TYPES[geometry]) continue;
-      const hasTarget = !!targetOf(conflation?.cachedResult(ds, d));
-      (hasTarget ? paired : others).push(d);
+      const hasCandidate = !!candidateOf(conflation?.cachedResult(ds, d));
+      (hasCandidate ? paired : others).push(d);
       if (paired.length >= MAX_SAMPLES) break;
     }
     return [...paired, ...others].slice(0, MAX_SAMPLES);
@@ -369,8 +369,8 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
 
   /**
-   * Returns a feature of the dataset to test a rule on, with the tags it gets from its data mapping,
-   * and an OSM feature near it that a rule says is the same thing (see `targetOf`; as last worked
+   * Returns a feature of the dataset to test a rule on, with its source fields and the tags it gets from its data mapping,
+   * and an OSM feature near it that a rule says is the same thing (see `candidateOf`; as last worked
    * out: it isn't worked out here), if there is one.
    * @param datum - The feature
    * @return The two features' tags
@@ -381,7 +381,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
     const conflation = context.systems.conflation;   // optional
     const editor = context.systems.editor;           // optional
 
-    if (!datum || !ds) return { source: {}, target: null };
+    if (!datum || !ds) return { fields: {}, tags: {}, candidate: null };
 
     const toStrings = (tags: Record<string, unknown>): Record<string, string> => {
       const result: Record<string, string> = {};
@@ -390,11 +390,11 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       }
       return result;
     };
-    const source = toStrings(ds.dictionary ? ds.dictionary.applyTransforms(datum.properties) : datum.properties);
+    const tags = toStrings(ds.dictionary ? ds.dictionary.applyTransforms(datum.properties) : datum.properties);
 
-    const entityID = targetOf(conflation?.cachedResult(ds, datum));
+    const entityID = candidateOf(conflation?.cachedResult(ds, datum));
     const entity = entityID ? editor?.stable.graph?.hasEntity(entityID) : undefined;
-    return { source: source, target: entity ? { ...entity.tags } : null };
+    return { fields: datum.properties, tags: tags, candidate: entity ? { ...entity.tags } : null };
   }
 
 
@@ -406,7 +406,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
   protected _rowFromRule(rule: ConflationRule): MatchRow {
     const str = (n: number | undefined): string => (n === undefined ? '' : String(n));
     return {
-      ...UiRapidRulesTable.rowOf(rule, this._environment()),
+      ...UiRapidRulesTable.rowOf(rule),
       rule: structuredClone(rule),
       sameDist: str(rule.sameDist),
       sameAngle: str(rule.sameAngle),
