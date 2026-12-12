@@ -172,11 +172,19 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await expect(flow.getByRole('tab', { name: /Filter/ })).toContainText('New only');
   await expect(flow.getByRole('tab', { name: /Accept/ })).toContainText('Ends, crossings');
 
-  // A condition that can't be read is marked, on its row and on the step's box, and OK won't save it
-  const conditions = panel.locator('.match-table .rule-row .field-targetWhen').first();
-  await conditions.fill('highway ==');
-  await conditions.blur();
-  await expect(conditions).toHaveClass(/invalid/);
+  // A rule's condition is written in the editor that its f(x) opens. One that can't be read is
+  // marked, in the editor, on its row and on the step's box, and OK won't save it.
+  const fx = panel.locator('.match-table .rule-row .transform-fx').first();
+  const editRule = async (text) => {
+    await fx.click();
+    const ruleEditor = page.locator('.modal-match-rule');
+    await ruleEditor.locator('.rule-expression').fill(text);
+    return ruleEditor;
+  };
+  let ruleEditor = await editRule('target.highway ==');
+  await expect(ruleEditor.locator('.rule-error')).toBeVisible();
+  await ruleEditor.getByRole('button', { name: 'OK' }).click();
+  await expect(fx).toHaveClass(/invalid/);
   await expect(flow.getByRole('tab', { name: /Match/ })).toHaveClass(/invalid/);
 
   // From another step, OK goes to the step that needs fixing
@@ -186,8 +194,9 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Match/);
   await expect(settings).toBeVisible();
 
-  await panel.locator('.match-table .rule-row .field-targetWhen').first().fill('highway in ["footway", "steps"]');
-  await panel.locator('.match-table .rule-row .field-targetWhen').first().blur();
+  ruleEditor = await editRule('target.highway in ["footway", "steps"]');
+  await expect(ruleEditor.locator('.rule-error')).toBeHidden();
+  await ruleEditor.getByRole('button', { name: 'OK' }).click();
   await expect(flow.getByRole('tab', { name: /Match/ })).not.toHaveClass(/invalid/);
 
   // Accept: a new line joins at its ends and where it crosses, each by a switch
@@ -206,7 +215,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     return {
       conflated: ds.conflated,
       showMatched: ds.conflation.showMatched,
-      rules: ds.conflation.rules.map(rule => rule.target.when ?? null),
+      rules: ds.conflation.rules.map(rule => rule.when ?? null),
       joinEnds: ds.conflation.joinEnds,
       joinCrossings: ds.conflation.joinCrossings,
       clean: ds.clean,
@@ -216,7 +225,14 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   expect(saved).toEqual({
     conflated: true,
     showMatched: true,
-    rules: ['highway in ["footway", "steps"]', 'building != null && building != "no"', null, null, null, null],
+    rules: [
+      'target.highway in ["footway", "steps"]',
+      'source.building != null && source.building != "no" && target.building != null && target.building != "no"',
+      'same(source["addr:housenumber"], target["addr:housenumber"]) && same(source["addr:street"], target["addr:street"])',
+      'same(source["addr:housenumber"], target["addr:housenumber"]) && same(source["addr:street"], target["addr:street"])',
+      'sameKind(source, target)',
+      'sameKind(source, target)'
+    ],
     joinEnds: true,
     joinCrossings: false,
     clean: { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: ['highway == "steps"'], cutAt: [] },

@@ -64,7 +64,7 @@ export interface AlmostJunctionOptions {
    * Whether an end only connects to a way of its own kind (default `false`): a way that's
    * walked on to ways that are walked on, and a road to roads, by the highway classes in
    * `osm_rulesets.json5` (see `endJoinKind`). (Not "the same kind" as the presets have it, which
-   * tells a sidewalk from a path: see `ConflationRule.samePreset`. A sidewalk connects to a path.)
+   * tells a sidewalk from a path: see `sameKind()` in `ConflationRule.when`. A sidewalk connects to a path.)
    * With it, the end of a sidewalk isn't put on the driveway or the street that it stops short
    * of. That's a call for a mapper to make, so it's a warning by default, and it's left alone
    * when the fix runs without asking (see `actionRapidAcceptFeature`).

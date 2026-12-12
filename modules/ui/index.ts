@@ -80,6 +80,7 @@ export { UiRapidDatasetTransform } from './UiRapidDatasetTransform.ts';
 export { UiRapidFirstEditDialog } from './UiRapidFirstEditDialog.ts';
 export { UiRapidInspector } from './UiRapidInspector.ts';
 export { UiRapidLookupTableEditor } from './UiRapidLookupTableEditor.ts';
+export { UiRapidMatchRuleEditor } from './UiRapidMatchRuleEditor.ts';
 export { UiRapidPowerUserFeatures } from './UiRapidPowerUserFeatures.ts';
 export { UiRapidRulesTable } from './UiRapidRulesTable.ts';
 export { UiRapidSourceFields } from './UiRapidSourceFields.ts';

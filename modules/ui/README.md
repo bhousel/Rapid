@@ -109,9 +109,10 @@ The data, note, QA and detection editors are composed from smaller `…Header`, 
 | `UiRapidTransformRuleEditor.ts` | Where one rule of the Transform step is written: its f(x), the source fields it can read, and what it gives |
 | `UiRapidLookupTableEditor.ts` | Where a lookup table's values and their tags are changed; keeps the changes to tables until they're saved |
 | `UiRapidDatasetMatch.ts` | Match step: the switch for matching against OSM, and the rules for "the same thing" |
+| `UiRapidMatchRuleEditor.ts` | Where the condition of one rule of the Match step is written, and tested on a feature of the dataset's and one on the map |
 | `UiRapidDatasetFilter.ts` | Filter step: which features are shown |
 | `UiRapidDatasetAccept.ts` | Accept step: whether a new line connects at its ends, and where it crosses another |
-| `UiRapidRulesTable.ts` | A table of rules with a source side and a target side, for the Match step |
+| `UiRapidRulesTable.ts` | A table of rules with a source and a target geometry, and a condition behind an f(x) button, for the Match step |
 | `UiRapidDatasetToggle.ts` | Toggle datasets on and off (the main "Rapid" button) |
 | `UiRapidFirstEditDialog.ts` | Shown after the user's first Rapid edit (currently disabled) |
 | `UiRapidPowerUserFeatures.ts` | Toggle power-user features (`&poweruser=true`) |

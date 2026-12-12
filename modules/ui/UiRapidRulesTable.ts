@@ -1,32 +1,31 @@
 import { select } from 'd3-selection';
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { Expression } from '../lib/Expression.ts';
-import { sideCondition } from '../core/ConflationSystem.ts';
+import { ruleCondition } from '../core/ConflationSystem.ts';
 import { uiIcon } from './icon.ts';
 import { UiCombobox } from './UiCombobox.ts';
 import { utilNoAuto } from '../util/index.ts';
 
-import type { ConflationGeometry, ConflationSide } from '../core/ConflationSystem.ts';
+import type { ConflationGeometry, ConflationRule } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
+import type { ExpressionEnvironment } from '../lib/Expression.ts';
 
 
 /**
- * The two sides of a rule (a conflation rule) in a row of a rules table, as the user
- * is editing them. The fields hold what was typed, which may not be valid yet: the table's owner
- * validates them (see `UiRapidRulesTable.checkSide`), and notes what isn't valid in `invalid`.
+ * A rule (a conflation rule) in a row of a rules table, as the user is editing it: its two
+ * geometries, and its condition. The fields hold what was typed, which may not be valid yet: the
+ * table's owner validates them (see `UiRapidRulesTable.checkRow`), and notes what isn't valid in `invalid`.
  */
 export interface RuleRow {
   /** Unique row identifier for the html table */
   uuid: string;
   /** Source geometry: 'point', 'line', or 'area' */
   source: string;
-  /** The condition on the source's tags, in CEL (see `ConflationSide.when`) */
-  sourceWhen: string;
   /** Target (OpenStreetMap) geometry: 'point', 'line', or 'area' */
   target: string;
-  /** The condition on the target's tags, in CEL */
-  targetWhen: string;
+  /** The rule's condition on the two features' tags, in CEL (see `ConflationRule.when`) */
+  when: string;
   /** The fields of this row that aren't valid, if any */
   invalid?: Set<string>;
 }
@@ -42,12 +41,13 @@ export interface RuleColumn {
   field: string;
   /**
    * The kind of input:
-   * - `side` - one side of the rule: a geometry, and the condition on the tags (see `ConflationSide.when`)
+   * - `geometry` - a geometry: `point`, `line` or `area`
+   * - `fx` - the rule's condition, behind a button that opens it (the table fires `edit`)
    * - `text` - free text
    * - `checkbox` - on or off
    * - `number` - a number from 0 up to `max`
    */
-  type: 'side' | 'text' | 'checkbox' | 'number';
+  type: 'geometry' | 'fx' | 'text' | 'checkbox' | 'number';
   /** `number`: the largest value allowed (default: no limit) */
   max?: number;
   /** Whether the column has a tooltip, the string `fields.<id>.title` */
@@ -75,15 +75,16 @@ export interface RulesTableProps<R extends RuleRow = RuleRow> {
 
 /**
  * `UiRapidRulesTable` is a table of rules that the user can edit, one row per rule. A rule has a
- * source side and a target side, each a geometry and conditions on the tags (see `ConflationRule`
- * in `ConflationSystem`). The table draws the two sides, and the rest of the columns are the
- * owner's: the Match step's, so far.
+ * source geometry and a target geometry, and a condition on the two features' tags (see
+ * `ConflationRule` in `ConflationSystem`), which is behind an f(x) button: it's written in an editor
+ * of its own. The columns are the owner's: the Match step's, so far.
  *
  * The table holds the rows (`rows`) and changes them as the user types. Its owner validates them
  * before each render, and turns them back into rules.
  *
  * Events available:
  * - `change`:  Fires when the user changed, added or removed a row
+ * - `edit`:    Fires with a row's uuid, to open the editor of its condition
  */
 export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter {
   public context: Context;
@@ -138,6 +139,10 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
       .append('thead')
       .append('tr');
 
+    $$headRow
+      .append('th')
+      .attr('class', 'rule-order shrink');
+
     for (const column of columns) {
       $$headRow
         .append('th')
@@ -182,6 +187,8 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
     $table
       .classed('disabled', this.disabled);
 
+    $table.selectAll('thead th.rule-order')
+      .text(l10n.t(`${sharedPrefix}.order`));
     for (const column of columns) {
       $table.selectAll(`thead th.rule-${column.id}`)
         .text(l10n.t(`${prefix}.fields.${column.id}.label`))
@@ -218,13 +225,28 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
       this.emit('change');
     };
 
-    // Each cell holds the input that edits one field of the row. A side of the rule has two:
-    // a combobox for the geometry, and under it the conditions on the tags, as text.
-    // (A line break in that text is a space to `PropMatcher.conditionsFromText`.)
+    $$rows
+      .append('td')
+      .attr('class', 'rule-order');
+
+    // Each cell holds the input that edits one field of the row. The condition is behind a button:
+    // it opens in an editor of its own.
     for (const column of columns) {
       const $$cell: D3EnterSelection = $$rows
         .append('td')
         .attr('class', `rule-${column.id}`);
+
+      if (column.type === 'fx') {
+        $$cell
+          .append('button')
+          .attr('class', `transform-fx field-${column.field}`)
+          .on('click', (e: PointerEvent, d: R) => {
+            (e?.currentTarget as HTMLElement | undefined)?.blur();
+            this.emit('edit', d.uuid);
+          })
+          .text('f(x)');
+        continue;
+      }
 
       const $$input: D3EnterSelection = $$cell
         .append('input')
@@ -242,20 +264,12 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
           .attr('min', '0')
           .attr('max', column.max ?? null);
 
-      } else if (column.type === 'side') {
+      } else if (column.type === 'geometry') {
         $$input.each((d: R, i: number, nodes: ArrayLike<HTMLInputElement>) => {
           const comboData = ['point', 'line', 'area'].map((s: string) => ({ value: s }));
           const combo = new UiCombobox(context, 'rapid-dark').data(comboData);
           select(nodes[i]).call(combo.attach);
         });
-
-        // (A textarea, so that a long list of conditions wraps, and all of it can be read.)
-        $$cell
-          .append('textarea')
-          .attr('class', `field-input field-${column.field}When rule-conditions`)
-          .attr('rows', '1')
-          .call(utilNoAuto)
-          .on('change', changed(`${column.field}When`));
       }
     }
 
@@ -283,9 +297,19 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
     const valueOf = (field: string) => (d: R) => (d as unknown as Record<string, unknown>)[field];
     const isInvalid = (field: string) => (d: R) => !!d.invalid?.has(field);
 
+    $rows.select('.rule-order')
+      .text((d: R) => String(this.rows.indexOf(d)));
+
     for (const column of columns) {
       const $inputs: D3Selection = $rows.select(`.field-${column.field}`)
         .classed('invalid', isInvalid(column.field));
+
+      if (column.type === 'fx') {
+        $inputs
+          .classed('empty', (d: R) => !String(valueOf(column.field)(d) ?? '').trim())
+          .attr('title', (d: R) => String(valueOf(column.field)(d) ?? '').trim() || l10n.t(`${sharedPrefix}.any_tags`));
+        continue;
+      }
 
       if (column.type === 'checkbox') {
         $inputs.property('checked', valueOf(column.field));
@@ -296,63 +320,45 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
       if (column.hasPlaceholder) {
         $inputs.attr('placeholder', l10n.t(`${prefix}.fields.${column.id}.placeholder`));
       }
-
-      if (column.type === 'side') {
-        $rows.select(`.field-${column.field}When`)
-          .classed('invalid', isInvalid(`${column.field}When`))
-          .property('value', valueOf(`${column.field}When`))
-          .attr('placeholder', l10n.t(`${sharedPrefix}.conditions.placeholder`))
-          .attr('title', l10n.t(`${sharedPrefix}.conditions.title`));
-      }
     }
   }
 
 
   /**
-   * Returns the fields of a row for the two sides of a rule.
-   * @param source - The rule's source side
-   * @param target - The rule's target side
+   * Returns the fields of a row for a rule: its geometries and its condition.
+   * @param rule - The rule
+   * @param environment - The environment that its condition is parsed in (see `ruleCondition`)
    * @return A row with only those fields: the owner adds its own
    */
-  public static rowOf(source: ConflationSide, target: ConflationSide): RuleRow {
+  public static rowOf(rule: ConflationRule, environment?: ExpressionEnvironment): RuleRow {
     return {
       uuid: crypto.randomUUID().slice(0, 8),
-      source: source.geometry,
-      sourceWhen: sideCondition(source),
-      target: target.geometry,
-      targetWhen: sideCondition(target)
+      source: rule.source.geometry,
+      target: rule.target.geometry,
+      when: ruleCondition(rule, environment)
     };
   }
 
 
   /**
-   * Checks one side of a rule, as typed into its row, and notes on the row what isn't valid.
-   * (The owner clears `row.invalid` before it checks a row.)
+   * Checks a rule as typed into its row: its geometries, and that its condition can be read. Notes on
+   * the row what isn't valid. (The owner clears `row.invalid` before it checks a row.)
    * @param row - The row
-   * @param which - The side to check
-   * @return The side, or `null` if it isn't valid
+   * @param environment - The environment that its condition is parsed in
+   * @return The rule's geometries and condition, or `null` if they aren't valid
    */
-  public static checkSide(row: RuleRow, which: 'source' | 'target'): ConflationSide | null {
+  public static checkRow(row: RuleRow, environment?: ExpressionEnvironment): Pick<ConflationRule, 'source' | 'target' | 'when'> | null {
     const invalid = (row.invalid ??= new Set<string>());
-    const geometry = row[which].trim();
-    const text = row[`${which}When`].trim();
-    let isValid = true;
+    const isGeometry = (s: string): s is ConflationGeometry => (s === 'point' || s === 'line' || s === 'area');
+    const source = row.source.trim();
+    const target = row.target.trim();
+    const when = row.when.trim();
 
-    if (geometry !== 'point' && geometry !== 'line' && geometry !== 'area') {
-      invalid.add(which);
-      isValid = false;
-    }
+    if (!isGeometry(source)) invalid.add('source');
+    if (!isGeometry(target)) invalid.add('target');
+    if (when && new Expression(when, { environment: environment, map: 'pair' }).error) invalid.add('when');
+    if (!isGeometry(source) || !isGeometry(target) || invalid.has('when')) return null;
 
-    // The condition must be one that can be parsed. (A list of the schema's that it names, like
-    // `path_highway_values`, is only known when it's used: a name that isn't one is a tag.)
-    if (text && new Expression(text, { map: 'tags' }).error) {
-      invalid.add(`${which}When`);
-      isValid = false;
-    }
-    if (!isValid) return null;
-
-    const side: ConflationSide = { geometry: geometry as ConflationGeometry };
-    if (text) side.when = text;
-    return side;
+    return { source: { geometry: source }, target: { geometry: target }, when: when };
   }
 }

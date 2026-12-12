@@ -1,12 +1,17 @@
 import { conflationDefaults } from '../core/ConflationSystem.ts';
+import { Expression } from '../lib/Expression.ts';
 import { UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
+import { UiRapidMatchRuleEditor } from './UiRapidMatchRuleEditor.ts';
 import { UiRapidRulesTable } from './UiRapidRulesTable.ts';
 import { utilNoAuto } from '../util/index.ts';
 
-import type { ConflationRule } from '../core/ConflationSystem.ts';
+import type { ConflationGeometry, ConflationResult, ConflationRule } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
+import type { ExpressionEnvironment } from '../lib/Expression.ts';
+import type { GeoJSONData } from '../data/GeoJSONData.ts';
+import type { MatchSample } from './UiRapidMatchRuleEditor.ts';
 import type { RuleRow } from './UiRapidRulesTable.ts';
 
 
@@ -17,10 +22,6 @@ import type { RuleRow } from './UiRapidRulesTable.ts';
 interface MatchRow extends RuleRow {
   /** The rule this row started from */
   rule: ConflationRule;
-  /** Tag keys that must have the same values, comma-separated */
-  sameKeys: string;
-  /** Whether the features must be the same kind of thing (match the same kind of preset) */
-  samePreset: boolean;
   /** Distance (meters) within which features are the same */
   sameDist: string;
   /** Largest difference in direction (degrees) for lines to be the same */
@@ -42,16 +43,36 @@ export interface MatchInfo {
 }
 
 
+// How many of the dataset's loaded features the editor of a rule's condition can be tested on
+const MAX_SAMPLES = 1000;
+
+
+/**
+ * Returns the OSM feature that a conflation result says is the same thing as its feature: a point's
+ * or an area's first candidate, or what the first matched sample of a line is beside.
+ * @param result - The result, if there is one
+ * @return The OSM feature's ID, or `undefined` if there's none
+ */
+function targetOf(result: ConflationResult | undefined): EntityID | undefined {
+  return result?.candidates[0]?.entityID ?? result?.samples?.find(sample => sample.status === 'matched' && sample.entityIDs?.length)?.entityIDs[0];
+}
+
+
 /**
  * `UiRapidDatasetMatch` is the Match step of the Dataset Settings screen: the switch that turns
  * matching on (`RapidDataset.conflated`), and the table of rules that say when a feature of the
- * dataset is the same thing as a feature on the map (`ConflationSettings.rules`).
+ * dataset is the same thing as a feature on the map (`ConflationSettings.rules`). Each rule's
+ * condition on the two features' tags is behind an f(x) button, and written in an editor of its
+ * own (`UiRapidMatchRuleEditor`).
  * Every dataset's can be changed, including a dataset from a service.
  */
 export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
   // Child components
   public RulesTable: UiRapidRulesTable<MatchRow>;
+  public RuleEditor: UiRapidMatchRuleEditor;
+  /** The row whose condition the editor is open for */
+  protected _ruleUUID: string | null;
 
   /** Whether the dataset is matched against OpenStreetMap, as the user has the switch */
   protected _conflated: boolean;
@@ -72,10 +93,9 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       className: 'match-table',
       prefix: 'rapid_dataset_settings.match',
       columns: [
-        { id: 'source', field: 'source', type: 'side' },
-        { id: 'target', field: 'target', type: 'side' },
-        { id: 'samekeys', field: 'sameKeys', type: 'text', hasPlaceholder: true },
-        { id: 'samepreset', field: 'samePreset', type: 'checkbox' },
+        { id: 'source', field: 'source', type: 'geometry' },
+        { id: 'target', field: 'target', type: 'geometry' },
+        { id: 'when', field: 'when', type: 'fx' },
         { id: 'samedist', field: 'sameDist', type: 'number' },
         { id: 'sameangle', field: 'sameAngle', type: 'number', max: 180 },
         { id: 'minoverlap', field: 'minOverlap', type: 'number', max: 100 }
@@ -84,8 +104,17 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       defaultRows: () => conflationDefaults().rules.map(rule => this._rowFromRule(rule))
     });
 
+    this.RuleEditor = new UiRapidMatchRuleEditor(context);
+    this._ruleUUID = null;
+
     // Setup event handlers
     this.RulesTable.on('change', () => { this.emit('change'); });
+    this.RulesTable.on('edit', (uuid: string) => this._openRule(uuid));
+    this.RuleEditor.on('save', (value: string) => {
+      const row = this.RulesTable.rows.find(row => row.uuid === this._ruleUUID);
+      if (row) row.when = value;
+      this.emit('change');
+    });
   }
 
 
@@ -96,6 +125,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
     const ds = this.dataset;
     this._conflated = !!ds?.conflated;
     this.RulesTable.rows = (ds?.conflation.rules ?? []).map(rule => this._rowFromRule(rule));
+    this.RuleEditor.close();
   }
 
 
@@ -111,28 +141,29 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       return s.trim() !== '' && Number.isFinite(n) && n >= 0 && n <= max;
     };
 
+    const environment = this._environment();
     for (const row of this.RulesTable.rows) {
       row.invalid = new Set<string>();
-      const source = UiRapidRulesTable.checkSide(row, 'source');
-      const target = UiRapidRulesTable.checkSide(row, 'target');
+      const checked = UiRapidRulesTable.checkRow(row, environment);
       if (!isNumber(row.sameDist, Infinity))   row.invalid.add('sameDist');   // required
       if (row.sameAngle.trim() && !isNumber(row.sameAngle, 180))  row.invalid.add('sameAngle');
       if (row.minOverlap.trim() && !isNumber(row.minOverlap, 100))  row.invalid.add('minOverlap');
 
-      if (row.invalid.size || !source || !target) {
+      if (row.invalid.size || !checked) {
         result.isOk = false;
         continue;
       }
 
-      // Start from the original rule, so that the parts this table doesn't edit are kept.
+      // Start from the original rule, so that the parts this table doesn't edit are kept. A rule of
+      // before has its conditions in other fields, which its condition now holds (see `ruleCondition`).
       const rule: ConflationRule = structuredClone(row.rule);
-      rule.source = source;
-      rule.target = target;
+      delete rule.sameKeys;
+      delete rule.samePreset;
+      rule.source = checked.source;
+      rule.target = checked.target;
+      if (checked.when) rule.when = checked.when; else delete rule.when;
       rule.sameDist = Number(row.sameDist);
 
-      const sameKeys = row.sameKeys.split(',').map(s => s.trim()).filter(Boolean);
-      if (sameKeys.length) rule.sameKeys = sameKeys;            else delete rule.sameKeys;
-      if (row.samePreset) rule.samePreset = true;               else delete rule.samePreset;
       if (row.sameAngle.trim()) rule.sameAngle = Number(row.sameAngle); else delete rule.sameAngle;
       if (row.minOverlap.trim()) rule.minOverlap = Number(row.minOverlap) / 100; else delete rule.minOverlap;
 
@@ -221,12 +252,17 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       .attr('class', 'field-help conflated-help');
 
     $$match
-      .append('h4')
-      .attr('class', 'match-rules-heading');
-
-    $$match
       .append('p')
       .attr('class', 'match-rules-instructions');
+
+    // The rules, in a card like the Transform step's
+    $$match
+      .append('div')
+      .attr('class', 'match-rules')
+      .append('div')
+      .attr('class', 'match-rules-head')
+      .append('h4')
+      .attr('class', 'match-rules-heading');
 
     // update
     $match = $match.merge($$match);
@@ -247,19 +283,118 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
     // The rules still show while matching is off, so they can be set up before it's turned on.
     this.RulesTable.disabled = !info.conflated;
-    $match
+    $match.selectAll('.match-rules')
       .call(this.RulesTable.render);
 
     // Under the table, what its columns mean.
     $match.call($selection => this._renderHelp($selection, 'match-help', [
       `${prefix}.help.sides`,
-      `${prefix}.help.conditions`,
-      `${prefix}.help.samekeys`,
-      `${prefix}.help.samepreset`,
+      `${prefix}.help.rule`,
       `${prefix}.help.samedist`,
       `${prefix}.help.sameangle`,
       `${prefix}.help.minoverlap`
     ]));
+  }
+
+
+  /**
+   * Returns the environment that rules' conditions are parsed in: the conflation system's, which
+   * knows the schema's lists and `sameKind()` (see `ConflationSystem.environment`).
+   * @return The environment, or one without those if there's no conflation system (in tests)
+   */
+  protected _environment(): ExpressionEnvironment {
+    const context = this.context;
+    const conflation = context.systems.conflation;   // optional
+
+    return conflation?.environment ?? Expression.environment({ sameKind: () => true });
+  }
+
+
+  /**
+   * Opens the editor of a rule's condition, on top of the screen. OK puts the condition in the row.
+   * @param uuid - The row's uuid
+   */
+  protected _openRule(uuid: string): void {
+    const context = this.context;
+    const conflation = context.systems.conflation;   // optional
+    const l10n = context.systems.l10n!;
+
+    const rows = this.RulesTable.rows;
+    const row = rows.find(row => row.uuid === uuid);
+    if (!row) return;
+
+    const environment = this._environment();
+    const source = (row.source.trim() || 'line') as ConflationGeometry;
+    const target = (row.target.trim() || 'line') as ConflationGeometry;
+    const features = this._features(source);
+
+    this._ruleUUID = uuid;
+    this.RuleEditor.show({
+      heading: l10n.t('rapid_dataset_settings.match.rule.heading', { order: rows.indexOf(row) }),
+      value: row.when,
+      sampleCount: features.length,
+      sampleIndex: 0,
+      sampleAt: (index: number) => this._sample(features[index]),
+      parse: (text: string) => new Expression(text, { environment: environment, map: 'pair' }),
+      test: conflation ? (when, sourceTags, targetTags) => conflation.testRule(when, { tags: sourceTags, geometry: source }, { tags: targetTags, geometry: target }) : null
+    });
+  }
+
+
+  /**
+   * Returns the dataset's loaded features of a geometry, for the editor of a rule to be tested on.
+   * Those that the rules say are the same thing as a feature on the map come first, so the test
+   * starts on a pair.
+   * @param geometry - The rule's source geometry
+   * @return The first of them (none if no data is loaded)
+   */
+  protected _features(geometry: ConflationGeometry): GeoJSONData[] {
+    const ds = this.dataset;
+    const context = this.context;
+    const conflation = context.systems.conflation;   // optional
+    const spatial = context.systems.spatial;         // (not on a screen without a map)
+    if (!ds || !spatial) return [];
+
+    const TYPES: Record<ConflationGeometry, string> = { point: 'Point', line: 'LineString', area: 'Polygon' };
+    const paired: GeoJSONData[] = [];
+    const others: GeoJSONData[] = [];
+    for (const d of spatial.getAllItems<GeoJSONData>(ds.spatialID)) {
+      if (!d?.properties || d.geoms?.parts[0]?.type !== TYPES[geometry]) continue;
+      const hasTarget = !!targetOf(conflation?.cachedResult(ds, d));
+      (hasTarget ? paired : others).push(d);
+      if (paired.length >= MAX_SAMPLES) break;
+    }
+    return [...paired, ...others].slice(0, MAX_SAMPLES);
+  }
+
+
+  /**
+   * Returns a feature of the dataset to test a rule on, with the tags it gets from its data mapping,
+   * and an OSM feature near it that a rule says is the same thing (see `targetOf`; as last worked
+   * out: it isn't worked out here), if there is one.
+   * @param datum - The feature
+   * @return The two features' tags
+   */
+  protected _sample(datum: GeoJSONData | undefined): MatchSample {
+    const ds = this.dataset;
+    const context = this.context;
+    const conflation = context.systems.conflation;   // optional
+    const editor = context.systems.editor;           // optional
+
+    if (!datum || !ds) return { source: {}, target: null };
+
+    const toStrings = (tags: Record<string, unknown>): Record<string, string> => {
+      const result: Record<string, string> = {};
+      for (const [k, v] of Object.entries(tags)) {
+        if (v !== undefined && v !== null && v !== '') result[k] = String(v);
+      }
+      return result;
+    };
+    const source = toStrings(ds.dictionary ? ds.dictionary.applyTransforms(datum.properties) : datum.properties);
+
+    const entityID = targetOf(conflation?.cachedResult(ds, datum));
+    const entity = entityID ? editor?.stable.graph?.hasEntity(entityID) : undefined;
+    return { source: source, target: entity ? { ...entity.tags } : null };
   }
 
 
@@ -271,10 +406,8 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
   protected _rowFromRule(rule: ConflationRule): MatchRow {
     const str = (n: number | undefined): string => (n === undefined ? '' : String(n));
     return {
-      ...UiRapidRulesTable.rowOf(rule.source, rule.target),
+      ...UiRapidRulesTable.rowOf(rule, this._environment()),
       rule: structuredClone(rule),
-      sameKeys: (rule.sameKeys ?? []).join(', '),
-      samePreset: !!rule.samePreset,
       sameDist: str(rule.sameDist),
       sameAngle: str(rule.sameAngle),
       minOverlap: str(rule.minOverlap === undefined ? undefined : Math.round(rule.minOverlap * 1000) / 10)   // (as a percent)

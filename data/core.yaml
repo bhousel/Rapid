@@ -1448,9 +1448,8 @@ en:
     rules:    # used by the tables of rules (the Match step's)
       add_rule: Add Rule
       restore_defaults: Restore Defaults
-      conditions:
-        placeholder: any tags    # placeholder text for the conditions on one side of a rule, when there are none: the rule is about features with any tags
-        title: "The tags a feature must have for this rule, such as: highway in [\"footway\", \"path\"] && foot != \"no\" && tunnel == null"    # tooltip for the condition on one side of a rule; the example is an expression in CEL, and shouldn't be translated
+      order: "#"
+      any_tags: (no rule definition yet, so any tags)    # tooltip of the f(x) button of a rule without a condition: any two features of its geometries can be the same
     clean:
       heading: Clean
       about: "Fix issues with the data before anything else sees it. Changing these settings loads the data again. What you have already accepted or ignored is kept."
@@ -1547,12 +1546,12 @@ en:
         order:
           label: "#"
         sources:
-          label: Source
+          label: Source Fields
         value:
           label: Rule
           placeholder: "A field, or an expression"
         tags:
-          label: Tags
+          label: Target Tags
           unknown: (depends on the data)
       copy_all_row:
         sources: Every field that no other rule reads
@@ -1636,11 +1635,8 @@ en:
           label: Source
         target:
           label: Target
-        samekeys:
-          label: Same Tags
-          placeholder: e.g. highway    # placeholder text for the Same Tags field; a comma-separated list of tag keys
-        samepreset:
-          label: Same Kind
+        when:
+          label: Rule
         samedist:
           label: Same Distance (m)
         sameangle:
@@ -1650,16 +1646,16 @@ en:
       help:
         sides:
           term: Source, Target
-          help: "Which features the row is about: points, lines or areas."
-        conditions:
-          term: any tags
-          help: "Under each, the tags that the feature must have, as a condition in CEL, the language of the Transform step's f(x). Leave it empty for any. Write it like highway in [\"footway\", \"path\"] && foot != \"no\" && tunnel == null (one of several values, not a value, no such tag). A tag the feature doesn't have is null. The schema's lists of values can be named, like highway in path_highway_values."
-        samekeys:
-          term: Same Tags
-          help: "Tags that must have the same value on both. With highway, a footway only matches a footway. A list of values (9;11;13) counts if one of them is the same."
-        samepreset:
-          term: Same Kind
-          help: "Both are the same kind of thing, such as a footway or a cafe. A sidewalk and a crossing are both footways; a path is not."
+          help: "Which features the row is about: points, lines or areas. The source is a feature of this dataset, and the target is a feature already on the map."
+        rule:
+          term: Rule Definition
+          help: "Whether, by their tags, the two can be the same thing: an expression in CEL, the language of the Transform step's rules, that gives true or false. source is the source's tags (after the Transform step), and target is the target's: source.highway == \"footway\" && target.foot != \"no\". A tag a feature doesn't have is null. The schema's lists of values can be named, like target.highway in path_highway_values. With no rule definition, any tags will do."
+        same:
+          term: same()
+          help: "same(source.highway, target.highway): both have the tag, with the same value. A list of values (9;11;13) counts if one of them is the same. (source.highway == target.highway would also be true when neither has a highway.)"
+        samekind:
+          term: sameKind()
+          help: "sameKind(source, target): both are the same kind of thing, such as a footway or a cafe, as the presets say. A sidewalk and a crossing are both footways; a path is not."
         samedist:
           term: Same Distance
           help: "How far apart the two features may be, in meters. For a line, it is how far to the side."
@@ -1669,6 +1665,19 @@ en:
         minoverlap:
           term: Overlap
           help: "For areas, how much of their surface must overlap, in percent."
+      rule:
+        heading: "Rule {order}"
+        value: Rule Definition
+        placeholder: "same(source.highway, target.highway) && sameKind(source, target)"
+        test_heading: Test Features
+        source_tags: Source Tags
+        target_tags: Target Tags
+        reset_title: "Test the rule on feature {n} of the dataset, and a feature on the map near it that a rule says is the same thing"
+        no_target: No feature on the map near this one is the same thing, by the rules. Type a target's tags to test the rule on them.
+        result: Test Result
+        holds: The rule says they can be the same thing.
+        fails: The rule says they are not the same thing.
+        loose: "{name} by itself isn't a tag: write source.{name} or target.{name}."
     filter:
       heading: Filter
       about: "Choose which features of this dataset are shown on the map."

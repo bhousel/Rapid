@@ -31,7 +31,7 @@ const MAX_TABLE_VALUES = 200;
  * @param  tags - The tags
  * @return The text
  */
-function tagsToText(tags: Record<string, string>): string {
+export function tagsToText(tags: Record<string, string>): string {
   return Object.entries(tags).map(([k, v]) => `${k}=${v}`).join('\n');
 }
 
@@ -41,7 +41,7 @@ function tagsToText(tags: Record<string, string>): string {
  * @param  text - The text
  * @return The tags, or `null` if a line isn't a tag (it has no `=`, or no key or value)
  */
-function textToTags(text: string): Record<string, string> | null {
+export function textToTags(text: string): Record<string, string> | null {
   const tags: Record<string, string> = {};
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;

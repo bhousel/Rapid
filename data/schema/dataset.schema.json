@@ -181,20 +181,24 @@
       "type": "object",
       "properties": {
         "source": {
-          "description": "Which source features this rule tests.",
+          "description": "The geometry of the source features this rule tests.",
           "$ref": "#/definitions/conflationSide"
         },
         "target": {
-          "description": "Which OpenStreetMap features this rule compares them with.",
+          "description": "The geometry of the OpenStreetMap features this rule compares them with.",
           "$ref": "#/definitions/conflationSide"
         },
+        "when": {
+          "description": "The condition on the two features' tags, in CEL (see design/conflation-system.md): source and target are their tags, and it gives true or false, like 'same(source.highway, target.highway) && sameKind(source, target)'. same(a, b): both values are there and the same (a list `9;11;13` agrees with any of its items). sameKind(source, target): the presets their tags match are the same kind. A tag a feature doesn't have is null; the schema's lists are constants of their names. Without one, any tags.",
+          "type": "string"
+        },
         "sameKeys": {
-          "description": "Tag keys whose values must be the same on both features. A value that is a list (`9;11;13`) agrees with any of its items.",
+          "description": "Deprecated, read as same() in 'when': tag keys whose values must be the same on both features.",
           "type": "array",
           "items": { "type": "string" }
         },
         "samePreset": {
-          "description": "Whether both features must be the same kind of thing: the presets that their tags match are the same, or forms of the same preset. The source's tags are the ones it gets from the data mapping.",
+          "description": "Deprecated, read as sameKind() in 'when': whether both features must be the same kind of thing.",
           "type": "boolean"
         },
         "sameDist": {
@@ -228,11 +232,11 @@
           "enum": ["point", "line", "area"]
         },
         "when": {
-          "description": "The condition on this side's tags, in CEL (see design/transform.md), like 'highway in path_highway_values && foot != \"no\"'. A tag the feature doesn't have is null; the schema's lists are constants of their names. Without one, any tags.",
+          "description": "Deprecated, read as part of the rule's 'when': the condition on this side's tags alone, in CEL, like 'highway in path_highway_values && foot != \"no\"'.",
           "type": "string"
         },
         "props": {
-          "description": "Deprecated, read as 'when': property conditions on this side. All must match.",
+          "description": "Deprecated, read as part of the rule's 'when': property conditions on this side. All must match.",
           "type": "array",
           "items": { "$ref": "matcher.schema.json" }
         }

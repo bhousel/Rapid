@@ -86,6 +86,42 @@ describe('Expression', () => {
   });
 
 
+  describe('pair', () => {
+    it('reads two features\' tags as `source` and `target`, a tag that isn\'t there being null', () => {
+      const expr = new Rapid.Expression('source.highway == target.highway && target["addr:street"] == null && x', { map: 'pair' });
+      assert.deepEqual(expr.sides, { source: ['highway'], target: ['addr:street', 'highway'] });
+      assert.deepEqual(expr.fields, ['x'], 'a name by itself stands for nothing');
+      assert.isTrue(expr.evaluate({ source: { highway: 'a' }, target: { highway: 'a' }, x: true }));
+    });
+
+    it('has same(), which needs both values, and takes a list for any of its items', () => {
+      const tags = v => (v === undefined) ? {} : { k: v };
+      const same = (a, b) => new Rapid.Expression('same(source.k, target.k)', { map: 'pair' }).evaluate({ source: tags(a), target: tags(b) });
+      assert.isTrue(same('footway', 'footway'));
+      assert.isFalse(same('footway', 'path'));
+      assert.isTrue(same('11', '9;11;13'));
+      assert.isFalse(same(undefined, undefined));
+      assert.isFalse(same('', ''));
+    });
+
+    it('splits into its top-level &&s, and says which features each reads', () => {
+      const expr = new Rapid.Expression('source.a == "x" && (target.b || target.c) && same(source.d, target.d) && true', { map: 'pair' });
+      assert.deepEqual(expr.conjuncts().map(part => [part.text, [...part.reads]]), [
+        ['source.a == "x"', ['source']],
+        ['target.b || target.c', ['target']],
+        ['same(source.d, target.d)', ['source', 'target']],
+        ['true', []]
+      ]);
+    });
+
+    it('writes a condition on one feature\'s tags as one on a side', () => {
+      const environment = Rapid.Expression.environment({ constants: new Map([['path_values', ['path']]]) });
+      const expr = new Rapid.Expression('highway in path_values && tags["addr:street"] != null && list.exists(x, x == foot)', { environment: environment, map: 'tags' });
+      assert.strictEqual(expr.onSide('target'), 'target.highway in path_values && target["addr:street"] != null && target.list.exists(x, x == target.foot)');
+    });
+  });
+
+
   describe('keys', () => {
     it('lists the quoted keys of the maps it can give', () => {
       const expr = new Rapid.Expression('x ? {"bridge": "yes", "layer": "1"} : cel.bind(n, name, {"name": n})');

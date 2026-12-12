@@ -119,60 +119,8 @@ export class UiRapidSourceFields extends EventEmitter {
    * @param options - What to show
    */
   public renderNav($parent: D3Selection, options: SourceFieldsOptions): void {
-    const context = this.context;
-    const l10n = context.systems.l10n!;
-
-    const prefix = 'rapid_dataset_settings.transform.sources';  // prefix for text strings
-    const total = options.features.length;
-    const loaded = Math.max(total, options.loaded);
-
-    let $nav: D3Selection = $parent.selectAll('.transform-sample-row')
-      .data([0]);
-
-    // enter
-    const $$nav: D3EnterSelection = $nav
-      .enter()
-      .append('div')
-      .attr('class', 'transform-sample-row');
-
-    $$nav
-      .append('span')
-      .attr('class', 'transform-sample-label');
-
-    $$nav
-      .append('button')
-      .attr('class', 'minor transform-sample-prev')
-      .call(uiIcon('#fas-chevron-left'));
-
-    $$nav
-      .append('button')
-      .attr('class', 'minor transform-sample-next')
-      .call(uiIcon('#fas-chevron-right'));
-
-    // update
-    $nav = $nav.merge($$nav);
-
-    // (the handlers are set on each render, so they step from the index shown now)
-    const step = (by: number) => (e: PointerEvent) => {
-      (e?.currentTarget as HTMLElement | undefined)?.blur();
-      if (!total) return;
-      this.emit('sample', (options.sampleIndex + by + total) % total);
-    };
-
-    const n = (options.sampleIndex + 1).toLocaleString(l10n.localeCode);
-    $nav
-      .classed('hide', !total)
-      .attr('title', (loaded > total) ? l10n.t(`${prefix}.sample_some`, { total: total.toLocaleString(l10n.localeCode), loaded: loaded.toLocaleString(l10n.localeCode) }) : null);
-    $nav.select('.transform-sample-label')
-      .text(l10n.t(`${prefix}.sample`, { n: n, total: total.toLocaleString(l10n.localeCode) }));
-    $nav.selectAll('button')
-      .classed('hide', total < 2);
-    $nav.select('.transform-sample-prev')
-      .on('click', step(-1))
-      .attr('title', l10n.t(`${prefix}.previous`));
-    $nav.select('.transform-sample-next')
-      .on('click', step(1))
-      .attr('title', l10n.t(`${prefix}.next`));
+    const nav = { total: options.features.length, loaded: options.loaded, sampleIndex: options.sampleIndex };
+    rapidRenderSampleNav(this.context, $parent, nav, (index: number) => { this.emit('sample', index); });
   }
 
 
@@ -230,7 +178,8 @@ export class UiRapidSourceFields extends EventEmitter {
 
     // update
     $tree = $tree.merge($$tree)
-      .classed('no-used', !readBy);
+      .classed('no-used', !readBy)
+      .classed('locked', isLocked);   // (no buttons, so no room for them)
 
     $tree.select('.tree-header').selectAll('span')
       .data(columns, (d: string) => d)
@@ -375,8 +324,6 @@ export class UiRapidSourceFields extends EventEmitter {
         return hasCopyAll ? l10n.t(`${prefix}.copied`) : '';
       });
 
-    $rows.select('.tree-actions')
-      .classed('locked', isLocked);   // (it keeps its room, so the columns line up with the header)
     $rows.select('.sources-action-table')
       .classed('hide', (d: FieldNode) => isInsert || d.kind !== 'value')   // (only for a field of values, not one of groups)
       .attr('title', l10n.t(`${prefix}.make_table`));
@@ -555,4 +502,75 @@ function visibleNodes(nodes: Iterable<FieldNode>, expanded: Set<string>): FieldN
   };
   for (const node of nodes) visit(node);
   return result;
+}
+
+
+/**
+ * Renders which of some features is shown, "2 of 1,000", with buttons to show the one before or
+ * after it. (Source Fields shows one, and so does the editor of a matching rule.)
+ * @param context - Global shared application context
+ * @param $parent - Parent D3Selection that this content should render itself into
+ * @param nav - How many features there are, how many are loaded (if only the first of them are
+ *   tried), and which is shown
+ * @param onSample - Called with the index of the feature to show, from the buttons
+ */
+export function rapidRenderSampleNav(
+  context: Context,
+  $parent: D3Selection,
+  nav: { total: number, loaded: number, sampleIndex: number },
+  onSample: (index: number) => void
+): void {
+  const l10n = context.systems.l10n!;
+
+  const prefix = 'rapid_dataset_settings.transform.sources';  // prefix for text strings
+  const total = nav.total;
+  const loaded = Math.max(total, nav.loaded);
+
+  let $nav: D3Selection = $parent.selectAll('.transform-sample-row')
+    .data([0]);
+
+  // enter
+  const $$nav: D3EnterSelection = $nav
+    .enter()
+    .append('div')
+    .attr('class', 'transform-sample-row');
+
+  $$nav
+    .append('span')
+    .attr('class', 'transform-sample-label');
+
+  $$nav
+    .append('button')
+    .attr('class', 'minor transform-sample-prev')
+    .call(uiIcon('#fas-chevron-left'));
+
+  $$nav
+    .append('button')
+    .attr('class', 'minor transform-sample-next')
+    .call(uiIcon('#fas-chevron-right'));
+
+  // update
+  $nav = $nav.merge($$nav);
+
+  // (the handlers are set on each render, so they step from the index shown now)
+  const step = (by: number) => (e: PointerEvent) => {
+    (e?.currentTarget as HTMLElement | undefined)?.blur();
+    if (!total) return;
+    onSample((nav.sampleIndex + by + total) % total);
+  };
+
+  const n = (nav.sampleIndex + 1).toLocaleString(l10n.localeCode);
+  $nav
+    .classed('hide', !total)
+    .attr('title', (loaded > total) ? l10n.t(`${prefix}.sample_some`, { total: total.toLocaleString(l10n.localeCode), loaded: loaded.toLocaleString(l10n.localeCode) }) : null);
+  $nav.select('.transform-sample-label')
+    .text(l10n.t(`${prefix}.sample`, { n: n, total: total.toLocaleString(l10n.localeCode) }));
+  $nav.selectAll('button')
+    .classed('hide', total < 2);
+  $nav.select('.transform-sample-prev')
+    .on('click', step(-1))
+    .attr('title', l10n.t(`${prefix}.previous`));
+  $nav.select('.transform-sample-next')
+    .on('click', step(1))
+    .attr('title', l10n.t(`${prefix}.next`));
 }

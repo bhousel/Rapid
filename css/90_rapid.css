@@ -1577,38 +1577,66 @@ img.dataset-thumbnail.inverted {
   list-style: disc;
 }
 
-/* The tables of rules (Match) */
-.modal-dataset-settings .rules-table {
+/* The tables of rules (Match), in a card like the Transform step's Rules */
+.modal-dataset-settings .match-rules-instructions {
   margin-top: 12px;
+}
+.modal-dataset-settings .match-rules {
+  margin: 8px 0 12px 0;
+  padding: 10px 12px;
+  border: 1px solid #555;
+  border-radius: 8px;
+  background: #2a2a2a;
+}
+.modal-dataset-settings .match-rules-head {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  margin-bottom: 8px;
+}
+.modal-dataset-settings .dataset-step h4.match-rules-heading {
+  margin: 0;
+}
+.modal-dataset-settings .rules-table {
+  border-collapse: separate;   /* (like the Transform step's rules) */
+  border-spacing: 0;
 }
 .modal-dataset-settings .rules-table.disabled {
   opacity: 0.5;
 }
-.modal.rapid-modal .rule-row td {
-  background: #333;
-  vertical-align: top;
+.modal.rapid-modal .match-rules tfoot button.minor {
+  margin-bottom: 0;
+}
+.modal.rapid-modal .rules-table thead th,
+.modal.rapid-modal .rules-table.disabled thead th {
+  padding: 0 5px 4px 5px;
+  border: 0;
+  box-shadow: inset 0 -1px 0 #555;
+  background: none;
+  color: #999;
+  font-family: sans-serif;
+  font-size: 11px;
+  font-weight: normal;
+  text-align: start;
+}
+.modal.rapid-modal .rule-row td,
+.modal.rapid-modal .rules-table.disabled .rule-row td {
+  border: 0;
+  border-bottom: 1px solid #3a3a3a;
+  background: none;
+  vertical-align: middle;
 }
 .modal.rapid-modal .rule-row input {
   display: inline;
   margin: 0;
   width: 100%;
 }
-.modal.rapid-modal .rule-row td.rule-samepreset {
-  text-align: center;
-}
 .modal.rapid-modal .rule-row input[type="checkbox"] {
   width: auto;
 }
-/* one side of a rule: its geometry, and under it the conditions on its tags */
-.modal.rapid-modal .rule-row textarea.rule-conditions {
-  display: block;
-  margin: 3px 0 0 0;
-  width: 100%;
-  min-height: 22px;
-  field-sizing: content;   /* as tall as its text, where the browser can; elsewhere it can be dragged taller */
-  resize: vertical;
-  font-family: monospace;
-  word-break: break-word;
+.modal.rapid-modal .rules-table th.rule-order,
+.modal.rapid-modal .rules-table th.rule-when {
+  width: 1%;
 }
 
 /* The Transform step: Sources, Rules and Preview side by side, left to right as the data goes */
@@ -1774,8 +1802,13 @@ img.dataset-thumbnail.inverted {
   flex: 0 0 44px;
   visibility: hidden;
 }
-.rapid-modal .tree-row:hover .tree-actions:not(.locked) {
+.rapid-modal .tree-row:hover .tree-actions {
   visibility: visible;
+}
+/* (a locked dataset's fields have no buttons, so they don't keep room for them) */
+.rapid-modal .sources-tree.locked .tree-actions,
+.rapid-modal .sources-tree.locked .tree-header::after {
+  display: none;
 }
 .rapid-modal .tree-actions .rapid-row-action {
   width: 22px;
@@ -1824,7 +1857,7 @@ img.dataset-thumbnail.inverted {
   word-break: break-word;
 }
 /* a rule's f(x), behind a button */
-.modal.rapid-modal .transform-row button.transform-fx {
+.modal.rapid-modal button.transform-fx {
   height: 24px;
   min-width: 44px;
   margin: 0;
@@ -1838,21 +1871,21 @@ img.dataset-thumbnail.inverted {
   font-size: 14px;
 }
 @media (hover: hover) {
-  .modal.rapid-modal .transform-row button.transform-fx:not(:disabled):hover {
+  .modal.rapid-modal button.transform-fx:not(:disabled):hover {
     border-color: #da26d3;
     background: #4a1548;
     color: #fff;
   }
 }
-.modal.rapid-modal .transform-row button.transform-fx.empty {
+.modal.rapid-modal button.transform-fx.empty {
   border-style: dashed;
   color: #999;
 }
-.modal.rapid-modal .transform-row button.transform-fx.invalid {
+.modal.rapid-modal button.transform-fx.invalid {
   border-color: #e06c5b;
   color: #e8a197;
 }
-.modal.rapid-modal .transform-row button.transform-fx:disabled {
+.modal.rapid-modal button.transform-fx:disabled {
   border-color: #555;
   color: #999;
   font-family: inherit;
@@ -1966,6 +1999,8 @@ img.dataset-thumbnail.inverted {
 .modal-dataset-settings .transform-row td.transform-tags,
 .modal-dataset-settings .preview-tag,
 .modal-transform-rule textarea.rule-expression,
+.modal-match-rule textarea.match-tags,
+.modal-match-rule .match-part,
 .modal-transform-rule .rule-test-key,
 .modal-transform-rule textarea.rule-test-value,
 .modal-transform-rule .rule-result,
@@ -2147,6 +2182,51 @@ img.dataset-thumbnail.inverted {
   display: flex;
   justify-content: center;
   gap: 16px;
+}
+
+/* The editor of a matching rule's condition: the tags it's tested on, and what it gives them */
+.modal.rapid-modal .modal-match-rule textarea.match-tags,
+.modal.rapid-modal.modal-match-rule textarea.match-tags {
+  display: block;
+  width: 100%;
+  min-height: 80px;
+  margin: 0;
+  field-sizing: content;
+  resize: vertical;
+  font-family: monospace;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.modal-match-rule .rule-side .rule-note {
+  margin-top: 4px;
+}
+.modal-match-rule .match-result {
+  min-height: 0;
+  font-family: inherit;
+}
+.modal-match-rule .match-result.holds {
+  border-color: #6fbf73;
+  color: #a9e0ab;
+}
+.modal-match-rule .match-result.fails {
+  border-color: #e06c5b;
+  color: #e8a197;
+}
+.modal-match-rule .match-parts {
+  margin: 8px 0 0 0;
+  list-style: none;
+  font-family: monospace;
+  font-size: 12px;
+}
+.modal-match-rule .match-part {
+  padding: 2px 0;
+  word-break: break-word;
+}
+.modal-match-rule .match-part.holds {
+  color: #a9e0ab;
+}
+.modal-match-rule .match-part.fails {
+  color: #e8a197;
 }
 
 /* The conditions that leave features out, in the Clean step */

@@ -279,19 +279,16 @@ describe('ConflationSystem', () => {
       assert.deepEqual(ds.conflation.rules.map(r => `${r.source.geometry}>${r.target.geometry}`),
         ['line>line', 'area>area', 'point>point', 'point>area', 'point>point', 'point>area']);
       const line = ds.conflation.rules.find(r => r.source.geometry === 'line');
-      assert.isUndefined(line.source.when);
-      assert.isUndefined(line.target.when);
+      assert.strictEqual(line.when, 'same(source.highway, target.highway) && sameKind(source, target)');
       const building = ds.conflation.rules.find(r => r.source.geometry === 'area');
-      assert.strictEqual(building.source.when, 'building != null && building != "no"');
-      assert.strictEqual(building.target.when, 'building != null && building != "no"');
+      assert.strictEqual(building.when, 'source.building != null && source.building != "no" && target.building != null && target.building != "no"');
       assert.strictEqual(building.sameDist, 0);
       assert.isAbove(building.minOverlap, 0);
 
       // Points: an address by its number and street, and anything else by its kind
       const points = ds.conflation.rules.filter(r => r.source.geometry === 'point');
-      assert.deepEqual(points.map(r => r.sameKeys ?? null), [['addr:housenumber', 'addr:street'], ['addr:housenumber', 'addr:street'], null, null]);
-      assert.deepEqual(points.map(r => !!r.samePreset), [false, false, true, true]);
-      assert.notStrictEqual(points[0].sameKeys, points[1].sameKeys);   // each rule has its own, to edit
+      const address = 'same(source["addr:housenumber"], target["addr:housenumber"]) && same(source["addr:street"], target["addr:street"])';
+      assert.deepEqual(points.map(r => r.when), [address, address, 'sameKind(source, target)', 'sameKind(source, target)']);
     });
 
     it('datasets start with their lines joining what\'s there, at their ends and where they cross', () => {
@@ -338,6 +335,47 @@ describe('ConflationSystem', () => {
       assert.strictEqual(status('highway'), 'unmatched', 'not true: a string');
       assert.strictEqual(status('highway ='), 'unmatched', 'can\'t be parsed');
       assert.strictEqual(status(''), 'matched', 'none: any tags');
+    });
+
+    it('a rule\'s condition reads both features\' tags, as `source` and `target`', () => {
+      osmWay(1, [[0, 0], [100, 0]], { highway: 'footway', footway: 'sidewalk', surface: 'asphalt' });
+      const a = feature('a', [[0, 1.5], [100, 1.5]], { highway: 'footway', surface: 'asphalt' });
+      const status = when => {
+        enable([{ source: { geometry: 'line' }, target: { geometry: 'line' }, when: when, sameDist: 3, sameAngle: 30 }]);
+        conflation.invalidate();
+        return conflation.getResult(ds, a).status;
+      };
+      assert.strictEqual(status('same(source.highway, target.highway) && same(source.surface, target.surface)'), 'matched');
+      assert.strictEqual(status('source.highway == "footway" && target.footway == "sidewalk"'), 'matched', 'a part about one side alone');
+      assert.strictEqual(status('same(source.footway, target.footway)'), 'unmatched', 'same() needs both values');
+      assert.strictEqual(status('source.footway == target.crossing'), 'matched', 'two tags that aren\'t there are both null');
+      assert.strictEqual(status('source.highway == "path" || same(source.surface, target.surface)'), 'matched');
+      assert.strictEqual(status('target.highway in major_highway_values'), 'unmatched', 'the schema\'s lists');
+      assert.strictEqual(status('source.highway =='), 'unmatched', 'can\'t be parsed');
+      assert.strictEqual(status(''), 'matched', 'none: any tags');
+    });
+
+    it('ruleCondition reads a rule of before as one condition', () => {
+      const environment = conflation.environment;
+      const read = rule => Rapid.ruleCondition({ source: { geometry: 'line' }, target: { geometry: 'line' }, sameDist: 3, ...rule }, environment);
+      assert.strictEqual(read({ when: ' same(source.a, target.a) ' }), 'same(source.a, target.a)', 'a rule of today, as it is');
+      assert.strictEqual(read({
+        source: { geometry: 'line', when: 'highway in path_highway_values && tags["addr:street"] != null' },
+        target: { geometry: 'line', when: 'foot != "no" || highway == "footway"' },
+        sameKeys: ['highway', 'addr:street'],
+        samePreset: true
+      }), 'source.highway in path_highway_values && source["addr:street"] != null && (target.foot != "no" || target.highway == "footway") && ' +
+        'same(source.highway, target.highway) && same(source["addr:street"], target["addr:street"]) && sameKind(source, target)');
+      assert.strictEqual(read({}), '');
+    });
+
+    it('testRule says whether a condition holds for two features\' tags, and which parts do', () => {
+      const result = conflation.testRule('same(source.highway, target.highway) && target.surface == "paved"',
+        { tags: { highway: 'footway' }, geometry: 'line' }, { tags: { highway: 'footway', surface: 'gravel' }, geometry: 'line' });
+      assert.isFalse(result.holds);
+      assert.deepEqual(result.parts, [{ text: 'same(source.highway, target.highway)', holds: true }, { text: 'target.surface == "paved"', holds: false }]);
+      assert.isNull(result.error);
+      assert.match(conflation.testRule('source.highway ==', { tags: {}, geometry: 'line' }, { tags: {}, geometry: 'line' }).error, /./);
     });
 
     it('conflationSettings drops the "near" band that old rules carry', () => {
@@ -606,7 +644,7 @@ describe('ConflationSystem', () => {
 
     it('the default line rule needs the same kind', () => {
       const rule = Rapid.conflationDefaults().rules.find(r => r.source.geometry === 'line');
-      assert.isTrue(rule.samePreset);
+      assert.include(rule.when, 'sameKind(source, target)');
       enable(Rapid.conflationDefaults().rules);
       assert.strictEqual(statusBeside(SIDEWALK, SIDEWALK), 'matched');
     });
@@ -1012,13 +1050,13 @@ describe('ConflationSystem', () => {
       assert.lengthOf(inside.candidates, 0);
     });
 
-    it('samePreset compares what kind of thing each area is', async () => {
+    it('sameKind() compares what kind of thing each area is', async () => {
       await withSchema({
         'building': { tags: { building: '*' }, geometry: ['area'] },
         'building/house': { tags: { building: 'house' }, geometry: ['area'] },
         'building/garage': { tags: { building: 'garage' }, geometry: ['area'] }
       });
-      enable([{ ...buildingRule(), samePreset: true }]);
+      enable([{ ...buildingRule(), when: buildingRule().when + ' && sameKind(source, target)' }]);
       osmWay(1, square(0, 0, 20), { building: 'house' });
       assert.strictEqual(conflation.getResult(ds, area('a', [square(0, 0, 20)], { building: 'house' })).status, 'matched');
       assert.strictEqual(conflation.getResult(ds, area('b', [square(0, 0, 20)], { building: 'garage' })).status, 'unmatched');

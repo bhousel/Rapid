@@ -70,8 +70,8 @@ source line → samples → a status for each → runs, with a cut between two �
 | Word | Meaning |
 |---|---|
 | **source / target** | The dataset's feature / an OSM feature it's compared with (`ConflationTarget`: a way, a multipolygon, or a node with tags of its own). |
-| **rule** | One row of a dataset's settings, saying when a source and a target are the same thing (`ConflationRule`). Its two **sides** are the conditions on each (`ConflationSide`). |
-| **same** | A rule says the source and a target are one thing: all of its conditions hold (`sameDist`, `sameAngle`, `sameKeys`, `samePreset`, `minOverlap`). |
+| **rule** | One row of a dataset's settings, saying when a source and a target are the same thing (`ConflationRule`). Its two **sides** are the source and the target (`ConflationSide`): a geometry each. Its **condition** (`when`) is about both features' tags. |
+| **same** | A rule says the source and a target are one thing: all of its conditions hold (its geometries, its condition, `sameDist`, `sameAngle`, `minOverlap`). |
 | **sample** | A point along a source line where it's tested (`SampleMatch`, `ConflationResult.samples`). A **query box** is only the box searched in the spatial index. |
 | **status** | What triage says about a sample or a feature: `matched` (already mapped), `unmatched` (new), or `unknown` (OSM isn't loaded there, or the feature isn't complete yet). The UI says Already mapped and New. |
 | **run** | A longest stretch of a line whose samples share a status (`LineRun`). |
@@ -82,7 +82,7 @@ source line → samples → a status for each → runs, with a cut between two �
 | **span** | What's left of a range once the acted ranges are taken out (`subtractRanges`). |
 | **sliver** | A stretch too short to be a run, absorbed into the run beside it (`absorbSlivers`, `SampleMatch.absorbed`). |
 | **acted** | Accepted or ignored by the user (`RapidSystem.actedRanges`, `SampleMatch.acted`). |
-| **kind** | What the presets say a feature is (`samePreset`, `_sourceKind`, `_isSameKind`). The almost junction validator's `sameKind` option and `endJoinKind` in `lib/end_join.ts` still use the word for the highway class (path or road) that an end may join: not settled yet. |
+| **kind** | What the presets say a feature is (`sameKind()` in a rule's condition, `_sourceKind`, `sameKindOf`). The almost junction validator's `sameKind` option and `endJoinKind` in `lib/end_join.ts` still use the word for the highway class (path or road) that an end may join: not settled yet. |
 
 ## Guiding use case
 
@@ -237,10 +237,9 @@ interface ConflationSettings {
 // A ConflationRule defines the conditions under which a source feature (from the dataset)
 // and a target feature (from OSM) are considered the same thing.
 interface ConflationRule {
-  source: { geometry: 'point' | 'line' | 'area'; when?: string };   // `when`: a condition on its tags, in CEL
-  target: { geometry: 'point' | 'line' | 'area'; when?: string };
-  sameKeys?: string[];   // property keys whose values must be present and equal on both sides (a list `a;b` agrees with any item)
-  samePreset?: boolean;  // "same": both are the same kind of thing, as the presets say (see below)
+  source: { geometry: 'point' | 'line' | 'area' };
+  target: { geometry: 'point' | 'line' | 'area' };
+  when?: string;         // the condition on both features' tags, in CEL: `same(source.highway, target.highway)`
   sameDist: number;      // "same": target within this many meters of the source (0 = touching or inside)
   sameAngle?: number;    // "same", lines only: heading difference in degrees (default 30)
   minOverlap?: number;   // "same", areas only: the targets cover this share of the source, 0–1 (default 0)
@@ -251,26 +250,50 @@ The words **source** and **target** match the data dictionary's terms: the sourc
 feature, the target is the feature already in the basemap (OSM today). Keeping the rule in these terms,
 rather than OSM's, leaves room to match one dataset against another later.
 
-**A side's condition is CEL** (Dec 10 2026), the language of the data mapping's rows (see
-[`transform.md`](transform.md)): `highway in path_highway_values && foot != "no"`. A tag the feature
-doesn't have is `null`, so `tunnel == null` says there's no `tunnel`, and `foot != "no"` holds without
-one. The schema's lists (the rulesets' variables) are constants of their names. A condition that can't
-be parsed, fails (`double(width) > 2.0` with no `width`), or gives anything but `true` isn't met. They
-were `PropMatcher` conditions (`props`) until then: `sideCondition` reads those as CEL
-(`PropMatcher.conditionsToCEL`), and `conflationSettings` saves them that way. On 984 ODOT sidewalks
-in view, matching them all takes 71 ms with CEL against 65–72 ms before; a condition alone is slower
-(about 100–170 ns against 25–45 ns on 41,180 OSM entities), but it's a small part of matching.
+**A rule's condition is one CEL expression about both features** (Dec 11 2026), the language of the
+data mapping's rows (see [`transform.md`](transform.md)). `source` and `target` are the two features'
+tags (the source's after its data mapping), and it gives `true` or `false`:
+
+```
+source.highway in path_highway_values && target.foot != "no" && same(source.highway, target.highway) && sameKind(source, target)
+```
+
+- A tag the feature doesn't have is `null`, so `target.tunnel == null` says there's no `tunnel`, and
+  `target.foot != "no"` holds without one. The schema's lists (the rulesets' variables) are constants
+  of their names. A condition that can't be parsed, fails (`double(target.width) > 2.0` with no
+  `width`), or gives anything but `true` doesn't hold.
+- **`same(a, b)`**: both values are there, and the same; a list (`9;11;13`) is the same as any of its
+  items. It's there because `source.surface == target.surface` is also true when neither has a
+  `surface` (`null == null`).
+- **`sameKind(source, target)`**: the two are the same kind of thing, as the presets say (see below).
+  Each side's tags know how to find their feature's kind (a symbol key that CEL doesn't see), so the
+  function can ask for it only when a rule gets that far.
+- **It's checked in three parts**, split at its top-level `&&`s (`Expression.conjuncts`): the parts
+  that read only `source` are checked once for each source feature (a rule they fail can't say "same"
+  for it), the parts that read only `target` once for each target, and the parts that read both for
+  each pair (`ConflationSystem._testOf`). So a rule costs what the side conditions and `sameKeys` did.
+- **Geometries and distances stay numbers.** They aren't a test of a pair: they say which OSM features
+  are looked at at all, how far to look, and how far apart to sample a line.
+
+Until Dec 11 a rule had a condition on each side (`source.when`, `target.when`, CEL since Dec 10,
+`PropMatcher` conditions in `props` before that), `sameKeys` and `samePreset`. A rule of before is read
+as one condition (`ruleCondition`): a side's condition gets its side's name in front of its tags
+(rewritten on CEL's parsed form, so the schema's lists keep their names), a key becomes `same()`, and
+`samePreset` becomes `sameKind()`. It's read that way where the schema's lists are known (the
+conflation system's `environment`), and saved in the new form when its dataset's settings are saved.
+On 984 ODOT sidewalks in view, matching them all takes 71 ms with CEL against 65–72 ms before
+`PropMatcher`'s conditions became CEL.
 
 **How the fields combine:**
-1. **Within a rule, every condition must hold (AND)** for "same": geometry and condition on each side,
-   `sameKeys`, `samePreset`, and the distance and angle limits.
+1. **Within a rule, every condition must hold (AND)** for "same": the geometry on each side, the
+   condition on their tags, and the distance and angle limits.
 2. **Across rules, any one rule saying "same" is enough (OR).** Rules are alternative definitions of
    "the same thing". A dataset with sidewalks and crossings can have a rule for each, and one rule can
    say that the source's `living_street` counts as the target's `path`.
-3. **Every source feature is tested**, if some rule covers its geometry. Failing a rule's
-   source condition means that rule can't say "same" for it; it doesn't mean "no result". A feature no
+3. **Every source feature is tested**, if some rule covers its geometry. Failing the part of a rule's
+   condition about the source alone means that rule can't say "same" for it; it doesn't mean "no result". A feature no
    rule could call "same" comes out New. Only a feature whose geometry no rule covers gets no result.
-4. **The source's condition is checked after the data mapping.** The data mapping translates source attributes
+4. **The source's tags are the ones after the data mapping.** The data mapping translates source attributes
    into the target's vocabulary, the same way it does when a feature is accepted. Vocabulary fixes can
    go there, or in a second rule. A dataset without a mapping uses its raw properties.
 5. **Distances are measured from the source to the target.** Lines are sampled along their length, so
@@ -284,35 +307,36 @@ in view, matching them all takes 71 ms with CEL against 65–72 ms before; a con
 **What rules can express**, from least to most specific (columns show what differs from a plain
 line-to-line rule with `sameDist: 3, sameAngle: 30`):
 
-| Request | `source` | `target` | `sameKeys` | Distances |
-|---|---|---|---|---|
-| A nearby line counts, regardless of tagging | `{ geometry: 'line' }` | `{ geometry: 'line' }` | | |
-| Both have `highway`, any value | `when: 'highway != null'` | `when: 'highway != null'` | | |
-| Both have the same `highway` value | | | `['highway']` | |
-| Both are footways | `when: 'highway == "footway"'` | same as source | | |
-| Same `highway`, but never match private OSM ways | | `when: 'access != "private"'` | `['highway']` | |
-| A crossing never matches a sidewalk | | | `['highway', 'footway']` | |
-| Both are the same kind of thing, whatever that is | | | `samePreset: true` | |
-| Source `living_street` counts as target `path` or `footway` | `when: 'highway == "living_street"'` | `when: 'highway in ["path", "footway"]'` | | (a second rule) |
-| An address counts if OSM has it on an area within 50 m (its building) | `{ geometry: 'point' }` | `{ geometry: 'area' }` | `['addr:housenumber', 'addr:street']` | `sameDist: 50` |
-| A POI counts if it's within 25 m of the same kind of POI | `{ geometry: 'point' }` | `{ geometry: 'point' }` | `['amenity']` | `sameDist: 25` |
+| Request | Condition (`when`) | Distances |
+|---|---|---|
+| A nearby line counts, regardless of tagging | (none) | |
+| Both have `highway`, any value | `source.highway != null && target.highway != null` | |
+| Both have the same `highway` value | `same(source.highway, target.highway)` | |
+| Both are footways | `source.highway == "footway" && target.highway == "footway"` | |
+| Same `highway`, but never match private OSM ways | `same(source.highway, target.highway) && target.access != "private"` | |
+| A crossing never matches a sidewalk | `same(source.highway, target.highway) && same(source.footway, target.footway)` | |
+| Both are the same kind of thing, whatever that is | `sameKind(source, target)` | |
+| Source `living_street` counts as target `path` or `footway` | `source.highway == "living_street" && target.highway in ["path", "footway"]` (a second rule) | |
+| An address counts if OSM has it on an area within 50 m (its building) | `same(source["addr:housenumber"], target["addr:housenumber"]) && same(source["addr:street"], target["addr:street"])`, target `area` | `sameDist: 50` |
+| A POI counts if it's within 25 m of the same kind of POI | `same(source.amenity, target.amenity)`, point to point | `sameDist: 25` |
 
 Points, lines and areas are all matched.
 
 `minOverlap` is percent overlap, from the external tools' list: for areas, the share of the source
 that the targets cover (see [Areas](#areas-buildings)). **Room to grow** without changing this shape:
-fuzzy `sameKeys` entries such as `{ key: 'name', similarity: 0.8 }` for POI names.
+more functions, like a fuzzy `similar(source.name, target.name, 0.8)` for POI names.
 
 The target's condition is also how a user answers questions like "does a road tagged `sidewalk=both` count as a
 sidewalk?" That kind of match can't be joined to, because there is no sidewalk geometry to connect to
 (see Open Questions).
 
-**Defaults** (`conflationDefaults()`): a line rule, source and target both lines, with no property
-conditions on either side: `sameKeys: ['highway']`, `samePreset: true`, `sameDist` 3, `sameAngle` 30.
-And a rule for buildings: `building` on both sides (`when: 'building != null && building != "no"'`), `sameDist` 0,
-`minOverlap` 0.5. And four rules for points (see [Points](#points)): an address, by
-`sameKeys: ['addr:housenumber', 'addr:street']` within 50 m of an OSM node or area that has it; and
-the same kind of thing (`samePreset`), within 3 m of an OSM node or inside an OSM area. Settings
+**Defaults** (`conflationDefaults()`): a line rule, source and target both lines:
+`same(source.highway, target.highway) && sameKind(source, target)`, `sameDist` 3, `sameAngle` 30.
+And a rule for buildings: `building` on both sides (`source.building != null && source.building != "no"`,
+and the same for `target`), `sameDist` 0, `minOverlap` 0.5. And four rules for points (see
+[Points](#points)): an address, by the same `addr:housenumber` and `addr:street` (`same()`) within 50 m
+of an OSM node or area that has it; and the same kind of thing (`sameKind()`), within 3 m of an OSM
+node or inside an OSM area. Settings
 saved before the buildings and point rules existed keep the rules they had. Conflation starts disabled, so existing behavior doesn't change
 until the user turns it on. A new line joins what's there by default (see "Joining" below).
 `conflationSettings(partial)` fills in whatever settings leave out with the defaults: a dataset's
@@ -375,9 +399,9 @@ connect to, or give a line that isn't a highway (a stream) ends that join. If th
 place for it is probably the validator that makes the join. (A table of join rules for each
 dataset lived for a few hours on Dec 2 2026, and was measured: see the log.)
 
-### What kind of thing a feature is (`samePreset`)
+### What kind of thing a feature is (`sameKind()`)
 
-`sameKeys` compares tags one key at a time, and someone has to know which keys say what a feature
+`same()` compares tags one key at a time, and someone has to know which keys say what a feature
 *is*. The presets already know that. So a rule can ask for the same **kind** of thing, where a
 feature's kind is the preset that its tags match:
 
@@ -449,8 +473,8 @@ the segment it's on" below.
 The query has two phases: a quick bounding-box search over the RBush index (`SpatialSystem`), then
 a precise test in `ConflationSystem` (a plain filter), using `vec*` and `geom*` helpers from
 `@rapid-sdk/math`. Each segment's distance and angle are computed once, then checked against every
-rule whose source conditions the feature passes, and the target's geometry, props, `sameKeys` and
-kind (`samePreset`) are checked per rule (cached per target feature).
+rule whose condition about the source alone the feature passes, and the target's geometry and the
+rest of the rule's condition are checked per rule (cached per target feature).
 
 | Third-party | Phase 1: query boxes vs. | Phase 2: kept per box or feature |
 |---|---|---|
@@ -1189,9 +1213,13 @@ in `dataset-flow.md`). The word "conflation" is only in the Match step's switch:
 matching, and the steps have a verb each. What this system's settings are, and where they are on the screen:
 
 - **Match** (`UiRapidDatasetMatch`): the "Enable matching (conflation)" switch
-  (`ds.conflated`), and the table of rules, one row per rule: source → target geometry, "Same Tags"
-  (`sameKeys`), a "Same Kind" checkbox (`samePreset`), and the "same" distance and angle. "Add Rule"
-  and "Restore Defaults" below it. Invalid fields are outlined, the step's box in the chart is
+  (`ds.conflated`), and the table of rules, one row per rule: source → target geometry, an f(x)
+  button for its condition, and the "same" distance, angle and overlap. "Add Rule" and "Restore
+  Defaults" below it. The f(x) opens the condition in an editor of its own
+  (`UiRapidMatchRuleEditor`, since Dec 11 2026, like the Transform step's): it's tested on a feature
+  of the dataset's (its tags after the data mapping, with buttons to step through them) and the OSM
+  feature near it that a rule says is the same thing, if there is one. Both can be typed over, and
+  it says whether the condition holds, part by part (`ConflationSystem.testRule`). Invalid fields are outlined, the step's box in the chart is
   marked, and OK stays disabled until they're fixed.
 - **Filter** (`UiRapidDatasetFilter`): "Show features that are already mapped" (`showMatched`).
 - **Accept** (`UiRapidDatasetAccept`): two switches, "Connect the ends of a new line" (`joinEnds`)
@@ -1389,6 +1417,14 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
   limit. Every source feature is tested; rules combine with OR. This replaced an earlier
   `match` block that also acted as a filter on the source, which left features that failed it with no
   result at all.
+- **A rule's condition is one CEL expression about both features** (Dec 11 2026, Bryan's call):
+  `same(source.highway, target.highway) && sameKind(source, target)`, written behind an f(x) button
+  in the Match step, as the Transform step's rules are. It took the place of a condition on each side,
+  `sameKeys` and `samePreset`: one way of saying what makes two features the same, and a rule reads
+  as one sentence. The geometries and limits stayed numbers, since they say where to look, not
+  whether a pair agrees. The table no longer shows the conditions at a glance; that's on purpose, as
+  with the Transform step. Rules of before are read as one condition (see "Rules"). The earlier
+  entries below use the names of before (`sameKeys` is `same()`, `samePreset` is `sameKind()`).
 - **"The same kind of thing" comes from the presets** (`samePreset`, Dec 1 2026), and forms of the
   same preset are the same kind: a sidewalk is a crossing is a footway. The stricter reading (a
   sidewalk only matches a sidewalk or a plain footway) was built and measured first, and offered 172

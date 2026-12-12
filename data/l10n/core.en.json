@@ -1778,10 +1778,8 @@
       "rules": {
         "add_rule": "Add Rule",
         "restore_defaults": "Restore Defaults",
-        "conditions": {
-          "placeholder": "any tags",
-          "title": "The tags a feature must have for this rule, such as: highway in [\"footway\", \"path\"] && foot != \"no\" && tunnel == null"
-        }
+        "order": "#",
+        "any_tags": "(no rule definition yet, so any tags)"
       },
       "clean": {
         "heading": "Clean",
@@ -2005,12 +2003,8 @@
           "target": {
             "label": "Target"
           },
-          "samekeys": {
-            "label": "Same Tags",
-            "placeholder": "e.g. highway"
-          },
-          "samepreset": {
-            "label": "Same Kind"
+          "when": {
+            "label": "Rule"
           },
           "samedist": {
             "label": "Same Distance (m)"
@@ -2025,19 +2019,19 @@
         "help": {
           "sides": {
             "term": "Source, Target",
-            "help": "Which features the row is about: points, lines or areas."
+            "help": "Which features the row is about: points, lines or areas. The source is a feature of this dataset, and the target is a feature already on the map."
           },
-          "conditions": {
-            "term": "any tags",
-            "help": "Under each, the tags that the feature must have, as a condition in CEL, the language of the Transform step's f(x). Leave it empty for any. Write it like highway in [\"footway\", \"path\"] && foot != \"no\" && tunnel == null (one of several values, not a value, no such tag). A tag the feature doesn't have is null. The schema's lists of values can be named, like highway in path_highway_values."
+          "rule": {
+            "term": "Rule Definition",
+            "help": "Whether, by their tags, the two can be the same thing: an expression in CEL, the language of the Transform step's rules, that gives true or false. source is the source's tags (after the Transform step), and target is the target's: source.highway == \"footway\" && target.foot != \"no\". A tag a feature doesn't have is null. The schema's lists of values can be named, like target.highway in path_highway_values. With no rule definition, any tags will do."
           },
-          "samekeys": {
-            "term": "Same Tags",
-            "help": "Tags that must have the same value on both. With highway, a footway only matches a footway. A list of values (9;11;13) counts if one of them is the same."
+          "same": {
+            "term": "same()",
+            "help": "same(source.highway, target.highway): both have the tag, with the same value. A list of values (9;11;13) counts if one of them is the same. (source.highway == target.highway would also be true when neither has a highway.)"
           },
-          "samepreset": {
-            "term": "Same Kind",
-            "help": "Both are the same kind of thing, such as a footway or a cafe. A sidewalk and a crossing are both footways; a path is not."
+          "samekind": {
+            "term": "sameKind()",
+            "help": "sameKind(source, target): both are the same kind of thing, such as a footway or a cafe, as the presets say. A sidewalk and a crossing are both footways; a path is not."
           },
           "samedist": {
             "term": "Same Distance",
@@ -2051,6 +2045,20 @@
             "term": "Overlap",
             "help": "For areas, how much of their surface must overlap, in percent."
           }
+        },
+        "rule": {
+          "heading": "Rule {order}",
+          "value": "Rule Definition",
+          "placeholder": "same(source.highway, target.highway) && sameKind(source, target)",
+          "test_heading": "Test Features",
+          "source_tags": "Source Tags",
+          "target_tags": "Target Tags",
+          "reset_title": "Test the rule on feature {n} of the dataset, and a feature on the map near it that a rule says is the same thing",
+          "no_target": "No feature on the map near this one is the same thing, by the rules. Type a target's tags to test the rule on them.",
+          "result": "Test Result",
+          "holds": "The rule says they can be the same thing.",
+          "fails": "The rule says they are not the same thing.",
+          "loose": "{name} by itself isn't a tag: write source.{name} or target.{name}."
         }
       },
       "filter": {
