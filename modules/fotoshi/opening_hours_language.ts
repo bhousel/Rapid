@@ -11,13 +11,13 @@ export const extraDayAliases = [
 ];
 
 export function normalizeHoursText(input: string) {
-    return input.normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')
+    return input.replace(/([2-6]\.?)ª/g, '$1°').normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')
         .toLowerCase().replace(/ı/g, 'i').replace(/ł/g, 'l').replace(/ø/g, 'o')
         .replace(/[’ʼ]/g, '\'').replace(/[–—−~〜～]/g, '-').replace(/\u00a0/g, ' ').trim();
 }
 
-const heading = /^(?:opening hours|horario(?: de apertura| de funcionamento)?|horaires|offnungszeiten|apningstider|orari(?:o)?(?: di apertura)?|営業時間|영업\s*시간|calisma saatleri|acilis saatleri|nyitvatartas|godziny otwarcia|oteviraci doba|otvaracie hodiny|режим работы|години роботи|работно време|radno vreme|radno vrijeme|odpiralni cas)\s*:?\s*/u;
-const closed = /(?<![\p{L}])(?:closed|off|ferme|fechad[oa]|cerrad[oa]|geschlossen|stengt|chiuso|chiusa|chiusi|kapali|zarva|nieczynne|zamkniete|zavreno|zatvorene|закрыто|выходнои|зачинено|вихіднии|затворено|zatvoreno|zaprto)(?![\p{L}])|定休日|休業|休み|휴무일|휴무/gu;
+const heading = /^(?:opening hours|horarios?(?: de apertura| de abertura| de funcionamento)?|horaires|offnungszeiten|apningstider|orari(?:o)?(?: di apertura)?|営業時間|영업\s*시간|calisma saatleri|acilis saatleri|nyitvatartas|godziny otwarcia|oteviraci doba|otvaracie hodiny|режим работы|години роботи|работно време|radno vreme|radno vrijeme|odpiralni cas)\s*:?\s*/u;
+const closed = /(?<![\p{L}])(?:closed|off|ferme|fechad[oa]|encerrad[oa]|cerrad[oa]|geschlossen|stengt|chiuso|chiusa|chiusi|kapali|zarva|nieczynne|zamkniete|zavreno|zatvorene|закрыто|выходнои|зачинено|вихіднии|затворено|zatvoreno|zaprto)(?![\p{L}])|定休日|休業|休み|휴무일|휴무/gu;
 const daily = /^(?:daily|every day|tous les jours|todos os dias|todos los dias|taglich|jeden tag|alle dager|tutti i giorni|毎日|매일|her gun|minden nap|codziennie|denne|ежедневно|щодня|всеки ден|svaki dan|vsak dan)(?=\s|\d|$)/u;
 
 export function isHoursHeading(line: string) { return heading.test(line) && !line.replace(heading, ''); }
@@ -35,12 +35,18 @@ export function normalizeScheduleLine(input: string) {
     let line = normalizeHoursText(input);
     if (isAlwaysOpen(line)) return '24/7';
     line = line.replace(heading, '')
+        .replace(/\b([2-6])(?:\s*[-.]?\s*°\s*(?:-?\s*feira)?|\s*-\s*feira)(?![\p{L}\d])/gu, (_, day) =>
+            ['mo', 'tu', 'we', 'th', 'fr'][Number(day) - 2])
+        .replace(/^(?:encerrad[oa]s?|fechad[oa]s?|encerra|fecha)\s+a(?:o|os|s)\s+(.+)$/, '$1 off')
+        .replace(/\b(\d{1,2})\s*h\s*(?:(\d{2})(?!\d))?(?![\p{L}\d])/gu, (_, hour, minute) =>
+            hour + ':' + (minute || '00'))
         .replace(/^\(([^()\d]+)\)(?=\s|\d)/u, '$1 ')
         .replace(daily, 'mo-su ')
         .replace(/^(?:定休日|휴무일)\s*:?\s*(.+)$/u, '$1 off')
         .replace(/^ouvert(?:e|s|es)?\s+/, '').replace(/^(?:du|de|von|fra)\s+/, '')
         .replace(/^apert[oa]\s+/, '').replace(/^dal\s+/, '')
-        .replace(/\b(?:de|dalle|das|von|fra)\s+(?=\d)/g, '')
+        .replace(/,\s*(?=das?\s+\d)/g, ' ')
+        .replace(/\b(?:de|dalle|das|da|von|fra)\s+(?=\d)/g, '')
         .replace(/\b(?:to|bis|a|ate|au|al|alle|as|til)\b/g, '-')
         .replace(/\s+(?:do|до)\s+/gu, '-')
         .replace(/\b(?:and|und|et|e|y|ve|es|i|og)\b/g, ',')

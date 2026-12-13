@@ -143,7 +143,7 @@ export function formatOpeningHoursText(input: unknown) {
         } else {
             // A free-standing time range could be a lost/unsupported rule.
             const unparsedTimeRange = /(?:^|[^\d])\d{1,2}(?:[:.h]\d{2})?\s*(?:am|pm)?\s*[-–—−]\s*\d{1,2}(?:[:.h]\d{2})?/.test(line);
-            const contact = /^(?:phone|shop telephone|telephone|tel|fax|contact|address)\b/.test(line);
+            const contact = /^(?:phone|shop telephone|telephone|telefone|telemovel|tel|fax|contact|contacto|contato|address|morada)\b/.test(line);
             if (timeLine || /^-?\s*\d{1,2}[:.h]\d{2}(?:\s*(?:am|pm))?$/.test(line) || /\b(?:off|closed|ferme|fechado|geschlossen|ruhetag)\b/.test(line) || (unparsedTimeRange && !contact)) return { error: 'A time range has no recognized days; nothing was changed.' };
             followingDay = false;
         }

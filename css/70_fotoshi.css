@@ -113,7 +113,7 @@ li.list-item-photos.list-item-fotoshi.active::after {
 .fotoshi-wrapper .fotoshi-ocr-panel {
     position: relative;
     display: flex;
-    flex: 0 1 min(180px, 45vh);
+    flex: 0 1 min(148px, 45vh);
     flex-direction: column;
     min-height: 0;
     overflow: auto;
@@ -132,7 +132,7 @@ li.list-item-photos.list-item-fotoshi.active::after {
 .fotoshi-ocr-status:empty { display: none; }
 .fotoshi-ocr-dismiss { position: absolute; top: 5px; right: 5px; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 6px; border-radius: 50%; color: var(--fotoshi-ink); background: var(--bg-color-3); }
 .fotoshi-ocr-dismiss .icon { width: 16px; height: 16px; fill: currentColor; }
-.fotoshi-ocr-status { margin: 6px 0 10px; font-size: 11px; color: var(--fotoshi-ink-2); }
+.fotoshi-ocr-status { margin: 2px 0 4px; font-size: 11px; color: var(--fotoshi-ink-2); }
 .fotoshi-wrapper .fotoshi-ocr-text { width: 100%; flex: 1; min-height: 50px; resize: none; border: 1px solid var(--fotoshi-divider); border-radius: 6px; padding: 10px; background: var(--bg-color); color: var(--fotoshi-ink); font: 13px/1.6 sans-serif; box-sizing: border-box; }
 .fotoshi-ocr-actions { margin-top: auto; padding-top: 10px; flex: 0 0 auto; }
 .fotoshi-ocr-actions button { min-height: 32px; border-radius: 6px; padding: 6px 10px; font-size: 12px; line-height: 20px; background: var(--bg-color-3); color: var(--fotoshi-ink); }
