@@ -1,11 +1,11 @@
-import { cleanConditions, cleanLeavesOut, cleanSettings, cleanStretchFields } from '../geo/clean.ts';
+import { cleanLeavesOut, cleanSettings, cleanStretchFields } from '../geo/clean.ts';
 import { Expression } from '../lib/Expression.ts';
 import { uiIcon } from './icon.ts';
 import { rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
+import { UiRapidTransformRuleEditor } from './UiRapidTransformRuleEditor.ts';
 import { utilNoAuto } from '../util/index.ts';
 
 import type { CleanNumberKey, CleanSettings } from '../geo/clean.ts';
-import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
@@ -35,8 +35,9 @@ export interface CleanInfo {
  * features are cleaned as they're loaded, before they're transformed (`RapidDataset.clean`, see
  * `geoCleanFeature`). Points of a line or an area that are too close together are merged, and
  * lines and areas that are too small can be left out. So can features for which a condition on
- * their source fields is true, written in CEL like the Transform step's f(x) (`leaveOut`). And a
- * line can be cut where the values of fields for stretches of it change (`cutAt`).
+ * their source fields is true, written in CEL like the Transform step's f(x) (`leaveOut`), in the
+ * Transform step's rule editor. And a line can be cut where the values of fields for stretches of
+ * it change (`cutAt`).
  *
  * Data that Rapid loads itself, from a file or a URL, is cleaned. A dataset from a vector tile
  * service can only leave features out and cut lines: its tiles are cut up, so their shapes aren't
@@ -52,6 +53,12 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
   protected _cutAt: string;
   /** Unique ID for field identifiers */
   protected _uuid: string;
+  /** Which of the loaded features the rule editor tests a condition on */
+  protected _sampleIndex: number;
+
+  /** The editor of a condition, and the condition it's open for (`null` for a new one) */
+  public RuleEditor: UiRapidTransformRuleEditor;
+  protected _ruleUUID: string | null;
 
 
   /**
@@ -63,6 +70,14 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     this._leaveOut = [];
     this._cutAt = '';
     this._uuid = crypto.randomUUID().slice(0, 8);
+    this._sampleIndex = 0;
+
+    this.RuleEditor = new UiRapidTransformRuleEditor(context);
+    this._ruleUUID = null;
+
+    this.RuleEditor.on('save', (value: string) => this._saveRule(value));
+    this.RuleEditor.on('sample', (index: number) => { this._sampleIndex = index; });
+    this.RuleEditor.on('load', () => this._loadSomeData());
   }
 
 
@@ -76,6 +91,9 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     }
     this._leaveOut = clean.leaveOut.map(text => ({ uuid: crypto.randomUUID().slice(0, 8), text: text }));
     this._cutAt = clean.cutAt.join(', ');
+    this._sampleIndex = 0;
+    this._stopLoading();
+    this.RuleEditor.close();
   }
 
 
@@ -269,6 +287,12 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
     this._renderLeaveOut($clean.selectAll('.clean-leaveout'), isAvailable);
     this._renderCutAt($clean.selectAll('.clean-cutat'), isAvailable);
+
+    // The editor of a condition shows what changed here too (the data loaded).
+    if (this.RuleEditor.isShown) {
+      const features = this._triedFeatures();
+      this.RuleEditor.update({ features: features, loaded: this._loadedCount(features), loadState: this._loadState() });
+    }
   }
 
 
@@ -279,14 +303,12 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
    * @param isAvailable - `true` if they can be changed
    */
   protected _renderCutAt($parent: D3Selection, isAvailable: boolean): void {
-    const ds = this.dataset;
     const context = this.context;
     const l10n = context.systems.l10n!;
-    const spatial = context.systems.spatial;   // (not on a screen without a map)
 
     const prefix = 'rapid_dataset_settings.clean.cut_at';  // prefix for text strings
     const uuid = this._uuid;
-    const loaded = (ds && spatial) ? spatial.getAllItems<GeoJSONData>(ds.spatialID).slice(0, 1000) : [];
+    const loaded = this._triedFeatures();
     const chosen = new Set<string>(this._cutAt.split(',').map(field => field.trim()).filter(Boolean));
     const found = cleanStretchFields(loaded.map(d => d.properties)).filter(field => !chosen.has(field));
 
@@ -366,21 +388,21 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
 
   /**
-   * Renders the conditions that leave features out: each in CEL, with how many of the loaded
-   * features it would leave out.
+   * Renders the conditions that leave features out, as a table like the Transform step's rules:
+   * for each, the fields it reads, a button that opens it in the rule editor, and how many of the
+   * loaded features it would leave out. Under it, a link to add one.
    * @param $parent - Parent D3Selection that this content should render itself into
    * @param isAvailable - `true` if the conditions can be changed
    */
   protected _renderLeaveOut($parent: D3Selection, isAvailable: boolean): void {
-    const ds = this.dataset;
     const context = this.context;
     const l10n = context.systems.l10n!;
-    const spatial = context.systems.spatial;   // (not on a screen without a map)
 
     const prefix = 'rapid_dataset_settings.clean.leave_out';  // prefix for text strings
-    const loaded = (ds && spatial) ? spatial.getAllItems<GeoJSONData>(ds.spatialID) : [];
+    const columns = ['order', 'sources', 'value', 'count'];
+    const conditions = this._leaveOut;
+    const loaded = this._loaded();
 
-    // enter
     let $label: D3Selection = $parent.selectAll('.leaveout-label')
       .data([0]);
     const $$label: D3EnterSelection = $label
@@ -391,16 +413,50 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     $label
       .text(l10n.t(`${prefix}.label`));
 
-    let $list: D3Selection = $parent.selectAll('.leaveout-list')
+    let $table: D3Selection = $parent.selectAll('.leaveout-table')
       .data([0]);
-    const $$list: D3EnterSelection = $list
-      .enter()
-      .append('div')
-      .attr('class', 'leaveout-list');
-    $list = $list.merge($$list);
 
-    let $rows: D3Selection = $list.selectAll('.leaveout-row')
-      .data(this._leaveOut, (d: { uuid: string }) => d.uuid);
+    // enter
+    const $$table: D3EnterSelection = $table
+      .enter()
+      .append('table')
+      .attr('class', 'transform-table leaveout-table');
+
+    const $$headRow: D3EnterSelection = $$table
+      .append('thead')
+      .append('tr');
+
+    for (const column of columns) {
+      $$headRow
+        .append('th')
+        .attr('class', `transform-${column}` + ((column === 'order' || column === 'value') ? ' shrink' : ''));
+    }
+
+    $$headRow
+      .append('th')
+      .attr('class', 'transform-actions shrink');
+
+    $$table
+      .append('tbody');
+
+    // update
+    $table = $table.merge($$table);
+
+    $table
+      .classed('hide', !conditions.length);
+    $table.selectAll('thead th.transform-order')
+      .text(l10n.t('rapid_dataset_settings.transform.fields.order.label'));
+    $table.selectAll('thead th.transform-sources')
+      .text(l10n.t('rapid_dataset_settings.transform.fields.sources.label'));
+    $table.selectAll('thead th.transform-value')
+      .text(l10n.t('rapid_dataset_settings.transform.fields.value.label'));
+    $table.selectAll('thead th.transform-count')
+      .text(l10n.t(`${prefix}.fields.count.label`));
+    $table.selectAll('thead th.transform-actions')
+      .classed('hide', !isAvailable);
+
+    let $rows: D3Selection = $table.select('tbody').selectAll('.leaveout-row')
+      .data(conditions, (d: { uuid: string }) => d.uuid);
 
     // exit
     $rows.exit()
@@ -409,25 +465,36 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     // enter
     const $$rows: D3EnterSelection = $rows
       .enter()
-      .append('div')
-      .attr('class', 'leaveout-row');
+      .append('tr')
+      .attr('class', 'transform-row leaveout-row');
 
     $$rows
-      .append('textarea')
-      .attr('class', 'field-input leaveout-condition')
-      .attr('rows', '1')
-      .call(utilNoAuto)
-      .on('change', (e: Event, d: { uuid: string }) => {
-        const row = this._leaveOut.find(row => row.uuid === d.uuid);
-        if (row) row.text = (e.currentTarget as HTMLTextAreaElement).value;
-        this.emit('change');
-      });
+      .append('td')
+      .attr('class', 'transform-order');
 
     $$rows
-      .append('span')
-      .attr('class', 'leaveout-count');
+      .append('td')
+      .attr('class', 'transform-sources');
+
+    // The condition is behind a button: it opens in the rule editor.
+    $$rows
+      .append('td')
+      .attr('class', 'transform-value')
+      .append('button')
+      .attr('class', 'transform-fx leaveout-fx')
+      .on('click', (e: PointerEvent, d: { uuid: string }) => {
+        (e?.currentTarget as HTMLElement | undefined)?.blur();
+        this._openRule(d.uuid);
+      })
+      .text('f(x)');
 
     $$rows
+      .append('td')
+      .attr('class', 'transform-count leaveout-count');
+
+    $$rows
+      .append('td')
+      .attr('class', 'transform-actions')
       .append('div')
       .attr('class', 'rapid-row-actions')
       .append('label')
@@ -442,42 +509,54 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     // update
     $rows = $rows.merge($$rows).order();
 
-    const errorOf = (d: { text: string }): string | null => d.text.trim() ? new Expression(d.text.trim()).error : null;
-    $rows.select('.leaveout-condition')
-      .property('disabled', !isAvailable)
-      .classed('invalid', (d: { text: string }) => !!errorOf(d))
-      .attr('title', (d: { text: string }) => errorOf(d))
-      .attr('placeholder', l10n.t(`${prefix}.placeholder`))
-      .property('value', (d: { text: string }) => d.text);
+    const expressionOf = (d: { text: string }): Expression | null => d.text.trim() ? new Expression(d.text.trim()) : null;
+
+    $rows.select('.transform-order')
+      .text((d: { uuid: string }) => String(conditions.findIndex(row => row.uuid === d.uuid)));
+
+    $rows.select('.transform-sources')
+      .text((d: { text: string }) => expressionOf(d)?.fields.join(', ') ?? '');
+
+    $rows.select('.leaveout-fx')
+      .classed('invalid', (d: { text: string }) => !!expressionOf(d)?.error)
+      .classed('empty', (d: { text: string }) => !d.text.trim());
 
     // How many of the loaded features each would leave out (those it left out already aren't loaded)
     $rows.select('.leaveout-count')
       .text((d: { text: string }) => {
-        const conditions = errorOf(d) ? [] : cleanConditions([d.text.trim()]);
-        if (!conditions.length || !loaded.length) return '';
-        const n = loaded.reduce((count, feature) => count + (cleanLeavesOut(conditions, feature.properties) ? 1 : 0), 0);
-        return l10n.t(`${prefix}.count`, { n: n, total: loaded.length });
+        const expr = expressionOf(d);
+        if (!expr || expr.error || !loaded.length) return '';
+        const n = loaded.reduce((count, feature) => count + (cleanLeavesOut([expr], feature.properties) ? 1 : 0), 0);
+        return l10n.t(`${prefix}.count`, { n: n.toLocaleString(l10n.localeCode), total: loaded.length.toLocaleString(l10n.localeCode) });
       });
 
-    $rows.select('.rapid-row-actions')
+    $rows.select('.transform-actions')
       .classed('hide', !isAvailable);
 
-    // A button to add a condition
-    let $add: D3Selection = $parent.selectAll('.leaveout-add')
+    // Under the table, a link to add a condition
+    let $links: D3Selection = $parent.selectAll('.rules-actions')
       .data(isAvailable ? [0] : []);
-    $add.exit()
+
+    $links.exit()
       .remove();
-    const $$add: D3EnterSelection = $add
+
+    const $$links: D3EnterSelection = $links
       .enter()
-      .append('button')
-      .attr('class', 'minor leaveout-add')
+      .append('div')
+      .attr('class', 'rules-actions');
+
+    $$links
+      .append('a')
+      .attr('href', '#')
+      .attr('class', 'leaveout-add')
       .on('click', (e: PointerEvent) => {
-        (e?.currentTarget as HTMLElement | undefined)?.blur();
-        this._leaveOut.push({ uuid: crypto.randomUUID().slice(0, 8), text: '' });
-        this.emit('change');
+        e.preventDefault();
+        this._openRule(null);
       });
-    $add = $add.merge($$add);
-    $add
+
+    $links = $links.merge($$links);
+
+    $links.selectAll('.leaveout-add')
       .text(l10n.t(`${prefix}.add`));
 
     let $help: D3Selection = $parent.selectAll('.leaveout-help')
@@ -489,6 +568,52 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     $help = $help.merge($$help);
     $help
       .text(l10n.t(`${prefix}.help`));
+  }
+
+
+  /**
+   * Opens a condition in the Transform step's rule editor, on top of the screen. It shows whether the
+   * condition leaves out the feature shown, as it's written. OK puts the condition in the table.
+   * @param uuid - The condition's uuid, or `null` to write a new one
+   */
+  protected _openRule(uuid: string | null): void {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const prefix = 'rapid_dataset_settings.clean.leave_out.rule';  // prefix for text strings
+    const index = uuid ? this._leaveOut.findIndex(row => row.uuid === uuid) : -1;
+    const row = this._leaveOut[index];
+    const features = this._triedFeatures();
+    const locked = this.isAvailable ? null : l10n.t('rapid_dataset_settings.clean.locked', { name: rapidServiceName(context, this.dataset?.serviceID ?? '') });
+
+    this._ruleUUID = row ? row.uuid : null;
+    this.RuleEditor.show({
+      heading: row ? l10n.t(`${prefix}.heading`, { order: index }) : l10n.t(`${prefix}.heading_new`),
+      value: row?.text ?? '',
+      isLocked: !this.isAvailable,
+      lockedNote: locked,
+      dict: null,
+      features: features,
+      loaded: this._loadedCount(features),
+      loadState: this._loadState(),
+      sampleIndex: Math.min(this._sampleIndex, Math.max(features.length - 1, 0))
+    });
+  }
+
+
+  /**
+   * Puts the condition written in the rule editor in the table.
+   * @param value - The condition
+   */
+  protected _saveRule(value: string): void {
+    const uuid = this._ruleUUID;
+    const row = uuid ? this._leaveOut.find(row => row.uuid === uuid) : undefined;
+    if (row) {
+      row.text = value;
+    } else if (value.trim()) {
+      this._leaveOut.push({ uuid: crypto.randomUUID().slice(0, 8), text: value });
+    }
+    this.emit('change');
   }
 
 

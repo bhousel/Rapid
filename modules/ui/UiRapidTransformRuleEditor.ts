@@ -1,4 +1,6 @@
+import { cleanLeavesOut } from '../geo/clean.ts';
 import { EventEmitter } from 'tseep/lib/ee-safe';
+import { Expression } from '../lib/Expression.ts';
 import { rapidRenderHelp } from './UiRapidDatasetStep.ts';
 import { UiModal } from './UiModal.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
@@ -20,8 +22,11 @@ export interface RuleEditorOptions {
   isLocked: boolean;
   /** Why it can't be changed, localized, or `null` */
   lockedNote: string | null;
-  /** Parses the f(x), and applies the rule, as the dataset's mapping does */
-  dict: RapidDataDictionary;
+  /**
+   * Parses the f(x), and applies the rule, as the dataset's mapping does. `null` for a condition of
+   * the Clean step that leaves features out, which is parsed and tried as that step does (see `cleanLeavesOut`).
+   */
+  dict: RapidDataDictionary | null;
   /** The features that the rule is tried on */
   features: GeoJSONData[];
   /** How many features are loaded (more than `features`, if only the first of them are tried) */
@@ -39,6 +44,9 @@ export interface RuleEditorOptions {
  * under it shows them (a click puts one in the f(x)), then the rule's f(x), and a test of the
  * rule: the values of the fields it reads (from the feature shown, and they can be changed), and
  * the tags it gives them. See `UiRapidDatasetTransform`.
+ *
+ * It also edits a condition of the Clean step that leaves features out (see `UiRapidDatasetClean`):
+ * then the test says whether the feature is left out.
  *
  * Events available:
  * - `save`:    Fires when the user presses OK, with the rule's f(x)
@@ -153,6 +161,8 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
     const l10n = context.systems.l10n!;
 
     const prefix = 'rapid_dataset_settings.transform.rule';  // prefix for text strings
+    const conditionPrefix = 'rapid_dataset_settings.clean.leave_out';  // prefix for the strings of a condition
+    const isCondition = !options.dict;
     const isLocked = options.isLocked;
 
     /* Heading */
@@ -283,7 +293,7 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
       .text(l10n.t(`${prefix}.value`));
     $body.select('.rule-expression')
       .property('disabled', isLocked)
-      .attr('placeholder', l10n.t('rapid_dataset_settings.transform.fields.value.placeholder'))
+      .attr('placeholder', l10n.t(isCondition ? `${conditionPrefix}.placeholder` : 'rapid_dataset_settings.transform.fields.value.placeholder'))
       .property('value', this._value);
     $body.select('.rule-test-source-label')
       .text(l10n.t(`${prefix}.test_source`));
@@ -305,7 +315,9 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
     this.SourceFields.renderTree($body.select('.rule-fields'), sourceOptions);
 
     // What the f(x) can be
-    rapidRenderHelp(context, $body.select('.rule-help-wrap'), 'rule-help', [
+    rapidRenderHelp(context, $body.select('.rule-help-wrap'), 'rule-help', isCondition ? [
+      `${conditionPrefix}.rule.help`
+    ] : [
       'rapid_dataset_settings.transform.help.value',
       'rapid_dataset_settings.transform.help.condition',
       'rapid_dataset_settings.transform.help.lookup'
@@ -377,9 +389,20 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
     const value = this._value.trim();
     if (!options || !value) return false;
 
-    const expr = options.dict.expression(value);
+    const expr = this._parse(value);
     if (expr.error || !expr.fields.includes(d.field)) return false;
     return !d.depth || value.includes(d.path);
+  }
+
+
+  /**
+   * Parses an f(x): a transform rule's by the dataset's mapping, and a condition as the Clean step does.
+   * @param  value - The f(x)
+   * @return The expression
+   */
+  protected _parse(value: string): Expression {
+    const dict = this._options?.dict;
+    return dict ? dict.expression(value) : new Expression(value);
   }
 
 
@@ -441,7 +464,8 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
   /**
    * Renders what the rule gives, as it's written: whether its f(x) can be read (and a warning for a
    * tag's key that isn't in quotes), the source fields it reads, the values it's tested on and the
-   * tags it gives them, and how many of the loaded features it gives a tag to.
+   * tags it gives them, and how many of the loaded features it gives a tag to. (For a condition,
+   * whether it leaves the feature out, and how many of the loaded features it leaves out.)
    */
   protected _renderResult(): void {
     const options = this._options;
@@ -452,10 +476,9 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
     const l10n = context.systems.l10n!;
 
     const prefix = 'rapid_dataset_settings.transform';  // prefix for text strings
-    const dict = options.dict;
     const features = options.features;
     const value = this._value.trim();
-    const expr = value ? dict.expression(value) : null;
+    const expr = value ? this._parse(value) : null;
     const isValid = !!expr && !expr.error;
 
     // The fields it reads, each with a value to test it on
@@ -502,17 +525,8 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
 
     this._renderNote($fields, 'rule-test-none', (isValid && !fields.length) ? l10n.t(`${prefix}.rule.test_none`) : null);
 
-    // The tags it gives those values
-    let result: RapidTransformResult | null = null;
-    let given = 0;
-    if (isValid) {
-      const transform: RapidDataTransform = { order: 0, value: value };
-      for (const feature of features) {
-        const tried = dict.applyRow(transform, feature.properties);
-        if (Object.keys(tried.tags).length || tried.removes?.length) given++;
-      }
-      result = dict.applyRow(transform, this._testSource(fields));
-    }
+    // What it gives those values: tags, or whether the feature is left out
+    const tried = (isValid ? this._try(expr, fields) : null);
 
     $content.select('.rule-expression')
       .classed('invalid', !!expr?.error);
@@ -520,29 +534,79 @@ export class UiRapidTransformRuleEditor extends EventEmitter {
       .classed('hide', !expr?.error)
       .text(expr?.error ?? '');
 
-    let text = '';
-    if (result?.error) {
-      text = result.error;
-    } else if (result?.missing) {
-      text = l10n.t(`${prefix}.result.missing`, { field: result.missing });
-    } else if (result) {
-      const lines = Object.entries(result.tags).map(([k, v]) => `${k}=${v}`);
-      for (const k of result.removes ?? []) {
-        lines.push(l10n.t(`${prefix}.result.removes`, { key: k }));
-      }
-      text = lines.join('\n') || l10n.t(`${prefix}.result.nothing`);
-    }
     $content.select('.rule-result')
-      .classed('error', !!result?.error)
-      .classed('nothing', !result?.error && (!result || !(Object.keys(result.tags).length || result.removes?.length)))
-      .text(text);
+      .classed('error', !!tried?.isError)
+      .classed('nothing', !tried || tried.isNothing)
+      .text(tried?.text ?? '');
 
     // The source fields that it reads, as it's written
     $content.selectAll('.rule-fields .tree-row')
       .classed('related', (d: FieldNode) => this._reads(d));
 
+    const countID = options.dict ? `${prefix}.rule.count` : 'rapid_dataset_settings.clean.leave_out.rule.count';
     $content.select('.rule-count')
-      .text((isValid && features.length) ? l10n.t(`${prefix}.rule.count`, { given: given.toLocaleString(l10n.localeCode), total: features.length.toLocaleString(l10n.localeCode) }) : '');
+      .text((tried && features.length) ? l10n.t(countID, { given: tried.given.toLocaleString(l10n.localeCode), total: features.length.toLocaleString(l10n.localeCode) }) : '');
+  }
+
+
+  /**
+   * Tries the f(x) on the values it's tested on, and on each of the features: a rule gives tags,
+   * and a condition leaves a feature out when it's true (a condition that fails for a feature, or
+   * gives something other than `true`, keeps it, as `cleanLeavesOut` does).
+   * @param  expr - The f(x), parsed (without an error)
+   * @param  fields - The fields it reads
+   * @return What it gives the test values, localized, whether that's an error or nothing, and how
+   *   many of the features it gives a tag to (or leaves out)
+   */
+  protected _try(expr: Expression, fields: string[]): { text: string, isError: boolean, isNothing: boolean, given: number } {
+    const options = this._options!;
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const dict = options.dict;
+    const features = options.features;
+    const source = this._testSource(fields);
+
+    // A condition of the Clean step
+    if (!dict) {
+      const prefix = 'rapid_dataset_settings.clean.leave_out.rule';  // prefix for text strings
+      const given = features.reduce((count, feature) => count + (cleanLeavesOut([expr], feature.properties) ? 1 : 0), 0);
+      let result: unknown;
+      try {
+        result = expr.evaluate({ source: source });
+      } catch (err) {
+        const error = (err instanceof Error) ? err.message.split('\n')[0] : String(err);
+        return { text: l10n.t(`${prefix}.fails`, { error: error }), isError: true, isNothing: false, given: given };
+      }
+      if (result === true) {
+        return { text: l10n.t(`${prefix}.leaves_out`), isError: false, isNothing: false, given: given };
+      } else if (result === false || result === null) {
+        return { text: l10n.t(`${prefix}.keeps`), isError: false, isNothing: true, given: given };
+      } else {
+        return { text: l10n.t(`${prefix}.not_boolean`), isError: true, isNothing: false, given: given };
+      }
+    }
+
+    // A rule of the Transform step
+    const prefix = 'rapid_dataset_settings.transform.result';  // prefix for text strings
+    const transform: RapidDataTransform = { order: 0, value: expr.text };
+    let given = 0;
+    for (const feature of features) {
+      const result = dict.applyRow(transform, feature.properties);
+      if (Object.keys(result.tags).length || result.removes?.length) given++;
+    }
+
+    const result: RapidTransformResult = dict.applyRow(transform, source);
+    if (result.error) {
+      return { text: result.error, isError: true, isNothing: false, given: given };
+    } else if (result.missing) {
+      return { text: l10n.t(`${prefix}.missing`, { field: result.missing }), isError: false, isNothing: true, given: given };
+    }
+    const lines = Object.entries(result.tags).map(([k, v]) => `${k}=${v}`);
+    for (const k of result.removes ?? []) {
+      lines.push(l10n.t(`${prefix}.removes`, { key: k }));
+    }
+    return { text: lines.join('\n') || l10n.t(`${prefix}.nothing`), isError: false, isNothing: !lines.length, given: given };
   }
 
 

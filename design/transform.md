@@ -186,9 +186,11 @@ in [`dataset-flow.md`](dataset-flow.md).
   worker leaves the features out as it prepares each tile, and a changed condition starts the source
   over. Their numbers (merging, sizes) stay locked, since tiles cut the shapes up.
 - Each row shows how many of the features loaded now it would leave out.
+- The rows are a table like the Transform step's rules: each condition is written in the same rule
+  editor, opened from its f(x), with the source fields beside it and a test that says whether the
+  feature shown is left out (`UiRapidTransformRuleEditor` with no dictionary).
 
-Not done yet: `length` and `area` in a condition (the numbers cover the common case), and a list of
-the fields beside the rows as the Transform step has.
+Not done yet: `length` and `area` in a condition (the numbers cover the common case).
 
 **Step 5** (Dec 11): cutting lines by stretch, in Clean (`CleanSettings.cutAt`, `cleanCutByStretch`).
 The setting names the fields that hold values for stretches of a line (a list of `{ value, between:

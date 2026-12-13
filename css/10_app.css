@@ -304,6 +304,7 @@ input.hide,
 kbd.hide,
 li.hide,
 span.hide,
+table.hide,
 textarea.hide,
 ul.hide {
   display: none !important;

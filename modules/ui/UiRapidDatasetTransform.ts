@@ -59,11 +59,6 @@ interface OutTag {
   uuid: string;
 }
 
-// How many of the loaded features each rule is tried on, to count what it gives, and to find fields
-const MAX_TRIED = 1000;
-// How close the map comes to load a service's tiles, and how many times (half a second apart) the screen checks for them
-const LOAD_ZOOM = 17;
-const MAX_LOAD_TRIES = 40;
 // How many values a lookup table gets from the loaded features at once
 const MAX_TABLE_VALUES = 200;
 
@@ -89,8 +84,6 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
   protected _dict: RapidDataDictionary;
   /** Which of the loaded features the Preview shows */
   protected _sampleIndex: number;
-  /** The timer that checks for data being loaded (see `_loadSomeData`), while it's waiting */
-  protected _loadTimer: ReturnType<typeof setTimeout> | null;
 
   /** The tree of the loaded features' fields, in Source Fields */
   public SourceFields: UiRapidSourceFields;
@@ -109,7 +102,6 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this._transforms = [];
     this._dict = new RapidDataDictionary(context);
     this._sampleIndex = 0;
-    this._loadTimer = null;
 
     this.SourceFields = new UiRapidSourceFields(context);
     this.RuleEditor = new UiRapidTransformRuleEditor(context);
@@ -147,10 +139,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this._transforms = (orig ? structuredClone(orig) : []);
     this._sampleIndex = 0;
     this.SourceFields.reset();
-    if (this._loadTimer !== null) {
-      globalThis.clearTimeout(this._loadTimer);
-      this._loadTimer = null;
-    }
+    this._stopLoading();
     this.RuleEditor.close();
     this.TableEditor.reset();
   }
@@ -242,7 +231,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const info = this.check();
     this._dict.transforms = info.transforms;
 
-    const features = this._features();
+    const features = this._triedFeatures();
     if (this._sampleIndex >= features.length) this._sampleIndex = 0;
     const results = this._results(features);
 
@@ -335,29 +324,6 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
 
   /**
-   * Returns the loaded features that the rules are tried on: the first of the dataset's loaded data.
-   * @return The features (none if no data is loaded)
-   */
-  protected _features(): GeoJSONData[] {
-    return this._loaded().slice(0, MAX_TRIED);
-  }
-
-
-  /**
-   * Returns the dataset's loaded features.
-   * @return The features (none if no data is loaded)
-   */
-  protected _loaded(): GeoJSONData[] {
-    const ds = this.dataset;
-    const context = this.context;
-    const spatial = context.systems.spatial;   // (not on a screen without a map)
-    if (!ds || !spatial) return [];
-
-    return spatial.getAllItems<GeoJSONData>(ds.spatialID).filter(d => !!d?.properties);
-  }
-
-
-  /**
    * Returns which rules read each source field by name (see `_readAll` for those that read them all).
    * @return The orders of the rules that read each field, by the field
    */
@@ -423,7 +389,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
   protected _sourceOptions(features: GeoJSONData[], isLocked: boolean): SourceFieldsOptions {
     return {
       features: features,
-      loaded: (features.length < MAX_TRIED) ? features.length : this._loaded().length,
+      loaded: this._loadedCount(features),
       loadState: this._loadState(),
       sampleIndex: this._sampleIndex,
       readBy: this._readBy(),
@@ -431,85 +397,6 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       actions: 'rules',
       isLocked: isLocked
     };
-  }
-
-
-  /**
-   * Returns whether the dataset's data is loading, or failed to load, for the note that Source
-   * Fields shows while there's none.
-   * @return `loading`, `failed`, or `null` for neither
-   */
-  protected _loadState(): SourceFieldsOptions['loadState'] {
-    const ds = this.dataset;
-    if (this._loadTimer !== null || ds?.loadState === 'loading') return 'loading';
-    return (ds?.loadState === 'failed') ? 'failed' : null;
-  }
-
-
-  /**
-   * Starts loading some of the dataset's data, so that the rules can be tried on it. Rapid loads a
-   * dataset of a file or a url all at once. A service's data is loaded by tiles, near where the map
-   * is (or where the dataset is, if its extent is known and the map isn't there), and the map moves
-   * there, close enough to load them. The screen shows the data as it arrives.
-   */
-  protected _loadSomeData(): void {
-    const ds = this.dataset;
-    const context = this.context;
-    const map = context.systems.map;   // (not on every screen in the tests)
-    const viewport = context.viewport;
-    if (!ds || this._loadTimer !== null) return;
-
-    if (!ds.serviceID) {
-      ds.setupCustomDatasetAsync()
-        .catch((err: Error) => {
-          if (err?.name === 'AbortError') return;   // ok, a newer load replaced it
-          console.error(`Dataset setup failed for ${ds.id}:  `, err);  // eslint-disable-line no-console
-        });
-
-    } else if (map && viewport) {
-      // A service loads the tiles in view: move to the data, close enough to load it.
-      const view = viewport.visibleExtent();
-      const zoom = viewport.transform.zoom;
-      const extent = ds.extent;
-      const isElsewhere = !!extent && isFinite(extent.min[0]) && !extent.intersects(view);
-      if (isElsewhere || zoom < LOAD_ZOOM) {
-        map.setMapParams(isElsewhere ? extent.center() : view.center(), Math.max(zoom, LOAD_ZOOM));
-      }
-    }
-
-    this._waitForData(0, -1);
-    this.emit('change');
-  }
-
-
-  /**
-   * Shows the data as it arrives, after `_loadSomeData`: checks every half second, and stops when
-   * the data has loaded (or stopped arriving), or after a while.
-   * @param tries - How many times it has checked
-   * @param count - How many features there were the last time it checked
-   */
-  protected _waitForData(tries: number, count: number): void {
-    const ds = this.dataset;
-    const context = this.context;
-    if (!ds) return;
-
-    // A service is asked for the tiles in view, in case the map doesn't ask (the dataset is off).
-    if (ds.serviceID) {
-      const service = context.services[ds.serviceID] as { started?: boolean, loadTiles?: (datasetID: DatasetID) => void } | undefined;
-      if (service?.started) service.loadTiles?.(ds.id);
-    }
-
-    this._loadTimer = globalThis.setTimeout(() => {
-      this._loadTimer = null;
-      const n = this._loaded().length;
-      const isDone = ds.serviceID ? (n > 0 && n === count) : (ds.loadState !== 'loading');
-      if (isDone || tries >= MAX_LOAD_TRIES) {
-        this.emit('change');
-      } else {
-        if (n !== count) this.emit('change');
-        this._waitForData(tries + 1, n);
-      }
-    }, 500);
   }
 
 
@@ -618,41 +505,6 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     $$table
       .append('tbody');
 
-    if (!isLocked) {   // Add "Add a Rule", "Copy the Rest", "Remove All" buttons, if not locked.
-      const $$tableActions: D3EnterSelection = $$table
-        .append('tfoot')
-        .append('tr')
-        .append('td')
-        .attr('colspan', '9999');   // span all columns
-
-      $$tableActions
-        .append('button')
-        .attr('class', 'minor transform-add-more')
-        .on('click', (e: PointerEvent) => {
-          (e?.currentTarget as HTMLElement | undefined)?.blur();    // avoid keeping focus on the button - iD#4641
-          this._openRule(null);
-        });
-
-      $$tableActions
-        .append('button')
-        .attr('class', 'minor transform-add-copyall')
-        .on('click', (e: PointerEvent) => {
-          (e?.currentTarget as HTMLElement | undefined)?.blur();
-          if (this._transforms.some(row => RapidDataDictionary.isCopy(row))) return;
-          this._transforms.unshift({ order: -1, value: 'source' });   // (first, so the other rules override what it copies)
-          this.emit('change');
-        });
-
-      $$tableActions
-        .append('button')
-        .attr('class', 'minor transform-remove-all')
-        .on('click', (e: PointerEvent) => {
-          (e?.currentTarget as HTMLElement | undefined)?.blur();    // avoid keeping focus on the button - iD#4641
-          this._transforms = [];
-          this.emit('change');
-        });
-    }
-
     // update
     $table = $table.merge($$table);
 
@@ -667,12 +519,55 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         .text(l10n.t(`${prefix}.fields.${column}.label`));
     }
 
-    $table.selectAll('tfoot .transform-add-more')
+    // Under the table, links to add a rule, add the copy rule, or remove them all, if not locked.
+    let $links: D3Selection = $parent.selectAll('.rules-actions')
+      .data(isLocked ? [] : [0]);
+
+    $links.exit()
+      .remove();
+
+    const $$links: D3EnterSelection = $links.enter()
+      .append('div')
+      .attr('class', 'rules-actions');
+
+    $$links
+      .append('a')
+      .attr('href', '#')
+      .attr('class', 'transform-add-more')
+      .on('click', (e: PointerEvent) => {
+        e.preventDefault();
+        this._openRule(null);
+      });
+
+    $$links
+      .append('a')
+      .attr('href', '#')
+      .attr('class', 'transform-add-copyall')
+      .on('click', (e: PointerEvent) => {
+        e.preventDefault();
+        if (this._transforms.some(row => RapidDataDictionary.isCopy(row))) return;
+        this._transforms.unshift({ order: -1, value: 'source' });   // (first, so the other rules override what it copies)
+        this.emit('change');
+      });
+
+    $$links
+      .append('a')
+      .attr('href', '#')
+      .attr('class', 'transform-remove-all')
+      .on('click', (e: PointerEvent) => {
+        e.preventDefault();
+        this._transforms = [];
+        this.emit('change');
+      });
+
+    $links = $links.merge($$links);
+
+    $links.selectAll('.transform-add-more')
       .text(l10n.t(`${prefix}.add_more`));
-    $table.selectAll('tfoot .transform-add-copyall')
+    $links.selectAll('.transform-add-copyall')
       .classed('hide', transforms.some(row => RapidDataDictionary.isCopy(row)))
       .text(l10n.t(`${prefix}.add_copy_all`));
-    $table.selectAll('tfoot .transform-remove-all')
+    $links.selectAll('.transform-remove-all')
       .classed('hide', !hasRules)
       .text(l10n.t(`${prefix}.remove_all`));
 
@@ -773,15 +668,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     $rows.selectAll('.transform-fx')
       .classed('invalid', (d: PartialDataTransform) => !!errorOf(d))
-      .classed('empty', (d: PartialDataTransform) => !d.value?.trim())
-      .attr('title', (d: PartialDataTransform) => {
-        const lines = [d.value?.trim() || l10n.t(`${prefix}.rule.empty`)];
-        const error = errorOf(d);
-        if (error) lines.push(error);
-        const result = results.get(d.uuid!);
-        if (result && features.length) lines.push(l10n.t(`${prefix}.result.count`, { given: result.given, total: features.length }));
-        return lines.join('\n\n');
-      });
+      .classed('empty', (d: PartialDataTransform) => !d.value?.trim());
 
     $rows.selectAll('.transform-fx-text')
       .text('f(x)');
@@ -934,9 +821,6 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     // update
     $tags = $tags.merge($$tags).order();
 
-    const orderOf = (uuid: string): number => this._transforms.find(row => row.uuid === uuid)?.order ?? 0;
-    $tags
-      .attr('title', (d: OutTag) => l10n.t(`${prefix}.from_rule`, { order: orderOf(d.uuid) }));
     $tags.select('.preview-tag-key')
       .text((d: OutTag) => d.key);
     $tags.select('.preview-tag-value')
@@ -971,7 +855,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     const prefix = 'rapid_dataset_settings.transform.rule';  // prefix for text strings
     const row = uuid ? this._transforms.find(row => row.uuid === uuid) : undefined;
-    const features = this._features();
+    const features = this._triedFeatures();
 
     this._ruleUUID = row ? uuid : null;
     this.RuleEditor.show({
@@ -981,7 +865,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       lockedNote: this._lockedNote(),
       dict: this._dict,
       features: features,
-      loaded: (features.length < MAX_TRIED) ? features.length : this._loaded().length,
+      loaded: this._loadedCount(features),
       loadState: this._loadState(),
       sampleIndex: this._sampleIndex
     });
@@ -1082,10 +966,13 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .append('tbody');
 
     $$wrap
-      .append('button')
-      .attr('class', 'minor tables-add')
+      .append('div')
+      .attr('class', 'rules-actions')
+      .append('a')
+      .attr('href', '#')
+      .attr('class', 'tables-add')
       .on('click', (e: PointerEvent) => {
-        (e?.currentTarget as HTMLElement | undefined)?.blur();
+        e.preventDefault();
         const tableID = this._newTableID('table');
         this.TableEditor.addTable(new RapidLookupTable(tableID));
         this.emit('change');
@@ -1104,6 +991,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     }
     $wrap.select('.transform-tables-list')
       .classed('hide', !tableIDs.length);
+    $wrap.select('.rules-actions')
+      .classed('hide', isLocked);
     $wrap.select('.tables-add')
       .classed('hide', isLocked)
       .text(l10n.t(`${prefix}.add_table`));
@@ -1311,7 +1200,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
   protected _createForEachField(): void {
     if (this._transforms.length > 0) return;   // there are transforms already
     let order = 0;
-    for (const node of UiRapidSourceFields.fieldTree(this._features()).values()) {
+    for (const node of UiRapidSourceFields.fieldTree(this._triedFeatures()).values()) {
       this._transforms.push({ order: order++, value: RapidDataDictionary.tagExpression(node.field, node.path) });
     }
   }

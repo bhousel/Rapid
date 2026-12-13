@@ -143,7 +143,6 @@ export class UiRapidSourceFields extends EventEmitter {
     const readAll = options.readAll;
     const isInsert = options.actions === 'insert';
     const isLocked = options.isLocked;
-    const total = features.length.toLocaleString(l10n.localeCode);
     const columns = readBy ? ['name', 'count', 'used'] : ['name', 'count'];
 
     // The values of the feature shown, by their paths
@@ -185,7 +184,6 @@ export class UiRapidSourceFields extends EventEmitter {
       .data(columns, (d: string) => d)
       .join('span')
       .attr('class', (d: string) => `tree-header-${d}`)
-      .attr('title', (d: string) => (d === 'name') ? l10n.t(`${prefix}.header.name_title`) : null)
       .text((d: string) => l10n.t(`${prefix}.header.${d}`));
 
     let $rows: D3Selection = $tree.selectAll('.tree-row')
@@ -283,19 +281,7 @@ export class UiRapidSourceFields extends EventEmitter {
       .classed('absent', (d: FieldNode) => !!sample && !values.has(d.path))
       .classed('unread', (d: FieldNode) => !!readBy && !d.depth && !isRead(d))
       .classed('related', (d: FieldNode) => !!options.isMarked?.(d))
-      .style('--tree-depth', (d: FieldNode) => d.depth)
-      .attr('title', (d: FieldNode) => {
-        const lines = [l10n.t(`${prefix}.count`, { n: d.count.toLocaleString(l10n.localeCode), total: total })];
-        if (!values.has(d.path)) lines.push(l10n.t(`${prefix}.absent`));
-        if (d.depth || !readBy) return lines.join('\n');
-        const orders = ordersOf(d);
-        if (orders.length) {
-          lines.push(l10n.t(`${prefix}.read_by`, { rules: orders.join(', ') }));
-        } else {
-          lines.push(l10n.t(`${prefix}.left_out`));
-        }
-        return lines.join('\n');
-      });
+      .style('--tree-depth', (d: FieldNode) => d.depth);
 
     $rows.select('.tree-key')
       .text((d: FieldNode) => d.label);
@@ -564,10 +550,9 @@ export function rapidRenderSampleNav(
 
   const n = (nav.sampleIndex + 1).toLocaleString(l10n.localeCode);
   $nav
-    .classed('hide', !total)
-    .attr('title', (loaded > total) ? l10n.t(`${prefix}.sample_some`, { total: total.toLocaleString(l10n.localeCode), loaded: loaded.toLocaleString(l10n.localeCode) }) : null);
+    .classed('hide', !total);
   $nav.select('.transform-sample-label')
-    .text(l10n.t(`${prefix}.sample`, { n: n, total: total.toLocaleString(l10n.localeCode) }));
+    .text(l10n.t((loaded > total) ? `${prefix}.sample_some` : `${prefix}.sample`, { n: n, total: total.toLocaleString(l10n.localeCode) }));
   $nav.selectAll('button')
     .classed('hide', total < 2);
   $nav.select('.transform-sample-prev')

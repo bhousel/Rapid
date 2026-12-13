@@ -51,8 +51,6 @@ export interface RuleColumn {
   type: 'geometry' | 'fx' | 'text' | 'checkbox' | 'number';
   /** `number`: the largest value allowed (default: no limit) */
   max?: number;
-  /** Whether the column has a tooltip, the string `fields.<id>.title` */
-  hasTitle?: boolean;
   /** Whether the column's input has a placeholder, the string `fields.<id>.placeholder` */
   hasPlaceholder?: boolean;
 }
@@ -63,7 +61,7 @@ export interface RuleColumn {
 export interface RulesTableProps<R extends RuleRow = RuleRow> {
   /** The class of the table, which tells one rules table from another */
   className: string;
-  /** Prefix for the table's own text strings: its columns are `<prefix>.fields.<id>` */
+  /** Prefix for the table's own text strings: its columns are `<prefix>.fields.<id>`, and the links under it `<prefix>.add_rule`, `.restore_defaults` and `.remove_all` */
   prefix: string;
   /** The table's columns, in order */
   columns: RuleColumn[];
@@ -157,31 +155,6 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
     $$table
       .append('tbody');
 
-    /* Table Footer */
-    const $$tableActions: D3EnterSelection = $$table
-      .append('tfoot')
-      .append('tr')
-      .append('td')
-      .attr('colspan', '9999');   // span all columns
-
-    $$tableActions
-      .append('button')
-      .attr('class', 'minor rules-add-rule')
-      .on('click', (e: PointerEvent) => {
-        (e?.currentTarget as HTMLElement | undefined)?.blur();    // avoid keeping focus on the button - iD#4641
-        this.rows.push(this.props.newRow());
-        this.emit('change');
-      });
-
-    $$tableActions
-      .append('button')
-      .attr('class', 'minor rules-restore-defaults')
-      .on('click', (e: PointerEvent) => {
-        (e?.currentTarget as HTMLElement | undefined)?.blur();    // avoid keeping focus on the button - iD#4641
-        this.rows = this.props.defaultRows();
-        this.emit('change');
-      });
-
     // update
     $table = $table.merge($$table);
 
@@ -192,13 +165,56 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
       .text(l10n.t(`${sharedPrefix}.order`));
     for (const column of columns) {
       $table.selectAll(`thead th.rule-${column.id}`)
-        .text(l10n.t(`${prefix}.fields.${column.id}.label`))
-        .attr('title', column.hasTitle ? l10n.t(`${prefix}.fields.${column.id}.title`) : null);
+        .text(l10n.t(`${prefix}.fields.${column.id}.label`));
     }
-    $table.selectAll('tfoot .rules-add-rule')
-      .text(l10n.t(`${sharedPrefix}.add_rule`));
-    $table.selectAll('tfoot .rules-restore-defaults')
-      .text(l10n.t(`${sharedPrefix}.restore_defaults`));
+
+    // Under the table, links to add a rule, restore the default rules, or remove them all
+    let $links: D3Selection = $parent.selectAll('.rules-actions')
+      .data([0]);
+
+    const $$links: D3EnterSelection = $links.enter()
+      .append('div')
+      .attr('class', 'rules-actions');
+
+    $$links
+      .append('a')
+      .attr('href', '#')
+      .attr('class', 'rules-add-rule')
+      .on('click', (e: PointerEvent) => {
+        e.preventDefault();
+        this.rows.push(this.props.newRow());
+        this.emit('change');
+      });
+
+    $$links
+      .append('a')
+      .attr('href', '#')
+      .attr('class', 'rules-restore-defaults')
+      .on('click', (e: PointerEvent) => {
+        e.preventDefault();
+        this.rows = this.props.defaultRows();
+        this.emit('change');
+      });
+
+    $$links
+      .append('a')
+      .attr('href', '#')
+      .attr('class', 'rules-remove-all')
+      .on('click', (e: PointerEvent) => {
+        e.preventDefault();
+        this.rows = [];
+        this.emit('change');
+      });
+
+    $links = $links.merge($$links);
+
+    $links.selectAll('.rules-add-rule')
+      .text(l10n.t(`${prefix}.add_rule`));
+    $links.selectAll('.rules-restore-defaults')
+      .text(l10n.t(`${prefix}.restore_defaults`));
+    $links.selectAll('.rules-remove-all')
+      .classed('hide', !this.rows.length)
+      .text(l10n.t(`${prefix}.remove_all`));
 
 
     // Render the rows of the table..
@@ -314,8 +330,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
 
       if (column.type === 'fx') {
         $inputs
-          .classed('empty', (d: R) => !String(valueOf(column.field)(d) ?? '').trim())
-          .attr('title', (d: R) => String(valueOf(column.field)(d) ?? '').trim() || l10n.t(`${sharedPrefix}.any_tags`));
+          .classed('empty', (d: R) => !String(valueOf(column.field)(d) ?? '').trim());
         continue;
       }
 

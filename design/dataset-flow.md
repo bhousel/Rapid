@@ -269,7 +269,8 @@ Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`)
 - **Leaving features out by a condition** (`leaveOut`, Dec 11 2026): conditions on a feature's
   source fields in CEL, like the Transform step's f(x) (see [`transform.md`](transform.md)). A feature
   that any of them is true for is left out as it loads, after it gets its ID, so the others keep
-  theirs. Each condition says how many of the features loaded now it would leave out.
+  theirs. Each condition says how many of the features loaded now it would leave out, and is
+  written in the Transform step's rule editor.
 - **Data that Rapid loads itself is cleaned, and a vector tile service's leaves features out.** A
   vector tile service (Overture) can't merge points or measure sizes, since its tiles cut the shapes
   up, but it leaves out features by the conditions in the worker that prepares each tile's features:

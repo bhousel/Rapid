@@ -1608,9 +1608,6 @@ img.dataset-thumbnail.inverted {
 .modal-dataset-settings .rules-table.disabled {
   opacity: 0.5;
 }
-.modal.rapid-modal .match-rules tfoot button.minor {
-  margin-bottom: 0;
-}
 .modal.rapid-modal .rules-table thead th,
 .modal.rapid-modal .rules-table.disabled thead th {
   padding: 0 5px 4px 5px;
@@ -1672,8 +1669,7 @@ img.dataset-thumbnail.inverted {
 }
 .modal-dataset-settings .transform-column-body {
   flex: 1 1 auto;
-  max-height: 480px;
-  overflow: auto;
+  overflow-x: auto;   /* grows as tall as it needs: the dataset settings already scroll */
 }
 .modal-dataset-settings .transform-column .step-note {
   margin-bottom: 8px;
@@ -1907,8 +1903,13 @@ img.dataset-thumbnail.inverted {
   font-family: inherit;
   font-style: italic;
 }
-.modal.rapid-modal .transform-table tfoot td {
-  text-align: end;
+/* Under a table of rules (or of lookup tables), links to add or remove them: quieter than buttons */
+.modal-dataset-settings .rules-actions {
+  display: flex;
+  flex-flow: column nowrap;
+  align-items: flex-start;   /* (so each link is only as wide as its words) */
+  gap: 6px;
+  margin-top: 10px;
 }
 
 /* Preview: a loaded feature, the fields that go in and the tags that come out */
@@ -1930,20 +1931,32 @@ img.dataset-thumbnail.inverted {
   padding: 0;
 }
 .modal-dataset-settings .preview-tag {
+  display: flex;
+  align-items: baseline;
   padding: 2px 4px;
   border-radius: 3px;
   font-family: monospace;
   font-size: 12px;
-  word-break: break-word;
+  white-space: nowrap;
 }
 .modal-dataset-settings .preview-tag.related {
   background: #4a1548;
 }
+/* the colors of Source Fields: a tag's value is text */
 .modal-dataset-settings .preview-tag-key {
+  flex: 0 0 auto;
   color: #e88ae4;
 }
 .modal-dataset-settings .preview-tag-eq {
+  flex: 0 0 auto;
   color: #999;
+}
+.modal-dataset-settings .preview-tag-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #b5d99c;
 }
 .modal-dataset-settings .preview-out .step-note {
   border: 0;
@@ -1976,10 +1989,6 @@ img.dataset-thumbnail.inverted {
   width: 22px;
   height: 22px;
 }
-.modal.rapid-modal button.tables-add {
-  margin: 10px 0 0 0;
-}
-
 /* A modal whose middle section scrolls, so its heading and its buttons always show */
 .modal.rapid-modal.scroll-middle .content {
   flex: 1 1 auto;
@@ -2230,33 +2239,24 @@ img.dataset-thumbnail.inverted {
 }
 
 /* The conditions that leave features out, in the Clean step */
-.modal-dataset-settings .clean-leaveout {
+.modal-dataset-settings .clean-leaveout,
+.modal-dataset-settings .clean-cutat {
   margin-top: 16px;
 }
-.modal-dataset-settings .leaveout-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-top: 6px;
+.modal-dataset-settings .clean-leaveout .field-help,
+.modal-dataset-settings .clean-cutat .field-help,
+.ideditor[dir='rtl'] .modal-dataset-settings .clean-leaveout .field-help,
+.ideditor[dir='rtl'] .modal-dataset-settings .clean-cutat .field-help {
   max-width: 760px;
+  margin: 8px 0 0 0;
 }
-.modal.rapid-modal .leaveout-row textarea.leaveout-condition {
-  flex: 1 1 auto;
-  margin: 0;
-  min-height: 22px;
-  field-sizing: content;
-  resize: vertical;
-  font-family: monospace;
+.modal-dataset-settings .leaveout-table {
+  max-width: 600px;
+  margin-top: 6px;
 }
-.modal-dataset-settings .leaveout-row .leaveout-count {
-  flex: 0 0 auto;
+.modal.rapid-modal .leaveout-row td.leaveout-count {
   color: #999;
-  font-size: 11px;
-  padding-top: 4px;
-}
-.modal-dataset-settings .leaveout-row .rapid-row-action {
-  width: 22px;
-  height: 22px;
+  white-space: nowrap;
 }
 
 /* A lookup table's values and their tags, in its editor */

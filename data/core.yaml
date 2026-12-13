@@ -1446,12 +1446,9 @@ en:
         filter: Filter
         accept: Accept
     rules:    # used by the tables of rules (the Match step's, and the Transform step's move buttons)
-      add_rule: Add Rule
-      restore_defaults: Restore Defaults
       order: "#"
       move_up: Move this rule up
       move_down: Move this rule down
-      any_tags: (no formula yet, so any tags)    # tooltip of the f(x) button of a rule without a formula: any two features of its geometries can be the same
     clean:
       heading: Clean
       about: "Fix issues with the data before anything else sees it. Changing these settings loads the data again. What you have already accepted or ignored is kept."
@@ -1478,8 +1475,22 @@ en:
       leave_out:
         label: Leave out features where
         placeholder: "A condition, like source.status == \"retired\""
-        add: Add a Condition
-        count: "{n} of the {total} loaded now"
+        add: Add a new condition
+        count: "{n} of {total}"    # how many of the loaded features a condition leaves out
+        fields:
+          count:
+            label: Leaves Out
+        rule:    # the rule editor, when it edits a condition
+          heading: "Condition {order}"
+          heading_new: A New Condition
+          count: "In the loaded data, the condition leaves out {given} of {total} features."
+          leaves_out: "Left out: the condition is true for this feature."
+          keeps: "Kept: the condition is false for this feature."
+          fails: "Kept: the condition fails for this feature ({error})."
+          not_boolean: "Kept: the formula gives something other than true or false."
+          help:
+            term: Formula
+            help: "Whether to leave a feature out: a formula in CEL, like the Transform step's, that gives true or false. source holds the feature's fields, and a field the feature doesn't have is null: double(source.confidence) < 0.7, or source.operating_status == \"permanently_closed\". The feature is left out only when the formula gives true. If it fails for a feature, or gives anything else, the feature is kept."
         help: "A feature is left out if any of these is true for its source fields, such as double(source.confidence) < 0.7 or source.operating_status == \"permanently_closed\". They're formulas, like the Transform step's rules: source holds the feature's fields, and a field the feature doesn't have is null. The count is of the features loaded now: a feature that a condition left out already isn't loaded."
       cut_at:
         label: Cut lines at the stretches of
@@ -1495,11 +1506,11 @@ en:
       add_transform:  "To get started, you can:"
       default_transform: Copy every field as it is (for source data that already uses OpenStreetMap tags).
       for_each_field: Make a rule for each field, which copies it to a tag of the same name. Then change or delete each rule.
-      one_by_one: "Or add rules one at a time: with Add a Rule, or with + beside a field in Source Fields."
+      one_by_one: "Or add rules one at a time: with \"Add a new transform rule\" below, or with + beside a field in Source Fields."
       is_default: These rules copy every field as it is. This is the default setting for source data that already uses OpenStreetMap's tags.
-      add_more: Add a Rule
-      add_copy_all: Copy Every Field
-      remove_all: Remove All
+      add_more: Add a new transform rule
+      add_copy_all: Add a "copy everything" rule
+      remove_all: Remove all rules
       summary:    # the line under Transform in the flow chart
         none: Not set up
         default: Copies everything
@@ -1509,12 +1520,11 @@ en:
       sources:
         heading: Source Fields
         sample: "{n} of {total}"
-        sample_some: "The first {total} of the {loaded} loaded features"
+        sample_some: "{n} of the first {total}"    # when more features are loaded than are tried
         previous: The feature before
         next: The feature after
         header:
           name: Field
-          name_title: "Each field's value in the feature shown, which Preview shows the tags of"
           count: Features
           used: Rules
         no_data: No data is loaded yet.
@@ -1527,10 +1537,6 @@ en:
         list:
           one: "[…] {n} item"
           other: "[…] {n} items"
-        count: "In {n} of {total} features"
-        absent: The feature shown doesn't have it.
-        read_by: "Read by rule {rules}"
-        left_out: "No rule reads it: it's left out"
         add: Add a rule for this field
         insert: Add this field to the Formula
         make_table: Make a lookup table of this field's values, and a rule that gives their tags
@@ -1540,7 +1546,6 @@ en:
         heading: Preview
         no_data: No data is loaded yet.
         nothing: (no tags)
-        from_rule: "From rule {order}"
         problem: "Rule {order}: {error}"
       fields:
         order:
@@ -1558,11 +1563,9 @@ en:
         nothing: (no tag)
         missing: "(no tag: this feature has no {field})"
         removes: "{key} taken away"
-        count: "Changes the tags of {given} of {total} features"
       rule:
         heading: "Rule {order}"
         heading_new: A New Rule
-        empty: (no value yet)
         value: Formula
         fields: Click a field to add it to the Formula.
         test_source: Test Source
@@ -1584,7 +1587,7 @@ en:
           edit: Edit this table
           view: See this table
           delete: Delete this table
-        add_table: Add a Lookup Table
+        add_table: Add a lookup table
         this_dataset: this dataset
         heading: "Lookup Table: {id}"
         name: Name
@@ -1620,6 +1623,9 @@ en:
       rules_heading: Rules
       rules_instruction: "If the conditions on a row are met, the source and its match candidate are considered the same feature. Rule testing stops after any one rule matches."
       no_rules: There are no match rules, so nothing will be matched (all incoming data will be considered new).
+      add_rule: Add a new match rule
+      restore_defaults: Restore defaults
+      remove_all: Remove all match rules
       summary:    # the line under Match in the flow chart
         off: "Off"
         none: No rules

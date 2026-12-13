@@ -141,7 +141,7 @@ describe('UiRapidDatasetSettings', () => {
         context.$container = d3.select(null);
       });
 
-      it('adds a row, restores the defaults and removes a row from its table', () => {
+      it('adds a row, restores the defaults, and removes a row or all of them from its table', () => {
         const ds = dataset();
         ds.conflation.rules = [];
         const Match = step(Rapid.UiRapidDatasetMatch, ds);
@@ -164,7 +164,7 @@ describe('UiRapidDatasetSettings', () => {
         $modals.select('.ok-button').node().dispatchEvent(new Event('click'));
         assert.isFalse(Match.RuleEditor.isShown);
         assert.strictEqual(Match.check().rules[0].formula, 'candidate.highway == "steps"');
-        assert.strictEqual($container.select('.rule-row .transform-fx').attr('title'), 'candidate.highway == "steps"');
+        assert.isNull($container.select('.rule-row .transform-fx').attr('title'));   // (no tooltip: it would cover the table)
 
         $container.select('.rule-action-trash').node().dispatchEvent(new Event('click'));
         assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 0);
@@ -188,6 +188,13 @@ describe('UiRapidDatasetSettings', () => {
         assert.strictEqual(building.minOverlap, 0.5);
         const overlap = $container.selectAll('.rule-row .field-minOverlap').nodes().map(node => node.value);
         assert.deepEqual(overlap, ['', '50', '', '', '', '']);
+
+        // Remove all is a link under the table, shown while there are rules
+        assert.isFalse($container.select('.rules-actions .rules-remove-all').classed('hide'));
+        $container.select('.rules-remove-all').node().click();
+        assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 0);
+        assert.lengthOf(Match.check().rules, 0);
+        assert.isTrue($container.select('.rules-remove-all').classed('hide'));
       });
 
       it('tests a rule\'s condition on a feature of the dataset\'s, and one on the map', () => {
@@ -381,6 +388,28 @@ describe('UiRapidDatasetSettings', () => {
 
 
   describe('UiRapidDatasetClean', () => {
+    // The rule editor opens on top of the screen, in the app's container
+    let $modals;
+    beforeEach(() => {
+      $modals = d3.select(document.createElement('div'));
+      context.$container = $modals;
+    });
+    afterEach(() => {
+      $modals.remove();
+      context.$container = d3.select(null);
+    });
+
+    const click = ($parent, sel) => $parent.select(sel).node().dispatchEvent(new Event('click'));
+    // The editor open now (a closed one fades away, so it's still there in the tests)
+    const $editor = () => d3.select($modals.selectAll('.modal').nodes().at(-1));
+
+    // Writes a condition in the rule editor, and presses OK
+    function write(text) {
+      const textarea = $editor().select('.rule-expression').node();
+      textarea.value = text;
+      textarea.dispatchEvent(new Event('input'));
+      click($editor(), '.ok-button');
+    }
     it('merges points closer than 10 cm, and leaves out lines under 20 cm and areas under 400 cm², unless the dataset says otherwise', () => {
       const Clean = step(Rapid.UiRapidDatasetClean);
       assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [], cutAt: [] } });
@@ -419,25 +448,44 @@ describe('UiRapidDatasetSettings', () => {
         $container.call(Clean.render);
         assert.isFalse(Clean.status().isOff);
         assert.match(Clean.status().summary, /drops/);
-        assert.strictEqual($container.select('.leaveout-condition').property('value'), 'source.status == "retired"');
+        assert.strictEqual($container.selectAll('.leaveout-row').size(), 1);
+        assert.strictEqual($container.select('.leaveout-row .transform-sources').text(), 'status', 'the fields it reads');
         assert.match($container.select('.leaveout-count').text(), /leave_out\.count/);
 
-        $container.select('.leaveout-add').node().dispatchEvent(new Event('click'));
-        const textarea = $container.selectAll('.leaveout-condition').nodes()[1];
-        textarea.value = 'source.status ==';
-        textarea.dispatchEvent(new Event('change'));
-        assert.isFalse(Clean.check().isOk);
-        assert.isTrue(textarea.classList.contains('invalid'));
+        // A condition is written in the rule editor, which says whether it leaves out the feature shown
+        click($container, '.leaveout-row .leaveout-fx');
+        assert.isTrue(Clean.RuleEditor.isShown);
+        assert.strictEqual($editor().select('.rule-expression').property('value'), 'source.status == "retired"');
+        assert.match($editor().select('.rule-result').text(), /leave_out\.rule\.leaves_out/);
+        assert.match($editor().select('.rule-count').text(), /leave_out\.rule\.count/);
+        click($editor(), '.cancel-button');
+        assert.isFalse(Clean.RuleEditor.isShown);
 
-        textarea.value = 'status == "active"';
-        textarea.dispatchEvent(new Event('change'));
+        click($container, '.leaveout-add');
+        assert.isTrue(Clean.RuleEditor.isShown);
+        const textarea = $editor().select('.rule-expression').node();
+        textarea.value = 'source.status ==';
+        textarea.dispatchEvent(new Event('input'));
+        assert.isTrue(textarea.classList.contains('invalid'));
+        assert.isFalse($editor().select('.rule-error').classed('hide'));
+        write('source.status ==');
+        assert.isFalse(Clean.check().isOk);
+        assert.isTrue($container.selectAll('.leaveout-fx').nodes()[1].classList.contains('invalid'));
+
+        click(d3.select($container.selectAll('.leaveout-row').nodes()[1]), '.leaveout-fx');
+        write('status == "active"');
         assert.isFalse(Clean.check().isOk, 'a field by itself is nothing');
 
-        textarea.value = ' source.status == "active" ';
-        textarea.dispatchEvent(new Event('change'));
+        click(d3.select($container.selectAll('.leaveout-row').nodes()[1]), '.leaveout-fx');
+        const again = $editor().select('.rule-expression').node();
+        again.value = 'source.status == "active"';
+        again.dispatchEvent(new Event('input'));
+        assert.match($editor().select('.rule-result').text(), /leave_out\.rule\.keeps/, 'the first feature is kept');
+        write(' source.status == "active" ');
+        assert.isFalse($container.selectAll('.leaveout-fx').nodes()[1].classList.contains('invalid'));
         assert.deepEqual(Clean.check().clean.leaveOut, ['source.status == "retired"', 'source.status == "active"']);
 
-        $container.select('.leaveout-action-trash').node().dispatchEvent(new Event('click'));
+        click($container, '.leaveout-action-trash');
         assert.deepEqual(Clean.check().clean.leaveOut, ['source.status == "active"']);
       } finally {
         delete context.systems.spatial;
@@ -484,10 +532,8 @@ describe('UiRapidDatasetSettings', () => {
         assert.isTrue($container.select('.row-merge input').property('disabled'));
         assert.isFalse($container.select('.leaveout-add').empty());
 
-        $container.select('.leaveout-add').node().dispatchEvent(new Event('click'));
-        const textarea = $container.select('.leaveout-condition').node();
-        textarea.value = 'double(source.confidence) < 0.7';
-        textarea.dispatchEvent(new Event('change'));
+        click($container, '.leaveout-add');
+        write('double(source.confidence) < 0.7');
         assert.deepEqual(Clean.check().clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: ['double(source.confidence) < 0.7'], cutAt: [] });
         assert.isFalse(Clean.status().isOff);
       } finally {
@@ -569,7 +615,7 @@ describe('UiRapidDatasetSettings', () => {
 
       $container.call(Transform.render);
       assert.isTrue($container.select('.transform-fx').classed('invalid'));
-      assert.match($container.select('.transform-fx').attr('title'), /^\{"width": width >\}\n\n/);
+      assert.isNull($container.select('.transform-fx').attr('title'));   // (no tooltip: it would cover the table)
     });
 
     it('shows the fields each rule reads, the tags it gives, and the tags that the rules give the feature in Preview', () => {
@@ -586,7 +632,7 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual(texts($container, '.transform-row .transform-sources'), ['road_type', 'addr:street', 'width', '']);
         assert.deepEqual(texts($container, '.transform-row .transform-tags'), ['footway, highway', 'addr:street', 'width', 'highway']);
         assert.deepEqual(texts($container, '.preview-tag'), ['highway=path', 'footway=sidewalk', 'addr:street=Main St'], 'a later rule overrides a tag');
-        assert.deepEqual([...Transform._results(Transform._features()).values()].map(result => result.given), [1, 2, 1, 2], 'the features each rule gives a tag to');
+        assert.deepEqual([...Transform._results(Transform._triedFeatures()).values()].map(result => result.given), [1, 2, 1, 2], 'the features each rule gives a tag to');
 
         // Sources has the values of that feature, how many features have each field, and the rules that read it
         const sources = () => $container.selectAll('.sources-tree .tree-row').nodes().map(node =>
