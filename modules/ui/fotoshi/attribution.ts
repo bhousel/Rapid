@@ -1,11 +1,11 @@
-
-
+import type { D3Selection } from 'd3-selection';
+import type { FotoshiUIOptions, FotoshiViewerPhoto } from './types.ts';
 // Hosted Fotoshi presentation; editor-owned operations are injected by the host.
-export function createFotoshiAttribution({ t, svgIcon }) {
+export function createFotoshiAttribution({ t, svgIcon }: FotoshiUIOptions) {
 
   // Photo credit owns its DOM and one-shot overflow motion. User/date/logo share
   // the original-photo link; the compact license label retains its own link.
-  function uiFotoshiAttribution($selection, image) {
+  function uiFotoshiAttribution($selection: D3Selection, image: FotoshiViewerPhoto) {
       if ($selection.empty()) return;
       const username = image.username ? '@' + String(image.username).replace(/^@/, '') : image.creator_name;
       const date = /^\d{4}-\d{2}-\d{2}/.exec(String(image.captured_at || ''));
@@ -13,7 +13,7 @@ export function createFotoshiAttribution({ t, svgIcon }) {
       const license = image.license ? String(image.license).replace(/-\d+(?:\.\d+)*$/, '') : '';
       $selection.classed('hide', !text && !license);
 
-      const $track = $selection.selectAll('.fotoshi-attribution-track').data([0]);
+      const $track = $selection.selectAll<HTMLSpanElement, number>('.fotoshi-attribution-track').data([0]);
       const $$track = $track.enter().append('span').attr('class', 'fotoshi-attribution-track');
       const $link = $$track.append('a').attr('class', 'fotoshi-attribution-source')
           .attr('target', '_blank').attr('rel', 'noopener');
@@ -33,7 +33,7 @@ export function createFotoshiAttribution({ t, svgIcon }) {
           .attr('href', image.license_url || null).attr('title', image.license || null).text(license);
 
       const node = $selection.node();
-      $selection.on('focusout.fotoshi-credit', event => {
+      $selection.on('focusout.fotoshi-credit', (event: FocusEvent) => {
           if (!node.contains(event.relatedTarget)) node.scrollLeft = 0;
       });
       const key = [image.id, text, license].join('|');
@@ -47,7 +47,7 @@ export function createFotoshiAttribution({ t, svgIcon }) {
           if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
           const style = window.getComputedStyle(node);
           const width = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-          const overflow = $content.node().scrollWidth - width;
+          const overflow = ($content.node()?.scrollWidth ?? 0) - width;
           if (overflow <= 1) return;
           node.style.setProperty('--fotoshi-credit-shift', -Math.ceil(overflow) + 'px');
           $content.classed('fotoshi-credit-overflow', true);

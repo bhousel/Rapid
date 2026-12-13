@@ -490,88 +490,6 @@ button.fotoshi-nav.hide {
     overflow-wrap: anywhere;
 }
 
-.fotoshi-card-actions {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-/* Fotoshi action buttons stay flat, with no drop shadow or ripple. */
-.fotoshi-button {
-    width: 100%;
-    min-height: 36px;
-    padding: 8px 12px;
-    border-radius: 8px;
-    font-family: var(--fotoshi-font);
-    font-size: 13px;
-    line-height: 18px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: transform 30ms linear;
-}
-.fotoshi-button-solid {
-    background: var(--fotoshi-orange);
-    border: none;
-    color: #FFFFFF;
-}
-.fotoshi-button-solid:hover {
-    background: #E04517;
-}
-.fotoshi-button-solid:active {
-    transform: translateY(4px);
-}
-.fotoshi-button-outline {
-    background: var(--bg-color);
-    border: 1px solid var(--fotoshi-orange);
-    color: var(--fotoshi-orange);
-}
-.fotoshi-button-outline:hover {
-    background: var(--fotoshi-blush);
-}
-.fotoshi-button-outline:active {
-    transform: translateY(4px);
-}
-/* armed: waiting for the mapper to pick a feature on the map */
-.fotoshi-button-outline.active {
-    background: var(--fotoshi-blush);
-}
-
-/* Add to OSM and Link side by side */
-.fotoshi-card-actions.fotoshi-actions-row {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: stretch;
-}
-/* The two mapping actions share the row evenly. */
-.fotoshi-card-actions.fotoshi-actions-row .fotoshi-button {
-    width: 100%;
-    min-width: 0;
-    white-space: normal;
-}
-.fotoshi-button:disabled {
-    opacity: 0.45;
-    cursor: default;
-}
-button.fotoshi-button-icon,
-button.fotoshi-button-link {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 8px 10px;
-}
-
-/* while picking, the map is a target */
-.ideditor.fotoshi-link-picking .main-map .surface {
-    cursor: crosshair;
-}
-.fotoshi-note {
-    font-size: 12px;
-    line-height: 15px;
-    color: var(--fotoshi-ink);
-    opacity: 0.8;
-}
-
 /* Fotoshi loading spinner — ligne claire (fotoshi_design/components/
    spinner). An inked bead travelling a drawn ring; the bead is a fill
    stroke over a wider ink stroke on the same circle. */
@@ -665,7 +583,6 @@ button.fotoshi-button-link {
 .fotoshi-wrapper .fotoshi-viewer-footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fotoshi-wrapper .fotoshi-place-nav-status:empty { display: none; }
 
-.fotoshi-note:empty { display: none; }
 
 /* Attribution rests at its beginning, favoring the username after one sweep. */
 .fotoshi-attribution-track { display: inline-flex; align-items: center; gap: 0; white-space: nowrap; }
@@ -722,8 +639,6 @@ button.fotoshi-button-link {
 .fotoshi-wrapper .fotoshi-tag-panel-open .icon,
 .fotoshi-wrapper .fotoshi-tag-panel-back .icon { width: 16px; height: 16px; }
 .fotoshi-wrapper .fotoshi-reviewing-tags > .fotoshi-association,
-.fotoshi-wrapper .fotoshi-reviewing-tags > .fotoshi-card-actions,
-.fotoshi-wrapper .fotoshi-reviewing-tags > .fotoshi-note,
 .fotoshi-wrapper .fotoshi-reviewing-tags .fotoshi-viewer-footer > :not(.fotoshi-tag-panel[data-open=true]),
 .fotoshi-wrapper .fotoshi-tag-panel[data-open=true] .fotoshi-tag-panel-open { visibility: hidden; }
 .fotoshi-wrapper .fotoshi-tag-list { display: flex; flex-direction: column; margin-top: 4px; }
@@ -736,9 +651,7 @@ button.fotoshi-button-link {
 .fotoshi-wrapper .fotoshi-tag-current[hidden] { display: none; }
 .fotoshi-wrapper .fotoshi-tag-action { display: flex; align-items: center; justify-content: center; box-sizing: border-box; flex: 0 0 26px; width: 26px; height: 26px; padding: 4px; border: 0; line-height: 1; border-radius: 50%; background: #454b50; color: #fff; }
 .fotoshi-wrapper .fotoshi-tag-action .icon { display: block; flex: 0 0 auto; margin: 0; width: 18px; height: 18px; color: inherit; fill: currentColor; }
-.fotoshi-wrapper .fotoshi-tag-action[data-state=replace] .icon { width: 14px; height: 14px; }
 .fotoshi-wrapper .fotoshi-tag-action:not(:disabled):hover { background: var(--fotoshi-orange); }
-.fotoshi-wrapper .fotoshi-tag-action[data-state=applied] { background: var(--fotoshi-orange); color: #fff; opacity: 1; }
 .fotoshi-wrapper .fotoshi-tag-evidence-toggle[hidden] { display: none; }
 .fotoshi-wrapper .fotoshi-tag-evidence-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: 0 0 auto; padding: 3px 6px; height: 24px; border-radius: 4px; background: var(--bg-color-3); color: var(--text-color); }
 .fotoshi-wrapper .fotoshi-tag-evidence-toggle .icon { width: 13px; height: 13px; fill: currentColor; }
@@ -749,7 +662,6 @@ button.fotoshi-button-link {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.fotoshi-wrapper .fotoshi-tag-status:empty { display: none; }
 .fotoshi-wrapper .fotoshi-tag-panel button:focus-visible { outline: 2px solid var(--fotoshi-orange); outline-offset: 2px; }
 .fotoshi-wrapper .fotoshi-viewer-footer { gap: 6px; }
 .fotoshi-wrapper .fotoshi-place-nav { order: 2; margin-inline-start: auto; }
@@ -921,7 +833,6 @@ button.fotoshi-sidebar-photo img {
 .fotoshi-wrapper .fotoshi-title[hidden] { display: none; }
 .fotoshi-wrapper .fotoshi-title { font-size: 13px; line-height: 17px; }
 .fotoshi-wrapper .fotoshi-subtitle { font-size: 11px; }
-.fotoshi-wrapper .fotoshi-card-actions:empty { display: none; }
 .fotoshi-wrapper .fotoshi-reviewing-tags > .fotoshi-reference-ids { visibility: hidden; }
 
 .fotoshi-stage .fotoshi-type-toggle { top: 10px; right: 86px; width: 28px; height: 28px; padding: 0; justify-content: center; border-radius: 50%; }

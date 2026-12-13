@@ -74,10 +74,12 @@ describe('FotoshiService', () => {
     const selectPhoto = mock();
     context.systems.photos = { selectPhoto };
     context.systems.gfx = { scene: { layers: new Map([['fotoshi', { enabled: true }]]) } };
-    service.loadPlaceAsync = fid => new Promise(resolve => pending.set(fid, () => {
-      service.cachePlace({ fid, loc: [4, 44], images: [{ oid: 'photo-' + fid }] }, true);
-      resolve();
-    }));
+    service.loadPlaceAsync = fid => new Promise(resolve => {
+      pending.set(fid, () => {
+        service.cachePlace({ fid, loc: [4, 44], images: [{ oid: 'photo-' + fid }] }, true);
+        resolve();
+      });
+    });
     const first = service.selectPlaceAsync('first');
     const second = service.selectPlaceAsync('second');
     pending.get('second')();

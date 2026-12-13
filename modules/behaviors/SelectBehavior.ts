@@ -376,8 +376,7 @@ export class SelectBehavior extends AbstractBehavior {
       fotoshiPlaceID = data.id;
       const entity = place.osm_type && place.osm_id && graph.hasEntity(place.osm_type[0] + place.osm_id);
       if (!entity) {
-        if (!isMultiselect && context.mode?.id === 'select') context.enter('browse');
-        void context.services.fotoshi?.selectPlaceAsync(fotoshiPlaceID);
+        context.services.fotoshi?.selectPlaceAsync(fotoshiPlaceID);
         return;
       }
       data = entity;
@@ -423,7 +422,7 @@ export class SelectBehavior extends AbstractBehavior {
           context.enter('select', { selection: selectedIDs });
         }
       }
-      if (fotoshiPlaceID) void context.services.fotoshi?.selectPlaceAsync(fotoshiPlaceID);
+      if (fotoshiPlaceID) context.services.fotoshi?.selectPlaceAsync(fotoshiPlaceID);
       else context.services.fotoshi?.nativeSelectionChanged(context.selectedIDs());
       return;
     }

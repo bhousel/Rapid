@@ -103,4 +103,23 @@ test('Fotoshi keeps the photo visible during OCR and preserves native multiselec
   await panel.locator('.fotoshi-ocr-dismiss').click();
   await expect(panel).toBeHidden();
   expect(await page.evaluate(() => rapidContext.selectedIDs())).toEqual(selected);
+
+  // Use the native click handler with an unmatched marker as its hit target.
+  await page.evaluate(photoURL => {
+    const context = rapidContext;
+    const candidate = {
+      fid: 'fixture-unmatched', loc: [-85.632, 41.9495],
+      images: [{ oid: 'fixture-unmatched-photo', display_url: photoURL }]
+    };
+    context.services.fotoshi.cachePlace(candidate, true);
+    const marker = new Rapid.MarkerData(context, {
+      id: candidate.fid, serviceID: 'fotoshi', spatialID: 'fotoshi-places',
+      loc: candidate.loc, source: candidate
+    });
+    const behavior = context.behaviors.select;
+    behavior.lastClick = { target: { layerID: 'fotoshi', data: marker } };
+    behavior._doSelect();
+  }, photoURL);
+  await expect(viewer.locator('.fotoshi-report')).toHaveAttribute('href', /fixture-unmatched-photo/);
+  expect(await page.evaluate(() => rapidContext.selectedIDs())).toEqual(selected);
 });

@@ -5,17 +5,16 @@ These components preserve the hosted Fotoshi iD interface. The source reference 
 (ISC). They receive localization, SVG rendering and native operation callbacks;
 they do not own a second editor, network scheduler or spatial index.
 
-`HostedFotoshiUI.js` composes viewer, filmstrip, attribution, mapping card,
-reference actions and tag review. Both suggestion sources use `tag_panel.js`
-for the same add/check/swap/copy controls. `UiFotoshiViewer.ts` adapts native
-Rapid graph, selection, presets, history and sources. `legend.js` owns the viewer legend.
-All mutable state belongs to an instance.
+`HostedFotoshiUI.ts` composes the viewer, filmstrip, attribution, feature header,
+reference links and evidence review. `UiFotoshiViewer.ts` connects those
+components to the native graph, presets and photo selection. The viewer
+provides read-only evidence and links while the user edits through Rapid.
 
-The viewer bridge and core viewer factory are type checked. Components receive
-only the host capabilities in `FotoshiUIOptions`; closing goes through Rapid's
-`PhotoSystem`. D3 selections use `$` names and enter selections use `$$`.
-Translations use one structured `fotoshi` namespace in `data/core.yaml`.
-Mounted control labels refresh on render without resetting OCR text or history.
+The components use TypeScript and receive host capabilities through
+`FotoshiUIOptions`. Closing goes through Rapid's `PhotoSystem`. D3 selections
+use `$` names and enter selections use `$$`. Translations use the `fotoshi`
+namespace in `data/core.yaml`. Mounted control labels refresh without resetting
+OCR text or history.
 The server gateway lives outside this repository; its stable URL does not depend
 on the Fotoshi preview host.
 

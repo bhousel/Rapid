@@ -5,7 +5,7 @@ export const OCR_REQUEST_TIMEOUT_MS = 30_000;
 
 // The image element's transformed rectangle includes the viewer's pan/zoom.
 // object-fit contributes a second, centered content rectangle inside it.
-type ScreenPoint = { x: number; y: number };
+interface ScreenPoint { x: number; y: number }
 type PhotoRect = Pick<DOMRectReadOnly, 'left' | 'top' | 'width' | 'height'>;
 type Crop = [number, number, number, number];
 

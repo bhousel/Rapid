@@ -1,15 +1,17 @@
-// @ts-check
+import type { D3Selection } from 'd3-selection';
+import type { Context } from '../../Context.ts';
+import type { FotoshiUIOptions, FotoshiViewerBridge, FotoshiViewerState } from './types.ts';
 import { select as d3_select } from 'd3-selection';
 import { zoom as d3_zoom } from 'd3-zoom';
-import { closeFotoshiPhotoTypes } from './photo_types.js';
+import { closeFotoshiPhotoTypes } from './photo_types.ts';
 
 /**
  * Provider-owned presentation with editor operations injected by the host.
  * @param {import('./types.ts').FotoshiUIOptions} options
  */
-export function createFotoshiViewer({ t, svgIcon, closeViewer }) {
+export function createFotoshiViewer({ t, svgIcon, closeViewer }: FotoshiUIOptions) {
   /** @type {($selection: import('d3-selection').D3Selection, x: number, y: number, k: number) => void} */
-  const utilSetTransform = ($selection, x, y, k) => $selection.style('transform', 'translate(' + x + 'px,' + y + 'px) scale(' + k + ')');
+  const utilSetTransform = ($selection: D3Selection, x: number, y: number, k: number) => $selection.style('transform', 'translate(' + x + 'px,' + y + 'px) scale(' + k + ')');
 
 
   // Build provider-owned viewer DOM and bind its controls. Service state remains
@@ -18,9 +20,9 @@ export function createFotoshiViewer({ t, svgIcon, closeViewer }) {
    * @param {import('../../Context.ts').Context} context
    * @param {import('./types.ts').FotoshiViewerBridge} service
    * @param {import('./types.ts').FotoshiViewerState} state
-   * @param {{ resetZoom: () => void, spinnerSVG: (size: number) => string, isFotoshiPreview: boolean }} options
+   * @param {{ resetZoom: () => void, spinnerSVG: (size: number) => string: boolean }} options
    */
-  function uiFotoshiViewer(context, service, state, { resetZoom, spinnerSVG, isFotoshiPreview }) {
+  function uiFotoshiViewer(context: Context, service: FotoshiViewerBridge, state: FotoshiViewerState, { resetZoom, spinnerSVG }: { resetZoom: () => void; spinnerSVG: (size: number) => string }) {
       const $wrap = context.container().select('.photoviewer').selectAll('.fotoshi-wrapper')
           .data([0]);
 
@@ -40,7 +42,7 @@ export function createFotoshiViewer({ t, svgIcon, closeViewer }) {
               .attr('aria-label', t('fotoshi.viewer.' + label));
       }
       $wrap.select('.fotoshi-report').attr('title', t('fotoshi.viewer.report')).attr('aria-label', t('fotoshi.viewer.report'));
-      $wrap.selectAll('.fotoshi-place-nav button').each(/** @this {HTMLButtonElement} */ function(_datum, index) {
+      $wrap.selectAll('.fotoshi-place-nav button').each(/** @this {HTMLButtonElement} */ function(this: HTMLButtonElement, _datum: unknown, index: number) {
           const label = t(index === 0 ? 'fotoshi.hud.previous_title' : 'fotoshi.hud.next_title');
           d3_select(this).attr('title', label).attr('aria-label', label);
       });
@@ -82,12 +84,12 @@ export function createFotoshiViewer({ t, svgIcon, closeViewer }) {
           .attr('class', 'fotoshi-image')
           .attr('alt', t('fotoshi.viewer.photo_alt'))
           .attr('draggable', 'false')
-          .on('load', /** @this {HTMLImageElement} */ function() {
+          .on('load', /** @this {HTMLImageElement} */ function(this: HTMLImageElement) {
               d3_select(this).classed('fotoshi-revealed', true);
               $stage.select('.fotoshi-stage-spinner').classed('hide', true);
               $stage.select('.fotoshi-image-preview').classed('faded', true);
           })
-          .on('error', /** @this {HTMLImageElement} */ function() {
+          .on('error', /** @this {HTMLImageElement} */ function(this: HTMLImageElement) {
               // a derivative the CDN does not have: fall back to the
               // size the API handed us
               const node = d3_select(this);
@@ -105,7 +107,7 @@ export function createFotoshiViewer({ t, svgIcon, closeViewer }) {
           .html(spinnerSVG(36));
 
       state.photoFrame = $frame;
-      state.photoZoom = /** @type {import('d3-zoom').ZoomBehavior<HTMLDivElement, number>} */ (d3_zoom())
+      state.photoZoom = d3_zoom<HTMLDivElement, number>()
           .scaleExtent([1, 8])
           .on('start', () => $frame.classed('grabbing', true))
           .on('end', () => $frame.classed('grabbing', false))
@@ -241,7 +243,7 @@ export function createFotoshiViewer({ t, svgIcon, closeViewer }) {
 
       // Optional editor tools mount beside the core photo controls. A photo-only
       // provider can omit this hook and retains viewing/navigation/attribution.
-      service.mountViewerTools?.(context, $$wrap, $stage, state, { isFotoshiPreview });
+      service.mountViewerTools?.(context, $$wrap, $stage, state);
 
   }
 

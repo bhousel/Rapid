@@ -1,3 +1,4 @@
+import type { FotoshiPhotoType } from '../../fotoshi/photo_types.ts';
 import type { Context } from '../../Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { FotoshiSourceImage, FotoshiSourcePlace } from '../../services/FotoshiService.ts';
@@ -13,12 +14,22 @@ export interface FotoshiGalleryPhoto extends FotoshiSourceImage {
 
 export interface FotoshiViewerPlace extends FotoshiSourcePlace {
   placeKey: string;
+  photoFilterManifest?: { version: number; options: FotoshiPhotoType[] };
   overtureId?: string | null;
   images: FotoshiGalleryPhoto[];
 }
 
 export interface FotoshiViewerPhoto extends FotoshiGalleryPhoto {
   place: FotoshiViewerPlace;
+}
+
+export interface FotoshiAssociation {
+  kind: 'osm' | 'osm-unloaded' | 'fotoshi' | 'overture';
+  icon: string;
+  name?: string | null;
+  ref: string;
+  tagString: string;
+  loadError?: boolean;
 }
 
 export interface FotoshiViewerState {
@@ -34,12 +45,12 @@ export interface FotoshiViewerBridge {
   stepPhoto(context: Context, delta: number): void;
   upgradeStageImage(): void;
   refreshPlaceReferences(): void;
-  mountViewerTools(context: Context, $wrap: D3Selection, $stage: D3Selection, state: FotoshiViewerState, options: { isFotoshiPreview: boolean }): void;
+  mountViewerTools(context: Context, $wrap: D3Selection, $stage: D3Selection, state: FotoshiViewerState): void;
 }
 
 /** Host capabilities shared by the provider's small UI components. */
 export interface FotoshiUIOptions {
-  t: (key: string, replacements?: Record<string, unknown>) => string;
+  t: (key: string, replacements?: Record<string, string | number | undefined>) => string;
   svgIcon: (href: string, klass?: string) => ($selection: D3Selection) => void;
   closeViewer: () => void;
   onEdit: (callback: () => void) => void;

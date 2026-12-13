@@ -1,8 +1,8 @@
 import { createHostedFotoshiUI } from './HostedFotoshiUI.js';
 import { fotoshiPreset } from '../fotoshi/presets.ts';
 import { ocrLabels } from '../fotoshi/ocr.ts';
-import { fotoshiPhotoTypeOptions, fotoshiPhotosByType } from '../fotoshi/photo_types.js';
-import { uiFotoshiPhotoTypes } from './fotoshi/photo_types.js';
+import { fotoshiPhotoTypeOptions, fotoshiPhotosByType } from '../fotoshi/photo_types.ts';
+import { uiFotoshiPhotoTypes } from './fotoshi/photo_types.ts';
 import { selection } from 'd3-selection';
 import { zoomIdentity } from 'd3-zoom';
 
@@ -48,8 +48,8 @@ export class UiFotoshiViewer {
     this._adapter = {
       stepPhoto: (_ctx: Context, delta: number) => this._stepPhoto(delta),
       upgradeStageImage: () => this._upgradeImage(), refreshPlaceReferences: () => this.render(),
-      mountViewerTools: (ctx: Context, $wrap: D3Selection, $stage: D3Selection, state: FotoshiViewerState, options: { isFotoshiPreview: boolean }) =>
-        this._ui.uiFotoshiMappingViewer(ctx, $wrap, $stage, state, this._adapter, options)
+      mountViewerTools: (ctx: Context, $wrap: D3Selection, $stage: D3Selection, state: FotoshiViewerState) =>
+        this._ui.uiFotoshiMappingViewer(ctx, $wrap, $stage, state, this._adapter)
     };
   }
 
@@ -81,8 +81,7 @@ export class UiFotoshiViewer {
     this._state.selectedImage = current;
     this._ui.uiFotoshiViewer(context, this._adapter, this._state, {
       resetZoom: () => this._state.photoFrame?.call(this._state.photoZoom!.transform, zoomIdentity),
-      spinnerSVG: () => '<svg viewBox="0 0 36 36" width="36" height="36"><circle cx="18" cy="18" r="13" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="55 30"/></svg>',
-      isFotoshiPreview: true
+      spinnerSVG: () => '<svg viewBox="0 0 36 36" width="36" height="36"><circle cx="18" cy="18" r="13" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="55 30"/></svg>'
     });
     const $wrap: D3Selection = context.container().select('.fotoshi-wrapper');
     this._refreshOcrLabels();
@@ -110,7 +109,7 @@ export class UiFotoshiViewer {
         const filtered = this._gallery(place);
         if (filtered.length && !filtered.some(photo => photo.id === image.id)) photos.selectPhoto('fotoshi', filtered[0].id);
         else this.render();
-      }, !gallery.length, (key: string, replacements?: Record<string, string>) => l10n.t(key, replacements));
+      }, !gallery.length, (key, replacements) => l10n.t(key, replacements));
     $wrap.classed('fotoshi-no-matching-photos', !gallery.length);
     this._ui.uiFotoshiFilmstrip($wrap, current, (id: string) => photos.selectPhoto('fotoshi', id), gallery);
     $wrap.selectAll('.fotoshi-nav').classed('hide', gallery.length < 2);

@@ -1,3 +1,6 @@
+import type { D3Selection } from 'd3-selection';
+import type { Context } from '../../Context.ts';
+import type { FotoshiUIOptions } from './types.ts';
 import { select as d3_select } from 'd3-selection';
 
 // Legend swatches are scaled copies of the marks drawn by
@@ -7,7 +10,7 @@ const markOrange = '#FF6E00';
 const markOverture = '#3a7afb';
 const pinYellow = '#FFD400';
 
-function candidateSwatch(color) {
+function candidateSwatch(color: string) {
     // the map's 32px dashed rounded square with its corner plus badge
     return '<svg viewBox="0 0 26 18" width="30" height="21">' +
         '<rect x="6" y="4" width="12" height="12" rx="3" fill="var(--bg-color)" stroke="' + color + '" stroke-width="1.5" stroke-dasharray="2.6 1.9"/>' +
@@ -15,7 +18,7 @@ function candidateSwatch(color) {
         '<path d="M17.4,4 H20.6 M19,2.4 V5.6" stroke="#FFFFFF" stroke-width="1.1" stroke-linecap="round"/></svg>';
 }
 
-function swatch(kind, wireframe) {
+function swatch(kind: string, wireframe: boolean) {
     if (kind === 'capture') {
         return '<svg viewBox="0 0 26 18" width="30" height="21">' +
             // Keep the cone and capture dot visually centered on the same
@@ -43,7 +46,7 @@ function swatch(kind, wireframe) {
     return candidateSwatch(markOverture);
 }
 
-export function uiFotoshiLegend(footer, body, context, t) {
+export function uiFotoshiLegend(footer: D3Selection, body: D3Selection, context: Context, t: FotoshiUIOptions['t']) {
     const info = footer.append('button')
         .attr('type', 'button')
         .attr('class', 'fotoshi-legend-info')
@@ -66,7 +69,7 @@ export function uiFotoshiLegend(footer, body, context, t) {
         info.attr('aria-expanded', String(open)).attr('title', label).attr('aria-label', label);
         legend.property('hidden', !open);
         if (!open) return;
-        const bottom = wrapper.node().getBoundingClientRect().bottom - footer.node().getBoundingClientRect().top;
+        const bottom = wrapper.node()!.getBoundingClientRect().bottom - footer.node().getBoundingClientRect().top;
         legend.style('--fotoshi-legend-bottom', (bottom + 4) + 'px');
         const wireframe = context.container().classed('fill-wireframe');
         legend.select('.fotoshi-legend-header').text(t('fotoshi.hud.layer'));

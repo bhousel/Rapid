@@ -1,8 +1,11 @@
+import type { D3Selection } from 'd3-selection';
+import type { FotoshiUIOptions, FotoshiViewerPlace } from './types.ts';
+import type { FotoshiPhotoType } from '../../fotoshi/photo_types.ts';
 import { select as d3_select } from 'd3-selection';
 
-export function uiFotoshiPhotoTypes(wrap, place, options, selected, change, empty, t) {
+export function uiFotoshiPhotoTypes(wrap: D3Selection, place: FotoshiViewerPlace, options: FotoshiPhotoType[], selected: Set<string> | null, change: (selected: Set<string> | null) => void, empty: boolean, t: FotoshiUIOptions['t']) {
     const stage = wrap.select('.fotoshi-stage').classed('fotoshi-type-empty', empty);
-    const root = stage.selectAll('.fotoshi-type-controls').data(options.length > 1 ? [place.placeKey] : [], d => d)
+    const root = stage.selectAll<HTMLDivElement, string>('.fotoshi-type-controls').data(options.length > 1 ? [place.placeKey] : [], d => d)
         .join(enter => {
             const group = enter.append('div').attr('class', 'fotoshi-type-controls');
             const button = group.append('button').attr('type', 'button').attr('class', 'fotoshi-capsule fotoshi-type-toggle')
@@ -29,18 +32,18 @@ export function uiFotoshiPhotoTypes(wrap, place, options, selected, change, empt
     panel.select('.fotoshi-type-reset').text(t('fotoshi.viewer.reset_photo_types')).property('hidden', !selected)
         .on('click', () => {
             change(null);
-            root.select('input').node()?.focus();
+            root.select<HTMLInputElement>('input').node()?.focus();
         });
-    const rows = panel.select('.fotoshi-type-list').selectAll('label').data(options, d => d.id).join(enter => {
+    const rows = panel.select('.fotoshi-type-list').selectAll<HTMLLabelElement, FotoshiPhotoType>('label').data(options, d => d.id).join(enter => {
         const row = enter.append('label');
         row.append('input').attr('type', 'checkbox');
         row.append('span');
         return row;
     });
     rows.select('span').text(d => t('fotoshi.photo_types.' + d.id, { default: d.label }));
-    rows.select('input').property('checked', d => !selected || selected.has(d.id)).on('change', function() {
-        const checked = new Set();
-        d3_select(this.closest('.fotoshi-type-panel')).selectAll('input').each(function(d) {
+    rows.select<HTMLInputElement>('input').property('checked', d => !selected || selected.has(d.id)).on('change', function(this: HTMLInputElement) {
+        const checked = new Set<string>();
+        d3_select(this.closest('.fotoshi-type-panel')).selectAll<HTMLInputElement, FotoshiPhotoType>('input').each(function(this: HTMLInputElement, d) {
             if (this.checked) checked.add(d.id);
         });
         change(checked.size === options.length ? null : checked);
@@ -49,11 +52,11 @@ export function uiFotoshiPhotoTypes(wrap, place, options, selected, change, empt
         .attr('class', 'fotoshi-type-empty-message').attr('role', 'status').text(t('fotoshi.viewer.no_matching_photos'));
 }
 
-export function closeFotoshiPhotoTypes(wrap, restoreFocus = true) {
+export function closeFotoshiPhotoTypes(wrap: D3Selection, restoreFocus = true) {
     const panel = wrap.select('.fotoshi-type-panel:not([hidden])');
     if (panel.empty()) return false;
     panel.property('hidden', true);
-    const button = wrap.select('.fotoshi-type-toggle').attr('aria-expanded', 'false').node();
+    const button = wrap.select<HTMLButtonElement>('.fotoshi-type-toggle').attr('aria-expanded', 'false').node();
     if (restoreFocus) button?.focus();
     return true;
 }

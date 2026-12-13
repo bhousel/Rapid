@@ -1,4 +1,12 @@
-const defaults = [
+import type { FotoshiGalleryPhoto, FotoshiViewerPlace } from '../ui/fotoshi/types.ts';
+
+export interface FotoshiPhotoType {
+  id: string;
+  label: string;
+  field: string;
+}
+
+const defaults: FotoshiPhotoType[] = [
     ['indoor', 'Indoor', 'scene_type'],
     ['outdoor', 'Outdoor', 'scene_type'],
     ['entrance', 'Entrance', 'photo_types'],
@@ -10,7 +18,7 @@ const defaults = [
     ['unclassified', 'Unclassified', 'unclassified']
 ].map(([id, label, field]) => ({ id, label, field }));
 
-export function fotoshiPhotoTypeOptions(place) {
+export function fotoshiPhotoTypeOptions(place: FotoshiViewerPlace) {
     const manifest = place.photoFilterManifest;
     const options = manifest?.version === 1 && Array.isArray(manifest.options) ? manifest.options : defaults;
     const known = options.filter(option => option && typeof option.id === 'string' &&
@@ -23,11 +31,11 @@ export function fotoshiPhotoTypeOptions(place) {
     return available;
 }
 
-function matches(image, option) {
+function matches(image: FotoshiGalleryPhoto, option: FotoshiPhotoType) {
     return option.field === 'scene_type' ? image.scene_type === option.id : image.photo_types?.includes(option.id);
 }
 
-export function fotoshiPhotosByType(place, selected) {
+export function fotoshiPhotosByType(place: FotoshiViewerPlace, selected: ReadonlySet<string> | null) {
     if (!selected) return place.images;
     const options = fotoshiPhotoTypeOptions(place);
     return place.images.filter(image => {

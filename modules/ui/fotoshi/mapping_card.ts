@@ -1,9 +1,12 @@
-import { uiFotoshiLegend } from './legend.js';
+import type { D3Selection } from 'd3-selection';
+import type { Context } from '../../Context.ts';
+import type { FotoshiUIOptions, FotoshiViewerPlace, FotoshiViewerState, FotoshiViewerBridge, FotoshiAssociation } from './types.ts';
+import { uiFotoshiLegend } from './legend.ts';
 import { mountPhotoOcr, ocrLabels } from '../../fotoshi/ocr.ts';
 
 // Hosted Fotoshi presentation; editor-owned operations are injected by the host.
-export function createFotoshiMappingCard({ t, svgIcon, onEdit, ocrEndpoint }) {
-  function uiFotoshiMappingHeading($wrap, place, association) {
+export function createFotoshiMappingCard({ t, onEdit, ocrEndpoint }: FotoshiUIOptions) {
+  function uiFotoshiMappingHeading($wrap: D3Selection, place: FotoshiViewerPlace, association: FotoshiAssociation) {
       // association row: card and map repeat the same solid/dashed rule
       $wrap.select('.fotoshi-body')
           .attr('data-kind', association.kind);
@@ -23,7 +26,7 @@ export function createFotoshiMappingCard({ t, svgIcon, onEdit, ocrEndpoint }) {
       const $subtitle = $wrap.select('.fotoshi-subtitle');
 
       if (association.kind === 'osm-unloaded') {
-          const loading = place._entityLoadRequested && !association.loadError;
+          const loading = !association.loadError;
           $title.text(association.name || t('fotoshi.viewer.linked_feature'));
           const source = [t('fotoshi.viewer.in_osm'), association.ref].filter(Boolean).join(': ');
           const status = association.loadError ? t('fotoshi.viewer.load_failed') : loading ? t('fotoshi.viewer.loading') : null;
@@ -47,7 +50,7 @@ export function createFotoshiMappingCard({ t, svgIcon, onEdit, ocrEndpoint }) {
           $title.text(t('fotoshi.viewer.no_place_linked'));
           const detail = place.category || null;
           const overture = place.overtureId ? t('fotoshi.viewer.from_overture') : null;
-          $subtitle.text(viewerSubtitle([detail, overture].filter(Boolean).join(' · '), tagString(place)) || t('fotoshi.viewer.no_tags'));
+          $subtitle.text(viewerSubtitle([detail, overture].filter(Boolean).join(' · '), association.tagString) || t('fotoshi.viewer.no_tags'));
       }
 
       if (association.kind !== 'osm') $title.property('hidden', false);
@@ -55,21 +58,21 @@ export function createFotoshiMappingCard({ t, svgIcon, onEdit, ocrEndpoint }) {
 
   }
 
-  function viewerSubtitle(firstLine, secondLine) { return [firstLine, secondLine].filter(Boolean).join('\n'); }
-  function uiFotoshiMappingViewer(context, $$wrap, $stage, state, service, { isFotoshiPreview }) {
+  function viewerSubtitle(firstLine?: string | null, secondLine?: string | null) { return [firstLine, secondLine].filter(Boolean).join('\n'); }
+  function uiFotoshiMappingViewer(context: Context, $$wrap: D3Selection, $stage: D3Selection, state: FotoshiViewerState, service: FotoshiViewerBridge) {
       state.photoOcr = mountPhotoOcr($stage.node(), {
           getPhoto: () => state.selectedImage,
           endpoint: ocrEndpoint,
-          labels: Object.fromEntries(Object.keys(ocrLabels).map(key => [key, t(key === 'undo' ? 'undo.title' : 'fotoshi.ocr.' + key)]))
+          labels: Object.fromEntries(Object.keys(ocrLabels).map(key => [key, t(key === 'undo' ? 'undo.title' : 'fotoshi.ocr.' + key)])) as typeof ocrLabels
       });
 
       // Keep ID actions and source suggestions in sync with edits and undo/redo without
       // rebuilding the photo stage or resetting its zoom. Match iD's viewer lifecycle.
       onEdit( () => {
-          if (state.isViewerOpen) service.refreshPlaceReferences(context);
+          if (state.isViewerOpen) service.refreshPlaceReferences();
       });
 
-      // body: association row, one primary action, explanatory note
+      // Feature metadata and read-only photo references.
       const $body = $$wrap
           .append('div')
           .attr('class', 'fotoshi-body');
@@ -100,19 +103,12 @@ export function createFotoshiMappingCard({ t, svgIcon, onEdit, ocrEndpoint }) {
           .attr('class', 'fotoshi-title');
 
       const $photoTools = $association.append('div').attr('class', 'fotoshi-photo-tools');
-      $photoTools.node().appendChild($stage.node().querySelector('.fotoshi-ocr-toggle'));
+      const toggle = $stage.node()?.querySelector('.fotoshi-ocr-toggle');
+      if (toggle) $photoTools.node()?.appendChild(toggle);
 
       $heading
           .append('div')
           .attr('class', 'fotoshi-subtitle');
-
-      $body
-          .append('div')
-          .attr('class', 'fotoshi-card-actions');
-
-      $body
-          .append('div')
-          .attr('class', 'fotoshi-note');
 
       $body.append('div').attr('class', 'fotoshi-reference-ids');
       const $footer = $body.append('div').attr('class', 'fotoshi-viewer-footer');
