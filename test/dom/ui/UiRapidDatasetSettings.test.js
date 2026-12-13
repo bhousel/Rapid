@@ -154,6 +154,7 @@ describe('UiRapidDatasetSettings', () => {
         assert.isTrue(Match.check().isOk);
         assert.lengthOf(Match.check().rules, 1);
         assert.isTrue($container.select('.rule-row .transform-fx').classed('empty'));
+        assert.match($container.select('.rule-row .transform-fx').attr('aria-label'), /rules\.edit_formula/);
 
         // A row's condition is written in the editor that its f(x) opens
         $container.select('.rule-row .transform-fx').node().dispatchEvent(new Event('click'));
@@ -164,7 +165,7 @@ describe('UiRapidDatasetSettings', () => {
         $modals.select('.ok-button').node().dispatchEvent(new Event('click'));
         assert.isFalse(Match.RuleEditor.isShown);
         assert.strictEqual(Match.check().rules[0].formula, 'candidate.highway == "steps"');
-        assert.isNull($container.select('.rule-row .transform-fx').attr('title'));   // (no tooltip: it would cover the table)
+        assert.match($container.select('.rule-row .transform-fx').attr('title'), /rules\.edit_formula/, 'its tooltip names it, rather than showing the formula');
 
         $container.select('.rule-action-trash').node().dispatchEvent(new Event('click'));
         assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 0);
@@ -451,6 +452,8 @@ describe('UiRapidDatasetSettings', () => {
         assert.strictEqual($container.selectAll('.leaveout-row').size(), 1);
         assert.strictEqual($container.select('.leaveout-row .transform-sources').text(), 'status', 'the fields it reads');
         assert.match($container.select('.leaveout-count').text(), /leave_out\.count/);
+        assert.match($container.select('.leaveout-fx').attr('aria-label'), /rules\.edit_formula/);
+        assert.match($container.select('.leaveout-fx').attr('title'), /rules\.edit_formula/);
 
         // A condition is written in the rule editor, which says whether it leaves out the feature shown
         click($container, '.leaveout-row .leaveout-fx');
@@ -615,7 +618,7 @@ describe('UiRapidDatasetSettings', () => {
 
       $container.call(Transform.render);
       assert.isTrue($container.select('.transform-fx').classed('invalid'));
-      assert.isNull($container.select('.transform-fx').attr('title'));   // (no tooltip: it would cover the table)
+      assert.match($container.select('.transform-fx').attr('title'), /rules\.edit_formula/, 'its tooltip names it, rather than showing the error');
     });
 
     it('shows the fields each rule reads, the tags it gives, and the tags that the rules give the feature in Preview', () => {
@@ -629,19 +632,21 @@ describe('UiRapidDatasetSettings', () => {
       withFeatures([{ road_type: '3', 'addr:street': 'Main St' }, { road_type: '1', 'addr:street': 'Pine St', width: 2 }], () => {
         const Transform = rendered(ds);
 
-        assert.deepEqual(texts($container, '.transform-row .transform-sources'), ['road_type', 'addr:street', 'width', '']);
+        assert.deepEqual(texts($container, '.transform-row .transform-sources'), ['road_type', 'addr:street', 'width', 'Missing en translation: rapid_dataset_settings.transform.fields.sources.none']);
+        assert.isTrue($container.selectAll('.transform-row .transform-sources').nodes()[3].classList.contains('empty'), 'a rule that reads no fields says so');
         assert.deepEqual(texts($container, '.transform-row .transform-tags'), ['footway, highway', 'addr:street', 'width', 'highway']);
         assert.deepEqual(texts($container, '.preview-tag'), ['highway=path', 'footway=sidewalk', 'addr:street=Main St'], 'a later rule overrides a tag');
         assert.deepEqual([...Transform._results(Transform._triedFeatures()).values()].map(result => result.given), [1, 2, 1, 2], 'the features each rule gives a tag to');
 
-        // Sources has the values of that feature, how many features have each field, and the rules that read it
+        // Sources has the values of that feature, how many features have each field, how many different values, and the rules that read it
         const sources = () => $container.selectAll('.sources-tree .tree-row').nodes().map(node =>
-          ['.tree-key', '.tree-value', '.tree-count', '.tree-used'].map(sel => node.querySelector(sel).textContent));
+          ['.tree-key', '.tree-value', '.tree-count', '.tree-distinct', '.tree-used'].map(sel => node.querySelector(sel).textContent));
         assert.deepEqual(sources(), [
-          ['road_type', '"3"', '2', '0'],
-          ['addr:street', '"Main St"', '2', '1'],
-          ['width', '', '1', '2']
+          ['road_type', '"3"', '2', '2', '0'],
+          ['addr:street', '"Main St"', '2', '2', '1'],
+          ['width', '', '1', '1', '2']
         ]);
+        assert.strictEqual($container.selectAll('.sources-tree .tree-actions').size(), 0, 'its buttons are commented out for now');
         assert.isTrue(treeRow('width').classed('absent'), 'the feature shown doesn\'t have it');
 
         // Over a rule, the fields it reads and the tags it gives are marked
@@ -690,8 +695,9 @@ describe('UiRapidDatasetSettings', () => {
         ]);
         assert.deepEqual($container.selectAll('.sources-tree .tree-row').data().map(d => [d.path, d.count]),
           [['source["addr:street"]', 1], ['source.names', 2], ['source.names.primary', 2], ['source.names.common', 1]]);
+        assert.deepEqual(texts($container, '.sources-tree .tree-distinct'), ['1', '', '2', ''], 'how many different values (none for a group)');
 
-        click(treeRow('addr:street'), '.sources-action-add');
+        Transform.SourceFields.emit('add', treeRow('addr:street').datum());   // (its button is commented out for now)
         assert.deepEqual(Transform.check().transforms[1], { order: 1, value: '{"addr:street": source["addr:street"]}' });
         assert.strictEqual(treeRow('addr:street').select('.tree-used').text(), '1');
       });
@@ -777,7 +783,7 @@ describe('UiRapidDatasetSettings', () => {
       withFeatures([{ road_type: 3 }, { road_type: 5 }, { road_type: 3 }, { other: 'x' }], () => {
         const Transform = rendered(ds);
 
-        click(treeRow('road_type'), '.sources-action-table');
+        Transform.SourceFields.emit('table', treeRow('road_type').datum());   // (its button is commented out for now)
         assert.isTrue(Transform.TableEditor.isShown);
 
         const info = Transform.check();
@@ -1131,7 +1137,7 @@ describe('UiRapidDatasetSettings', () => {
         'modal-section buttons'
       ]);
       assert.strictEqual($container.selectAll('.dataset-step-panel').size(), 1);
-      assert.strictEqual($container.selectAll('.dataset-settings-wrap .dataset-transform').size(), 1);   // it opens on Transform
+      assert.strictEqual($container.selectAll('.dataset-settings-wrap .dataset-source').size(), 1);   // it opens on the first step, Source
     });
 
     it('needs fixing in the Source step when the dataset has no name', () => {
@@ -1182,7 +1188,7 @@ describe('UiRapidDatasetSettings', () => {
       assert.isTrue($container.select('.flow-step-match').classed('invalid'));
       assert.isTrue($container.select('.ok-button').classed('disabled'));
 
-      assert.strictEqual(Settings.step, 'transform');
+      assert.strictEqual(Settings.step, 'source', 'it opens on the first step');
       $container.select('.ok-button').node().click();
       assert.strictEqual(Settings.step, 'match');
       assert.isTrue($container.select('.rule-row .field-formula').classed('invalid'));
@@ -1206,6 +1212,7 @@ describe('UiRapidDatasetSettings', () => {
         ds.dictionary = new Rapid.RapidDataDictionary(context);
         ds.dictionary.transforms = [{ order: 0, value: 'lookup("t", source.a)' }];
         const Settings = screenFor(ds);
+        Settings.step = 'transform';
 
         const $t = $container.selectAll('.tables-row').filter(d => d === 't');
         $t.select('.tables-action-edit').node().dispatchEvent(new Event('click'));

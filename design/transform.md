@@ -96,18 +96,21 @@ The Transform step (reworked Dec 11 from Bryan's wireframe, still a prototype) i
 left to right as the data goes:
 - **Source Fields** (`UiRapidSourceFields`): the fields of the loaded features as a tree, like a browser's developer tools, which
   opens into the ones that hold JSON. Each shows its value in one loaded feature (buttons in the
-  heading step through them), how many of the first 1,000 have it, and the rules that read it. + adds
-  a rule for a field, and the table button makes a lookup table of its values. This takes the place
+  heading step through them), how many of the first 1,000 have it ("Has Value"), how many different
+  values they have ("Distinct Values", which helps in making a lookup table), and the rules that
+  read it. Its buttons, + to add a rule for a field and one to make a lookup table of its values,
+  are commented out since Dec 13, to see whether they're missed. This takes the place
   of "detect", which made an `ignore` row for each field; with no rules, the column offers to copy
   every field, or to make a rule for each field (`{"field": field}`).
-- **Rules**: each rule's order, the fields it reads, an f(x) button, and the tags it gives. The f(x)
+- **Transform Rules**: each rule's order, the fields it reads, an f(x) button, and the tags it
+  gives ("Generated Tags"). The f(x)
   opens in an editor of its own (`UiRapidTransformRuleEditor`), on top of the screen: the same
   tree of source fields on the left (a click puts one in the rule, and the ones it reads are
   marked; its buttons step through the features with the screen's), the rule on the right, and
   under the rule a test of it, the values of the
   fields it reads (from that feature, and they can be changed) and the tags it gives them, with
   how many of the loaded features it gives a tag to.
-- **Preview**: the tags that the rules give that feature, and any rule that fails for it.
+- **Tag Preview**: the tags that the rules give that feature, and any rule that fails for it.
 With the pointer over a field, a rule or a tag, the others it's connected to are marked. Under the
 columns are the lookup tables (the ones the rules use, and the user's own), each opened in an editor
 of its own (`UiRapidLookupTableEditor`), which also keeps the changes to tables until OK. With no data
@@ -141,7 +144,8 @@ gives the tags for the feature's value (none for a value the table doesn't have)
   tables as they are on the screen, before OK saves them.
 - **A table can't be renamed or deleted from the screen yet.** One that no mapping uses is just kept.
 
-In the Transform step, the table button beside a field in the list of fields makes a table of that
+In the Transform step, the table button beside a field in the list of fields (commented out for now)
+makes a table of that
 field's values (the most common first, at most 200, from all the loaded features), named after the
 field, and adds the row `lookup("road_type", road_type)`. Under the rows, each table that the rows
 use is shown: its values, the tags each gives (one to a line, `key=value`), and how many of the

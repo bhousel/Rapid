@@ -659,14 +659,24 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     rapidUpdateMoveActions($rows, transforms.length, l10n);
 
+    const readsNothing = (d: PartialDataTransform): boolean => {
+      const expr = expressionOf(d);
+      return !!expr && !expr.error && !expr.wholeMaps.has('source') && !expr.fields.length;
+    };
+
     $rows.selectAll('.transform-sources')
+      .classed('empty', readsNothing)
       .text((d: PartialDataTransform) => {
         const expr = expressionOf(d);
         if (expr && !expr.error && expr.wholeMaps.has('source')) return l10n.t(`${prefix}.fields.sources.every`);
+        if (readsNothing(d)) return l10n.t(`${prefix}.fields.sources.none`);
         return expr?.fields.join(', ') ?? '';
       });
 
+    const fxLabel = l10n.t(isLocked ? 'rapid_dataset_settings.rules.see_formula' : 'rapid_dataset_settings.rules.edit_formula');
     $rows.selectAll('.transform-fx')
+      .attr('aria-label', fxLabel)
+      .attr('title', fxLabel)
       .classed('invalid', (d: PartialDataTransform) => !!errorOf(d))
       .classed('empty', (d: PartialDataTransform) => !d.value?.trim());
 

@@ -1777,6 +1777,8 @@
       },
       "rules": {
         "order": "#",
+        "edit_formula": "Edit formula",
+        "see_formula": "See formula",
         "move_up": "Move this rule up",
         "move_down": "Move this rule down"
       },
@@ -1843,13 +1845,13 @@
       "transform": {
         "heading": "Transform",
         "about": "Convert the attributes of this data into OpenStreetMap tags. These will be the tags that the feature gets when you add it to the map. The steps after this one can use both: the tags, and the source fields they came from.",
-        "intro": "Source Fields lists the fields of the loaded data, with their values in one feature. Rules turn them into tags, in order. Preview shows the tags that come out for that feature. Point at a field, a rule or a tag to see how they connect.",
+        "intro": "Source Fields lists the fields of the loaded data, with their values in one feature. Rules turn them into tags, in order. Tag Preview shows the tags that come out for that feature. Point at a field, a rule or a tag to see how they connect.",
         "locked": "This step is locked because this dataset is provided by {name}.",
         "is_missing": "There are no rules for this dataset. Rapid can still show the data, but you will not be able to accept it.",
         "add_transform": "To get started, you can:",
         "default_transform": "Copy every field as it is (for source data that already uses OpenStreetMap tags).",
         "for_each_field": "Make a rule for each field, which copies it to a tag of the same name. Then change or delete each rule.",
-        "one_by_one": "Or add rules one at a time: with \"Add a new transform rule\" below, or with + beside a field in Source Fields.",
+        "one_by_one": "Or add rules one at a time, with \"Add a new transform rule\" below.",
         "is_default": "These rules copy every field as it is. This is the default setting for source data that already uses OpenStreetMap's tags.",
         "add_more": "Add a new transform rule",
         "add_copy_all": "Add a \"copy everything\" rule",
@@ -1870,7 +1872,8 @@
           "next": "The feature after",
           "header": {
             "name": "Field",
-            "count": "Features",
+            "count": "Has Value",
+            "distinct": "Distinct Values",
             "used": "Rules"
           },
           "no_data": "No data is loaded yet.",
@@ -1890,10 +1893,10 @@
           "make_table": "Make a lookup table of this field's values, and a rule that gives their tags"
         },
         "rules": {
-          "heading": "Rules"
+          "heading": "Transform Rules"
         },
         "preview": {
-          "heading": "Preview",
+          "heading": "Tag Preview",
           "no_data": "No data is loaded yet.",
           "nothing": "(no tags)",
           "problem": "Rule {order}: {error}"
@@ -1904,14 +1907,15 @@
           },
           "sources": {
             "label": "Source Fields",
-            "every": "Every field"
+            "every": "Every field",
+            "none": "(none)"
           },
           "value": {
             "label": "Formula",
             "placeholder": "A formula, like {\"surface\": source.SURFACE}"
           },
           "tags": {
-            "label": "Target Tags",
+            "label": "Generated Tags",
             "unknown": "(depends on the data)"
           }
         },
@@ -1987,7 +1991,7 @@
           "label": "Enable matching (conflation)",
           "help": "When enabled, data from this dataset will be matched against data already on the base map."
         },
-        "rules_heading": "Rules",
+        "rules_heading": "Match Rules",
         "rules_instruction": "If the conditions on a row are met, the source and its match candidate are considered the same feature. Rule testing stops after any one rule matches.",
         "no_rules": "There are no match rules, so nothing will be matched (all incoming data will be considered new).",
         "add_rule": "Add a new match rule",

@@ -330,6 +330,8 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
 
       if (column.type === 'fx') {
         $inputs
+          .attr('aria-label', l10n.t(`${sharedPrefix}.edit_formula`))
+          .attr('title', l10n.t(`${sharedPrefix}.edit_formula`))
           .classed('empty', (d: R) => !String(valueOf(column.field)(d) ?? '').trim());
         continue;
       }

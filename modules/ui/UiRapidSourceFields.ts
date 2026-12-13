@@ -33,6 +33,8 @@ export interface FieldNode {
   size: number;
   /** How many of the features tried have it */
   count: number;
+  /** How many different values it has in the features tried (0 for a group or a list) */
+  distinct: number;
   /** What it holds, by label, in the order they're first seen */
   children: Map<string, FieldNode>;
 }
@@ -53,7 +55,8 @@ export interface SourceFieldsOptions {
   readAll: number[];
   /**
    * What a row's buttons do: `rules` adds a rule for the field, or makes a lookup table of its
-   * values; `insert` puts the field in a rule (as a click on a field of values does too).
+   * values (those buttons are commented out for now); `insert` puts the field in a rule (as a click
+   * on a field of values does too).
    */
   actions: 'rules' | 'insert';
   /** `true` if the rules can't be changed (the buttons are hidden) */
@@ -72,8 +75,8 @@ const MAX_ITEMS = 50;
 /**
  * `UiRapidSourceFields` shows the fields that a dataset's loaded features have, as a tree, like a
  * browser's developer tools show an object: a field that holds JSON opens to show what it holds.
- * Each shows its value in one of the features (buttons step through them), and how many of the
- * features have it. The Transform step shows it (see `UiRapidDatasetTransform`), and so does the
+ * Each shows its value in one of the features (buttons step through them), how many of the
+ * features have it, and how many different values they have. The Transform step shows it (see `UiRapidDatasetTransform`), and so does the
  * editor of a rule (see `UiRapidTransformRuleEditor`), each with a tree of its own.
  *
  * It's handed the selections to render into, with what to show, on each render: its owner renders
@@ -126,7 +129,8 @@ export class UiRapidSourceFields extends EventEmitter {
 
   /**
    * Renders the tree of the features' fields. Each shows its value in the feature shown, how many
-   * of the features have it, and (with `readBy`) which rules read it. With no features, it says
+   * of the features have it, how many different values they have, and (with `readBy`) which rules
+   * read it. With no features, it says
    * so, and offers to load some data.
    * @param $parent - Parent D3Selection that this content should render itself into
    * @param options - What to show
@@ -143,7 +147,7 @@ export class UiRapidSourceFields extends EventEmitter {
     const readAll = options.readAll;
     const isInsert = options.actions === 'insert';
     const isLocked = options.isLocked;
-    const columns = readBy ? ['name', 'count', 'used'] : ['name', 'count'];
+    const columns = readBy ? ['name', 'count', 'distinct', 'used'] : ['name', 'count', 'distinct'];
 
     // The values of the feature shown, by their paths
     const values = new Map<string, FieldNode>();
@@ -178,7 +182,7 @@ export class UiRapidSourceFields extends EventEmitter {
     // update
     $tree = $tree.merge($$tree)
       .classed('no-used', !readBy)
-      .classed('locked', isLocked);   // (no buttons, so no room for them)
+      .classed('locked', isLocked || !isInsert);   // (no buttons, so no room for them)
 
     $tree.select('.tree-header').selectAll('span')
       .data(columns, (d: string) => d)
@@ -224,20 +228,28 @@ export class UiRapidSourceFields extends EventEmitter {
 
     $$rows
       .append('span')
+      .attr('class', 'tree-distinct');
+
+    $$rows
+      .append('span')
       .attr('class', 'tree-used');
 
+    // The Transform step's buttons, which add a rule for a field or make a lookup table of its values,
+    // are commented out for now, while we see whether they're missed. (The `add` and `table` events
+    // still work.) The rule editor keeps its button that puts a field in the rule.
     const $$actions: D3EnterSelection = $$rows
+      .filter(() => isInsert)
       .append('div')
       .attr('class', 'rapid-row-actions tree-actions');
 
-    $$actions
-      .append('label')
-      .attr('class', 'sources-action-table rapid-row-action')
-      .on('click', (e: PointerEvent, d: FieldNode) => {
-        e.preventDefault();
-        this.emit('table', d);
-      })
-      .call(uiIcon('#fas-th-list'));
+    // $$actions
+    //   .append('label')
+    //   .attr('class', 'sources-action-table rapid-row-action')
+    //   .on('click', (e: PointerEvent, d: FieldNode) => {
+    //     e.preventDefault();
+    //     this.emit('table', d);
+    //   })
+    //   .call(uiIcon('#fas-th-list'));
 
     $$actions
       .append('label')
@@ -307,15 +319,18 @@ export class UiRapidSourceFields extends EventEmitter {
     $rows.select('.tree-count')
       .text((d: FieldNode) => d.count.toLocaleString(l10n.localeCode));
 
+    $rows.select('.tree-distinct')
+      .text((d: FieldNode) => (d.kind === 'value') ? d.distinct.toLocaleString(l10n.localeCode) : '');
+
     $rows.select('.tree-used')
       .text((d: FieldNode) => {
         if (d.depth || !readBy) return '';
         return ordersOf(d).join(', ');
       });
 
-    $rows.select('.sources-action-table')
-      .classed('hide', (d: FieldNode) => isInsert || d.kind !== 'value')   // (only for a field of values, not one of groups)
-      .attr('title', l10n.t(`${prefix}.make_table`));
+    // $rows.select('.sources-action-table')
+    //   .classed('hide', (d: FieldNode) => isInsert || d.kind !== 'value')   // (only for a field of values, not one of groups)
+    //   .attr('title', l10n.t(`${prefix}.make_table`));
     $rows.select('.sources-action-add')
       .attr('title', isInsert ? l10n.t(`${prefix}.insert`) : l10n.t(`${prefix}.add`));
   }
@@ -384,6 +399,7 @@ export class UiRapidSourceFields extends EventEmitter {
    */
   public static fieldTree(features: GeoJSONData[]): Map<string, FieldNode> {
     const roots = new Map<string, FieldNode>();
+    const distinct = new Map<FieldNode, Set<string>>();
     let size = 0;
 
     const visit = (seen: Set<string>, siblings: Map<string, FieldNode>, label: string, path: string, field: string, tag: string, val: unknown, depth: number): void => {
@@ -394,7 +410,7 @@ export class UiRapidSourceFields extends EventEmitter {
       if (!node) {
         if (size >= MAX_PATHS) return;
         size++;
-        node = { path: path, field: field, tag: tag, label: label, depth: depth, kind: kind, example: '', isText: false, size: 0, count: 0, children: new Map() };
+        node = { path: path, field: field, tag: tag, label: label, depth: depth, kind: kind, example: '', isText: false, size: 0, count: 0, distinct: 0, children: new Map() };
         siblings.set(label, node);
       }
       if (!seen.has(path)) {
@@ -404,6 +420,14 @@ export class UiRapidSourceFields extends EventEmitter {
       if (kind === 'value' && !node.example) {
         node.example = String(val);
         node.isText = (typeof val === 'string');
+      }
+      if (kind === 'value') {
+        let values = distinct.get(node);
+        if (!values) {
+          values = new Set<string>();
+          distinct.set(node, values);
+        }
+        values.add(String(val));
       }
 
       if (depth >= MAX_DEPTH || kind === 'value') return;
@@ -430,6 +454,9 @@ export class UiRapidSourceFields extends EventEmitter {
       }
     }
 
+    for (const [node, values] of distinct) {
+      node.distinct = values.size;
+    }
     return roots;
   }
 
@@ -447,7 +474,8 @@ export class UiRapidSourceFields extends EventEmitter {
       const kind = Array.isArray(val) ? 'list' : (val !== null && typeof val === 'object') ? 'object' : 'value';
       const node: FieldNode = {
         path: path, field: field, tag: tag, label: label, depth: depth, kind: kind,
-        example: (kind === 'value') ? String(val) : '', isText: (typeof val === 'string'), size: 0, count: 1, children: new Map()
+        example: (kind === 'value') ? String(val) : '', isText: (typeof val === 'string'), size: 0, count: 1,
+        distinct: (kind === 'value') ? 1 : 0, children: new Map()
       };
       if (Array.isArray(val)) {
         node.size = val.length;

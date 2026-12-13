@@ -68,7 +68,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
     this.context = context;
 
     this._dataset = null;
-    this._stepID = 'transform';   // the first step that most datasets need set up
+    this._stepID = 'source';   // (always the first step, as the flow reads)
 
     // Child components
     this.Flow = new UiRapidDatasetFlow(context);

@@ -1586,6 +1586,10 @@ img.dataset-thumbnail.inverted {
   margin-top: 12px;
 }
 .modal-dataset-settings .match-rules {
+  box-sizing: border-box;
+  width: 40%;
+  min-width: 420px;   /* (room for its columns on a narrow screen) */
+  overflow-x: auto;
   margin: 8px 0 12px 0;
   padding: 10px 12px;
   border: 1px solid #555;
@@ -1643,7 +1647,7 @@ img.dataset-thumbnail.inverted {
 /* The Transform step: Sources, Rules and Preview side by side, left to right as the data goes */
 .modal-dataset-settings .transform-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.4fr) minmax(0, 0.9fr);
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.25fr) minmax(0, 0.9fr);
   gap: 12px;
   align-items: stretch;
 }
@@ -1715,6 +1719,7 @@ img.dataset-thumbnail.inverted {
 /* the header of Sources, and of Rules: small, and it stays at the top as the column scrolls */
 .rapid-modal .tree-header {
   display: flex;
+  align-items: flex-end;   /* (a heading of two words can wrap) */
   gap: 4px;
   position: sticky;
   top: 0;
@@ -1726,18 +1731,21 @@ img.dataset-thumbnail.inverted {
   color: #999;
   font-family: sans-serif;
   font-size: 11px;
+  line-height: 1.4;
 }
 .rapid-modal .tree-header-name {
   flex: 1 1 auto;
 }
 .rapid-modal .tree-header-count,
-.rapid-modal .tree-count {
-  flex: 0 0 56px;
+.rapid-modal .tree-count,
+.rapid-modal .tree-header-distinct,
+.rapid-modal .tree-distinct {
+  flex: 0 0 45px;
   text-align: end;
 }
 .rapid-modal .tree-header-used,
 .rapid-modal .tree-used {
-  flex: 0 0 44px;
+  flex: 0 0 40px;
   text-align: end;
 }
 /* (room for the buttons that show on hover) */
@@ -1790,6 +1798,7 @@ img.dataset-thumbnail.inverted {
   font-style: italic;
 }
 .rapid-modal .tree-count,
+.rapid-modal .tree-distinct,
 .rapid-modal .tree-used {
   color: #999;
   font-family: sans-serif;
@@ -1856,37 +1865,45 @@ img.dataset-thumbnail.inverted {
   font-family: monospace;
   word-break: break-word;
 }
-/* a rule's f(x), behind a button */
+.modal.rapid-modal .transform-row td.transform-sources.empty {
+  font-family: inherit;
+  font-style: italic;
+}
+/* a rule's f(x), behind a button: magenta, like the screen's other buttons */
 .modal.rapid-modal button.transform-fx {
   height: 24px;
   min-width: 44px;
   margin: 0;
   padding: 0 8px;
-  border: 1px solid #888;
+  border: 1px solid #c000c0;
   border-radius: 4px;
-  background: #222;
-  color: #ddd;
+  background: #c000c0;
+  color: #fff;
   font-family: serif;
   font-style: italic;
   font-size: 14px;
 }
 @media (hover: hover) {
   .modal.rapid-modal button.transform-fx:not(:disabled):hover {
-    border-color: #da26d3;
-    background: #4a1548;
-    color: #fff;
+    border-color: #c6d;
+    background: #c6d;
   }
 }
+/* (not written yet: an outline to fill in) */
 .modal.rapid-modal button.transform-fx.empty {
   border-style: dashed;
-  color: #999;
+  border-color: #c6d;
+  background: #222;
+  color: #ddd;
 }
 .modal.rapid-modal button.transform-fx.invalid {
   border-color: #e06c5b;
-  color: #e8a197;
+  background: #a8382a;
+  color: #fff;
 }
 .modal.rapid-modal button.transform-fx:disabled {
   border-color: #555;
+  background: #222;
   color: #999;
   font-family: inherit;
   font-size: 12px;
@@ -1908,7 +1925,7 @@ img.dataset-thumbnail.inverted {
   display: flex;
   flex-flow: column nowrap;
   align-items: flex-start;   /* (so each link is only as wide as its words) */
-  gap: 6px;
+  gap: 2px;
   margin-top: 10px;
 }
 

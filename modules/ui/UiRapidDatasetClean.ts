@@ -514,10 +514,24 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     $rows.select('.transform-order')
       .text((d: { uuid: string }) => String(conditions.findIndex(row => row.uuid === d.uuid)));
 
-    $rows.select('.transform-sources')
-      .text((d: { text: string }) => expressionOf(d)?.fields.join(', ') ?? '');
+    const readsNothing = (d: { text: string }): boolean => {
+      const expr = expressionOf(d);
+      return !!expr && !expr.error && !expr.wholeMaps.has('source') && !expr.fields.length;
+    };
 
+    $rows.select('.transform-sources')
+      .classed('empty', readsNothing)
+      .text((d: { text: string }) => {
+        const expr = expressionOf(d);
+        if (expr && !expr.error && expr.wholeMaps.has('source')) return l10n.t('rapid_dataset_settings.transform.fields.sources.every');
+        if (readsNothing(d)) return l10n.t('rapid_dataset_settings.transform.fields.sources.none');
+        return expr?.fields.join(', ') ?? '';
+      });
+
+    const fxLabel = l10n.t(isAvailable ? 'rapid_dataset_settings.rules.edit_formula' : 'rapid_dataset_settings.rules.see_formula');
     $rows.select('.leaveout-fx')
+      .attr('aria-label', fxLabel)
+      .attr('title', fxLabel)
       .classed('invalid', (d: { text: string }) => !!expressionOf(d)?.error)
       .classed('empty', (d: { text: string }) => !d.text.trim());
 
