@@ -1,6 +1,7 @@
 import { AbstractBehavior } from './AbstractBehavior.ts';
 import { MapInteractionBehavior } from './MapInteractionBehavior.ts';
 import { GeoJSONData, MarkerData, OsmEntity, OsmNode, OsmWay } from '../data/index.ts';
+import type { FotoshiPlaceProps } from '../services/FotoshiService.ts';
 import { actionAddMidpoint } from '../actions/add_midpoint.ts';
 import { projWorldToWgs84, vecLength, vecProject } from '@rapid-sdk/math';
 import { utilDetect } from '../util/detect.ts';
@@ -369,6 +370,18 @@ export class SelectBehavior extends AbstractBehavior {
       data = graph.hasEntity(wayID);
     }
 
+    let fotoshiPlaceID: string | undefined;
+    if (layerID === 'fotoshi' && data instanceof MarkerData && data.props.spatialID === 'fotoshi-places') {
+      const place = (data as MarkerData<FotoshiPlaceProps>).props.source;
+      fotoshiPlaceID = data.id;
+      const entity = place.osm_type && place.osm_id && graph.hasEntity(place.osm_type[0] + place.osm_id);
+      if (!entity) {
+        context.services.fotoshi?.selectPlaceAsync(fotoshiPlaceID);
+        return;
+      }
+      data = entity;
+    }
+
     // Clicked on nothing, or an edit block polygon..
     if (!data || data.type === 'block') {
       if (context.mode?.id !== 'browse' && !this._multiSelection.size && !isMultiselect) {
@@ -409,6 +422,8 @@ export class SelectBehavior extends AbstractBehavior {
           context.enter('select', { selection: selectedIDs });
         }
       }
+      if (fotoshiPlaceID) context.services.fotoshi?.selectPlaceAsync(fotoshiPlaceID);
+      else context.services.fotoshi?.nativeSelectionChanged(context.selectedIDs());
       return;
     }
   }
