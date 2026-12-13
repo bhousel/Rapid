@@ -2,7 +2,6 @@ import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { MarkerData } from '../data/MarkerData.ts';
 import { Tiler } from '@rapid-sdk/math';
 import { UiFotoshiViewer } from '../ui/UiFotoshiViewer.ts';
-import { createFotoshiHud } from '../ui/fotoshi/hud.js';
 import { decodeFotoshiCoverage, fotoshiCoverageURL } from '../fotoshi/editor_tiles.ts';
 import type { FotoshiCoverageReference } from '../fotoshi/editor_tiles.ts';
 
@@ -70,7 +69,6 @@ export class FotoshiService extends AbstractSystem {
   protected _coverageRefs = new Map<string, FotoshiCoverageReference>();
   protected _placeSelection = 0;
   protected _viewer: UiFotoshiViewer | null;
-  protected _hud: ReturnType<typeof createFotoshiHud> | null;
   protected _hoveredPlaceID: string | null;
 
   /** @param context - Shared application context */
@@ -87,7 +85,6 @@ export class FotoshiService extends AbstractSystem {
     this._lastv = null;
     this._tileLoads = 0;
     this._viewer = null;
-    this._hud = null;
     this._hoveredPlaceID = null;
   }
 
@@ -99,7 +96,7 @@ export class FotoshiService extends AbstractSystem {
     const hover = this.context.behaviors.hover;
     const photos = this.context.systems.photos!;
     return this._initPromise = super.initAsync().then(() => {
-      l10n.on('localechange', () => { this._refreshViewer(); this._hud?.update(); });
+      l10n.on('localechange', () => this._refreshViewer());
       photos.on('photochange', () => {
         this._placeSelection++;
         if (photos.currPhotoLayerID !== this.id) this._viewer?.hide();
@@ -121,22 +118,8 @@ export class FotoshiService extends AbstractSystem {
     if (this._startPromise) return this._startPromise;
     return this._startPromise = super.startAsync().then(() => {
       this._viewer = new UiFotoshiViewer(this.context, this);
-      const l10n = this.context.systems.l10n!;
-      this._hud = createFotoshiHud(this.context, {
-        t: (key: string) => l10n.t(key),
-        prefs: (key: string, value?: string | null) => {
-          try { if (value === null) localStorage.removeItem(key); else if (value !== undefined) localStorage.setItem(key, value); return localStorage.getItem(key); } catch { return null; }
-        }
-      });
-      this.setVisible(this.context.systems.gfx?.scene?.layers.get(this.id)?.enabled ?? false);
     });
   }
-
-  /**
-   * Keep provider-owned chrome synchronized with the native layer toggle.
-   * @param visible - Native layer enabled state
-   */
-  public setVisible(visible: boolean): void { this._hud?.enabled(this.id, visible); }
 
   /** The one subject whose camera positions are being previewed. */
   public get hoveredPlaceID(): string | null { return this._hoveredPlaceID; }

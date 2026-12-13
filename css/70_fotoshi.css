@@ -7,8 +7,7 @@ li.list-item-photos.list-item-fotoshi.active::after {
     width: 8px;
     background: linear-gradient(180deg, #ffb52b, #ffd400);
 }
-.photoviewer.fotoshi-card,
-.fotoshi-hud {
+.photoviewer.fotoshi-card {
     color-scheme: light;
     --bg-color: #fff; /* ~Bootstrap .bg-body */
     --bg-color-2: #f6f6f6; /* ~Bootstrap .bg-body-tertiary */
@@ -22,8 +21,7 @@ li.list-item-photos.list-item-fotoshi.active::after {
 }
 
 @media (prefers-color-scheme: dark) {
-    .photoviewer.fotoshi-card,
-.fotoshi-hud {
+    .photoviewer.fotoshi-card {
         color-scheme: dark;
         --bg-color: #212529;
         --bg-color-2: #2b3035;
@@ -741,15 +739,14 @@ button.fotoshi-button-link {
 .fotoshi-wrapper .fotoshi-photo-reference-copy { display: flex; align-items: center; gap: 8px; }
 .fotoshi-wrapper .fotoshi-photo-reference-copy code { overflow-wrap: anywhere; min-width: 0; }
 
-.photoviewer.fotoshi-card,
-.fotoshi-hud {
+.photoviewer.fotoshi-card {
     --fotoshi-orange: #F24E1E;
     --fotoshi-photo-selected: #57F21E;
     --fotoshi-label-highlight: #FFD400;
     --fotoshi-overture: #3a7afb;
     /* Fotoshi chrome follows iD's active light/dark UI theme.  The map
        symbology tokens above remain provider-specific; these are only used
-       by the HUD, legend, sidebar thumbnails, and photo card. */
+       by the legend, sidebar thumbnails, and photo card. */
     --fotoshi-ink: var(--text-color);
     --fotoshi-ink-2: var(--passive-text-color);
     --fotoshi-ink-3: var(--muted-text-color);
@@ -763,95 +760,36 @@ button.fotoshi-button-link {
 }
 
 /* Host adapter: Rapid keeps its native shell for other imagery providers. */
-/* ---- floating photo-layer legend ---- */
-
-.fotoshi-hud {
-    pointer-events: none;
-}
-.fotoshi-hud.hide {
-    display: none;
-}
-
-.fotoshi-legend {
-    /* left side of the map, clear of the map-data sidebar and panes on
-       the right; the photo card overlays it while a photo is open */
-    position: absolute;
-    bottom: 40px;
-    left: 10px;
-    width: 304px;
-    padding: 14px 16px;
+/* Legend disclosure in the photo viewer footer. */
+.fotoshi-wrapper .fotoshi-legend {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    background: var(--bg-color-2);
+    gap: 4px;
+    padding: 6px 8px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
-    box-shadow: var(--fotoshi-shadow);
-    font-family: var(--fotoshi-font);
-    pointer-events: auto;
-    z-index: 100;
+    border-radius: 6px;
 }
-/* The photo card occupies the same lower-left workspace.  Hide the legend
-   while it is open so the card has a clean edge and the map attribution stays
-   readable underneath. */
-.over-map:has(.photoviewer.fotoshi-card:not(.hide)) .fotoshi-legend {
-    display: none;
-}
+.fotoshi-wrapper .fotoshi-legend[hidden],
+.fotoshi-wrapper .fotoshi-reviewing-tags .fotoshi-legend { display: none; }
 .fotoshi-legend-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
     font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--fotoshi-ink-3);
-}
-button.fotoshi-legend-info {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    height: 20px;
-    padding: 0;
-    border: none;
-    border-radius: 999px;
-    background: none;
-    color: var(--fotoshi-ink-3);
-    cursor: pointer;
-}
-button.fotoshi-legend-info:hover {
-    background: var(--fotoshi-blush);
+    font-weight: 600;
     color: var(--fotoshi-ink);
 }
+.fotoshi-wrapper button.fotoshi-legend-info {
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    padding: 4px;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--fotoshi-ink);
+}
+.fotoshi-legend-info svg { width: 16px; height: 16px; fill: currentColor; }
+.fotoshi-wrapper button.fotoshi-legend-info:is(:hover, [aria-expanded=true]) {
+    background: var(--bg-color-3);
+}
 
-/* The collapsed key and photo viewer share the same map corner. */
-.fotoshi-legend.collapsed {
-    bottom: var(--fotoshi-corner-gap);
-    left: var(--fotoshi-corner-gap);
-    width: auto;
-    padding: 0;
-    border: none;
-    border-radius: 0;
-}
-.fotoshi-legend.collapsed .fotoshi-legend-title,
-.fotoshi-legend.collapsed .fotoshi-legend-row {
-    display: none;
-}
-.fotoshi-legend.collapsed button.fotoshi-legend-info {
-    width: 36px;
-    height: 36px;
-    border: 1px solid var(--border-color);
-    border-radius: 0;
-    background: var(--bg-color-2);
-    color: #8a6800;
-}
-.fotoshi-legend.collapsed button.fotoshi-legend-info svg { fill: currentColor; }
-.fotoshi-legend.collapsed button.fotoshi-legend-info:is(:hover, :focus-visible) { background: var(--fotoshi-blush); }
-@media (prefers-color-scheme: dark) {
-    .fotoshi-legend.collapsed button.fotoshi-legend-info { color: var(--fotoshi-label-highlight); }
-}
 .fotoshi-legend-row {
     display: flex;
     align-items: center;
@@ -926,8 +864,7 @@ button.fotoshi-sidebar-photo img {
     color: var(--fotoshi-ink-3);
 }
 
-.ideditor .photoviewer.fotoshi-card,
-.fotoshi-hud { left: 0; bottom: 0; grid-template: none; }
+.ideditor .photoviewer.fotoshi-card { left: 0; bottom: 0; grid-template: none; }
 .photoviewer.fotoshi-card > :not(.fotoshi-wrapper) { display: none; }
 .photoviewer.fotoshi-card > .photo-wrapper.fotoshi-wrapper { position: relative; inset: auto; outline: none; overflow: visible; width: 100%; }
 .photoviewer.fotoshi-card button { box-sizing: border-box; }

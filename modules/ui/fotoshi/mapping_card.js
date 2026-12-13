@@ -1,3 +1,4 @@
+import { uiFotoshiLegend } from './legend.js';
 import { mountPhotoOcr, ocrLabels } from '../../fotoshi/ocr.ts';
 
 // Hosted Fotoshi presentation; editor-owned operations are injected by the host.
@@ -115,6 +116,7 @@ export function createFotoshiMappingCard({ t, svgIcon, onEdit, ocrEndpoint }) {
 
       $body.append('div').attr('class', 'fotoshi-reference-ids');
       const $footer = $body.append('div').attr('class', 'fotoshi-viewer-footer');
+      uiFotoshiLegend($footer, $body, context, t);
       // Same report glyph as Fotoshi web; reports are submitted only on the website.
       $footer.append('a')
           .attr('class', 'fotoshi-report hide')

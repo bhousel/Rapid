@@ -35,7 +35,6 @@ export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
     this._enabled = val;
     const scopes = ['fotoshi-existing', 'fotoshi-new'].map(id => this.scene.layers.get(id) as PixiLayerFotoshiScope | undefined);
     if (val && scopes.every(scope => scope && !scope.included)) this.scene.enableLayers(['fotoshi-existing', 'fotoshi-new']);
-    this.context.services.fotoshi?.setVisible(val);
     if (val) this.context.services.fotoshi?.startAsync().then(() => this.gfx.immediateRedraw(this.id));
   }
 

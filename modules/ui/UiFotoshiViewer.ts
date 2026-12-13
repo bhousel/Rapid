@@ -213,6 +213,7 @@ export class UiFotoshiViewer {
     this._evidence = null;
     this._photoTypes = null;
     this._state.photoOcr?.cancel();
+    this._context.container().select('.fotoshi-legend-info[aria-expanded=true]').dispatch('click');
     this._context.container().select('.photoviewer').classed('fotoshi-card', false).classed('fotoshi-expanded', false)
       .select('.fotoshi-wrapper').classed('hide', true);
   }

@@ -8,7 +8,7 @@ they do not own a second editor, network scheduler or spatial index.
 `HostedFotoshiUI.js` composes viewer, filmstrip, attribution, mapping card,
 reference actions and tag review. Both suggestion sources use `tag_panel.js`
 for the same add/check/swap/copy controls. `UiFotoshiViewer.ts` adapts native
-Rapid graph, selection, presets, history and sources. `hud.js` owns the legend.
+Rapid graph, selection, presets, history and sources. `legend.js` owns the viewer legend.
 All mutable state belongs to an instance.
 
 The viewer bridge and core viewer factory are type checked. Components receive

@@ -33,6 +33,15 @@ test('Fotoshi keeps the photo visible during OCR and preserves native multiselec
   }, photoURL);
   const viewer = page.locator('.fotoshi-wrapper');
   await expect(viewer).toBeVisible();
+  const legend = viewer.locator('.fotoshi-legend');
+  const info = viewer.locator('.fotoshi-legend-info');
+  await expect(page.locator('.fotoshi-legend-info + .fotoshi-report')).toHaveCount(1);
+  await expect(legend).toBeHidden();
+  await info.click();
+  await expect(legend.locator('.fotoshi-legend-row')).toHaveCount(4);
+  await expect(legend).toBeVisible();
+  await info.click();
+  await expect(legend).toBeHidden();
   expect(await page.evaluate(() => rapidContext.selectedIDs())).toEqual(selected);
   await expect(viewer.locator('.fotoshi-id-button:visible')).toHaveCount(0);
   await viewer.locator('.fotoshi-tag-panel-open').click();
