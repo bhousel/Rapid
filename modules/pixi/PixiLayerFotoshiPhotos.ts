@@ -112,8 +112,18 @@ export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
         feature.geometry = part;
         this.syncFeatureClasses(feature);
         if (feature.hasClass('hover')) showing.add(place.fid);
+        const nativeStyle = part.type === 'Point' && entity?.type === 'node'
+          ? this.scene.layers.get('osm')?.features.get('osm-' + entity.id)?.style : null;
+        const directional = nativeStyle?.viewfield?.angles?.length && nativeStyle.marker;
         const staleSelection = fotoshiSubjectIsSelected(feature.style, part.type) !== current;
-        if (feature.needsStyle || staleSelection) {
+        if (directional) {
+          if (feature.needsStyle || feature.style?.marker?.color !== color ||
+            feature.style.marker.image !== nativeStyle.marker.image ||
+            feature.style.icon?.image !== nativeStyle.icon?.image ||
+            String(feature.style.viewfield?.angles) !== String(nativeStyle.viewfield?.angles)) {
+            feature.style = { ...nativeStyle, marker: { ...nativeStyle.marker, color } };
+          }
+        } else if (feature.needsStyle || staleSelection || feature.style?.viewfield?.angles?.length) {
           feature.style = fotoshiSubjectStyle(part.type, { osm: !!id, circular: !!(entity?.type === 'node' && graph?.parentWays(entity).length) || viewport.transform.zoom < 17,
             overture: !!place.overture_id, selected: current, icon: preset?.props.icon ?? place.coverageIcon ?? 'maki-marker' });
         }
