@@ -110,10 +110,11 @@ li.list-item-photos.list-item-fotoshi.active::after {
 .fotoshi-ocr-selection { position: absolute; border: 2px solid #ffad92; background: rgba(255,173,146,.12); box-shadow: 0 0 0 2000px rgba(0,0,0,.2); pointer-events: none; }
 .fotoshi-ocr-hint { position: absolute; bottom: 8px; left: 10px; right: 10px; z-index: 8; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; background: rgba(24,24,24,.88); color: white; font-size: 11px; }
 .fotoshi-ocr-hint button { color: #ffbc9e; background: transparent; font-size: 11px; }
+.fotoshi-wrapper { max-height: var(--fotoshi-ocr-height, none); }
 .fotoshi-wrapper .fotoshi-ocr-panel {
     position: relative;
     display: flex;
-    flex: 0 1 min(220px, 45vh);
+    flex: 0 1 min(180px, 45vh);
     flex-direction: column;
     min-height: 0;
     overflow: auto;
@@ -128,7 +129,8 @@ li.list-item-photos.list-item-fotoshi.active::after {
 .fotoshi-ocr-panel:not([hidden]) ~ .fotoshi-body { display: none !important; }
 .fotoshi-ocr-header, .fotoshi-ocr-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .fotoshi-ocr-header { min-height: 28px; padding-right: 32px; }
-.fotoshi-ocr-header strong { font-size: 13px; }
+.fotoshi-ocr-header strong { font-size: 13px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fotoshi-ocr-status:empty { display: none; }
 .fotoshi-ocr-dismiss { position: absolute; top: 5px; right: 5px; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 6px; border-radius: 50%; color: var(--fotoshi-ink); background: var(--bg-color-3); }
 .fotoshi-ocr-dismiss .icon { width: 16px; height: 16px; fill: currentColor; }
 .fotoshi-ocr-status { margin: 6px 0 10px; font-size: 11px; color: var(--fotoshi-ink-2); }
@@ -680,6 +682,7 @@ button.fotoshi-button-link {
 
 .fotoshi-ocr-recovery .fotoshi-ocr-icon-action { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 8px; }
 .fotoshi-ocr-icon-action .icon { width: 16px; height: 16px; fill: currentColor; }
+.fotoshi-ocr-recovery .fotoshi-ocr-retry { width: auto; gap: 4px; }
 .fotoshi-ocr-recovery button:disabled { opacity: .45; }
 
 /* Website reporting stays a quiet, provider-scoped footer action. */

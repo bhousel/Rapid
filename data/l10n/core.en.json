@@ -2428,7 +2428,7 @@
         "error": "Could not read this area. Please try again.",
         "limit": "OCR limit reached. Please try again later.",
         "small": "Select a larger area.",
-        "review": "Check the text before using it.",
+        "review": "check before using.",
         "clipboard": "Select the text and copy it with your keyboard."
       },
       "title": "Fotoshi",

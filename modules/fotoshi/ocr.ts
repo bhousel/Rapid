@@ -32,7 +32,7 @@ export const ocrLabels = {
     format: 'Format Opening Hours', format_failed: 'Could not format opening hours.', undo: 'Undo',
     retry: 'Retry', close: 'Back to photo', empty: 'No readable text. Try a clearer area.',
     error: 'Could not read this area. Please try again.', limit: 'OCR limit reached. Please try again later.',
-    small: 'Select a larger area.', review: 'Check the text before using it.', clipboard: 'Select the text and copy it with your keyboard.'
+    small: 'Select a larger area.', review: 'check before using.', clipboard: 'Select the text and copy it with your keyboard.'
 };
 
 export function mountPhotoOcr(stage: HTMLElement, { getPhoto, endpoint, labels = ocrLabels }: {
@@ -85,12 +85,13 @@ export function mountPhotoOcr(stage: HTMLElement, { getPhoto, endpoint, labels =
     const instruction = el('span', '', hint, labels.select);
     instruction.setAttribute('role', 'status');
     const wholeImage = button(hint, '', labels.whole, () => read([0, 0, 1, 1]));
-    const panel = el('section', 'fotoshi-ocr-panel', stage.parentElement!);
+    const wrapper = stage.parentElement!;
+    const panel = el('section', 'fotoshi-ocr-panel', wrapper);
     stage.after(panel);
     panel.hidden = true;
     panel.setAttribute('aria-label', labels.result);
     const header = el('div', 'fotoshi-ocr-header', panel);
-    const resultTitle = el('strong', '', header, labels.result);
+    const resultTitle = el('strong', '', header, labels.result + ': ' + labels.review);
     const close = button(header, 'fotoshi-ocr-dismiss', '', () => { reset(); toggle.focus(); });
     const closeIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     closeIcon.setAttribute('class', 'icon'); closeIcon.setAttribute('aria-hidden', 'true');
@@ -106,7 +107,7 @@ export function mountPhotoOcr(stage: HTMLElement, { getPhoto, endpoint, labels =
     text.spellcheck = false;
     const actions = el('div', 'fotoshi-ocr-actions', panel);
     const recovery = el('div', 'fotoshi-ocr-recovery', actions);
-    const retry = button(recovery, 'fotoshi-ocr-icon-action', '', open);
+    const retry = button(recovery, 'fotoshi-ocr-icon-action fotoshi-ocr-retry', '', () => open(true));
     const formatting = el('div', 'fotoshi-ocr-formatting', actions);
     const history: { value: string; start: number; end: number }[] = [];
     const format = button(formatting, 'fotoshi-ocr-format', labels.format, () => {
@@ -144,7 +145,7 @@ export function mountPhotoOcr(stage: HTMLElement, { getPhoto, endpoint, labels =
         if (!before) return;
         text.value = before.value;
         text.focus(); text.setSelectionRange(before.start, before.end);
-        status.textContent = labels.review; updateFormatting();
+        status.textContent = ''; updateFormatting();
     });
     function actionIcon(control: HTMLButtonElement, reference: string, label: string) {
         control.setAttribute('aria-label', label); control.setAttribute('title', label);
@@ -154,12 +155,13 @@ export function mountPhotoOcr(stage: HTMLElement, { getPhoto, endpoint, labels =
         use.setAttribute('href', reference); svg.appendChild(use); control.appendChild(svg);
     }
     actionIcon(retry, '#fas-rotate', labels.retry);
+    const retryLabel = el('span', '', retry, labels.retry);
     actionIcon(undo, '#rapid-icon-undo', labels.undo);
     function updateFormatting() {
         format.disabled = Boolean(text.hidden || !text.value.trim());
         changeCase.disabled = Boolean(text.hidden) || text.value.toLocaleLowerCase() === text.value.toLocaleUpperCase();
         format.title = labels.format;
-        undo.disabled = !history.length;
+        undo.disabled = Boolean(text.hidden) || !history.length;
     }
     formatting.addEventListener('mousedown', event => event.preventDefault());
     text.addEventListener('select', updateFormatting);
@@ -180,18 +182,29 @@ export function mountPhotoOcr(stage: HTMLElement, { getPhoto, endpoint, labels =
     copyIcon.appendChild(copyUse); copy.appendChild(copyIcon);
     text.addEventListener('input', () => {
         history.length = 0; // Never let format-undo erase later manual corrections.
-        copy.disabled = !text.value.trim(); status.textContent = labels.review; updateFormatting();
+        copy.disabled = !text.value.trim(); status.textContent = ''; updateFormatting();
     });
 
     function reset() {
         generation++; controller?.abort(); controller = null; active = false; start = null;
         layer.hidden = true; hint.hidden = true; panel.hidden = true; rectangle.hidden = true;
+        wrapper.style.removeProperty('--fotoshi-ocr-height');
         toggle.setAttribute('aria-pressed', 'false');
         stage.classList.remove('fotoshi-ocr-active');
         text.value = ''; history.length = 0; updateFormatting();
     }
-    function open() {
-        reset();
+    function open(retryScan = false) {
+        if (retryScan) {
+            generation++;
+            controller?.abort();
+            controller = null;
+            start = null;
+            rectangle.hidden = true;
+            panel.setAttribute('aria-busy', 'false');
+            status.textContent = labels.select;
+        } else {
+            reset();
+        }
         const image = stage.querySelector<HTMLImageElement>('.fotoshi-image');
         if (!getPhoto() || !image?.naturalWidth) return;
         active = true; layer.hidden = false; hint.hidden = false;
@@ -237,8 +250,12 @@ export function mountPhotoOcr(stage: HTMLElement, { getPhoto, endpoint, labels =
         const request = new AbortController();
         controller = request;
         const deadline = setTimeout(() => request.abort(), OCR_REQUEST_TIMEOUT_MS);
+        if (panel.hidden) {
+            const height = wrapper.getBoundingClientRect().height;
+            if (height > 0) wrapper.style.setProperty('--fotoshi-ocr-height', height + 'px');
+        }
         layer.hidden = true; hint.hidden = true; panel.hidden = false;
-        text.hidden = true; copy.disabled = true;
+        text.hidden = true; copy.disabled = true; updateFormatting();
         status.textContent = labels.loading; panel.setAttribute('aria-busy', 'true');
         try {
             const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ photo_id: oid, box }), signal: request.signal });
@@ -249,7 +266,7 @@ export function mountPhotoOcr(stage: HTMLElement, { getPhoto, endpoint, labels =
             if (typeof result.text !== 'string') throw new Error('Invalid OCR response');
             text.value = result.text; text.hidden = !result.text; copy.disabled = !result.text;
             history.length = 0; text.setSelectionRange(0, 0); updateFormatting();
-            status.textContent = result.text ? labels.review : labels.empty;
+            status.textContent = result.text ? '' : labels.empty;
             if (result.text) text.focus();
         } catch {
             // Closing/changing photos increments generation before aborting.
@@ -271,7 +288,8 @@ export function mountPhotoOcr(stage: HTMLElement, { getPhoto, endpoint, labels =
         }
         instruction.textContent = labels.select;
         wholeImage.textContent = labels.whole;
-        resultTitle.textContent = labels.result;
+        resultTitle.textContent = labels.result + ': ' + labels.review;
+        retryLabel.textContent = labels.retry;
         panel.setAttribute('aria-label', labels.result);
         text.setAttribute('aria-label', labels.result);
         format.textContent = labels.format;

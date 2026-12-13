@@ -40,6 +40,7 @@ test('Fotoshi keeps the photo visible during OCR and preserves native multiselec
   await expect(viewer.locator('.fotoshi-tag-evidence-toggle')).toBeVisible();
   await viewer.locator('.fotoshi-tag-panel-back').click();
   await page.waitForFunction(() => document.querySelector('.fotoshi-image')?.naturalWidth > 0);
+  const initialHeight = (await viewer.boundingBox()).height;
   await viewer.locator('.fotoshi-ocr-toggle').click();
   await viewer.locator('.fotoshi-ocr-hint button').click();
   const panel = viewer.locator('.fotoshi-ocr-panel');
@@ -47,6 +48,20 @@ test('Fotoshi keeps the photo visible during OCR and preserves native multiselec
   await panel.getByRole('button', { name: 'Change letter case' }).click();
   await expect(panel.locator('textarea')).toHaveValue('MONDAY-FRIDAY 9AM-5PM');
   await panel.locator('.fotoshi-ocr-undo').click();
+  await expect(panel.locator('textarea')).toHaveValue('Monday-Friday 9am-5pm');
+  expect((await viewer.boundingBox()).height).toBeLessThanOrEqual(initialHeight + 1);
+  await expect(panel.locator('.fotoshi-ocr-header strong')).toHaveText('Text from photo: check before using.');
+  await panel.locator('.fotoshi-ocr-retry').click();
+  await expect(panel).toBeVisible();
+  const crop = await viewer.locator('.fotoshi-ocr-layer').boundingBox();
+  const centerX = crop.x + crop.width / 2;
+  const centerY = crop.y + crop.height / 2;
+  const rescanned = page.waitForRequest('https://editors.fotoshi.com/rapid/ocr');
+  await page.mouse.move(centerX - 12, centerY - 12);
+  await page.mouse.down();
+  await page.mouse.move(centerX + 12, centerY + 12);
+  await page.mouse.up();
+  expect((await rescanned).postDataJSON().box).not.toEqual([0, 0, 1, 1]);
   await expect(panel.locator('textarea')).toHaveValue('Monday-Friday 9am-5pm');
   const stage = await viewer.locator('.fotoshi-stage').boundingBox();
   expect((await panel.boundingBox()).y).toBeGreaterThanOrEqual(stage.y + stage.height - 1);
