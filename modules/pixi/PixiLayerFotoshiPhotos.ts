@@ -72,6 +72,7 @@ export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
     const service = this.context.services.fotoshi!;
     const parent = this._spatialContainer('streetview', this.id);
     const ordinary = this._childContainer(parent, 'photos', 0);
+    const coverage = this._spatialContainer('basemap', this.id);
     const places = this._gatherIn(extents, extent => service.getPlaces(extent));
     const selectedPlace = photos.currPhotoLayerID === this.id && photos.currPhotoID ? service.getImage(photos.currPhotoID)?.props.placeID : null;
     const activePlace = selectedPlace ?? service.hoveredPlaceID;
@@ -99,6 +100,7 @@ export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
       for (let i = 0; i < parts.length; i++) {
         const part = parts[i];
         if (!part.type) continue;
+        const container = part.type === 'Point' ? ordinary : coverage;
         const featureID = this.id + '-place-' + place.fid + '-' + i;
         let feature = this.features.get(featureID);
         if (feature && feature.type !== part.type) { feature.destroy(); feature = undefined; }
@@ -115,9 +117,9 @@ export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
           feature.style = fotoshiSubjectStyle(part.type, { osm: !!id, circular: !!(entity?.type === 'node' && graph?.parentWays(entity).length) || viewport.transform.zoom < 17,
             overture: !!place.overture_id, selected: current, icon: preset?.props.icon ?? place.coverageIcon ?? 'maki-marker' });
         }
-        this.updateFeature(feature, frame, viewport, ordinary);
+        this.updateFeature(feature, frame, viewport, container);
         this.retainFeature(feature, frame);
-        this._renderOutline(frame, viewport, featureID, marker, part, ordinary, color);
+        this._renderOutline(frame, viewport, featureID, marker, part, container, color);
       }
     }
     return showing;
