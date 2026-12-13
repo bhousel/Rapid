@@ -110,8 +110,14 @@ export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
         }
         feature.data = marker;
         feature.geometry = part;
-        this.syncFeatureClasses(feature);
-        if (feature.hasClass('hover')) showing.add(place.fid);
+        const hovered = this.scene.getClasses(marker.dataID).has('hover');
+        if (part.type === 'Point') {
+          if (hovered || current) feature.setClass('select');
+          else feature.unsetClass('select');
+        } else {
+          this.syncFeatureClasses(feature);
+        }
+        if (hovered) showing.add(place.fid);
         const nativeStyle = part.type === 'Point' && entity?.type === 'node'
           ? this.scene.layers.get('osm')?.features.get('osm-' + entity.id)?.style : null;
         const directional = nativeStyle?.viewfield?.angles?.length && nativeStyle.marker;
