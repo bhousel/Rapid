@@ -1,6 +1,7 @@
 import { AbstractBehavior } from './AbstractBehavior.ts';
 import { MapInteractionBehavior } from './MapInteractionBehavior.ts';
 import { GeoJSONData, MarkerData, OsmEntity, OsmNode, OsmWay } from '../data/index.ts';
+import type { FotoshiPlaceProps } from '../services/FotoshiService.ts';
 import { actionAddMidpoint } from '../actions/add_midpoint.ts';
 import { projWorldToWgs84, vecLength, vecProject } from '@rapid-sdk/math';
 import { utilDetect } from '../util/detect.ts';
@@ -369,6 +370,14 @@ export class SelectBehavior extends AbstractBehavior {
       data = graph.hasEntity(wayID);
     }
 
+    if (layerID === 'fotoshi' && data instanceof MarkerData && data.props.spatialID === 'fotoshi-places') {
+      const place = (data as MarkerData<FotoshiPlaceProps>).props.source;
+      void context.services.fotoshi?.selectPlaceAsync(data.id);
+      const entity = place.osm_type && place.osm_id && graph.hasEntity(place.osm_type[0] + place.osm_id);
+      if (!entity) return;
+      data = entity;
+    }
+
     // Clicked on nothing, or an edit block polygon..
     if (!data || data.type === 'block') {
       if (context.mode?.id !== 'browse' && !this._multiSelection.size && !isMultiselect) {
@@ -378,11 +387,7 @@ export class SelectBehavior extends AbstractBehavior {
 
     // Clicked on a photo..
     } else if (photos && data.type === 'photo') {
-      if (layerID === 'fotoshi' && data instanceof MarkerData && data.props.spatialID === 'fotoshi-places') {
-        void context.services.fotoshi?.selectPlaceAsync(data.id);
-      } else {
-        photos.selectPhoto(layerID, data.id);   // the photo's own ID, not its data ID
-      }
+      photos.selectPhoto(layerID, data.id);   // the photo's own ID, not its data ID
       return;
 
     // Clicked a selectable feature..
