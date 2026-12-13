@@ -85,6 +85,10 @@ test('Fotoshi keeps the photo visible during OCR and preserves native multiselec
   await panel.locator('.fotoshi-ocr-undo').click();
   await expect(panel.locator('textarea')).toHaveValue('Monday-Friday 9am-5pm');
   const text = panel.locator('textarea');
+  const close = panel.locator('.fotoshi-ocr-dismiss');
+  const closeBox = await close.boundingBox();
+  expect(closeBox.height).toBe(24);
+  expect((await text.boundingBox()).y - closeBox.y - closeBox.height).toBeGreaterThanOrEqual(6);
   const uncertainHours = '2ª a 6ª das 9h às 18h, exceto feriados';
   await text.fill(uncertainHours);
   await panel.locator('.fotoshi-ocr-format').click();
