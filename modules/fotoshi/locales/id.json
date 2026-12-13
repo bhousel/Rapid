@@ -132,7 +132,8 @@
     "suggestions": {
       "title": "Kemungkinan tag dari Fotoshi",
       "button": "Tag Fotoshi",
-      "guidance": "Saran eksperimental tanpa jaminan akurasi. Tambahkan tag hanya jika dapat dikonfirmasi dari foto.",
+      "guidance": "Saran eksperimental. Perbarui tag berdasarkan foto.",
+      "opening_hours": "Jam buka",
       "view_photo": "Lihat foto pendukung",
       "missing_steps": "Kemungkinan langkah yang hilang",
       "check_step_segment": "Periksa fotonya dan beri tag ulang hanya pada bagian yang terdapat tangga.",

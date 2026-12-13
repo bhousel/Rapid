@@ -22,7 +22,7 @@ test('Fotoshi keeps the photo visible during OCR and preserves native multiselec
     const place = {
       fid: 'fixture-feature', loc: node.loc, osm_type: 'n', osm_id: node.id.slice(1),
       images: [{ oid: 'fixture-photo', display_url: photoURL }],
-      tags_suggested: [{ key: 'outdoor_seating', value: 'yes', mapping_version: 'fpi_osm_attributes_v2',
+      tags_suggested: [{ key: 'outdoor_seating', value: 'yes', label: 'Possible outdoor seating', mapping_version: 'fpi_osm_attributes_v2',
         evidence: [{ photo_id: 'fixture-photo', text: 'Outdoor tables' }] }]
     };
     await context.services.fotoshi.startAsync();
@@ -46,7 +46,11 @@ test('Fotoshi keeps the photo visible during OCR and preserves native multiselec
   await expect(legend).toBeHidden();
   expect(await page.evaluate(() => rapidContext.selectedIDs())).toEqual(selected);
   await expect(viewer.locator('.fotoshi-id-button:visible')).toHaveCount(0);
-  await viewer.locator('.fotoshi-tag-panel-open').click();
+  const suggestions = viewer.locator('.fotoshi-tag-panel-open');
+  expect((await viewer.locator('.fotoshi-report').boundingBox()).x).toBeLessThan((await suggestions.boundingBox()).x);
+  await suggestions.click();
+  await expect(viewer.locator('.fotoshi-tag-label')).toHaveText('Outdoor seating');
+  await expect(viewer.locator('.fotoshi-tag-guidance')).toHaveText('Experimental suggestions. Use photo evidence to update tags.');
   await expect(viewer.locator('.fotoshi-tag-card .fotoshi-tag-action:visible')).toHaveCount(0);
   await expect(viewer.locator('.fotoshi-tag-evidence-toggle')).toBeVisible();
   await viewer.locator('.fotoshi-tag-panel-back').click();

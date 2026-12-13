@@ -132,7 +132,8 @@
     "suggestions": {
       "title": "Możliwe tagi z Fotoshi",
       "button": "Tagi Fotoshi",
-      "guidance": "Sugestie eksperymentalne, bez gwarancji poprawności. Dodawaj tylko tagi potwierdzone przez zdjęcie.",
+      "guidance": "Sugestie eksperymentalne. Aktualizuj tagi na podstawie zdjęć.",
+      "opening_hours": "Godziny otwarcia",
       "view_photo": "Zobacz zdjęcie uzupełniające",
       "missing_steps": "Możliwe brakujące kroki",
       "check_step_segment": "Sprawdź zdjęcie i oznacz ponownie tylko fragment ze schodami.",

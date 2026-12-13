@@ -132,7 +132,8 @@
     "suggestions": {
       "title": "Possíveis tags de Fotoshi",
       "button": "Etiquetas do Fotoshi",
-      "guidance": "Sugestões experimentais, sem garantia de exatidão. Adicione etiquetas apenas quando a foto as confirmar.",
+      "guidance": "Sugestões experimentais. Atualize as etiquetas com base nas fotos.",
+      "opening_hours": "Horário de funcionamento",
       "view_photo": "Ver foto de apoio",
       "missing_steps": "Possíveis etapas em falta",
       "check_step_segment": "Verifique a foto e volte a marcar apenas o troço com escadas.",

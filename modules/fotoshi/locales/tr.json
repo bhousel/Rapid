@@ -132,7 +132,8 @@
     "suggestions": {
       "title": "Fotoshi'den olası etiketler",
       "button": "Fotoshi etiketleri",
-      "guidance": "Bunlar deneysel önerilerdir. Doğruluk garanti edilmez. Yalnızca fotoğrafla doğrulayabildiğiniz etiketleri ekleyin.",
+      "guidance": "Deneysel öneriler. Etiketleri fotoğraflara göre güncelleyin.",
+      "opening_hours": "Çalışma saatleri",
       "view_photo": "Destekleyici fotoğrafı görüntüle",
       "missing_steps": "Olası eksik adımlar",
       "check_step_segment": "Fotoğrafı kontrol edin ve yalnızca merdivenli bölümü yeniden etiketleyin.",

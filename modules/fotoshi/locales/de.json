@@ -132,7 +132,8 @@
     "suggestions": {
       "title": "Mögliche Tags von Fotoshi",
       "button": "Fotoshi-Tags",
-      "guidance": "Experimentelle Vorschläge ohne Gewähr. Füge Tags nur hinzu, wenn sie auf einem Foto nachvollziehbar sind.",
+      "guidance": "Experimentelle Vorschläge. Tags anhand von Fotos ändern.",
+      "opening_hours": "Öffnungszeiten",
       "view_photo": "Begleitfoto anzeigen",
       "missing_steps": "Mögliche fehlende Schritte",
       "check_step_segment": "Überprüfen Sie das Foto und markieren Sie nur den Abschnitt mit Treppen neu.",

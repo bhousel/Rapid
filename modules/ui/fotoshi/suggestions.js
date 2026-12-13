@@ -7,7 +7,13 @@ export function createFotoshiSuggestions({ t, uiFotoshiTagPanel }) {
       uiFotoshiTagPanel($selection, {
           source: 'suggestions', placeKey: place.placeKey,
           title: t('fotoshi.suggestions.title'), buttonLabel: t('fotoshi.suggestions.button'),
-          guidance: t('fotoshi.suggestions.guidance'), items: fotoshiSuggestedTags(place, entity).map(item => ({ ...item, review_only: true })),
+          guidance: t('fotoshi.suggestions.guidance'),
+          items: fotoshiSuggestedTags(place, entity).map(item => ({
+              ...item, review_only: true,
+              label: item.key === 'opening_hours'
+                  ? t('fotoshi.suggestions.opening_hours')
+                  : item.label?.replace(/^Possible\s+(.)/i, (_, first) => first.toUpperCase())
+          })),
           entity, showEvidence, onExit
       });
   }

@@ -132,7 +132,8 @@
     "suggestions": {
       "title": "Balises possibles de Fotoshi",
       "button": "Tags Fotoshi",
-      "guidance": "Suggestions expérimentales, sans garantie d’exactitude. Ajoutez un tag seulement si la photo le confirme.",
+      "guidance": "Suggestions expérimentales. Modifiez les tags d’après les photos.",
+      "opening_hours": "Horaires d’ouverture",
       "view_photo": "Voir photo à l'appui",
       "missing_steps": "Étapes manquantes possibles",
       "check_step_segment": "Vérifiez la photo et repérez uniquement la section avec des escaliers.",

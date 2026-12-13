@@ -132,7 +132,8 @@
     "suggestions": {
       "title": "Fotoshi 中可能的标签",
       "button": "Fotoshi 标签",
-      "guidance": "这些是实验性建议，不保证准确。请仅在照片可以证实时添加标签。",
+      "guidance": "实验性建议。请根据照片证据更新标签。",
+      "opening_hours": "营业时间",
       "view_photo": "查看支持照片",
       "missing_steps": "可能缺少的步骤",
       "check_step_segment": "检查照片并仅重新标记有楼梯的部分。",

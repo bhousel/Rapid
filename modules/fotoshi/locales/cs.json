@@ -132,7 +132,8 @@
     "suggestions": {
       "title": "Možné značky ze Fotoshi",
       "button": "Značky Fotoshi",
-      "guidance": "Experimentální návrhy bez záruky správnosti. Přidávejte pouze značky doložené fotografií.",
+      "guidance": "Experimentální návrhy. Upravujte značky podle fotek.",
+      "opening_hours": "Otevírací doba",
       "view_photo": "Zobrazit podpůrnou fotografii",
       "missing_steps": "Možné chybějící kroky",
       "check_step_segment": "Zkontrolujte fotku a znovu označte pouze část se schody.",

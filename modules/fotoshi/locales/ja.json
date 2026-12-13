@@ -132,7 +132,8 @@
     "suggestions": {
       "title": "Fotoshi のタグの可能性があります",
       "button": "Fotoshiのタグ",
-      "guidance": "試験的な提案です。正確さは保証されません。写真で確認できる場合にのみタグを追加してください。",
+      "guidance": "試験的な提案です。写真を根拠にタグを更新してください。",
+      "opening_hours": "営業時間",
       "view_photo": "サポート写真を見る",
       "missing_steps": "手順が欠落している可能性があります",
       "check_step_segment": "写真を確認し、階段のある部分のみタグを付け直します。",

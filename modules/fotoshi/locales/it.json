@@ -132,7 +132,8 @@
     "suggestions": {
       "title": "Possibili tag da Fotoshi",
       "button": "Tag Fotoshi",
-      "guidance": "Suggerimenti sperimentali, senza garanzia di accuratezza. Aggiungi tag solo se la foto li conferma.",
+      "guidance": "Suggerimenti sperimentali. Aggiorna i tag in base alle foto.",
+      "opening_hours": "Orari di apertura",
       "view_photo": "Visualizza la foto di supporto",
       "missing_steps": "Possibili passaggi mancanti",
       "check_step_segment": "Controlla la foto e tagga solo la sezione con le scale.",

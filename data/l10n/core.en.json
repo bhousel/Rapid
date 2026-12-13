@@ -2543,7 +2543,8 @@
       "suggestions": {
         "title": "Possible tags from Fotoshi",
         "button": "Fotoshi tags",
-        "guidance": "Experimental suggestions. Confidence is not guaranteed. Add tags only when supported by photo evidence.",
+        "guidance": "Experimental suggestions. Use photo evidence to update tags.",
+        "opening_hours": "Opening hours",
         "view_photo": "View supporting photo",
         "evidence": "Photo {n}: {text}",
         "annotation": "Added a possible tag from Fotoshi"

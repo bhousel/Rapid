@@ -96,7 +96,7 @@ export function createFotoshiTagPanel({ t, svgIcon }) {
       const $body = $root.select('.fotoshi-tag-panel-body').attr('aria-label', title);
       $root.select('.fotoshi-tag-panel-open').attr('title', title).attr('aria-expanded', $root.attr('data-open')).select('span').text(buttonLabel || title);
       $body.select('.fotoshi-tag-panel-back span').text(title);
-      $body.select('.fotoshi-tag-guidance').text(guidance);
+      $body.select('.fotoshi-tag-guidance').attr('title', source === 'suggestions' ? guidance : null).text(guidance);
       function show(open) {
           onExit?.();
           if (open) {

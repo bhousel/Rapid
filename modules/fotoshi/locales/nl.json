@@ -132,7 +132,8 @@
     "suggestions": {
       "title": "Mogelijke tags van Fotoshi",
       "button": "Fotoshi-tags",
-      "guidance": "Experimentele suggesties, zonder garantie op juistheid. Voeg alleen tags toe die je op de foto kunt controleren.",
+      "guidance": "Experimentele suggesties. Pas tags aan op basis van foto’s.",
+      "opening_hours": "Openingstijden",
       "view_photo": "Bekijk ondersteunende foto",
       "missing_steps": "Mogelijk ontbrekende stappen",
       "check_step_segment": "Controleer de foto en tag alleen het gedeelte met trappen opnieuw.",

@@ -132,7 +132,8 @@
     "suggestions": {
       "title": "Posibles etiquetas de Fotoshi",
       "button": "Etiquetas de Fotoshi",
-      "guidance": "Sugerencias experimentales. No se garantiza su exactitud. Añade etiquetas solo si la foto las respalda.",
+      "guidance": "Sugerencias experimentales. Actualiza las etiquetas según las fotos.",
+      "opening_hours": "Horario de apertura",
       "view_photo": "Ver la foto de referencia",
       "missing_steps": "Posibles escaleras sin cartografiar",
       "check_step_segment": "Revisa la foto y cambia las etiquetas solo en el tramo con escaleras.",
