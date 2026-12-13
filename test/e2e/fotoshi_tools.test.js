@@ -37,7 +37,9 @@ test('Fotoshi keeps the photo visible during OCR and preserves native multiselec
   const info = viewer.locator('.fotoshi-legend-info');
   await expect(page.locator('.fotoshi-legend-info + .fotoshi-report')).toHaveCount(1);
   await expect(legend).toBeHidden();
+  const legendClosedHeight = (await viewer.boundingBox()).height;
   await info.click();
+  expect((await viewer.boundingBox()).height).toBe(legendClosedHeight);
   await expect(legend.locator('.fotoshi-legend-row')).toHaveCount(4);
   await expect(legend).toBeVisible();
   await info.click();

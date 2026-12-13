@@ -1,3 +1,5 @@
+import { select as d3_select } from 'd3-selection';
+
 // Legend swatches are scaled copies of the marks drawn by
 // svg/fotoshi_places.js with the `.layer-fotoshi` styles in
 // css/60_photos.css. Keep them in step when the map symbology changes.
@@ -49,7 +51,8 @@ export function uiFotoshiLegend(footer, body, context, t) {
         .attr('title', t('fotoshi.hud.legend_show'))
         .attr('aria-label', t('fotoshi.hud.legend_show'))
         .html('<svg viewBox="0 0 20 20" aria-hidden="true"><use href="#rapid-icon-info"/></svg>');
-    const legend = body.append('div').attr('class', 'fotoshi-legend').property('hidden', true);
+    const wrapper = d3_select(body.node().parentNode);
+    const legend = wrapper.append('div').attr('class', 'fotoshi-legend').property('hidden', true);
     legend.append('div').attr('class', 'fotoshi-legend-header');
     const rows = legend.selectAll('.fotoshi-legend-row')
         .data(['capture', 'osm', 'fotoshi', 'overture']).enter()
@@ -63,6 +66,8 @@ export function uiFotoshiLegend(footer, body, context, t) {
         info.attr('aria-expanded', String(open)).attr('title', label).attr('aria-label', label);
         legend.property('hidden', !open);
         if (!open) return;
+        const bottom = wrapper.node().getBoundingClientRect().bottom - footer.node().getBoundingClientRect().top;
+        legend.style('--fotoshi-legend-bottom', (bottom + 4) + 'px');
         const wireframe = context.container().classed('fill-wireframe');
         legend.select('.fotoshi-legend-header').text(t('fotoshi.hud.layer'));
         rows.select('.fotoshi-legend-swatch').html(kind => swatch(kind, wireframe));

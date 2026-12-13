@@ -73,6 +73,7 @@ li.list-item-photos.list-item-fotoshi.active::after {
     height: min(62vh, 580px);
 }
 .photo-wrapper.fotoshi-wrapper:not(.hide) {
+    position: relative;
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
@@ -762,15 +763,23 @@ button.fotoshi-button-link {
 /* Host adapter: Rapid keeps its native shell for other imagery providers. */
 /* Legend disclosure in the photo viewer footer. */
 .fotoshi-wrapper .fotoshi-legend {
+    position: absolute;
+    inset-inline: 8px;
+    bottom: var(--fotoshi-legend-bottom, 40px);
+    max-height: calc(100% - var(--fotoshi-legend-bottom, 40px) - 4px);
+    overflow: auto;
+    z-index: 8;
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 6px 8px;
+    padding: 8px;
     border: 1px solid var(--border-color);
     border-radius: 6px;
+    background: var(--bg-color-2);
+    box-sizing: border-box;
 }
 .fotoshi-wrapper .fotoshi-legend[hidden],
-.fotoshi-wrapper .fotoshi-reviewing-tags .fotoshi-legend { display: none; }
+.fotoshi-wrapper:has(.fotoshi-reviewing-tags, .fotoshi-ocr-panel:not([hidden])) .fotoshi-legend { display: none; }
 .fotoshi-legend-header {
     font-size: 11px;
     font-weight: 600;
@@ -783,10 +792,12 @@ button.fotoshi-button-link {
     padding: 4px;
     border-radius: 4px;
     background: transparent;
-    color: var(--fotoshi-ink);
+    color: inherit;
+    opacity: .65;
 }
 .fotoshi-legend-info svg { width: 16px; height: 16px; fill: currentColor; }
-.fotoshi-wrapper button.fotoshi-legend-info:is(:hover, [aria-expanded=true]) {
+.fotoshi-wrapper button.fotoshi-legend-info:is(:hover, :focus-visible, [aria-expanded=true]) {
+    opacity: 1;
     background: var(--bg-color-3);
 }
 
