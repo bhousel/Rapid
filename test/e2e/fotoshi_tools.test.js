@@ -91,9 +91,11 @@ test('Fotoshi keeps the photo visible during OCR and preserves native multiselec
   expect((await text.boundingBox()).y - closeBox.y - closeBox.height).toBeGreaterThanOrEqual(6);
   const uncertainHours = '2ª a 6ª das 9h às 18h, exceto feriados';
   await text.fill(uncertainHours);
+  const beforeFailure = await text.boundingBox();
   await panel.locator('.fotoshi-ocr-format').click();
   await expect(text).toHaveValue(uncertainHours);
   await expect(panel.getByRole('status')).toHaveText('Could not format opening hours.');
+  expect(await text.boundingBox()).toEqual(beforeFailure);
   expect((await panel.boundingBox()).height).toBeLessThanOrEqual(165);
   await text.fill('2ª a 6ª das 9h às 18h');
   await panel.locator('.fotoshi-ocr-format').click();

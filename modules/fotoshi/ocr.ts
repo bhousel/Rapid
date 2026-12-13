@@ -100,7 +100,7 @@ export function mountPhotoOcr(stage: HTMLElement, { getPhoto, endpoint, labels =
     closeIcon.appendChild(closeUse); close.appendChild(closeIcon);
     close.setAttribute('aria-label', labels.close);
     close.setAttribute('title', labels.close);
-    const status = el('p', 'fotoshi-ocr-status', panel);
+    const status = el('p', 'fotoshi-ocr-status', header);
     status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
     const text = el('textarea', 'fotoshi-ocr-text', panel);
     text.setAttribute('aria-label', labels.result); text.setAttribute('dir', 'auto');
