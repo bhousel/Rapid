@@ -112,6 +112,8 @@ export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
         feature.geometry = part;
         const hovered = this.scene.getClasses(marker.dataID).has('hover');
         if (part.type === 'Point') {
+          if (hovered) feature.setClass('hover');
+          else feature.unsetClass('hover');
           if (hovered || current) feature.setClass('select');
           else feature.unsetClass('select');
         } else {
@@ -120,9 +122,8 @@ export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
         if (hovered) showing.add(place.fid);
         const nativeStyle = part.type === 'Point' && entity?.type === 'node'
           ? this.scene.layers.get('osm')?.features.get('osm-' + entity.id)?.style : null;
-        const directional = nativeStyle?.viewfield?.angles?.length && nativeStyle.marker;
         const staleSelection = fotoshiSubjectIsSelected(feature.style, part.type) !== current;
-        if (directional) {
+        if (nativeStyle?.marker) {
           if (feature.needsStyle || feature.style?.marker?.color !== color ||
             feature.style.marker.image !== nativeStyle.marker.image ||
             feature.style.icon?.image !== nativeStyle.icon?.image ||
