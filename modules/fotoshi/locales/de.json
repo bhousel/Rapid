@@ -9,6 +9,7 @@
       "copy": "Text kopieren",
       "copied": "Kopiert",
       "retry": "Wiederholen",
+      "change_case": "Groß- und Kleinschreibung ändern",
       "format": "Öffnungszeiten formatieren",
       "format_failed": "Die Öffnungszeiten konnten nicht formatiert werden.",
       "close": "Zurück zum Foto",

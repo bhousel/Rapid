@@ -9,6 +9,7 @@
       "copy": "复制文本",
       "copied": "已复制",
       "retry": "重试",
+      "change_case": "切换大小写",
       "format": "格式化营业时间",
       "format_failed": "无法格式化营业时间。",
       "close": "返回照片",

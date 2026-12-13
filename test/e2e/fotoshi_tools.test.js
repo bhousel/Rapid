@@ -44,6 +44,10 @@ test('Fotoshi keeps the photo visible during OCR and preserves native multiselec
   await viewer.locator('.fotoshi-ocr-hint button').click();
   const panel = viewer.locator('.fotoshi-ocr-panel');
   await expect(panel.locator('textarea')).toHaveValue('Monday-Friday 9am-5pm');
+  await panel.getByRole('button', { name: 'Change letter case' }).click();
+  await expect(panel.locator('textarea')).toHaveValue('MONDAY-FRIDAY 9AM-5PM');
+  await panel.locator('.fotoshi-ocr-undo').click();
+  await expect(panel.locator('textarea')).toHaveValue('Monday-Friday 9am-5pm');
   const stage = await viewer.locator('.fotoshi-stage').boundingBox();
   expect((await panel.boundingBox()).y).toBeGreaterThanOrEqual(stage.y + stage.height - 1);
   await panel.locator('.fotoshi-ocr-format').click();

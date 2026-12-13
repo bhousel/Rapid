@@ -9,6 +9,7 @@
       "copy": "Copiar texto",
       "copied": "Copiado",
       "retry": "Tentar novamente",
+      "change_case": "Alterar maiúsculas e minúsculas",
       "format": "Formatar o horário de funcionamento",
       "format_failed": "Não foi possível formatar o horário de funcionamento.",
       "close": "Voltar à foto",

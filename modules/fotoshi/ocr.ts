@@ -28,6 +28,7 @@ export function selectionBox(start: ScreenPoint, end: ScreenPoint, photo: PhotoR
 export const ocrLabels = {
     read: 'Extract text', select: 'Drag a box around the text', whole: 'Read whole photo',
     loading: 'Reading text…', result: 'Text from photo', copy: 'Copy text', copied: 'Copied',
+    change_case: 'Change letter case',
     format: 'Format Opening Hours', format_failed: 'Could not format opening hours.', undo: 'Undo',
     retry: 'Retry', close: 'Back to photo', empty: 'No readable text. Try a clearer area.',
     error: 'Could not read this area. Please try again.', limit: 'OCR limit reached. Please try again later.',
@@ -114,16 +115,30 @@ export function mountPhotoOcr(stage: HTMLElement, { getPhoto, endpoint, labels =
         const selected = end > start;
         const result = formatOpeningHoursText(selected ? text.value.slice(start, end) : text.value);
         if ('error' in result) { status.textContent = labels.format_failed; return; }
+        replaceText(result.value, start, end);
+    });
+    const changeCase = button(formatting, 'fotoshi-ocr-case', 'Aa', () => {
+        const { selectionStart: start, selectionEnd: end } = text;
+        const value = end > start ? text.value.slice(start, end) : text.value;
+        const upper = value.toLocaleUpperCase();
+        const lower = value.toLocaleLowerCase();
+        const capitalized = lower.replace(/(?<![\p{L}\p{M}])\p{L}/gu, letter => letter.toLocaleUpperCase());
+        replaceText(value === upper ? lower : value === lower ? capitalized : upper, start, end);
+    });
+    changeCase.setAttribute('aria-label', labels.change_case);
+    changeCase.title = labels.change_case;
+
+    function replaceText(value: string, start: number, end: number) {
         const before = { value: text.value, start, end };
-        if (selected) text.setRangeText(result.value, start, end, 'select');
-        else { text.value = result.value; text.setSelectionRange(0, 0); }
+        if (end > start) text.setRangeText(value, start, end, 'select');
+        else { text.value = value; text.setSelectionRange(0, 0); }
         if (before.value !== text.value) {
             history.push(before);
             if (history.length > 20) history.shift();
         }
         status.textContent = '';
         text.focus(); updateFormatting();
-    });
+    }
     const undo = button(recovery, 'fotoshi-ocr-undo fotoshi-ocr-icon-action', '', () => {
         const before = history.pop();
         if (!before) return;
@@ -142,6 +157,7 @@ export function mountPhotoOcr(stage: HTMLElement, { getPhoto, endpoint, labels =
     actionIcon(undo, '#rapid-icon-undo', labels.undo);
     function updateFormatting() {
         format.disabled = Boolean(text.hidden || !text.value.trim());
+        changeCase.disabled = Boolean(text.hidden) || text.value.toLocaleLowerCase() === text.value.toLocaleUpperCase();
         format.title = labels.format;
         undo.disabled = !history.length;
     }
@@ -259,6 +275,8 @@ export function mountPhotoOcr(stage: HTMLElement, { getPhoto, endpoint, labels =
         panel.setAttribute('aria-label', labels.result);
         text.setAttribute('aria-label', labels.result);
         format.textContent = labels.format;
+        changeCase.setAttribute('aria-label', labels.change_case);
+        changeCase.title = labels.change_case;
         updateFormatting();
     }
     return { reset, updateLabels, cancel: () => { if (!active) return false; reset(); toggle.focus(); return true; } };

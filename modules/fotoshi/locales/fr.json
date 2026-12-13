@@ -9,6 +9,7 @@
       "copy": "Copier le texte",
       "copied": "Copié",
       "retry": "Réessayer",
+      "change_case": "Changer la casse",
       "format": "Formater les horaires d’ouverture",
       "format_failed": "Impossible de formater les heures d'ouverture.",
       "close": "Retour à la photo",

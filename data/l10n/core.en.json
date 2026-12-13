@@ -2420,6 +2420,7 @@
         "copy": "Copy text",
         "copied": "Copied",
         "retry": "Retry",
+        "change_case": "Change letter case",
         "format": "Format Opening Hours",
         "format_failed": "Could not format opening hours.",
         "close": "Back to photo",
