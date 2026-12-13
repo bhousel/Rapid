@@ -114,7 +114,7 @@ export class PixiLayerFotoshiPhotos extends AbstractPixiLayer {
         if (part.type === 'Point') {
           if (hovered) feature.setClass('hover');
           else feature.unsetClass('hover');
-          if (hovered || current) feature.setClass('select');
+          if (current || (!selectedPlace && hovered)) feature.setClass('select');
           else feature.unsetClass('select');
         } else {
           this.syncFeatureClasses(feature);

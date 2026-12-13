@@ -87,5 +87,32 @@ describe('FotoshiService', () => {
     expect(selectPhoto.mock.calls).toEqual([['fotoshi', 'photo-second']]);
   });
 
+  it('keeps a gallery when its feature remains selected and closes it when selection moves away', () => {
+    const hideViewer = mock();
+    context.systems.photos = { currPhotoLayerID: 'fotoshi', currPhotoID: 'photo-a', hideViewer };
+    service.cachePlace({ ...place(), osm_type: 'n', osm_id: '123' }, true);
+    service.nativeSelectionChanged(['n123', 'w456']);
+    expect(hideViewer).not.toHaveBeenCalled();
+    service.nativeSelectionChanged(['w456']);
+    expect(hideViewer).toHaveBeenCalledTimes(1);
+    context.systems.photos.currPhotoLayerID = 'panoramax';
+    service.nativeSelectionChanged(['w456']);
+    expect(hideViewer).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not open a pending gallery after a native feature click', async () => {
+    const selectPhoto = mock();
+    context.systems.photos = { selectPhoto };
+    context.systems.gfx = { scene: { layers: new Map([['fotoshi', { enabled: true }]]) } };
+    let finish;
+    service.loadPlaceAsync = () => new Promise(resolve => { finish = resolve; });
+    const pending = service.selectPlaceAsync('feature-a');
+    service.nativeSelectionChanged(['w456']);
+    service.cachePlace({ ...place(), images: [place().preview] }, true);
+    finish();
+    await pending;
+    expect(selectPhoto).not.toHaveBeenCalled();
+  });
+
 
 });

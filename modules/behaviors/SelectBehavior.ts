@@ -370,11 +370,16 @@ export class SelectBehavior extends AbstractBehavior {
       data = graph.hasEntity(wayID);
     }
 
+    let fotoshiPlaceID: string | undefined;
     if (layerID === 'fotoshi' && data instanceof MarkerData && data.props.spatialID === 'fotoshi-places') {
       const place = (data as MarkerData<FotoshiPlaceProps>).props.source;
-      void context.services.fotoshi?.selectPlaceAsync(data.id);
+      fotoshiPlaceID = data.id;
       const entity = place.osm_type && place.osm_id && graph.hasEntity(place.osm_type[0] + place.osm_id);
-      if (!entity) return;
+      if (!entity) {
+        if (!isMultiselect && context.mode?.id === 'select') context.enter('browse');
+        void context.services.fotoshi?.selectPlaceAsync(fotoshiPlaceID);
+        return;
+      }
       data = entity;
     }
 
@@ -418,6 +423,8 @@ export class SelectBehavior extends AbstractBehavior {
           context.enter('select', { selection: selectedIDs });
         }
       }
+      if (fotoshiPlaceID) void context.services.fotoshi?.selectPlaceAsync(fotoshiPlaceID);
+      else context.services.fotoshi?.nativeSelectionChanged(context.selectedIDs());
       return;
     }
   }

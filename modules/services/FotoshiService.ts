@@ -341,6 +341,17 @@ export class FotoshiService extends AbstractSystem {
     if (first) photos.selectPhoto(this.id, first.oid);
   }
 
+  /** Close an unrelated gallery after the user selects a native map feature. */
+  public nativeSelectionChanged(selectedIDs: readonly string[]): void {
+    this._placeSelection++;
+    const photos = this.context.systems.photos!;
+    if (photos.currPhotoLayerID !== this.id || !photos.currPhotoID) return;
+    const image = this.getImage(photos.currPhotoID);
+    const place = image && this.getPlace(image.props.placeID);
+    const entityID = place?.osm_type && place.osm_id ? place.osm_type[0] + place.osm_id : null;
+    if (!entityID || !selectedIDs.includes(entityID)) photos.hideViewer();
+  }
+
   /** Show only while PhotoSystem still selects Fotoshi. */
   public showViewer(): void {
     const photos = this.context.systems.photos!;
