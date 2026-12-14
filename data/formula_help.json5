@@ -92,7 +92,8 @@
         { "cel": "int" },
         { "cel": "double" },
         { "cel": "bool" },
-        { "cel": "type" }
+        { "cel": "type" },
+        { "cel": "dyn" }
       ]
     },
     {
