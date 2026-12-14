@@ -417,13 +417,23 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     const textarea = this.Modal?.$content?.select('.rule-expression').node() as HTMLTextAreaElement | null | undefined;
     if (!textarea || textarea.disabled) return;
     const start = textarea.selectionStart;
-    textarea.setRangeText(text, start, textarea.selectionEnd, 'end');
+    const end = textarea.selectionEnd;
     textarea.focus();
+    textarea.setSelectionRange(start, end);
+
+    // `insertText` types the text as the user would, so Undo takes it away again.
+    // It's deprecated, but nothing else puts an edit on the browser's undo stack.
+    const typed = globalThis.document?.execCommand?.('insertText', false, text) ?? false;
+    if (!typed) {
+      textarea.setRangeText(text, start, end, 'end');
+    }
     if (text.endsWith('()')) {
       const caret = start + text.length - 1;
       textarea.setSelectionRange(caret, caret);
     }
-    textarea.dispatchEvent(new Event('input'));
+    if (!typed) {
+      textarea.dispatchEvent(new Event('input'));   // (`insertText` sends its own)
+    }
   }
 
 
