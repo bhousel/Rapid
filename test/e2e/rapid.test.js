@@ -113,12 +113,15 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   // The flow chart has a box for each step, in order, and the first step's panel is showing
   const flow = settings.getByRole('tablist');
   await expect(flow.getByRole('tab')).toHaveText([/^Source/, /^Clean/, /^Transform/, /^Match/, /^Filter/, /^Accept/]);
-  await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Transform/);
+  await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Source/);
   await expect(flow.getByRole('tab', { name: /Transform/ })).toContainText('2 rules');
   await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('Off');
   await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges, drops');
   const panel = settings.getByRole('tabpanel');
-  await expect(panel.getByRole('heading', { name: 'Transform' })).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Source', exact: true })).toBeVisible();
+
+  await flow.getByRole('tab', { name: /Transform/ }).click();
+  await expect(panel.getByRole('heading', { name: 'Transform', exact: true })).toBeVisible();
 
   // Transform: Sources, Rules and Preview side by side. Each rule shows the fields it reads; the
   // Preview shows the loaded sidewalk going in, and the tags the rules give it coming out.
@@ -150,23 +153,26 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
 
   // Clean: leave out lines shorter than half a meter. Its box says what it does as it's typed in.
   await flow.getByRole('tab', { name: /Clean/ }).click();
-  await expect(panel.getByRole('heading', { name: 'Clean' })).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Clean', exact: true })).toBeVisible();
   await panel.getByLabel('Merge points closer than').fill('');
   await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Drops small ones');
   await panel.getByLabel('Merge points closer than').fill('0.1');
   await panel.getByLabel('Exclude lines shorter than').fill('0.5');
   await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges, drops');
 
-  // ..and leave out the steps: a condition in CEL, which says how many of the loaded features it would
-  await panel.getByRole('button', { name: 'Add a Condition' }).click();
-  const leaveOut = panel.locator('.leaveout-condition');
-  await leaveOut.fill('source.highway == "steps"');
-  await leaveOut.blur();
-  await expect(panel.locator('.leaveout-count')).toHaveText('0 of the 1 loaded now');
+  // ..and leave out the steps: a condition in CEL, written in the rule editor, which says how many
+  // of the loaded features it would
+  await panel.getByRole('link', { name: 'Add a new condition' }).click();
+  const conditionEditor = page.locator('.modal-transform-rule');
+  await conditionEditor.locator('.rule-expression').fill('source.highway == "steps"');
+  await conditionEditor.getByRole('button', { name: 'OK' }).click();
+  await expect(conditionEditor).toHaveCount(0);
+  await expect(panel.locator('.leaveout-row .transform-sources')).toHaveText('highway');
+  await expect(panel.locator('.leaveout-count')).toHaveText('0 of 1');
 
   // Match: turn matching on. Its box, and the boxes after it, say so.
   await flow.getByRole('tab', { name: /Match/ }).click();
-  await expect(panel.getByRole('heading', { name: 'Match' })).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Match', exact: true })).toBeVisible();
   await panel.getByLabel('Enable matching (conflation)').check();
   await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('6 rules');   // lines, buildings, and four for points
   await expect(flow.getByRole('tab', { name: /Filter/ })).toContainText('New only');
@@ -201,7 +207,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
 
   // Accept: a new line joins at its ends and where it crosses, each by a switch
   await flow.getByRole('tab', { name: /Accept/ }).click();
-  await expect(panel.getByRole('heading', { name: 'Accept' })).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Accept', exact: true })).toBeVisible();
   await expect(panel.getByLabel('Connect the ends of a new line')).toBeChecked();
   await panel.getByLabel('Connect a new line where it crosses another').uncheck();
   await expect(flow.getByRole('tab', { name: /Accept/ })).toContainText('Ends only');
