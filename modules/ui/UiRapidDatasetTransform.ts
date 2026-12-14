@@ -402,6 +402,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       sampleIndex: this._sampleIndex,
       readBy: this._readBy(),
       readAll: this._readAll(),
+      showCounts: true,
       actions: 'rules',
       isLocked: isLocked
     };
@@ -877,7 +878,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     this._ruleUUID = row ? uuid : null;
     this.RuleEditor.show({
-      heading: row ? l10n.t(`${prefix}.heading`, { order: row.order ?? 0 }) : l10n.t(`${prefix}.heading_new`),
+      subtitle: row ? l10n.t(`${prefix}.heading`, { order: row.order ?? 0 }) : l10n.t(`${prefix}.heading_new`),
       value: row?.value ?? '',
       isLocked: !ds.custom,
       lockedNote: this._lockedNote(),

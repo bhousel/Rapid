@@ -104,12 +104,19 @@ left to right as the data goes:
   every field, or to make a rule for each field (`{"field": field}`).
 - **Transform Rules**: each rule's order, the fields it reads, an f(x) button, and the tags it
   gives ("Generated Tags"). The f(x)
-  opens in an editor of its own (`UiRapidTransformRuleEditor`), on top of the screen: the same
-  tree of source fields on the left (a click puts one in the rule, and the ones it reads are
-  marked; its buttons step through the features with the screen's), the rule on the right, and
-  under the rule a test of it, the values of the
-  fields it reads (from that feature, and they can be changed) and the tags it gives them, with
-  how many of the loaded features it gives a tag to.
+  opens in the Formula Editor (`UiRapidTransformRuleEditor`), on top of the screen: the same
+  tree of source fields on the left, without its counts (a click puts one in the rule, and the
+  ones it reads are marked; its buttons step through the features with the screen's), and on the
+  right the rule, the tags it gives the feature shown, and how many of the loaded features it gives
+  a tag to. (Until Dec 14 the editor also had a "Test Source", the values of the fields the rule
+  reads, which could be changed; the tree shows those values now, and they can't be.)
+
+  Every formula is written in the same editor, `UiRapidFormulaEditor`: the Transform step's rules
+  and the Clean step's conditions (`UiRapidTransformRuleEditor`), and the Match step's rules
+  (`UiRapidMatchRuleEditor`). It has the heading, an f(x) like the rules' buttons with "Formula
+  Editor" and which formula it is, the inputs on the left, the formula and what it gives them on
+  the right, and the help under them; a subclass says what the inputs are, how a formula is read,
+  and what it gives them.
 - **Tag Preview**: the tags that the rules give that feature, and any rule that fails for it.
 With the pointer over a field, a rule or a tag, the others it's connected to are marked. Each card is
 only as tall as it needs. Under the rules, in a card of their own, are the lookup tables (the ones the

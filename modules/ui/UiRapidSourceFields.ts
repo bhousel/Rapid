@@ -53,10 +53,12 @@ export interface SourceFieldsOptions {
   readBy: Map<string, number[]> | null;
   /** The rules that read every source field (the whole of `source`), by their order */
   readAll: number[];
+  /** `true` to show how many features have each field, and how many different values (and a header) */
+  showCounts: boolean;
   /**
-   * What a row's buttons do: `rules` adds a rule for the field, or makes a lookup table of its
-   * values (those buttons are commented out for now); `insert` puts the field in a rule (as a click
-   * on a field of values does too).
+   * What a row does: `rules` has buttons to add a rule for the field, or make a lookup table of its
+   * values (those buttons are commented out for now); `insert` puts the field in a rule, when a
+   * field of values is clicked.
    */
   actions: 'rules' | 'insert';
   /** `true` if the rules can't be changed (the buttons are hidden) */
@@ -147,7 +149,11 @@ export class UiRapidSourceFields extends EventEmitter {
     const readAll = options.readAll;
     const isInsert = options.actions === 'insert';
     const isLocked = options.isLocked;
-    const columns = readBy ? ['name', 'count', 'distinct', 'used'] : ['name', 'count', 'distinct'];
+    const showCounts = options.showCounts;
+    let columns = ['name'];
+    if (showCounts) {
+      columns = readBy ? ['name', 'count', 'distinct', 'used'] : ['name', 'count', 'distinct'];
+    }
 
     // The values of the feature shown, by their paths
     const values = new Map<string, FieldNode>();
@@ -182,7 +188,7 @@ export class UiRapidSourceFields extends EventEmitter {
     // update
     $tree = $tree.merge($$tree)
       .classed('no-used', !readBy)
-      .classed('locked', isLocked || !isInsert);   // (no buttons, so no room for them)
+      .classed('no-counts', !showCounts);
 
     $tree.select('.tree-header').selectAll('span')
       .data(columns, (d: string) => d)
@@ -234,14 +240,14 @@ export class UiRapidSourceFields extends EventEmitter {
       .append('span')
       .attr('class', 'tree-used');
 
-    // The Transform step's buttons, which add a rule for a field or make a lookup table of its values,
-    // are commented out for now, while we see whether they're missed. (The `add` and `table` events
-    // still work.) The rule editor keeps its button that puts a field in the rule.
-    const $$actions: D3EnterSelection = $$rows
-      .filter(() => isInsert)
-      .append('div')
-      .attr('class', 'rapid-row-actions tree-actions');
-
+    // The rows' buttons, which add a rule for a field or make a lookup table of its values (or, in
+    // the formula editor, put the field in the formula), are commented out for now, while we see
+    // whether they're missed. (The `add` and `table` events still work, and in the formula editor a
+    // click on a field of values puts it in the formula.)
+    // const $$actions: D3EnterSelection = $$rows
+    //   .append('div')
+    //   .attr('class', 'rapid-row-actions tree-actions');
+    //
     // $$actions
     //   .append('label')
     //   .attr('class', 'sources-action-table rapid-row-action')
@@ -250,15 +256,15 @@ export class UiRapidSourceFields extends EventEmitter {
     //     this.emit('table', d);
     //   })
     //   .call(uiIcon('#fas-th-list'));
-
-    $$actions
-      .append('label')
-      .attr('class', 'sources-action-add rapid-row-action')
-      .on('click', (e: PointerEvent, d: FieldNode) => {
-        e.preventDefault();
-        this.emit(isInsert ? 'insert' : 'add', d);
-      })
-      .call(uiIcon('#fas-plus'));
+    //
+    // $$actions
+    //   .append('label')
+    //   .attr('class', 'sources-action-add rapid-row-action')
+    //   .on('click', (e: PointerEvent, d: FieldNode) => {
+    //     e.preventDefault();
+    //     this.emit(isInsert ? 'insert' : 'add', d);
+    //   })
+    //   .call(uiIcon('#fas-plus'));
 
     // update
     $rows = $rows.merge($$rows).order();
@@ -331,8 +337,8 @@ export class UiRapidSourceFields extends EventEmitter {
     // $rows.select('.sources-action-table')
     //   .classed('hide', (d: FieldNode) => isInsert || d.kind !== 'value')   // (only for a field of values, not one of groups)
     //   .attr('title', l10n.t(`${prefix}.make_table`));
-    $rows.select('.sources-action-add')
-      .attr('title', isInsert ? l10n.t(`${prefix}.insert`) : l10n.t(`${prefix}.add`));
+    // $rows.select('.sources-action-add')
+    //   .attr('title', isInsert ? l10n.t(`${prefix}.insert`) : l10n.t(`${prefix}.add`));
   }
 
 

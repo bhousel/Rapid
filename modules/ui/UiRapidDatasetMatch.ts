@@ -330,8 +330,10 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
     this._ruleUUID = uuid;
     this.RuleEditor.show({
-      heading: l10n.t('rapid_dataset_settings.match.rule.heading', { order: rows.indexOf(row) }),
+      subtitle: l10n.t('rapid_dataset_settings.match.rule.heading', { order: rows.indexOf(row) }),
       value: row.formula,
+      isLocked: false,
+      lockedNote: null,
       sampleCount: features.length,
       sampleIndex: 0,
       sampleAt: (index: number) => this._sample(features[index]),

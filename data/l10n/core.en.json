@@ -1775,6 +1775,13 @@
           "accept": "Accept"
         }
       },
+      "formula": {
+        "heading": "Formula Editor",
+        "value": "Formula",
+        "fields": "Click a field to add it to the Formula.",
+        "result": "Test Result",
+        "close": "Close"
+      },
       "rules": {
         "order": "#",
         "edit_formula": "Edit formula",
@@ -1927,16 +1934,7 @@
         "rule": {
           "heading": "Rule {order}",
           "heading_new": "A New Rule",
-          "value": "Formula",
-          "fields": "Click a field to add it to the Formula.",
-          "test_source": "Test Source",
-          "test_reset": "Use feature {n}",
-          "test_reset_title": "Test the rule on the values of the feature shown in Sources (feature {n})",
-          "test_missing": "(not there)",
-          "test_none": "The rule reads no fields.",
-          "test_result": "Test Result",
-          "count": "In the loaded data, the rule changes the tags of {given} of {total} features.",
-          "close": "Close"
+          "count": "In the loaded data, the rule changes the tags of {given} of {total} features."
         },
         "tables": {
           "list_heading": "Lookup Tables",
@@ -2057,14 +2055,13 @@
         },
         "rule": {
           "heading": "Rule {order}",
-          "value": "Formula",
           "placeholder": "same(tags.highway, candidate.highway) && sameKind(tags, candidate)",
           "test_heading": "Test Features",
           "source_tags": "Source Tags",
           "candidate_tags": "Candidate Tags",
+          "reset": "Use feature {n}",
           "reset_title": "Test the rule on feature {n} of the dataset, and a feature on the map near it that a rule says is the same thing",
           "no_candidate": "No feature on the map near this one is the same thing, by the rules. Type a match candidate's tags to test the rule on them.",
-          "result": "Test Result",
           "holds": "The rule says they can be the same thing.",
           "fails": "The rule says they are not the same thing."
         }

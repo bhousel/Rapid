@@ -602,7 +602,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
     this._ruleUUID = row ? row.uuid : null;
     this.RuleEditor.show({
-      heading: row ? l10n.t(`${prefix}.heading`, { order: index }) : l10n.t(`${prefix}.heading_new`),
+      subtitle: row ? l10n.t(`${prefix}.heading`, { order: index }) : l10n.t(`${prefix}.heading_new`),
       value: row?.text ?? '',
       isLocked: !this.isAvailable,
       lockedNote: locked,

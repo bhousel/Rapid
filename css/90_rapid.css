@@ -1475,7 +1475,7 @@ img.dataset-thumbnail.inverted {
   line-height: 1.5;
 }
 .modal-dataset-settings .step-note,
-.modal-transform-rule .step-note,
+.modal-formula-editor .step-note,
 .modal-transform-table .step-note {
   max-width: 760px;
   margin: 0 0 14px 0;
@@ -1552,27 +1552,27 @@ img.dataset-thumbnail.inverted {
 
 /* under a table: what its columns and choices mean */
 .modal-dataset-settings .step-help,
-.modal-transform-rule .step-help {
+.modal-formula-editor .step-help {
   max-width: 760px;
   margin-top: 6px;
   color: #bbb;
   line-height: 1.5;
 }
 .modal-dataset-settings .step-help-item,
-.modal-transform-rule .step-help-item {
+.modal-formula-editor .step-help-item {
   display: flex;
   flex-flow: row nowrap;
   padding: 3px 0;
 }
 .modal-dataset-settings .step-help dt,
-.modal-transform-rule .step-help dt {
+.modal-formula-editor .step-help dt {
   flex: 0 0 130px;
   padding-inline-end: 10px;
   font-weight: bold;
   color: #ddd;
 }
 .modal-dataset-settings .step-help dd,
-.modal-transform-rule .step-help dd {
+.modal-formula-editor .step-help dd {
   flex: 1 1 0px;
   margin: 0;
 }
@@ -1754,10 +1754,17 @@ img.dataset-thumbnail.inverted {
   flex: 0 0 40px;
   text-align: end;
 }
-/* (room for the buttons that show on hover) */
-.rapid-modal .tree-header::after {
+/* (room for the buttons that show on hover: commented out, like the buttons, see `UiRapidSourceFields`) */
+/* .rapid-modal .tree-header::after {
   content: '';
   flex: 0 0 44px;
+} */
+/* (the formula editor's tree has only the fields and their values) */
+.rapid-modal .transform-tree.no-counts .tree-header,
+.rapid-modal .transform-tree.no-counts .tree-count,
+.rapid-modal .transform-tree.no-counts .tree-distinct,
+.rapid-modal .transform-tree.no-counts .tree-used {
+  display: none;
 }
 .rapid-modal .tree-row:not(.leaf) .tree-name {
   cursor: pointer;
@@ -1819,11 +1826,6 @@ img.dataset-thumbnail.inverted {
 }
 .rapid-modal .tree-row:hover .tree-actions {
   visibility: visible;
-}
-/* (a locked dataset's fields have no buttons, so they don't keep room for them) */
-.rapid-modal .sources-tree.locked .tree-actions,
-.rapid-modal .sources-tree.locked .tree-header::after {
-  display: none;
 }
 .rapid-modal .tree-actions .rapid-row-action {
   width: 22px;
@@ -2036,12 +2038,10 @@ img.dataset-thumbnail.inverted {
 .modal-dataset-settings .transform-row td.transform-sources,
 .modal-dataset-settings .transform-row td.transform-tags,
 .modal-dataset-settings .preview-tag,
-.modal-transform-rule textarea.rule-expression,
+.modal-formula-editor textarea.rule-expression,
 .modal-match-rule textarea.match-tags,
-.modal-match-rule .match-part,
-.modal-transform-rule .rule-test-key,
-.modal-transform-rule textarea.rule-test-value,
-.modal-transform-rule .rule-result,
+.modal-formula-editor .rule-part,
+.modal-formula-editor .rule-result,
 .modal-transform-table .lookup-row input,
 .modal-transform-table .lookup-row textarea,
 .modal-transform-table input.table-name {
@@ -2049,8 +2049,30 @@ img.dataset-thumbnail.inverted {
   unicode-bidi: isolate;
 }
 
-/* The editors of a rule and of a lookup table, on top of Dataset Settings */
-.modal.rapid-modal.modal-transform-rule {
+/* The formula editor and the editor of a lookup table, on top of Dataset Settings */
+/* (its icon is the f(x) of the rules' buttons, in white: wherever it is, it's a formula) */
+.modal-formula-editor .formula-icon {
+  display: inline-block;
+  border: 1.5px solid #ddd;
+  border-radius: 10px;
+  color: #fff;
+  font-family: serif;
+  font-style: italic;
+  font-weight: bold;
+  font-size: 22px;
+  line-height: 1.3;
+  white-space: nowrap;
+  padding: 2px 7px 2px 10px;
+}
+.modal-formula-editor .modal-heading-icon {
+  flex: 0 0 auto;
+}
+.modal-formula-editor .formula-editor-subtitle {
+  margin-inline-start: 14px;
+  font-size: 18px;
+  color: #bbb;
+}
+.modal.rapid-modal.modal-formula-editor {
   width: calc(100% - 120px);
   max-width: 1300px;
 }
@@ -2058,46 +2080,47 @@ img.dataset-thumbnail.inverted {
   width: calc(100% - 120px);
   max-width: 820px;
 }
-/* left to right, as the data goes: the source fields, then the rule and its test; the help under them */
-.modal-transform-rule .rule-body {
+/* left to right, as the data goes: what the formula is tested on, then the formula and what it
+   gives; the help under them */
+.modal-formula-editor .rule-body {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 12px 24px;
   align-items: start;
 }
-.modal-transform-rule .rule-locked,
-.modal-transform-rule .rule-help-wrap {
+.modal-formula-editor .rule-locked,
+.modal-formula-editor .rule-help-wrap {
   grid-column: 1 / -1;
 }
-.modal-transform-rule .rule-label,
+.modal-formula-editor .rule-label,
 .modal-transform-table .rule-label {
   display: block;
   margin: 12px 0 4px 0;
   font-weight: bold;
   color: #fff;
 }
-.modal-transform-rule .rule-editor .rule-label:first-child {
+.modal-formula-editor .rule-editor .rule-label:first-child {
   margin-top: 0;
 }
-/* the source fields, as Source Fields on the screen under it shows them */
-.modal-transform-rule .rule-side {
+/* what the formula is tested on: the source fields, as Source Fields on the screen under it shows them, or tags */
+.modal-formula-editor .rule-side {
   padding: 10px 12px;
   border: 1px solid #555;
   border-radius: 8px;
   background: #2a2a2a;
 }
-.modal-transform-rule .rule-side-head {
+.modal-formula-editor .rule-side-head {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 28px;
   margin-bottom: 4px;
 }
-.modal-transform-rule h4.rule-side-heading {
+.modal-formula-editor h4.rule-side-heading {
   flex: 1 1 auto;
   margin: 0;
 }
-.modal-transform-rule .rule-fields-hint {
+.modal-formula-editor .rule-fields-hint {
   margin-bottom: 8px;
   color: #999;
   font-size: 12px;
@@ -2125,12 +2148,12 @@ img.dataset-thumbnail.inverted {
   margin: 0;
   font-family: monospace;
 }
-.modal-transform-rule .rule-error {
+.modal-formula-editor .rule-error {
   margin-top: 4px;
   color: #e8a197;
   font-size: 12px;
 }
-.modal-transform-rule .rule-result {
+.modal-formula-editor .rule-result {
   min-height: 80px;
   padding: 6px 8px;
   border: 1px solid #555;
@@ -2140,78 +2163,46 @@ img.dataset-thumbnail.inverted {
   white-space: pre-line;
   word-break: break-word;
 }
-.modal-transform-rule .rule-result.nothing {
+.modal-formula-editor .rule-result.nothing {
   color: #999;
   font-family: inherit;
 }
-.modal-transform-rule .rule-result.error {
+.modal-formula-editor .rule-result.error {
   color: #e8a197;
   font-family: inherit;
 }
-/* the test: the values of the fields the rule reads, going in, then the tags coming out */
-.modal-transform-rule .rule-test-head {
+/* the head of each box of tags that a matching rule is tested on */
+.modal-formula-editor .rule-test-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
   margin: 12px 0 4px 0;
 }
-.modal-transform-rule .rule-test-head .rule-label {
+.modal-formula-editor .rule-test-head .rule-label {
   margin: 0;
 }
-.modal-transform-rule .rule-test-reset {
+.modal-formula-editor .rule-test-reset {
   font-size: 12px;
 }
-/* (a grid, so the values line up whatever the fields' names) */
-.modal-transform-rule .rule-test-fields {
-  display: grid;
-  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
-  gap: 6px 8px;
-  align-items: start;
-}
-.modal-transform-rule .rule-test-row {
-  display: contents;
-}
-.modal-transform-rule .rule-test-fields .rule-note {
-  grid-column: 1 / -1;
-}
-.modal-transform-rule .rule-test-key {
-  padding-top: 6px;
-  overflow-wrap: anywhere;
-  color: #e88ae4;
-  font-family: monospace;
-  font-size: 12px;
-}
-.modal.rapid-modal .rule-test-row textarea.rule-test-value {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  min-height: 52px;
-  margin: 0;
-  field-sizing: content;
-  resize: vertical;
-  font-family: monospace;
-  font-size: 13px;
-  line-height: 1.5;
-}
-.modal-transform-rule .rule-note {
+.modal-formula-editor .rule-note {
   color: #999;
   font-size: 12px;
 }
-.modal-transform-rule .rule-count {
+.modal-formula-editor .rule-count {
   margin-top: 4px;
   color: #999;
   font-size: 12px;
 }
-.modal-transform-rule .rule-help {
+.modal-formula-editor .rule-help {
   margin-top: 6px;
   max-width: none;
 }
-.modal-transform-rule .step-help,
+.modal-formula-editor .step-help,
 .modal-transform-table .step-help {
   font-size: 12px;
 }
-.modal.rapid-modal.modal-transform-rule .modal-section.buttons,
+.modal.rapid-modal.modal-formula-editor .modal-section.buttons,
 .modal.rapid-modal.modal-transform-table .modal-section.buttons {
   display: flex;
   justify-content: center;
@@ -2234,32 +2225,33 @@ img.dataset-thumbnail.inverted {
 .modal-match-rule .rule-side .rule-note {
   margin-top: 4px;
 }
-.modal-match-rule .match-result {
+.modal-match-rule .rule-result {
   min-height: 0;
   font-family: inherit;
 }
-.modal-match-rule .match-result.holds {
+/* whether a condition holds, and each of its parts */
+.modal-formula-editor .rule-result.holds {
   border-color: #6fbf73;
   color: #a9e0ab;
 }
-.modal-match-rule .match-result.fails {
+.modal-formula-editor .rule-result.fails {
   border-color: #e06c5b;
   color: #e8a197;
 }
-.modal-match-rule .match-parts {
+.modal-formula-editor .rule-parts {
   margin: 8px 0 0 0;
   list-style: none;
   font-family: monospace;
   font-size: 12px;
 }
-.modal-match-rule .match-part {
+.modal-formula-editor .rule-part {
   padding: 2px 0;
   word-break: break-word;
 }
-.modal-match-rule .match-part.holds {
+.modal-formula-editor .rule-part.holds {
   color: #a9e0ab;
 }
-.modal-match-rule .match-part.fails {
+.modal-formula-editor .rule-part.fails {
   color: #e8a197;
 }
 

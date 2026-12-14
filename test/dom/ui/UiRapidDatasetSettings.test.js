@@ -220,18 +220,20 @@ describe('UiRapidDatasetSettings', () => {
           assert.strictEqual($modals.select('.match-source-tags').property('value'), 'highway=footway');
           assert.strictEqual($modals.select('.match-candidate-tags').property('value'), '');
           assert.isFalse($modals.select('.match-candidate-note').classed('hide'));
-          assert.strictEqual($modals.select('.match-result').text(), '', 'nothing to test without a candidate');
+          assert.strictEqual($modals.select('.rule-result').text(), '', 'nothing to test without a candidate');
 
           const candidateTags = $modals.select('.match-candidate-tags').node();
           candidateTags.value = 'highway=footway\nfootway=sidewalk';
           candidateTags.dispatchEvent(new Event('input'));
           assert.deepEqual(results.at(-1), [SAME_LINE, { fields: { highway: 'footway' }, tags: { highway: 'footway' }, geometry: 'line' }, { tags: { highway: 'footway', footway: 'sidewalk' }, geometry: 'line' }]);
-          assert.isTrue($modals.select('.match-result').classed('holds'));
-          assert.deepEqual($modals.selectAll('.match-part').nodes().map(node => node.className), ['match-part holds', 'match-part fails']);
+          assert.isTrue($modals.select('.rule-result').classed('holds'));
+          assert.deepEqual($modals.selectAll('.rule-part').nodes().map(node => node.className), ['rule-part holds', 'rule-part fails']);
 
-          // The buttons step through the dataset's features
+          // The buttons step through the dataset's features, and the candidate's tags that were typed stay
           $modals.select('.transform-sample-next').node().dispatchEvent(new Event('click'));
           assert.strictEqual($modals.select('.match-source-tags').property('value'), 'highway=path');
+          assert.strictEqual($modals.select('.match-candidate-tags').property('value'), 'highway=footway\nfootway=sidewalk');
+          assert.isFalse($modals.select('.rule-result').classed('holds'), 'tested on the new source and the typed candidate');
 
           // A name by itself is nothing: the error says how to write it
           const textarea = $modals.select('.rule-expression').node();
@@ -711,8 +713,11 @@ describe('UiRapidDatasetSettings', () => {
 
         click($container, '.transform-add-more');
         assert.isTrue(Transform.RuleEditor.isShown);
+        assert.match($modals.select('.formula-editor-title').text(), /formula\.heading/, 'it\'s the formula editor');
+        assert.match($modals.select('.formula-editor-subtitle').text(), /rule\.heading_new/, 'for a new rule');
         assert.deepEqual(texts($modals, '.rule-fields .tree-key'), ['SURFACE', 'addr:street'], 'the source fields, as the screen shows them');
         assert.deepEqual(texts($modals, '.rule-fields .tree-value'), ['"paved"', '"Main St"']);
+        assert.isTrue($modals.select('.rule-fields .sources-tree').classed('no-counts'), 'without the counts');
 
         const textarea = $modals.select('.rule-expression').node();
         const editorRow = (key) => $modals.selectAll('.rule-fields .tree-row').filter(d => d.label === key);
@@ -743,22 +748,14 @@ describe('UiRapidDatasetSettings', () => {
         assert.strictEqual($modals.select('.rule-result').text(), 'surface=asphalt');
         assert.isTrue($modals.select('.rule-error').classed('hide'));
 
-        // It's tested on the values of the feature shown, which can be changed to try others
-        assert.deepEqual(texts($modals, '.rule-test-key'), ['SURFACE']);
-        const testValue = $modals.select('.rule-test-value').node();
-        assert.strictEqual(testValue.value, 'paved');
-        testValue.value = 'gravel';
-        testValue.dispatchEvent(new Event('input'));
-        assert.match($modals.select('.rule-result').text(), /result\.removes/, '"" takes the tag away');
-        click($modals, '.rule-test-reset');
-        assert.strictEqual(testValue.value, 'paved');
-        assert.strictEqual($modals.select('.rule-result').text(), 'surface=asphalt');
+        assert.match($modals.select('.rule-count').text(), /rule\.count/);
 
-        // Its buttons step through the features, as the screen's do, and the test starts from that one
+        // It's tested on the feature shown. Its buttons step through the features, as the screen's do.
         click($modals, '.rule-side .transform-sample-next');
         assert.strictEqual($modals.select('.rule-side .transform-sample-label').text(), $container.select('.transform-sources .transform-sample-label').text());
-        assert.strictEqual($modals.select('.rule-test-value').node().value, 'gravel');
+        assert.match($modals.select('.rule-result').text(), /result\.removes/, 'for gravel, "" takes the tag away');
         click($modals, '.rule-side .transform-sample-prev');
+        assert.strictEqual($modals.select('.rule-result').text(), 'surface=asphalt');
         assert.deepEqual(Transform.check().transforms, [], 'nothing changes until OK');
 
         click($modals, '.ok-button');

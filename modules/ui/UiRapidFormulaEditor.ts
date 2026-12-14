@@ -1,0 +1,393 @@
+import { EventEmitter } from 'tseep/lib/ee-safe';
+import { rapidRenderHelp } from './UiRapidDatasetStep.ts';
+import { UiModal } from './UiModal.ts';
+import { utilNoAuto } from '../util/index.ts';
+
+import type { Context } from '../Context.ts';
+import type { D3EnterSelection, D3Selection } from 'd3-selection';
+import type { Expression } from '../lib/Expression.ts';
+
+
+/** What every formula editor shows */
+export interface FormulaEditorOptions {
+  /** Which formula it is, localized, shown beside the editor's name: "Rule 0" */
+  subtitle: string;
+  /** The formula */
+  value: string;
+  /** `true` if the formula can't be changed (it can still be read) */
+  isLocked: boolean;
+  /** Why it can't be changed, localized, or `null` */
+  lockedNote: string | null;
+}
+
+/** What a formula gives what it's tested on, as the editor shows it */
+export interface FormulaTestResult {
+  /** What it gives, localized: tags, or whether a condition holds */
+  text: string;
+  /** How it reads: `error` if it fails, `nothing` if it gives nothing, `holds` or `fails` for a condition, else `value` */
+  status: 'value' | 'nothing' | 'error' | 'holds' | 'fails';
+  /** The parts of a condition, and whether each holds, if it has more than one */
+  parts?: Array<{ text: string, holds: boolean }>;
+  /** Under the result, localized: how many of the loaded features it gives a tag to, or leaves out */
+  note?: string;
+}
+
+
+/**
+ * `UiRapidFormulaEditor` is where a formula is written, on top of the Dataset Settings screen: a
+ * rule of the Transform step, a condition of the Clean step, or a rule of the Match step. Left to
+ * right, as the data goes: what the formula is tested on (the inputs), then the formula, and what
+ * it gives them. Under them, what a formula can be.
+ *
+ * Its subclasses say what the inputs are, how a formula is read, and what it gives them (see
+ * `UiRapidTransformRuleEditor` and `UiRapidMatchRuleEditor`): everything else is the same in each.
+ *
+ * Events available:
+ * - `save`:  Fires when the user presses OK, with the formula
+ */
+export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = FormulaEditorOptions> extends EventEmitter {
+  public context: Context;
+  public Modal: UiModal | null;
+
+  /** What the editor shows, while it's open */
+  protected _options: O | null;
+  /** The formula as it's written (it's kept until OK or Cancel) */
+  protected _value: string;
+  /** Classes of the modal, besides the ones every formula editor has */
+  protected _modalClass: string;
+
+
+  /**
+   * @param context - Global shared application context
+   */
+  public constructor(context: Context) {
+    super();
+    this.context = context;
+    this.Modal = null;
+    this._options = null;
+    this._value = '';
+    this._modalClass = '';
+
+    this.close = this.close.bind(this);
+  }
+
+
+  /**
+   * @return `true` if the editor is open
+   */
+  public get isShown(): boolean {
+    return !!this.Modal?.isShown;
+  }
+
+
+  /**
+   * Opens the editor for a formula, unless it's open already.
+   * @param options - The formula, and what to test it on
+   */
+  public show(options: O): void {
+    const context = this.context;
+    if (this.isShown) return;
+
+    this._options = options;
+    this._value = options.value;
+    this._willShow();
+
+    this.Modal = new UiModal(context).show();
+    this.Modal.$modal!
+      .attr('class', `modal rapid-modal scroll-middle modal-formula-editor ${this._modalClass}`);
+
+    this.Modal.once('close', () => {
+      this.Modal = null;
+      this._options = null;
+    });
+
+    this.render();
+    (this.Modal.$content?.select('.rule-expression').node() as HTMLTextAreaElement | null)?.focus();
+  }
+
+
+  /**
+   * Shows what changed on the screen under the editor, keeping the formula as it's written.
+   * @param options - What changed
+   */
+  public update(options: Partial<Omit<O, 'value'>>): void {
+    if (!this._options) return;
+    this._options = { ...this._options, ...options };
+    this.render();
+  }
+
+
+  /**
+   * Closes the editor, leaving the formula as it was.
+   */
+  public close(): void {
+    this.Modal?.close();
+  }
+
+
+  /**
+   * Renders the editor, if it's open.
+   * (It renders into its own modal, which `show` makes.)
+   */
+  public render(): void {
+    const options = this._options;
+    const $content: D3Selection | null | undefined = this.Modal?.$content;
+    if (!options || !$content) return;
+
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const prefix = 'rapid_dataset_settings.formula';  // prefix for text strings
+    const isLocked = options.isLocked;
+
+    /* Heading */
+    let $heading: D3Selection = $content.selectAll('.modal-heading')
+      .data([0]);
+
+    const $$heading: D3EnterSelection = $heading
+      .enter()
+      .append('div')
+      .attr('class', 'modal-section modal-heading');
+
+    $$heading
+      .append('div')
+      .attr('class', 'modal-heading-icon')
+      .append('span')
+      .attr('class', 'formula-icon')
+      .text('f(x)');
+
+    const $$text: D3EnterSelection = $$heading
+      .append('h1')
+      .attr('class', 'modal-heading-text');
+
+    $$text
+      .append('span')
+      .attr('class', 'formula-editor-title');
+
+    $$text
+      .append('span')
+      .attr('class', 'formula-editor-subtitle');
+
+    $heading = $heading.merge($$heading);
+
+    $heading.select('.formula-editor-title')
+      .text(l10n.t(`${prefix}.heading`));
+    $heading.select('.formula-editor-subtitle')
+      .text(options.subtitle);
+
+    /* Body */
+    let $body: D3Selection = $content.selectAll('.rule-body')
+      .data([0]);
+
+    const $$body: D3EnterSelection = $body
+      .enter()
+      .append('div')
+      .attr('class', 'modal-section modal-scroll rule-body');
+
+    $$body
+      .append('div')
+      .attr('class', 'step-note rule-locked');
+
+    // Left to right: what it's tested on, then the formula and what it gives them.
+    $$body
+      .append('div')
+      .attr('class', 'rule-side');
+
+    const $$editor: D3EnterSelection = $$body
+      .append('div')
+      .attr('class', 'rule-editor');
+
+    $$editor
+      .append('label')
+      .attr('class', 'rule-label rule-expression-label');
+
+    $$editor
+      .append('textarea')
+      .attr('class', 'field-input rule-expression')
+      .attr('rows', '5')
+      .attr('spellcheck', 'false')
+      .call(utilNoAuto)
+      .on('input', (e: Event) => {
+        this._value = (e.currentTarget as HTMLTextAreaElement).value;
+        this._renderResult();
+      });
+
+    $$editor
+      .append('div')
+      .attr('class', 'rule-error');
+
+    $$editor
+      .append('label')
+      .attr('class', 'rule-label rule-test-result-label');
+
+    $$editor
+      .append('div')
+      .attr('class', 'rule-result');
+
+    $$editor
+      .append('ul')
+      .attr('class', 'rule-parts');
+
+    $$editor
+      .append('div')
+      .attr('class', 'rule-count');
+
+    // Under everything, what a formula can be
+    $$body
+      .append('div')
+      .attr('class', 'rule-help-wrap');
+
+    $body = $body.merge($$body);
+
+    $body.select('.rule-locked')
+      .classed('hide', !options.lockedNote)
+      .text(options.lockedNote ?? '');
+    $body.select('.rule-expression-label')
+      .text(l10n.t(`${prefix}.value`));
+    $body.select('.rule-expression')
+      .property('disabled', isLocked)
+      .attr('placeholder', this._placeholder())
+      .property('value', this._value);
+    $body.select('.rule-test-result-label')
+      .text(l10n.t(`${prefix}.result`));
+
+    this._renderInputs($body.select('.rule-side'));
+
+    rapidRenderHelp(context, $body.select('.rule-help-wrap'), 'rule-help', this._helpIDs());
+
+    /* Buttons */
+    let $buttons: D3Selection = $content.selectAll('.modal-section.buttons')
+      .data([0]);
+
+    const $$buttons: D3EnterSelection = $buttons
+      .enter()
+      .append('div')
+      .attr('class', 'modal-section buttons');
+
+    $$buttons
+      .append('button')
+      .attr('class', 'button ok-button action')
+      .on('click', () => {
+        const value = this._value;
+        this.close();
+        this.emit('save', value);
+      });
+
+    $$buttons
+      .append('button')
+      .attr('class', 'button cancel-button action')
+      .on('click', this.close);
+
+    $buttons = $buttons.merge($$buttons);
+
+    $buttons.select('.ok-button')
+      .classed('hide', isLocked)
+      .text(l10n.t('text.okay'));
+    $buttons.select('.cancel-button')
+      .text(isLocked ? l10n.t(`${prefix}.close`) : l10n.t('text.cancel'));
+
+    this._renderResult();
+  }
+
+
+  /**
+   * Renders what the formula gives, as it's written: whether it can be read, and what it gives
+   * what it's tested on.
+   */
+  protected _renderResult(): void {
+    const options = this._options;
+    const $content: D3Selection | null | undefined = this.Modal?.$content;
+    if (!options || !$content) return;
+
+    const value = this._value.trim();
+    const expr = value ? this._parse(value) : null;
+    const isValid = !!expr && !expr.error;
+
+    $content.select('.rule-expression')
+      .classed('invalid', !!expr?.error);
+    $content.select('.rule-error')
+      .classed('hide', !expr?.error)
+      .text(expr?.error ?? '');
+
+    this._updateInputs(isValid ? expr : null);
+
+    const result = isValid ? this._test(expr) : null;
+    const status = result?.status;
+
+    $content.select('.rule-result')
+      .classed('error', status === 'error')
+      .classed('nothing', status === 'nothing')
+      .classed('holds', status === 'holds')
+      .classed('fails', status === 'fails')
+      .text(result?.text ?? '');
+
+    $content.select('.rule-parts').selectAll('li')
+      .data(result?.parts ?? [])
+      .join('li')
+      .attr('class', d => d.holds ? 'rule-part holds' : 'rule-part fails')
+      .text(d => `${d.holds ? '✓' : '✗'} ${d.text}`);
+
+    $content.select('.rule-count')
+      .text(result?.note ?? '');
+  }
+
+
+  /**
+   * Puts some text in the formula, where the cursor is (as a click on a field does).
+   * @param text - The text
+   */
+  protected _insert(text: string): void {
+    const textarea = this.Modal?.$content?.select('.rule-expression').node() as HTMLTextAreaElement | null | undefined;
+    if (!textarea || textarea.disabled) return;
+    textarea.setRangeText(text, textarea.selectionStart, textarea.selectionEnd, 'end');
+    textarea.focus();
+    textarea.dispatchEvent(new Event('input'));
+  }
+
+
+  /**
+   * Gets ready to show a formula, before the editor is rendered: a subclass starts its inputs over.
+   */
+  protected _willShow(): void {
+    // (nothing to start over, unless a subclass has inputs of its own)
+  }
+
+
+  /**
+   * Renders what the formula is tested on, on the left.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   */
+  protected abstract _renderInputs($parent: D3Selection): void;
+
+  /**
+   * Shows on the inputs what the formula, as it's written, does with them (the fields it reads).
+   * @param _expr - The formula, parsed, or `null` while it's empty or can't be read
+   */
+  protected _updateInputs(_expr: Expression | null): void {
+    // (nothing to show, unless a subclass's inputs show it)
+  }
+
+  /**
+   * Reads a formula, as the place it's from reads it.
+   * @param  value - The formula
+   * @return The expression
+   */
+  protected abstract _parse(value: string): Expression;
+
+  /**
+   * Tests a formula on what it's tested on.
+   * @param  expr - The formula, parsed (without an error)
+   * @return What it gives, or `null` if there's nothing to test it on
+   */
+  protected abstract _test(expr: Expression): FormulaTestResult | null;
+
+  /**
+   * @return The placeholder of an empty formula, localized
+   */
+  protected abstract _placeholder(): string;
+
+  /**
+   * @return The strings of the help under the editor, what a formula can be (see `rapidRenderHelp`)
+   */
+  protected abstract _helpIDs(): string[];
+}

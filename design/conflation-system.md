@@ -1223,9 +1223,10 @@ matching, and the steps have a verb each. What this system's settings are, and w
   (`ds.conflated`), and the table of rules, one row per rule: source → candidate geometry, an f(x)
   button for its condition, and the "same" distance, angle and overlap. "Add Rule" and "Restore
   Defaults" below it. The f(x) opens the condition in an editor of its own
-  (`UiRapidMatchRuleEditor`, since Dec 11 2026, like the Transform step's): it's tested on a feature
+  (`UiRapidMatchRuleEditor`, since Dec 11 2026, the Formula Editor like the Transform step's): it's tested on a feature
   of the dataset's (its tags after the data mapping, with buttons to step through them) and the OSM
-  feature near it that a rule says is the same thing, if there is one. Both can be typed over, and
+  feature near it that a rule says is the same thing, if there is one. Both can be typed over (a
+  candidate's tags that were typed stay as the buttons step through the features), and
   it says whether the condition holds, part by part (`ConflationSystem.testRule`). Invalid fields are outlined, the step's box in the chart is
   marked, and OK stays disabled until they're fixed.
 - **Filter** (`UiRapidDatasetFilter`): "Show features that are already mapped" (`showMatched`).
