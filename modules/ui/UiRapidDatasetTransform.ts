@@ -252,12 +252,22 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .attr('class', 'transform-instructions-wrap');
 
     // Left to right, as the data goes: what's there, what's done to it, what comes out.
+    // The lookup tables that the rules use are under the rules.
     const $$columns: D3EnterSelection = $$transform
       .append('div')
       .attr('class', 'transform-columns');
 
-    for (const column of ['sources', 'rules', 'preview']) {
-      const $$column = $$columns
+    let $$stack: D3EnterSelection | null = null;
+    for (const column of ['sources', 'rules', 'tables', 'preview']) {
+      let $$into: D3EnterSelection = $$columns;
+      if (column === 'rules' || column === 'tables') {
+        $$stack ??= $$columns
+          .append('div')
+          .attr('class', 'transform-stack');
+        $$into = $$stack!;
+      }
+
+      const $$column = $$into
         .append('div')
         .attr('class', `transform-column transform-${column}`);
 
@@ -277,10 +287,6 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         .append('div')
         .attr('class', 'transform-column-body');
     }
-
-    $$transform
-      .append('div')
-      .attr('class', 'transform-tables');
 
     // update
     $transform = $transform.merge($$transform);
@@ -306,6 +312,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       $transform.select(`.transform-${column} .transform-column-heading`)
         .text(l10n.t(`${prefix}.${column}.heading`));
     }
+    $transform.select('.transform-tables .transform-column-heading')
+      .text(l10n.t(`${prefix}.tables.list_heading`));
 
     const sourceOptions = this._sourceOptions(features, isLocked);
     const $sources: D3Selection = $transform.select('.transform-sources .transform-column-body');
@@ -313,7 +321,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this.SourceFields.renderTree($sources, sourceOptions);
     this._renderRules($transform.select('.transform-rules .transform-column-body'), features, results, info, isLocked);
     this._renderPreview($transform.select('.transform-preview .transform-column-body'), features, results);
-    this._renderTableList($transform.select('.transform-tables'), isLocked);
+    this._renderTableList($transform.select('.transform-tables .transform-column-body'), isLocked);
 
     // The editors of a rule's f(x) and of a lookup table show what changed here too.
     if (this.RuleEditor.isShown) {
@@ -948,10 +956,6 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .attr('class', 'transform-tables-wrap');
 
     $$wrap
-      .append('h4')
-      .attr('class', 'transform-tables-heading');
-
-    $$wrap
       .append('p')
       .attr('class', 'transform-tables-about');
 
@@ -991,8 +995,6 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     $wrap = $wrap.merge($$wrap);
 
-    $wrap.select('.transform-tables-heading')
-      .text(l10n.t(`${prefix}.list_heading`));
     $wrap.select('.transform-tables-about')
       .text(l10n.t(`${prefix}.list_about`));
     for (const column of ['id', 'values', 'used']) {

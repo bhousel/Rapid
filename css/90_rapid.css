@@ -1644,17 +1644,23 @@ img.dataset-thumbnail.inverted {
   width: 1%;
 }
 
-/* The Transform step: Sources, Rules and Preview side by side, left to right as the data goes */
+/* The Transform step: Sources, Rules and Preview side by side, left to right as the data goes,
+   with the lookup tables under the rules. Each card is only as tall as it needs. */
 .modal-dataset-settings .transform-columns {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.25fr) minmax(0, 0.9fr);
   gap: 12px;
-  align-items: stretch;
+  align-items: start;
+}
+.modal-dataset-settings .transform-stack {
+  display: flex;
+  flex-flow: column nowrap;
+  gap: 12px;
+  min-width: 0;
 }
 .modal-dataset-settings .transform-column {
   display: flex;
   flex-flow: column nowrap;
-  min-height: 260px;
   padding: 10px 12px;
   border: 1px solid #555;
   border-radius: 8px;
@@ -1987,10 +1993,12 @@ img.dataset-thumbnail.inverted {
   font-size: 12px;
 }
 
-/* The lookup tables, under the columns */
+/* The lookup tables, in a card under the rules */
+.modal-dataset-settings .transform-tables-about {
+  margin-bottom: 8px;
+}
 .modal-dataset-settings .transform-tables-list {
   margin-top: 6px;
-  max-width: 760px;
 }
 .modal.rapid-modal .tables-row td {
   background: #333;

@@ -111,8 +111,9 @@ left to right as the data goes:
   fields it reads (from that feature, and they can be changed) and the tags it gives them, with
   how many of the loaded features it gives a tag to.
 - **Tag Preview**: the tags that the rules give that feature, and any rule that fails for it.
-With the pointer over a field, a rule or a tag, the others it's connected to are marked. Under the
-columns are the lookup tables (the ones the rules use, and the user's own), each opened in an editor
+With the pointer over a field, a rule or a tag, the others it's connected to are marked. Each card is
+only as tall as it needs. Under the rules, in a card of their own, are the lookup tables (the ones the
+rules use, and the user's own), each opened in an editor
 of its own (`UiRapidLookupTableEditor`), which also keeps the changes to tables until OK. With no data
 loaded, "Load some data" loads a file's data, or a service's tiles near the map (moving the map close
 enough to load them).
