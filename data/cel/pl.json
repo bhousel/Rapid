@@ -1,0 +1,321 @@
+{
+  "pl": {
+    "_groups": {
+      "1_core_macros": "1. Podstawowe makra",
+      "2_core_operators": "2. Operatorzy podstawowi",
+      "general_string_functions": "Funkcje ogólne i tekstowe",
+      "date_and_time_selector_functions": "Funkcje selektora daty i godziny",
+      "type_conversions": "Konwersje typów",
+      "bindings_library": "Biblioteka powiązań",
+      "strings_library": "Biblioteka ciągów znaków"
+    },
+    "has": {
+      "group": "1_core_macros",
+      "title": "`has(container.field)`",
+      "description": "Sprawdza, czy pole jest obecne w wiadomości lub czy klucz jest obecny w mapie.",
+      "signatures": "`has(container.field) -> bool`",
+      "examples": "`has(request.auth.claims.email)`"
+    },
+    "all": {
+      "group": "1_core_macros",
+      "title": "`list.all(var, predicate)`",
+      "description": "Sprawdza, czy wszystkie elementy na liście spełniają predykat.",
+      "signatures": "`list.all(var, predicate) -> bool`",
+      "examples": "`[1, 2, 3].all(x, x > 0) // true`"
+    },
+    "exists": {
+      "group": "1_core_macros",
+      "title": "`list.exists(var, predicate)`",
+      "description": "Sprawdza, czy co najmniej 1 element na liście spełnia predykat.",
+      "signatures": "`list.exists(var, predicate) -> bool`",
+      "examples": "`[1, 2, 3].exists(x, x > 2) // true`"
+    },
+    "exists_one": {
+      "group": "1_core_macros",
+      "title": "`list.exists_one(var, predicate)`",
+      "description": "Sprawdza, czy dokładnie 1 element na liście spełnia predykat.",
+      "signatures": "`list.exists_one(var, predicate) -> bool`",
+      "examples": "`[1, 2, 3].exists_one(x, x == 2) // true`"
+    },
+    "filter": {
+      "group": "1_core_macros",
+      "title": "`list.filter(var, predicate)`",
+      "description": "Filtruje elementy listy zgodnie z predykatem.",
+      "signatures": "`list.filter(var, predicate) -> list`",
+      "examples": "`[1, 2, 3].filter(x, x > 1) // [2, 3]`"
+    },
+    "map": {
+      "group": "1_core_macros",
+      "title": "`list.map(var, transform)`",
+      "description": "Przekształca każdy element listy za pomocą wyrażenia. Przekształca elementy listy, które spełniają predykat filtra.",
+      "signatures": "`list.map(var, transform) -> list`\n`list.map(var, filter, transform) -> list`",
+      "examples": "`[1, 2, 3].map(x, x * 2) // [2, 4, 6]`\n`[1, 2, 3].map(x, x > 1, x * 2) // [4, 6]`"
+    },
+    "operator.arithmetic": {
+      "group": "2_core_operators",
+      "title": "Arytmetyczne (`+`, `-`, `*`, `/`, `%`)",
+      "description": "standardowe operacje arytmetyczne, Negacja (`-x`) i tożsamość (`+x`). Konkatenacja list (`list + list`) jest obsługiwana w językach Go, C++, Java i Python.",
+      "signatures": "`T + T -> T`\n`T - T -> T`\n`T * T -> T`\n`T / T -> T`\n`T % T -> T`\n`-T -> T`\n`+T -> T`\n`list + list -> list`",
+      "examples": "`1 + 2 * 3 // 7`\n`[1] + [2] // [1, 2]`"
+    },
+    "operator.comparison": {
+      "group": "2_core_operators",
+      "title": "Porównanie (`==`, `!=`, `<`, `<=`, `>`, `>=`)",
+      "description": "Standardowe porównanie. Porównania liczbowe są heterogeniczne (np. `1 == 1.0`).",
+      "signatures": "`T == T -> bool`\n`T != T -> bool`\n`T < T -> bool`\n`T <= T -> bool`\n`T > T -> bool`\n`T >= T -> bool`",
+      "examples": "`x < 42.0`\n`1 == 1.0 // true`"
+    },
+    "operator.logical": {
+      "group": "2_core_operators",
+      "title": "Logiczne (`!`, `&&`, `||`, `? :`)",
+      "description": "Operatory logiczne NOT, AND, OR i Ternary Conditional. Używaj też skróconego sprawdzania warunków.",
+      "signatures": "`!bool -> bool`\n`bool && bool -> bool`\n`bool || bool -> bool`\n`bool ? T : T -> T`",
+      "examples": "`x > 0 ? \"positive\" : \"non-positive\"`"
+    },
+    "operator.indexing": {
+      "group": "2_core_operators",
+      "title": "Indeksowanie (`[]`)",
+      "description": "Dostęp do elementu listy według indeksu lub klucza wyszukiwania na mapie.",
+      "signatures": "`list[int] -> T`\n`map[K] -> V`",
+      "examples": "`tags[0]`\n`users['john']`"
+    },
+    "operator.membership": {
+      "group": "2_core_operators",
+      "title": "Subskrypcja (`in`)",
+      "description": "Sprawdza, czy element znajduje się na liście lub czy klucz znajduje się na mapie.",
+      "signatures": "`T in list -> bool`\n`K in map -> bool`",
+      "examples": "`'admin' in roles`"
+    },
+    "size": {
+      "group": "general_string_functions",
+      "title": "`size`",
+      "description": "Zwraca rozmiar ciągu znaków (w znakach), bajtów, listy lub mapy.",
+      "signatures": "`size(T) -> int` (gdzie `T` to `string`, `bytes`, `list` lub `map`)",
+      "examples": "`size(\"hello\") // 5`"
+    },
+    "contains": {
+      "group": "general_string_functions",
+      "title": "`contains`",
+      "description": "Zwraca wartość wskazującą, czy ciąg znaków zawiera podłańcuch.",
+      "signatures": "`string.contains(string) -> bool`",
+      "examples": "`\"hello\".contains(\"ell\") // true`"
+    },
+    "startsWith": {
+      "group": "general_string_functions",
+      "title": "`startsWith`",
+      "description": "Zwraca informację, czy ciąg znaków zaczyna się od prefiksu.",
+      "signatures": "`string.startsWith(string) -> bool`",
+      "examples": "`\"hello\".startsWith(\"he\") // true`"
+    },
+    "endsWith": {
+      "group": "general_string_functions",
+      "title": "`endsWith`",
+      "description": "Zwraca wartość wskazującą, czy ciąg znaków kończy się sufiksem.",
+      "signatures": "`string.endsWith(string) -> bool`",
+      "examples": "`\"hello\".endsWith(\"lo\") // true`"
+    },
+    "matches": {
+      "group": "general_string_functions",
+      "title": "`matches`",
+      "description": "Zwraca wartość wskazującą, czy ciąg pasuje do wyrażenia regularnego RE2.",
+      "signatures": "`string.matches(string) -> bool`",
+      "examples": "`\"123\".matches(r\"^\\d+$\") // true`"
+    },
+    "getFullYear": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getFullYear`",
+      "description": "Zwraca rok w formacie 4-cyfrowym.",
+      "signatures": "`timestamp.getFullYear([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getFullYear() // 2026`"
+    },
+    "getMonth": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getMonth`",
+      "description": "Zwraca miesiąc (0–11).",
+      "signatures": "`timestamp.getMonth([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getMonth() // 6`"
+    },
+    "getDayOfMonth": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getDayOfMonth`",
+      "description": "Zwraca dzień miesiąca (1–31).",
+      "signatures": "`timestamp.getDayOfMonth([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getDayOfMonth() // 23`"
+    },
+    "getDayOfWeek": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getDayOfWeek`",
+      "description": "Zwraca dzień tygodnia (0 = niedziela).",
+      "signatures": "`timestamp.getDayOfWeek([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getDayOfWeek() // 4`"
+    },
+    "getDayOfYear": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getDayOfYear`",
+      "description": "Zwraca dzień roku (0–365).",
+      "signatures": "`timestamp.getDayOfYear([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getDayOfYear() // 203`"
+    },
+    "getHours": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getHours`",
+      "description": "Zwraca godziny (0–23).",
+      "signatures": "`timestamp.getHours([tz]) -> int`\n`duration.getHours() -> int`",
+      "examples": "`duration(\"1h30m\").getHours() // 1`"
+    },
+    "getMinutes": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getMinutes`",
+      "description": "Zwraca minuty (0–59).",
+      "signatures": "`timestamp.getMinutes([tz]) -> int`\n`duration.getMinutes() -> int`",
+      "examples": "`duration(\"1h30m\").getMinutes() // 30`"
+    },
+    "getSeconds": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getSeconds`",
+      "description": "Zwraca sekundy (0–59).",
+      "signatures": "`timestamp.getSeconds([tz]) -> int`\n`duration.getSeconds() -> int`",
+      "examples": "`duration(\"1h30m45s\").getSeconds() // 45`"
+    },
+    "getMilliseconds": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getMilliseconds`",
+      "description": "Zwraca milisekundy (0–999).",
+      "signatures": "`timestamp.getMilliseconds([tz]) -> int`\n`duration.getMilliseconds() -> int`",
+      "examples": "`duration(\"1.5s\").getMilliseconds() // 500`"
+    },
+    "bool": {
+      "group": "type_conversions",
+      "title": "`bool`",
+      "description": "Konwertuje na wartość logiczną.",
+      "signatures": "`bool(bool) -> bool`\n`bool(string) -> bool`",
+      "examples": "`bool(\"true\") // true`"
+    },
+    "bytes": {
+      "group": "type_conversions",
+      "title": "`bytes`",
+      "description": "Konwertuje na bajty.",
+      "signatures": "`bytes(bytes) -> bytes`\n`bytes(string) -> bytes`",
+      "examples": "`bytes(\"hello\") // b\"hello\"`"
+    },
+    "double": {
+      "group": "type_conversions",
+      "title": "`double`",
+      "description": "Konwertuje na liczbę zmiennoprzecinkową podwójnej precyzji.",
+      "signatures": "`double(double) -> double`\n`double(int) -> double`\n`double(uint) -> double`\n`double(string) -> double`",
+      "examples": "`double(1) // 1.0`"
+    },
+    "duration": {
+      "group": "type_conversions",
+      "title": "`duration`",
+      "description": "Przekształca wartość na czas trwania.",
+      "signatures": "`duration(duration) -> duration`\n`duration(string) -> duration`",
+      "examples": "`duration(\"1.5s\") // 1.5s duration`"
+    },
+    "int": {
+      "group": "type_conversions",
+      "title": "`int`",
+      "description": "Konwertuje na 64-bitową liczbę całkowitą ze znakiem.",
+      "signatures": "`int(int) -> int`\n`int(uint) -> int`\n`int(double) -> int` (zaokrągla do zera)\n`int(string) -> int`\n`int(timestamp) -> int` (sekundy od początku epoki)",
+      "examples": "`int(1.5) // 1`"
+    },
+    "string": {
+      "group": "type_conversions",
+      "title": "`string`",
+      "description": "Konwertuje na ciąg znaków. Konwertuje adres IP lub CIDR na ciąg znaków.",
+      "signatures": "`string(T) -> string` (obsługuje `bool`, `int`, `uint`, `double`, `bytes`, `timestamp`, `duration`)\n`string(IP) -> string`\n`string(CIDR) -> string`",
+      "examples": "`string(1.5) // \"1.5\"`\n`string(ip(\"192.168.0.1\")) // \"192.168.0.1\"`"
+    },
+    "timestamp": {
+      "group": "type_conversions",
+      "title": "`timestamp`",
+      "description": "Konwertuje na sygnaturę czasową.",
+      "signatures": "`timestamp(timestamp) -> timestamp`\n`timestamp(string) -> timestamp` (RFC3339)",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\")`"
+    },
+    "uint": {
+      "group": "type_conversions",
+      "title": "`uint`",
+      "description": "Konwertuje na 64-bitową liczbę całkowitą bez znaku.",
+      "signatures": "`uint(uint) -> uint`\n`uint(int) -> uint`\n`uint(double) -> uint`\n`uint(string) -> uint`",
+      "examples": "`uint(1) // 1u`"
+    },
+    "dyn": {
+      "group": "type_conversions",
+      "title": "`dyn`",
+      "description": "Rzutuje wartość na typ dynamiczny w celu sprawdzenia typu.",
+      "signatures": "`dyn(T) -> dyn`",
+      "examples": "`dyn([1, \"two\"])`"
+    },
+    "type": {
+      "group": "type_conversions",
+      "title": "`type`",
+      "description": "Zwraca typ wartości.",
+      "signatures": "`type(T) -> type`",
+      "examples": "`type(1) // int`"
+    },
+    "cel.bind": {
+      "group": "bindings_library",
+      "title": "`cel.bind`",
+      "description": "Wiąże zmienną lokalną, aby uniknąć duplikowania oceny.",
+      "signatures": "`cel.bind(varName, initExpr, resultExpr) -> T`",
+      "examples": "`cel.bind(x, a + b, x * x)`"
+    },
+    "indexOf": {
+      "group": "strings_library",
+      "title": "`indexOf`",
+      "description": "Zwraca indeks pierwszego wystąpienia podciągu lub -1.",
+      "signatures": "`string.indexOf(substr, [start]) -> int`",
+      "examples": "`\"hello\".indexOf(\"l\") // 2`"
+    },
+    "lastIndexOf": {
+      "group": "strings_library",
+      "title": "`lastIndexOf`",
+      "description": "Zwraca indeks ostatniego wystąpienia podciągu lub -1.",
+      "signatures": "`string.lastIndexOf(substr, [end]) -> int`",
+      "examples": "`\"hello\".lastIndexOf(\"l\") // 3`"
+    },
+    "join": {
+      "group": "strings_library",
+      "title": "`join`",
+      "description": "Łączy ciągi znaków.",
+      "signatures": "`list(string).join([separator]) -> string`",
+      "examples": "`[\"a\", \"b\"].join(\"-\") // \"a-b\"`"
+    },
+    "split": {
+      "group": "strings_library",
+      "title": "`split`",
+      "description": "Dzieli ciąg znaków według separatora.",
+      "signatures": "`string.split(separator, [limit]) -> list(string)`",
+      "examples": "`\"a-b\".split(\"-\") // [\"a\", \"b\"]`"
+    },
+    "substring": {
+      "group": "strings_library",
+      "title": "`substring`",
+      "description": "Zwraca podciąg (początek włącznie, koniec wyłącznie).",
+      "signatures": "`string.substring(start, [end]) -> string`",
+      "examples": "`\"hello\".substring(1, 3) // \"el\"`"
+    },
+    "trim": {
+      "group": "strings_library",
+      "title": "`trim`",
+      "description": "Usuwa odstępy Unicode.",
+      "signatures": "`string.trim() -> string`",
+      "examples": "`\" hello \".trim() // \"hello\"`"
+    },
+    "lowerAscii": {
+      "group": "strings_library",
+      "title": "`lowerAscii`",
+      "description": "Konwertuje znaki ASCII na małe litery.",
+      "signatures": "`string.lowerAscii() -> string`",
+      "examples": "`\"Hello\".lowerAscii() // \"hello\"`"
+    },
+    "upperAscii": {
+      "group": "strings_library",
+      "title": "`upperAscii`",
+      "description": "Zmienia znaki ASCII na wielkie litery.",
+      "signatures": "`string.upperAscii() -> string`",
+      "examples": "`\"Hello\".upperAscii() // \"HELLO\"`"
+    }
+  }
+}

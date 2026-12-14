@@ -114,9 +114,23 @@ left to right as the data goes:
   Every formula is written in the same editor, `UiRapidFormulaEditor`: the Transform step's rules
   and the Clean step's conditions (`UiRapidTransformRuleEditor`), and the Match step's rules
   (`UiRapidMatchRuleEditor`). It has the heading, an f(x) like the rules' buttons with "Formula
-  Editor" and which formula it is, the inputs on the left, the formula and what it gives them on
-  the right, and the help under them; a subclass says what the inputs are, how a formula is read,
-  and what it gives them.
+  Editor" and which formula it is, the inputs on the left, and on the right the formula, what it
+  gives them, and Formula Help under them; a subclass says what the inputs are, how a formula is
+  read, what it gives them, and which step it's for.
+
+  Formula Help (`UiRapidFormulaHelp`, since Dec 14) lists what the step's formulas can use, by
+  group, and what the chosen item does, with its signatures and examples; Insert (or a double
+  click) puts it in the formula at the cursor. `data/formula_help.json5` says what's listed, in
+  which order, and in which steps (`lookup()` only in Transform, `same()` only in Match). CEL's
+  functions, macros and operators are described as cel.dev describes them, in the user's language
+  when cel.dev has it (21 languages, Google's translations): `bun run cel-docs` (`scripts/cel_docs.ts`)
+  reads cel.dev's API reference into `data/cel/<locale>.json`, keeping only what the installed
+  cel-js can do, so it's run again when cel-js is upgraded. cel.dev has no API, so the script
+  reads the page's tables, and uses a translated row only if its code is the same as the English
+  one (some translations are stale or garbled). What Rapid adds (`source`, `lookup()`, `same()`,
+  each step's formula) is in core.yaml, under `rapid_dataset_settings.formula.functions`. The docs
+  are CC BY 4.0, so the panel credits cel.dev, with the CEL logo, and links to it. This took the
+  place of the help that was under the editor.
 - **Tag Preview**: the tags that the rules give that feature, and any rule that fails for it.
 With the pointer over a field, a rule or a tag, the others it's connected to are marked. Each card is
 only as tall as it needs. Under the rules, in a card of their own, are the lookup tables (the ones the

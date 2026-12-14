@@ -1,0 +1,321 @@
+{
+  "bn": {
+    "_groups": {
+      "1_core_macros": "১. মূল ম্যাক্রো",
+      "2_core_operators": "২. মূল অপারেটররা",
+      "general_string_functions": "সাধারণ ও স্ট্রিং ফাংশন",
+      "date_and_time_selector_functions": "তারিখ এবং সময় নির্বাচক ফাংশন",
+      "type_conversions": "টাইপ রূপান্তর",
+      "bindings_library": "বাইন্ডিং লাইব্রেরি",
+      "strings_library": "স্ট্রিংস লাইব্রেরি"
+    },
+    "has": {
+      "group": "1_core_macros",
+      "title": "`has(container.field)`",
+      "description": "কোনো মেসেজে একটি ফিল্ড, অথবা একটি ম্যাপের কোনো কী উপস্থিত আছে কিনা তা পরীক্ষা করে।",
+      "signatures": "`has(container.field) -> bool`",
+      "examples": "`has(request.auth.claims.email)`"
+    },
+    "all": {
+      "group": "1_core_macros",
+      "title": "`list.all(var, predicate)`",
+      "description": "একটি তালিকার সমস্ত উপাদান একটি শর্ত পূরণ করে কিনা তা পরীক্ষা করে।",
+      "signatures": "`list.all(var, predicate) -> bool`",
+      "examples": "`[1, 2, 3].all(x, x > 0) // true`"
+    },
+    "exists": {
+      "group": "1_core_macros",
+      "title": "`list.exists(var, predicate)`",
+      "description": "একটি তালিকার অন্তত একটি উপাদান কোনো শর্ত পূরণ করে কি না, তা পরীক্ষা করে।",
+      "signatures": "`list.exists(var, predicate) -> bool`",
+      "examples": "`[1, 2, 3].exists(x, x > 2) // true`"
+    },
+    "exists_one": {
+      "group": "1_core_macros",
+      "title": "`list.exists_one(var, predicate)`",
+      "description": "একটি তালিকার ঠিক একটি উপাদান কোনো শর্ত পূরণ করে কি না, তা পরীক্ষা করে।",
+      "signatures": "`list.exists_one(var, predicate) -> bool`",
+      "examples": "`[1, 2, 3].exists_one(x, x == 2) // true`"
+    },
+    "filter": {
+      "group": "1_core_macros",
+      "title": "`list.filter(var, predicate)`",
+      "description": "একটি প্রেডিকেট অনুসারে তালিকার উপাদানগুলোকে ফিল্টার করে।",
+      "signatures": "`list.filter(var, predicate) -> list`",
+      "examples": "`[1, 2, 3].filter(x, x > 1) // [2, 3]`"
+    },
+    "map": {
+      "group": "1_core_macros",
+      "title": "`list.map(var, transform)`",
+      "description": "একটি এক্সপ্রেশন ব্যবহার করে তালিকার প্রতিটি উপাদানকে রূপান্তরিত করে। তালিকার সেই উপাদানগুলোকে রূপান্তরিত করে যেগুলো একটি ফিল্টার প্রেডিকেট পূরণ করে।",
+      "signatures": "`list.map(var, transform) -> list`\n`list.map(var, filter, transform) -> list`",
+      "examples": "`[1, 2, 3].map(x, x * 2) // [2, 4, 6]`\n`[1, 2, 3].map(x, x > 1, x * 2) // [4, 6]`"
+    },
+    "operator.arithmetic": {
+      "group": "2_core_operators",
+      "title": "পাটিগণিত ( `+` , `-` , `*` , `/` , `%` )",
+      "description": "সাধারণ গাণিতিক প্রক্রিয়া। নেগেশন ( `-x` ) এবং আইডেন্টিটি ( `+x` )। লিস্ট কনক্যাটেনেশন ( `list + list` ) Go, C++, Java, এবং Python-এ সমর্থিত।",
+      "signatures": "`T + T -> T`\n`T - T -> T`\n`T * T -> T`\n`T / T -> T`\n`T % T -> T`\n`-T -> T`\n`+T -> T`\n`list + list -> list`",
+      "examples": "`1 + 2 * 3 // 7`\n`[1] + [2] // [1, 2]`"
+    },
+    "operator.comparison": {
+      "group": "2_core_operators",
+      "title": "তুলনা ( `==` , `!=` , `<` , `<=` , `>` , `>=` )",
+      "description": "সাধারণ তুলনা। সংখ্যাসূচক তুলনাগুলো ভিন্নধর্মী হয় (যেমন `1 == 1.0` )।",
+      "signatures": "`T == T -> bool`\n`T != T -> bool`\n`T < T -> bool`\n`T <= T -> bool`\n`T > T -> bool`\n`T >= T -> bool`",
+      "examples": "`x < 42.0`\n`1 == 1.0 // true`"
+    },
+    "operator.logical": {
+      "group": "2_core_operators",
+      "title": "যৌক্তিক ( `!` , `&&` , `||` , `? :` :)",
+      "description": "লজিক্যাল NOT, AND, OR, এবং টারনারি কন্ডিশনাল। AND/OR শর্ট-সার্কিট ইভ্যালুয়েশন ব্যবহার করে।",
+      "signatures": "`!bool -> bool`\n`bool && bool -> bool`\n`bool || bool -> bool`\n`bool ? T : T -> T`",
+      "examples": "`x > 0 ? \"positive\" : \"non-positive\"`"
+    },
+    "operator.indexing": {
+      "group": "2_core_operators",
+      "title": "সূচীকরণ ( `[]` )",
+      "description": "ইনডেক্স ব্যবহার করে লিস্টের এলিমেন্ট অ্যাক্সেস করুন, অথবা ম্যাপে লুকআপ কী ব্যবহার করুন।",
+      "signatures": "`list[int] -> T`\n`map[K] -> V`",
+      "examples": "`tags[0]`\n`users['john']`"
+    },
+    "operator.membership": {
+      "group": "2_core_operators",
+      "title": "সদস্যপদ ( `in` )",
+      "description": "এলিমেন্টটি কোনো লিস্টে আছে কিনা, অথবা কী-টি কোনো ম্যাপে আছে কিনা তা যাচাই করুন।",
+      "signatures": "`T in list -> bool`\n`K in map -> bool`",
+      "examples": "`'admin' in roles`"
+    },
+    "size": {
+      "group": "general_string_functions",
+      "title": "`size`",
+      "description": "একটি স্ট্রিং (ক্যারেক্টার), বাইট, লিস্ট বা ম্যাপের সাইজ রিটার্ন করে।",
+      "signatures": "`size(T) -> int` (যেখানে `T` হলো `string` , `bytes` , `list` , বা `map` )",
+      "examples": "`size(\"hello\") // 5`"
+    },
+    "contains": {
+      "group": "general_string_functions",
+      "title": "`contains`",
+      "description": "স্ট্রিংটিতে কোনো সাবস্ট্রিং আছে কিনা তা ফেরত দেয়।",
+      "signatures": "`string.contains(string) -> bool`",
+      "examples": "`\"hello\".contains(\"ell\") // true`"
+    },
+    "startsWith": {
+      "group": "general_string_functions",
+      "title": "`startsWith`",
+      "description": "স্ট্রিংটি কোনো প্রিফিক্স দিয়ে শুরু হয় কিনা তা ফেরত দেয়।",
+      "signatures": "`string.startsWith(string) -> bool`",
+      "examples": "`\"hello\".startsWith(\"he\") // true`"
+    },
+    "endsWith": {
+      "group": "general_string_functions",
+      "title": "`endsWith`",
+      "description": "স্ট্রিংটি সাফিক্স সহ শেষ হয় কিনা তা ফেরত দেয়।",
+      "signatures": "`string.endsWith(string) -> bool`",
+      "examples": "`\"hello\".endsWith(\"lo\") // true`"
+    },
+    "matches": {
+      "group": "general_string_functions",
+      "title": "`matches`",
+      "description": "স্ট্রিংটি RE2 রেগুলার এক্সপ্রেশনের সাথে মেলে কিনা তা ফেরত দেয়।",
+      "signatures": "`string.matches(string) -> bool`",
+      "examples": "`\"123\".matches(r\"^\\d+$\") // true`"
+    },
+    "getFullYear": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getFullYear`",
+      "description": "চার-অঙ্কের বছরটি ফেরত দেয়।",
+      "signatures": "`timestamp.getFullYear([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getFullYear() // 2026`"
+    },
+    "getMonth": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getMonth`",
+      "description": "মাসটি (০-১১) ফেরত দেয়।",
+      "signatures": "`timestamp.getMonth([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getMonth() // 6`"
+    },
+    "getDayOfMonth": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getDayOfMonth`",
+      "description": "মাসের দিনটি (১-৩১) দেখায়।",
+      "signatures": "`timestamp.getDayOfMonth([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getDayOfMonth() // 23`"
+    },
+    "getDayOfWeek": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getDayOfWeek`",
+      "description": "সপ্তাহের দিনটি জানায় (০ = রবিবার)।",
+      "signatures": "`timestamp.getDayOfWeek([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getDayOfWeek() // 4`"
+    },
+    "getDayOfYear": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getDayOfYear`",
+      "description": "বছরের দিনটি (০-৩৬৫) জানায়।",
+      "signatures": "`timestamp.getDayOfYear([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getDayOfYear() // 203`"
+    },
+    "getHours": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getHours`",
+      "description": "ঘন্টা (০-২৩) ফেরত দেয়।",
+      "signatures": "`timestamp.getHours([tz]) -> int`\n`duration.getHours() -> int`",
+      "examples": "`duration(\"1h30m\").getHours() // 1`"
+    },
+    "getMinutes": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getMinutes`",
+      "description": "মিনিট (০-৫৯) ফেরত দেয়।",
+      "signatures": "`timestamp.getMinutes([tz]) -> int`\n`duration.getMinutes() -> int`",
+      "examples": "`duration(\"1h30m\").getMinutes() // 30`"
+    },
+    "getSeconds": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getSeconds`",
+      "description": "সেকেন্ডে (০-৫৯) ফেরত দেয়।",
+      "signatures": "`timestamp.getSeconds([tz]) -> int`\n`duration.getSeconds() -> int`",
+      "examples": "`duration(\"1h30m45s\").getSeconds() // 45`"
+    },
+    "getMilliseconds": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getMilliseconds`",
+      "description": "মিলিসেকেন্ডে (০-৯৯৯) ফেরত দেয়।",
+      "signatures": "`timestamp.getMilliseconds([tz]) -> int`\n`duration.getMilliseconds() -> int`",
+      "examples": "`duration(\"1.5s\").getMilliseconds() // 500`"
+    },
+    "bool": {
+      "group": "type_conversions",
+      "title": "`bool`",
+      "description": "বুলিয়ানে রূপান্তর করে।",
+      "signatures": "`bool(bool) -> bool`\n`bool(string) -> bool`",
+      "examples": "`bool(\"true\") // true`"
+    },
+    "bytes": {
+      "group": "type_conversions",
+      "title": "`bytes`",
+      "description": "বাইটে রূপান্তর করে।",
+      "signatures": "`bytes(bytes) -> bytes`\n`bytes(string) -> bytes`",
+      "examples": "`bytes(\"hello\") // b\"hello\"`"
+    },
+    "double": {
+      "group": "type_conversions",
+      "title": "`double`",
+      "description": "ডাবল-প্রিসিশন ফ্লোটে রূপান্তর করে।",
+      "signatures": "`double(double) -> double`\n`double(int) -> double`\n`double(uint) -> double`\n`double(string) -> double`",
+      "examples": "`double(1) // 1.0`"
+    },
+    "duration": {
+      "group": "type_conversions",
+      "title": "`duration`",
+      "description": "সময়কালে রূপান্তরিত করে।",
+      "signatures": "`duration(duration) -> duration`\n`duration(string) -> duration`",
+      "examples": "`duration(\"1.5s\") // 1.5s duration`"
+    },
+    "int": {
+      "group": "type_conversions",
+      "title": "`int`",
+      "description": "৬৪-বিট স্বাক্ষরিত পূর্ণসংখ্যায় রূপান্তর করে।",
+      "signatures": "`int(int) -> int`\n`int(uint) -> int`\n`int(double) -> int` (শূন্যে রাউন্ড হয়)\n`int(string) -> int`\n`int(timestamp) -> int` (ইপক থেকে সেকেন্ড)",
+      "examples": "`int(1.5) // 1`"
+    },
+    "string": {
+      "group": "type_conversions",
+      "title": "`string`",
+      "description": "স্ট্রিং-এ রূপান্তর করে। আইপি বা সিআইডিআর-কে স্ট্রিং-এ রূপান্তর করে।",
+      "signatures": "`string(T) -> string` (যা `bool` , `int` , `uint` , `double` , `bytes` , `timestamp` , `duration` সমর্থন করে)\n`string(IP) -> string`\n`string(CIDR) -> string`",
+      "examples": "`string(1.5) // \"1.5\"`\n`string(ip(\"192.168.0.1\")) // \"192.168.0.1\"`"
+    },
+    "timestamp": {
+      "group": "type_conversions",
+      "title": "`timestamp`",
+      "description": "টাইমস্ট্যাম্পে রূপান্তর করে।",
+      "signatures": "`timestamp(timestamp) -> timestamp`\n`timestamp(string) -> timestamp` (RFC3339)",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\")`"
+    },
+    "uint": {
+      "group": "type_conversions",
+      "title": "`uint`",
+      "description": "৬৪-বিটের অচিহ্নিত পূর্ণসংখ্যায় রূপান্তর করে।",
+      "signatures": "`uint(uint) -> uint`\n`uint(int) -> uint`\n`uint(double) -> uint`\n`uint(string) -> uint`",
+      "examples": "`uint(1) // 1u`"
+    },
+    "dyn": {
+      "group": "type_conversions",
+      "title": "`dyn`",
+      "description": "টাইপ-চেকিংয়ের জন্য ভ্যালুকে ডাইনামিক টাইপে রূপান্তর করে।",
+      "signatures": "`dyn(T) -> dyn`",
+      "examples": "`dyn([1, \"two\"])`"
+    },
+    "type": {
+      "group": "type_conversions",
+      "title": "`type`",
+      "description": "মানটির ধরন ফেরত দেয়।",
+      "signatures": "`type(T) -> type`",
+      "examples": "`type(1) // int`"
+    },
+    "cel.bind": {
+      "group": "bindings_library",
+      "title": "`cel.bind`",
+      "description": "ডুপ্লিকেট ইভ্যালুয়েশন এড়ানোর জন্য একটি লোকাল ভেরিয়েবল বাইন্ড করে।",
+      "signatures": "`cel.bind(varName, initExpr, resultExpr) -> T`",
+      "examples": "`cel.bind(x, a + b, x * x)`"
+    },
+    "indexOf": {
+      "group": "strings_library",
+      "title": "`indexOf`",
+      "description": "সাবস্ট্রিংটির প্রথম উপস্থিতির সূচক, অথবা -১ ফেরত দেয়।",
+      "signatures": "`string.indexOf(substr, [start]) -> int`",
+      "examples": "`\"hello\".indexOf(\"l\") // 2`"
+    },
+    "lastIndexOf": {
+      "group": "strings_library",
+      "title": "`lastIndexOf`",
+      "description": "সাবস্ট্রিংটির সর্বশেষ উপস্থিতির সূচক, অথবা -১ ফেরত দেয়।",
+      "signatures": "`string.lastIndexOf(substr, [end]) -> int`",
+      "examples": "`\"hello\".lastIndexOf(\"l\") // 3`"
+    },
+    "join": {
+      "group": "strings_library",
+      "title": "`join`",
+      "description": "Concatenates strings.",
+      "signatures": "`list(string).join([separator]) -> string`",
+      "examples": "`[\"a\", \"b\"].join(\"-\") // \"a-b\"`"
+    },
+    "split": {
+      "group": "strings_library",
+      "title": "`split`",
+      "description": "Splits string by separator.",
+      "signatures": "`string.split(separator, [limit]) -> list(string)`",
+      "examples": "`\"a-b\".split(\"-\") // [\"a\", \"b\"]`"
+    },
+    "substring": {
+      "group": "strings_library",
+      "title": "`substring`",
+      "description": "সাবস্ট্রিং ফেরত দেয় (শুরু অন্তর্ভুক্ত, শেষ বাদে)।",
+      "signatures": "`string.substring(start, [end]) -> string`",
+      "examples": "`\"hello\".substring(1, 3) // \"el\"`"
+    },
+    "trim": {
+      "group": "strings_library",
+      "title": "`trim`",
+      "description": "ইউনিকোড হোয়াইটস্পেস ছাঁটাই করে।",
+      "signatures": "`string.trim() -> string`",
+      "examples": "`\" hello \".trim() // \"hello\"`"
+    },
+    "lowerAscii": {
+      "group": "strings_library",
+      "title": "`lowerAscii`",
+      "description": "ASCII অক্ষরগুলোকে ছোট হাতের অক্ষরে রূপান্তর করে।",
+      "signatures": "`string.lowerAscii() -> string`",
+      "examples": "`\"Hello\".lowerAscii() // \"hello\"`"
+    },
+    "upperAscii": {
+      "group": "strings_library",
+      "title": "`upperAscii`",
+      "description": "ASCII অক্ষরগুলোকে বড় হাতের অক্ষরে রূপান্তর করে।",
+      "signatures": "`string.upperAscii() -> string`",
+      "examples": "`\"Hello\".upperAscii() // \"HELLO\"`"
+    }
+  }
+}

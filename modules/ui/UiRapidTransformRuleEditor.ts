@@ -7,6 +7,7 @@ import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
 import type { FormulaEditorOptions, FormulaTestResult } from './UiRapidFormulaEditor.ts';
+import type { FormulaStep } from './UiRapidFormulaHelp.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { RapidDataDictionary, RapidDataTransform, RapidTransformResult } from '../lib/RapidDataDictionary.ts';
 
@@ -248,16 +249,9 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
 
 
   /**
-   * @return The strings of the help under the editor: a rule's, or a condition's
+   * @return The step whose formula it is: Transform for a rule, Clean for a condition
    */
-  protected _helpIDs(): string[] {
-    if (!this._options?.dict) {
-      return ['rapid_dataset_settings.clean.leave_out.rule.help'];
-    }
-    return [
-      'rapid_dataset_settings.transform.help.value',
-      'rapid_dataset_settings.transform.help.condition',
-      'rapid_dataset_settings.transform.help.lookup'
-    ];
+  protected _step(): FormulaStep {
+    return this._options?.dict ? 'transform' : 'clean';
   }
 }

@@ -34,19 +34,20 @@ async function validateJSON(): Promise<void> {
     process.exit(1);
   }
 
-  // Validate the data files
-  const toValidate = [
-    './data/editor_layer_index.json',
-    './data/osm_rulesets.json5',
-    './data/rapid_datasets.json5',
-    './data/rapid_imagery.json5',
-    './data/rapid_schema.json5',
-    './data/rapid_style.json5'
+  // Validate the data files (against the main schema, unless they have one of their own)
+  const toValidate: Array<[string, Schema]> = [
+    ['./data/editor_layer_index.json', main],
+    ['./data/formula_help.json5', { $ref: 'formula_help.schema.json' }],
+    ['./data/osm_rulesets.json5', main],
+    ['./data/rapid_datasets.json5', main],
+    ['./data/rapid_imagery.json5', main],
+    ['./data/rapid_schema.json5', main],
+    ['./data/rapid_style.json5', main]
   ];
 
-  for (const filepath of toValidate) {
+  for (const [filepath, schema] of toValidate) {
     const contents = Bun.JSON5.parse(await Bun.file(filepath).text());
-    const validationErrors = validator.validate(contents, main, { nestedErrors: true }).errors;
+    const validationErrors = validator.validate(contents, schema, { nestedErrors: true }).errors;
 
     if (validationErrors.length) {
       hasErrors = true;

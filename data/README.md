@@ -6,8 +6,13 @@ presets, imagery definitions, translations, and validation rules.
 ### Data files
 
 - **`address_formats.json`** - Address formatting rules by country
+- **`cel/*.json`** - Documentation of the CEL functions, macros and operators that formulas can use, one file
+  per language (generated from [cel.dev's API reference](https://cel.dev/reference/api-reference) by `bun run cel-docs`,
+  keeping only what the installed cel-js can do). It's licensed CC BY 4.0: wherever Rapid shows it, it credits cel.dev.
 - **`editor_layer_index.json`** - Default imagery source definitions
   (generated from [editor-layer-index](https://github.com/osmlab/editor-layer-index) by `bun run imagery`)
+- **`formula_help.json5`** - What the Formula Help panel of the Formula Editor lists, in which order and in
+  which steps: CEL's functions (from `cel/`) and what Rapid adds (described in `core.yaml`)
 - **`intro_graph.json`** - Tutorial walkthrough OSM graph data
 - **`intro_rapid_graph.json`** - Rapid-specific tutorial data (suggested features for the walkthrough)
 - **`languages.json`** - Language metadata (generated from CLDR by `bun run build:data`)

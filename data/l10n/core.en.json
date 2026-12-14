@@ -1780,7 +1780,86 @@
         "value": "Formula",
         "fields": "Click a field to add it to the Formula.",
         "result": "Test Result",
-        "close": "Close"
+        "close": "Close",
+        "help": {
+          "heading": "Formula Help",
+          "intro": "Choose a function to learn more about it.",
+          "signatures": "Signatures",
+          "examples": "Examples",
+          "insert": "Insert",
+          "insert_title": "Put it in the formula, where the cursor is",
+          "credit": "Formulas are written in CEL, the Common Expression Language. The docs of its functions here are from [cel.dev]({source}), licensed under [CC BY 4.0]({license}).",
+          "groups": {
+            "rapid": "Rapid",
+            "operators": "Operators",
+            "text": "Text",
+            "lists": "Lists and Maps",
+            "conversions": "Conversions",
+            "dates": "Dates and Times"
+          }
+        },
+        "functions": {
+          "formula_clean": {
+            "title": "Formula",
+            "description": "A condition of the Clean step says whether to leave a feature out: a formula that gives `true` or `false`. The feature is left out only when the formula gives `true`. If it fails for a feature, or gives anything else, the feature is kept.",
+            "signatures": "`condition -> bool`",
+            "examples": "`double(source.confidence) < 0.7`\n`source.operating_status == \"permanently_closed\"`"
+          },
+          "formula_transform": {
+            "title": "Formula",
+            "description": "A rule's formula gives its tags, as a map from each tag's key, in quotes, to its value. A value can be a field, text in quotes, or a calculation. With `? :`, it gives tags only to the features where a condition is true (`{}` gives no tags). Rules apply in order, so a later rule's tag replaces an earlier one's. A tag given `null` or `\"\"` is taken away, if an earlier rule gave it. If a formula fails for a feature (the feature doesn't have the field), the rule gives that feature no tags, and takes none away. The formula `source` by itself copies every field.",
+            "signatures": "`{\"key\": value, ...} -> map`\n`condition ? {\"key\": value, ...} : {} -> map`",
+            "examples": "`{\"surface\": source.SURFACE}`\n`{\"highway\": \"footway\", \"footway\": \"sidewalk\"}`\n`{\"width\": string(round(double(source.width_ft) * 0.3048, 1))}`\n`source.road_type == \"3\" ? {\"highway\": \"footway\", \"footway\": \"sidewalk\"} : {}`\n`{\"COST\": null}`"
+          },
+          "formula_match": {
+            "title": "Formula",
+            "description": "A matching rule's formula says whether the two features can be the same thing: a formula that gives `true` or `false`. With no formula, any tags will do. The schema's lists of values can be named, like `path_highway_values`.",
+            "signatures": "`condition -> bool`",
+            "examples": "`tags.highway == \"footway\" && candidate.foot != \"no\"`\n`candidate.highway in path_highway_values`"
+          },
+          "source": {
+            "title": "`source`",
+            "description": "The feature's source fields, as its data has them (before the Transform step). A field the feature doesn't have is `null`. A field with characters other than letters, digits and `_` in its name is written in brackets. A field that holds JSON text is read as JSON.",
+            "signatures": "`source.FIELD`\n`source[\"FIELD\"]`",
+            "examples": "`source.SURFACE`\n`source[\"addr:street\"]`\n`source.subclass_rules[0].value`"
+          },
+          "tags": {
+            "title": "`tags`",
+            "description": "The source feature's tags, after the Transform step. A tag the feature doesn't have is `null`.",
+            "signatures": "`tags.KEY`\n`tags[\"KEY\"]`",
+            "examples": "`tags.highway == \"footway\"`\n`tags[\"addr:street\"]`"
+          },
+          "candidate": {
+            "title": "`candidate`",
+            "description": "The tags of the match candidate: the feature already on the map that the source is compared with. A tag the feature doesn't have is `null`.",
+            "signatures": "`candidate.KEY`\n`candidate[\"KEY\"]`",
+            "examples": "`candidate.foot != \"no\"`"
+          },
+          "lookup": {
+            "title": "`lookup()`",
+            "description": "Gives the tags that a lookup table lists for a value. With a third value, it gives that for a value the table doesn't list (otherwise, no tags).",
+            "signatures": "`lookup(table, value) -> map`\n`lookup(table, value, otherwise) -> map`",
+            "examples": "`lookup(\"road_types\", source.road_type)`\n`lookup(\"road_types\", source.road_type, {\"highway\": \"road\"})`"
+          },
+          "same": {
+            "title": "`same()`",
+            "description": "Whether both features have the tag, with the same value. A list of values (`9;11;13`) counts if one of them is the same. (`tags.highway == candidate.highway` would also be true when neither has a `highway`.)",
+            "signatures": "`same(value, value) -> bool`",
+            "examples": "`same(tags.highway, candidate.highway)`"
+          },
+          "sameKind": {
+            "title": "`sameKind()`",
+            "description": "Whether both are the same kind of thing, such as a footway or a cafe, as the presets say. A sidewalk and a crossing are both footways; a path is not.",
+            "signatures": "`sameKind(tags, candidate) -> bool`",
+            "examples": "`sameKind(tags, candidate)`"
+          },
+          "round": {
+            "title": "`round()`",
+            "description": "Rounds a number to the nearest whole number, or to a number of decimal places.",
+            "signatures": "`round(double) -> double`\n`round(double, places) -> double`",
+            "examples": "`round(2.5) // 3.0`\n`round(double(source.width_ft) * 0.3048, 1)`"
+          }
+        }
       },
       "rules": {
         "order": "#",
@@ -1834,11 +1913,7 @@
             "leaves_out": "Left out: the condition is true for this feature.",
             "keeps": "Kept: the condition is false for this feature.",
             "fails": "Kept: the condition fails for this feature ({error}).",
-            "not_boolean": "Kept: the formula gives something other than true or false.",
-            "help": {
-              "term": "Formula",
-              "help": "Whether to leave a feature out: a formula in CEL, like the Transform step's, that gives true or false. source holds the feature's fields, and a field the feature doesn't have is null: double(source.confidence) < 0.7, or source.operating_status == \"permanently_closed\". The feature is left out only when the formula gives true. If it fails for a feature, or gives anything else, the feature is kept."
-            }
+            "not_boolean": "Kept: the formula gives something other than true or false."
           },
           "help": "A feature is left out if any of these is true for its source fields, such as double(source.confidence) < 0.7 or source.operating_status == \"permanently_closed\". They're formulas, like the Transform step's rules: source holds the feature's fields, and a field the feature doesn't have is null. The count is of the features loaded now: a feature that a condition left out already isn't loaded."
         },
@@ -1966,20 +2041,6 @@
             "one": "Add the {n} Value That's Missing",
             "other": "Add the {n} Values That Are Missing"
           }
-        },
-        "help": {
-          "value": {
-            "term": "Formula",
-            "help": "A little bit of code that gives the rule's tags, as a map from each tag's key, in quotes, to its value: {\"surface\": source.SURFACE}, {\"highway\": \"footway\", \"footway\": \"sidewalk\"}. source holds the feature's fields. A value can be a field (source.SURFACE), text in quotes (\"footway\"), or a calculation (string(round(double(source.width_ft) * 0.3048, 1))). A field with characters other than letters, digits and _ in its name is written like source[\"addr:street\"]. The formula source by itself copies every field. Formulas are written in CEL, the Common Expression Language. Rules apply in order, so a later rule's tag replaces an earlier one's. A tag given null or \"\" is taken away, if an earlier rule gave it: {\"COST\": null}. If a formula fails for a feature (the feature doesn't have the field), the rule gives that feature no tags, and takes none away."
-          },
-          "condition": {
-            "term": "? :",
-            "help": "Gives tags only to some features: source.road_type == \"3\" ? {\"highway\": \"footway\", \"footway\": \"sidewalk\"} : {}. The map after ? is for the features where the condition is true, and the one after : for the others ({} gives no tags)."
-          },
-          "lookup": {
-            "term": "lookup()",
-            "help": "lookup(\"road_types\", source.road_type) gives the tags that a lookup table lists for the feature's road_type. To make a table of a field's values, use the table button beside the field in Source Fields."
-          }
         }
       },
       "match": {
@@ -2031,14 +2092,6 @@
           "rule": {
             "term": "Formula",
             "help": "Whether the two can be the same thing: a formula in CEL, like the Transform step's, that gives true or false. tags is the source's tags (after the Transform step), source its source fields (before it), and candidate the match candidate's tags: tags.highway == \"footway\" && candidate.foot != \"no\". A tag or a field that a feature doesn't have is null. The schema's lists of values can be named, like candidate.highway in path_highway_values. With no formula, any tags will do."
-          },
-          "same": {
-            "term": "same()",
-            "help": "same(tags.highway, candidate.highway): both have the tag, with the same value. A list of values (9;11;13) counts if one of them is the same. (tags.highway == candidate.highway would also be true when neither has a highway.)"
-          },
-          "samekind": {
-            "term": "sameKind()",
-            "help": "sameKind(tags, candidate): both are the same kind of thing, such as a footway or a cafe, as the presets say. A sidewalk and a crossing are both footways; a path is not."
           },
           "samedist": {
             "term": "Same Distance",

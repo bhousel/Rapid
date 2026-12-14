@@ -1551,28 +1551,24 @@ img.dataset-thumbnail.inverted {
 }
 
 /* under a table: what its columns and choices mean */
-.modal-dataset-settings .step-help,
-.modal-formula-editor .step-help {
+.modal-dataset-settings .step-help {
   max-width: 760px;
   margin-top: 6px;
   color: #bbb;
   line-height: 1.5;
 }
-.modal-dataset-settings .step-help-item,
-.modal-formula-editor .step-help-item {
+.modal-dataset-settings .step-help-item {
   display: flex;
   flex-flow: row nowrap;
   padding: 3px 0;
 }
-.modal-dataset-settings .step-help dt,
-.modal-formula-editor .step-help dt {
+.modal-dataset-settings .step-help dt {
   flex: 0 0 130px;
   padding-inline-end: 10px;
   font-weight: bold;
   color: #ddd;
 }
-.modal-dataset-settings .step-help dd,
-.modal-formula-editor .step-help dd {
+.modal-dataset-settings .step-help dd {
   flex: 1 1 0px;
   margin: 0;
 }
@@ -2088,8 +2084,7 @@ img.dataset-thumbnail.inverted {
   gap: 12px 24px;
   align-items: start;
 }
-.modal-formula-editor .rule-locked,
-.modal-formula-editor .rule-help-wrap {
+.modal-formula-editor .rule-locked {
   grid-column: 1 / -1;
 }
 .modal-formula-editor .rule-label,
@@ -2194,11 +2189,6 @@ img.dataset-thumbnail.inverted {
   color: #999;
   font-size: 12px;
 }
-.modal-formula-editor .rule-help {
-  margin-top: 6px;
-  max-width: none;
-}
-.modal-formula-editor .step-help,
 .modal-transform-table .step-help {
   font-size: 12px;
 }
@@ -2253,6 +2243,130 @@ img.dataset-thumbnail.inverted {
 }
 .modal-formula-editor .rule-part.fails {
   color: #e8a197;
+}
+
+/* Formula Help, under the formula: a list of what a formula can use, and what the chosen one does */
+.modal-formula-editor .formula-help {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px solid #555;
+  border-radius: 8px;
+  background: #2a2a2a;
+}
+.modal-formula-editor h4.formula-help-heading {
+  margin: 0 0 2px 0;
+}
+.modal-formula-editor .formula-help-intro {
+  margin-bottom: 8px;
+  color: #999;
+  font-size: 12px;
+}
+.modal-formula-editor .formula-help-panes {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  height: 300px;
+}
+.modal-formula-editor .formula-help-list,
+.modal-formula-editor .formula-help-details {
+  overflow-y: auto;
+  min-height: 0;
+}
+.modal-formula-editor .formula-help-list {
+  padding-inline-end: 8px;
+  border-inline-end: 1px solid #444;
+}
+.modal-formula-editor .formula-help-group-heading {
+  margin: 10px 0 2px 0;
+  color: #999;
+  font-size: 12px;
+  font-weight: bold;
+}
+.modal-formula-editor .formula-help-group:first-child .formula-help-group-heading {
+  margin-top: 0;
+}
+.modal.rapid-modal.modal-formula-editor button.formula-help-item {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: none;
+  color: #ddd;
+  font-size: 13px;
+  text-align: start;
+  text-wrap: wrap;
+}
+.modal.rapid-modal.modal-formula-editor button.formula-help-item:hover {
+  background: #3a3a3a;
+}
+.modal.rapid-modal.modal-formula-editor button.formula-help-item.selected {
+  background: #4a1548;
+  color: #fff;
+}
+.modal-formula-editor .formula-help-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.modal-formula-editor h5.formula-help-name {
+  margin: 0;
+  font-size: 15px;
+  color: #fff;
+}
+.modal.rapid-modal.modal-formula-editor button.formula-help-insert {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.modal-formula-editor .formula-help-description {
+  margin: 6px 0;
+  color: #ddd;
+  line-height: 1.5;
+}
+.modal-formula-editor .formula-help-label {
+  margin: 8px 0 2px 0;
+  color: #999;
+  font-size: 12px;
+  font-weight: bold;
+}
+.modal-formula-editor ul.formula-help-lines {
+  margin: 0;
+  list-style: none;
+}
+.modal-formula-editor .formula-help-lines li {
+  padding: 1px 0;
+  word-break: break-word;
+}
+.modal-formula-editor .formula-help code {
+  direction: ltr;
+  unicode-bidi: isolate;
+  padding: 0;
+  background: none;
+  font-family: monospace;
+  font-size: 13px;
+  color: #e8c3e6;
+}
+.modal-formula-editor h5.formula-help-name code {
+  font-size: 15px;
+}
+.modal-formula-editor .formula-help-credit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #444;
+  color: #999;
+  font-size: 12px;
+}
+.modal-formula-editor img.formula-help-logo {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  padding: 2px;
+  border-radius: 6px;
+  background: #fff;
 }
 
 /* The conditions that leave features out, in the Clean step */

@@ -7,6 +7,7 @@ import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { Expression } from '../lib/Expression.ts';
 import type { FormulaEditorOptions, FormulaTestResult } from './UiRapidFormulaEditor.ts';
+import type { FormulaStep } from './UiRapidFormulaHelp.ts';
 import type { RuleTestResult } from '../core/ConflationSystem.ts';
 
 
@@ -254,13 +255,9 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
 
 
   /**
-   * @return The strings of the help under the editor, what a condition can be
+   * @return The step whose formula it is: Match
    */
-  protected _helpIDs(): string[] {
-    return [
-      'rapid_dataset_settings.match.help.rule',
-      'rapid_dataset_settings.match.help.same',
-      'rapid_dataset_settings.match.help.samekind'
-    ];
+  protected _step(): FormulaStep {
+    return 'match';
   }
 }

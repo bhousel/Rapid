@@ -106,6 +106,7 @@ async function buildData() {
 
   // Create target folders if necessary
   await $`mkdir -p ./data/l10n`;
+  await $`mkdir -p ./dist/data/cel`;
   await $`mkdir -p ./dist/data/l10n`;
   await $`mkdir -p ./dist/data/schema`;
 

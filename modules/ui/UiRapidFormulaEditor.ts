@@ -1,11 +1,12 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
-import { rapidRenderHelp } from './UiRapidDatasetStep.ts';
 import { UiModal } from './UiModal.ts';
+import { UiRapidFormulaHelp } from './UiRapidFormulaHelp.ts';
 import { utilNoAuto } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { Expression } from '../lib/Expression.ts';
+import type { FormulaStep } from './UiRapidFormulaHelp.ts';
 
 
 /** What every formula editor shows */
@@ -37,7 +38,7 @@ export interface FormulaTestResult {
  * `UiRapidFormulaEditor` is where a formula is written, on top of the Dataset Settings screen: a
  * rule of the Transform step, a condition of the Clean step, or a rule of the Match step. Left to
  * right, as the data goes: what the formula is tested on (the inputs), then the formula, and what
- * it gives them. Under them, what a formula can be.
+ * it gives them, and under them, Formula Help: what a formula can use (see `UiRapidFormulaHelp`).
  *
  * Its subclasses say what the inputs are, how a formula is read, and what it gives them (see
  * `UiRapidTransformRuleEditor` and `UiRapidMatchRuleEditor`): everything else is the same in each.
@@ -48,6 +49,8 @@ export interface FormulaTestResult {
 export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = FormulaEditorOptions> extends EventEmitter {
   public context: Context;
   public Modal: UiModal | null;
+  /** What a formula can use, under the formula */
+  public FormulaHelp: UiRapidFormulaHelp;
 
   /** What the editor shows, while it's open */
   protected _options: O | null;
@@ -67,6 +70,9 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     this._options = null;
     this._value = '';
     this._modalClass = '';
+    this.FormulaHelp = new UiRapidFormulaHelp(context);
+
+    this.FormulaHelp.on('insert', (text: string) => this._insert(text));
 
     this.close = this.close.bind(this);
   }
@@ -232,8 +238,8 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       .append('div')
       .attr('class', 'rule-count');
 
-    // Under everything, what a formula can be
-    $$body
+    // Under the formula, what it can use
+    $$editor
       .append('div')
       .attr('class', 'rule-help-wrap');
 
@@ -253,7 +259,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
 
     this._renderInputs($body.select('.rule-side'));
 
-    rapidRenderHelp(context, $body.select('.rule-help-wrap'), 'rule-help', this._helpIDs());
+    this.FormulaHelp.render($body.select('.rule-help-wrap'), { step: this._step(), canInsert: !isLocked });
 
     /* Buttons */
     let $buttons: D3Selection = $content.selectAll('.modal-section.buttons')
@@ -333,14 +339,20 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
 
 
   /**
-   * Puts some text in the formula, where the cursor is (as a click on a field does).
+   * Puts some text in the formula, where the cursor is (as a click on a field does). After a
+   * function, `lookup()`, the cursor is between its parentheses.
    * @param text - The text
    */
   protected _insert(text: string): void {
     const textarea = this.Modal?.$content?.select('.rule-expression').node() as HTMLTextAreaElement | null | undefined;
     if (!textarea || textarea.disabled) return;
-    textarea.setRangeText(text, textarea.selectionStart, textarea.selectionEnd, 'end');
+    const start = textarea.selectionStart;
+    textarea.setRangeText(text, start, textarea.selectionEnd, 'end');
     textarea.focus();
+    if (text.endsWith('()')) {
+      const caret = start + text.length - 1;
+      textarea.setSelectionRange(caret, caret);
+    }
     textarea.dispatchEvent(new Event('input'));
   }
 
@@ -387,7 +399,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
   protected abstract _placeholder(): string;
 
   /**
-   * @return The strings of the help under the editor, what a formula can be (see `rapidRenderHelp`)
+   * @return The step whose formula it is: Formula Help lists what that step's formulas can use
    */
-  protected abstract _helpIDs(): string[];
+  protected abstract _step(): FormulaStep;
 }

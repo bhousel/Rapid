@@ -138,6 +138,7 @@ export class AssetSystem extends AbstractSystem {
 
     this.sources = {
       'address_formats':      { preferred: 'data/address_formats.min.json' },
+      'formula_help':         { preferred: 'data/formula_help.min.json5' },
       'intro_graph':          { preferred: 'data/intro_graph.min.json' },
       'intro_rapid_graph':    { preferred: 'data/intro_rapid_graph.min.json' },
       'languages':            { preferred: 'data/languages.min.json' },
