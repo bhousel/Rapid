@@ -54,6 +54,21 @@ export interface ExpressionConjunct {
   reads: Set<ExpressionMap>;
 }
 
+/**
+ * A piece of an expression's text, and what it is, for showing it in colors (see `Expression.tokens`):
+ * - `key`: a key of a map that it gives, in quotes (a tag's key: `{"highway": …}`)
+ * - `field`: a key that it reads (`source.SURFACE`, `source["addr:street"]`)
+ * - `map`: a map of values (`source`, `tags`, `candidate`)
+ * - `function`: a function, or a macro, that it calls (`round(…)`, `.contains(…)`)
+ * - `string`, `number`, `constant` (`true`, `false`, `null`), `keyword` (`in`), `name` (another name)
+ * - `operator` (`==`, `&&`, `?`), `punctuation` (brackets, `,`, `.`), `comment`, `space`, `other`
+ */
+export interface ExpressionToken {
+  text: string;
+  kind: 'key' | 'field' | 'map' | 'function' | 'string' | 'number' | 'constant' | 'keyword' | 'name' |
+    'operator' | 'punctuation' | 'comment' | 'space' | 'other';
+}
+
 /** How to parse an expression (see `Expression`'s constructor) */
 export interface ExpressionOptions {
   /** The environment to parse it in, if not the one without outside functions (see `Expression.environment`) */
@@ -125,7 +140,7 @@ const NO_VALUES: Record<string, unknown> = Object.freeze({}) as Record<string, u
  * It reads its values from maps (see `ExpressionMap`): a source field is `source.SURFACE`, or,
  * if its name can't be a key in a path, `source["addr:street"]`. A value that holds JSON text is
  * read as JSON, so a path can go into it (`source.names.primary`). A value that the feature doesn't
- * have is `null`. A name by itself that isn't a map, a constant or a variable that the expression
+ * have is `null`, and `has(source.WIDTH)` is true only for a value that's there and isn't `null`. A name by itself that isn't a map, a constant or a variable that the expression
  * makes (`SURFACE`) is an error.
  *
  * `lookup("road_types", source.road_type)` gives the tags of a lookup table for a value (see
@@ -198,6 +213,7 @@ export class Expression {
 
     try {
       this._parsed = environment.parse(text);
+      hasMeansNotNull(this._parsed.ast);
       const named = namedFields(this._parsed.ast, this.maps);
       this.reads = named.keys;
       this.fields = this.reads.source;
@@ -351,6 +367,85 @@ export class Expression {
 
 
   /**
+   * Splits an expression's text into its pieces, saying what each is, to show it in colors. It
+   * doesn't parse it, so it works on any text, as it's being written (a string not yet closed goes
+   * to the end of its line). The pieces' texts, joined, are the text.
+   * @param  text - The expression's text
+   * @return Its pieces, in order
+   */
+  public static tokens(text: string): ExpressionToken[] {
+    const PIECES: Array<[ExpressionToken['kind'], RegExp]> = [
+      ['space', /\s+/y],
+      ['comment', /\/\/[^\n]*/y],
+      // (a raw or bytes string's `r` or `b` counts only in front of a quote: else it's a name)
+      ['string', /[rRbB]{0,2}(?:"{3}[\s\S]*?(?:"{3}|$)|'{3}[\s\S]*?(?:'{3}|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)/y],
+      ['number', /(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)[uU]?/y],
+      ['name', /[A-Za-z_][A-Za-z0-9_]*/y],
+      ['operator', /[=]=|!=|<=|>=|&&|\|\||[-+*/%<>!?:]/y],
+      ['punctuation', /[()[\]{},.]/y]
+    ];
+
+    // The pieces, as they're found: a name or a string is told apart below, by what's around it
+    const tokens: ExpressionToken[] = [];
+    let pos = 0;
+    while (pos < text.length) {
+      let token: ExpressionToken | null = null;
+      for (const [kind, re] of PIECES) {
+        re.lastIndex = pos;
+        const m = re.exec(text);
+        if (m?.[0]) {
+          token = { text: m[0], kind: kind };
+          break;
+        }
+      }
+      token ??= { text: text.charAt(pos), kind: 'other' };
+      tokens.push(token);
+      pos += token.text.length;
+    }
+
+    // The pieces just before and after one, skipping spaces and comments (-1 or the length if there's none)
+    const isSignificant = (t: ExpressionToken) => t.kind !== 'space' && t.kind !== 'comment';
+    const before = (i: number): number => {
+      while (--i >= 0 && !isSignificant(tokens[i]));
+      return i;
+    };
+    const after = (i: number): number => {
+      while (++i < tokens.length && !isSignificant(tokens[i]));
+      return i;
+    };
+
+    tokens.forEach((token, i) => {
+      const prev = tokens[before(i)]?.text;
+      const next = tokens[after(i)]?.text;
+      if (token.kind === 'name') {
+        if (next === '(') {
+          token.kind = 'function';
+        } else if (prev === '.') {
+          token.kind = 'field';
+        } else if (token.text === 'true' || token.text === 'false' || token.text === 'null') {
+          token.kind = 'constant';
+        } else if (token.text === 'in') {
+          token.kind = 'keyword';
+        } else if (MAPS.has(token.text)) {
+          token.kind = 'map';
+        }
+
+      } else if (token.kind === 'string') {
+        if ((prev === '{' || prev === ',') && next === ':') {
+          token.kind = 'key';       // `{"highway": …}`
+        } else if (prev === '[' && next === ']') {
+          const target = tokens[before(before(i))];   // what's in front of the `[`
+          if (target && ['map', 'field', 'name'].includes(target.kind)) {
+            token.kind = 'field';   // `source["addr:street"]`
+          }
+        }
+      }
+    });
+    return tokens;
+  }
+
+
+  /**
    * Returns `true` if a name can be a key in a path (`source.SURFACE`, `source.names.primary`).
    * Another needs brackets (`source["addr:street"]`, `names["en-US"]`).
    * @param  name - The name
@@ -483,6 +578,46 @@ function namedLookups(ast: ASTNode): ExpressionLookup[] {
 }
 
 
+
+
+/**
+ * Makes each `has()` of an expression mean that the value is there, and isn't `null`. In CEL,
+ * `has(source.WIDTH)` is true when the map has the key, whatever its value; but an expression gets
+ * `null` for every key it reads that a feature doesn't have (see `evaluate`), so `has()` would always
+ * be true. (cel-js doesn't let `has()` be registered again, so its macro is changed in place.)
+ * @param  ast - The parsed expression
+ */
+function hasMeansNotNull(ast: ASTNode): void {
+  // (the parts of cel-js that its `has()` uses: see `createHasExpander` in its lib/macros.js)
+  interface Evaluator {
+    run: (node: ASTNode, ctx: unknown) => unknown;
+    debugType: (value: unknown) => { fieldLazy: (obj: unknown, key: unknown, node: ASTNode, ev: Evaluator) => unknown };
+  }
+  interface Macro {
+    macroHasProps?: ASTNode[];   // the path, last first: `source.a.b` is `.b`, `.a`, `source`
+    evaluate: (ev: Evaluator, macro: Macro, ctx: unknown) => unknown;
+  }
+
+  eachNode(ast, node => {
+    if (node.op !== 'call' || (node.args as unknown[])[0] !== 'has') return;
+    const macro = (node as unknown as { meta?: { macro?: Macro } }).meta?.macro;
+    if (!macro) return;
+
+    const isPresent = macro.evaluate;
+    macro.evaluate = (ev, m, ctx) => {
+      const path = m.macroHasProps;
+      if (isPresent(ev, m, ctx) !== true || !path) return false;
+
+      // It's there: get its value, as `has()` does
+      let i = path.length;
+      let value = ev.run(path[--i], ctx);
+      while (i--) {
+        value = ev.debugType(value).fieldLazy(value, (path[i].args as unknown[])[1], path[i], ev);
+      }
+      return value !== null;
+    };
+  });
+}
 
 
 /**

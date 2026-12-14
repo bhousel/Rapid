@@ -1,4 +1,3 @@
-import { cleanLeavesOut } from '../geo/clean.ts';
 import { Expression } from '../lib/Expression.ts';
 import { UiRapidFormulaEditor } from './UiRapidFormulaEditor.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
@@ -175,12 +174,11 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
 
 
   /**
-   * Tries the f(x) on the feature shown, and on each of the features: a rule gives tags, and a
-   * condition leaves a feature out when it's true (a condition that fails for a feature, or gives
-   * something other than `true`, keeps it, as `cleanLeavesOut` does).
+   * Tries the f(x) on the feature shown: a rule gives tags, and a condition leaves a feature out
+   * when it's true (a condition that fails for a feature, or gives something other than `true`,
+   * keeps it, as `cleanLeavesOut` does).
    * @param  expr - The f(x), parsed (without an error)
-   * @return What it gives the feature shown, and how many of the features it gives a tag to (or
-   *   leaves out), or `null` with no feature to try it on
+   * @return What it gives the feature shown, or `null` with no feature to try it on
    */
   protected _test(expr: Expression): FormulaTestResult | null {
     const options = this._options!;
@@ -195,46 +193,41 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
     // A condition of the Clean step
     if (!dict) {
       const prefix = 'rapid_dataset_settings.clean.leave_out.rule';  // prefix for text strings
-      const given = features.reduce((count, feature) => count + (cleanLeavesOut([expr], feature.properties) ? 1 : 0), 0);
-      const note = l10n.t(`${prefix}.count`, { given: given.toLocaleString(l10n.localeCode), total: features.length.toLocaleString(l10n.localeCode) });
-
       let result: unknown;
       try {
         result = expr.evaluate({ source: sample.properties });
       } catch (err) {
         const error = (err instanceof Error) ? err.message.split('\n')[0] : String(err);
-        return { text: l10n.t(`${prefix}.fails`, { error: error }), status: 'error', note: note };
+        return { text: l10n.t(`${prefix}.fails`, { error: error }), status: 'error' };
       }
       if (result === true) {
-        return { text: l10n.t(`${prefix}.leaves_out`), status: 'value', note: note };
+        return { text: l10n.t(`${prefix}.leaves_out`), status: 'value' };
       } else if (result === false || result === null) {
-        return { text: l10n.t(`${prefix}.keeps`), status: 'nothing', note: note };
+        return { text: l10n.t(`${prefix}.keeps`), status: 'nothing' };
       } else {
-        return { text: l10n.t(`${prefix}.not_boolean`), status: 'error', note: note };
+        return { text: l10n.t(`${prefix}.not_boolean`), status: 'error' };
       }
     }
 
     // A rule of the Transform step
     const prefix = 'rapid_dataset_settings.transform';  // prefix for text strings
     const transform: RapidDataTransform = { order: 0, value: expr.text };
-    let given = 0;
-    for (const feature of features) {
-      const result = dict.applyRow(transform, feature.properties);
-      if (Object.keys(result.tags).length || result.removes?.length) given++;
-    }
-    const note = l10n.t(`${prefix}.rule.count`, { given: given.toLocaleString(l10n.localeCode), total: features.length.toLocaleString(l10n.localeCode) });
-
     const result: RapidTransformResult = dict.applyRow(transform, sample.properties);
     if (result.error) {
-      return { text: result.error, status: 'error', note: note };
+      return { text: result.error, status: 'error' };
     } else if (result.missing) {
-      return { text: l10n.t(`${prefix}.result.missing`, { field: result.missing }), status: 'nothing', note: note };
+      return { text: l10n.t(`${prefix}.result.missing`, { field: result.missing }), status: 'nothing' };
     }
-    const lines = Object.entries(result.tags).map(([k, v]) => `${k}=${v}`);
-    for (const k of result.removes ?? []) {
-      lines.push(l10n.t(`${prefix}.result.removes`, { key: k }));
+    const tags = Object.entries(result.tags).map(([k, v]) => ({ key: k, value: v }));
+    const skipped = result.removes ?? [];
+    if (!tags.length && !skipped.length) {
+      return { text: l10n.t(`${prefix}.result.nothing`), status: 'nothing' };
     }
-    return { text: lines.join('\n') || l10n.t(`${prefix}.result.nothing`), status: lines.length ? 'value' : 'nothing', note: note };
+    const lines = [
+      ...tags.map(tag => `${tag.key}=${tag.value}`),
+      ...skipped.map(k => l10n.t(`${prefix}.result.skipped`, { key: k }))
+    ];
+    return { text: lines.join('\n'), status: 'value', tags: tags, skipped: skipped };
   }
 
 

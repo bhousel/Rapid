@@ -108,14 +108,14 @@ describe('UiRapidFormulaHelp', () => {
       const names = itemNames();
       const groups = $container.selectAll('.formula-help-group-heading').nodes().map(node => node.textContent);
 
-      assert.deepEqual(groups.slice(0, 3), ['Rapid', 'Operators', 'Text']);
-      assert.includeMembers(names, ['Formula', 'source', 'lookup()', 'contains()', 'map()']);
-      assert.notInclude(names, 'sameKind()');    // (only in Match)
+      assert.deepEqual(groups.slice(0, 3), ['Basics', 'Operators', 'Text'], 'no Matching, outside the Match step');
+      assert.includeMembers(names, ['Formula', 'source', 'lookup()*', 'contains()', 'map()']);
+      assert.notInclude(names, 'sameKind()*');    // (only in Match)
       assert.notInclude(names, 'candidate');
 
       await render('match');
-      assert.includeMembers(itemNames(), ['tags', 'candidate', 'same()', 'sameKind()']);
-      assert.notInclude(itemNames(), 'lookup()');
+      assert.includeMembers(itemNames(), ['tags', 'candidate', 'same()*', 'sameKind()*']);
+      assert.notInclude(itemNames(), 'lookup()*');
     });
 
     it('starts with the step\'s formula, and shows what a chosen item does', async () => {
@@ -141,7 +141,7 @@ describe('UiRapidFormulaHelp', () => {
       $container.select('.formula-help-insert').node().click();
       choose('size()');
       $container.select('.formula-help-insert').node().click();
-      choose('lookup()');
+      choose('lookup()*');
       $container.select('.formula-help-item.selected').node().dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
       assert.deepEqual(inserted, ['.contains()', 'size()', 'lookup()']);
 
@@ -174,18 +174,30 @@ describe('UiRapidFormulaHelp', () => {
 
         const $content = editor.Modal.$content;
         assert.isFalse($content.select('.rule-editor .formula-help').empty());
+        assert.strictEqual($content.select('.rule-expression-highlight').text(), '{"name": source.name}\u200b', 'the formula, in colors');
+        assert.strictEqual($content.select('.rule-expression-highlight .cel-key').text(), '"name"');
         assert.strictEqual($content.select('.formula-help-item.selected').text(), 'Formula');   // (a condition of the Clean step)
 
         const textarea = $content.select('.rule-expression').node();
         textarea.setSelectionRange(9, 9);   // after `{"name": `
         editor.FormulaHelp.emit('insert', 'size()');
         assert.strictEqual(textarea.value, '{"name": size()source.name}');
+        assert.strictEqual($content.select('.rule-expression-highlight .cel-function').text(), 'size', 'colored as it\'s written');
         assert.strictEqual(textarea.selectionStart, 14);   // between the parentheses
         editor.close();
       } finally {
         $modalWrap.remove();
         context.$container = d3.select(null);
       }
+    });
+
+    it('marks what Rapid adds to CEL with a "*", and says so under the list', async () => {
+      await render('transform');
+      const marked = $container.selectAll('.formula-help-item').nodes()
+        .filter(node => node.querySelector('.formula-help-extension'))
+        .map(node => node.querySelector('code')?.textContent);
+      assert.sameMembers(marked, ['has()', 'lookup()', 'round()']);
+      assert.match($container.select('.formula-help-extensions-note').text(), /asterisk/);
     });
 
     it('credits cel.dev, with links that open in a new tab', async () => {

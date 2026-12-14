@@ -1453,15 +1453,18 @@ en:
       close: Close
       help:    # the Formula Help panel, under the formula: what a formula can use (see data/formula_help.json5)
         heading: Formula Help
-        intro: Choose a function to learn more about it.
+        intro: Choose a topic to learn more about it.
         signatures: Signatures
         examples: Examples
-        insert: Insert
+        insert: Insert into formula
         insert_title: Put it in the formula, where the cursor is
         # {source} and {license} are links: leave the Markdown [text](link) as it is
         credit: "Formulas are written in CEL, the Common Expression Language. The docs of its functions here are from [cel.dev]({source}), licensed under [CC BY 4.0]({license})."
+        extensions: "Functions marked with an asterisk \"*\" are Rapid extensions to CEL."
         groups:
-          rapid: Rapid
+          basics: Basics
+          matching: Matching
+          math: Math
           operators: Operators
           text: Text
           lists: Lists and Maps
@@ -1479,7 +1482,7 @@ en:
             `source.operating_status == "permanently_closed"`
         formula_transform:
           title: Formula
-          description: "A rule's formula gives its tags, as a map from each tag's key, in quotes, to its value. A value can be a field, text in quotes, or a calculation. With `? :`, it gives tags only to the features where a condition is true (`{}` gives no tags). Rules apply in order, so a later rule's tag replaces an earlier one's. A tag given `null` or `\"\"` is taken away, if an earlier rule gave it. If a formula fails for a feature (the feature doesn't have the field), the rule gives that feature no tags, and takes none away. The formula `source` by itself copies every field."
+          description: "A rule's formula gives its tags, as a map from each tag's key, in quotes, to its value. A value can be a field, text in quotes, or a calculation. With `? :`, it gives tags only to the features where a condition is true (`{}` gives no tags). Rules apply in order, so a later rule's tag replaces an earlier one's. A tag given `null` or `\"\"` is skipped, and taken away if an earlier rule gave it. If a formula fails for a feature (a function can't take a field that the feature doesn't have), the rule gives that feature no tags, and takes none away: `has()` guards a field that some features don't have. The formula `source` by itself copies every field."
           signatures: |-
             `{"key": value, ...} -> map`
             `condition ? {"key": value, ...} : {} -> map`
@@ -1487,6 +1490,7 @@ en:
             `{"surface": source.SURFACE}`
             `{"highway": "footway", "footway": "sidewalk"}`
             `{"width": string(round(double(source.width_ft) * 0.3048, 1))}`
+            `{"width": has(source.Width) ? dyn(round(double(source.Width))) : null}`
             `source.road_type == "3" ? {"highway": "footway", "footway": "sidewalk"} : {}`
             `{"COST": null}`
         formula_match:
@@ -1522,6 +1526,13 @@ en:
             `candidate.KEY`
             `candidate["KEY"]`
           examples: "`candidate.foot != \"no\"`"
+        has:
+          title: "`has()`"
+          description: "Whether a field (or a tag) has a value: it's there, and isn't `null`. A function can't take `null`, so `has()` guards a field that some features don't have, and the rule still gives its other tags. (Both sides of `? :` must give the same type, unless one is `dyn()`.)"
+          signatures: "`has(source.FIELD) -> bool`"
+          examples: |-
+            `has(source.Width)`
+            `{"width": has(source.Width) ? dyn(round(double(source.Width))) : null}`
         lookup:
           title: "`lookup()`"
           description: "Gives the tags that a lookup table lists for a value. With a third value, it gives that for a value the table doesn't list (otherwise, no tags)."
@@ -1543,13 +1554,14 @@ en:
           examples: "`sameKind(tags, candidate)`"
         round:
           title: "`round()`"
-          description: "Rounds a number to the nearest whole number, or to a number of decimal places."
+          description: "Rounds a number to the nearest whole number, or to a number of decimal places. It can't take text, or `null`: `double()` makes a number of text, and `has()` guards a field that some features don't have."
           signatures: |-
             `round(double) -> double`
             `round(double, places) -> double`
           examples: |-
             `round(2.5) // 3.0`
             `round(double(source.width_ft) * 0.3048, 1)`
+            `has(source.Width) ? dyn(round(double(source.Width))) : null`
     rules:    # used by the tables of rules (the Match step's, and the Transform step's move buttons)
       order: "#"
       edit_formula: Edit formula    # the tooltip (and the label for screen readers) of the f(x) button that opens a rule's formula
@@ -1590,7 +1602,6 @@ en:
         rule:    # the rule editor, when it edits a condition
           heading: "Condition {order}"
           heading_new: A New Condition
-          count: "In the loaded data, the condition leaves out {given} of {total} features."
           leaves_out: "Left out: the condition is true for this feature."
           keeps: "Kept: the condition is false for this feature."
           fails: "Kept: the condition fails for this feature ({error})."
@@ -1668,11 +1679,10 @@ en:
       result:
         nothing: (no tag)
         missing: "(no tag: this feature has no {field})"
-        removes: "{key} taken away"
+        skipped: "{key} skipped"    # a tag that the rule gives no value (null or ""), so the feature doesn't get it
       rule:
         heading: "Rule {order}"
         heading_new: A New Rule
-        count: "In the loaded data, the rule changes the tags of {given} of {total} features."
       tables:
         list_heading: Lookup Tables
         list_about: "A lookup table gives a group of tags for each value of a field. A rule uses one like this: lookup(\"road_types\", source.road_type). Tables are shared: every dataset's rules can use them."

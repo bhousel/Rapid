@@ -87,6 +87,24 @@ describe('Expression', () => {
       assert.throws(() => new Rapid.Expression('source.names.primary').evaluate({ source: { names: '{}' } }), /No such key/);
     });
 
+    it('has `has()` mean that a value is there, and isn\'t null', () => {
+      const has = (text, source) => new Rapid.Expression(text).evaluate({ source: source });
+      assert.isTrue(has('has(source.Width)', { Width: 3 }));
+      assert.isTrue(has('has(source.Width)', { Width: '' }), 'empty text is a value');
+      assert.isFalse(has('has(source.Width)', { Width: null }));
+      assert.isFalse(has('has(source.Width)', {}));
+      assert.isFalse(has('has(source.names.primary)', { names: '{"primary": null}' }));
+      assert.isTrue(has('has(source.names.primary)', { names: '{"primary": "Market"}' }));
+      assert.isFalse(has('has(source.names.primary)', { names: '{}' }));
+      assert.isFalse(has('[1, 2].exists(x, has(source.Width))', {}), 'inside a macro too');
+
+      // So it can guard a value that a function can't take when it's null
+      const width = 'has(source.Width) ? dyn(round(double(source.Width))) : null';
+      assert.isNull(has(width, { Width: null }));
+      assert.isNull(has(width, {}));
+      assert.strictEqual(has(width, { Width: '4.6' }), 5);
+    });
+
     it('has Rapid\'s `round()`', () => {
       assert.strictEqual(new Rapid.Expression('round(double(source.height), 1)').evaluate({ source: { height: '12.345' } }), 12.3);
       assert.strictEqual(new Rapid.Expression('round(source.height)').evaluate({ source: { height: 12.5 } }), 13);
@@ -147,6 +165,29 @@ describe('Expression', () => {
     });
   });
 
+
+  describe('tokens', () => {
+    it('splits any text into pieces, saying what each is', () => {
+      const text = '{"width": has(source.Width) ? dyn(round(source["W d"])) : null, // note\n "n": tags.highway in ["a"] && 2.5 > 1}';
+      const tokens = Rapid.Expression.tokens(text);
+      assert.strictEqual(tokens.map(t => t.text).join(''), text, 'the pieces are the text');
+
+      const kinds = tokens.filter(t => t.kind !== 'space').map(t => `${t.kind}:${t.text}`);
+      assert.includeMembers(kinds, [
+        'key:"width"', 'key:"n"', 'function:has', 'function:dyn', 'function:round', 'map:source', 'map:tags',
+        'field:Width', 'field:"W d"', 'field:highway', 'constant:null', 'keyword:in', 'string:"a"',
+        'number:2.5', 'operator:?', 'operator:&&', 'comment:// note', 'punctuation:{'
+      ]);
+    });
+
+    it('works on text that isn\'t a whole expression yet', () => {
+      const text = '{"name": source.name.lowerAscii( + "unclosed';
+      const tokens = Rapid.Expression.tokens(text);
+      assert.strictEqual(tokens.map(t => t.text).join(''), text);
+      assert.deepEqual(tokens.at(-1), { text: '"unclosed', kind: 'string' });
+      assert.deepEqual(Rapid.Expression.tokens(''), []);
+    });
+  });
 
   describe('fieldReference', () => {
     it('names a field by a path if CEL allows it, else in brackets', () => {

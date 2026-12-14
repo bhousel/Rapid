@@ -1951,7 +1951,7 @@ img.dataset-thumbnail.inverted {
   margin: 0;
   padding: 0;
 }
-.modal-dataset-settings .preview-tag {
+.rapid-modal .preview-tag {
   display: flex;
   align-items: baseline;
   padding: 2px 4px;
@@ -1963,16 +1963,16 @@ img.dataset-thumbnail.inverted {
 .modal-dataset-settings .preview-tag.related {
   background: #4a1548;
 }
-/* the colors of Source Fields: a tag's value is text */
-.modal-dataset-settings .preview-tag-key {
+/* the colors of Source Fields: a tag's value is text (in Tag Preview, and the Formula Editor's Test Result) */
+.rapid-modal .preview-tag-key {
   flex: 0 0 auto;
   color: #e88ae4;
 }
-.modal-dataset-settings .preview-tag-eq {
+.rapid-modal .preview-tag-eq {
   flex: 0 0 auto;
   color: #999;
 }
-.modal-dataset-settings .preview-tag-value {
+.rapid-modal .preview-tag-value {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -2129,6 +2129,7 @@ img.dataset-thumbnail.inverted {
 }
 .modal.rapid-modal .rule-editor textarea.rule-expression {
   display: block;
+  position: relative;   /* (over its colors) */
   width: 100%;
   min-height: 100px;
   margin: 0;
@@ -2137,6 +2138,75 @@ img.dataset-thumbnail.inverted {
   font-family: monospace;
   font-size: 13px;
   line-height: 1.5;
+  scrollbar-gutter: stable;
+}
+/* The formula in colors: its text, clear in the textarea, is over the same text in colors */
+.modal-formula-editor .rule-expression-wrap {
+  position: relative;
+}
+.modal-formula-editor pre.rule-expression-highlight {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: #444;
+  color: #ddd;
+  font-family: monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  pointer-events: none;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.modal.rapid-modal .rule-expression-wrap textarea.rule-expression,
+.modal.rapid-modal .rule-expression-wrap textarea.rule-expression:active:not(.disabled) {
+  background: transparent;
+  color: transparent;
+  caret-color: #eee;
+}
+.modal.rapid-modal .rule-expression-wrap textarea.rule-expression::placeholder {
+  color: #999;
+}
+.modal-formula-editor .rule-expression-wrap.locked pre.rule-expression-highlight {
+  background: #222;
+  opacity: 0.8;
+}
+/* the colors of CEL, as Source Fields and Tag Preview have them: a key (a field's, or a tag's)
+   is pink, text is green, and a number blue */
+.modal-formula-editor .cel-key,
+.modal-formula-editor .cel-field {
+  color: #e88ae4;
+}
+.modal-formula-editor .cel-string {
+  color: #b5d99c;
+}
+.modal-formula-editor .cel-number,
+.modal-formula-editor .cel-constant {
+  color: #9cc3f5;
+}
+.modal-formula-editor .cel-function {
+  color: #e6c07b;
+}
+.modal-formula-editor .cel-map,
+.modal-formula-editor .cel-name {
+  color: #eee;
+}
+.modal-formula-editor .cel-keyword,
+.modal-formula-editor .cel-operator {
+  color: #c9a8e8;
+}
+.modal-formula-editor .cel-punctuation {
+  color: #999;
+}
+.modal-formula-editor .cel-comment {
+  color: #888;
+  font-style: italic;
 }
 .modal.rapid-modal .modal-transform-table input.table-name {
   width: 100%;
@@ -2166,6 +2236,15 @@ img.dataset-thumbnail.inverted {
   color: #e8a197;
   font-family: inherit;
 }
+.modal-formula-editor .rule-result .preview-tag {
+  padding: 0;
+  font-size: 13px;
+}
+/* a tag that the formula gives no value: it isn't a tag */
+.modal-formula-editor .rule-skipped {
+  color: #999;
+  font-style: italic;
+}
 /* the head of each box of tags that a matching rule is tested on */
 .modal-formula-editor .rule-test-head {
   display: flex;
@@ -2181,11 +2260,6 @@ img.dataset-thumbnail.inverted {
   font-size: 12px;
 }
 .modal-formula-editor .rule-note {
-  color: #999;
-  font-size: 12px;
-}
-.modal-formula-editor .rule-count {
-  margin-top: 4px;
   color: #999;
   font-size: 12px;
 }
@@ -2315,9 +2389,16 @@ img.dataset-thumbnail.inverted {
   font-size: 15px;
   color: #fff;
 }
-.modal.rapid-modal.modal-formula-editor button.formula-help-insert {
+.modal-formula-editor .formula-help-insert {
   flex: 0 0 auto;
-  margin: 0;
+  font-size: 12px;
+}
+/* a function that Rapid adds to CEL: a small "*" after its name, outside its code */
+.modal-formula-editor .formula-help-extension {
+  margin-inline-start: 2px;
+  color: #999;
+  font-size: 11px;
+  vertical-align: super;
 }
 .modal-formula-editor .formula-help-description {
   margin: 6px 0;

@@ -462,7 +462,6 @@ describe('UiRapidDatasetSettings', () => {
         assert.isTrue(Clean.RuleEditor.isShown);
         assert.strictEqual($editor().select('.rule-expression').property('value'), 'source.status == "retired"');
         assert.match($editor().select('.rule-result').text(), /leave_out\.rule\.leaves_out/);
-        assert.match($editor().select('.rule-count').text(), /leave_out\.rule\.count/);
         click($editor(), '.cancel-button');
         assert.isFalse(Clean.RuleEditor.isShown);
 
@@ -746,14 +745,15 @@ describe('UiRapidDatasetSettings', () => {
         textarea.value = '{"surface": source.SURFACE == "paved" ? "asphalt" : ""}';
         textarea.dispatchEvent(new Event('input'));
         assert.strictEqual($modals.select('.rule-result').text(), 'surface=asphalt');
+        assert.deepEqual(texts($modals, '.rule-result .preview-tag-key'), ['surface'], 'shown as tags are');
         assert.isTrue($modals.select('.rule-error').classed('hide'));
 
-        assert.match($modals.select('.rule-count').text(), /rule\.count/);
 
         // It's tested on the feature shown. Its buttons step through the features, as the screen's do.
         click($modals, '.rule-side .transform-sample-next');
         assert.strictEqual($modals.select('.rule-side .transform-sample-label').text(), $container.select('.transform-sources .transform-sample-label').text());
-        assert.match($modals.select('.rule-result').text(), /result\.removes/, 'for gravel, "" takes the tag away');
+        assert.isTrue($modals.select('.rule-result .preview-tag').empty(), 'for gravel, "" gives no tag');
+        assert.match($modals.select('.rule-result .rule-skipped').text(), /result\.skipped/, 'it\'s skipped');
         click($modals, '.rule-side .transform-sample-prev');
         assert.strictEqual($modals.select('.rule-result').text(), 'surface=asphalt');
         assert.deepEqual(Transform.check().transforms, [], 'nothing changes until OK');

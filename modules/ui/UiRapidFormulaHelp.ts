@@ -18,8 +18,10 @@ export interface FormulaHelpItem {
   rapid?: string;
   /** The steps whose formulas can use it (all of them, if it's left out) */
   steps?: FormulaStep[];
-  /** What Insert puts in the formula (`''` for no button); for a `cel` function, `name()` or `.name()` if it's left out */
+  /** What "Insert into formula" puts in the formula (`''` for none); for a `cel` function, `name()` or `.name()` if it's left out */
   insert?: string;
+  /** `true` for a function that Rapid adds to CEL (or changes): it's shown with a "*" */
+  extension?: boolean;
 }
 
 /** A group of the list, as `data/formula_help.json5` has it */
@@ -72,7 +74,7 @@ interface ShownItem {
   /** Its name in the list, in inline Markdown */
   label: string;
   doc: FormulaHelpDoc;
-  /** What Insert puts in the formula, or `''` for no button */
+  /** What "Insert into formula" puts in the formula, or `''` for none */
   insert: string;
 }
 
@@ -88,8 +90,19 @@ function markdownHTML(text: string): string {
 
 
 /**
+ * Returns an item's name as HTML: with a "*" after it, outside its code, if Rapid adds it to CEL.
+ * @param  d - The item
+ * @return The HTML
+ */
+function labelHTML(d: ShownItem): string {
+  return markdownHTML(d.label) + (d.item.extension ? '<span class="formula-help-extension">*</span>' : '');
+}
+
+
+/**
  * `UiRapidFormulaHelp` is the Formula Help panel of the Formula Editor (see `UiRapidFormulaEditor`):
- * a list of what a formula can use, grouped, and what the chosen one does. CEL's functions are
+ * a list of topics, what a formula can use, grouped, and what the chosen one does. It starts on the
+ * first that the step lists, its formula. CEL's functions are
  * described as cel.dev describes them (gathered by `bun run cel-docs`), in the user's language if
  * cel.dev has it; what Rapid adds is described in core.yaml. `data/formula_help.json5` says
  * what's listed, in which order, and in which steps.
@@ -193,9 +206,16 @@ export class UiRapidFormulaHelp extends EventEmitter {
       .attr('class', 'formula-help-logo')
       .attr('alt', 'CEL');
 
-    $$credit
-      .append('div')
+    const $$creditText: D3EnterSelection = $$credit
+      .append('div');
+
+    $$creditText
+      .append('span')
       .attr('class', 'formula-help-credit-text');
+
+    $$creditText
+      .append('span')
+      .attr('class', 'formula-help-extensions-note');
 
     $help = $help.merge($$help);
 
@@ -214,6 +234,8 @@ export class UiRapidFormulaHelp extends EventEmitter {
       .selectAll('a')
       .attr('target', '_blank')
       .attr('rel', 'noopener noreferrer');
+    $help.select('.formula-help-extensions-note')
+      .text(' ' + l10n.t(`${prefix}.extensions`));
 
     // What the step's formulas can use, by group
     const groups = this._shownGroups();
@@ -281,7 +303,7 @@ export class UiRapidFormulaHelp extends EventEmitter {
     $items
       .classed('selected', (d: ShownItem) => d.key === chosen?.key)
       .attr('aria-pressed', (d: ShownItem) => String(d.key === chosen?.key))
-      .html((d: ShownItem) => markdownHTML(d.label));
+      .html((d: ShownItem) => labelHTML(d));
   }
 
 
@@ -318,10 +340,13 @@ export class UiRapidFormulaHelp extends EventEmitter {
       .attr('class', 'formula-help-name');
 
     $$title
-      .append('button')
-      .attr('type', 'button')
-      .attr('class', 'minor formula-help-insert')
-      .on('click', (_e: PointerEvent, d: ShownItem) => this._insert(d));
+      .append('a')
+      .attr('href', '#')
+      .attr('class', 'formula-help-insert')
+      .on('click', (e: PointerEvent, d: ShownItem) => {
+        e.preventDefault();
+        this._insert(d);
+      });
 
     $$doc
       .append('div')
@@ -344,7 +369,7 @@ export class UiRapidFormulaHelp extends EventEmitter {
     $doc = $doc.merge($$doc);
 
     $doc.select('.formula-help-name')
-      .html((d: ShownItem) => markdownHTML(d.label));
+      .html((d: ShownItem) => labelHTML(d));
     $doc.select('.formula-help-insert')
       .classed('hide', (d: ShownItem) => !canInsert || !d.insert)
       .attr('title', l10n.t(`${prefix}.insert_title`))

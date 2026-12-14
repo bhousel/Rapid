@@ -1,11 +1,12 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
+import { Expression } from '../lib/Expression.ts';
 import { UiModal } from './UiModal.ts';
 import { UiRapidFormulaHelp } from './UiRapidFormulaHelp.ts';
 import { utilNoAuto } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
-import type { Expression } from '../lib/Expression.ts';
+import type { ExpressionToken } from '../lib/Expression.ts';
 import type { FormulaStep } from './UiRapidFormulaHelp.ts';
 
 
@@ -27,10 +28,12 @@ export interface FormulaTestResult {
   text: string;
   /** How it reads: `error` if it fails, `nothing` if it gives nothing, `holds` or `fails` for a condition, else `value` */
   status: 'value' | 'nothing' | 'error' | 'holds' | 'fails';
+  /** The tags it gives, if it gives tags: they're shown as tags are elsewhere, in place of `text` */
+  tags?: Array<{ key: string, value: string }>;
+  /** The keys of the tags it gives no value (`null` or `""`): they're shown after the tags */
+  skipped?: string[];
   /** The parts of a condition, and whether each holds, if it has more than one */
   parts?: Array<{ text: string, holds: boolean }>;
-  /** Under the result, localized: how many of the loaded features it gives a tag to, or leaves out */
-  note?: string;
 }
 
 
@@ -207,7 +210,18 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       .append('label')
       .attr('class', 'rule-label rule-expression-label');
 
-    $$editor
+    // The formula, in colors: the textarea's own text can't be colored, so its text is clear,
+    // over the same text in colors.
+    const $$expression: D3EnterSelection = $$editor
+      .append('div')
+      .attr('class', 'rule-expression-wrap');
+
+    $$expression
+      .append('pre')
+      .attr('class', 'rule-expression-highlight')
+      .attr('aria-hidden', 'true');
+
+    $$expression
       .append('textarea')
       .attr('class', 'field-input rule-expression')
       .attr('rows', '5')
@@ -215,7 +229,15 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       .call(utilNoAuto)
       .on('input', (e: Event) => {
         this._value = (e.currentTarget as HTMLTextAreaElement).value;
+        this._renderHighlight();
         this._renderResult();
+      })
+      .on('scroll', (e: Event) => {
+        const textarea = e.currentTarget as HTMLTextAreaElement;
+        const pre = this.Modal?.$content?.select('.rule-expression-highlight').node() as HTMLElement | null | undefined;
+        if (!pre) return;
+        pre.scrollTop = textarea.scrollTop;
+        pre.scrollLeft = textarea.scrollLeft;
       });
 
     $$editor
@@ -234,10 +256,6 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       .append('ul')
       .attr('class', 'rule-parts');
 
-    $$editor
-      .append('div')
-      .attr('class', 'rule-count');
-
     // Under the formula, what it can use
     $$editor
       .append('div')
@@ -250,10 +268,13 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       .text(options.lockedNote ?? '');
     $body.select('.rule-expression-label')
       .text(l10n.t(`${prefix}.value`));
+    $body.select('.rule-expression-wrap')
+      .classed('locked', isLocked);
     $body.select('.rule-expression')
       .property('disabled', isLocked)
       .attr('placeholder', this._placeholder())
       .property('value', this._value);
+    this._renderHighlight();
     $body.select('.rule-test-result-label')
       .text(l10n.t(`${prefix}.result`));
 
@@ -320,21 +341,70 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     const result = isValid ? this._test(expr) : null;
     const status = result?.status;
 
-    $content.select('.rule-result')
+    const $result: D3Selection = $content.select('.rule-result')
       .classed('error', status === 'error')
       .classed('nothing', status === 'nothing')
       .classed('holds', status === 'holds')
       .classed('fails', status === 'fails')
-      .text(result?.text ?? '');
+      .classed('tags', !!(result?.tags || result?.skipped));
+
+    if (result?.tags || result?.skipped) {
+      this._renderTags($result, result.tags ?? [], result.skipped ?? []);
+    } else {
+      $result.text(result?.text ?? '');
+    }
 
     $content.select('.rule-parts').selectAll('li')
       .data(result?.parts ?? [])
       .join('li')
       .attr('class', d => d.holds ? 'rule-part holds' : 'rule-part fails')
       .text(d => `${d.holds ? '✓' : '✗'} ${d.text}`);
+  }
 
-    $content.select('.rule-count')
-      .text(result?.note ?? '');
+
+  /**
+   * Renders the tags that the formula gives, as Tag Preview shows them, and the ones it skips.
+   * @param $result - The result's element
+   * @param tags - The tags it gives
+   * @param skipped - The keys of the tags it gives no value
+   */
+  protected _renderTags($result: D3Selection, tags: Array<{ key: string, value: string }>, skipped: string[]): void {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    $result.text('');   // (it's made again each time: a few lines, as the formula is typed)
+
+    for (const tag of tags) {
+      const $tag: D3Selection = $result
+        .append('div')
+        .attr('class', 'preview-tag');
+      $tag.append('span').attr('class', 'preview-tag-key').text(tag.key);
+      $tag.append('span').attr('class', 'preview-tag-eq').text('=');
+      $tag.append('span').attr('class', 'preview-tag-value').text(tag.value);
+    }
+    for (const key of skipped) {
+      $result
+        .append('div')
+        .attr('class', 'rule-skipped')
+        .text(l10n.t('rapid_dataset_settings.transform.result.skipped', { key: key }));
+    }
+  }
+
+
+  /**
+   * Renders the formula in colors, under the textarea where it's written (see `Expression.tokens`).
+   */
+  protected _renderHighlight(): void {
+    const $pre: D3Selection | undefined = this.Modal?.$content?.select('.rule-expression-highlight');
+    if (!$pre || $pre.empty()) return;
+
+    // (a last empty line shows only if something follows it)
+    const tokens: ExpressionToken[] = [...Expression.tokens(this._value), { text: '\u200b', kind: 'space' }];
+    $pre.selectAll('span')
+      .data(tokens)
+      .join('span')
+      .attr('class', d => `cel-${d.kind}`)
+      .text(d => d.text);
   }
 
 

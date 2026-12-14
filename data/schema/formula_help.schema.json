@@ -65,8 +65,12 @@
           "uniqueItems": true
         },
         "insert": {
-          "description": "What the Insert button puts in the formula (\"\" for no button). For a cel function it's name(), or .name(), if it's left out.",
+          "description": "What 'Insert into formula' puts in the formula (\"\" for none). For a cel function it's name(), or .name(), if it's left out.",
           "type": "string"
+        },
+        "extension": {
+          "description": "true for a function that Rapid adds to CEL (or changes): the list shows it with a '*'.",
+          "type": "boolean"
         }
       },
       "oneOf": [

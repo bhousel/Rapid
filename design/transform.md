@@ -107,9 +107,10 @@ left to right as the data goes:
   opens in the Formula Editor (`UiRapidTransformRuleEditor`), on top of the screen: the same
   tree of source fields on the left, without its counts (a click puts one in the rule, and the
   ones it reads are marked; its buttons step through the features with the screen's), and on the
-  right the rule, the tags it gives the feature shown, and how many of the loaded features it gives
-  a tag to. (Until Dec 14 the editor also had a "Test Source", the values of the fields the rule
-  reads, which could be changed; the tree shows those values now, and they can't be.)
+  right the rule, and the tags it gives the feature shown. (Until Dec 14 the editor also had a
+  "Test Source", the values of the fields the rule reads, which could be changed; the tree shows
+  those values now, and they can't be. It also said how many of the loaded features the rule gives
+  a tag to, which the screen under it says.)
 
   Every formula is written in the same editor, `UiRapidFormulaEditor`: the Transform step's rules
   and the Clean step's conditions (`UiRapidTransformRuleEditor`), and the Match step's rules
@@ -118,10 +119,13 @@ left to right as the data goes:
   gives them, and Formula Help under them; a subclass says what the inputs are, how a formula is
   read, what it gives them, and which step it's for.
 
-  Formula Help (`UiRapidFormulaHelp`, since Dec 14) lists what the step's formulas can use, by
-  group, and what the chosen item does, with its signatures and examples; Insert (or a double
-  click) puts it in the formula at the cursor. `data/formula_help.json5` says what's listed, in
-  which order, and in which steps (`lookup()` only in Transform, `same()` only in Match). CEL's
+  Formula Help (`UiRapidFormulaHelp`, since Dec 14) lists topics, what the step's formulas can use,
+  by group, and what the chosen one does, with its signatures and examples; "Insert into formula"
+  (or a double click) puts it in the formula at the cursor. It starts on the step's Formula topic.
+  `data/formula_help.json5` says what's listed, in which order, and in which steps (`lookup()` only
+  in Transform, `same()` only in Match). What Rapid adds to CEL is listed with CEL's functions of
+  its kind (`lookup()` in Lists and Maps, `round()` in Math), marked with a "*" (`extension: true`),
+  so more can be added without a group of their own. CEL's
   functions, macros and operators are described as cel.dev describes them, in the user's language
   when cel.dev has it (21 languages, Google's translations): `bun run cel-docs` (`scripts/cel_docs.ts`)
   reads cel.dev's API reference into `data/cel/<locale>.json`, keeping only what the installed
@@ -131,6 +135,21 @@ left to right as the data goes:
   each step's formula) is in core.yaml, under `rapid_dataset_settings.formula.functions`. The docs
   are CC BY 4.0, so the panel credits cel.dev, with the CEL logo, and links to it. This took the
   place of the help that was under the editor.
+
+  The formula is shown in colors as it's written (`Expression.tokens`, a lexer that works on any
+  text, not only an expression that parses): the textarea's text is clear, over a `<pre>` with the
+  same text in colors, the colors of Source Fields and Tag Preview (keys pink, text green, numbers
+  blue). Test Result shows a rule's tags as Tag Preview does, and a tag given no value as "width
+  skipped", in grey italics, since it isn't a tag.
+
+  In Rapid, `has(source.Width)` is true only when the value is there and isn't `null` (since Dec 14).
+  In CEL it's true when the map has the key, and an expression gets `null` for every key it reads
+  that a feature doesn't have, so it was always true. cel-js won't let `has()` be registered again,
+  so `Expression` changes its macro in place after parsing (a cel-js upgrade that changes the macro
+  fails `Expression`'s tests). A function can't take `null`, and one that fails fails the whole rule,
+  so a field that some features don't have is guarded:
+  `{"width": has(source.Width) ? dyn(round(double(source.Width))) : null}`. (`dyn()` because cel-js
+  checks that both sides of `? :` have the same type; `double()` reads a number written as text.)
 - **Tag Preview**: the tags that the rules give that feature, and any rule that fails for it.
 With the pointer over a field, a rule or a tag, the others it's connected to are marked. Each card is
 only as tall as it needs. Under the rules, in a card of their own, are the lookup tables (the ones the
