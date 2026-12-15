@@ -116,9 +116,13 @@ left to right as the data goes:
   and the Clean step's conditions (`UiRapidTransformRuleEditor`), and the Match step's rules
   (`UiRapidMatchRuleEditor`). It has the heading, an f(x) like the rules' buttons with "Formula
   Editor" and which formula it is, then two parts, one over the other (since Dec 15): on top, 60%
-  of the room, Source Data on the left, and on the right the formula and what it gives; under them,
-  40%, Formula Help, in blue, since it isn't something to fill in and it comes from somewhere else.
+  of the room, Source Data on the left, and on the right the formula and what it gives (Source Data
+  and Test Result are each in a card); under them, 40%, Formula Help, in blue, since it isn't
+  something to fill in and it comes from somewhere else. Its scrollbars and the handle are blue too.
   The modal is as tall as the window, less 30px above and below, and each pane scrolls on its own.
+  A handle between the parts drags (or, focused, moves with the arrow keys) to give one more of
+  the room, from 20% to 80%; a double click puts it back at 60%. Where it is stays for every formula
+  editor, in the setting `ui.formulaEditor.split` (kept in this browser: it depends on the screen).
   Source Data lists the names a formula can use, each as an object of a browser's developer tools
   shows it: `source: {…}` opens to show what it holds, and a click on a name puts it in the formula.
   Transform and Clean have `source` (the tree of source fields, open); Match has `source` (closed),

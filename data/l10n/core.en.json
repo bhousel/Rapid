@@ -1782,6 +1782,7 @@
         "fields": "Click a name to add it to the Formula.",
         "result": "Test Result",
         "close": "Close",
+        "resize": "Drag to give the formula or the help more room",
         "help": {
           "heading": "Formula Help",
           "intro": "Choose a topic to learn more about it.",

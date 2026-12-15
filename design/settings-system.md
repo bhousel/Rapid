@@ -541,7 +541,7 @@ Of the 40 paths in `SettingsSystem` today, only about 15 are settings. Sorted by
 | Kind | Paths today |
 |---|---|
 | **Settings** | `map.areaFill`, `imagery.opacity`, `imagery.favorites`, `filters.disabledFilters`, `validator.*`, `poweruser.*`, `ui.privacy.thirdPartyIcons`, `ui.mouseWheelInteraction` |
-| **State** | `ui.saw*`, `ui.walkthrough.*`, `ui.inspector.*`, `ui.disclosure.*`, `ui.entityIssues.*`, `ui.restrictions.*`, `ui.rawTagEditorView`, `ui.customData.url`, `imagery.lastUsed*`, `map.areaFillToggle`, `schema.presetRecents`, `rapid.addedDatasetIDs`, `rapid.enabledDatasetIDs`, `layers.enabled` |
+| **State** | `ui.saw*`, `ui.walkthrough.*`, `ui.inspector.*`, `ui.disclosure.*`, `ui.entityIssues.*`, `ui.formulaEditor.*`, `ui.restrictions.*`, `ui.rawTagEditorView`, `ui.customData.url`, `imagery.lastUsed*`, `map.areaFillToggle`, `schema.presetRecents`, `rapid.addedDatasetIDs`, `rapid.enabledDatasetIDs`, `layers.enabled` |
 | **Collections** | `imagery.custom[0].template` (a user imagery source), and the `DatabaseSystem` `datasets` store (the user's own datasets, and their changes to other datasets; formerly `rapid.dataset.<id>`) |
 
 How it works:

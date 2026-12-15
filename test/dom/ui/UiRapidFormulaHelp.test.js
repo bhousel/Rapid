@@ -197,6 +197,46 @@ describe('UiRapidFormulaHelp', () => {
       }
     });
 
+    it('is under a handle that gives the formula or the help more room, and keeps it in the settings', async () => {
+      const $modalWrap = d3.select('body').append('div').attr('class', 'modal-wrap');
+      const saved = new Map();
+      context.$container = $modalWrap;
+      context.systems.settings = { get: (k) => saved.get(k), set: (k, v) => saved.set(k, v) };
+      try {
+        const editor = new Rapid.UiRapidTransformRuleEditor(context);
+        const options = { subtitle: 'Rule 1', value: '', isLocked: false, lockedNote: null, dict: null, features: [], loaded: 0, loadState: null, sampleIndex: 0 };
+        editor.show(options);
+        await delay();
+
+        const $content = editor.Modal.$content;
+        const grow = (sel) => $content.select(sel).node().style.flexGrow;
+        const $split = $content.select('.rule-split');
+        assert.deepEqual($content.selectAll('.content > *').nodes().map(node => node.classList[1] ?? node.className), ['modal-heading', 'rule-body', 'rule-split', 'rule-help', 'buttons']);
+        assert.deepEqual([grow('.rule-body'), grow('.rule-help')], ['0.6', '0.4'], '60% of the room on top, at first');
+        assert.strictEqual($split.attr('role'), 'separator');
+
+        $split.node().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+        assert.strictEqual($split.attr('aria-valuenow'), '65');
+        assert.strictEqual(saved.get('ui.formulaEditor.split'), '0.650', 'kept for the next formula editor');
+        for (let i = 0; i < 10; i++) $split.node().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+        assert.strictEqual(saved.get('ui.formulaEditor.split'), '0.800', 'at most 80%');
+        editor.close();
+
+        const other = new Rapid.UiRapidTransformRuleEditor(context);
+        other.show(options);
+        await delay();
+        const $other = other.Modal.$content;
+        assert.strictEqual($other.select('.rule-body').node().style.flexGrow, '0.8');
+        $other.select('.rule-split').node().dispatchEvent(new MouseEvent('dblclick'));
+        assert.strictEqual($other.select('.rule-body').node().style.flexGrow, '0.6', 'a double click puts it back');
+        other.close();
+      } finally {
+        delete context.systems.settings;
+        $modalWrap.remove();
+        context.$container = d3.select(null);
+      }
+    });
+
     it('marks what Rapid adds to CEL with a "*", and says so under the list', async () => {
       await render('transform');
       const marked = $container.selectAll('.formula-help-item').nodes()

@@ -1452,6 +1452,7 @@ en:
       fields: Click a name to add it to the Formula.
       result: Test Result
       close: Close
+      resize: "Drag to give the formula or the help more room"    # the tooltip of the handle between the editor's two parts
       help:    # the Formula Help panel, under the formula: what a formula can use (see data/formula_help.json5)
         heading: Formula Help
         intro: Choose a topic to learn more about it.

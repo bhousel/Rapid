@@ -12,6 +12,12 @@ import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { FormulaStep } from './UiRapidFormulaHelp.ts';
 
 
+// How much of the room the top part gets, at first, and at least and at most (the bottom part, Formula Help, gets the rest)
+const SPLIT_DEFAULT = 0.6;
+const SPLIT_MIN = 0.2;
+const SPLIT_MAX = 0.8;
+
+
 /** What every formula editor shows */
 export interface FormulaEditorOptions {
   /** Which formula it is, localized, shown beside the editor's name: "Rule 0" */
@@ -75,6 +81,10 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
   protected _modalClass: string;
   /** The names in Source Data that are open (they stay open for the next formula) */
   protected _openNames: Set<string>;
+  /** How much of the room the top part gets, as it's dragged (kept in `ui.formulaEditor.split` too, if there are settings) */
+  protected _split: number;
+  /** While the handle between the parts is dragged: where it started, and how much room there is */
+  protected _drag: { y: number, top: number, total: number, min: number, max: number } | null;
 
 
   /**
@@ -88,6 +98,8 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     this._value = '';
     this._modalClass = '';
     this._openNames = new Set<string>();
+    this._split = SPLIT_DEFAULT;
+    this._drag = null;
     this.FormulaHelp = new UiRapidFormulaHelp(context);
 
     this.FormulaHelp.on('insert', (text: string) => this._insert(text));
@@ -215,7 +227,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     // Left to right: what it's tested on, then the formula and what it gives them.
     const $$side: D3EnterSelection = $$body
       .append('div')
-      .attr('class', 'rule-side');
+      .attr('class', 'rule-card rule-side');
 
     const $$sideHead: D3EnterSelection = $$side
       .append('div')
@@ -223,7 +235,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
 
     $$sideHead
       .append('h4')
-      .attr('class', 'rule-side-heading');
+      .attr('class', 'rule-card-heading rule-side-heading');
 
     $$sideHead
       .append('div')
@@ -276,15 +288,19 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       .append('div')
       .attr('class', 'rule-error');
 
-    $$editor
-      .append('label')
-      .attr('class', 'rule-label rule-test-result-label');
+    const $$test: D3EnterSelection = $$editor
+      .append('div')
+      .attr('class', 'rule-card rule-test');
 
-    $$editor
+    $$test
+      .append('h4')
+      .attr('class', 'rule-card-heading rule-test-result-label');
+
+    $$test
       .append('div')
       .attr('class', 'rule-result');
 
-    $$editor
+    $$test
       .append('ul')
       .attr('class', 'rule-parts');
 
@@ -313,6 +329,40 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     this._renderNav($body.select('.rule-side-tools'));
     this._renderNames($body.select('.rule-names'));
 
+    /* Between the parts, a handle to drag: how much of the room each gets */
+    let $split: D3Selection = $content.selectAll('.rule-split')
+      .data([0]);
+
+    const $$split: D3EnterSelection = $split
+      .enter()
+      .append('div')
+      .attr('class', 'rule-split')
+      .attr('role', 'separator')
+      .attr('aria-orientation', 'horizontal')
+      .attr('aria-valuemin', SPLIT_MIN * 100)
+      .attr('aria-valuemax', SPLIT_MAX * 100)
+      .attr('tabindex', '0')
+      .on('pointerdown', (e: PointerEvent) => this._splitDown(e))
+      .on('pointermove', (e: PointerEvent) => this._splitMove(e))
+      .on('pointerup lostpointercapture', () => this._splitUp())
+      .on('dblclick', () => this._setSplit(SPLIT_DEFAULT, true))
+      .on('keydown', (e: KeyboardEvent) => {
+        const by = (e.key === 'ArrowUp') ? -0.05 : (e.key === 'ArrowDown') ? 0.05 : 0;
+        if (!by) return;
+        e.preventDefault();
+        this._setSplit(this._currentSplit() + by, true);
+      });
+
+    $$split
+      .append('div')
+      .attr('class', 'rule-split-grip');
+
+    $split = $split.merge($$split);
+
+    $split
+      .attr('title', l10n.t(`${prefix}.resize`))
+      .attr('aria-label', l10n.t(`${prefix}.resize`));
+
     /* Help: under the rest, what a formula can use */
     let $help: D3Selection = $content.selectAll('.rule-help')
       .data([0]);
@@ -325,6 +375,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     $help = $help.merge($$help);
 
     this.FormulaHelp.render($help, { step: this._step(), canInsert: !isLocked });
+    this._setSplit(this._currentSplit(), false);
 
     /* Buttons */
     let $buttons: D3Selection = $content.selectAll('.modal-section.buttons')
@@ -434,6 +485,98 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
         .attr('class', 'rule-skipped')
         .text(l10n.t('rapid_dataset_settings.transform.result.skipped', { key: key }));
     }
+  }
+
+
+  /**
+   * @return How much of the room the top part gets: as it was last dragged, here or in another
+   *   formula editor (kept in the settings)
+   */
+  protected _currentSplit(): number {
+    const context = this.context;
+    const settings = context.systems.settings;   // optional
+
+    const saved = Number(settings?.get('ui.formulaEditor.split'));
+    return (Number.isFinite(saved) && saved > 0) ? saved : this._split;
+  }
+
+
+  /**
+   * Gives the top part some of the room, and Formula Help the rest.
+   * @param share - How much of the room the top part gets (it's kept between `SPLIT_MIN` and `SPLIT_MAX`)
+   * @param save - `true` to keep it in the settings, for the next formula editor
+   */
+  protected _setSplit(share: number, save: boolean): void {
+    const context = this.context;
+    const settings = context.systems.settings;   // optional
+
+    const $content: D3Selection | null | undefined = this.Modal?.$content;
+    this._split = Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, share));
+    if (save) {
+      settings?.set('ui.formulaEditor.split', this._split.toFixed(3));
+    }
+    if (!$content) return;
+
+    $content.select('.rule-body')
+      .style('flex-grow', this._split);
+    $content.select('.rule-help')
+      .style('flex-grow', 1 - this._split);
+    $content.select('.rule-split')
+      .attr('aria-valuenow', Math.round(this._split * 100));
+  }
+
+
+  /**
+   * Starts dragging the handle between the parts.
+   * @param e - The pointerdown event
+   */
+  protected _splitDown(e: PointerEvent): void {
+    const $content: D3Selection | null | undefined = this.Modal?.$content;
+    const top = $content?.select('.rule-body').node() as HTMLElement | null | undefined;
+    const bottom = $content?.select('.rule-help').node() as HTMLElement | null | undefined;
+    if (!top || !bottom || e.button !== 0) return;
+
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+
+    // (neither part can be shorter than its least height, so the share stops where they do)
+    const topHeight = top.getBoundingClientRect().height;
+    const total = topHeight + bottom.getBoundingClientRect().height;
+    const minHeight = (el: HTMLElement): number => parseFloat(getComputedStyle(el).minHeight) || 0;
+    if (!total) return;
+
+    this._drag = {
+      y: e.clientY,
+      top: topHeight,
+      total: total,
+      min: Math.max(SPLIT_MIN, minHeight(top) / total),
+      max: Math.min(SPLIT_MAX, 1 - minHeight(bottom) / total)
+    };
+    this.Modal?.$content?.select('.rule-split').classed('dragging', true);
+  }
+
+
+  /**
+   * Moves the handle between the parts, as it's dragged.
+   * @param e - The pointermove event
+   */
+  protected _splitMove(e: PointerEvent): void {
+    const drag = this._drag;
+    if (!drag) return;
+
+    const share = (drag.top + e.clientY - drag.y) / drag.total;
+    this._setSplit(Math.max(drag.min, Math.min(drag.max, share)), false);
+  }
+
+
+  /**
+   * Stops dragging the handle between the parts, and keeps where it is for the next formula editor.
+   */
+  protected _splitUp(): void {
+    if (!this._drag) return;
+    this._drag = null;
+    this.Modal?.$content?.select('.rule-split').classed('dragging', false);
+    this._setSplit(this._split, true);
   }
 
 

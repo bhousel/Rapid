@@ -196,6 +196,7 @@ export class UiSystem extends AbstractSystem {
       'ui.customData',
       'ui.disclosure',
       'ui.entityIssues',
+      'ui.formulaEditor',
       'ui.inspector',
       'ui.mouseWheelInteraction',
       'ui.walkthrough',
