@@ -5,7 +5,7 @@ import { UiRapidMatchRuleEditor } from './UiRapidMatchRuleEditor.ts';
 import { UiRapidRulesTable } from './UiRapidRulesTable.ts';
 import { utilNoAuto } from '../util/index.ts';
 
-import type { ConflationGeometry, ConflationResult, ConflationRule } from '../core/ConflationSystem.ts';
+import type { ConflationGeometry, ConflationRule } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
@@ -45,17 +45,6 @@ export interface MatchInfo {
 
 // How many of the dataset's loaded features the editor of a rule's condition can be tested on
 const MAX_SAMPLES = 1000;
-
-
-/**
- * Returns the OSM feature that a conflation result says is the same thing as its feature: a point's
- * or an area's first candidate, or what the first matched sample of a line is beside.
- * @param result - The result, if there is one
- * @return The OSM feature's ID, or `undefined` if there's none
- */
-function candidateOf(result: ConflationResult | undefined): EntityID | undefined {
-  return result?.candidates[0]?.entityID ?? result?.samples?.find(sample => sample.status === 'matched' && sample.entityIDs?.length)?.entityIDs[0];
-}
 
 
 /**
@@ -345,45 +334,35 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
   /**
    * Returns the dataset's loaded features of a geometry, for the editor of a rule to be tested on.
-   * Those that the rules say are the same thing as a feature on the map come first, so the test
-   * starts on a pair.
    * @param geometry - The rule's source geometry
    * @return The first of them (none if no data is loaded)
    */
   protected _features(geometry: ConflationGeometry): GeoJSONData[] {
     const ds = this.dataset;
     const context = this.context;
-    const conflation = context.systems.conflation;   // optional
-    const spatial = context.systems.spatial;         // (not on a screen without a map)
+    const spatial = context.systems.spatial;   // (not on a screen without a map)
     if (!ds || !spatial) return [];
 
     const TYPES: Record<ConflationGeometry, string> = { point: 'Point', line: 'LineString', area: 'Polygon' };
-    const paired: GeoJSONData[] = [];
-    const others: GeoJSONData[] = [];
+    const features: GeoJSONData[] = [];
     for (const d of spatial.getAllItems<GeoJSONData>(ds.spatialID)) {
       if (!d?.properties || d.geoms?.parts[0]?.type !== TYPES[geometry]) continue;
-      const hasCandidate = !!candidateOf(conflation?.cachedResult(ds, d));
-      (hasCandidate ? paired : others).push(d);
-      if (paired.length >= MAX_SAMPLES) break;
+      features.push(d);
+      if (features.length >= MAX_SAMPLES) break;
     }
-    return [...paired, ...others].slice(0, MAX_SAMPLES);
+    return features;
   }
 
 
   /**
-   * Returns a feature of the dataset to test a rule on, with its source fields and the tags it gets from its data mapping,
-   * and an OSM feature near it that a rule says is the same thing (see `candidateOf`; as last worked
-   * out: it isn't worked out here), if there is one.
+   * Returns a feature of the dataset to test a rule on, with its source fields and the tags it gets from its data mapping.
    * @param datum - The feature
-   * @return The two features' tags
+   * @return The feature's fields and tags
    */
   protected _sample(datum: GeoJSONData | undefined): MatchSample {
     const ds = this.dataset;
-    const context = this.context;
-    const conflation = context.systems.conflation;   // optional
-    const editor = context.systems.editor;           // optional
 
-    if (!datum || !ds) return { fields: {}, tags: {}, candidate: null };
+    if (!datum || !ds) return { fields: {}, tags: {} };
 
     const toStrings = (tags: Record<string, unknown>): Record<string, string> => {
       const result: Record<string, string> = {};
@@ -393,10 +372,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       return result;
     };
     const tags = toStrings(ds.dictionary ? ds.dictionary.applyTransforms(datum.properties) : datum.properties);
-
-    const entityID = candidateOf(conflation?.cachedResult(ds, datum));
-    const entity = entityID ? editor?.stable.graph?.hasEntity(entityID) : undefined;
-    return { fields: datum.properties, tags: tags, candidate: entity ? { ...entity.tags } : null };
+    return { fields: datum.properties, tags: tags };
   }
 
 

@@ -1,12 +1,15 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { Expression } from '../lib/Expression.ts';
 import { RapidLookupTable } from '../lib/RapidLookupTable.ts';
+import { select } from 'd3-selection';
+import { uiHighlight, uiHighlightScroll } from './highlight.ts';
 import { uiIcon } from './icon.ts';
 import { UiModal } from './UiModal.ts';
 import { utilNoAuto } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
+import type { ExpressionToken } from '../lib/Expression.ts';
 
 
 /** What the editor needs to know about the screen under it */
@@ -52,6 +55,32 @@ export function textToTags(text: string): Record<string, string> | null {
     tags[k] = v;
   }
   return tags;
+}
+
+
+/**
+ * Splits text of tags, one to a line (see `textToTags`), into pieces to color as a formula's are:
+ * each tag's key, its `=`, and its value. A line that isn't a tag stays as it is.
+ * @param  text - The text
+ * @return The pieces, in order: all of them together are the text
+ */
+export function tagsTokens(text: string): ExpressionToken[] {
+  const tokens: ExpressionToken[] = [];
+  const lines = text.split('\n');
+  lines.forEach((line, n) => {
+    const i = line.indexOf('=');
+    if (i < 1 || !line.slice(0, i).trim() || !line.slice(i + 1).trim()) {
+      tokens.push({ text: line, kind: 'other' });
+    } else {
+      tokens.push({ text: line.slice(0, i), kind: 'key' });
+      tokens.push({ text: '=', kind: 'punctuation' });
+      tokens.push({ text: line.slice(i + 1), kind: 'string' });
+    }
+    if (n < lines.length - 1) {
+      tokens.push({ text: '\n', kind: 'space' });
+    }
+  });
+  return tokens.filter(token => token.text);
 }
 
 
@@ -577,13 +606,31 @@ export class UiRapidLookupTableEditor extends EventEmitter {
         this.emit('change');
       });
 
-    $$rows
+    // The tags, in colors: the textarea's text is clear, over the same text in colors
+    const $$tags: D3EnterSelection = $$rows
       .append('td')
       .attr('class', 'lookup-tags')
+      .append('div')
+      .attr('class', 'highlight-wrap');
+
+    $$tags
+      .append('pre')
+      .attr('class', 'highlight lookup-tags-highlight')
+      .attr('aria-hidden', 'true');
+
+    $$tags
       .append('textarea')
       .attr('class', 'field-input lookup-tags-text')
       .attr('rows', '1')
       .call(utilNoAuto)
+      .on('input', (e: Event) => {
+        const textarea = e.currentTarget as HTMLTextAreaElement;
+        uiHighlight(select(textarea.previousElementSibling), tagsTokens(textarea.value), true);
+      })
+      .on('scroll', (e: Event) => {
+        const textarea = e.currentTarget as HTMLTextAreaElement;
+        uiHighlightScroll(textarea, textarea.previousElementSibling as HTMLElement | null);
+      })
       .on('change', (e: Event, value: string) => {
         const text = (e.currentTarget as HTMLTextAreaElement).value;
         const tags = textToTags(text);
@@ -623,11 +670,20 @@ export class UiRapidLookupTableEditor extends EventEmitter {
       .attr('placeholder', l10n.t(`${prefix}.value_placeholder`))
       .property('value', (value: string) => value);
 
+    $rows.select('.lookup-tags .highlight-wrap')
+      .classed('locked', isLocked);
+
     $rows.select('.lookup-tags-text')
       .property('disabled', isLocked)
       .classed('invalid', (value: string) => this._badTags.has(badKey(value)))
       .attr('placeholder', l10n.t(`${prefix}.tags_placeholder`))
       .property('value', (value: string) => this._badTags.get(badKey(value)) ?? tagsToText(table?.rows.get(value) ?? {}));
+
+    $rows.select('.lookup-tags-highlight')
+      .each((_value: string, i: number, nodes: HTMLElement[]) => {
+        const textarea = nodes[i].nextElementSibling as HTMLTextAreaElement;
+        uiHighlight(select(nodes[i]), tagsTokens(textarea.value), true);
+      });
 
     $rows.select('.lookup-count')
       .text((value: string) => (counts.get(value) ?? 0).toLocaleString(l10n.localeCode));

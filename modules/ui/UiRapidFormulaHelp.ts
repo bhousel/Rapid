@@ -1,6 +1,8 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
+import { Expression } from '../lib/Expression.ts';
 import { marked } from 'marked';
-import { selection } from 'd3-selection';
+import { select, selection } from 'd3-selection';
+import { uiHighlight } from './highlight.ts';
 import { utilSanitizeHTML } from '../util/sanitize.ts';
 
 import type { Context } from '../Context.ts';
@@ -387,11 +389,18 @@ export class UiRapidFormulaHelp extends EventEmitter {
       $part.select('.formula-help-label')
         .text(l10n.t(`${prefix}.${part}`));
 
+      // An example that's all code is in the colors of a formula
       $part.select('.formula-help-lines')
         .selectAll('li')
         .data((d: ShownItem) => d.doc[part].split('\n').filter(Boolean))
         .join('li')
-        .html((d: string) => markdownHTML(d));
+        .html((d: string) => markdownHTML(d))
+        .each((d: string, i: number, nodes: HTMLElement[]) => {
+          const code = (part === 'examples') ? d.match(/^`([^`]+)`$/)?.[1] : undefined;
+          if (code) {
+            uiHighlight(select(nodes[i]).select('code').text(''), Expression.tokens(code));
+          }
+        });
     }
   }
 

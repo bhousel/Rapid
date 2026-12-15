@@ -139,7 +139,9 @@ left to right as the data goes:
   The formula is shown in colors as it's written (`Expression.tokens`, a lexer that works on any
   text, not only an expression that parses): the textarea's text is clear, over a `<pre>` with the
   same text in colors, the colors of Source Fields and Tag Preview (keys pink, text green, numbers
-  blue). Test Result shows a rule's tags as Tag Preview does, and a tag given no value as "width
+  blue; `uiHighlight`, with the `highlight-wrap` CSS). The boxes of tags (a lookup table's, and the
+  Match editor's Source and Candidate Tags) are in the same colors (`tagsTokens`), and so are
+  Formula Help's examples that are all code (since Dec 15). Test Result shows a rule's tags as Tag Preview does, and a tag given no value as "width
   skipped", in grey italics, since it isn't a tag.
 
   In Rapid, `has(source.Width)` is true only when the value is there and isn't `null` (since Dec 14).

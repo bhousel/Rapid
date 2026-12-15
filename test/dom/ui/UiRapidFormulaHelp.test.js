@@ -130,6 +130,10 @@ describe('UiRapidFormulaHelp', () => {
       const signatures = $container.selectAll('.formula-help-signatures li').nodes().map(node => node.textContent);
       assert.deepEqual(signatures, ['string.contains(string) -> bool']);
       assert.isFalse($container.select('.formula-help-examples').classed('hide'));
+      const example = $container.select('.formula-help-examples li code');
+      assert.strictEqual(example.text(), cel.en.contains.examples.split('\n')[0].replace(/`/g, ''));
+      assert.deepEqual(example.selectAll('.cel-function').nodes().map(node => node.textContent), ['contains'], 'in the colors of a formula');
+      assert.isFalse(example.select('.cel-string').empty());
     });
 
     it('puts a function in the formula, called on a value or not', async () => {

@@ -2119,9 +2119,7 @@
           "test_heading": "Test Features",
           "source_tags": "Source Tags",
           "candidate_tags": "Candidate Tags",
-          "reset": "Use feature {n}",
-          "reset_title": "Test the rule on feature {n} of the dataset, and a feature on the map near it that a rule says is the same thing",
-          "no_candidate": "No feature on the map near this one is the same thing, by the rules. Type a match candidate's tags to test the rule on them.",
+          "candidate_help": "Type the tags of a feature that could be on the map, to test whether the rule says the two can be the same thing.",
           "holds": "The rule says they can be the same thing.",
           "fails": "The rule says they are not the same thing."
         }

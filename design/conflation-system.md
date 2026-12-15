@@ -1224,10 +1224,12 @@ matching, and the steps have a verb each. What this system's settings are, and w
   button for its condition, and the "same" distance, angle and overlap. "Add Rule" and "Restore
   Defaults" below it. The f(x) opens the condition in an editor of its own
   (`UiRapidMatchRuleEditor`, since Dec 11 2026, the Formula Editor like the Transform step's): it's tested on a feature
-  of the dataset's (its tags after the data mapping, with buttons to step through them) and the OSM
-  feature near it that a rule says is the same thing, if there is one. Both can be typed over (a
-  candidate's tags that were typed stay as the buttons step through the features), and
-  it says whether the condition holds, part by part (`ConflationSystem.testRule`). Invalid fields are outlined, the step's box in the chart is
+  of the dataset's (its tags after the data mapping, with buttons to step through them) and a
+  candidate's tags that the user types. Both can be typed over (the candidate's tags stay as the
+  buttons step through the features, and for the next rule). Until Dec 15 2026 the candidate was the
+  OSM feature near the source that a rule said was the same thing, but without the map it was hard to
+  know what would be there, and for most features there was none, so the box went blank. It
+  says whether the condition holds, part by part (`ConflationSystem.testRule`). Invalid fields are outlined, the step's box in the chart is
   marked, and OK stays disabled until they're fixed.
 - **Filter** (`UiRapidDatasetFilter`): "Show features that are already mapped" (`showMatched`).
 - **Accept** (`UiRapidDatasetAccept`): two switches, "Connect the ends of a new line" (`joinEnds`)

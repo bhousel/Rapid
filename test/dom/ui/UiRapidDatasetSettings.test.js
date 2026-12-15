@@ -205,7 +205,6 @@ describe('UiRapidDatasetSettings', () => {
         const results = [];
         context.systems.conflation = {
           environment: Rapid.Expression.environment({ sameKind: () => true }),
-          cachedResult: () => ({ candidates: [] }),
           testRule: (formula, source, candidate) => {
             results.push([formula, source, candidate]);
             return { error: null, holds: source.tags.highway === candidate.tags.highway, parts: [{ text: 'a', holds: true }, { text: 'b', holds: false }] };
@@ -216,7 +215,7 @@ describe('UiRapidDatasetSettings', () => {
           $container.call(Match.render);
           $container.select('.rule-row .transform-fx').node().dispatchEvent(new Event('click'));
 
-          // The source's tags are the feature's after the data mapping; there's no candidate yet
+          // The source's tags are the feature's after the data mapping; the candidate's are typed
           assert.strictEqual($modals.select('.match-source-tags').property('value'), 'highway=footway');
           assert.strictEqual($modals.select('.match-candidate-tags').property('value'), '');
           assert.isFalse($modals.select('.match-candidate-note').classed('hide'));
@@ -228,6 +227,15 @@ describe('UiRapidDatasetSettings', () => {
           assert.deepEqual(results.at(-1), [SAME_LINE, { fields: { highway: 'footway' }, tags: { highway: 'footway' }, geometry: 'line' }, { tags: { highway: 'footway', footway: 'sidewalk' }, geometry: 'line' }]);
           assert.isTrue($modals.select('.rule-result').classed('holds'));
           assert.deepEqual($modals.selectAll('.rule-part').nodes().map(node => node.className), ['rule-part holds', 'rule-part fails']);
+
+          // The tags are in colors, as a formula is: a key, its `=` and its value; a line that isn't a tag isn't colored
+          candidateTags.value = 'highway=footway\nnot a tag';
+          candidateTags.dispatchEvent(new Event('input'));
+          const colors = $modals.selectAll('.match-candidate-highlight span').nodes().map(node => [node.className, node.textContent]);
+          assert.deepEqual(colors, [['cel-key', 'highway'], ['cel-punctuation', '='], ['cel-string', 'footway'], ['cel-space', '\n'], ['cel-other', 'not a tag'], ['cel-space', '\u200b']]);
+          assert.strictEqual($modals.select('.match-source-highlight').text(), 'highway=footway\u200b');
+          candidateTags.value = 'highway=footway\nfootway=sidewalk';
+          candidateTags.dispatchEvent(new Event('input'));
 
           // The buttons step through the dataset's features, and the candidate's tags that were typed stay
           $modals.select('.transform-sample-next').node().dispatchEvent(new Event('click'));
@@ -241,6 +249,13 @@ describe('UiRapidDatasetSettings', () => {
           textarea.dispatchEvent(new Event('input'));
           assert.isFalse($modals.select('.rule-error').classed('hide'));
           assert.match($modals.select('.rule-error').text(), /tags\.highway/);
+          Match.RuleEditor.close();
+
+          // The candidate's tags that were typed stay for the next rule
+          $container.select('.rule-row .transform-fx').node().dispatchEvent(new Event('click'));
+          const $content = Match.RuleEditor.Modal.$content;   // (the last one is still fading out)
+          assert.strictEqual($content.select('.match-source-tags').property('value'), 'highway=footway');
+          assert.strictEqual($content.select('.match-candidate-tags').property('value'), 'highway=footway\nfootway=sidewalk');
           Match.RuleEditor.close();
         } finally {
           delete context.systems.spatial;
@@ -798,6 +813,13 @@ describe('UiRapidDatasetSettings', () => {
         textarea.dispatchEvent(new Event('change'));
         assert.deepEqual(Transform.check().tables[0].lookup(3), { highway: 'footway', footway: 'sidewalk', surface: 'paved' });
         assert.deepEqual(texts($container, '.preview-tag'), ['highway=footway', 'footway=sidewalk', 'surface=paved']);
+
+        // They're in colors as they're typed: each key, its `=` and its value
+        textarea.value = 'highway=footway';
+        textarea.dispatchEvent(new Event('input'));
+        const colors = $modals.selectAll('.lookup-row .lookup-tags-highlight').nodes()[0].querySelectorAll('span');
+        assert.deepEqual([...colors].map(node => [node.className, node.textContent]), [['cel-key', 'highway'], ['cel-punctuation', '='], ['cel-string', 'footway'], ['cel-space', '\u200b']]);
+        assert.match($modals.selectAll('.lookup-tags-highlight').nodes()[1].textContent, /^\u200b$/, 'an empty box');
 
         // A new table can be renamed, and the rule that uses it changes too
         const name = $modals.select('.table-name').node();

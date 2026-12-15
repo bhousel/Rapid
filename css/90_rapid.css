@@ -2129,22 +2129,17 @@ img.dataset-thumbnail.inverted {
 }
 .modal.rapid-modal .rule-editor textarea.rule-expression {
   display: block;
-  position: relative;   /* (over its colors) */
   width: 100%;
   min-height: 100px;
   margin: 0;
   field-sizing: content;
   resize: vertical;
-  font-family: monospace;
-  font-size: 13px;
-  line-height: 1.5;
-  scrollbar-gutter: stable;
 }
-/* The formula in colors: its text, clear in the textarea, is over the same text in colors */
-.modal-formula-editor .rule-expression-wrap {
+/* Text in colors (a formula, or tags): a textarea's own text is clear, over the same text in colors (see `uiHighlight`) */
+.rapid-modal .highlight-wrap {
   position: relative;
 }
-.modal-formula-editor pre.rule-expression-highlight {
+.rapid-modal .highlight-wrap pre.highlight {
   position: absolute;
   inset: 0;
   margin: 0;
@@ -2164,47 +2159,53 @@ img.dataset-thumbnail.inverted {
   direction: ltr;
   unicode-bidi: isolate;
 }
-.modal.rapid-modal .rule-expression-wrap textarea.rule-expression,
-.modal.rapid-modal .rule-expression-wrap textarea.rule-expression:active:not(.disabled) {
+.modal.rapid-modal .highlight-wrap textarea,
+.modal.rapid-modal .highlight-wrap textarea:active:not(.disabled) {
+  position: relative;   /* (over its colors) */
+  padding: 4px 12px;
   background: transparent;
   color: transparent;
   caret-color: #eee;
+  font-family: monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  scrollbar-gutter: stable;
 }
-.modal.rapid-modal .rule-expression-wrap textarea.rule-expression::placeholder {
+.modal.rapid-modal .highlight-wrap textarea::placeholder {
   color: #999;
 }
-.modal-formula-editor .rule-expression-wrap.locked pre.rule-expression-highlight {
+.rapid-modal .highlight-wrap.locked pre.highlight {
   background: #222;
   opacity: 0.8;
 }
 /* the colors of CEL, as Source Fields and Tag Preview have them: a key (a field's, or a tag's)
-   is pink, text is green, and a number blue */
-.modal-formula-editor .cel-key,
-.modal-formula-editor .cel-field {
+   is pink, text is green, and a number blue (in a formula, a box of tags, and Formula Help's examples) */
+.rapid-modal .cel-key,
+.rapid-modal .cel-field {
   color: #e88ae4;
 }
-.modal-formula-editor .cel-string {
+.rapid-modal .cel-string {
   color: #b5d99c;
 }
-.modal-formula-editor .cel-number,
-.modal-formula-editor .cel-constant {
+.rapid-modal .cel-number,
+.rapid-modal .cel-constant {
   color: #9cc3f5;
 }
-.modal-formula-editor .cel-function {
+.rapid-modal .cel-function {
   color: #e6c07b;
 }
-.modal-formula-editor .cel-map,
-.modal-formula-editor .cel-name {
+.rapid-modal .cel-map,
+.rapid-modal .cel-name {
   color: #eee;
 }
-.modal-formula-editor .cel-keyword,
-.modal-formula-editor .cel-operator {
+.rapid-modal .cel-keyword,
+.rapid-modal .cel-operator {
   color: #c9a8e8;
 }
-.modal-formula-editor .cel-punctuation {
+.rapid-modal .cel-punctuation {
   color: #999;
 }
-.modal-formula-editor .cel-comment {
+.rapid-modal .cel-comment {
   color: #888;
   font-style: italic;
 }
@@ -2256,9 +2257,6 @@ img.dataset-thumbnail.inverted {
 .modal-formula-editor .rule-test-head .rule-label {
   margin: 0;
 }
-.modal-formula-editor .rule-test-reset {
-  font-size: 12px;
-}
 .modal-formula-editor .rule-note {
   color: #999;
   font-size: 12px;
@@ -2282,9 +2280,6 @@ img.dataset-thumbnail.inverted {
   margin: 0;
   field-sizing: content;
   resize: vertical;
-  font-family: monospace;
-  font-size: 13px;
-  line-height: 1.5;
 }
 .modal-match-rule .rule-side .rule-note {
   margin-top: 4px;

@@ -1,12 +1,12 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { Expression } from '../lib/Expression.ts';
+import { uiHighlight, uiHighlightScroll } from './highlight.ts';
 import { UiModal } from './UiModal.ts';
 import { UiRapidFormulaHelp } from './UiRapidFormulaHelp.ts';
 import { utilNoAuto } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
-import type { ExpressionToken } from '../lib/Expression.ts';
 import type { FormulaStep } from './UiRapidFormulaHelp.ts';
 
 
@@ -214,11 +214,11 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     // over the same text in colors.
     const $$expression: D3EnterSelection = $$editor
       .append('div')
-      .attr('class', 'rule-expression-wrap');
+      .attr('class', 'highlight-wrap rule-expression-wrap');
 
     $$expression
       .append('pre')
-      .attr('class', 'rule-expression-highlight')
+      .attr('class', 'highlight rule-expression-highlight')
       .attr('aria-hidden', 'true');
 
     $$expression
@@ -233,11 +233,8 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
         this._renderResult();
       })
       .on('scroll', (e: Event) => {
-        const textarea = e.currentTarget as HTMLTextAreaElement;
         const pre = this.Modal?.$content?.select('.rule-expression-highlight').node() as HTMLElement | null | undefined;
-        if (!pre) return;
-        pre.scrollTop = textarea.scrollTop;
-        pre.scrollLeft = textarea.scrollLeft;
+        uiHighlightScroll(e.currentTarget as HTMLTextAreaElement, pre);
       });
 
     $$editor
@@ -398,13 +395,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     const $pre: D3Selection | undefined = this.Modal?.$content?.select('.rule-expression-highlight');
     if (!$pre || $pre.empty()) return;
 
-    // (a last empty line shows only if something follows it)
-    const tokens: ExpressionToken[] = [...Expression.tokens(this._value), { text: '\u200b', kind: 'space' }];
-    $pre.selectAll('span')
-      .data(tokens)
-      .join('span')
-      .attr('class', d => `cel-${d.kind}`)
-      .text(d => d.text);
+    uiHighlight($pre, Expression.tokens(this._value), true);
   }
 
 
