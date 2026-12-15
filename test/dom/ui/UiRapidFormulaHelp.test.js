@@ -165,7 +165,7 @@ describe('UiRapidFormulaHelp', () => {
       assert.deepEqual(inserted, []);
     });
 
-    it('is under the formula in the Formula Editor, and puts things in it where the cursor is', async () => {
+    it('is in the Formula Editor\'s bottom part, under the formula, and puts things in it where the cursor is', async () => {
       const $modalWrap = d3.select('body').append('div').attr('class', 'modal-wrap');
       context.$container = $modalWrap;
       try {
@@ -177,7 +177,9 @@ describe('UiRapidFormulaHelp', () => {
         await delay();
 
         const $content = editor.Modal.$content;
-        assert.isFalse($content.select('.rule-editor .formula-help').empty());
+        const sections = $content.selectAll('.modal-section').nodes().map(node => node.className);
+        assert.deepEqual(sections, ['modal-section modal-heading', 'modal-section rule-body', 'modal-section rule-help', 'modal-section buttons']);
+        assert.isFalse($content.select('.rule-help .formula-help').empty());
         assert.strictEqual($content.select('.rule-expression-highlight').text(), '{"name": source.name}\u200b', 'the formula, in colors');
         assert.strictEqual($content.select('.rule-expression-highlight .cel-key').text(), '"name"');
         assert.strictEqual($content.select('.formula-help-item.selected').text(), 'Formula');   // (a condition of the Clean step)

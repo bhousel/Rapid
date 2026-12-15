@@ -1778,7 +1778,8 @@
       "formula": {
         "heading": "Formula Editor",
         "value": "Formula",
-        "fields": "Click a field to add it to the Formula.",
+        "environment": "Source Data",
+        "fields": "Click a name to add it to the Formula.",
         "result": "Test Result",
         "close": "Close",
         "help": {
@@ -2042,7 +2043,7 @@
           "tags": "Tags",
           "count": "Features",
           "value_placeholder": "A value",
-          "tags_placeholder": "key=value",
+          "tags_placeholder": "\"key\": \"value\"",
           "add_value": "Add a Value",
           "add_missing": {
             "one": "Add the {n} Value That's Missing",
@@ -2116,9 +2117,6 @@
         "rule": {
           "heading": "Rule {order}",
           "placeholder": "same(tags.highway, candidate.highway) && sameKind(tags, candidate)",
-          "test_heading": "Test Features",
-          "source_tags": "Source Tags",
-          "candidate_tags": "Candidate Tags",
           "candidate_help": "Type the tags of a feature that could be on the map, to test whether the rule says the two can be the same thing.",
           "holds": "The rule says they can be the same thing.",
           "fails": "The rule says they are not the same thing."

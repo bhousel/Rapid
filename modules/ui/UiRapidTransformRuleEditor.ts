@@ -3,9 +3,9 @@ import { UiRapidFormulaEditor } from './UiRapidFormulaEditor.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 
 import type { Context } from '../Context.ts';
-import type { D3EnterSelection, D3Selection } from 'd3-selection';
+import type { D3Selection } from 'd3-selection';
 import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
-import type { FormulaEditorOptions, FormulaTestResult } from './UiRapidFormulaEditor.ts';
+import type { FormulaEditorOptions, FormulaTestResult, FormulaVariable } from './UiRapidFormulaEditor.ts';
 import type { FormulaStep } from './UiRapidFormulaHelp.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { RapidDataDictionary, RapidDataTransform, RapidTransformResult } from '../lib/RapidDataDictionary.ts';
@@ -30,9 +30,9 @@ export interface RuleEditorOptions extends FormulaEditorOptions {
 
 /**
  * `UiRapidTransformRuleEditor` is the formula editor (see `UiRapidFormulaEditor`) of a rule of the
- * Transform step. On the left are the source fields, as the screen under it shows them, with the
- * values of one feature (a click puts a field in the formula); on the right, the formula, and the
- * tags it gives that feature. See `UiRapidDatasetTransform`.
+ * Transform step. On the left, in Source Data, is `source`: the source fields, as the screen under
+ * it shows them, with the values of one feature (a click puts a field in the formula); on the
+ * right, the formula, and the tags it gives that feature. See `UiRapidDatasetTransform`.
  *
  * It also edits a condition of the Clean step that leaves features out (see `UiRapidDatasetClean`):
  * then the test says whether the feature is left out.
@@ -53,6 +53,7 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
   public constructor(context: Context) {
     super(context);
     this._modalClass = 'modal-transform-rule';
+    this._openNames.add('source');
     this.SourceFields = new UiRapidSourceFields(context);
 
     this.SourceFields.on('change', () => this.render());
@@ -66,51 +67,29 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
 
 
   /**
-   * Renders the source fields, as the screen under it shows them, with the values of the feature
-   * the formula is tested on: a click puts one in the formula.
+   * Renders which feature's values the source fields show, with buttons to step through the features.
    * @param $parent - Parent D3Selection that this content should render itself into
    */
-  protected _renderInputs($parent: D3Selection): void {
-    const context = this.context;
-    const l10n = context.systems.l10n!;
+  protected _renderNav($parent: D3Selection): void {
+    this.SourceFields.renderNav($parent, this._sourceOptions());
+  }
 
-    const isLocked = this._options!.isLocked;
 
-    const $$head: D3EnterSelection = $parent.selectAll('.rule-side-head')
-      .data([0])
-      .enter()
-      .append('div')
-      .attr('class', 'rule-side-head');
-
-    $$head
-      .append('h4')
-      .attr('class', 'rule-side-heading');
-
-    $$head
-      .append('div')
-      .attr('class', 'rule-side-tools');
-
-    $parent.selectAll('.rule-fields-hint')
-      .data([0])
-      .enter()
-      .append('div')
-      .attr('class', 'rule-fields-hint');
-
-    $parent.selectAll('.rule-fields')
-      .data([0])
-      .enter()
-      .append('div')
-      .attr('class', 'rule-fields');
-
-    $parent.select('.rule-side-heading')
-      .text(l10n.t('rapid_dataset_settings.transform.sources.heading'));
-    $parent.select('.rule-fields-hint')
-      .classed('hide', isLocked)
-      .text(l10n.t('rapid_dataset_settings.formula.fields'));
-
-    const sourceOptions = this._sourceOptions();
-    this.SourceFields.renderNav($parent.select('.rule-side-tools'), sourceOptions);
-    this.SourceFields.renderTree($parent.select('.rule-fields'), sourceOptions);
+  /**
+   * @return `source`: the source fields, as the screen under it shows them, with the values of the
+   *   feature the formula is tested on (a click puts one in the formula)
+   */
+  protected _variables(): FormulaVariable[] {
+    return [{
+      name: 'source',
+      render: ($parent: D3Selection) => {
+        const $fields: D3Selection = $parent.selectAll('.rule-fields')
+          .data([0])
+          .join('div')
+          .attr('class', 'rule-fields');
+        this.SourceFields.renderTree($fields, this._sourceOptions());
+      }
+    }];
   }
 
 
@@ -224,7 +203,7 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
       return { text: l10n.t(`${prefix}.result.nothing`), status: 'nothing' };
     }
     const lines = [
-      ...tags.map(tag => `${tag.key}=${tag.value}`),
+      ...tags.map(tag => `${JSON.stringify(tag.key)}: ${JSON.stringify(tag.value)}`),
       ...skipped.map(k => l10n.t(`${prefix}.result.skipped`, { key: k }))
     ];
     return { text: lines.join('\n'), status: 'value', tags: tags, skipped: skipped };

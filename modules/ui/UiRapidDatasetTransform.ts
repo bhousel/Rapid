@@ -830,20 +830,27 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     $$tags
       .append('span')
-      .attr('class', 'preview-tag-eq')
-      .text('=');
+      .attr('class', 'preview-tag-colon')
+      .text(': ');
 
     $$tags
       .append('span')
       .attr('class', 'preview-tag-value');
 
+    $$tags
+      .append('span')
+      .attr('class', 'preview-tag-comma');
+
     // update
     $tags = $tags.merge($$tags).order();
 
+    // (as JSON writes them: `"highway": "footway",`)
     $tags.select('.preview-tag-key')
-      .text((d: OutTag) => d.key);
+      .text((d: OutTag) => JSON.stringify(d.key));
     $tags.select('.preview-tag-value')
-      .text((d: OutTag) => d.value);
+      .text((d: OutTag) => JSON.stringify(d.value));
+    $tags.select('.preview-tag-comma')
+      .text((_d: OutTag, i: number) => (i < tags.length - 1) ? ',' : '');
 
     let nothing: string | null = null;
     if (!sample) {

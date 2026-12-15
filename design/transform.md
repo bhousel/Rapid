@@ -115,9 +115,16 @@ left to right as the data goes:
   Every formula is written in the same editor, `UiRapidFormulaEditor`: the Transform step's rules
   and the Clean step's conditions (`UiRapidTransformRuleEditor`), and the Match step's rules
   (`UiRapidMatchRuleEditor`). It has the heading, an f(x) like the rules' buttons with "Formula
-  Editor" and which formula it is, the inputs on the left, and on the right the formula, what it
-  gives them, and Formula Help under them; a subclass says what the inputs are, how a formula is
-  read, what it gives them, and which step it's for.
+  Editor" and which formula it is, then two parts, one over the other (since Dec 15): on top, 60%
+  of the room, Source Data on the left, and on the right the formula and what it gives; under them,
+  40%, Formula Help, in blue, since it isn't something to fill in and it comes from somewhere else.
+  The modal is as tall as the window, less 30px above and below, and each pane scrolls on its own.
+  Source Data lists the names a formula can use, each as an object of a browser's developer tools
+  shows it: `source: {…}` opens to show what it holds, and a click on a name puts it in the formula.
+  Transform and Clean have `source` (the tree of source fields, open); Match has `source` (closed),
+  `tags` and `candidate` (boxes of tags, open). Which names are open stays for the next formula. A
+  subclass says what the names are and what each holds, how a formula is read, what it gives them,
+  and which step it's for.
 
   Formula Help (`UiRapidFormulaHelp`, since Dec 14) lists topics, what the step's formulas can use,
   by group, and what the chosen one does, with its signatures and examples; "Insert into formula"
@@ -136,11 +143,18 @@ left to right as the data goes:
   are CC BY 4.0, so the panel credits cel.dev, with the CEL logo, and links to it. This took the
   place of the help that was under the editor.
 
+  Tags are written as JSON writes a map's entries, one to a line, `"highway": "footway",` (since
+  Dec 15; before that, `key=value`): in Tag Preview, Test Result, a lookup table's tags, and the
+  Match editor's boxes of tags. It's what a formula writes, so what's shown is what a rule gives.
+  The boxes read the commas and the braces around the entries whether they're there or not, and
+  still read a line typed `key=value`, writing it as JSON when the box is left (`textToTags`,
+  `tagsToText`).
+
   The formula is shown in colors as it's written (`Expression.tokens`, a lexer that works on any
   text, not only an expression that parses): the textarea's text is clear, over a `<pre>` with the
   same text in colors, the colors of Source Fields and Tag Preview (keys pink, text green, numbers
   blue; `uiHighlight`, with the `highlight-wrap` CSS). The boxes of tags (a lookup table's, and the
-  Match editor's Source and Candidate Tags) are in the same colors (`tagsTokens`), and so are
+  Match editor's `tags` and `candidate`) are in the same colors (`tagsTokens`), and so are
   Formula Help's examples that are all code (since Dec 15). Test Result shows a rule's tags as Tag Preview does, and a tag given no value as "width
   skipped", in grey italics, since it isn't a tag.
 
@@ -191,7 +205,7 @@ In the Transform step, the table button beside a field in the list of fields (co
 makes a table of that
 field's values (the most common first, at most 200, from all the loaded features), named after the
 field, and adds the row `lookup("road_type", road_type)`. Under the rows, each table that the rows
-use is shown: its values, the tags each gives (one to a line, `key=value`), and how many of the
+use is shown: its values, the tags each gives (as JSON writes them, `"key": "value"`), and how many of the
 loaded features have each value. A button adds the values that the features have and the table
 doesn't. A line that isn't a tag is outlined in red, kept as typed, and OK waits until it's fixed.
 If another dataset uses the table too, the step says so: a change to it changes that dataset too.

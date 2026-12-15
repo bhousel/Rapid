@@ -130,12 +130,12 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await expect(rules.locator('.transform-tags')).toHaveText(['highway', 'footway, surface']);
   await expect(panel.locator('.sources-tree .tree-key')).toHaveText(['id', 'highway', 'footway']);
   await expect(panel.locator('.sources-tree .tree-used')).toHaveText(['', '0', '1']);
-  await expect(panel.locator('.transform-preview .preview-tag')).toHaveText(['highway=footway', 'footway=sidewalk', 'surface=paved']);
+  await expect(panel.locator('.transform-preview .preview-tag')).toHaveText(['"highway": "footway",', '"footway": "sidewalk",', '"surface": "paved"']);
 
   // A rule's f(x) opens in an editor of its own, on top of the screen
   await rules.nth(1).locator('.transform-fx').click();
   const editor = page.locator('.modal-transform-rule');
-  await expect(editor.locator('.rule-result .preview-tag')).toHaveText(['footway=sidewalk', 'surface=paved']);
+  await expect(editor.locator('.rule-result .preview-tag')).toHaveText(['"footway": "sidewalk",', '"surface": "paved"']);
   await editor.locator('.cancel-button').click();
   await expect(editor).toHaveCount(0);
 

@@ -1,33 +1,27 @@
-import { rapidRenderSampleNav } from './UiRapidSourceFields.ts';
 import { tagsTokens, tagsToText, textToTags } from './UiRapidLookupTableEditor.ts';
 import { uiHighlight, uiHighlightScroll } from './highlight.ts';
 import { UiRapidFormulaEditor } from './UiRapidFormulaEditor.ts';
+import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 import { utilNoAuto } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { Expression } from '../lib/Expression.ts';
-import type { FormulaEditorOptions, FormulaTestResult } from './UiRapidFormulaEditor.ts';
+import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
+import type { FormulaEditorOptions, FormulaTestResult, FormulaVariable } from './UiRapidFormulaEditor.ts';
 import type { FormulaStep } from './UiRapidFormulaHelp.ts';
+import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { RuleTestResult } from '../core/ConflationSystem.ts';
 
 
-/** A source feature of the dataset to test a rule on */
-export interface MatchSample {
-  /** The source feature's source fields (`source`) */
-  fields: Record<string, unknown>;
-  /** The source feature's tags, after the data mapping (`tags`) */
-  tags: Record<string, string>;
-}
-
 /** What the editor shows: the rule, and what to test it on */
 export interface MatchRuleEditorOptions extends FormulaEditorOptions {
-  /** How many source features there are to test the rule on */
-  sampleCount: number;
+  /** The source features to test the rule on: the dataset's first loaded features of the rule's geometry */
+  features: GeoJSONData[];
   /** Which of them the test starts from */
   sampleIndex: number;
-  /** Returns one of them */
-  sampleAt: (index: number) => MatchSample;
+  /** Returns a source feature's tags, after the data mapping */
+  tagsOf: (feature: GeoJSONData) => Record<string, string>;
   /** Parses a condition, as the rules are */
   parse: (text: string) => Expression;
   /** Tests a formula on a source (its fields and tags) and a candidate's tags (see `ConflationSystem.testRule`), or `null` if it can't be tested here */
@@ -38,15 +32,18 @@ export interface MatchRuleEditorOptions extends FormulaEditorOptions {
 /**
  * `UiRapidMatchRuleEditor` is the formula editor (see `UiRapidFormulaEditor`) of a rule of the
  * Match step: whether, by their tags, a feature of the dataset (the source) and a feature on the
- * map (the candidate) can be the same thing (see `ConflationRule.formula`). On the left are the
- * tags it's tested on (a feature of the dataset's, after its data mapping, and the candidate's tags,
- * as the user types them; both can be changed); on the right, the condition, and whether it holds
- * for them, part by part. See `UiRapidDatasetMatch`.
+ * map (the candidate) can be the same thing (see `ConflationRule.formula`). On the left, in Source
+ * Data, is what it's tested on: `source`, the fields of a feature of the dataset; `tags`, its tags
+ * after its data mapping; and `candidate`, the candidate's tags, as the user types them (both sets
+ * of tags can be changed). On the right, the condition, and whether it holds for them, part by
+ * part. See `UiRapidDatasetMatch`.
  *
  * Events available:
  * - `save`:  Fires when the user presses OK, with the condition
  */
 export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditorOptions> {
+  /** The tree of the source features' fields, `source` */
+  public SourceFields: UiRapidSourceFields;
 
   /** Which source feature the test is on */
   protected _sampleIndex: number;
@@ -62,9 +59,21 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
   public constructor(context: Context) {
     super(context);
     this._modalClass = 'modal-match-rule';
+    this._openNames.add('tags');
+    this._openNames.add('candidate');
     this._sampleIndex = 0;
     this._sourceText = null;
     this._candidateText = '';
+    this.SourceFields = new UiRapidSourceFields(context);
+
+    this.SourceFields.on('change', () => this.render());
+    this.SourceFields.on('insert', (d: FieldNode) => this._insert(d.path));
+    this.SourceFields.on('sample', (index: number) => {
+      // Another source feature: its tags (the candidate's tags that were typed stay as they are)
+      this._sampleIndex = index;
+      this._sourceText = null;
+      this.render();
+    });
   }
 
 
@@ -73,109 +82,165 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
    */
   protected _willShow(): void {
     const options = this._options!;
-    this._sampleIndex = Math.max(0, Math.min(options.sampleIndex, options.sampleCount - 1));
+    this._sampleIndex = Math.max(0, Math.min(options.sampleIndex, options.features.length - 1));
     this._sourceText = null;
   }
 
 
   /**
-   * Renders the tags that the rule is tested on: a feature of the dataset's, with buttons to step
-   * through the features, and the candidate's, as they're typed. Both can be changed.
+   * Renders which source feature the rule is tested on, with buttons to step through the features.
    * @param $parent - Parent D3Selection that this content should render itself into
    */
-  protected _renderInputs($parent: D3Selection): void {
+  protected _renderNav($parent: D3Selection): void {
+    this.SourceFields.renderNav($parent, this._sourceOptions());
+  }
+
+
+  /**
+   * @return What the rule is tested on: `source`, the source feature's fields (a click puts one in
+   *   the rule); `tags`, its tags; and `candidate`, the candidate's tags, as they're typed
+   */
+  protected _variables(): FormulaVariable[] {
+    return [{
+      name: 'source',
+      render: ($parent: D3Selection) => {
+        const $fields: D3Selection = $parent.selectAll('.rule-fields')
+          .data([0])
+          .join('div')
+          .attr('class', 'rule-fields');
+        this.SourceFields.renderTree($fields, this._sourceOptions());
+      }
+    }, {
+      name: 'tags',
+      render: ($parent: D3Selection) => this._renderTagsBox($parent, 'source')
+    }, {
+      name: 'candidate',
+      render: ($parent: D3Selection) => this._renderTagsBox($parent, 'candidate')
+    }];
+  }
+
+
+  /**
+   * Returns what the tree of the source fields shows: the features' fields, with the values of the
+   * feature the rule is tested on.
+   * @return The options for `UiRapidSourceFields`
+   */
+  protected _sourceOptions(): SourceFieldsOptions {
     const options = this._options!;
+    return {
+      features: options.features,
+      loaded: options.features.length,
+      loadState: null,
+      sampleIndex: this._sampleIndex,
+      readBy: null,
+      readAll: [],
+      showCounts: false,
+      actions: 'insert',
+      isLocked: options.isLocked
+    };
+  }
+
+
+  /**
+   * Renders a box of tags that the rule is tested on: the source feature's, or the candidate's, as
+   * they're typed. Both can be changed.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   * @param which - Which box: the source's tags, or the candidate's
+   */
+  protected _renderTagsBox($parent: D3Selection, which: 'source' | 'candidate'): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
     const prefix = 'rapid_dataset_settings.match.rule';  // prefix for text strings
-    const sample = options.sampleCount ? options.sampleAt(this._sampleIndex) : null;
+    const hasSample = !!this._sample();
 
-    if ($parent.select('.rule-side-head').empty()) {
-      const $$sideHead: D3EnterSelection = $parent
+    if ($parent.select('.match-tags-wrap').empty()) {
+      // The tags, in colors, as the formula is: the textarea's text is clear, over the same text in colors
+      const $$wrap: D3EnterSelection = $parent
         .append('div')
-        .attr('class', 'rule-side-head');
+        .attr('class', 'highlight-wrap match-tags-wrap');
 
-      $$sideHead
-        .append('h4')
-        .attr('class', 'rule-side-heading');
+      $$wrap
+        .append('pre')
+        .attr('class', `highlight match-${which}-highlight`)
+        .attr('aria-hidden', 'true');
 
-      $$sideHead
+      $$wrap
+        .append('textarea')
+        .attr('class', `field-input match-tags match-${which}-tags`)
+        .attr('rows', '4')
+        .attr('spellcheck', 'false')
+        .call(utilNoAuto)
+        .on('input', (e: Event) => {
+          const text = (e.currentTarget as HTMLTextAreaElement).value;
+          if (which === 'source') {
+            this._sourceText = text;
+          } else {
+            this._candidateText = text;
+          }
+          this._renderTagsHighlight(which);
+          this._renderResult();
+        })
+        .on('change', (e: Event) => {
+          // As the box is left, its tags are written as JSON (some may have been typed `key=value`)
+          const textarea = e.currentTarget as HTMLTextAreaElement;
+          const tags = textToTags(textarea.value);
+          if (!tags) return;
+          const text = tagsToText(tags);
+          if (text === textarea.value) return;
+          textarea.value = text;
+          if (which === 'source') {
+            this._sourceText = text;
+          } else {
+            this._candidateText = text;
+          }
+          this._renderTagsHighlight(which);
+        })
+        .on('scroll', (e: Event) => {
+          const pre = this.Modal?.$content?.select(`.match-${which}-highlight`).node() as HTMLElement | null | undefined;
+          uiHighlightScroll(e.currentTarget as HTMLTextAreaElement, pre);
+        });
+
+      $parent
         .append('div')
-        .attr('class', 'rule-side-tools');
-
-      for (const which of ['source', 'candidate'] as const) {
-        const $$head: D3EnterSelection = $parent
-          .append('div')
-          .attr('class', 'rule-test-head');
-
-        $$head
-          .append('label')
-          .attr('class', `rule-label match-${which}-label`);
-
-        // The tags, in colors, as the formula is: the textarea's text is clear, over the same text in colors
-        const $$wrap: D3EnterSelection = $parent
-          .append('div')
-          .attr('class', 'highlight-wrap match-tags-wrap');
-
-        $$wrap
-          .append('pre')
-          .attr('class', `highlight match-${which}-highlight`)
-          .attr('aria-hidden', 'true');
-
-        $$wrap
-          .append('textarea')
-          .attr('class', `field-input match-tags match-${which}-tags`)
-          .attr('rows', '4')
-          .attr('spellcheck', 'false')
-          .call(utilNoAuto)
-          .on('input', (e: Event) => {
-            const text = (e.currentTarget as HTMLTextAreaElement).value;
-            if (which === 'source') {
-              this._sourceText = text;
-            } else {
-              this._candidateText = text;
-            }
-            this._renderTagsHighlight(which);
-            this._renderResult();
-          })
-          .on('scroll', (e: Event) => {
-            const pre = this.Modal?.$content?.select(`.match-${which}-highlight`).node() as HTMLElement | null | undefined;
-            uiHighlightScroll(e.currentTarget as HTMLTextAreaElement, pre);
-          });
-
-        $parent
-          .append('div')
-          .attr('class', `rule-note match-${which}-note`);
-      }
+        .attr('class', `rule-note match-${which}-note`);
     }
 
-    $parent.select('.rule-side-heading')
-      .text(l10n.t(`${prefix}.test_heading`));
-    $parent.select('.match-source-label')
-      .text(l10n.t(`${prefix}.source_tags`));
-    $parent.select('.match-candidate-label')
-      .text(l10n.t(`${prefix}.candidate_tags`));
-    $parent.selectAll('.match-tags')
-      .attr('placeholder', l10n.t('rapid_dataset_settings.transform.tables.tags_placeholder'));
-    $parent.select('.match-source-tags')
-      .property('value', this._sourceText ?? tagsToText(sample?.tags ?? {}));
-    $parent.select('.match-candidate-tags')
-      .property('value', this._candidateText);
-    this._renderTagsHighlight('source');
-    this._renderTagsHighlight('candidate');
-    $parent.select('.match-source-note')
-      .classed('hide', !!sample)
-      .text(l10n.t('rapid_dataset_settings.transform.sources.no_data'));
-    $parent.select('.match-candidate-note')
-      .text(l10n.t(`${prefix}.candidate_help`));
+    $parent.select('.match-tags')
+      .attr('placeholder', l10n.t('rapid_dataset_settings.transform.tables.tags_placeholder'))
+      .property('value', this._tagsText(which));
+    this._renderTagsHighlight(which);
 
-    // Another source feature: its tags (the candidate's tags that were typed stay as they are)
-    rapidRenderSampleNav(context, $parent.select('.rule-side-tools'), { total: options.sampleCount, loaded: options.sampleCount, sampleIndex: this._sampleIndex }, (index: number) => {
-      this._sampleIndex = index;
-      this._sourceText = null;
-      this.render();
-    });
+    if (which === 'source') {
+      $parent.select('.match-source-note')
+        .classed('hide', hasSample)
+        .text(l10n.t('rapid_dataset_settings.transform.sources.no_data'));
+    } else {
+      $parent.select('.match-candidate-note')
+        .text(l10n.t(`${prefix}.candidate_help`));
+    }
+  }
+
+
+  /**
+   * @return The source feature that the rule is tested on, if there is one
+   */
+  protected _sample(): GeoJSONData | undefined {
+    return this._options?.features[this._sampleIndex];
+  }
+
+
+  /**
+   * Returns the tags in a box on the left, as they're typed.
+   * @param  which - Which box: the source's tags (the feature's, until they're changed), or the candidate's
+   * @return The text of the box
+   */
+  protected _tagsText(which: 'source' | 'candidate'): string {
+    if (which === 'candidate') return this._candidateText;
+
+    const options = this._options;
+    const sample = this._sample();
+    return this._sourceText ?? ((options && sample) ? tagsToText(options.tagsOf(sample)) : '');
   }
 
 
@@ -199,8 +264,7 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
    * @return The tags, or `null` if they can't be read
    */
   protected _tagsIn(which: 'source' | 'candidate'): Record<string, string> | null {
-    const textarea = this.Modal?.$content?.select(`.match-${which}-tags`).node() as HTMLTextAreaElement | null | undefined;
-    return textToTags(textarea?.value ?? '');
+    return textToTags(this._tagsText(which));
   }
 
 
@@ -243,8 +307,8 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
     const candidate = this._tagsIn('candidate');
     if (!options.test || !source || !candidate || !Object.keys(candidate).length) return null;
 
-    const sample = options.sampleCount ? options.sampleAt(this._sampleIndex) : null;
-    const result = options.test(expr.text, { fields: sample?.fields ?? {}, tags: source }, candidate);
+    const sample = this._sample();
+    const result = options.test(expr.text, { fields: sample?.properties ?? {}, tags: source }, candidate);
     if (result.error) {
       return { text: result.error, status: 'error' };
     }

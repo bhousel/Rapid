@@ -30,37 +30,67 @@ const MAX_TABLE_VALUES = 200;
 
 
 /**
- * Returns a group of tags as text, one to a line: `key=value`.
+ * Returns a group of tags as text, as JSON writes a map's entries, one to a line: `"key": "value",`
+ * (without the braces around them, and without a comma after the last).
  * @param  tags - The tags
  * @return The text
  */
 export function tagsToText(tags: Record<string, string>): string {
-  return Object.entries(tags).map(([k, v]) => `${k}=${v}`).join('\n');
+  return Object.entries(tags).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n');
 }
 
 
 /**
- * Reads a group of tags from text, one to a line: `key=value`. Empty lines are skipped.
+ * Returns `true` if a line of text of tags is one written the old way, `key=value` (not JSON).
+ * @param  line - The line
+ * @return `true` if it is
+ */
+function isKeyValue(line: string): boolean {
+  const i = line.indexOf('=');
+  return !/^\s*["{}]/.test(line) && i > 0 && !!line.slice(0, i).trim() && !!line.slice(i + 1).trim();
+}
+
+
+/**
+ * Reads a group of tags from text, as `tagsToText` writes them: `"key": "value"`, one to a line or
+ * more. The commas, and the braces around them, can be there or not. A line written the old way,
+ * `key=value`, is read too, and so is a number or `true` as a value. Empty lines are skipped.
  * @param  text - The text
- * @return The tags, or `null` if a line isn't a tag (it has no `=`, or no key or value)
+ * @return The tags, or `null` if a line isn't tags (or a key or a value is empty)
  */
 export function textToTags(text: string): Record<string, string> | null {
   const tags: Record<string, string> = {};
-  for (const line of text.split('\n')) {
-    if (!line.trim()) continue;
-    const i = line.indexOf('=');
-    const k = line.slice(0, i).trim();
-    const v = line.slice(i + 1).trim();
-    if (i < 1 || !k || !v) return null;
-    tags[k] = v;
+  for (const raw of text.split('\n')) {
+    if (isKeyValue(raw)) {
+      const i = raw.indexOf('=');
+      tags[raw.slice(0, i).trim()] = raw.slice(i + 1).trim();
+      continue;
+    }
+
+    // (the braces and the commas around the entries are left off, so they can be there or not)
+    const line = raw.trim().replace(/^\{\s*/, '').replace(/[\s,}]+$/, '');
+    if (!line) continue;
+
+    let entries: unknown;
+    try {
+      entries = JSON.parse(`{${line}}`);
+    } catch {
+      return null;
+    }
+    for (const [k, v] of Object.entries(entries as Record<string, unknown>)) {
+      if (!['string', 'number', 'boolean'].includes(typeof v)) return null;
+      const value = String(v);
+      if (!k.trim() || !value.trim()) return null;
+      tags[k] = value;
+    }
   }
   return tags;
 }
 
 
 /**
- * Splits text of tags, one to a line (see `textToTags`), into pieces to color as a formula's are:
- * each tag's key, its `=`, and its value. A line that isn't a tag stays as it is.
+ * Splits text of tags (see `textToTags`) into pieces to color as a formula's are: each tag's key,
+ * the `:` after it, and its value. A line written the old way, `key=value`, is colored too.
  * @param  text - The text
  * @return The pieces, in order: all of them together are the text
  */
@@ -68,13 +98,15 @@ export function tagsTokens(text: string): ExpressionToken[] {
   const tokens: ExpressionToken[] = [];
   const lines = text.split('\n');
   lines.forEach((line, n) => {
-    const i = line.indexOf('=');
-    if (i < 1 || !line.slice(0, i).trim() || !line.slice(i + 1).trim()) {
-      tokens.push({ text: line, kind: 'other' });
-    } else {
+    if (isKeyValue(line)) {
+      const i = line.indexOf('=');
       tokens.push({ text: line.slice(0, i), kind: 'key' });
       tokens.push({ text: '=', kind: 'punctuation' });
       tokens.push({ text: line.slice(i + 1), kind: 'string' });
+    } else {
+      // Each line as if it were in a map, so its first string is a key too: `{"highway": …`
+      const pieces = Expression.tokens(`{${line}`);
+      tokens.push(...pieces.slice(1));
     }
     if (n < lines.length - 1) {
       tokens.push({ text: '\n', kind: 'space' });
@@ -442,7 +474,7 @@ export class UiRapidLookupTableEditor extends EventEmitter {
 
   /**
    * Renders a table's values and the tags each gives, and how many of the loaded features have
-   * each value. A value's tags are written one to a line, `key=value`.
+   * each value. A value's tags are written as JSON writes a map's entries, `"key": "value"` (see `tagsToText`).
    * @param $parent - Parent D3Selection that this content should render itself into
    * @param tableID - The table
    * @param options - What the editor needs to know about the screen under it

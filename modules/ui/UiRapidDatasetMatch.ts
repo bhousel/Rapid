@@ -11,7 +11,6 @@ import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
 import type { ExpressionEnvironment } from '../lib/Expression.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
-import type { MatchSample } from './UiRapidMatchRuleEditor.ts';
 import type { RuleRow } from './UiRapidRulesTable.ts';
 
 
@@ -323,9 +322,9 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       value: row.formula,
       isLocked: false,
       lockedNote: null,
-      sampleCount: features.length,
+      features: features,
       sampleIndex: 0,
-      sampleAt: (index: number) => this._sample(features[index]),
+      tagsOf: (feature: GeoJSONData) => this._tagsOf(feature),
       parse: (text: string) => new Expression(text, { environment: environment, maps: RULE_MAPS }),
       test: conflation ? (formula, sample, candidateTags) => conflation.testRule(formula, { ...sample, geometry: source }, { tags: candidateTags, geometry: candidate }) : null
     });
@@ -355,14 +354,14 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
 
   /**
-   * Returns a feature of the dataset to test a rule on, with its source fields and the tags it gets from its data mapping.
+   * Returns the tags that a feature of the dataset gets from its data mapping, to test a rule on.
    * @param datum - The feature
-   * @return The feature's fields and tags
+   * @return The feature's tags
    */
-  protected _sample(datum: GeoJSONData | undefined): MatchSample {
+  protected _tagsOf(datum: GeoJSONData): Record<string, string> {
     const ds = this.dataset;
 
-    if (!datum || !ds) return { fields: {}, tags: {} };
+    if (!ds) return {};
 
     const toStrings = (tags: Record<string, unknown>): Record<string, string> => {
       const result: Record<string, string> = {};
@@ -371,8 +370,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       }
       return result;
     };
-    const tags = toStrings(ds.dictionary ? ds.dictionary.applyTransforms(datum.properties) : datum.properties);
-    return { fields: datum.properties, tags: tags };
+    return toStrings(ds.dictionary ? ds.dictionary.applyTransforms(datum.properties) : datum.properties);
   }
 
 

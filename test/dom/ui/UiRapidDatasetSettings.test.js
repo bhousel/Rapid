@@ -215,32 +215,44 @@ describe('UiRapidDatasetSettings', () => {
           $container.call(Match.render);
           $container.select('.rule-row .transform-fx').node().dispatchEvent(new Event('click'));
 
+          // Source Data has `source`, the feature's fields (closed), `tags` and `candidate` (open)
+          assert.deepEqual($modals.selectAll('.rule-name-key').nodes().map(node => node.textContent), ['source', 'tags', 'candidate']);
+          assert.deepEqual($modals.selectAll('.rule-name-head').nodes().map(node => node.classList.contains('open')), [false, true, true]);
+          assert.deepEqual($modals.selectAll('.rule-fields .tree-key').nodes().map(node => node.textContent), ['highway'], 'the fields are there, closed');
+
           // The source's tags are the feature's after the data mapping; the candidate's are typed
-          assert.strictEqual($modals.select('.match-source-tags').property('value'), 'highway=footway');
+          assert.strictEqual($modals.select('.match-source-tags').property('value'), '"highway": "footway"', 'as JSON writes them');
           assert.strictEqual($modals.select('.match-candidate-tags').property('value'), '');
           assert.isFalse($modals.select('.match-candidate-note').classed('hide'));
           assert.strictEqual($modals.select('.rule-result').text(), '', 'nothing to test without a candidate');
 
           const candidateTags = $modals.select('.match-candidate-tags').node();
-          candidateTags.value = 'highway=footway\nfootway=sidewalk';
+          candidateTags.value = '"highway": "footway",\n"footway": "sidewalk"';
           candidateTags.dispatchEvent(new Event('input'));
           assert.deepEqual(results.at(-1), [SAME_LINE, { fields: { highway: 'footway' }, tags: { highway: 'footway' }, geometry: 'line' }, { tags: { highway: 'footway', footway: 'sidewalk' }, geometry: 'line' }]);
           assert.isTrue($modals.select('.rule-result').classed('holds'));
           assert.deepEqual($modals.selectAll('.rule-part').nodes().map(node => node.className), ['rule-part holds', 'rule-part fails']);
 
-          // The tags are in colors, as a formula is: a key, its `=` and its value; a line that isn't a tag isn't colored
-          candidateTags.value = 'highway=footway\nnot a tag';
+          // The tags are in colors, as a formula is: a key, its `:` and its value
+          candidateTags.value = '"highway": "footway",';
           candidateTags.dispatchEvent(new Event('input'));
           const colors = $modals.selectAll('.match-candidate-highlight span').nodes().map(node => [node.className, node.textContent]);
-          assert.deepEqual(colors, [['cel-key', 'highway'], ['cel-punctuation', '='], ['cel-string', 'footway'], ['cel-space', '\n'], ['cel-other', 'not a tag'], ['cel-space', '\u200b']]);
-          assert.strictEqual($modals.select('.match-source-highlight').text(), 'highway=footway\u200b');
+          assert.deepEqual(colors, [['cel-key', '"highway"'], ['cel-operator', ':'], ['cel-space', ' '], ['cel-string', '"footway"'], ['cel-punctuation', ','], ['cel-space', '\u200b']]);
+          assert.strictEqual($modals.select('.match-source-highlight').text(), '"highway": "footway"\u200b');
+
+          // Tags typed the old way, `key=value`, are read too, and written as JSON when the box is left
           candidateTags.value = 'highway=footway\nfootway=sidewalk';
           candidateTags.dispatchEvent(new Event('input'));
+          assert.deepEqual(results.at(-1)[2].tags, { highway: 'footway', footway: 'sidewalk' });
+          candidateTags.dispatchEvent(new Event('change'));
+          assert.strictEqual(candidateTags.value, '"highway": "footway",\n"footway": "sidewalk"');
+          const keys = $modals.selectAll('.match-candidate-highlight .cel-key').nodes().map(node => node.textContent);
+          assert.deepEqual(keys, ['"highway"', '"footway"']);
 
           // The buttons step through the dataset's features, and the candidate's tags that were typed stay
           $modals.select('.transform-sample-next').node().dispatchEvent(new Event('click'));
-          assert.strictEqual($modals.select('.match-source-tags').property('value'), 'highway=path');
-          assert.strictEqual($modals.select('.match-candidate-tags').property('value'), 'highway=footway\nfootway=sidewalk');
+          assert.strictEqual($modals.select('.match-source-tags').property('value'), '"highway": "path"');
+          assert.strictEqual($modals.select('.match-candidate-tags').property('value'), '"highway": "footway",\n"footway": "sidewalk"');
           assert.isFalse($modals.select('.rule-result').classed('holds'), 'tested on the new source and the typed candidate');
 
           // A name by itself is nothing: the error says how to write it
@@ -254,8 +266,8 @@ describe('UiRapidDatasetSettings', () => {
           // The candidate's tags that were typed stay for the next rule
           $container.select('.rule-row .transform-fx').node().dispatchEvent(new Event('click'));
           const $content = Match.RuleEditor.Modal.$content;   // (the last one is still fading out)
-          assert.strictEqual($content.select('.match-source-tags').property('value'), 'highway=footway');
-          assert.strictEqual($content.select('.match-candidate-tags').property('value'), 'highway=footway\nfootway=sidewalk');
+          assert.strictEqual($content.select('.match-source-tags').property('value'), '"highway": "footway"');
+          assert.strictEqual($content.select('.match-candidate-tags').property('value'), '"highway": "footway",\n"footway": "sidewalk"');
           Match.RuleEditor.close();
         } finally {
           delete context.systems.spatial;
@@ -651,7 +663,7 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual(texts($container, '.transform-row .transform-sources'), ['road_type', 'addr:street', 'width', 'Missing en translation: rapid_dataset_settings.transform.fields.sources.none']);
         assert.isTrue($container.selectAll('.transform-row .transform-sources').nodes()[3].classList.contains('empty'), 'a rule that reads no fields says so');
         assert.deepEqual(texts($container, '.transform-row .transform-tags'), ['footway, highway', 'addr:street', 'width', 'highway']);
-        assert.deepEqual(texts($container, '.preview-tag'), ['highway=path', 'footway=sidewalk', 'addr:street=Main St'], 'a later rule overrides a tag');
+        assert.deepEqual(texts($container, '.preview-tag'), ['"highway": "path",', '"footway": "sidewalk",', '"addr:street": "Main St"'], 'a later rule overrides a tag; as JSON writes them');
         assert.deepEqual([...Transform._results(Transform._triedFeatures()).values()].map(result => result.given), [1, 2, 1, 2], 'the features each rule gives a tag to');
 
         // Sources has the values of that feature, how many features have each field, how many different values, and the rules that read it
@@ -668,13 +680,13 @@ describe('UiRapidDatasetSettings', () => {
         // Over a rule, the fields it reads and the tags it gives are marked
         const related = sel => $container.selectAll(`${sel}.related`).data();
         $container.selectAll('.transform-row').nodes()[0].dispatchEvent(new Event('mouseenter'));
-        assert.deepEqual(texts($container, '.preview-tag.related'), ['footway=sidewalk']);
+        assert.deepEqual(texts($container, '.preview-tag.related'), ['"footway": "sidewalk",']);
         assert.deepEqual(related('.sources-tree .tree-row').map(d => d.label), ['road_type']);
 
         // Over a field, the rules that read it and the tags they give
         treeRow('addr:street').node().dispatchEvent(new Event('mouseenter'));
         assert.deepEqual(related('.transform-row').map(d => d.order), [1]);
-        assert.deepEqual(texts($container, '.preview-tag.related'), ['addr:street=Main St']);
+        assert.deepEqual(texts($container, '.preview-tag.related'), ['"addr:street": "Main St"']);
 
         // Over a tag, the rule that gave it, and the fields that rule reads
         $container.selectAll('.preview-tag').filter(d => d.key === 'addr:street').node().dispatchEvent(new Event('mouseenter'));
@@ -685,7 +697,7 @@ describe('UiRapidDatasetSettings', () => {
 
         // The buttons in Sources step through the features
         click($container, '.transform-sources .transform-sample-next');
-        assert.deepEqual(texts($container, '.preview-tag'), ['addr:street=Pine St', 'width=2', 'highway=path']);
+        assert.deepEqual(texts($container, '.preview-tag'), ['"addr:street": "Pine St",', '"width": "2",', '"highway": "path"']);
         assert.deepEqual(sources().map(row => row[1]), ['"1"', '"Pine St"', '2']);
       });
     });
@@ -733,12 +745,27 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual(texts($modals, '.rule-fields .tree-value'), ['"paved"', '"Main St"']);
         assert.isTrue($modals.select('.rule-fields .sources-tree').classed('no-counts'), 'without the counts');
 
+        // Source Data has the names the rule can use: here only `source`, which holds the fields, and is open
+        assert.deepEqual(texts($modals, '.rule-name-key'), ['source']);
+        assert.isTrue($modals.select('.rule-name-head').classed('open'));
+        assert.strictEqual($modals.select('.rule-name-summary').text(), '{');
+        click($modals, '.rule-name-head .tree-toggle');
+        assert.isFalse($modals.select('.rule-name-head').classed('open'), 'it closes');
+        assert.isTrue($modals.select('.rule-name-body').classed('hide'));
+        assert.strictEqual($modals.select('.rule-name-summary').text(), '{…}');
+        click($modals, '.rule-name-summary');
+        assert.isFalse($modals.select('.rule-name-body').classed('hide'), 'and opens again');
+
         const textarea = $modals.select('.rule-expression').node();
         const editorRow = (key) => $modals.selectAll('.rule-fields .tree-row').filter(d => d.label === key);
         click(editorRow('addr:street'), '.tree-name');
         assert.strictEqual(textarea.value, 'source["addr:street"]', 'a field, put in where the cursor is');
         assert.isTrue(editorRow('addr:street').classed('related'), 'the fields the rule reads are marked');
         assert.isFalse(editorRow('SURFACE').classed('related'));
+
+        textarea.value = '';
+        click($modals, '.rule-name-key');
+        assert.strictEqual(textarea.value, 'source', 'a name goes in too');
 
         textarea.value = 'source.SURFACE ==';
         textarea.dispatchEvent(new Event('input'));
@@ -759,8 +786,8 @@ describe('UiRapidDatasetSettings', () => {
 
         textarea.value = '{"surface": source.SURFACE == "paved" ? "asphalt" : ""}';
         textarea.dispatchEvent(new Event('input'));
-        assert.strictEqual($modals.select('.rule-result').text(), 'surface=asphalt');
-        assert.deepEqual(texts($modals, '.rule-result .preview-tag-key'), ['surface'], 'shown as tags are');
+        assert.strictEqual($modals.select('.rule-result').text(), '"surface": "asphalt"');
+        assert.deepEqual(texts($modals, '.rule-result .preview-tag-key'), ['"surface"'], 'shown as tags are');
         assert.isTrue($modals.select('.rule-error').classed('hide'));
 
 
@@ -770,14 +797,14 @@ describe('UiRapidDatasetSettings', () => {
         assert.isTrue($modals.select('.rule-result .preview-tag').empty(), 'for gravel, "" gives no tag');
         assert.match($modals.select('.rule-result .rule-skipped').text(), /result\.skipped/, 'it\'s skipped');
         click($modals, '.rule-side .transform-sample-prev');
-        assert.strictEqual($modals.select('.rule-result').text(), 'surface=asphalt');
+        assert.strictEqual($modals.select('.rule-result').text(), '"surface": "asphalt"');
         assert.deepEqual(Transform.check().transforms, [], 'nothing changes until OK');
 
         click($modals, '.ok-button');
         assert.isFalse(Transform.RuleEditor.isShown);
         assert.isTrue($modals.selectAll('.rule-locked').empty() || $modals.select('.rule-locked').classed('hide'));
         assert.deepEqual(Transform.check().transforms, [{ order: 0, value: '{"surface": source.SURFACE == "paved" ? "asphalt" : ""}' }]);
-        assert.deepEqual(texts($container, '.preview-tag'), ['surface=asphalt']);
+        assert.deepEqual(texts($container, '.preview-tag'), ['"surface": "asphalt"']);
 
         // Cancel leaves the rule as it was
         click($container, '.transform-fx');
@@ -807,18 +834,25 @@ describe('UiRapidDatasetSettings', () => {
           [node.querySelector('.lookup-value input').value, node.querySelector('.lookup-count').textContent]);
         assert.deepEqual(values(), [['3', '2'], ['5', '1']], 'the most common first');
 
-        // The tags of a value, one to a line
+        // The tags of a value, as JSON writes them (with or without the commas and the braces)
         const textarea = $modals.select('.lookup-tags-text').node();
-        textarea.value = 'highway=footway\nfootway=sidewalk\n\nsurface = paved';
+        textarea.value = '{\n  "highway": "footway",\n  "footway": "sidewalk"\n\n  "surface": "paved"\n}';
         textarea.dispatchEvent(new Event('change'));
         assert.deepEqual(Transform.check().tables[0].lookup(3), { highway: 'footway', footway: 'sidewalk', surface: 'paved' });
-        assert.deepEqual(texts($container, '.preview-tag'), ['highway=footway', 'footway=sidewalk', 'surface=paved']);
+        assert.deepEqual(texts($container, '.preview-tag'), ['"highway": "footway",', '"footway": "sidewalk",', '"surface": "paved"']);
+        assert.strictEqual($modals.select('.lookup-tags-text').property('value'), '"highway": "footway",\n"footway": "sidewalk",\n"surface": "paved"', 'written again as the others are');
 
-        // They're in colors as they're typed: each key, its `=` and its value
-        textarea.value = 'highway=footway';
+        // Tags typed the old way, `key=value`, are read too, and written as JSON
+        textarea.value = 'highway=footway\nsurface = paved';
+        textarea.dispatchEvent(new Event('change'));
+        assert.deepEqual(Transform.check().tables[0].lookup(3), { highway: 'footway', surface: 'paved' });
+        assert.strictEqual($modals.select('.lookup-tags-text').property('value'), '"highway": "footway",\n"surface": "paved"');
+
+        // They're in colors as they're typed: each key, its `:` and its value
+        textarea.value = '"highway": "footway"';
         textarea.dispatchEvent(new Event('input'));
         const colors = $modals.selectAll('.lookup-row .lookup-tags-highlight').nodes()[0].querySelectorAll('span');
-        assert.deepEqual([...colors].map(node => [node.className, node.textContent]), [['cel-key', 'highway'], ['cel-punctuation', '='], ['cel-string', 'footway'], ['cel-space', '\u200b']]);
+        assert.deepEqual([...colors].map(node => [node.className, node.textContent]), [['cel-key', '"highway"'], ['cel-operator', ':'], ['cel-space', ' '], ['cel-string', '"footway"'], ['cel-space', '\u200b']]);
         assert.match($modals.selectAll('.lookup-tags-highlight').nodes()[1].textContent, /^\u200b$/, 'an empty box');
 
         // A new table can be renamed, and the rule that uses it changes too
@@ -872,7 +906,7 @@ describe('UiRapidDatasetSettings', () => {
           const Transform = rendered(ds);
 
           assert.match($container.select('.tables-row .tables-used').text(), /this_dataset, Other$/);
-          assert.deepEqual(texts($container, '.preview-tag'), ['highway=footway']);
+          assert.deepEqual(texts($container, '.preview-tag'), ['"highway": "footway"']);
           assert.deepEqual(Transform.check().tables, [], 'nothing changed');
 
           click($container, '.tables-action-edit');
@@ -932,7 +966,7 @@ describe('UiRapidDatasetSettings', () => {
       withFeatures([{ COST: 31200, CARD: '1' }], () => {
         const Transform = rendered(ds);
         const rows = () => $container.selectAll('.transform-row');
-        assert.deepEqual(texts($container, '.preview-tag-key'), ['CARD', 'highway'], 'the later rule takes COST away');
+        assert.deepEqual(texts($container, '.preview-tag-key'), ['"CARD"', '"highway"'], 'the later rule takes COST away');
         assert.deepEqual(rows().nodes().map(node => d3.select(node).select('.rapid-row-move-up').classed('unused')), [true, false, false]);
         assert.deepEqual(rows().nodes().map(node => d3.select(node).select('.rapid-row-move-down').classed('unused')), [false, false, true]);
 
@@ -944,7 +978,7 @@ describe('UiRapidDatasetSettings', () => {
         ]);
         assert.deepEqual(texts($container, '.transform-row .transform-order'), ['0', '1', '2']);
         assert.deepEqual(rows().nodes().map(node => node.classList.contains('copyall')), [false, true, false]);
-        assert.deepEqual(texts($container, '.preview-tag-key'), ['COST', 'CARD', 'highway'], 'copied after it was taken away');
+        assert.deepEqual(texts($container, '.preview-tag-key'), ['"COST"', '"CARD"', '"highway"'], 'copied after it was taken away');
 
         click(rows().filter((d, i) => i === 2), '.rapid-row-move-up');
         assert.deepEqual(Transform.check().transforms.map(row => row.value), ['{"COST": null}', '{"highway": "footway"}', 'source']);
