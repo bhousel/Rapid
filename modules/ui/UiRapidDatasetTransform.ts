@@ -114,16 +114,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this.SourceFields.on('change', () => { this.emit('change'); });
     this.SourceFields.on('sample', (index: number) => this._showSample(index));
     this.SourceFields.on('hover', (node: HTMLElement, d: FieldNode | null) => this._highlight(node, d ? { source: d } : null));
-    this.SourceFields.on('add', (d: FieldNode) => {
-      this._transforms.push({ order: 9999, value: RapidDataDictionary.tagExpression(d.tag, d.path) });
-      this.emit('change');
-    });
     this.SourceFields.on('load', () => this._loadSomeData());
-    this.SourceFields.on('table', (d: FieldNode) => {
-      const tableID = this._makeTable(d, this._loaded());
-      this.emit('change');
-      this._openTable(tableID);
-    });
     this.RuleEditor.on('save', (value: string) => this._saveRule(value));
     this.RuleEditor.on('sample', (index: number) => this._showSample(index));
     this.RuleEditor.on('load', () => this._loadSomeData());
@@ -324,7 +315,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this.SourceFields.renderTree($sources, sourceOptions);
     this._renderRules($transform.select('.transform-rules .transform-column-body'), features, results, info, isLocked);
     this._renderPreview($transform.select('.transform-preview .transform-column-body'), features, results);
-    this._renderTableList($transform.select('.transform-tables .transform-column-body'), isLocked);
+    this._renderTableList($transform.select('.transform-tables .transform-column-body'), features, isLocked);
 
     // The editors of a rule's f(x) and of a lookup table show what changed here too.
     if (this.RuleEditor.isShown) {
@@ -406,7 +397,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       readBy: this._readBy(),
       readAll: this._readAll(),
       showCounts: true,
-      actions: 'rules',
+      canInsert: false,
       isLocked: isLocked
     };
   }
@@ -932,22 +923,27 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
 
   /**
-   * Renders the lookup tables: the ones the rules use, and the user's own. Each opens in an
-   * editor of its own, and the user's can be deleted.
+   * Renders the lookup tables: the ones the rules use, and the user's own, in a table like the
+   * rules' one. Each opens in an editor of its own, from its button in the Edit column, and the
+   * user's can be deleted, from the other end of the row. Under it, links to add a table: an empty
+   * one, or one of a field's values, with a rule that looks them up.
    * @param $parent - Parent D3Selection that this content should render itself into
+   * @param features - The features that Source Fields shows, for the fields to offer
    * @param isLocked - `true` if the tables can't be changed here
    */
-  protected _renderTableList($parent: D3Selection, isLocked: boolean): void {
+  protected _renderTableList($parent: D3Selection, features: GeoJSONData[], isLocked: boolean): void {
     const ds = this.dataset;
     const context = this.context;
     const l10n = context.systems.l10n!;
     const rapid = context.systems.rapid;   // (not on every screen in the tests)
 
     const prefix = 'rapid_dataset_settings.transform.tables';  // prefix for text strings
+    const columns = ['name', 'edit', 'values', 'used'];
     const used = this._dict.tablesUsed();
     const userTables = [...(rapid?.tables.keys() ?? [])].filter(tableID => rapid?.isUserTable(tableID));
     const tableIDs = [...new Set<TableID>([...used, ...userTables, ...this.TableEditor.tables.keys()])]
       .filter(tableID => used.has(tableID) || !!this.TableEditor.table(tableID));
+    const fields = this._fieldsForTables(features);
 
     // The datasets that use each table
     const usersOf = (tableID: TableID): string[] => {
@@ -972,16 +968,16 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     const $$table: D3EnterSelection = $$wrap
       .append('table')
-      .attr('class', 'transform-tables-list');
+      .attr('class', 'transform-table transform-tables-list');
 
     const $$headRow: D3EnterSelection = $$table
       .append('thead')
       .append('tr');
 
-    for (const column of ['id', 'values', 'used']) {
+    for (const column of columns) {
       $$headRow
         .append('th')
-        .attr('class', `tables-${column}`);
+        .attr('class', `tables-${column}` + ((column === 'edit') ? ' shrink' : ''));
     }
     $$headRow
       .append('th')
@@ -990,9 +986,12 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     $$table
       .append('tbody');
 
-    $$wrap
+    // Under the table: add an empty table, or one of a field's values
+    const $$links: D3EnterSelection = $$wrap
       .append('div')
-      .attr('class', 'rules-actions')
+      .attr('class', 'rules-actions');
+
+    $$links
       .append('a')
       .attr('href', '#')
       .attr('class', 'tables-add')
@@ -1004,21 +1003,74 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         this._openTable(tableID);
       });
 
+    // ("Add a lookup table for [a field]": the words open the list, and picking a field makes the table.)
+    const $$addFor: D3EnterSelection = $$links
+      .append('div')
+      .attr('class', 'tables-add-for');
+
+    $$addFor
+      .append('a')
+      .attr('href', '#')
+      .attr('class', 'tables-add-for-link')
+      .on('click', (e: PointerEvent) => {
+        e.preventDefault();
+        const node = (e.currentTarget as HTMLElement).parentElement?.querySelector('select');
+        if (!node || node.disabled) return;
+        try {
+          node.showPicker();
+        } catch {
+          node.focus();   // (a browser that can't open the list from here)
+        }
+      });
+
+    $$addFor
+      .append('select')
+      .attr('class', 'tables-field-select');
+
     $wrap = $wrap.merge($$wrap);
 
     $wrap.select('.transform-tables-about')
       .text(l10n.t(`${prefix}.list_about`));
-    for (const column of ['id', 'values', 'used']) {
+    for (const column of columns) {
       $wrap.select(`thead th.tables-${column}`)
-        .text(l10n.t(`${prefix}.list.${column}`));
+        .text(l10n.t(`${prefix}.list.columns.${column}`));
     }
     $wrap.select('.transform-tables-list')
+      .classed('disabled', isLocked)
       .classed('hide', !tableIDs.length);
     $wrap.select('.rules-actions')
       .classed('hide', isLocked);
     $wrap.select('.tables-add')
-      .classed('hide', isLocked)
       .text(l10n.t(`${prefix}.add_table`));
+    $wrap.select('.tables-add-for')
+      .classed('disabled', !fields.length);
+    $wrap.select('.tables-add-for-link')
+      .text(l10n.t(`${prefix}.add_table_for`));
+
+    // The fields to offer, after a first option that says to pick one (it comes back after a pick)
+    const $select: D3Selection = $wrap.select('.tables-field-select')
+      .property('disabled', !fields.length)
+      .attr('aria-label', l10n.t(`${prefix}.add_table_for`))
+      .on('change', (e: Event) => {
+        const node = e.currentTarget as HTMLSelectElement;
+        const field = fields.find(field => field.path === node.value);
+        node.value = '';
+        if (!field) return;
+        const tableID = this._makeTable(field, this._loaded());
+        this.emit('change');
+        this._openTable(tableID);
+      });
+
+    const options = [{ value: '', text: l10n.t(fields.length ? `${prefix}.pick_field` : `${prefix}.no_fields`) }]
+      .concat(fields.map(field => ({ value: field.path, text: UiRapidDatasetTransform._fieldName(field) })));
+    $select.selectAll('option')
+      .data(options, (d: { value: string }) => d.value)
+      .join('option')
+      .attr('value', (d: { value: string }) => d.value)
+      .property('disabled', (d: { value: string }) => !d.value)
+      .property('hidden', (d: { value: string }) => !d.value)
+      .text((d: { text: string }) => d.text);
+    $select.property('value', '');
 
     let $rows: D3Selection = $wrap.select('tbody').selectAll('.tables-row')
       .data(tableIDs, (d: TableID) => d);
@@ -1031,28 +1083,33 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .append('tr')
       .attr('class', 'tables-row');
 
-    for (const column of ['id', 'values', 'used']) {
+    $$rows
+      .append('td')
+      .attr('class', 'tables-name');
+
+    // A table opens behind a button, as a rule's f(x) does: far from the button that deletes it.
+    $$rows
+      .append('td')
+      .attr('class', 'tables-edit')
+      .append('button')
+      .attr('class', 'transform-fx tables-edit-button')
+      .on('click', (e: PointerEvent, tableID: TableID) => {
+        (e?.currentTarget as HTMLElement | undefined)?.blur();
+        this._openTable(tableID);
+      })
+      .call(uiIcon('#fas-table-list'));
+
+    for (const column of ['values', 'used']) {
       $$rows
         .append('td')
         .attr('class', `tables-${column}`);
     }
 
-    const $$actions: D3EnterSelection = $$rows
+    $$rows
       .append('td')
       .attr('class', 'tables-actions')
       .append('div')
-      .attr('class', 'rapid-row-actions');
-
-    $$actions
-      .append('label')
-      .attr('class', 'tables-action-edit rapid-row-action')
-      .on('click', (e: PointerEvent, tableID: TableID) => {
-        e.preventDefault();
-        this._openTable(tableID);
-      })
-      .call(uiIcon('#fas-pen'));
-
-    $$actions
+      .attr('class', 'rapid-row-actions')
       .append('label')
       .attr('class', 'tables-action-trash rapid-row-action')
       .on('click', (e: PointerEvent, tableID: TableID) => {
@@ -1065,8 +1122,15 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     $rows = $rows.merge($$rows).order();
 
-    $rows.select('.tables-id')
+    $rows.select('.tables-name')
       .text((tableID: TableID) => tableID);
+
+    const editLabel = isLocked ? l10n.t(`${prefix}.list.view`) : l10n.t(`${prefix}.list.edit`);
+    $rows.select('.tables-edit-button')
+      .attr('aria-label', editLabel)
+      .attr('title', editLabel)
+      .classed('empty', (tableID: TableID) => !this.TableEditor.table(tableID));   // (a rule names it, and there's no table yet)
+
     $rows.select('.tables-values')
       .classed('missing', (tableID: TableID) => !this.TableEditor.table(tableID))
       .text((tableID: TableID) => {
@@ -1075,10 +1139,11 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       });
     $rows.select('.tables-used')
       .text((tableID: TableID) => usersOf(tableID).join(', '));
-    $rows.select('.tables-action-edit')
-      .attr('title', isLocked ? l10n.t(`${prefix}.list.view`) : l10n.t(`${prefix}.list.edit`));
+
     // A table that another dataset uses can't be deleted from here: its rules would give nothing.
     const othersOf = (tableID: TableID): string[] => usersOf(tableID).slice(used.has(tableID) ? 1 : 0);
+    $rows.select('.tables-actions')
+      .classed('hide', isLocked);
     $rows.select('.tables-action-trash')
       .classed('hide', (tableID: TableID) => isLocked || !this.TableEditor.canDelete(tableID))
       .classed('blocked', (tableID: TableID) => othersOf(tableID).length > 0)
@@ -1086,6 +1151,54 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         const others = othersOf(tableID);
         return others.length ? l10n.t(`${prefix}.list.delete_used`, { names: others.join(', ') }) : l10n.t(`${prefix}.list.delete`);
       });
+    $wrap.select('thead th.tables-actions')
+      .classed('hide', isLocked);
+  }
+
+
+  /**
+   * Returns the source fields that a lookup table can be made for: the fields of values (and the
+   * values in a group of fields, but not in a list), in the order Source Fields shows them, except
+   * the ones that a rule looks up in a table already.
+   * @param features - The features that Source Fields shows
+   * @return The fields
+   */
+  protected _fieldsForTables(features: GeoJSONData[]): FieldNode[] {
+    // What the rules look up: the fields of a lookup's value, and the value as it's written
+    const lookedUpFields = new Set<string>();
+    const lookedUpPaths = new Set<string>();
+    for (const row of this._transforms) {
+      const value = row.value?.trim();
+      if (!value) continue;
+      for (const lookup of this._dict.expression(value).lookups) {
+        lookedUpPaths.add(lookup.value.trim());
+        for (const field of this._dict.expression(lookup.value).fields) lookedUpFields.add(field);
+      }
+    }
+
+    const fields: FieldNode[] = [];
+    const visit = (node: FieldNode): void => {
+      if (node.kind === 'list') return;
+      if (node.kind === 'value') {
+        const hasTable = lookedUpPaths.has(node.path) || (!node.depth && lookedUpFields.has(node.field));
+        if (!hasTable) fields.push(node);
+        return;
+      }
+      for (const child of node.children.values()) visit(child);
+    };
+    for (const node of UiRapidSourceFields.fieldTree(features).values()) visit(node);
+    return fields;
+  }
+
+
+  /**
+   * Returns how the list of fields names a field: by itself if it's a source field, or by its path
+   * if it's in a group of fields (`names.primary`).
+   * @param field - The field
+   * @return The name
+   */
+  protected static _fieldName(field: FieldNode): string {
+    return field.depth ? field.path.replace(/^source\.?/, '') : field.field;
   }
 
 

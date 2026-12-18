@@ -1655,9 +1655,6 @@ en:
         list:
           one: "[…] {n} item"
           other: "[…] {n} items"
-        add: Add a rule for this field
-        insert: Add this field to the Formula
-        make_table: Make a lookup table of this field's values, and a rule that gives their tags
       rules:
         heading: Transform Rules
       preview:
@@ -1689,15 +1686,20 @@ en:
         list_heading: Lookup Tables
         list_about: "A lookup table gives a group of tags for each value of a field. A rule uses one like this: lookup(\"road_types\", source.road_type). Tables are shared: every dataset's rules can use them."
         list:
-          id: Table
-          values: Values
-          used: Used By
+          columns:
+            name: Name
+            edit: Edit
+            values: Values
+            used: Used By
           missing: (no table yet)
           edit: Edit this table
           view: See this table
           delete: Delete this table
           delete_used: "Other datasets use this table, so it can't be deleted here: {names}."
-        add_table: Add a lookup table
+        add_table: Add a new lookup table
+        add_table_for: Add a lookup table for
+        pick_field: (choose a field)    # the first item of the list after "Add a lookup table for"
+        no_fields: (no fields to choose)    # the same, when no data is loaded or every field has a table
         this_dataset: this dataset
         heading: "Lookup Table: {id}"
         name: Name

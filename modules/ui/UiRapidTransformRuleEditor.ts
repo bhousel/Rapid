@@ -108,7 +108,7 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
       readBy: null,
       readAll: [],
       showCounts: false,
-      actions: 'insert',
+      canInsert: true,
       isLocked: options.isLocked,
       isMarked: (d: FieldNode) => this._reads(d)
     };

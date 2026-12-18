@@ -98,8 +98,8 @@ left to right as the data goes:
   opens into the ones that hold JSON. Each shows its value in one loaded feature (buttons in the
   heading step through them), how many of the first 1,000 have it ("Has Value"), how many different
   values they have ("Distinct Values", which helps in making a lookup table), and the rules that
-  read it. Its buttons, + to add a rule for a field and one to make a lookup table of its values,
-  are commented out since Dec 13, to see whether they're missed. This takes the place
+  read it. Its rows have no buttons: they took too much room (removed Dec 13, and their code
+  Dec 18). The links under the rules and under the lookup tables add a rule or a table. This takes the place
   of "detect", which made an `ignore` row for each field; with no rules, the column offers to copy
   every field, or to make a rule for each field (`{"field": field}`).
 - **Transform Rules**: each rule's order, the fields it reads, an f(x) button, and the tags it
@@ -205,8 +205,8 @@ gives the tags for the feature's value (none for a value the table doesn't have)
   tables as they are on the screen, before OK saves them.
 - **A table can't be renamed or deleted from the screen yet.** One that no mapping uses is just kept.
 
-In the Transform step, the table button beside a field in the list of fields (commented out for now)
-makes a table of that
+In the Transform step, "Add a lookup table for" under the list of tables, with a field picked from
+its list, makes a table of that
 field's values (the most common first, at most 200, from all the loaded features), named after the
 field, and adds the row `lookup("road_type", road_type)`. Under the rows, each table that the rows
 use is shown: its values, the tags each gives (as JSON writes them, `"key": "value"`), and how many of the
@@ -226,6 +226,14 @@ dataset that a service or an asset file provides keeps its own mapping, and Rapi
 their names, since those mappings look up in them. A name that can't be one (a space, or a name
 another table has) stays as typed, with why. **A table that another dataset uses can't be deleted**
 from the list: its button is dimmed, and its title names the datasets.
+
+**The list of tables looks like the list of rules** (Dec 18, Bryan's design). Its columns are Name,
+Edit, Values and Used By, and a delete button at the end of the row. Edit holds a magenta button
+with a table icon, like a rule's f(x), which opens the table: far from the button that deletes it,
+so one isn't clicked for the other. Under it, "Add a new lookup table" (an empty one) and "Add a
+lookup table for" a field picked from a list, which takes the place of the button that the fields
+had. The list has the fields of values (in a group of fields too, but not a list's items), except
+the ones that a rule looks up in a table already.
 
 Not done yet: taking the tables along when a dataset is exported (export isn't built yet), copying
 a table, and filling one from a spreadsheet.

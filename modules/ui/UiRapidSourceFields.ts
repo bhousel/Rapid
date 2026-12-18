@@ -55,13 +55,9 @@ export interface SourceFieldsOptions {
   readAll: number[];
   /** `true` to show how many features have each field, and how many different values (and a header) */
   showCounts: boolean;
-  /**
-   * What a row does: `rules` has buttons to add a rule for the field, or make a lookup table of its
-   * values (those buttons are commented out for now); `insert` puts the field in a rule, when a
-   * field of values is clicked.
-   */
-  actions: 'rules' | 'insert';
-  /** `true` if the rules can't be changed (the buttons are hidden) */
+  /** `true` to put a field of values in the formula being written when it's clicked (in a formula's editor) */
+  canInsert: boolean;
+  /** `true` if the rules can't be changed (a click puts nothing in the formula) */
   isLocked: boolean;
   /** Returns `true` for a field to mark (one the rule being written reads), if any are marked */
   isMarked?: (node: FieldNode) => boolean;
@@ -88,8 +84,6 @@ const MAX_ITEMS = 50;
  * - `change`:  Fires when a field is opened or closed: the owner renders again
  * - `sample`:  Fires with the index of the feature to show the values of, from the buttons
  * - `hover`:   Fires with the row's element and its field as the pointer comes over a row, and with `null` as it leaves
- * - `add`:     Fires with a field, to add a rule for it
- * - `table`:   Fires with a field, to make a lookup table of its values
  * - `insert`:  Fires with a field, to put it in the rule being written
  * - `load`:    Fires when the user asks to load some data, while there's none
  */
@@ -147,7 +141,7 @@ export class UiRapidSourceFields extends EventEmitter {
     const shown = visibleNodes(UiRapidSourceFields.fieldTree(features).values(), expanded);
     const readBy = options.readBy;
     const readAll = options.readAll;
-    const isInsert = options.actions === 'insert';
+    const isInsert = options.canInsert;
     const isLocked = options.isLocked;
     const showCounts = options.showCounts;
     let columns = ['name'];
@@ -240,32 +234,6 @@ export class UiRapidSourceFields extends EventEmitter {
       .append('span')
       .attr('class', 'tree-used');
 
-    // The rows' buttons, which add a rule for a field or make a lookup table of its values (or, in
-    // the formula editor, put the field in the formula), are commented out for now, while we see
-    // whether they're missed. (The `add` and `table` events still work, and in the formula editor a
-    // click on a field of values puts it in the formula.)
-    // const $$actions: D3EnterSelection = $$rows
-    //   .append('div')
-    //   .attr('class', 'rapid-row-actions tree-actions');
-    //
-    // $$actions
-    //   .append('label')
-    //   .attr('class', 'sources-action-table rapid-row-action')
-    //   .on('click', (e: PointerEvent, d: FieldNode) => {
-    //     e.preventDefault();
-    //     this.emit('table', d);
-    //   })
-    //   .call(uiIcon('#fas-th-list'));
-    //
-    // $$actions
-    //   .append('label')
-    //   .attr('class', 'sources-action-add rapid-row-action')
-    //   .on('click', (e: PointerEvent, d: FieldNode) => {
-    //     e.preventDefault();
-    //     this.emit(isInsert ? 'insert' : 'add', d);
-    //   })
-    //   .call(uiIcon('#fas-plus'));
-
     // update
     $rows = $rows.merge($$rows).order();
 
@@ -333,12 +301,6 @@ export class UiRapidSourceFields extends EventEmitter {
         if (d.depth || !readBy) return '';
         return ordersOf(d).join(', ');
       });
-
-    // $rows.select('.sources-action-table')
-    //   .classed('hide', (d: FieldNode) => isInsert || d.kind !== 'value')   // (only for a field of values, not one of groups)
-    //   .attr('title', l10n.t(`${prefix}.make_table`));
-    // $rows.select('.sources-action-add')
-    //   .attr('title', isInsert ? l10n.t(`${prefix}.insert`) : l10n.t(`${prefix}.add`));
   }
 
 

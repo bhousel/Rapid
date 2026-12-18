@@ -674,7 +674,7 @@ describe('UiRapidDatasetSettings', () => {
           ['addr:street', '"Main St"', '2', '2', '1'],
           ['width', '', '1', '1', '2']
         ]);
-        assert.strictEqual($container.selectAll('.sources-tree .tree-actions').size(), 0, 'its buttons are commented out for now');
+        assert.strictEqual($container.selectAll('.sources-tree .rapid-row-actions').size(), 0, 'no buttons on its rows: the links under the rules and the tables add them');
         assert.isTrue(treeRow('width').classed('absent'), 'the feature shown doesn\'t have it');
 
         // Over a rule, the fields it reads and the tags it gives are marked
@@ -702,11 +702,11 @@ describe('UiRapidDatasetSettings', () => {
       });
     });
 
-    it('lists the fields of the loaded data as a tree, which opens into JSON, and adds a rule for one', () => {
+    it('lists the fields of the loaded data as a tree, which opens into JSON', () => {
       const ds = dataset();
       ds.dictionary.transforms = [{ order: 0, value: '{"name": source.names.primary}' }];
       withFeatures([{ 'addr:street': 'Main St', names: '{"primary":"A","common":{"en-US":"B"}}' }, { names: '{"primary":"C"}' }], () => {
-        const Transform = rendered(ds);
+        rendered(ds);
 
         const rows = () => $container.selectAll('.sources-tree .tree-row').nodes().map(node =>
           ['.tree-key', '.tree-value', '.tree-used'].map(sel => node.querySelector(sel).textContent));
@@ -725,9 +725,6 @@ describe('UiRapidDatasetSettings', () => {
           [['source["addr:street"]', 1], ['source.names', 2], ['source.names.primary', 2], ['source.names.common', 1]]);
         assert.deepEqual(texts($container, '.sources-tree .tree-distinct'), ['1', '', '2', ''], 'how many different values (none for a group)');
 
-        Transform.SourceFields.emit('add', treeRow('addr:street').datum());   // (its button is commented out for now)
-        assert.deepEqual(Transform.check().transforms[1], { order: 1, value: '{"addr:street": source["addr:street"]}' });
-        assert.strictEqual(treeRow('addr:street').select('.tree-used').text(), '1');
       });
     });
 
@@ -822,13 +819,21 @@ describe('UiRapidDatasetSettings', () => {
       withFeatures([{ road_type: 3 }, { road_type: 5 }, { road_type: 3 }, { other: 'x' }], () => {
         const Transform = rendered(ds);
 
-        Transform.SourceFields.emit('table', treeRow('road_type').datum());   // (its button is commented out for now)
+        // "Add a lookup table for" offers the fields of values
+        const $select = $container.select('.tables-field-select');
+        assert.deepEqual($select.selectAll('option').nodes().map(node => node.value), ['', 'source.road_type', 'source.other']);
+        assert.strictEqual($select.property('value'), '', 'nothing is picked');
+        $select.property('value', 'source.road_type');
+        $select.node().dispatchEvent(new Event('change'));
         assert.isTrue(Transform.TableEditor.isShown);
+        assert.strictEqual($container.select('.tables-field-select').property('value'), '', 'nothing is picked again');
+        assert.deepEqual($container.selectAll('.tables-field-select option').nodes().map(node => node.value), ['', 'source.other'],
+          'a field that has a table isn\'t offered');
 
         const info = Transform.check();
         assert.deepEqual(info.transforms, [{ order: 0, value: 'lookup("road_type", source.road_type)' }]);
         assert.deepEqual(info.tables.map(table => table.toJSON()), [{ id: 'road_type', rows: { 3: {}, 5: {} } }]);
-        assert.deepEqual(texts($container, '.tables-row .tables-id'), ['road_type']);
+        assert.deepEqual(texts($container, '.tables-row .tables-name'), ['road_type']);
 
         const values = () => $modals.selectAll('.lookup-row').nodes().map(node =>
           [node.querySelector('.lookup-value input').value, node.querySelector('.lookup-count').textContent]);
@@ -862,7 +867,7 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual(Transform.check().transforms, [{ order: 0, value: 'lookup("road_types", source.road_type)' }]);
         assert.deepEqual(Transform.check().tables.map(table => table.id), ['road_types']);
         assert.deepEqual(values(), [['3', '2'], ['5', '1']]);
-        assert.deepEqual(texts($container, '.tables-row .tables-id'), ['road_types']);
+        assert.deepEqual(texts($container, '.tables-row .tables-name'), ['road_types']);
       });
     });
 
@@ -874,7 +879,7 @@ describe('UiRapidDatasetSettings', () => {
 
         // There's no table "t": adding a value makes one
         assert.isTrue($container.select('.tables-row .tables-values').classed('missing'));
-        click($container, '.tables-action-edit');
+        click($container, '.tables-edit-button');
         assert.isTrue($modals.select('.transform-lookup-about').classed('step-note'));
         click($modals, '.lookup-add-value');
         const input = $modals.select('.lookup-row .lookup-value input').node();
@@ -909,7 +914,7 @@ describe('UiRapidDatasetSettings', () => {
           assert.deepEqual(texts($container, '.preview-tag'), ['"highway": "footway"']);
           assert.deepEqual(Transform.check().tables, [], 'nothing changed');
 
-          click($container, '.tables-action-edit');
+          click($container, '.tables-edit-button');
           assert.match($modals.select('.transform-lookup-about').text(), /also_used/);
           click($modals, '.lookup-add-missing');
           assert.deepEqual(Transform.check().tables.map(table => [...table.rows.keys()]), [['3', '7', '8']]);
@@ -925,21 +930,53 @@ describe('UiRapidDatasetSettings', () => {
       context.systems.rapid = { tables: new Map([['mine', mine]]), catalog: new Map(), isUserTable: tableID => tableID === 'mine' };
       try {
         const Transform = rendered(dataset());
-        assert.deepEqual(texts($container, '.tables-row .tables-id'), ['mine']);
+        assert.deepEqual(texts($container, '.tables-row .tables-name'), ['mine']);
 
         click($container, '.tables-add');
         assert.isTrue(Transform.TableEditor.isShown);
-        assert.deepEqual(texts($container, '.tables-row .tables-id'), ['mine', 'table']);
+        assert.deepEqual(texts($container, '.tables-row .tables-name'), ['mine', 'table']);
         Transform.TableEditor.close();
 
         // The new one is just forgotten; the user's is deleted on OK
         $container.selectAll('.tables-row .tables-action-trash').nodes().forEach(node => node.dispatchEvent(new Event('click')));
-        assert.deepEqual(texts($container, '.tables-row .tables-id'), []);
+        assert.deepEqual(texts($container, '.tables-row .tables-name'), []);
         assert.deepEqual(Transform.check().tables, []);
         assert.deepEqual(Transform.check().deletedTables, ['mine']);
       } finally {
         delete context.systems.rapid;
       }
+    });
+
+    it('lists the tables like the rules, with a button that opens each, far from the one that deletes it', () => {
+      const ds = dataset();
+      ds.dictionary.transforms = [{ order: 0, value: 'lookup("kinds", source.kind)' }];
+      withFeatures([{ kind: 'a', SURFACE: 'paved', names: '{"primary":"A"}', list: '[1, 2]' }], () => {
+        const Transform = rendered(ds);
+
+        assert.isTrue($container.select('.transform-tables-list').classed('transform-table'), 'styled as the rules\' table is');
+        assert.deepEqual($container.selectAll('.transform-tables-list thead th').nodes().map(node => node.className.split(' ')[0]),
+          ['tables-name', 'tables-edit', 'tables-values', 'tables-used', 'tables-actions']);
+        const cells = $container.select('.tables-row').selectAll('td').nodes().map(node => node.className.split(' ')[0]);
+        assert.deepEqual(cells, ['tables-name', 'tables-edit', 'tables-values', 'tables-used', 'tables-actions']);
+        assert.isTrue($container.select('.tables-edit-button').classed('empty'), 'a rule names it, and there\'s no table yet');
+        assert.strictEqual($container.selectAll('.tables-edit-button use').attr('href'), '#fas-table-list');
+
+        click($container, '.tables-edit-button');
+        assert.isTrue(Transform.TableEditor.isShown);
+        Transform.TableEditor.close();
+
+        // The fields of values, the ones in a group too, but not one that a rule looks up already, or a list's items
+        const offered = () => $container.selectAll('.tables-field-select option').nodes().map(node => [node.value, node.textContent]);
+        assert.deepEqual(offered().slice(1), [['source.SURFACE', 'SURFACE'], ['source.names.primary', 'names.primary']]);
+        assert.isFalse($container.select('.tables-add-for').classed('disabled'));
+      });
+    });
+
+    it('offers no field for a table while no data is loaded', () => {
+      rendered(dataset());
+      assert.isTrue($container.select('.tables-add-for').classed('disabled'));
+      assert.isTrue($container.select('.tables-field-select').property('disabled'));
+      assert.match($container.select('.tables-field-select option').text(), /no_fields/);
     });
 
     it('renames a table of the user\'s, in the rules too, and says why a name can\'t be one', () => {
@@ -955,7 +992,7 @@ describe('UiRapidDatasetSettings', () => {
           input.value = name;
           input.dispatchEvent(new Event('change'));
         };
-        const openTable = tableID => $container.selectAll('.tables-row').filter(d => d === tableID).select('.tables-action-edit').node().dispatchEvent(new Event('click'));
+        const openTable = tableID => $container.selectAll('.tables-row').filter(d => d === tableID).select('.tables-edit-button').node().dispatchEvent(new Event('click'));
 
         // Rapid's own table keeps its name
         openTable('rapids');
@@ -982,7 +1019,7 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual(info.tables.map(table => table.toJSON()), [{ id: 'road_types', rows: { a: { b: 'c' } } }]);
         assert.deepEqual(info.deletedTables, [], 'the rename deletes the old one');
         assert.deepEqual(info.transforms.map(row => row.value), ['lookup("road_types", source.a)', 'lookup( "rapids", source.a)']);
-        assert.deepEqual(texts($container, '.tables-row .tables-id'), ['road_types', 'rapids']);
+        assert.deepEqual(texts($container, '.tables-row .tables-name'), ['road_types', 'rapids']);
         assert.deepEqual([...mine.rows.keys()], ['a'], 'the saved table isn\'t changed until OK');
 
         // Again, and back to the name it's saved under: then nothing was renamed
@@ -1018,7 +1055,7 @@ describe('UiRapidDatasetSettings', () => {
         assert.match($trash.attr('title'), /delete_used/);
 
         $trash.node().dispatchEvent(new Event('click'));
-        assert.deepEqual(texts($container, '.tables-row .tables-id'), ['shared']);
+        assert.deepEqual(texts($container, '.tables-row .tables-name'), ['shared']);
         assert.deepEqual(Transform.check().deletedTables, []);
       } finally {
         delete context.systems.rapid;
@@ -1146,7 +1183,7 @@ describe('UiRapidDatasetSettings', () => {
 
       assert.isTrue($container.select('.transform-table').classed('disabled'));
       assert.strictEqual($container.selectAll('.transform-add-more').size(), 0);
-      assert.isTrue($container.select('.tables-add').classed('hide'));
+      assert.isTrue($container.select('.transform-tables-wrap .rules-actions').classed('hide'), 'no links to add a table');
 
       click($container, '.transform-fx');
       assert.strictEqual($modals.select('.rule-expression').property('value'), '{"highway": source.highway}');
@@ -1354,7 +1391,7 @@ describe('UiRapidDatasetSettings', () => {
         Settings.step = 'transform';
 
         const $t = $container.selectAll('.tables-row').filter(d => d === 't');
-        $t.select('.tables-action-edit').node().dispatchEvent(new Event('click'));
+        $t.select('.tables-edit-button').node().dispatchEvent(new Event('click'));
         $modals.select('.lookup-add-value').node().dispatchEvent(new Event('click'));
         const input = $modals.select('.lookup-row .lookup-value input').node();
         input.value = 'x';
@@ -1367,7 +1404,7 @@ describe('UiRapidDatasetSettings', () => {
         $mine.select('.tables-action-trash').node().dispatchEvent(new Event('click'));
 
         const $theirs = $container.selectAll('.tables-row').filter(d => d === 'theirs');
-        $theirs.select('.tables-action-edit').node().dispatchEvent(new Event('click'));
+        $theirs.select('.tables-edit-button').node().dispatchEvent(new Event('click'));
         const name = $modals.select('.table-name').node();
         name.value = 'ours';
         name.dispatchEvent(new Event('change'));

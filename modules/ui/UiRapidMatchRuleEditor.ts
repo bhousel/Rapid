@@ -135,7 +135,7 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
       readBy: null,
       readAll: [],
       showCounts: false,
-      actions: 'insert',
+      canInsert: true,
       isLocked: options.isLocked
     };
   }

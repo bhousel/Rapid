@@ -150,6 +150,7 @@ async function buildData() {
     'fas-question',
     'fas-right-left',
     'fas-star',
+    'fas-table-list',
     'fas-th-list',
     'fas-trash-can',
     'fas-triangle-exclamation',

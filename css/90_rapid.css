@@ -1822,17 +1822,6 @@ img.dataset-thumbnail.inverted {
 .rapid-modal .tree-row.absent .tree-key {
   opacity: 0.6;
 }
-.rapid-modal .tree-actions {
-  flex: 0 0 44px;
-  visibility: hidden;
-}
-.rapid-modal .tree-row:hover .tree-actions {
-  visibility: visible;
-}
-.rapid-modal .tree-actions .rapid-row-action {
-  width: 22px;
-  height: 22px;
-}
 
 /* The rules */
 .modal-dataset-settings .transform-table {
@@ -1854,8 +1843,9 @@ img.dataset-thumbnail.inverted {
   font-weight: normal;
   text-align: start;
 }
-/* (light lines between the rows, like Sources, whether or not the rules can be changed) */
-.modal.rapid-modal .transform-table .transform-row td {
+/* (light lines between the rows, like Sources, whether or not the rules can be changed; the lookup tables too) */
+.modal.rapid-modal .transform-table .transform-row td,
+.modal.rapid-modal .transform-table .tables-row td {
   border: 0;
   border-bottom: 1px solid #3a3a3a;
   background: none;
@@ -2008,11 +1998,19 @@ img.dataset-thumbnail.inverted {
 .modal-dataset-settings .transform-tables-list {
   margin-top: 6px;
 }
-.modal.rapid-modal .tables-row td {
-  background: #333;
-}
-.modal.rapid-modal .tables-row td.tables-id {
+.modal.rapid-modal .tables-row td.tables-name {
   font-family: monospace;
+}
+/* (a table's button, like a rule's f(x), with an icon in it) */
+.modal.rapid-modal button.tables-edit-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.modal.rapid-modal button.tables-edit-button .icon {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
 }
 /* (a long name of a dataset wraps, so the row's buttons stay in view) */
 .modal.rapid-modal .tables-row td.tables-used {
@@ -2025,6 +2023,30 @@ img.dataset-thumbnail.inverted {
 .modal.rapid-modal .tables-row .rapid-row-action {
   width: 22px;
   height: 22px;
+}
+/* "Add a lookup table for [a field]": the words are a link, and open the list */
+.modal-dataset-settings .tables-add-for {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.modal-dataset-settings .tables-add-for.disabled {
+  opacity: 0.5;
+}
+.modal-dataset-settings .tables-add-for.disabled a {
+  pointer-events: none;
+}
+.modal.rapid-modal select.tables-field-select {
+  height: 24px;
+  max-width: 220px;
+  margin: 0;
+  padding: 0 4px;
+  border: 1px solid #555;
+  border-radius: 4px;
+  background: #222;
+  color: #ddd;
+  font-family: monospace;
+  font-size: 12px;
 }
 /* A modal whose middle section scrolls, so its heading and its buttons always show */
 .modal.rapid-modal.scroll-middle .content {
