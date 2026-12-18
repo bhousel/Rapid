@@ -370,7 +370,29 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
   conflation on in downtown Seattle at 16.6, the view's 6 tiles brought 38 more: 36 of them for 9
   ferry routes, the rest for motorways, light rail and trams (about 20 MB decoded). With conditions on
   the source (a data mapping, and a rule for `subtype=road`), a ferry wouldn't wait, and nothing would
-  be loaded for it. Measure again once Overture has its data mapping (step 5).
+  be loaded for it. A line that no rule could say is mapped, and whose ends join nothing, no longer
+  waits (a ferry route).
+  **Measured again Dec 18**, with the data mappings, when conflation became the default for
+  Overture's datasets (`conflated: true`). Downtown Seattle at map zoom 16.6, the default rules,
+  each dataset by itself, from a reload (OSM answers from a tape, M4):
+
+  | Dataset | In view | Mapped already | Matching, in all | Most in one frame | Longest task (off, on) | OSM tiles (off, on) | Settled (off, on) |
+  |---|---|---|---|---|---|---|---|
+  | Buildings | 1,934 | 1,762 (91%) | 0.7 s | 0.15 s | 0.42 s, 0.43 s | 16, 31 | 11 s, 15 s |
+  | Places | 10,328 | 255 (2.5%) | 3.5 s | 1.5 s | 0.45 s, 1.9 s | 16, 31 | 12 s, 18 s |
+  | Roads | 6,011 pieces | 5,959 (99%) | 5.0 s | 1.1 s | 0.44 s, 1.6 s | 16, 140 | 12 s, 28 s |
+  | All three | | | 10.4 to 10.8 s | 3.6 to 4.2 s | 0.6 s, 4.2 to 4.9 s | 16, 138 | 13 to 16 s, 36 to 40 s |
+
+  It's what the datasets needed: nine buildings in ten and nearly every road are in OSM already,
+  and aren't offered. What it costs is open:
+  - **A frame does all the matching that's asked of it.** The Rapid layer asks for every feature in
+    view in one pass, and a result that waited for OSM data is computed again when a tile arrives
+    (76,000 computations for 18,000 features). With all three on, one frame spends about 4 s on it.
+    Matching wants a time limit for each frame, as the OSM layer has for arriving data.
+  - **Roads load the OSM data along each whole road**: 124 more tiles (104 requests) for this view,
+    and the road pieces go from 19,214 to 36,848 as the roads are completed.
+  - **Places rarely match** (2.5%), and cost the most for each feature: a place is a point, matched
+    by address or by kind within 3 m.
 - **Old accept and ignore records** (`overture-buildings:geojson-12`) can be dropped rather than
   migrated: they point at the wrong features after a reload anyway.
 - **A source's top zoom.** An MVT tile carries no zoom range (only its layers, features and grid size),

@@ -119,16 +119,16 @@ export function tagsTokens(text: string): ExpressionToken[] {
 /**
  * `UiRapidLookupTableEditor` is where a lookup table is changed, on top of the Dataset Settings
  * screen: its values, the tags each gives, and how many of the loaded features have each (see
- * `RapidLookupTable` and `UiRapidDatasetTransform`). A table made on the screen can be renamed
- * until it's saved.
+ * `RapidLookupTable` and `UiRapidDatasetTransform`). A table made on the screen, or one of the
+ * user's own, can be renamed.
  *
  * It keeps the changes to the tables, made in it or on the screen under it, until they're saved
- * (Dataset Settings saves them on OK): copies of the tables that were changed or made, and which
- * of the user's tables were deleted.
+ * (Dataset Settings saves them on OK): copies of the tables that were changed or made, which
+ * of the user's tables were deleted, and which were renamed.
  *
  * Events available:
  * - `change`:  Fires when a table was changed
- * - `rename`:  Fires when a new table was renamed, with its old ID and its new one
+ * - `rename`:  Fires when a table was renamed, with its old ID and its new one
  */
 export class UiRapidLookupTableEditor extends EventEmitter {
   public context: Context;
@@ -136,8 +136,12 @@ export class UiRapidLookupTableEditor extends EventEmitter {
 
   /** Copies of the tables that were changed or made, by their ID, until they're saved */
   public readonly tables: Map<TableID, RapidLookupTable>;
-  /** The tables made here, which haven't been saved yet (they can still be renamed) */
+  /** The tables made here, or renamed here, which haven't been saved under their ID yet */
   protected _newTables: Set<TableID>;
+  /** The user's saved tables that were renamed here: the ID each is saved under, and its ID now */
+  protected _renamed: Map<TableID, TableID>;
+  /** The name that was last typed for a table and couldn't be its name, by the table's ID */
+  protected _badName: Map<TableID, string>;
   /** The user's tables that were deleted, until that's saved */
   protected _deletedTables: Set<TableID>;
   /** The text of a value's tags that can't be read yet, by `${tableID}\n${value}` (it's kept as typed) */
@@ -157,6 +161,8 @@ export class UiRapidLookupTableEditor extends EventEmitter {
     this.Modal = null;
     this.tables = new Map<TableID, RapidLookupTable>();
     this._newTables = new Set<TableID>();
+    this._renamed = new Map<TableID, TableID>();
+    this._badName = new Map<TableID, string>();
     this._deletedTables = new Set<TableID>();
     this._badTags = new Map<string, string>();
     this._tableID = null;
@@ -172,6 +178,8 @@ export class UiRapidLookupTableEditor extends EventEmitter {
   public reset(): void {
     this.tables.clear();
     this._newTables.clear();
+    this._renamed.clear();
+    this._badName.clear();
     this._deletedTables.clear();
     this._badTags.clear();
     this.close();
@@ -208,7 +216,17 @@ export class UiRapidLookupTableEditor extends EventEmitter {
    * @return Their IDs
    */
   public deletedTableIDs(): TableID[] {
-    return [...this._deletedTables].filter(tableID => !this.tables.has(tableID));
+    return [...this._deletedTables].filter(tableID => !this.tables.has(tableID) && !this._renamed.has(tableID));
+  }
+
+
+  /**
+   * Returns the user's saved tables that were renamed, to rename before the changed tables are
+   * saved (see `RapidSystem.renameTableAsync`).
+   * @return For each, the ID it's saved under and its new ID
+   */
+  public renamedTables(): Array<[TableID, TableID]> {
+    return [...this._renamed];
   }
 
 
@@ -235,6 +253,17 @@ export class UiRapidLookupTableEditor extends EventEmitter {
    */
   public isNew(tableID: TableID): boolean {
     return this._newTables.has(tableID);
+  }
+
+
+  /**
+   * Returns `true` if a table can be renamed: one made here, or one of the user's own. (Rapid's
+   * own tables keep their names: the datasets that Rapid provides look up in them.)
+   * @param  tableID - The table
+   * @return `true` if it can be renamed
+   */
+  public canRename(tableID: TableID): boolean {
+    return this.canDelete(tableID);
   }
 
 
@@ -272,6 +301,11 @@ export class UiRapidLookupTableEditor extends EventEmitter {
     if (!this._newTables.delete(tableID)) {
       this._deletedTables.add(tableID);
     }
+    // (A saved table that was renamed here is deleted under the ID it's saved by, which `rename` saw to.)
+    for (const [savedID, newID] of [...this._renamed]) {
+      if (newID === tableID) this._renamed.delete(savedID);
+    }
+    this._badName.delete(tableID);
     for (const key of [...this._badTags.keys()]) {
       if (key.startsWith(`${tableID}\n`)) this._badTags.delete(key);
     }
@@ -297,21 +331,36 @@ export class UiRapidLookupTableEditor extends EventEmitter {
 
 
   /**
-   * Renames a table made here (before it's saved). Emits `rename`, so that the rules that look up
-   * in it can be renamed too.
+   * Renames a table: one made here, or one of the user's own. Emits `rename`, so that the rules
+   * that look up in it can be renamed too. A saved table is renamed when the changes are saved
+   * (see `renamedTables`), in the other datasets that use it too.
    * @param  oldID - The table's ID
    * @param  newID - Its new ID
    * @return `true` if it was renamed (the new ID is a good one, and no other table has it)
    */
   public rename(oldID: TableID, newID: TableID): boolean {
     if (!newID || newID === oldID || !Expression.isIdentifier(newID) || this.table(newID)) return false;
-    const table = this.tables.get(oldID);
-    if (!table || !this._newTables.has(oldID)) return false;
+    if (!this.canRename(oldID)) return false;
 
+    // The ID that the table is saved under, if it's saved: its own, or the one it was renamed from here
+    const wasRenamed = [...this._renamed].find(([, id]) => id === oldID);
+    const savedID = wasRenamed ? wasRenamed[0] : (this._newTables.has(oldID) ? null : oldID);
+
+    const table = this.editTable(oldID);
     this.tables.delete(oldID);
     this.tables.set(newID, new RapidLookupTable(newID, table.rows));
     this._newTables.delete(oldID);
-    this._newTables.add(newID);
+    this._badName.delete(oldID);
+    if (savedID === null) {            // not saved yet
+      this._newTables.add(newID);
+    } else if (savedID === newID) {    // its saved name again
+      this._renamed.delete(savedID);
+      this._deletedTables.delete(savedID);
+    } else {
+      this._renamed.set(savedID, newID);
+      this._deletedTables.add(savedID);
+      this._newTables.add(newID);
+    }
 
     for (const key of [...this._badTags.keys()]) {
       if (!key.startsWith(`${oldID}\n`)) continue;
@@ -344,6 +393,7 @@ export class UiRapidLookupTableEditor extends EventEmitter {
         this.Modal = null;
         this._tableID = null;
         this._options = null;
+        this._badName.clear();
       });
     }
     this.render();
@@ -433,21 +483,34 @@ export class UiRapidLookupTableEditor extends EventEmitter {
         const newID = ((e.currentTarget as HTMLInputElement).value).trim();
         if (oldID && this.rename(oldID, newID)) {
           $content.selectAll('.transform-lookup').remove();   // (its rows are keyed by the old table)
+        } else if (oldID && newID && newID !== oldID) {
+          this._badName.set(oldID, newID);                    // (kept as typed, with why it can't be the name)
+        } else if (oldID) {
+          this._badName.delete(oldID);
         }
         this.emit('change');
       });
+
+    $$name
+      .append('span')
+      .attr('class', 'table-name-note');
 
     $body = $body.merge($$body);
 
     $body.select('.table-locked')
       .classed('hide', !options.lockedNote)
       .text(options.lockedNote ?? '');
+    const badName = this._badName.get(tableID);
     $body.select('.table-name-row')
-      .classed('hide', !this.isNew(tableID));
+      .classed('hide', options.isLocked || !this.canRename(tableID));
     $body.select('.table-name-label')
       .text(l10n.t(`${prefix}.name`));
     $body.select('.table-name')
-      .property('value', tableID);
+      .classed('invalid', badName !== undefined)
+      .property('value', badName ?? tableID);
+    $body.select('.table-name-note')
+      .classed('hide', badName === undefined)
+      .text((badName === undefined) ? '' : l10n.t(`${prefix}.${this.table(badName) ? 'name_taken' : 'name_invalid'}`));
 
     this._renderTable($body, tableID, options);
 

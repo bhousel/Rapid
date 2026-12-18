@@ -34,8 +34,10 @@ became a collection that asset files can define, and records where it's heading 
   asset files (a `tables` block beside `datasets`: Overture's categories are in `rapid_datasets`).
   The user makes theirs in the Transform step, and they're kept in the `DatabaseSystem` `tables`
   store; one with the ID of Rapid's own takes its place (`isUserTable`), and deleting it brings
-  Rapid's back. A table belongs to no one dataset: any mapping can use it. `saveTableAsync` and `deleteTableAsync` emit `tablechange`, and
-  conflation matches the datasets that use the table again.
+  Rapid's back. A table belongs to no one dataset: any mapping can use it. `saveTableAsync` and
+  `deleteTableAsync` emit `tablechange`, and conflation matches the datasets that use the table
+  again. `renameTableAsync` saves one of the user's tables under a new ID, deletes the old one, and
+  renames it in the rules of the user's datasets that look up in it.
 - A few odds and ends: the task boundary (`setTaskExtentByGpxData`), and whether the user has had
   power-user mode on this session.
 

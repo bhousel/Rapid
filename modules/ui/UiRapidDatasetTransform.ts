@@ -41,6 +41,8 @@ export interface TransformInfo {
   tables: RapidLookupTable[];
   /* The user's lookup tables that were deleted, to delete */
   deletedTables: TableID[];
+  /* The user's saved lookup tables that were renamed: for each, the ID it's saved under and its new ID */
+  renamedTables: Array<[TableID, TableID]>;
 }
 
 /** What a rule gives, for the sample feature and for the features tried (see `_results`) */
@@ -183,7 +185,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       isDefault: isDefault,
       transforms: transforms,
       tables: this.TableEditor.changedTables(),
-      deletedTables: this.TableEditor.deletedTableIDs()
+      deletedTables: this.TableEditor.deletedTableIDs(),
+      renamedTables: this.TableEditor.renamedTables()
     };
   }
 
@@ -1054,6 +1057,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .attr('class', 'tables-action-trash rapid-row-action')
       .on('click', (e: PointerEvent, tableID: TableID) => {
         e.preventDefault();
+        if ((e.currentTarget as HTMLElement).classList.contains('blocked')) return;   // (another dataset uses it)
         this.TableEditor.deleteTable(tableID);
         this.emit('change');
       })
@@ -1073,9 +1077,15 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .text((tableID: TableID) => usersOf(tableID).join(', '));
     $rows.select('.tables-action-edit')
       .attr('title', isLocked ? l10n.t(`${prefix}.list.view`) : l10n.t(`${prefix}.list.edit`));
+    // A table that another dataset uses can't be deleted from here: its rules would give nothing.
+    const othersOf = (tableID: TableID): string[] => usersOf(tableID).slice(used.has(tableID) ? 1 : 0);
     $rows.select('.tables-action-trash')
       .classed('hide', (tableID: TableID) => isLocked || !this.TableEditor.canDelete(tableID))
-      .attr('title', l10n.t(`${prefix}.list.delete`));
+      .classed('blocked', (tableID: TableID) => othersOf(tableID).length > 0)
+      .attr('title', (tableID: TableID) => {
+        const others = othersOf(tableID);
+        return others.length ? l10n.t(`${prefix}.list.delete_used`, { names: others.join(', ') }) : l10n.t(`${prefix}.list.delete`);
+      });
   }
 
 
@@ -1124,15 +1134,13 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
 
   /**
-   * Renames a table in the rules that look up in it, after a new table was renamed.
+   * Renames a table in the rules that look up in it, after a table was renamed.
    * @param oldID - The table's ID
    * @param newID - Its new ID
    */
   protected _renameLookups(oldID: TableID, newID: TableID): void {
-    const oldRef = `lookup(${JSON.stringify(oldID)}`;
-    const newRef = `lookup(${JSON.stringify(newID)}`;
     for (const row of this._transforms) {
-      if (row.value?.includes(oldRef)) row.value = row.value.replaceAll(oldRef, newRef);
+      if (row.value) row.value = Expression.renameLookups(row.value, oldID, newID);
     }
   }
 

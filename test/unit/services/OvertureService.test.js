@@ -84,4 +84,12 @@ describe('OvertureService data mappings', () => {
     assert.isFalse(Rapid.cleanLeavesOut(conditions, { confidence: '0.95', operating_status: 'open' }));
     assert.include(roads.clean.cutAt, 'subclass_rules');
   });
+
+  it('matches its datasets against OpenStreetMap by default, with the default rules', () => {
+    for (const ds of service.getAvailableDatasets()) {
+      assert.isTrue(ds.conflated, ds.id);
+      assert.isFalse(ds.conflation.showMatched, ds.id);
+      assert.deepEqual(ds.conflation.rules, Rapid.conflationDefaults().rules, ds.id);
+    }
+  });
 });

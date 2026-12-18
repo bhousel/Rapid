@@ -300,6 +300,14 @@ export class Expression {
   public conjuncts(): ExpressionConjunct[] {
     if (!this._parsed) return [];
 
+    // Where each piece of the text starts, to find a part's brackets by (see `withBrackets`)
+    const pieces: TextPiece[] = [];
+    let pos = 0;
+    for (const token of Expression.tokens(this.text)) {
+      pieces.push({ text: token.text, kind: token.kind, start: pos });
+      pos += token.text.length;
+    }
+
     const parts: ExpressionConjunct[] = [];
     const visit = (node: ASTNode): void => {
       if (node.op === '&&') {
@@ -307,7 +315,8 @@ export class Expression {
         return;
       }
       const reads = new Set<ExpressionMap>(this.maps.filter(map => usesName(node, map)));
-      parts.push({ text: this.text.slice(node.start, node.end), reads: reads });
+      const [start, end] = withBrackets(pieces, node.start, node.end);
+      parts.push({ text: this.text.slice(start, end), reads: reads });
     };
     visit(this._parsed.ast);
     return parts;
@@ -446,6 +455,46 @@ export class Expression {
 
 
   /**
+   * Returns an expression's text with a lookup table renamed: each `lookup("old", …)` that names
+   * the table by a constant name becomes `lookup("new", …)`. It doesn't parse the text, so it
+   * works on a rule that's still being written.
+   * @param  text - The expression's text
+   * @param  oldID - The table's ID
+   * @param  newID - Its new ID
+   * @return The text, with the table renamed (the same text if it doesn't look up in the table)
+   */
+  public static renameLookups(text: string, oldID: TableID, newID: TableID): string {
+    const tokens = Expression.tokens(text);
+    const isSkipped = (t: ExpressionToken) => t.kind === 'space' || t.kind === 'comment';
+    const next = (i: number): number => {
+      while (++i < tokens.length && isSkipped(tokens[i]));
+      return i;
+    };
+    const named = (t: ExpressionToken | undefined): string | undefined => {
+      if (t?.kind !== 'string') return undefined;
+      if (/^"(?:\\.|[^"\\])*"$/.test(t.text)) {
+        try {
+          return JSON.parse(t.text) as string;
+        } catch {
+          return undefined;
+        }
+      }
+      return /^'[^'\\]*'$/.test(t.text) ? t.text.slice(1, -1) : undefined;
+    };
+
+    tokens.forEach((token, i) => {
+      if (token.kind !== 'function' || token.text !== 'lookup') return;
+      const open = next(i);
+      const name = tokens[next(open)];
+      if (tokens[open]?.text === '(' && named(name) === oldID) {
+        name.text = JSON.stringify(newID);
+      }
+    });
+    return tokens.map(token => token.text).join('');
+  }
+
+
+  /**
    * Returns `true` if a name can be a key in a path (`source.SURFACE`, `source.names.primary`).
    * Another needs brackets (`source["addr:street"]`, `names["en-US"]`).
    * @param  name - The name
@@ -493,6 +542,61 @@ function readJSON(value: string): unknown {
   } catch {
     return value;
   }
+}
+
+
+/** A piece of an expression's text (see `Expression.tokens`), and where it starts */
+interface TextPiece {
+  text: string;
+  kind: ExpressionToken['kind'];
+  start: number;
+}
+
+
+/**
+ * Returns where a part of an expression starts and ends, with its own brackets. The parser's
+ * positions leave out a bracket around a part's first or last operand: `!(a == b)` ends before
+ * its `)`, and `(a) || (b)` starts after its `(`, so the text between them can't be parsed.
+ * A bracket that the part opens and doesn't close is closed, and the other way round.
+ * @param  pieces - The pieces of the whole expression's text
+ * @param  start - Where the parser says the part starts
+ * @param  end - Where the parser says it ends
+ * @return Where it starts and ends
+ */
+function withBrackets(pieces: TextPiece[], start: number, end: number): [number, number] {
+  const OPEN = new Set<string>(['(', '[', '{']);
+  const CLOSE = new Set<string>([')', ']', '}']);
+  const isSkipped = (piece: TextPiece) => piece.kind === 'space' || piece.kind === 'comment';
+
+  let first = pieces.findIndex(piece => piece.start >= start);
+  let last = pieces.findLastIndex(piece => piece.start < end);
+  if (first === -1 || last < first) return [start, end];
+
+  let unopened = 0;
+  let unclosed = 0;
+  for (let i = first; i <= last; i++) {
+    const piece = pieces[i];
+    if (piece.kind !== 'punctuation') continue;
+    if (OPEN.has(piece.text)) {
+      unclosed++;
+    } else if (CLOSE.has(piece.text)) {
+      if (unclosed) unclosed--; else unopened++;
+    }
+  }
+
+  for (; unclosed; unclosed--) {
+    let i = last + 1;
+    while (i < pieces.length && isSkipped(pieces[i])) i++;
+    if (!CLOSE.has(pieces[i]?.text)) break;
+    last = i;
+  }
+  for (; unopened; unopened--) {
+    let i = first - 1;
+    while (i >= 0 && isSkipped(pieces[i])) i--;
+    if (!OPEN.has(pieces[i]?.text)) break;
+    first = i;
+  }
+  return [pieces[first].start, pieces[last].start + pieces[last].text.length];
 }
 
 

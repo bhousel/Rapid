@@ -188,11 +188,14 @@ export class OvertureService extends VectorTileService {
   public getAvailableDatasets(): RapidDataset[] {
     // Every feature's `id` is its GERS ID (but only in the archives' z14 tiles). With an ID field,
     // `VectorTileService` loads only the archive's top zoom, into one cache named by the dataset.
+    // They're matched against OpenStreetMap unless the user turns it off: Overture has much of what
+    // OSM has (some of it from OSM), and what's mapped already isn't offered.
 
     const places = new RapidDataset(this.context, {
       id: 'overture-places',
       serviceID: 'overture',
       idField: 'id',
+      conflated: true,
       categories: ['overture', 'places'],
       color: '#00ffff',   // pure cyan
       dataUsed: ['overture', 'Overture Places'],
@@ -209,6 +212,7 @@ export class OvertureService extends VectorTileService {
       id: 'overture-buildings',
       serviceID: 'overture',
       idField: 'id',
+      conflated: true,
       categories: ['overture', 'buildings'],
       color: '#00ffff',  // pure cyan
       dataUsed: ['overture', 'Overture Buildings'],
@@ -223,6 +227,7 @@ export class OvertureService extends VectorTileService {
       id: 'overture-tomtom-roads',
       serviceID: 'overture',
       idField: 'id',
+      conflated: true,
       categories: ['overture', 'tomtom', 'roads', 'featured'],
       color: '#00ffff',  // pure cyan
       dataUsed: ['overture', 'TomTom'],

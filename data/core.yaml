@@ -1696,12 +1696,15 @@ en:
           edit: Edit this table
           view: See this table
           delete: Delete this table
+          delete_used: "Other datasets use this table, so it can't be deleted here: {names}."
         add_table: Add a lookup table
         this_dataset: this dataset
         heading: "Lookup Table: {id}"
         name: Name
+        name_invalid: "A table's name has only letters, digits and _, and doesn't start with a digit."
+        name_taken: Another table has this name.
         done: Done
-        about: "The tags that each value gives, and how many of the loaded features have it. Write one tag to a line, like highway=footway."
+        about: "The tags that each value gives, and how many of the loaded features have it. Write one tag to a line, like \"highway\": \"footway\"."
         no_table: There is no table by this name yet. Add a value to make one.
         also_used: "Other datasets use this table too, and a change to it changes them: {names}."
         value: Value

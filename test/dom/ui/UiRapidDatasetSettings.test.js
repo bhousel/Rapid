@@ -942,6 +942,89 @@ describe('UiRapidDatasetSettings', () => {
       }
     });
 
+    it('renames a table of the user\'s, in the rules too, and says why a name can\'t be one', () => {
+      const mine = new Rapid.RapidLookupTable('mine', [['a', { b: 'c' }]]);
+      const rapids = new Rapid.RapidLookupTable('rapids', [['a', { b: 'c' }]]);
+      context.systems.rapid = { tables: new Map([['mine', mine], ['rapids', rapids]]), catalog: new Map(), isUserTable: tableID => tableID === 'mine' };
+      try {
+        const ds = dataset();
+        ds.dictionary.transforms = [{ order: 0, value: 'lookup("mine", source.a)' }, { order: 1, value: 'lookup( "rapids", source.a)' }];
+        const Transform = rendered(ds);
+        const rename = name => {
+          const input = $modals.select('.table-name').node();
+          input.value = name;
+          input.dispatchEvent(new Event('change'));
+        };
+        const openTable = tableID => $container.selectAll('.tables-row').filter(d => d === tableID).select('.tables-action-edit').node().dispatchEvent(new Event('click'));
+
+        // Rapid's own table keeps its name
+        openTable('rapids');
+        assert.isTrue($modals.select('.table-name-row').classed('hide'));
+
+        openTable('mine');
+        assert.isFalse($modals.select('.table-name-row').classed('hide'));
+        assert.strictEqual($modals.select('.table-name').property('value'), 'mine');
+
+        // A name that can't be one is kept as typed, with why
+        rename('rapids');
+        assert.isTrue($modals.select('.table-name').classed('invalid'));
+        assert.match($modals.select('.table-name-note').text(), /name_taken/);
+        rename('my table');
+        assert.strictEqual($modals.select('.table-name').property('value'), 'my table');
+        assert.match($modals.select('.table-name-note').text(), /name_invalid/);
+        assert.deepEqual(Transform.check().renamedTables, []);
+
+        rename('road_types');
+        assert.isFalse($modals.select('.table-name').classed('invalid'));
+        assert.isTrue($modals.select('.table-name-note').classed('hide'));
+        let info = Transform.check();
+        assert.deepEqual(info.renamedTables, [['mine', 'road_types']]);
+        assert.deepEqual(info.tables.map(table => table.toJSON()), [{ id: 'road_types', rows: { a: { b: 'c' } } }]);
+        assert.deepEqual(info.deletedTables, [], 'the rename deletes the old one');
+        assert.deepEqual(info.transforms.map(row => row.value), ['lookup("road_types", source.a)', 'lookup( "rapids", source.a)']);
+        assert.deepEqual(texts($container, '.tables-row .tables-id'), ['road_types', 'rapids']);
+        assert.deepEqual([...mine.rows.keys()], ['a'], 'the saved table isn\'t changed until OK');
+
+        // Again, and back to the name it's saved under: then nothing was renamed
+        rename('path_types');
+        assert.deepEqual(Transform.check().renamedTables, [['mine', 'path_types']]);
+        rename('mine');
+        info = Transform.check();
+        assert.deepEqual(info.renamedTables, []);
+        assert.deepEqual(info.deletedTables, []);
+        assert.deepEqual(info.transforms.map(row => row.value), ['lookup("mine", source.a)', 'lookup( "rapids", source.a)']);
+
+        // A renamed table that's deleted deletes the saved one
+        rename('road_types');
+        Transform.TableEditor.close();
+        $container.selectAll('.tables-row').filter(d => d === 'road_types').select('.tables-action-trash').node().dispatchEvent(new Event('click'));
+        info = Transform.check();
+        assert.deepEqual(info.renamedTables, []);
+        assert.deepEqual(info.tables, []);
+        assert.deepEqual(info.deletedTables, ['mine']);
+      } finally {
+        delete context.systems.rapid;
+      }
+    });
+
+    it('doesn\'t delete a table that another dataset uses', () => {
+      const shared = new Rapid.RapidLookupTable('shared', [['a', { b: 'c' }]]);
+      const other = { id: 'other', getLabel: () => 'Other', dictionary: { tablesUsed: () => new Set(['shared']) } };
+      context.systems.rapid = { tables: new Map([['shared', shared]]), catalog: new Map([['other', other]]), isUserTable: () => true };
+      try {
+        const Transform = rendered(dataset());
+        const $trash = $container.select('.tables-row .tables-action-trash');
+        assert.isTrue($trash.classed('blocked'));
+        assert.match($trash.attr('title'), /delete_used/);
+
+        $trash.node().dispatchEvent(new Event('click'));
+        assert.deepEqual(texts($container, '.tables-row .tables-id'), ['shared']);
+        assert.deepEqual(Transform.check().deletedTables, []);
+      } finally {
+        delete context.systems.rapid;
+      }
+    });
+
     it('adds a rule that copies every field, first, which is a rule like the others', () => {
       withFeatures([{ highway: 'footway', width: 2 }], () => {
         const Transform = rendered(dataset());
@@ -1252,10 +1335,13 @@ describe('UiRapidDatasetSettings', () => {
       const saved = [];
       const noop = () => {};
       const deleted = [];
+      const renamed = [];
       const mine = new Rapid.RapidLookupTable('mine');
+      const theirs = new Rapid.RapidLookupTable('theirs', [['a', { b: 'c' }]]);
       context.systems.rapid = {
-        tables: new Map([['mine', mine]]), catalog: new Map(), isUserTable: tableID => tableID === 'mine',
-        saveTableAsync: table => saved.push(table), deleteTableAsync: tableID => deleted.push(tableID), saveDatasetSettings: noop
+        tables: new Map([['mine', mine], ['theirs', theirs]]), catalog: new Map(), isUserTable: tableID => tableID === 'mine' || tableID === 'theirs',
+        saveTableAsync: table => saved.push(table), deleteTableAsync: tableID => deleted.push(tableID), saveDatasetSettings: noop,
+        renameTableAsync: (oldID, newID) => renamed.push([oldID, newID, saved.length])
       };
       context.systems.gfx = { scene: { dirtyLayers: noop }, immediateRedraw: noop };
       const $modals = d3.select(document.createElement('div'));
@@ -1280,9 +1366,16 @@ describe('UiRapidDatasetSettings', () => {
         const $mine = $container.selectAll('.tables-row').filter(d => d === 'mine');
         $mine.select('.tables-action-trash').node().dispatchEvent(new Event('click'));
 
+        const $theirs = $container.selectAll('.tables-row').filter(d => d === 'theirs');
+        $theirs.select('.tables-action-edit').node().dispatchEvent(new Event('click'));
+        const name = $modals.select('.table-name').node();
+        name.value = 'ours';
+        name.dispatchEvent(new Event('change'));
+
         Settings._clickedOk();
-        assert.deepEqual(saved.map(table => table.toJSON()), [{ id: 't', rows: { x: { highway: 'path' } } }]);
+        assert.deepEqual(saved.map(table => table.toJSON()), [{ id: 't', rows: { x: { highway: 'path' } } }, { id: 'ours', rows: { a: { b: 'c' } } }]);
         assert.deepEqual(deleted, ['mine']);
+        assert.deepEqual(renamed, [['theirs', 'ours', 0]], 'renamed before the tables are saved');
         assert.deepEqual(ds.dictionary.toJSON().transforms, [{ order: 0, value: 'lookup("t", source.a)' }]);
       } finally {
         delete context.systems.rapid;

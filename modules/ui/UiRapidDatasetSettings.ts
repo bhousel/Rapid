@@ -527,7 +527,11 @@ export class UiRapidDatasetSettings extends EventEmitter {
         ds.dictionary = null;
       }
 
-      // The lookup tables that were changed or made (other datasets that use them change too)
+      // The lookup tables that were renamed (in the other datasets that use them too), then the
+      // ones that were changed or made (other datasets that use them change too)
+      for (const [oldID, newID] of transformInfo.renamedTables) {
+        rapid.renameTableAsync(oldID, newID);
+      }
       for (const table of transformInfo.tables) {
         rapid.saveTableAsync(table);
       }

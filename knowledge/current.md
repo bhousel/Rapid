@@ -6,49 +6,33 @@ photos from its catalog's vector tiles, a viewer for flat and 360° photos, step
 sequence. To adjust once the ticket in Azure DevOps can be read.
 
 ## Active: vector tiles and Overture (`vt_and_overture_fixes`)
-Started Dec 9, for conflation: Overture features with IDs that survive a reload, and features cut
-by tile edges put back together. Design and plan: [`design/vector-tiles.md`](../design/vector-tiles.md).
-Dec 10: three causes found for pieces that don't merge, and fixed (step 1), with tests ("problems
-found in Dec 2026" in `VectorTileService.test.js`, where `it.failing` marks what's still to do).
-Step 2 the same day: Overture's features are assembled from their pieces by GERS ID, and named by
-it (roads stitched across tiles); TomTom Roads' connector points are left out. Also Dec 10: Overture
-loads only from map zoom 15, so only z14 tiles (measured: loading from 14 costs 2 to 3 times as much);
-Mapbox Streets and Terrain measured as custom sources (their URLs are in `PRIVATE.md`), and the merge
-pass for sources without stable IDs rebuilt (step 8: groups unioned once, in idle tasks; Mount
-Rainier's terrain went from hours to 6 s of unions). Drawing the huge merged polygons is what's slow
-there now. Step 3 the same day: a vector tile source with an ID field (the dataset's `idField`) and a
-top zoom keeps one cache named by the dataset; Overture's datasets have `idField: 'id'`. Accepting
-Overture data isn't wired up yet (no accept in `UiOvertureInspector`, no data dictionary, which may
-need a redesign for Overture's nested properties): step 5. Step 4 the same day: a feature assembled
-from vector tiles knows when it's complete (`isComplete()`: every tile it goes on into is
-loaded), and conflation leaves it `unknown` until it is, and asks the source for the missing tiles
-(a wanted list like `OsmService`'s). `isComplete()` is on `AbstractData` now (true by default).
-Step 6 the same day: tiles, PMTiles too, are fetched, decoded and prepared in a worker
-(`VectorTileService.worker.ts`); only assembling is left on the main thread (about 40% less main-thread
-time for Seattle's tiles). The operations' `notDownloaded` copies are `EditSystem.ensureDataMergedAt`.
-Step 5 starts with a design doc for the data mapping, agreed Dec 10 after a few rounds:
-[`design/transform.md`](../design/transform.md). Decided: CEL for the mapping and
-conflation's conditions, rows as source fields → f(x) → target tags (one value or a group of tags),
-user-defined lookup tables that datasets can share, cutting by stretch in Clean, and "already in
-OSM" left to conflation against live OSM (not Overture's `sources`). Clean gets CEL rows too, for
-leaving features out, and applies to vector tile sources. The tags always say what kind of thing a
-feature is. Step 1 is built (Dec 10): rows are CEL expressions (`Expression`, `@marcbachmann/cel-js`),
-a row can give a group of tags, JSON text is read as JSON, and the Transform step shows what each
-row gives a loaded feature, with the loaded data's fields and paths. Step 2 is built too (Dec 10):
-lookup tables (`RapidLookupTable`, `lookup("t", field)`), owned by `RapidSystem` and kept in the
-`DatabaseSystem` `tables` store (schema v4), made and edited in the Transform step. Step 3 too:
-conflation's rule conditions are CEL (`ConflationSide.when`; old `props` read as CEL by
-`PropMatcher.conditionsToCEL`). Step 4 (Dec 11): Clean leaves features out by
-CEL conditions (`CleanSettings.leaveOut`), also for vector tile sources, in the worker. Step 5 (Dec 11):
-Clean cuts lines by stretch (`cutAt`, pieces `<id>@a-b`), a vector tile line once complete. Step 6 (Dec 11):
-Overture's mappings (`OvertureService` `MAPPINGS`, tables in `rapid_datasets.json5`), shown in the
-Rapid inspector with accept (waits until complete); `UiOvertureInspector` removed. All six steps of
-transform.md are built. Step 7 (Dec 12): every formula reads named maps, `source` (fields), `tags`
-(after Transform) and `candidate` (Match's OSM feature, its match candidate; was `target`); a name by itself is an error, the copy rule is
-the formula `source` (copies every field), and a Match rule's formula is `ConflationRule.formula`.
-CEL formulas saved before Dec 12 aren't upgraded (only Bryan had any); pre.5's mappings and rules
-still are. The UI says "Formula" for a rule's code. Open: review the place category table,
-access/oneway, street addresses, a pass over CEL's string functions.
+Started Dec 9, for conflation: Overture data that can be matched and accepted. It grew into the
+data mapping's redesign, which Overture needed. Not merged yet; no pull request yet.
+- **Vector tiles** ([`design/vector-tiles.md`](../design/vector-tiles.md), steps 1 to 6 and 8, Dec 10–11):
+  pieces that tile edges cut are merged (three bugs fixed), Overture's features are assembled and
+  named by GERS ID, one cache for a source with an ID field and a top zoom, a feature knows when
+  it's complete (conflation waits, and loads the tiles it's missing), and tiles are fetched, decoded
+  and prepared in a worker. Left: an ID field and a top zoom for a user's own source (steps 7 and
+  9), and stitching lines for sources without stable IDs (the `it.failing` test).
+- **The data mapping** ([`design/transform.md`](../design/transform.md), all seven steps, Dec 10–12):
+  rules are CEL formulas (`Expression`, `@marcbachmann/cel-js`) that read named maps (`source`,
+  `tags`, `candidate`), lookup tables that datasets share (`RapidLookupTable`, owned by
+  `RapidSystem`), Match rules as one formula, Clean rows that leave features out and cut lines by
+  stretch, and Overture's own mappings, shown in the Rapid inspector with accept.
+- **The Formula Editor** (Dec 13–18): every formula is written in one editor
+  (`UiRapidFormulaEditor`), with Source Data beside it, a Test Result, and Formula Help made from
+  cel.dev's docs (`data/formula_help.json5`). `has()` means "there, and not null".
+- **Dec 18, before the pull request:** `Expression.conjuncts()` gives each part with its brackets
+  (a Match rule with a `!(…)` part matched nothing); a saved lookup table can be renamed, in every
+  dataset of the user's that uses it, and one that another dataset uses can't be deleted; Overture's
+  datasets are matched against OSM by default.
+- **Open:** with matching on, a frame does all the matching asked of it: all three Overture
+  datasets in downtown Seattle spend about 4 s in one frame ("What completing features costs" in
+  `vector-tiles.md`). Matching wants a time limit for each frame. Also: review the place category
+  table (a first pass by Claude), access and oneway, street addresses, a limit on `matches()`.
+- **Next, on `cel_filters`** (branched from this one): filters written as formulas, so users can
+  write their own. Evaluated and measured, not built (section 7 of `design/filter-system.md`, on
+  that branch).
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers, before the multiselection design

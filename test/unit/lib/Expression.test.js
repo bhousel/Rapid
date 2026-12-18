@@ -163,6 +163,31 @@ describe('Expression', () => {
         ['true', []]
       ]);
     });
+
+    it('gives each part with its own brackets, so that it can be parsed by itself', () => {
+      const parts = text => new Rapid.Expression(text, { maps: MAPS }).conjuncts().map(part => part.text);
+      assert.deepEqual(parts('tags.a == "x" && !(candidate.b == "y")'), ['tags.a == "x"', '!(candidate.b == "y")']);
+      assert.deepEqual(parts('((tags.a) || (tags.b)) && !(!(candidate.c))'), ['(tags.a) || (tags.b)', '!(!(candidate.c))']);
+      assert.deepEqual(parts('(tags.a).size() > 1 && (tags.b) in [(candidate.c)]'), ['(tags.a).size() > 1', '(tags.b) in [(candidate.c)]']);
+      assert.deepEqual(parts('tags.a == ")" && !("(" == candidate.b)'), ['tags.a == ")"', '!("(" == candidate.b)']);
+      assert.deepEqual(parts('!( tags.a == "x" // why\n ) && candidate.b'), ['!( tags.a == "x" // why\n )', 'candidate.b']);
+
+      for (const text of parts('tags.a == "x" && !(candidate.b in ["y", "z"]) && (!has(candidate.c) || (candidate.c) != "no")')) {
+        assert.isNull(new Rapid.Expression(text, { maps: MAPS }).error, text);
+      }
+    });
+  });
+
+
+  describe('renameLookups', () => {
+    it('renames a table where an expression looks up in it by name', () => {
+      const rename = text => Rapid.Expression.renameLookups(text, 'old', 'new_name');
+      assert.strictEqual(rename('lookup("old", source.a)'), 'lookup("new_name", source.a)');
+      assert.strictEqual(rename('lookup( \'old\' , source.a, lookup("old", source.b, {"k": "old"}))'), 'lookup( "new_name" , source.a, lookup("new_name", source.b, {"k": "old"}))');
+      assert.strictEqual(rename('lookup("older", source.old) // lookup("old", x)'), 'lookup("older", source.old) // lookup("old", x)', 'another table, a field, a comment');
+      assert.strictEqual(rename('{"old": source.lookup, "v": "lookup(\\"old\\")"}'), '{"old": source.lookup, "v": "lookup(\\"old\\")"}', 'a key, and a string');
+      assert.strictEqual(rename('lookup("old", source.a'), 'lookup("new_name", source.a', 'a rule that isn\'t finished');
+    });
   });
 
 

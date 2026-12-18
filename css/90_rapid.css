@@ -689,8 +689,13 @@ button.rapid-inspector-close svg {
 .rapid-row-actions .rapid-row-action.unused {
   visibility: hidden;
 }
+/* (one that can't be used now is still there, and its title says why) */
+.rapid-row-actions .rapid-row-action.blocked {
+  opacity: .35;
+  cursor: not-allowed;
+}
 @media (hover: hover) {
-  .rapid-row-actions:not(.disabled) .rapid-row-action:hover {
+  .rapid-row-actions:not(.disabled) .rapid-row-action:not(.blocked):hover {
     background: #8885;
   }
 }
@@ -1224,7 +1229,8 @@ img.dataset-thumbnail.inverted {
   padding: 2px 8px;
   font-size: 12px;
 }
-.modal.rapid-modal.modal-dataset-settings .field-input.invalid {
+.modal.rapid-modal.modal-dataset-settings .field-input.invalid,
+.modal.rapid-modal.modal-transform-table .field-input.invalid {
   outline: 2px solid #e06e5f;
   outline-offset: -2px;
 }
@@ -2008,6 +2014,10 @@ img.dataset-thumbnail.inverted {
 .modal.rapid-modal .tables-row td.tables-id {
   font-family: monospace;
 }
+/* (a long name of a dataset wraps, so the row's buttons stay in view) */
+.modal.rapid-modal .tables-row td.tables-used {
+  overflow-wrap: anywhere;
+}
 .modal.rapid-modal .tables-row td.tables-values.missing {
   color: #f0b34a;
   font-style: italic;
@@ -2636,6 +2646,14 @@ img.dataset-thumbnail.inverted {
 }
 .modal-transform-table .transform-lookup-about.step-note {
   margin-top: 8px;
+}
+.modal-transform-table .table-name-note {
+  display: block;
+  margin-top: 4px;
+  color: #e8a197;
+}
+.modal-transform-table .table-name-note.hide {
+  display: none;
 }
 
 /* set the delete button apart from neighbor buttons */

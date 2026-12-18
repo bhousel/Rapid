@@ -215,9 +215,20 @@ doesn't. A line that isn't a tag is outlined in red, kept as typed, and OK waits
 If another dataset uses the table too, the step says so: a change to it changes that dataset too.
 A table that the rows name and that doesn't exist yet says so, and adding a value makes it.
 
-Not done yet: Rapid's own tables in asset files (for Overture's categories, step 6), taking the
-tables along when a dataset is exported (export isn't built yet), renaming and deleting a table, and
-a default for the values a table doesn't have.
+Since then: Rapid's own tables in asset files, and a default for the values a table doesn't have
+(both in step 6), and deleting one of the user's tables, from the list.
+
+**Renaming a saved table** (Dec 18). A table of the user's can be renamed in its editor, not only
+one that's new. The rules that look up in it are renamed with it (`Expression.renameLookups`): this
+dataset's as the name is typed, and on OK the rules of the user's other datasets that use it
+(`RapidSystem.renameTableAsync`, which saves the table under its new ID and deletes the old one). A
+dataset that a service or an asset file provides keeps its own mapping, and Rapid's own tables keep
+their names, since those mappings look up in them. A name that can't be one (a space, or a name
+another table has) stays as typed, with why. **A table that another dataset uses can't be deleted**
+from the list: its button is dimmed, and its title names the datasets.
+
+Not done yet: taking the tables along when a dataset is exported (export isn't built yet), copying
+a table, and filling one from a spreadsheet.
 
 **Step 3** (Dec 10): conflation's conditions are CEL. A side of a rule has a `when`, like
 `highway in path_highway_values && foot != "no"`, in place of its `PropMatcher` conditions (`props`).
@@ -238,8 +249,11 @@ See "A side's condition is CEL" in `conflation-system.md`.
   `building != null && building != "no"`.
 - **`PropMatcher` stays** for the rulesets and the style selectors, which may move later.
 
-Not done yet: friendlier ways to say "present" (`building != null && building != "no"` is long for
-the most common condition), and a field list for conditions as the Transform step has.
+Since Dec 14, `has(tags.building)` says "present" (there, and not `null`), so the condition can be
+`has(tags.building) && tags.building != "no"`. `has()` takes a path only, as in CEL: a key that
+can't be in a path is still `tags["addr:street"] != null`, and `has(tags["addr:street"])` fails
+when it's evaluated, not when it's parsed (not fixed). The default rules and the conditions made
+from old rules (`PropMatcher.toCEL`) still say `!= null`, which works for every key.
 
 **Step 4** (Dec 11): CEL rows in Clean, to leave features out (`CleanSettings.leaveOut`). See "Clean"
 in [`dataset-flow.md`](dataset-flow.md).
@@ -318,9 +332,15 @@ out) in 270 ms, 26,805 buildings in 460 ms, 19,161 road pieces in 850 ms. 3,484 
 `height=17.2`, `building:levels=4`, `name=The Pacific Apartments`, and a piece of a sidewalk
 `highway=footway`, `footway=sidewalk`, `surface=paved`.
 
+**Matched against OSM by default** (Dec 18, Bryan): Overture's three datasets have `conflated: true`,
+with the default rules, so what's mapped already isn't offered. A dataset whose settings the user
+saved before keeps what was saved. What it finds, and what it costs, in downtown Seattle is under
+"What completing features costs" in [`vector-tiles.md`](vector-tiles.md): most buildings and
+nearly all roads are mapped already, few places match, and with all three on the matching takes
+long enough in one frame to freeze the page.
+
 Not done yet: access and oneway (Overture's `access_restrictions`, with conditions), street
-addresses, review of the category table, and conflation on by default for Overture (its rules are
-the defaults, and it's off, as for any dataset that a service provides).
+addresses, and review of the category table.
 
 **Step 7** (Dec 12): one way to read values, in every step. Bryan asked for the source fields in a map,
 so a formula reads `source.Name`, and the copy rule could be plain CEL. A formula reads **named maps**,

@@ -348,6 +348,9 @@ describe('ConflationSystem', () => {
       assert.strictEqual(status('candidate.highway in major_highway_values'), 'unmatched', 'the schema\'s lists');
       assert.strictEqual(status('tags.highway =='), 'unmatched', 'can\'t be parsed');
       assert.strictEqual(status('highway == "footway"'), 'unmatched', 'a name by itself is nothing');
+      assert.strictEqual(status('tags.highway == "footway" && !(candidate.highway == "cycleway")'), 'matched', 'a part in brackets');
+      assert.strictEqual(status('!(tags.highway in ["path", "cycleway"]) && ((candidate.footway) == "sidewalk" || (candidate.foot) == "yes")'), 'matched');
+      assert.strictEqual(status('tags.highway == "footway" && !(candidate.highway == "footway")'), 'unmatched');
       assert.strictEqual(status(''), 'matched', 'none: any tags');
     });
 
@@ -375,6 +378,15 @@ describe('ConflationSystem', () => {
         { text: 'candidate.surface == "paved"', holds: false }
       ]);
       assert.isNull(result.error);
+
+      const bracketed = conflation.testRule('tags.highway == "footway" && !(candidate.highway == "cycleway")',
+        { tags: { highway: 'footway' }, fields: {}, geometry: 'line' }, { tags: { highway: 'footway' }, geometry: 'line' });
+      assert.isTrue(bracketed.holds);
+      assert.deepEqual(bracketed.parts, [
+        { text: 'tags.highway == "footway"', holds: true },
+        { text: '!(candidate.highway == "cycleway")', holds: true }
+      ]);
+      assert.isNull(bracketed.error);
       assert.match(conflation.testRule('tags.highway ==', { tags: {}, fields: {}, geometry: 'line' }, { tags: {}, geometry: 'line' }).error, /./);
     });
 

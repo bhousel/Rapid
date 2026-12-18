@@ -210,6 +210,25 @@ export class RapidDataDictionary {
 
 
   /**
+   * Renames a lookup table in the rows that look up in it: `lookup("old", …)` becomes `lookup("new", …)`.
+   * @param  oldID - The table's ID
+   * @param  newID - Its new ID
+   * @return `true` if a row changed
+   */
+  public renameTable(oldID: TableID, newID: TableID): boolean {
+    let changed = false;
+    for (const row of this.transforms) {
+      if (!row.value) continue;
+      const value = Expression.renameLookups(row.value, oldID, newID);
+      if (value === row.value) continue;
+      row.value = value;
+      changed = true;
+    }
+    return changed;
+  }
+
+
+  /**
    * Returns the keys of the tags that a row can give, as it's written: the quoted keys of its maps,
    * and the keys of the lookup tables whose tags it gives. (A row that copies gives none by name.)
    * @param  row - The row

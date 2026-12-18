@@ -943,6 +943,33 @@ export class RapidSystem extends AbstractSystem {
 
 
   /**
+   * Renames one of the user's lookup tables: it's saved under its new ID, and the one under its
+   * old ID is deleted (if Rapid has its own of that ID, it takes its place again). The rules of
+   * the user's datasets that look up in it are renamed too, so they keep the tags they gave.
+   * (A dataset from a service or an asset file has its own data mapping, which stays as it is.)
+   * Nothing happens if the table isn't one of the user's, or another table has the new ID.
+   * @param  oldID - The table's ID
+   * @param  newID - Its new ID
+   * @return Promise resolved when the table and the datasets have been written
+   */
+  public renameTableAsync(oldID: TableID, newID: TableID): Promise<void> {
+    const table = this._userTables.get(oldID);
+    if (!table || !newID || newID === oldID || this.tables.has(newID)) return Promise.resolve();
+
+    const renamed: RapidDataset[] = [];
+    for (const ds of this.catalog.values()) {
+      if (ds.custom && ds.dictionary?.renameTable(oldID, newID)) renamed.push(ds);
+    }
+
+    return Promise.all([
+      this.saveTableAsync(new RapidLookupTable(newID, table.rows)),
+      this.deleteTableAsync(oldID),
+      ...renamed.map(ds => this.saveDatasetSettings(ds))
+    ]).then(() => {});
+  }
+
+
+  /**
    * Reads the user's lookup tables from the `DatabaseSystem` `tables` store.
    * Without `DatabaseSystem` there are none to read. Errors are logged; the tables just won't appear.
    * @return Promise resolved when the tables have been read
