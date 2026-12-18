@@ -68,3 +68,17 @@ How to measure frames, memory and garbage without fooling yourself. See also "Me
   reload the two in turn (Dec 4, the Surface: four each). Throw out the first runs of a device that has
   just woken: one froze for 24 s and one took 18 s to start, and neither happened again. Remove
   `dist/before/` and the worktree afterwards.
+- **Check which tab a script attached to.** The debug Chrome can hold a deployed Rapid too (TDEI's
+  dev site). `bun run cdp` used to take the first tab whose url had `index.html`, and on Dec 18 a
+  snippet meant for the local build turned Overture datasets on and off in the developer's tab on
+  the dev site. `cdp`, `measure` and `accept-chain` now take only the tab from this computer's
+  server (`findRapidTab()` in `scripts/rapid_tab.ts`); a throwaway script should use it too.
+- **A tape is written only by `tape.save()`** (`scripts/tape.ts`). A script that records and never
+  saves sends every run to the live API: about 310 map requests went out on Dec 18 before it showed.
+  Print `tape.replayed` and `tape.recorded` at the end of each run.
+- **When work moves out of the frame, count the passes and the total too.** Matching between ticks
+  (Dec 18, `ConflationSystem.resultSoon`) cut the most work in one tick from 3.6 s to 20 ms, and the
+  total matching by a quarter. But the Rapid layer made 58 passes instead of 27, and with the CPU
+  slowed to a quarter, 253 instead of 31: more ticks over 100 ms, because a pass there takes that
+  long by itself. Chrome's CPU throttle (`Emulation.setCPUThrottlingRate` over CDP) shows that kind
+  of shift on the M4, as a stand-in for a weak laptop, not a measurement of one.

@@ -1,10 +1,12 @@
 import { chromium } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { styleText } from 'node:util';
+import { findRapidTab, noRapidTabMessage } from './rapid_tab.ts';
 
 //
 // Drives the Rapid tab in a Chrome that was started with remote debugging (`bun run start:chrome`).
-// It attaches to the running browser, so it sees exactly what the developer sees.
+// It attaches to the running browser, so it sees exactly what the developer sees. The tab is the one
+// with Rapid from this computer's server, and no other (see `scripts/rapid_tab.ts`).
 //
 //   bun run cdp shot <out.png>        Screenshot the Rapid tab
 //   bun run cdp eval <file.js>        Run a snippet in the page and print what it returns (as JSON)
@@ -27,9 +29,9 @@ const browser = await chromium.connectOverCDP(cdpURL).catch(() => {
 });
 
 const pages = browser.contexts().flatMap(c => c.pages());
-const page = pages.find(p => p.url().includes('index-dev.html') || p.url().includes('index.html')) ?? pages[0];
+const page = findRapidTab(pages);
 if (!page) {
-  console.error(styleText('redBright', 'No open tab found.'));
+  console.error(styleText('redBright', noRapidTabMessage(pages)));
   process.exit(1);
 }
 

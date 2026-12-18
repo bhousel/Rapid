@@ -193,8 +193,9 @@ of data notes the tiles it's missing, and asks `OsmService` for them (`_loadMiss
 operations' "not downloaded" checks do. `OsmService` keeps a wanted list: it loads those tiles after
 the view's own, four at a time, nearest the view first, retries one that fails after a while, and
 doesn't abort them when the view moves (`loadTileAtLoc`). A tile on the list that nothing asks for
-again in 30 s is dropped, so `getResult` asks again about once a second while it's drawing an
-untested feature; that way a feature's tiles get loaded even when nothing else is merging.
+again in 30 s is dropped, so a cached result asks again about once a second while it's asked for
+(`_stillHolds`, from `getResult` or `resultSoon`) and still untested; that way a feature's tiles
+get loaded even when nothing else is merging.
 - Only while OSM data loads for the view (`Context.canLoadOsmData`, z15 and in).
 - A feature that needs more tiles than the list holds (`OsmService.maxWantedTiles`, 50, a line of
   20 km or so) asks for none, and is tested once the user has looked along it. Of the 1,939
