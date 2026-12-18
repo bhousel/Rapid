@@ -10,7 +10,7 @@ import type { SourceFieldsOptions } from './UiRapidSourceFields.ts';
 /**
  * The steps of a dataset's data flow that the user sets up, in order (see `design/dataset-flow.md`):
  * - `source` - where the dataset comes from, and what it's called
- * - `clean` - fix what's wrong with the features' shapes as they're loaded, and leave out what's too small
+ * - `clean` - fix what's wrong with the features' shapes as they're loaded, exclude what's too small or what a rule says, and split lines
  * - `transform` - turn the dataset's attributes into OSM tags
  * - `match` - compare each feature with the map, to tell what's new from what's already mapped
  * - `filter` - choose which features are shown

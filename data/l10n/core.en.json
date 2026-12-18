@@ -1806,7 +1806,7 @@
         "functions": {
           "formula_clean": {
             "title": "Formula",
-            "description": "A condition of the Clean step says whether to leave a feature out: a formula that gives `true` or `false`. The feature is left out only when the formula gives `true`. If it fails for a feature, or gives anything else, the feature is kept.",
+            "description": "An exclude rule of the Clean step says whether to exclude a feature: a formula that gives `true` or `false`. The feature is excluded only when the formula gives `true`. If it fails for a feature, or gives anything else, the feature is kept.",
             "signatures": "`condition -> bool`",
             "examples": "`double(source.confidence) < 0.7`\n`source.operating_status == \"permanently_closed\"`"
           },
@@ -1883,15 +1883,18 @@
         "heading": "Clean",
         "about": "Fix issues with the data before anything else sees it. Changing these settings loads the data again. What you have already accepted or ignored is kept.",
         "locked": "This step is not available because this dataset is provided by {name}. Rapid only cleans data that it loads from a file or a URL.",
-        "tiles": "This dataset comes in tiles, so only leaving features out and cutting lines apply: the shapes in tiles are cut at the tiles' edges, so they aren't cleaned.",
         "summary": {
           "unavailable": "Not available",
           "off": "Off",
           "merge": "Merges points",
-          "leave_out": "Drops small ones",
-          "drops": "Drops some",
-          "cuts": "Cuts lines",
-          "both": "Merges, drops"
+          "excludes_small": "Excludes small ones",
+          "excludes": "Excludes some",
+          "splits": "Splits lines",
+          "both": "Merges, excludes"
+        },
+        "geometry": {
+          "heading": "Geometry Cleanups",
+          "tiles": "This dataset comes in tiles, which cut its shapes at the tiles' edges, so its shapes aren't cleaned."
         },
         "fields": {
           "merge": {
@@ -1907,31 +1910,34 @@
             "help": "Leave it empty or 0 to keep every area."
           }
         },
-        "leave_out": {
-          "label": "Leave out features where",
-          "placeholder": "A condition, like source.status == \"retired\"",
-          "add": "Add a new condition",
+        "exclude": {
+          "heading": "Exclude Rules",
+          "about": "A feature is excluded if any of these rules is true for its source fields, such as double(source.confidence) < 0.7 or source.operating_status == \"permanently_closed\". A field the feature doesn't have is null. The count is of the features loaded now: a feature that a rule excluded already isn't loaded.",
+          "none": "There are no exclude rules.",
+          "placeholder": "A rule, like source.status == \"retired\"",
+          "add": "Add a new exclude rule",
+          "remove_all": "Remove all exclude rules",
           "count": "{n} of {total}",
           "fields": {
             "count": {
-              "label": "Leaves Out"
+              "label": "Excludes"
             }
           },
           "rule": {
-            "heading": "Condition {order}",
-            "heading_new": "A New Condition",
-            "leaves_out": "Left out: the condition is true for this feature.",
-            "keeps": "Kept: the condition is false for this feature.",
-            "fails": "Kept: the condition fails for this feature ({error}).",
+            "heading": "Exclude Rule {order}",
+            "heading_new": "A New Exclude Rule",
+            "excluded": "Excluded: the rule is true for this feature.",
+            "kept": "Kept: the rule is false for this feature.",
+            "fails": "Kept: the rule fails for this feature ({error}).",
             "not_boolean": "Kept: the formula gives something other than true or false."
-          },
-          "help": "A feature is left out if any of these is true for its source fields, such as double(source.confidence) < 0.7 or source.operating_status == \"permanently_closed\". They're formulas, like the Transform step's rules: source holds the feature's fields, and a field the feature doesn't have is null. The count is of the features loaded now: a feature that a condition left out already isn't loaded."
+          }
         },
-        "cut_at": {
-          "label": "Cut lines at the stretches of",
+        "split": {
+          "heading": "Line Splitting",
+          "about": "Some data gives values for stretches of a line, as fractions of its length, like Overture's subclass_rules: [{\"value\": \"sidewalk\", \"between\": [0, 0.1]}, ...]. A line is split where the stretches of these fields start and end, and each piece keeps only the values for its stretch, so the Transform step can read them like source.subclass_rules[0].value. A line from tiles is split once all of its tiles are loaded.",
+          "label": "Split lines at the stretches of",
           "placeholder": "Fields, separated by commas",
-          "found": "Fields in the loaded data that have values for stretches of a line:",
-          "help": "Some data gives a value for a stretch of a line, as a fraction of its length, like Overture's subclass_rules: [{\"value\": \"sidewalk\", \"between\": [0, 0.1]}, {\"value\": \"crosswalk\", \"between\": [0.1, 0.9]}, ...]. A line is cut where the stretches of these fields start and end, and each piece keeps only the values for its stretch, without between, so the Transform step can read them like source.subclass_rules[0].value. A line from tiles is cut once all of its tiles are loaded."
+          "found": "Fields in the loaded data that have values for stretches of a line:"
         }
       },
       "transform": {

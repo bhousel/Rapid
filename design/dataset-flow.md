@@ -286,6 +286,28 @@ Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`)
 - **Later, maybe:** points that repeat (the same address twice), lines that double back on themselves,
   and rings that cross themselves.
 
+**The screen** (Dec 18 2026, Bryan's design) is three cards side by side, like the Transform step's,
+in the order the step does them:
+- **Geometry Cleanups:** the three numbers above. For a dataset from tiles they're locked, with a
+  note in the card that says why.
+- **Exclude Rules:** the conditions (`leaveOut`), in a table like the Transform step's rules: the
+  fields each reads, its f(x), and how many of the loaded features it excludes, with links to add
+  one or remove them all. The formula editor's test says whether the feature shown is excluded, and
+  whether each part of the rule (its top-level `&&`s) holds, in green or red with ✓ and ✗, as the
+  Match step's does.
+- **Line Splitting:** the fields to split lines at (`cutAt`), and the fields of the loaded data
+  that have stretches, which a click adds.
+
+The screen says "exclude", not "leave out" or "filter" (Bryan: the Filter step, after matching, is
+the one that filters). The settings keep their names (`leaveOut`, `cutAt`), since they're saved.
+"Split" on the screen is "cut" in the code (`cleanCutByStretch`); conflation's "cut" is something
+else, at a change of status along a line.
+
+**Open:** Line Splitting may only matter to Overture's roads (no other source with values for
+stretches of a line is known). It could become a checkbox, "split lines where their values change
+along them", for every such field that the data has, or a table of formulas that say where to
+split. Left as a list of fields for now.
+
 ## Join is a stage of its own
 
 Matching and joining ask different questions:

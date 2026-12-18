@@ -116,7 +116,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Source/);
   await expect(flow.getByRole('tab', { name: /Transform/ })).toContainText('2 rules');
   await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('Off');
-  await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges, drops');
+  await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges, excludes');
   const panel = settings.getByRole('tabpanel');
   await expect(panel.getByRole('heading', { name: 'Source', exact: true })).toBeVisible();
 
@@ -150,24 +150,24 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   });
   expect(scrolls).toEqual({ panel: true, contentFits: true });
 
-  // Clean: leave out lines shorter than half a meter. Its box says what it does as it's typed in.
+  // Clean: exclude lines shorter than half a meter. Its box says what it does as it's typed in.
   await flow.getByRole('tab', { name: /Clean/ }).click();
   await expect(panel.getByRole('heading', { name: 'Clean', exact: true })).toBeVisible();
   await panel.getByLabel('Merge points closer than').fill('');
-  await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Drops small ones');
+  await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Excludes small ones');
   await panel.getByLabel('Merge points closer than').fill('0.1');
   await panel.getByLabel('Exclude lines shorter than').fill('0.5');
-  await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges, drops');
+  await expect(flow.getByRole('tab', { name: /Clean/ })).toContainText('Merges, excludes');
 
-  // ..and leave out the steps: a condition in CEL, written in the rule editor, which says how many
-  // of the loaded features it would
-  await panel.getByRole('link', { name: 'Add a new condition' }).click();
+  // ..and exclude the steps: an exclude rule in CEL, written in the formula editor, which says how
+  // many of the loaded features it would
+  await panel.getByRole('link', { name: 'Add a new exclude rule' }).click();
   const conditionEditor = page.locator('.modal-transform-rule');
   await conditionEditor.locator('.rule-expression').fill('source.highway == "steps"');
   await conditionEditor.getByRole('button', { name: 'OK' }).click();
   await expect(conditionEditor).toHaveCount(0);
-  await expect(panel.locator('.leaveout-row .transform-sources')).toHaveText('highway');
-  await expect(panel.locator('.leaveout-count')).toHaveText('0 of 1');
+  await expect(panel.locator('.exclude-row .transform-sources')).toHaveText('highway');
+  await expect(panel.locator('.exclude-count')).toHaveText('0 of 1');
 
   // Match: turn matching on. Its box, and the boxes after it, say so.
   await flow.getByRole('tab', { name: /Match/ }).click();

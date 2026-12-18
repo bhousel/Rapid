@@ -13,8 +13,8 @@ import type { RapidDataDictionary, RapidDataTransform, RapidTransformResult } fr
 /** What the editor shows: the rule, and what to try it on */
 export interface RuleEditorOptions extends FormulaEditorOptions {
   /**
-   * Parses the f(x), and applies the rule, as the dataset's mapping does. `null` for a condition of
-   * the Clean step that leaves features out, which is parsed and tried as that step does (see `cleanLeavesOut`).
+   * Parses the f(x), and applies the rule, as the dataset's mapping does. `null` for an exclude rule
+   * of the Clean step, which is parsed and tried as that step does (see `cleanLeavesOut`).
    */
   dict: RapidDataDictionary | null;
   /** The features that the rule is tried on */
@@ -34,8 +34,9 @@ export interface RuleEditorOptions extends FormulaEditorOptions {
  * it shows them, with the values of one feature (a click puts a field in the formula); on the
  * right, the formula, and the tags it gives that feature. See `UiRapidDatasetTransform`.
  *
- * It also edits a condition of the Clean step that leaves features out (see `UiRapidDatasetClean`):
- * then the test says whether the feature is left out.
+ * It also edits an exclude rule of the Clean step (see `UiRapidDatasetClean`): then the test says
+ * whether the feature is excluded, and whether each part of the rule holds, as the Match step's
+ * editor does.
  *
  * Events available:
  * - `save`:    Fires when the user presses OK, with the rule's f(x)
@@ -142,7 +143,7 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
 
 
   /**
-   * Parses an f(x): a transform rule's by the dataset's mapping, and a condition as the Clean step does.
+   * Parses an f(x): a transform rule's by the dataset's mapping, and an exclude rule as the Clean step does.
    * @param  value - The f(x)
    * @return The expression
    */
@@ -153,9 +154,10 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
 
 
   /**
-   * Tries the f(x) on the feature shown: a rule gives tags, and a condition leaves a feature out
-   * when it's true (a condition that fails for a feature, or gives something other than `true`,
-   * keeps it, as `cleanLeavesOut` does).
+   * Tries the f(x) on the feature shown: a transform rule gives tags, and an exclude rule excludes
+   * a feature when it's true (one that fails for a feature, or gives something other than `true`,
+   * keeps it, as `cleanLeavesOut` does). An exclude rule's parts (its top-level `&&`s) are tried
+   * one by one too, so the editor can say which of them holds.
    * @param  expr - The f(x), parsed (without an error)
    * @return What it gives the feature shown, or `null` with no feature to try it on
    */
@@ -169,22 +171,34 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
     const sample = features[options.sampleIndex];
     if (!sample) return null;
 
-    // A condition of the Clean step
+    // An exclude rule of the Clean step
     if (!dict) {
-      const prefix = 'rapid_dataset_settings.clean.leave_out.rule';  // prefix for text strings
+      const prefix = 'rapid_dataset_settings.clean.exclude.rule';  // prefix for text strings
+      const values = { source: sample.properties };
+      const parts = expr.conjuncts().map(part => {
+        let holds = false;
+        try {
+          holds = new Expression(part.text).evaluate(values) === true;
+        } catch {
+          holds = false;   // (it fails for this feature)
+        }
+        return { text: part.text, holds: holds };
+      });
+      const shown = (parts.length > 1) ? parts : [];
+
       let result: unknown;
       try {
-        result = expr.evaluate({ source: sample.properties });
+        result = expr.evaluate(values);
       } catch (err) {
         const error = (err instanceof Error) ? err.message.split('\n')[0] : String(err);
-        return { text: l10n.t(`${prefix}.fails`, { error: error }), status: 'error' };
+        return { text: l10n.t(`${prefix}.fails`, { error: error }), status: 'error', parts: shown };
       }
       if (result === true) {
-        return { text: l10n.t(`${prefix}.leaves_out`), status: 'value' };
+        return { text: l10n.t(`${prefix}.excluded`), status: 'holds', parts: shown };
       } else if (result === false || result === null) {
-        return { text: l10n.t(`${prefix}.keeps`), status: 'nothing' };
+        return { text: l10n.t(`${prefix}.kept`), status: 'fails', parts: shown };
       } else {
-        return { text: l10n.t(`${prefix}.not_boolean`), status: 'error' };
+        return { text: l10n.t(`${prefix}.not_boolean`), status: 'error', parts: shown };
       }
     }
 
@@ -216,12 +230,12 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
   protected _placeholder(): string {
     const context = this.context;
     const l10n = context.systems.l10n!;
-    return l10n.t(this._options?.dict ? 'rapid_dataset_settings.transform.fields.value.placeholder' : 'rapid_dataset_settings.clean.leave_out.placeholder');
+    return l10n.t(this._options?.dict ? 'rapid_dataset_settings.transform.fields.value.placeholder' : 'rapid_dataset_settings.clean.exclude.placeholder');
   }
 
 
   /**
-   * @return The step whose formula it is: Transform for a rule, Clean for a condition
+   * @return The step whose formula it is: Transform for a transform rule, Clean for an exclude rule
    */
   protected _step(): FormulaStep {
     return this._options?.dict ? 'transform' : 'clean';

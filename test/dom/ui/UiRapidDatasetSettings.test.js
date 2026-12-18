@@ -469,7 +469,7 @@ describe('UiRapidDatasetSettings', () => {
       assert.isTrue($container.select('.row-minarea input').classed('invalid'));
     });
 
-    it('takes conditions that leave features out, and says how many of the loaded features each would', () => {
+    it('takes rules that exclude features, and says how many of the loaded features each would', () => {
       const ds = dataset({ spatialID: 'test', clean: { mergeMeters: 0, minLineMeters: 0, minAreaMeters: 0, leaveOut: ['source.status == "retired"'] } });
       context.systems.spatial = { getAllItems: () => [{ properties: { status: 'retired' } }, { properties: { status: 'active' } }, { properties: {} }] };
       try {
@@ -477,22 +477,22 @@ describe('UiRapidDatasetSettings', () => {
         Clean.on('change', () => $container.call(Clean.render));
         $container.call(Clean.render);
         assert.isFalse(Clean.status().isOff);
-        assert.match(Clean.status().summary, /drops/);
-        assert.strictEqual($container.selectAll('.leaveout-row').size(), 1);
-        assert.strictEqual($container.select('.leaveout-row .transform-sources').text(), 'status', 'the fields it reads');
-        assert.match($container.select('.leaveout-count').text(), /leave_out\.count/);
-        assert.match($container.select('.leaveout-fx').attr('aria-label'), /rules\.edit_formula/);
-        assert.match($container.select('.leaveout-fx').attr('title'), /rules\.edit_formula/);
+        assert.match(Clean.status().summary, /excludes/);
+        assert.strictEqual($container.selectAll('.exclude-row').size(), 1);
+        assert.strictEqual($container.select('.exclude-row .transform-sources').text(), 'status', 'the fields it reads');
+        assert.match($container.select('.exclude-count').text(), /exclude\.count/);
+        assert.match($container.select('.exclude-fx').attr('aria-label'), /rules\.edit_formula/);
+        assert.match($container.select('.exclude-fx').attr('title'), /rules\.edit_formula/);
 
-        // A condition is written in the rule editor, which says whether it leaves out the feature shown
-        click($container, '.leaveout-row .leaveout-fx');
+        // A rule is written in the formula editor, which says whether it excludes the feature shown
+        click($container, '.exclude-row .exclude-fx');
         assert.isTrue(Clean.RuleEditor.isShown);
         assert.strictEqual($editor().select('.rule-expression').property('value'), 'source.status == "retired"');
-        assert.match($editor().select('.rule-result').text(), /leave_out\.rule\.leaves_out/);
+        assert.match($editor().select('.rule-result').text(), /exclude\.rule\.excluded/);
         click($editor(), '.cancel-button');
         assert.isFalse(Clean.RuleEditor.isShown);
 
-        click($container, '.leaveout-add');
+        click($container, '.exclude-add');
         assert.isTrue(Clean.RuleEditor.isShown);
         const textarea = $editor().select('.rule-expression').node();
         textarea.value = 'source.status ==';
@@ -501,29 +501,73 @@ describe('UiRapidDatasetSettings', () => {
         assert.isFalse($editor().select('.rule-error').classed('hide'));
         write('source.status ==');
         assert.isFalse(Clean.check().isOk);
-        assert.isTrue($container.selectAll('.leaveout-fx').nodes()[1].classList.contains('invalid'));
+        assert.isTrue($container.selectAll('.exclude-fx').nodes()[1].classList.contains('invalid'));
 
-        click(d3.select($container.selectAll('.leaveout-row').nodes()[1]), '.leaveout-fx');
+        click(d3.select($container.selectAll('.exclude-row').nodes()[1]), '.exclude-fx');
         write('status == "active"');
         assert.isFalse(Clean.check().isOk, 'a field by itself is nothing');
 
-        click(d3.select($container.selectAll('.leaveout-row').nodes()[1]), '.leaveout-fx');
+        click(d3.select($container.selectAll('.exclude-row').nodes()[1]), '.exclude-fx');
         const again = $editor().select('.rule-expression').node();
         again.value = 'source.status == "active"';
         again.dispatchEvent(new Event('input'));
-        assert.match($editor().select('.rule-result').text(), /leave_out\.rule\.keeps/, 'the first feature is kept');
+        assert.match($editor().select('.rule-result').text(), /exclude\.rule\.kept/, 'the first feature is kept');
         write(' source.status == "active" ');
-        assert.isFalse($container.selectAll('.leaveout-fx').nodes()[1].classList.contains('invalid'));
+        assert.isFalse($container.selectAll('.exclude-fx').nodes()[1].classList.contains('invalid'));
         assert.deepEqual(Clean.check().clean.leaveOut, ['source.status == "retired"', 'source.status == "active"']);
 
-        click($container, '.leaveout-action-trash');
+        click($container, '.exclude-action-trash');
         assert.deepEqual(Clean.check().clean.leaveOut, ['source.status == "active"']);
       } finally {
         delete context.systems.spatial;
       }
     });
 
-    it('takes the fields to cut lines at, and offers those of the loaded data that have stretches', () => {
+    it('shows the three cards, and an exclude rule\'s parts, each tested, in the formula editor', () => {
+      const ds = dataset({ spatialID: 'test', clean: { mergeMeters: 0, minLineMeters: 0, minAreaMeters: 0, leaveOut: ['source.status == "retired" && source.kind == "road"'] } });
+      context.systems.spatial = { getAllItems: () => [{ properties: { status: 'retired', kind: 'path' } }] };
+      try {
+        const Clean = step(Rapid.UiRapidDatasetClean, ds);
+        Clean.on('change', () => $container.call(Clean.render));
+        $container.call(Clean.render);
+        assert.deepEqual($container.selectAll('.clean-card').nodes().map(node => node.classList[2]), ['clean-geometry', 'clean-exclude', 'clean-split']);
+        assert.deepEqual($container.selectAll('.clean-card .transform-column-heading').nodes().map(node => node.textContent),
+          ['geometry.heading', 'exclude.heading', 'split.heading'].map(key => `Missing en translation: rapid_dataset_settings.clean.${key}`));
+        assert.isTrue($container.select('.exclude-table').classed('transform-table'), 'styled as the Transform step\'s rules');
+        assert.isTrue($container.select('.exclude-none').classed('hide'));
+        assert.isFalse($container.select('.exclude-remove-all').classed('hide'));
+
+        click($container, '.exclude-fx');
+        const $result = $editor().select('.rule-result');
+        assert.isTrue($result.classed('fails'), 'red: the rule is false, so the feature is kept');
+        assert.match($result.text(), /exclude\.rule\.kept/);
+        assert.deepEqual($editor().selectAll('.rule-part').nodes().map(node => [node.className, node.textContent]), [
+          ['rule-part holds', '✓ source.status == "retired"'],
+          ['rule-part fails', '✗ source.kind == "road"']
+        ]);
+
+        const textarea = $editor().select('.rule-expression').node();
+        textarea.value = 'source.status == "retired"';
+        textarea.dispatchEvent(new Event('input'));
+        assert.isTrue($editor().select('.rule-result').classed('holds'), 'green: the feature is excluded');
+        assert.strictEqual($editor().selectAll('.rule-part').size(), 0, 'one part: nothing more to say');
+
+        textarea.value = 'int(source.status) > 2 && source.kind == "path"';
+        textarea.dispatchEvent(new Event('input'));
+        assert.isTrue($editor().select('.rule-result').classed('error'), 'it fails for this feature');
+        assert.deepEqual($editor().selectAll('.rule-part').nodes().map(node => node.className), ['rule-part fails', 'rule-part holds'], 'which part fails');
+        click($editor(), '.cancel-button');
+
+        click($container, '.exclude-remove-all');
+        assert.deepEqual(Clean.check().clean.leaveOut, []);
+        assert.isFalse($container.select('.exclude-none').classed('hide'));
+        assert.isTrue($container.select('.exclude-remove-all').classed('hide'));
+      } finally {
+        delete context.systems.spatial;
+      }
+    });
+
+    it('takes the fields to split lines at, and offers those of the loaded data that have stretches', () => {
       const ds = dataset({ spatialID: 'test' });
       const rules = JSON.stringify([{ value: 'sidewalk', between: [0, 0.5] }, { value: 'crosswalk', between: [0.5, 1] }]);
       context.systems.spatial = { getAllItems: () => [{ properties: { subclass_rules: rules, road_surface: '[{"value":"paved","between":[0,1]}]', name: 'x' } }] };
@@ -531,23 +575,23 @@ describe('UiRapidDatasetSettings', () => {
         const Clean = step(Rapid.UiRapidDatasetClean, ds);
         Clean.on('change', () => $container.call(Clean.render));
         $container.call(Clean.render);
-        assert.deepEqual($container.selectAll('.cutat-add').nodes().map(node => node.textContent), ['subclass_rules', 'road_surface']);
+        assert.deepEqual($container.selectAll('.split-add').nodes().map(node => node.textContent), ['subclass_rules', 'road_surface']);
 
-        $container.select('.cutat-add').node().dispatchEvent(new Event('click'));
+        $container.select('.split-add').node().dispatchEvent(new Event('click'));
         assert.deepEqual(Clean.check().clean.cutAt, ['subclass_rules']);
-        assert.deepEqual($container.selectAll('.cutat-add').nodes().map(node => node.textContent), ['road_surface']);
+        assert.deepEqual($container.selectAll('.split-add').nodes().map(node => node.textContent), ['road_surface']);
 
-        const input = $container.select('.cutat-fields').node();
+        const input = $container.select('.split-fields').node();
         input.value = ' subclass_rules ,, road_surface ';
         input.dispatchEvent(new Event('change'));
         assert.deepEqual(Clean.check().clean.cutAt, ['subclass_rules', 'road_surface']);
-        assert.isTrue($container.select('.cutat-found').classed('hide'));
+        assert.isTrue($container.select('.split-found').classed('hide'));
       } finally {
         delete context.systems.spatial;
       }
     });
 
-    it('only leaves features out for a dataset from a vector tile service', () => {
+    it('only excludes features and splits lines for a dataset from a vector tile service', () => {
       const services = context.services;
       context.services = { overture: { canLeaveOut: true } };
       try {
@@ -561,9 +605,9 @@ describe('UiRapidDatasetSettings', () => {
         assert.isTrue(Clean.status().isOff, 'the settings of shapes don\'t apply');
         assert.isFalse($container.select('.clean-tiles').classed('hide'));
         assert.isTrue($container.select('.row-merge input').property('disabled'));
-        assert.isFalse($container.select('.leaveout-add').empty());
+        assert.isFalse($container.select('.exclude-add').empty());
 
-        click($container, '.leaveout-add');
+        click($container, '.exclude-add');
         write('double(source.confidence) < 0.7');
         assert.deepEqual(Clean.check().clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: ['double(source.confidence) < 0.7'], cutAt: [] });
         assert.isFalse(Clean.status().isOff);

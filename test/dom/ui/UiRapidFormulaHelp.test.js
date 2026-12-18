@@ -121,7 +121,7 @@ describe('UiRapidFormulaHelp', () => {
     it('starts with the step\'s formula, and shows what a chosen item does', async () => {
       await render('clean');
       assert.strictEqual($container.select('.formula-help-item.selected').text(), 'Formula');
-      assert.match($container.select('.formula-help-description').text(), /leave a feature out/);
+      assert.match($container.select('.formula-help-description').text(), /exclude a feature/);
 
       choose('contains()');
       assert.strictEqual($container.select('.formula-help-item.selected').text(), 'contains()');

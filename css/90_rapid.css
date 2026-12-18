@@ -1523,36 +1523,45 @@ img.dataset-thumbnail.inverted {
 .modal-dataset-settings .dataset-step > .field-help + .step-help {
   margin-top: 22px;
 }
-/* a number to type: its label, the field, its unit, with what it does under them (the Clean step) */
-.modal-dataset-settings .dataset-step > .clean-row {
+/* The Clean step: three cards side by side, as the Transform step's (Geometry Cleanups, Exclude
+   Rules, Line Splitting), which wrap on a narrow screen */
+.modal-dataset-settings .clean-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.modal-dataset-settings .clean-card-about {
+  margin-bottom: 8px;
+}
+/* a number to type: its label, the field, its unit, with what it does under them */
+.modal-dataset-settings .clean-field + .clean-field {
+  margin-top: 14px;
+}
+.modal-dataset-settings .clean-row {
   display: flex;
   flex-flow: row nowrap;
   align-items: center;
-  margin-top: 16px;
 }
-.modal-dataset-settings .dataset-step > .clean-row:first-of-type {
-  margin-top: 4px;
-}
-.modal-dataset-settings .dataset-step > .clean-row .field-label {
-  flex: 0 0 220px;
+.modal-dataset-settings .clean-row .field-label {
+  flex: 0 1 220px;
   font-size: 14px;
 }
-.modal.rapid-modal.modal-dataset-settings .dataset-step > .clean-row .field-input {
+.modal.rapid-modal.modal-dataset-settings .clean-row .field-input {
   flex: 0 0 80px;
   width: 80px;
   margin: 0;
 }
-.modal-dataset-settings .dataset-step > .clean-row .clean-unit {
+.modal-dataset-settings .clean-row .clean-unit {
   margin-inline-start: 6px;
   color: #bbb;
 }
-.modal-dataset-settings .dataset-step > .clean-row.disabled .field-label,
-.modal-dataset-settings .dataset-step > .clean-row.disabled .clean-unit {
+.modal-dataset-settings .clean-row.disabled .field-label,
+.modal-dataset-settings .clean-row.disabled .clean-unit {
   color: #999;
 }
-.modal-dataset-settings .dataset-step > .clean-row + .field-help,
-.ideditor[dir='rtl'] .modal-dataset-settings .dataset-step > .clean-row + .field-help {
-  max-width: 760px;
+.modal-dataset-settings .clean-field .field-help,
+.ideditor[dir='rtl'] .modal-dataset-settings .clean-field .field-help {
   margin: 4px 0 0 0;
 }
 
@@ -2438,7 +2447,12 @@ img.dataset-thumbnail.inverted {
   min-height: 0;
   font-family: inherit;
 }
-/* whether a condition holds, and each of its parts */
+/* whether a condition holds, and each of its parts (a sentence, not a value: no room kept for lines) */
+.modal-formula-editor .rule-result.holds,
+.modal-formula-editor .rule-result.fails {
+  min-height: 0;
+  font-family: inherit;
+}
 .modal-formula-editor .rule-result.holds {
   border-color: #6fbf73;
   color: #a9e0ab;
@@ -2614,25 +2628,38 @@ img.dataset-thumbnail.inverted {
   background: #fff;
 }
 
-/* The conditions that leave features out, in the Clean step */
-.modal-dataset-settings .clean-leaveout,
-.modal-dataset-settings .clean-cutat {
-  margin-top: 16px;
+/* The Clean step's exclude rules, and the fields to split lines at */
+.modal-dataset-settings .exclude-none {
+  color: #999;
+  font-style: italic;
 }
-.modal-dataset-settings .clean-leaveout .field-help,
-.modal-dataset-settings .clean-cutat .field-help,
-.ideditor[dir='rtl'] .modal-dataset-settings .clean-leaveout .field-help,
-.ideditor[dir='rtl'] .modal-dataset-settings .clean-cutat .field-help {
-  max-width: 760px;
-  margin: 8px 0 0 0;
-}
-.modal-dataset-settings .leaveout-table {
-  max-width: 600px;
+.modal-dataset-settings .exclude-table {
   margin-top: 6px;
 }
-.modal.rapid-modal .leaveout-row td.leaveout-count {
+.modal.rapid-modal .exclude-row td.exclude-count {
   color: #999;
   white-space: nowrap;
+}
+.modal-dataset-settings .split-row .field-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+}
+.modal.rapid-modal.modal-dataset-settings .split-row .field-input {
+  width: 100%;
+  margin: 0;
+}
+.modal-dataset-settings .split-found {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: #bbb;
+  font-size: 12px;
+}
+.modal-dataset-settings .split-found span {
+  flex: 1 0 100%;
 }
 
 /* A lookup table's values and their tags, in its editor */

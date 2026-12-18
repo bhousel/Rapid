@@ -33,30 +33,34 @@ export interface CleanInfo {
 /**
  * `UiRapidDatasetClean` is the Clean step of the Dataset Settings screen: how the dataset's
  * features are cleaned as they're loaded, before they're transformed (`RapidDataset.clean`, see
- * `geoCleanFeature`). Points of a line or an area that are too close together are merged, and
- * lines and areas that are too small can be left out. So can features for which a condition on
- * their source fields is true, written in CEL like the Transform step's f(x) (`leaveOut`), in the
- * Transform step's rule editor. And a line can be cut where the values of fields for stretches of
- * it change (`cutAt`).
+ * `geoCleanFeature`). It has three cards:
+ * - **Geometry Cleanups:** points of a line or an area that are too close together are merged,
+ *   and lines and areas that are too small are excluded.
+ * - **Exclude Rules:** features for which a rule on their source fields is true are excluded
+ *   (`CleanSettings.leaveOut`). The rules are formulas, written in the Transform step's formula editor.
+ * - **Line Splitting:** a line is split where the values of fields for stretches of it change
+ *   (`CleanSettings.cutAt`).
+ *
+ * "Exclude", not "filter": the Filter step comes after matching.
  *
  * Data that Rapid loads itself, from a file or a URL, is cleaned. A dataset from a vector tile
- * service can only leave features out and cut lines: its tiles are cut up, so their shapes aren't
+ * service can only exclude features and split lines: its tiles are cut up, so their shapes aren't
  * cleaned. For a dataset from another service the step is locked.
  */
 export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
   /** Each setting as the user has typed it, by key: a number in its unit, or empty for 0 */
   protected _values: Record<CleanNumberKey, string>;
-  /** The conditions that leave features out, as the user has typed them */
-  protected _leaveOut: Array<{ uuid: string; text: string }>;
-  /** The fields to cut lines at, as the user has typed them (separated by commas) */
+  /** The exclude rules, as the user has typed them */
+  protected _exclude: Array<{ uuid: string; text: string }>;
+  /** The fields to split lines at, as the user has typed them (separated by commas) */
   protected _cutAt: string;
   /** Unique ID for field identifiers */
   protected _uuid: string;
-  /** Which of the loaded features the rule editor tests a condition on */
+  /** Which of the loaded features the formula editor tests an exclude rule on */
   protected _sampleIndex: number;
 
-  /** The editor of a condition, and the condition it's open for (`null` for a new one) */
+  /** The editor of an exclude rule, and the rule it's open for (`null` for a new one) */
   public RuleEditor: UiRapidTransformRuleEditor;
   protected _ruleUUID: string | null;
 
@@ -67,7 +71,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
   public constructor(context: Context) {
     super(context, 'clean');
     this._values = { mergeMeters: '', minLineMeters: '', minAreaMeters: '' };
-    this._leaveOut = [];
+    this._exclude = [];
     this._cutAt = '';
     this._uuid = crypto.randomUUID().slice(0, 8);
     this._sampleIndex = 0;
@@ -89,7 +93,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     for (const { key } of FIELDS) {
       this._values[key] = clean[key] ? String(clean[key]) : '';
     }
-    this._leaveOut = clean.leaveOut.map(text => ({ uuid: crypto.randomUUID().slice(0, 8), text: text }));
+    this._exclude = clean.leaveOut.map(text => ({ uuid: crypto.randomUUID().slice(0, 8), text: text }));
     this._cutAt = clean.cutAt.join(', ');
     this._sampleIndex = 0;
     this._stopLoading();
@@ -99,7 +103,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
   /**
    * Whether the dataset's data is cleaned at all: data that Rapid loads itself is, and a vector
-   * tile service's can leave features out (see `isFromTiles`).
+   * tile service's can exclude features (see `isFromTiles`).
    * @return `true` if the step can be set up for this dataset
    */
   public get isAvailable(): boolean {
@@ -109,8 +113,8 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
   /**
    * Whether the dataset comes from a vector tile service (see `VectorTileService.canLeaveOut`): it
-   * can only leave features out and cut lines, since its tiles are cut up, so their shapes aren't cleaned.
-   * @return `true` if only leaving features out and cutting lines apply
+   * can only exclude features and split lines, since its tiles are cut up, so their shapes aren't cleaned.
+   * @return `true` if only excluding features and splitting lines apply
    */
   public get isFromTiles(): boolean {
     const ds = this.dataset;
@@ -122,8 +126,8 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
 
   /**
-   * Checks the step: each setting must be a number, 0 or more (or empty, for 0), and each condition
-   * that leaves features out must be one that can be parsed (an empty one is left out).
+   * Checks the step: each setting must be a number, 0 or more (or empty, for 0), and each exclude
+   * rule must be one that can be parsed (an empty one is dropped).
    * @return a CleanInfo result set
    */
   public check(): CleanInfo {
@@ -140,7 +144,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       }
     }
     clean.leaveOut = [];
-    for (const { text } of this._leaveOut) {
+    for (const { text } of this._exclude) {
       const condition = text.trim();
       if (!condition) continue;
       if (new Expression(condition).error) isOk = false;
@@ -168,26 +172,26 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     const isFromTiles = this.isFromTiles;
     const isMerging = !isFromTiles && clean.mergeMeters > 0;
     const isSizing = !isFromTiles && (clean.minLineMeters > 0 || clean.minAreaMeters > 0);
-    const isLeavingOut = isSizing || clean.leaveOut.length > 0;
-    const isCutting = clean.cutAt.length > 0;
+    const isExcluding = isSizing || clean.leaveOut.length > 0;
+    const isSplitting = clean.cutAt.length > 0;
     const summary = (
-      isMerging && isLeavingOut ? 'both' :
+      isMerging && isExcluding ? 'both' :
       isMerging ? 'merge' :
-      clean.leaveOut.length ? 'drops' :
-      isSizing ? 'leave_out' :
-      isCutting ? 'cuts' :
+      clean.leaveOut.length ? 'excludes' :
+      isSizing ? 'excludes_small' :
+      isSplitting ? 'splits' :
       'off'
     );
     return {
       isOk: isOk,
-      isOff: !isMerging && !isLeavingOut && !isCutting,
+      isOff: !isMerging && !isExcluding && !isSplitting,
       summary: l10n.t(`${prefix}.${summary}`)
     };
   }
 
 
   /**
-   * Renders the step's panel.
+   * Renders the step's panel: its three cards, side by side (see the class's JSDoc).
    * (The screen hands over the selection on every render: see `UiRapidDatasetStep.render`.)
    * @param $parent - Parent D3Selection that this content should render itself into
    */
@@ -196,10 +200,8 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     const l10n = context.systems.l10n!;
 
     const prefix = 'rapid_dataset_settings.clean';  // prefix for text strings
-    const uuid = this._uuid;
     const ds = this.dataset;
     const isAvailable = this.isAvailable;
-    const isSizable = isAvailable && !this.isFromTiles;   // (the settings of shapes and sizes)
 
     let $clean: D3Selection = $parent.selectAll('.dataset-clean')
       .data([0]);
@@ -214,81 +216,47 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       .call(this._renderAbout);
 
     $$clean
-      .call($selection => this._renderNote($selection, 'clean-locked', null))
-      .call($selection => this._renderNote($selection, 'clean-tiles', null));
+      .call($selection => this._renderNote($selection, 'clean-locked', null));
 
-    for (const field of FIELDS) {
-      const $$row: D3EnterSelection = $$clean
+    // The cards, in the order the step does them: shapes, then which features there are, then lines split
+    const $$cards: D3EnterSelection = $$clean
+      .append('div')
+      .attr('class', 'clean-cards');
+
+    for (const card of ['geometry', 'exclude', 'split']) {
+      const $$card = $$cards
         .append('div')
-        .attr('class', `clean-row row-${field.id}`);
+        .attr('class', `transform-column clean-card clean-${card}`);
 
-      $$row
-        .append('label')
-        .attr('for', `clean-${field.id}-${uuid}`)
-        .attr('class', 'field-label');
+      $$card
+        .append('div')
+        .attr('class', 'transform-column-head')
+        .append('h4')
+        .attr('class', 'transform-column-heading');
 
-      $$row
-        .append('input')
-        .attr('id', `clean-${field.id}-${uuid}`)
-        .attr('class', 'field-input')
-        .attr('type', 'number')
-        .attr('min', '0')
-        .attr('step', 'any')
-        .attr('placeholder', '0')
-        .call(utilNoAuto)
-        .on('input', (e: InputEvent) => {
-          this._values[field.key] = (e.currentTarget as HTMLInputElement).value;
-          this.emit('change');
-        });
-
-      $$row
-        .append('span')
-        .attr('class', 'clean-unit')
-        .text(field.unit);
-
-      $$clean
-        .append('p')
-        .attr('class', `field-help ${field.id}-help`);
+      $$card
+        .append('div')
+        .attr('class', 'transform-column-body');
     }
-
-    $$clean
-      .append('div')
-      .attr('class', 'clean-leaveout');
-
-    $$clean
-      .append('div')
-      .attr('class', 'clean-cutat');
 
     // update
     $clean = $clean.merge($$clean);
 
     const locked = isAvailable ? null : l10n.t(`${prefix}.locked`, { name: rapidServiceName(context, ds?.serviceID ?? '') });
-    const tiles = this.isFromTiles ? l10n.t(`${prefix}.tiles`) : null;
     $clean
       .call(this._renderAbout)
-      .call($selection => this._renderNote($selection, 'clean-locked', locked))
-      .call($selection => this._renderNote($selection, 'clean-tiles', tiles));
+      .call($selection => this._renderNote($selection, 'clean-locked', locked));
 
-    for (const field of FIELDS) {
-      $clean.selectAll(`.row-${field.id}`)
-        .classed('disabled', !isSizable);
-      $clean.selectAll(`.row-${field.id} .field-label`)
-        .text(l10n.t(`${prefix}.fields.${field.id}.label`));
-      $clean.selectAll(`#clean-${field.id}-${uuid}`)
-        .property('disabled', !isSizable)
-        .classed('invalid', this._parse(field.key) === null)
-        .each((d: unknown, i: number, nodes: HTMLInputElement[]) => {
-          const node = nodes[i];
-          if (node !== globalThis.document?.activeElement) node.value = this._values[field.key];   // (not while it's being typed in)
-        });
-      $clean.selectAll(`.${field.id}-help`)
-        .text(l10n.t(`${prefix}.fields.${field.id}.help`));
+    for (const card of ['geometry', 'exclude', 'split']) {
+      $clean.select(`.clean-${card} .transform-column-heading`)
+        .text(l10n.t(`${prefix}.${card}.heading`));
     }
 
-    this._renderLeaveOut($clean.selectAll('.clean-leaveout'), isAvailable);
-    this._renderCutAt($clean.selectAll('.clean-cutat'), isAvailable);
+    this._renderGeometry($clean.select('.clean-geometry .transform-column-body'), isAvailable && !this.isFromTiles);
+    this._renderExclude($clean.select('.clean-exclude .transform-column-body'), isAvailable);
+    this._renderSplit($clean.select('.clean-split .transform-column-body'), isAvailable);
 
-    // The editor of a condition shows what changed here too (the data loaded).
+    // The editor of an exclude rule shows what changed here too (the data loaded).
     if (this.RuleEditor.isShown) {
       const features = this._triedFeatures();
       this.RuleEditor.update({ features: features, loaded: this._loadedCount(features), loadState: this._loadState() });
@@ -297,130 +265,118 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
 
   /**
-   * Renders the fields to cut lines at (see `CleanSettings.cutAt`), and the fields of the loaded
-   * features that hold values for stretches of a line, which a click adds.
+   * Renders the Geometry Cleanups card: the numbers that say which points to merge, and which lines
+   * and areas are too small to keep, each with what it does under it.
    * @param $parent - Parent D3Selection that this content should render itself into
-   * @param isAvailable - `true` if they can be changed
+   * @param isSizable - `true` if they apply, and can be changed (not for a dataset from tiles)
    */
-  protected _renderCutAt($parent: D3Selection, isAvailable: boolean): void {
+  protected _renderGeometry($parent: D3Selection, isSizable: boolean): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
-    const prefix = 'rapid_dataset_settings.clean.cut_at';  // prefix for text strings
+    const prefix = 'rapid_dataset_settings.clean';  // prefix for text strings
     const uuid = this._uuid;
-    const loaded = this._triedFeatures();
-    const chosen = new Set<string>(this._cutAt.split(',').map(field => field.trim()).filter(Boolean));
-    const found = cleanStretchFields(loaded.map(d => d.properties)).filter(field => !chosen.has(field));
 
-    let $row: D3Selection = $parent.selectAll('.cutat-row')
-      .data([0]);
+    // (A dataset from tiles: its shapes are cut at the tiles' edges, so they aren't cleaned.)
+    this._renderNote($parent, 'clean-tiles', (this.isAvailable && this.isFromTiles) ? l10n.t(`${prefix}.geometry.tiles`) : null);
+
+    let $fields: D3Selection = $parent.selectAll('.clean-field')
+      .data(FIELDS, (d: { id: string }) => d.id);
 
     // enter
-    const $$row: D3EnterSelection = $row
+    const $$fields: D3EnterSelection = $fields
       .enter()
       .append('div')
-      .attr('class', 'clean-row cutat-row');
+      .attr('class', (d: { id: string }) => `clean-field field-${d.id}`);
+
+    const $$row: D3EnterSelection = $$fields
+      .append('div')
+      .attr('class', (d: { id: string }) => `clean-row row-${d.id}`);
 
     $$row
       .append('label')
-      .attr('for', `clean-cutat-${uuid}`)
+      .attr('for', (d: { id: string }) => `clean-${d.id}-${uuid}`)
       .attr('class', 'field-label');
 
     $$row
       .append('input')
-      .attr('id', `clean-cutat-${uuid}`)
-      .attr('class', 'field-input cutat-fields')
-      .attr('type', 'text')
+      .attr('id', (d: { id: string }) => `clean-${d.id}-${uuid}`)
+      .attr('class', 'field-input')
+      .attr('type', 'number')
+      .attr('min', '0')
+      .attr('step', 'any')
+      .attr('placeholder', '0')
       .call(utilNoAuto)
-      .on('change', (e: Event) => {
-        this._cutAt = (e.currentTarget as HTMLInputElement).value;
+      .on('input', (e: InputEvent, d: { key: CleanNumberKey }) => {
+        this._values[d.key] = (e.currentTarget as HTMLInputElement).value;
         this.emit('change');
       });
 
-    $parent
-      .selectAll('.cutat-found')
-      .data([0])
-      .enter()
-      .append('div')
-      .attr('class', 'cutat-found');
+    $$row
+      .append('span')
+      .attr('class', 'clean-unit')
+      .text((d: { unit: string }) => d.unit);
 
-    $parent
-      .selectAll('.cutat-help')
-      .data([0])
-      .enter()
+    $$fields
       .append('p')
-      .attr('class', 'field-help cutat-help');
+      .attr('class', (d: { id: string }) => `field-help ${d.id}-help`);
 
     // update
-    $row = $row.merge($$row);
+    $fields = $fields.merge($$fields);
 
-    $row.select('.field-label')
-      .text(l10n.t(`${prefix}.label`));
-    $row.select('.cutat-fields')
-      .property('disabled', !isAvailable)
-      .attr('placeholder', l10n.t(`${prefix}.placeholder`))
-      .property('value', this._cutAt);
-
-    // The fields of the loaded features that hold stretches, and aren't chosen yet: a click adds one
-    const $found: D3Selection = $parent.selectAll('.cutat-found')
-      .classed('hide', !isAvailable || !found.length);
-    $found.html('');
-    if (isAvailable && found.length) {
-      $found
-        .append('span')
-        .text(l10n.t(`${prefix}.found`));
-      for (const field of found) {
-        $found
-          .append('button')
-          .attr('class', 'minor cutat-add')
-          .text(field)
-          .on('click', (e: PointerEvent) => {
-            (e?.currentTarget as HTMLElement | undefined)?.blur();
-            this._cutAt = [...chosen, field].join(', ');
-            this.emit('change');
-          });
-      }
-    }
-
-    $parent.selectAll('.cutat-help')
-      .text(l10n.t(`${prefix}.help`));
+    $fields.select('.clean-row')
+      .classed('disabled', !isSizable);
+    $fields.select('.field-label')
+      .text((d: { id: string }) => l10n.t(`${prefix}.fields.${d.id}.label`));
+    $fields.select('.field-input')
+      .property('disabled', !isSizable)
+      .classed('invalid', (d: { key: CleanNumberKey }) => this._parse(d.key) === null)
+      .each((d: { key: CleanNumberKey }, i: number, nodes: HTMLInputElement[]) => {
+        const node = nodes[i];
+        if (node !== globalThis.document?.activeElement) node.value = this._values[d.key];   // (not while it's being typed in)
+      });
+    $fields.select('.field-help')
+      .text((d: { id: string }) => l10n.t(`${prefix}.fields.${d.id}.help`));
   }
 
 
   /**
-   * Renders the conditions that leave features out, as a table like the Transform step's rules:
-   * for each, the fields it reads, a button that opens it in the rule editor, and how many of the
-   * loaded features it would leave out. Under it, a link to add one.
+   * Renders the Exclude Rules card: the rules, in a table like the Transform step's rules. For each,
+   * the fields it reads, a button that opens it in the formula editor, and how many of the loaded
+   * features it would exclude. Under it, links to add a rule, or remove them all.
    * @param $parent - Parent D3Selection that this content should render itself into
-   * @param isAvailable - `true` if the conditions can be changed
+   * @param isAvailable - `true` if the rules can be changed
    */
-  protected _renderLeaveOut($parent: D3Selection, isAvailable: boolean): void {
+  protected _renderExclude($parent: D3Selection, isAvailable: boolean): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
-    const prefix = 'rapid_dataset_settings.clean.leave_out';  // prefix for text strings
+    const prefix = 'rapid_dataset_settings.clean.exclude';  // prefix for text strings
     const columns = ['order', 'sources', 'value', 'count'];
-    const conditions = this._leaveOut;
+    const rules = this._exclude;
     const loaded = this._loaded();
 
-    let $label: D3Selection = $parent.selectAll('.leaveout-label')
-      .data([0]);
-    const $$label: D3EnterSelection = $label
-      .enter()
-      .append('h4')
-      .attr('class', 'leaveout-label');
-    $label = $label.merge($$label);
-    $label
-      .text(l10n.t(`${prefix}.label`));
+    $parent.selectAll('.clean-card-about')
+      .data([0])
+      .join('p')
+      .attr('class', 'clean-card-about')
+      .text(l10n.t(`${prefix}.about`));
 
-    let $table: D3Selection = $parent.selectAll('.leaveout-table')
+    $parent.selectAll('.exclude-none')
+      .data([0])
+      .join('p')
+      .attr('class', 'exclude-none')
+      .classed('hide', rules.length > 0)
+      .text(l10n.t(`${prefix}.none`));
+
+    let $table: D3Selection = $parent.selectAll('.exclude-table')
       .data([0]);
 
     // enter
     const $$table: D3EnterSelection = $table
       .enter()
       .append('table')
-      .attr('class', 'transform-table leaveout-table');
+      .attr('class', 'transform-table exclude-table');
 
     const $$headRow: D3EnterSelection = $$table
       .append('thead')
@@ -443,7 +399,8 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     $table = $table.merge($$table);
 
     $table
-      .classed('hide', !conditions.length);
+      .classed('disabled', !isAvailable)
+      .classed('hide', !rules.length);
     $table.selectAll('thead th.transform-order')
       .text(l10n.t('rapid_dataset_settings.transform.fields.order.label'));
     $table.selectAll('thead th.transform-sources')
@@ -455,8 +412,8 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     $table.selectAll('thead th.transform-actions')
       .classed('hide', !isAvailable);
 
-    let $rows: D3Selection = $table.select('tbody').selectAll('.leaveout-row')
-      .data(conditions, (d: { uuid: string }) => d.uuid);
+    let $rows: D3Selection = $table.select('tbody').selectAll('.exclude-row')
+      .data(rules, (d: { uuid: string }) => d.uuid);
 
     // exit
     $rows.exit()
@@ -466,7 +423,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     const $$rows: D3EnterSelection = $rows
       .enter()
       .append('tr')
-      .attr('class', 'transform-row leaveout-row');
+      .attr('class', 'transform-row exclude-row');
 
     $$rows
       .append('td')
@@ -476,12 +433,12 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       .append('td')
       .attr('class', 'transform-sources');
 
-    // The condition is behind a button: it opens in the rule editor.
+    // The rule is behind a button: it opens in the formula editor.
     $$rows
       .append('td')
       .attr('class', 'transform-value')
       .append('button')
-      .attr('class', 'transform-fx leaveout-fx')
+      .attr('class', 'transform-fx exclude-fx')
       .on('click', (e: PointerEvent, d: { uuid: string }) => {
         (e?.currentTarget as HTMLElement | undefined)?.blur();
         this._openRule(d.uuid);
@@ -490,7 +447,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
     $$rows
       .append('td')
-      .attr('class', 'transform-count leaveout-count');
+      .attr('class', 'transform-count exclude-count');
 
     $$rows
       .append('td')
@@ -498,10 +455,10 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       .append('div')
       .attr('class', 'rapid-row-actions')
       .append('label')
-      .attr('class', 'leaveout-action-trash rapid-row-action')
+      .attr('class', 'exclude-action-trash rapid-row-action')
       .on('click', (e: PointerEvent, d: { uuid: string }) => {
         e.preventDefault();
-        this._leaveOut = this._leaveOut.filter(row => row.uuid !== d.uuid);
+        this._exclude = this._exclude.filter(row => row.uuid !== d.uuid);
         this.emit('change');
       })
       .call(uiIcon('#fas-xmark'));
@@ -512,7 +469,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     const expressionOf = (d: { text: string }): Expression | null => d.text.trim() ? new Expression(d.text.trim()) : null;
 
     $rows.select('.transform-order')
-      .text((d: { uuid: string }) => String(conditions.findIndex(row => row.uuid === d.uuid)));
+      .text((d: { uuid: string }) => String(rules.findIndex(row => row.uuid === d.uuid)));
 
     const readsNothing = (d: { text: string }): boolean => {
       const expr = expressionOf(d);
@@ -529,14 +486,14 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       });
 
     const fxLabel = l10n.t(isAvailable ? 'rapid_dataset_settings.rules.edit_formula' : 'rapid_dataset_settings.rules.see_formula');
-    $rows.select('.leaveout-fx')
+    $rows.select('.exclude-fx')
       .attr('aria-label', fxLabel)
       .attr('title', fxLabel)
       .classed('invalid', (d: { text: string }) => !!expressionOf(d)?.error)
       .classed('empty', (d: { text: string }) => !d.text.trim());
 
-    // How many of the loaded features each would leave out (those it left out already aren't loaded)
-    $rows.select('.leaveout-count')
+    // How many of the loaded features each would exclude (those it excluded already aren't loaded)
+    $rows.select('.exclude-count')
       .text((d: { text: string }) => {
         const expr = expressionOf(d);
         if (!expr || expr.error || !loaded.length) return '';
@@ -547,7 +504,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     $rows.select('.transform-actions')
       .classed('hide', !isAvailable);
 
-    // Under the table, a link to add a condition
+    // Under the table, links to add a rule, or remove them all
     let $links: D3Selection = $parent.selectAll('.rules-actions')
       .data(isAvailable ? [0] : []);
 
@@ -562,41 +519,129 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     $$links
       .append('a')
       .attr('href', '#')
-      .attr('class', 'leaveout-add')
+      .attr('class', 'exclude-add')
       .on('click', (e: PointerEvent) => {
         e.preventDefault();
         this._openRule(null);
       });
 
+    $$links
+      .append('a')
+      .attr('href', '#')
+      .attr('class', 'exclude-remove-all')
+      .on('click', (e: PointerEvent) => {
+        e.preventDefault();
+        this._exclude = [];
+        this.emit('change');
+      });
+
     $links = $links.merge($$links);
 
-    $links.selectAll('.leaveout-add')
+    $links.select('.exclude-add')
       .text(l10n.t(`${prefix}.add`));
-
-    let $help: D3Selection = $parent.selectAll('.leaveout-help')
-      .data([0]);
-    const $$help: D3EnterSelection = $help
-      .enter()
-      .append('p')
-      .attr('class', 'field-help leaveout-help');
-    $help = $help.merge($$help);
-    $help
-      .text(l10n.t(`${prefix}.help`));
+    $links.select('.exclude-remove-all')
+      .classed('hide', !rules.length)
+      .text(l10n.t(`${prefix}.remove_all`));
   }
 
 
   /**
-   * Opens a condition in the Transform step's rule editor, on top of the screen. It shows whether the
-   * condition leaves out the feature shown, as it's written. OK puts the condition in the table.
-   * @param uuid - The condition's uuid, or `null` to write a new one
+   * Renders the Line Splitting card: the fields to split lines at (see `CleanSettings.cutAt`), and
+   * the fields of the loaded features that hold values for stretches of a line, which a click adds.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   * @param isAvailable - `true` if they can be changed
+   */
+  protected _renderSplit($parent: D3Selection, isAvailable: boolean): void {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const prefix = 'rapid_dataset_settings.clean.split';  // prefix for text strings
+    const uuid = this._uuid;
+    const loaded = this._triedFeatures();
+    const chosen = new Set<string>(this._cutAt.split(',').map(field => field.trim()).filter(Boolean));
+    const found = cleanStretchFields(loaded.map(d => d.properties)).filter(field => !chosen.has(field));
+
+    $parent.selectAll('.clean-card-about')
+      .data([0])
+      .join('p')
+      .attr('class', 'clean-card-about')
+      .text(l10n.t(`${prefix}.about`));
+
+    let $row: D3Selection = $parent.selectAll('.split-row')
+      .data([0]);
+
+    // enter
+    const $$row: D3EnterSelection = $row
+      .enter()
+      .append('div')
+      .attr('class', 'split-row');
+
+    $$row
+      .append('label')
+      .attr('for', `clean-split-${uuid}`)
+      .attr('class', 'field-label');
+
+    $$row
+      .append('input')
+      .attr('id', `clean-split-${uuid}`)
+      .attr('class', 'field-input split-fields')
+      .attr('type', 'text')
+      .call(utilNoAuto)
+      .on('change', (e: Event) => {
+        this._cutAt = (e.currentTarget as HTMLInputElement).value;
+        this.emit('change');
+      });
+
+    $$row
+      .append('div')
+      .attr('class', 'split-found');
+
+    // update
+    $row = $row.merge($$row);
+
+    $row.select('.field-label')
+      .text(l10n.t(`${prefix}.label`));
+    $row.select('.split-fields')
+      .property('disabled', !isAvailable)
+      .attr('placeholder', l10n.t(`${prefix}.placeholder`))
+      .property('value', this._cutAt);
+
+    // The fields of the loaded features that hold stretches, and aren't chosen yet: a click adds one
+    const $found: D3Selection = $row.select('.split-found')
+      .classed('hide', !isAvailable || !found.length);
+    $found.html('');
+    if (isAvailable && found.length) {
+      $found
+        .append('span')
+        .text(l10n.t(`${prefix}.found`));
+      for (const field of found) {
+        $found
+          .append('button')
+          .attr('class', 'minor split-add')
+          .text(field)
+          .on('click', (e: PointerEvent) => {
+            (e?.currentTarget as HTMLElement | undefined)?.blur();
+            this._cutAt = [...chosen, field].join(', ');
+            this.emit('change');
+          });
+      }
+    }
+  }
+
+
+  /**
+   * Opens an exclude rule in the Transform step's formula editor, on top of the screen. It shows
+   * whether the rule excludes the feature shown, and whether each of its parts holds, as it's
+   * written. OK puts the rule in the table.
+   * @param uuid - The rule's uuid, or `null` to write a new one
    */
   protected _openRule(uuid: string | null): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
-    const prefix = 'rapid_dataset_settings.clean.leave_out.rule';  // prefix for text strings
-    const index = uuid ? this._leaveOut.findIndex(row => row.uuid === uuid) : -1;
-    const row = this._leaveOut[index];
+    const prefix = 'rapid_dataset_settings.clean.exclude.rule';  // prefix for text strings
+    const index = uuid ? this._exclude.findIndex(row => row.uuid === uuid) : -1;
+    const row = this._exclude[index];
     const features = this._triedFeatures();
     const locked = this.isAvailable ? null : l10n.t('rapid_dataset_settings.clean.locked', { name: rapidServiceName(context, this.dataset?.serviceID ?? '') });
 
@@ -616,16 +661,16 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
 
   /**
-   * Puts the condition written in the rule editor in the table.
-   * @param value - The condition
+   * Puts the exclude rule written in the formula editor in the table.
+   * @param value - The rule
    */
   protected _saveRule(value: string): void {
     const uuid = this._ruleUUID;
-    const row = uuid ? this._leaveOut.find(row => row.uuid === uuid) : undefined;
+    const row = uuid ? this._exclude.find(row => row.uuid === uuid) : undefined;
     if (row) {
       row.text = value;
     } else if (value.trim()) {
-      this._leaveOut.push({ uuid: crypto.randomUUID().slice(0, 8), text: value });
+      this._exclude.push({ uuid: crypto.randomUUID().slice(0, 8), text: value });
     }
     this.emit('change');
   }

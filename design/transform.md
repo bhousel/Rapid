@@ -276,6 +276,9 @@ in [`dataset-flow.md`](dataset-flow.md).
 - The rows are a table like the Transform step's rules: each condition is written in the same rule
   editor, opened from its f(x), with the source fields beside it and a test that says whether the
   feature shown is left out (`UiRapidTransformRuleEditor` with no dictionary).
+- **Called "Exclude Rules" on the screen** (Dec 18): see "The screen" under "Clean" in
+  [`dataset-flow.md`](dataset-flow.md). The test says whether each of its parts holds, as the
+  Match step's editor does.
 
 Not done yet: `length` and `area` in a condition (the numbers cover the common case).
 
