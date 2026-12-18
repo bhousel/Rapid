@@ -58,6 +58,15 @@ Discussed Dec 8 2026. Two operations, Simplify first:
   depends on scale (163 nodes over a kilometre of stream is fine, 163 over a metre is not). Rugkrog's
   forest (r9152605, traced tree by tree) shows how far the data can go.
 
+## Custom filters, written as formulas
+- Bryan's idea (Dec 18 2026): write the Map Features filters in CEL, so a user can write their own in
+  the Formula Editor. Evaluated and measured, not built: `design/filter-system.md` section 7.
+- It's feasible and speed isn't the problem (an entity is matched once; a user's formula costs 0.2 to
+  0.7 µs a feature). To decide first: how a custom filter hides (today's rule, "hidden when every
+  matched filter is hidden", would make it nearly useless), and whether formulas can ask about vertices.
+- Found on the way: `Expression.conjuncts()` cuts a part that's `!(…)` or `(a) || (b)` wrong, so a
+  Match rule with such a part matches nothing. To fix whether or not the filters happen.
+
 ## MapRoulette authentication
 - Rapid read the user's MapRoulette API key from the `maproulette_apikey_v2` OSM user preference.
   After a security incident (October 2026:

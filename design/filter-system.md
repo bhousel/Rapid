@@ -3,7 +3,8 @@
 **Status:** Started Nov 2026, as a record to build on. Sections 1 to 4 describe `FilterSystem` as it
 is, with measurements. The quick fixes in section 4 are done (Nov 19). Section 6, a filter that
 decides the level of detail, is a direction and a list of open questions: nothing is designed or
-built. That work comes after the `pixi-8.23` branch lands.
+built. That work comes after the `pixi-8.23` branch lands. Section 7 (Dec 18) evaluates writing
+the filters as CEL formulas, so that users can write their own: feasible, measured, not built.
 
 `FilterSystem` (`modules/core/FilterSystem.ts`) decides which OSM features are hidden from the map.
 The user sees it in two places: the **Map Features** list in the Map Data pane
@@ -63,7 +64,6 @@ Only OSM data is filtered. Rapid datasets, custom data and the other layers don'
 | `SelectMode`, `MoveMode`, `RotateMode`, `UiKeepRightDetails`, `UiOsmoseDetails` | `forceVisible()` | Entering and leaving |
 | `UiPresetList` | `isHiddenPreset()`: would a feature with this preset be hidden | Listing presets |
 | `UiSectionMapFeatures` | `toggle()`, `enableAll()`, `disableAll()`, `isEnabled()` | The checkboxes |
-| `MapSystem` | `clearEntity()` | On `merge` and `stagingchange` (section 3) |
 
 A change to the hidden filters emits `filterchange` and requests a redraw. `MapSystem` marks the
 OSM layer dirty on that event.
@@ -79,10 +79,11 @@ OSM layer dirty on that event.
 An edited entity is a new object, so it starts with no record, and a record goes away with its
 entity. What makes a record stale, and what clears it:
 
-- **The entity's relatives changed** (a way joined a relation, a node joined a way). `MapSystem`
-  calls `clearEntity()` for every entity in a staging change's `difference.complete()` (what
-  changed, the nodes of changed ways, the members of changed relations, and all their parents),
-  and for every entity that arrives in a `merge`.
+- **The entity's relatives changed** (a way joined a relation, a node joined a way). The system
+  hears the editor's `stagingchange` and `merge` itself (since Nov 24; `MapSystem` used to do
+  it), and forgets every entity in a staging change's `difference.complete()` (what changed, the
+  nodes of changed ways, the members of changed relations, and all their parents), and every
+  entity that arrives in a `merge`.
 - **The hidden filters changed.** `_hiddenVersion` counts those changes, and a `hidden` answer is
   only used for the version it was worked out for. The matches stay.
 - **`resetAsync()`** starts a new cache.
@@ -96,8 +97,6 @@ Forced-visible entities are checked before the cache, so nothing needs clearing 
   caller passes the staging graph today.
 - **Nothing clears the matches when the schema's rulesets change** (`schemachange`). `MapSystem`
   marks the layers dirty, but an entity keeps the matches it had.
-- **The clearing lives in `MapSystem`**, not here: `FilterSystem` relies on another system to
-  listen to the editor for it.
 - **The counts are a side effect of `filterScene()`.** Each call starts them again from zero, so
   they describe the OSM layer's last pass: its cull box (the view plus 256 px), as of the last
   frame that did a pass. A second caller of `filterScene()` would replace them. Each hidden entity
@@ -216,7 +215,214 @@ Nothing here is designed. Questions to answer first:
   drawn (about 3,500 of 65,695). Whatever the design, they should be reached through the ways that
   are drawn, not gathered and tested one by one.
 
-## 7. Tests
+## 7. Filters as formulas (CEL)
+
+**Status:** an evaluation with measurements (Dec 18). Nothing is built.
+
+Bryan's idea (Dec 18): write the filters in CEL, the language of the Transform and Match formulas
+(`Expression`, `design/transform.md`). Then a user can write a filter of their own in the Formula
+Editor. Custom filters have been wanted for a very long time.
+
+**It's feasible, and speed isn't what stands in the way:**
+
+- An entity is matched once, the first time something asks about it, and the answer is kept
+  (section 3). So a formula's cost is paid as data arrives or is edited, not on every pass. A
+  pass over entities that are already matched costs the same whatever the filters are written in.
+- The 16 filters as formulas, evaluated one after another, take twice as long to match a feature
+  as today's matchers: 3.0 µs against 1.5. Loading downtown Seattle at z16 spends 155 ms on
+  matching instead of 93, spread over about 40 frames.
+- With a gate that skips the parts of a formula that can't apply to a feature ("The gate", below),
+  they take the same time as today's matchers for a feature, and within about 10% over a load.
+- One more formula, a user's, costs 0.2 to 0.7 µs for each feature: 6 to 20 ms for everything in
+  that view of Seattle, once.
+
+What needs deciding is the design: how a custom filter hides (today's rule would make it nearly
+useless), what to do about vertices, and a few things `Expression` lacks. They're listed under
+"What's in the way".
+
+### What a formula looks like
+
+A filter's formula reads two names, `tags` and `geometry`, and gives `true` for a feature that
+belongs to the filter:
+
+```
+paths       tags.highway in path_highway_values
+buildings   (has(tags.building) && tags.building != "no"
+              || tags.parking in ["multi-storey", "sheds", "carports", "garage_boxes"])
+            && !pastFuture(tags)
+landuse     geometry == "area" && (…) && !pastFuture(tags)
+others      geometry == "line" || geometry == "area"
+```
+
+The kind of filter a user might write (the ones measured below):
+
+```
+tags.natural == "tree"
+geometry == "point" && tags.amenity in ["bench", "waste_basket", "bicycle_parking"]
+(tags.highway in major_highway_values || tags.highway in minor_highway_values) && tags.surface == null
+tags.building != null && tags["building:levels"] != null && double(tags["building:levels"]) >= 10.0
+tags.name != null && tags.name.lowerAscii().matches("starbucks|dunkin")
+tags.exists(k, k.startsWith("addr:"))
+```
+
+- **A tag the feature doesn't have is `null`**, and the schema's lists are constants of their
+  names, as in a Match formula.
+- **The lifecycle test is a function,** `pastFuture(tags)` here (the name isn't settled). It goes
+  through every key and value (`_isPastFuture`). CEL can say that with `tags.exists(k, …)`, but
+  it's slow: the 16 filters take 7 µs a feature that way, against 3. Rapid already adds functions
+  to CEL from JS (`same()`, `lookup()`).
+- **Only the match function becomes a formula.** The rest of section 1 stays as it is: `others`
+  matches last, a vertex follows its ways, a plain member follows its relation, forced visible,
+  and the cache.
+
+For the measurements, the 16 formulas were written from today's rulesets by `PropMatcher.toCEL`,
+which conflation uses to read the rules written before formulas. For every feature measured (82,000,
+in the five views below), they match exactly the filters that today's matchers do.
+
+### What it costs
+
+Measured Dec 18 in the debug Chrome (151, M4), with OSM data from a tape, `boundaries` hidden (the
+default). A snippet takes the entities that the OSM layer hands to `filterScene()` on a pass,
+and matches each feature (everything but the vertices and the relations that match nothing)
+against the 16 filters, on fresh copies of its tags, so nothing is remembered between runs.
+Medians of 9 runs.
+
+**To match one feature against the 16 filters** (µs):
+
+| View | Features | Today's matchers | Formulas | Formulas, gated |
+|---|---|---|---|---|
+| Seattle, z17.5 | 4,615 | 1.47 | 2.93 | 1.52 |
+| Seattle, z16 | 28,438 | 1.48 | 3.08 | 1.56 |
+| Midtown Manhattan, z16.5 | 18,940 | 1.75 | 3.36 | 1.65 |
+| Staten Island Mall, z16.5 | 18,787 | 1.40 | 3.04 | 1.25 |
+| Washington DC, z16.5 | 16,067 | 1.49 | 2.98 | 1.49 |
+
+Other ways to evaluate them, at Seattle z16:
+
+- Through `Expression.evaluate()` as it is: 5.4 µs. It works out the absent keys again for each
+  formula, and it keeps a copy of each feature's tags with the nulls filled in for as long as
+  the feature lives: 8.9 MB for these 28,438 features, about 310 bytes each.
+- The 16 as one formula that gives a list: 3.0 µs. No gain, so the time goes to the formulas'
+  parts and not to calling them.
+- With the processor slowed 4 times (Chrome's CPU throttling), every number is 4 times as large:
+  5.8, 12.1 and 6.3 µs.
+
+**A whole `filterScene()` with nothing remembered,** as after a reset, or after a filter's formula
+changes (ms; a pass over entities that are already matched takes the same in every column):
+
+| View | Entities | Today's matchers | Formulas | Formulas, gated | Already matched |
+|---|---|---|---|---|---|
+| Seattle, z16 | 46,669 | 74 | 121 | 72 | 8 to 9 |
+| Midtown Manhattan | 26,746 | 46 | 84 | 47 | 3.7 |
+| Staten Island Mall | 22,010 | 33 | 69 | 34 | 1.7 |
+| Washington DC | 25,730 | 35 | 64 | 38 | 4 |
+| Seattle, z16, processor slowed 4 times | 46,669 | 268 | 467 | 282 | 32 |
+
+**Over a whole load,** which is where the cost is really paid. The page is reloaded at the view
+and every first match of an entity is timed until the load is done (6 loads each, medians):
+
+| View | Entities matched | Today's matchers | Formulas | Formulas, gated | The most in one frame |
+|---|---|---|---|---|---|
+| Seattle, z16 | 32,900 | 93 | 155 | 99 | 6.8, 9.1, 5.9 |
+| Midtown Manhattan | 22,900 | 73 | 121 | 81 | 6.3, 7.4, 5.8 |
+| Staten Island Mall | 20,100 | 48 | 88 | 45 | 3.7, 5.5, 2.5 |
+| Washington DC | 19,400 | 62 | 101 | 64 | 6.2, 9.3, 5.5 |
+
+(ms. The matching is spread over 35 to 42 frames of a load that takes 11 to 17 s, whichever way
+the filters are written. An entity costs more here than in the first table, 2.4 to 3.2 µs with
+today's matchers, because a first match also looks up its parents and its geometry.)
+
+Data that arrives is sorted and drawn in chunks that fit a frame's time (`ARRIVED_CHUNK_MS` in
+`PixiLayerOsm`), so slower matching means a load that takes a little longer, not longer frames.
+
+**One more formula** (ns for each feature, with its own copy of the tags; the matches are of the
+28,438 features of Seattle z16):
+
+| Formula | ns, five views | Matches |
+|---|---|---|
+| `tags.natural == "tree"` | 140 to 230 | 2,183 |
+| `geometry == "point" && tags.amenity in […]` | 130 to 310 | 1,805 |
+| the roads with no `surface` | 310 to 490 | 754 |
+| `double(tags["building:levels"]) >= 10.0`, guarded | 170 to 320 | 139 |
+| `tags.name.lowerAscii().matches(…)`, guarded | 160 to 500 | 14 |
+| `tags.exists(k, k.startsWith("addr:"))` | 290 to 720 | 6,708 |
+
+So a user's filter costs 6 to 20 ms for the 28,438 features of that view, once. Counting what a
+formula matches in the view, as it's typed in the editor, costs the same.
+
+### The gate
+
+Most features have none of the tags that most filters ask about: a building has no `highway`,
+`power` or `railway`. The gate uses that, and it works for any formula, a user's too:
+
+- A formula is cut into the parts that must all hold (its top-level `&&`s, `Expression.conjuncts()`).
+- A part that reads tags only by name (`tags.highway`, `tags["building:part"]`) sees nothing of a
+  feature but those keys and its geometry. For a feature that has none of the keys, it gives what
+  it gives for a feature with no tags at all. That answer is worked out once for each geometry,
+  when the formula is parsed.
+- So before a part is evaluated, the feature's tags are checked for the part's keys. If none is
+  there, the answer is the one worked out already. A part that reads the tags as a whole
+  (`pastFuture(tags)`, `tags.exists(…)`) is always evaluated.
+
+Of the 15.4 parts that the 16 formulas have for a feature of Seattle z16, 2.7 are evaluated.
+The results are the same as without the gate, for every feature measured.
+
+### What's in the way
+
+- **Today's rule for hiding would make a custom filter nearly useless.** A feature is hidden when
+  every filter it matched is hidden. Every point matches `points`, and every building `buildings`,
+  so a custom filter that's turned off hides none of them by itself. At Seattle z16, all 2,183
+  trees are points, and all 139 buildings of 10 levels or more match `buildings`. Of the 72
+  fences, 69 match only `others`, and those are the only ones of the three that it could hide.
+  The rule does the right thing in the other direction: with everything else off, a custom
+  filter that's on shows only what it matches. A proposal: a custom filter that's off hides what
+  it matches, whatever else it matched, and one that's on counts as a match like any other. Bryan
+  to decide.
+- **Vertices match nothing.** A vertex follows its ways, so a formula can't hide or show
+  crossings, kerbs or bollards that are nodes of a way: the detail that pedestrian mapping is
+  about. Letting formulas ask about tagged vertices (`geometry == "vertex"`) is possible, since
+  the layer already passes every tagged vertex, but the rule in section 1 would need an exception.
+- **`Expression` reads maps, and `geometry` is a string.** It takes `source`, `tags` and
+  `candidate`, and a name by itself is an error. It needs names for plain values. Later ones could
+  be the entity's `type`, `user`, `timestamp` and `version`, for "not touched since 2015" or
+  "mine".
+- **`Expression.evaluate()` keeps a copy of the tags** for each feature (above). A filter fills in
+  the nulls once for a feature, for all the formulas, and lets the copy go.
+- **`Expression.conjuncts()` cuts some parts wrong**, which the gate found: a
+  part that's `!(…)`, or whose own halves are in brackets (`(a) || (b)`), loses a bracket and
+  doesn't parse. In a Match rule that part never holds, so the rule matches nothing, while the
+  editor says the whole formula holds. (The rules that ship have no such part. A rule read from
+  an old `!in` condition does.)
+- **A formula can fail for a feature** (`double("3 m")`). It then doesn't match. The editor should
+  say how many features in the view it failed for.
+- **A changed formula forgets every match** (a new cache, and one pass at the "nothing remembered"
+  cost above). So does a change to the schema's lists, which nothing handles today (section 3).
+- **`matches()` runs a JavaScript regular expression,** which can take very long on a bad pattern.
+  CEL itself can't loop. It matters once a formula can come from somewhere else (a link).
+- **A formula that depends on the zoom can't be remembered for an entity.** For section 6, the
+  formula would say which features, and something beside it (a filter's lowest zoom) when.
+- **Where they're kept.** A setting over 255 characters doesn't sync (`design/settings-system.md`),
+  and a formula can be longer. Lookup tables are kept in `DatabaseSystem`, in this browser only.
+  `disable_features=` in a link names filters by ID, and a custom filter's ID means nothing in
+  another browser.
+
+### A way to build it
+
+1. **`Expression`:** names for plain values (`geometry`), evaluating without the kept copy, and
+   `conjuncts()` fixed. Small, and conflation gains from the last one.
+2. **`FilterSystem`:** filters that are a formula, beside the 16; the gate; the rule for a custom
+   filter that's off; forgetting the matches when a formula changes; counts for them in
+   `getStats()`.
+3. **The UI:** the custom filters in the Map Features list, each with an f(x) that opens the
+   Formula Editor (a third subclass of `UiRapidFormulaEditor`: `tags` and `geometry` of a feature
+   in the view, stepping through them as Match steps through samples, and "N of M features in
+   view" as the result).
+4. **Then the 16, if it's still wanted.** The custom filters don't need it: today's matchers and
+   formulas can sit side by side. Moving the 16 into data as formulas costs nothing with the gate,
+   and lets a user open one to see what it does, or copy it as a start for their own. `toCEL`
+   already writes them. The rulesets stay either way, since validators and others use them.
+
+## 8. Tests
 
 `test/unit/core/FilterSystem.test.js` covers the matchers, the rules in section 1, the cache and
 the settings. Entities made in tests all have `v` 0, so with the old cache two tests that used the
