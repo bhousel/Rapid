@@ -5,7 +5,7 @@ import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
-import type { FormulaEditorOptions, FormulaTestResult, FormulaVariable } from './UiRapidFormulaEditor.ts';
+import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult, FormulaVariable } from './UiRapidFormulaEditor.ts';
 import type { FormulaStep } from './UiRapidFormulaHelp.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { RapidDataDictionary, RapidDataTransform, RapidTransformResult } from '../lib/RapidDataDictionary.ts';
@@ -17,8 +17,10 @@ export interface RuleEditorOptions extends FormulaEditorOptions {
    * of the Clean step, which is parsed and tried as that step does (see `cleanLeavesOut`).
    */
   dict: RapidDataDictionary | null;
-  /** The features that the rule is tried on */
+  /** The features that the rule is tried on, one at a time (the first of those loaded) */
   features: GeoJSONData[];
+  /** Every loaded feature: the count at the bottom of Test Result tries the rule on them all */
+  allFeatures: GeoJSONData[];
   /** How many features are loaded (more than `features`, if only the first of them are tried) */
   loaded: number;
   /** While there are no features: whether data is loading, or failed to load (see `SourceFieldsOptions`) */
@@ -221,6 +223,46 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
       ...skipped.map(k => l10n.t(`${prefix}.result.skipped`, { key: k }))
     ];
     return { text: lines.join('\n'), status: 'value', tags: tags, skipped: skipped };
+  }
+
+
+  /**
+   * Returns what tries the f(x) on every loaded feature: whether a transform rule gives it tags, or
+   * an exclude rule excludes it. (All of them, not only the first that Source Data steps through:
+   * a file in some order can have none of what's looked for in its first 1,000.)
+   * @param  expr - The f(x), parsed (without an error)
+   * @return The counter, or `null` with no features
+   */
+  protected _counter(expr: Expression): FormulaCounter | null {
+    const options = this._options!;
+    const dict = options.dict;
+    const features = options.allFeatures ?? options.features;
+    if (!features.length) return null;
+
+    if (dict) {
+      const transform: RapidDataTransform = { order: 0, value: expr.text };
+      return {
+        kind: 'tags',
+        total: features.length,
+        test: (index: number) => {
+          const result = dict.applyRow(transform, features[index].properties);
+          if (result.error) return 'failed';
+          return Object.keys(result.tags).length ? 'hit' : 'miss';
+        }
+      };
+    }
+
+    return {
+      kind: 'true',
+      total: features.length,
+      test: (index: number) => {
+        try {
+          return (expr.evaluate({ source: features[index].properties }) === true) ? 'hit' : 'miss';
+        } catch {
+          return 'failed';
+        }
+      }
+    };
   }
 
 

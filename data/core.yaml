@@ -1452,6 +1452,19 @@ en:
       fields: Click a name to add it to the Formula.
       result: Test Result
       close: Close
+      count:    # at the bottom of Test Result: how many of the features the formula is tried on it hits
+        "true":
+          one: "Returns true for {hits} of {total} feature."
+          other: "Returns true for {hits} of {total} features."
+        tags:
+          one: "Gives tags to {hits} of {total} feature."
+          other: "Gives tags to {hits} of {total} features."
+        match:    # a Match rule, with the candidate's tags on the left
+          one: "Holds for {hits} of {total} feature, with this candidate."
+          other: "Holds for {hits} of {total} features, with this candidate."
+        failed:
+          one: "It fails for {n}."
+          other: "It fails for {n}."
       resize: "Drag to give the formula or the help more room"    # the tooltip of the handle between the editor's two parts
       help:    # the Formula Help panel, under the formula: what a formula can use (see data/formula_help.json5)
         heading: Formula Help

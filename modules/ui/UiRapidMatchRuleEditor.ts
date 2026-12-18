@@ -8,7 +8,7 @@ import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { Expression } from '../lib/Expression.ts';
 import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
-import type { FormulaEditorOptions, FormulaTestResult, FormulaVariable } from './UiRapidFormulaEditor.ts';
+import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult, FormulaVariable } from './UiRapidFormulaEditor.ts';
 import type { FormulaStep } from './UiRapidFormulaHelp.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { RuleTestResult } from '../core/ConflationSystem.ts';
@@ -16,8 +16,10 @@ import type { RuleTestResult } from '../core/ConflationSystem.ts';
 
 /** What the editor shows: the rule, and what to test it on */
 export interface MatchRuleEditorOptions extends FormulaEditorOptions {
-  /** The source features to test the rule on: the dataset's first loaded features of the rule's geometry */
+  /** The source features to test the rule on, one at a time: the dataset's first loaded features of the rule's geometry */
   features: GeoJSONData[];
+  /** Every loaded feature of the rule's geometry: the count at the bottom of Test Result tries the rule on them all */
+  allFeatures: GeoJSONData[];
   /** Which of them the test starts from */
   sampleIndex: number;
   /** Returns a source feature's tags, after the data mapping */
@@ -26,6 +28,11 @@ export interface MatchRuleEditorOptions extends FormulaEditorOptions {
   parse: (text: string) => Expression;
   /** Tests a formula on a source (its fields and tags) and a candidate's tags (see `ConflationSystem.testRule`), or `null` if it can't be tested here */
   test: ((formula: string, source: { fields: Record<string, unknown>, tags: Record<string, string> }, candidate: Record<string, string>) => RuleTestResult) | null;
+  /**
+   * Returns what tests a formula on a source with a candidate's tags, for many sources (see
+   * `ConflationSystem.ruleTester`), or `null` if it can't be tested here
+   */
+  tester: ((formula: string, candidate: Record<string, string>) => ((source: { fields: Record<string, unknown>, tags: Record<string, string> }) => boolean) | null) | null;
 }
 
 
@@ -51,6 +58,8 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
   protected _sourceText: string | null;
   /** The candidate's tags, as they're typed: they stay as the editor opens for another rule */
   protected _candidateText: string;
+  /** The source features with their tags (see `MatchRuleEditorOptions.tagsOf`), made when they're first counted */
+  protected _sources: Array<{ fields: Record<string, unknown>, tags: Record<string, string> }> | null;
 
 
   /**
@@ -64,6 +73,7 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
     this._sampleIndex = 0;
     this._sourceText = null;
     this._candidateText = '';
+    this._sources = null;
     this.SourceFields = new UiRapidSourceFields(context);
 
     this.SourceFields.on('change', () => this.render());
@@ -84,6 +94,7 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
     const options = this._options!;
     this._sampleIndex = Math.max(0, Math.min(options.sampleIndex, options.features.length - 1));
     this._sourceText = null;
+    this._sources = null;   // (the data mapping may have changed since)
   }
 
 
@@ -316,6 +327,40 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
       text: result.holds ? l10n.t(`${prefix}.holds`) : l10n.t(`${prefix}.fails`),
       status: result.holds ? 'holds' : 'fails',
       parts: (result.parts.length > 1) ? result.parts : []
+    };
+  }
+
+
+  /**
+   * Returns what tests the condition on every loaded source feature of the rule's geometry, with its
+   * own fields and tags, and the candidate's tags on the left: how many of them the rule would take
+   * to be that candidate.
+   * @param  expr - The condition, parsed (without an error)
+   * @return The counter, or `null` with nothing to count (no features, or no candidate)
+   */
+  protected _counter(expr: Expression): FormulaCounter | null {
+    const options = this._options!;
+    const features = options.allFeatures ?? options.features;
+    const candidate = this._tagsIn('candidate');
+    if (!options.tester || !features.length || !candidate || !Object.keys(candidate).length) return null;
+
+    const test = options.tester(expr.text, candidate);
+    if (!test) return null;
+
+    // (Each feature's tags are worked out once, the first time they're asked for.)
+    const sources = this._sources ??= [];
+    return {
+      kind: 'match',
+      total: features.length,
+      test: (index: number) => {
+        const feature = features[index];
+        const source = sources[index] ??= { fields: feature.properties, tags: options.tagsOf(feature) };
+        try {
+          return test(source) ? 'hit' : 'miss';
+        } catch {
+          return 'failed';
+        }
+      }
     };
   }
 

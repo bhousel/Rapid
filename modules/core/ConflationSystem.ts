@@ -768,6 +768,8 @@ export class ConflationSystem extends AbstractSystem {
   protected _missing: Map<TileID, Vec2>;
   /** While a result is computed: whether it found more OSM tiles missing than it would ask for (see `_isLoaded`) */
   protected _tooManyMissing: boolean;
+  /** The sides of the sources that the editor of a rule tests a rule on, by their tags (see `ruleTester`) */
+  protected _testSides: WeakMap<Record<string, string>, { geometry: ConflationGeometry, side: Record<string | symbol, unknown> }>;
 
 
   /**
@@ -797,6 +799,7 @@ export class ConflationSystem extends AbstractSystem {
     this._announcedAt = 0;
     this._missing = new Map<TileID, Vec2>();
     this._tooManyMissing = false;
+    this._testSides = new WeakMap<Record<string, string>, { geometry: ConflationGeometry, side: Record<string | symbol, unknown> }>();
   }
 
 
@@ -1630,9 +1633,6 @@ export class ConflationSystem extends AbstractSystem {
     source: { tags: Record<string, string>, fields: Record<string, unknown>, geometry: ConflationGeometry },
     candidate: { tags: Record<string, string>, geometry: ConflationGeometry }
   ): RuleTestResult {
-    const context = this.context;
-    const schema = context.systems.schema;   // optional
-
     const environment = this.environment;
     const text = formula.trim();
     if (!text) return { error: null, holds: true, parts: [] };
@@ -1640,13 +1640,8 @@ export class ConflationSystem extends AbstractSystem {
     const expr = new Expression(text, { environment: environment, maps: RULE_MAPS });
     if (expr.error) return { error: expr.error, holds: false, parts: [] };
 
-    const kindOf = (tags: Record<string, string>, geometry: ConflationGeometry): Nullable<Preset> => {
-      if (!schema) return undefined;
-      const preset = schema.matchTags(tags, geometry);
-      return (preset && !preset.isGeneric()) ? preset : null;
-    };
-    const sourceSide = { ...source.tags, [KIND]: () => kindOf(source.tags, source.geometry) };
-    const candidateSide = { ...candidate.tags, [KIND]: () => kindOf(candidate.tags, candidate.geometry) };
+    const sourceSide = this._testSide(source.tags, source.geometry);
+    const candidateSide = this._testSide(candidate.tags, candidate.geometry);
 
     let error: string | null = null;
     const holds = (e: Expression): boolean => {
@@ -1659,6 +1654,69 @@ export class ConflationSystem extends AbstractSystem {
     };
     const parts = expr.conjuncts().map(part => ({ text: part.text, holds: holds(new Expression(part.text, { environment: environment, maps: RULE_MAPS })) }));
     return { error: error, holds: holds(expr), parts: parts };
+  }
+
+
+  /**
+   * Returns what tests a rule's formula on many sources, with one candidate (for the editor of a
+   * rule, which says how many of the dataset's features the rule would take to be that candidate).
+   * The formula is parsed once, the candidate's kind is looked up once, and so is each source's, for
+   * as long as the source's tags are the same object (`_testSides`).
+   * @param formula - The formula (see `ConflationRule.formula`)
+   * @param sourceGeometry - The sources' geometry
+   * @param candidate - The candidate's tags, and its geometry
+   * @return A function that says whether the formula holds for a source (its fields, and its tags
+   *   after the data mapping), and throws if it fails for it; `null` if the formula can't be read
+   */
+  public ruleTester(
+    formula: string,
+    sourceGeometry: ConflationGeometry,
+    candidate: { tags: Record<string, string>, geometry: ConflationGeometry }
+  ): ((source: { tags: Record<string, string>, fields: Record<string, unknown> }) => boolean) | null {
+    const text = formula.trim();
+    if (!text) return () => true;
+
+    const expr = new Expression(text, { environment: this.environment, maps: RULE_MAPS });
+    if (expr.error) return null;
+
+    const candidateSide = this._testSide(candidate.tags, candidate.geometry);
+    return (source) => {
+      let side = this._testSides.get(source.tags);
+      if (side?.geometry !== sourceGeometry) {
+        side = { geometry: sourceGeometry, side: this._testSide(source.tags, sourceGeometry) };
+        this._testSides.set(source.tags, side);
+      }
+      return expr.evaluate({ source: source.fields, tags: side.side, candidate: candidateSide }) === true;
+    };
+  }
+
+
+  /**
+   * Returns one side of a rule, for a test from the editor of a rule: the tags, and the way to find
+   * what kind of thing the feature is (the preset its tags match, looked up once, when it's asked).
+   * @param tags - The feature's tags
+   * @param geometry - The feature's geometry
+   * @return The side
+   */
+  protected _testSide(tags: Record<string, string>, geometry: ConflationGeometry): Record<string | symbol, unknown> {
+    const context = this.context;
+    const schema = context.systems.schema;   // optional
+
+    let kind: Nullable<Preset> | null = null;
+    let isKnown = false;
+    const kindOf = (): Nullable<Preset> => {
+      if (!isKnown) {
+        isKnown = true;
+        if (schema) {
+          const preset = schema.matchTags(tags, geometry);
+          kind = (preset && !preset.isGeneric()) ? preset : null;
+        } else {
+          kind = undefined;
+        }
+      }
+      return kind;
+    };
+    return { ...tags, [KIND]: kindOf };
   }
 
 

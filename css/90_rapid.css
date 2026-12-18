@@ -2219,8 +2219,22 @@ img.dataset-thumbnail.inverted {
 }
 /* (Test Result takes the rest of the column, so its card ends where Source Data's does) */
 .modal-formula-editor .rule-test {
+  display: flex;
+  flex-direction: column;
   flex: 1 0 auto;
   margin-top: 16px;
+}
+/* how many of the features the formula hits, at the bottom of the card: quiet, it's a summary */
+.modal-formula-editor .rule-count {
+  margin: auto 0 0 0;
+  padding-top: 10px;
+  color: #999;
+  font-size: 12px;
+  transition: opacity 0.15s;
+}
+/* (counting again, for the formula as it's changed: the last count, until the new one is done) */
+.modal-formula-editor .rule-count.counting {
+  opacity: 0.4;
 }
 .modal-formula-editor h4.rule-test-result-label {
   margin-bottom: 8px;

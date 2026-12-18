@@ -259,7 +259,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     // The editor of an exclude rule shows what changed here too (the data loaded).
     if (this.RuleEditor.isShown) {
       const features = this._triedFeatures();
-      this.RuleEditor.update({ features: features, loaded: this._loadedCount(features), loadState: this._loadState() });
+      this.RuleEditor.update({ features: features, allFeatures: this._loaded(), loaded: this._loadedCount(features), loadState: this._loadState() });
     }
   }
 
@@ -653,6 +653,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       lockedNote: locked,
       dict: null,
       features: features,
+      allFeatures: this._loaded(),
       loaded: this._loadedCount(features),
       loadState: this._loadState(),
       sampleIndex: Math.min(this._sampleIndex, Math.max(features.length - 1, 0))

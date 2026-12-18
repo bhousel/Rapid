@@ -44,6 +44,38 @@ export interface FormulaTestResult {
   parts?: Array<{ text: string, holds: boolean }>;
 }
 
+/**
+ * Tries a formula on each of the features it's tested on, one at a time, for the count at the bottom
+ * of Test Result (see `UiRapidFormulaEditor._count`).
+ */
+export interface FormulaCounter {
+  /** What a hit is: `true` for a condition that's true, `tags` for a rule that gives tags, `match` for a match rule that holds */
+  kind: 'true' | 'tags' | 'match';
+  /** How many features there are to try it on */
+  total: number;
+  /** Tries it on the feature at an index: `hit`, `miss`, or `failed` (an error, like a function given a field of the wrong type) */
+  test: (index: number) => 'hit' | 'miss' | 'failed';
+}
+
+/** How many of the features a formula hits, as the bottom of Test Result says */
+interface FormulaCount {
+  /** What a hit is (see `FormulaCounter.kind`) */
+  kind: FormulaCounter['kind'];
+  /** How many features it hits */
+  hits: number;
+  /** How many it fails for */
+  failed: number;
+  /** How many features it was tried on */
+  total: number;
+}
+
+/** While a count is under way, the work goes in slices of a tick: what's left of it, and no less than this (ms).. */
+const COUNT_SLICE_MIN_MS = 4;
+/** ..or more than this (ms) */
+const COUNT_SLICE_MAX_MS = 12;
+/** A count starts once the formula hasn't changed for this long (ms): not on every key */
+const COUNT_WAIT_MS = 150;
+
 /** A name that a formula can use, as Source Data on the left lists it: `source`, `tags`, `candidate` */
 export interface FormulaVariable {
   /** Its name in a formula */
@@ -85,6 +117,8 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
   protected _split: number;
   /** While the handle between the parts is dragged: where it started, and how much room there is */
   protected _drag: { y: number, top: number, total: number, min: number, max: number } | null;
+  /** Goes up by one for each count of the features the formula hits, so an older one that's under way stops (see `_count`) */
+  protected _countGeneration: number;
 
 
   /**
@@ -100,6 +134,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     this._openNames = new Set<string>();
     this._split = SPLIT_DEFAULT;
     this._drag = null;
+    this._countGeneration = 0;
     this.FormulaHelp = new UiRapidFormulaHelp(context);
 
     this.FormulaHelp.on('insert', (text: string) => this._insert(text));
@@ -304,6 +339,10 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       .append('ul')
       .attr('class', 'rule-parts');
 
+    $$test
+      .append('p')
+      .attr('class', 'rule-count');
+
     $body = $body.merge($$body);
 
     $body.select('.rule-locked')
@@ -454,6 +493,83 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       .join('li')
       .attr('class', d => d.holds ? 'rule-part holds' : 'rule-part fails')
       .text(d => `${d.holds ? '✓' : '✗'} ${d.text}`);
+
+    this._count(isValid ? expr : null);
+  }
+
+
+  /**
+   * Counts how many of the features the formula hits, for the bottom of Test Result: it's tried on
+   * every feature it can be tested on. With a scheduler, the count starts when the formula hasn't
+   * changed for a moment, and goes a slice of a tick at a time, so typing never waits for it (a
+   * Match rule that asks what kind of thing each feature is takes half a second for 1,000 places,
+   * the first time). Until it's done, the last count shows, faded. Without a scheduler, it's counted at once.
+   * @param expr - The formula, parsed, or `null` while it's empty or can't be read
+   */
+  protected _count(expr: Expression | null): void {
+    const context = this.context;
+    const scheduler = context.systems.scheduler;   // optional
+
+    const generation = ++this._countGeneration;
+    const $count: D3Selection | undefined = this.Modal?.$content?.select('.rule-count');
+    const counter = expr ? this._counter(expr) : null;
+    if (!$count || !counter) {
+      $count?.classed('hide', true).classed('counting', false).text('');
+      return;
+    }
+
+    const count: FormulaCount = { kind: counter.kind, hits: 0, failed: 0, total: counter.total };
+    let next = 0;
+    const countUntil = (deadline: number): void => {
+      while (next < counter.total && performance.now() < deadline) {
+        const result = counter.test(next++);
+        if (result === 'hit') count.hits++;
+        else if (result === 'failed') count.failed++;
+      }
+    };
+    const show = (): void => {
+      $count
+        .classed('hide', false)
+        .classed('counting', false)
+        .text(this._countText(count));
+    };
+
+    if (!scheduler) {
+      countUntil(Infinity);
+      show();
+      return;
+    }
+
+    $count.classed('counting', true);
+    const isCurrent = (): boolean => generation === this._countGeneration && this.isShown;
+    const slice = (): void => {
+      if (!isCurrent()) return;
+      const ms = Math.min(COUNT_SLICE_MAX_MS, Math.max(COUNT_SLICE_MIN_MS, scheduler.timeRemaining()));
+      countUntil(performance.now() + ms);
+      if (next < counter.total) {
+        scheduler.schedule(slice).catch(() => {});   // (cancelled by a reset)
+      } else {
+        show();
+      }
+    };
+    scheduler.debounce(`formula-count-${this._modalClass}`, slice, { ms: COUNT_WAIT_MS });
+  }
+
+
+  /**
+   * Says how many of the features a formula hits, and how many it fails for, if any.
+   * @param  count - The count
+   * @return The text, localized
+   */
+  protected _countText(count: FormulaCount): string {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const prefix = 'rapid_dataset_settings.formula.count';  // prefix for text strings
+    // (`total` is the number that picks the plural form: "of 1 feature", "of 1,000 features")
+    const hits = l10n.t(`${prefix}.${count.kind}`, { total: count.total, hits: count.hits.toLocaleString(l10n.localeCode) });
+    if (!count.failed) return hits;
+    return `${hits} ${l10n.t(`${prefix}.failed`, { n: count.failed })}`;
   }
 
 
@@ -751,6 +867,13 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
    * @return What it gives, or `null` if there's nothing to test it on
    */
   protected abstract _test(expr: Expression): FormulaTestResult | null;
+
+  /**
+   * Returns what tries a formula on each feature it can be tested on, for how many it hits.
+   * @param  expr - The formula, parsed (without an error)
+   * @return The counter, or `null` if there's nothing to try it on
+   */
+  protected abstract _counter(expr: Expression): FormulaCounter | null;
 
   /**
    * @return The placeholder of an empty formula, localized

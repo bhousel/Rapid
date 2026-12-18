@@ -319,7 +319,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     // The editors of a rule's f(x) and of a lookup table show what changed here too.
     if (this.RuleEditor.isShown) {
-      this.RuleEditor.update({ dict: this._dict, features: features, loaded: sourceOptions.loaded, loadState: sourceOptions.loadState, sampleIndex: this._sampleIndex });
+      this.RuleEditor.update({ dict: this._dict, features: features, allFeatures: this._loaded(), loaded: sourceOptions.loaded, loadState: sourceOptions.loadState, sampleIndex: this._sampleIndex });
     }
     this.TableEditor.update(this._tableOptions());
   }
@@ -885,6 +885,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       lockedNote: this._lockedNote(),
       dict: this._dict,
       features: features,
+      allFeatures: this._loaded(),
       loaded: this._loadedCount(features),
       loadState: this._loadState(),
       sampleIndex: this._sampleIndex

@@ -130,6 +130,21 @@ left to right as the data goes:
   subclass says what the names are and what each holds, how a formula is read, what it gives them,
   and which step it's for.
 
+  **At the bottom of Test Result, how many of the features the formula hits** (Dec 18, Bryan's
+  idea; it brings back the count that Dec 14 took out, for every formula): "Returns true for 115 of
+  1,000 features" for an exclude rule, "Gives tags to …" for a transform rule, and for a Match rule
+  "Holds for … with this candidate" (each feature with its own fields and tags, and the candidate's
+  tags on the left). It says how many it fails for too. It's tried on every loaded feature, not
+  only the first 1,000 that Source Data steps through: the Montgomery County trails are in order of
+  their ID, and the first trail that isn't "Existing" is the 1,666th, so a count of the first 1,000
+  said 0 where the Exclude Rules table said 86 of 1,939. A subclass gives a counter, which tries the formula on one
+  feature at a time (`_counter`), and the editor counts once the formula hasn't changed for 150 ms,
+  a slice of a tick at a time, with the last count faded until the new one is there. Measured in
+  the trails of Montgomery County: 0.2 to 1.2 ms for 1,000 features, 3 ms for a Match rule the first
+  time (each feature's tags are worked out once). What costs is `sameKind()`: a preset lookup takes
+  0.5 ms for a place, so 1,000 places take half a second the first time. Each source's kind is kept
+  for later counts (`ConflationSystem.ruleTester`), and the slices keep typing from waiting for it.
+
   Formula Help (`UiRapidFormulaHelp`, since Dec 14) lists topics, what the step's formulas can use,
   by group, and what the chosen one does, with its signatures and examples; "Insert into formula"
   (or a double click) puts it in the formula at the cursor. It starts on the step's Formula topic.

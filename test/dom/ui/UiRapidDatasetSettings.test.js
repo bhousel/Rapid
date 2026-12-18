@@ -208,7 +208,8 @@ describe('UiRapidDatasetSettings', () => {
           testRule: (formula, source, candidate) => {
             results.push([formula, source, candidate]);
             return { error: null, holds: source.tags.highway === candidate.tags.highway, parts: [{ text: 'a', holds: true }, { text: 'b', holds: false }] };
-          }
+          },
+          ruleTester: (formula, geometry, candidate) => source => source.tags.highway === candidate.tags.highway
         };
         try {
           const Match = step(Rapid.UiRapidDatasetMatch, ds);
@@ -225,6 +226,7 @@ describe('UiRapidDatasetSettings', () => {
           assert.strictEqual($modals.select('.match-candidate-tags').property('value'), '');
           assert.isFalse($modals.select('.match-candidate-note').classed('hide'));
           assert.strictEqual($modals.select('.rule-result').text(), '', 'nothing to test without a candidate');
+          assert.isTrue($modals.select('.rule-count').classed('hide'), 'nor to count');
 
           const candidateTags = $modals.select('.match-candidate-tags').node();
           candidateTags.value = '"highway": "footway",\n"footway": "sidewalk"';
@@ -232,6 +234,12 @@ describe('UiRapidDatasetSettings', () => {
           assert.deepEqual(results.at(-1), [SAME_LINE, { fields: { highway: 'footway' }, tags: { highway: 'footway' }, geometry: 'line' }, { tags: { highway: 'footway', footway: 'sidewalk' }, geometry: 'line' }]);
           assert.isTrue($modals.select('.rule-result').classed('holds'));
           assert.deepEqual($modals.selectAll('.rule-part').nodes().map(node => node.className), ['rule-part holds', 'rule-part fails']);
+
+          // At the bottom, how many of the dataset's features it holds for, with this candidate: 1 of 2
+          assert.isFalse($modals.select('.rule-count').classed('hide'));
+          assert.match($modals.select('.rule-count').text(), /formula\.count\.match/);
+          const counter = Match.RuleEditor._counter(Match.RuleEditor._parse(SAME_LINE));
+          assert.deepEqual([counter.kind, counter.total, counter.test(0), counter.test(1)], ['match', 2, 'hit', 'miss']);
 
           // The tags are in colors, as a formula is: a key, its `:` and its value
           candidateTags.value = '"highway": "footway",';
@@ -540,6 +548,7 @@ describe('UiRapidDatasetSettings', () => {
         click($container, '.exclude-fx');
         const $result = $editor().select('.rule-result');
         assert.isTrue($result.classed('fails'), 'red: the rule is false, so the feature is kept');
+        assert.match($editor().select('.rule-count').text(), /formula\.count\.true/, 'and how many of the features it\'s true for');
         assert.match($result.text(), /exclude\.rule\.kept/);
         assert.deepEqual($editor().selectAll('.rule-part').nodes().map(node => [node.className, node.textContent]), [
           ['rule-part holds', '✓ source.status == "retired"'],
@@ -556,12 +565,33 @@ describe('UiRapidDatasetSettings', () => {
         textarea.dispatchEvent(new Event('input'));
         assert.isTrue($editor().select('.rule-result').classed('error'), 'it fails for this feature');
         assert.deepEqual($editor().selectAll('.rule-part').nodes().map(node => node.className), ['rule-part fails', 'rule-part holds'], 'which part fails');
+        assert.match($editor().select('.rule-count').text(), /formula\.count\.failed/, 'and how many features it fails for');
         click($editor(), '.cancel-button');
 
         click($container, '.exclude-remove-all');
         assert.deepEqual(Clean.check().clean.leaveOut, []);
         assert.isFalse($container.select('.exclude-none').classed('hide'));
         assert.isTrue($container.select('.exclude-remove-all').classed('hide'));
+      } finally {
+        delete context.systems.spatial;
+      }
+    });
+
+    it('counts what an exclude rule excludes in every loaded feature, not only the first 1,000 it\'s tested on', () => {
+      // (A file in some order: what the rule looks for is all after the first 1,000.)
+      const items = Array.from({ length: 1002 }, (_, i) => ({ properties: { status: i < 1000 ? 'active' : 'retired' } }));
+      const ds = dataset({ spatialID: 'test', clean: { mergeMeters: 0, minLineMeters: 0, minAreaMeters: 0, leaveOut: ['source.status == "retired"'] } });
+      context.systems.spatial = { getAllItems: () => items };
+      try {
+        const Clean = step(Rapid.UiRapidDatasetClean, ds);
+        $container.call(Clean.render);
+        click($container, '.exclude-fx');
+        const editor = Clean.RuleEditor;
+        assert.lengthOf(editor._options.features, 1000, 'Source Data steps through the first 1,000');
+        const counter = editor._counter(editor._parse('source.status == "retired"'));
+        assert.strictEqual(counter.total, 1002);
+        assert.deepEqual([counter.test(0), counter.test(1001)], ['miss', 'hit']);
+        click($editor(), '.cancel-button');
       } finally {
         delete context.systems.spatial;
       }
@@ -828,6 +858,16 @@ describe('UiRapidDatasetSettings', () => {
         textarea.value = '{"surface": source.SURFACE == "paved" ? "asphalt" : ""}';
         textarea.dispatchEvent(new Event('input'));
         assert.strictEqual($modals.select('.rule-result').text(), '"surface": "asphalt"');
+
+        // At the bottom, how many of the features it gives tags to: the first of the two (the other's is "")
+        assert.match($modals.select('.rule-count').text(), /formula\.count\.tags/);
+        const counter = Transform.RuleEditor._counter(Transform.RuleEditor._parse(textarea.value));
+        assert.deepEqual([counter.kind, counter.total, counter.test(0), counter.test(1)], ['tags', 2, 'hit', 'miss']);
+        textarea.value = 'source.SURFACE ==';
+        textarea.dispatchEvent(new Event('input'));
+        assert.isTrue($modals.select('.rule-count').classed('hide'), 'no count for a formula that can\'t be read');
+        textarea.value = '{"surface": source.SURFACE == "paved" ? "asphalt" : ""}';
+        textarea.dispatchEvent(new Event('input'));
         assert.deepEqual(texts($modals, '.rule-result .preview-tag-key'), ['"surface"'], 'shown as tags are');
         assert.isTrue($modals.select('.rule-error').classed('hide'));
 

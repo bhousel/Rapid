@@ -390,6 +390,14 @@ describe('ConflationSystem', () => {
       assert.match(conflation.testRule('tags.highway ==', { tags: {}, fields: {}, geometry: 'line' }, { tags: {}, geometry: 'line' }).error, /./);
     });
 
+    it('ruleTester tests a condition on many sources with one candidate, and throws for one it fails for', () => {
+      const test = conflation.ruleTester('tags.highway == candidate.highway && int(source.WIDTH) > 1', 'line', { tags: { highway: 'footway' }, geometry: 'line' });
+      assert.isTrue(test({ tags: { highway: 'footway' }, fields: { WIDTH: '2' } }));
+      assert.isFalse(test({ tags: { highway: 'path' }, fields: { WIDTH: '2' } }));
+      assert.throws(() => test({ tags: { highway: 'footway' }, fields: { WIDTH: 'wide' } }));
+      assert.isNull(conflation.ruleTester('tags.highway ==', 'line', { tags: {}, geometry: 'line' }), 'one that can\'t be read');
+    });
+
     it('conflationSettings reads the side that a rule of Rapid 3.0.0-pre.5 calls `target` as `candidate`', () => {
       const rule = { source: { geometry: 'line' }, target: { geometry: 'area', props: [{ key: 'building' }] }, sameDist: 3 };
       const settings = Rapid.conflationSettings({ rules: [rule] });

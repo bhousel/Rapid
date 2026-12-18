@@ -321,10 +321,12 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       isLocked: false,
       lockedNote: null,
       features: features,
+      allFeatures: this._features(source, Infinity),
       sampleIndex: 0,
       tagsOf: (feature: GeoJSONData) => this._tagsOf(feature),
       parse: (text: string) => new Expression(text, { environment: environment, maps: RULE_MAPS }),
-      test: conflation ? (formula, sample, candidateTags) => conflation.testRule(formula, { ...sample, geometry: source }, { tags: candidateTags, geometry: candidate }) : null
+      test: conflation ? (formula, sample, candidateTags) => conflation.testRule(formula, { ...sample, geometry: source }, { tags: candidateTags, geometry: candidate }) : null,
+      tester: conflation ? (formula, candidateTags) => conflation.ruleTester(formula, source, { tags: candidateTags, geometry: candidate }) : null
     });
   }
 
@@ -332,9 +334,10 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
   /**
    * Returns the dataset's loaded features of a geometry, for the editor of a rule to be tested on.
    * @param geometry - The rule's source geometry
-   * @return The first of them (none if no data is loaded)
+   * @param limit - How many to return at most (the first of them)
+   * @return The features (none if no data is loaded)
    */
-  protected _features(geometry: ConflationGeometry): GeoJSONData[] {
+  protected _features(geometry: ConflationGeometry, limit: number = MAX_SAMPLES): GeoJSONData[] {
     const ds = this.dataset;
     const context = this.context;
     const spatial = context.systems.spatial;   // (not on a screen without a map)
@@ -345,7 +348,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
     for (const d of spatial.getAllItems<GeoJSONData>(ds.spatialID)) {
       if (!d?.properties || d.geoms?.parts[0]?.type !== TYPES[geometry]) continue;
       features.push(d);
-      if (features.length >= MAX_SAMPLES) break;
+      if (features.length >= limit) break;
     }
     return features;
   }

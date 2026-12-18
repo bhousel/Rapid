@@ -1782,6 +1782,24 @@
         "fields": "Click a name to add it to the Formula.",
         "result": "Test Result",
         "close": "Close",
+        "count": {
+          "true": {
+            "one": "Returns true for {hits} of {total} feature.",
+            "other": "Returns true for {hits} of {total} features."
+          },
+          "tags": {
+            "one": "Gives tags to {hits} of {total} feature.",
+            "other": "Gives tags to {hits} of {total} features."
+          },
+          "match": {
+            "one": "Holds for {hits} of {total} feature, with this candidate.",
+            "other": "Holds for {hits} of {total} features, with this candidate."
+          },
+          "failed": {
+            "one": "It fails for {n}.",
+            "other": "It fails for {n}."
+          }
+        },
         "resize": "Drag to give the formula or the help more room",
         "help": {
           "heading": "Formula Help",
