@@ -384,11 +384,20 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
   | All three | | | 10.4 to 10.8 s | 3.6 to 4.2 s | 0.6 s, 4.2 to 4.9 s | 16, 138 | 13 to 16 s, 36 to 40 s |
 
   It's what the datasets needed: nine buildings in ten and nearly every road are in OSM already,
-  and aren't offered. What it costs is open:
-  - **A frame does all the matching that's asked of it.** The Rapid layer asks for every feature in
-    view in one pass, and a result that waited for OSM data is computed again when a tile arrives
-    (76,000 computations for 18,000 features). With all three on, one frame spends about 4 s on it.
-    Matching wants a time limit for each frame, as the OSM layer has for arriving data.
+  and aren't offered. What it cost, and what's still open:
+  - **A frame did all the matching that was asked of it.** The Rapid layer asked for every feature
+    in view in one pass, and a result that waited for OSM data was computed again when a tile
+    arrived (76,000 computations for 18,000 features). With all three on, one frame spent about 4 s
+    on it. **Fixed the same day:** the layer asks with `conflation.resultSoon()`, which computes a
+    few results at once and the rest a slice of a tick at a time ("A frame doesn't wait for
+    matching" in [`conflation-system.md`](conflation-system.md)). The same view after:
+
+    | Dataset | Matching, in all | Most in one tick | Longest task | Settled |
+    |---|---|---|---|---|
+    | Buildings | 0.7 s | 16 ms | 0.45 s | 15 s |
+    | Places | 4.1 s | 17 ms | 0.59 s | 19 s |
+    | Roads | 3.3 s | 20 ms | 0.50 s | 28 s |
+    | All three | 7.8 s | 20 ms | 0.65 s | 33 s |
   - **Roads load the OSM data along each whole road**: 124 more tiles (104 requests) for this view,
     and the road pieces go from 19,214 to 36,848 as the roads are completed.
   - **Places rarely match** (2.5%), and cost the most for each feature: a place is a point, matched

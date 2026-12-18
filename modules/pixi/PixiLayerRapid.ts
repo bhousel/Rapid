@@ -305,6 +305,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
    * @param viewport - Pixi viewport to use for rendering
    */
   public render(frame: RenderFrame, viewport: Viewport): void {
+    const conflation = this.context.systems.conflation;   // optional
     const rapid = this.context.systems.rapid!;
     const viewZoom = viewport.transform.zoom;
     if (!this.enabled || viewZoom < MINZOOM) return;
@@ -323,6 +324,13 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
     const extents = this._gatherExtents(frame, viewport);
     if (!extents.length) return;   // only the view moved, inside the cull box the last pass covered
+
+    // A pass asks for the conflation result of everything it gathers (`resultSoon`), so what the
+    // last pass asked for and still waits for can go: the view may have left it behind.
+    // (Not when this gathers only a part of the cull box: the rest is still wanted.)
+    if (!this._catchingUp) {
+      conflation?.forgetWanted(this.id);
+    }
 
     for (const ds of datasets) {
       this.renderDataset(ds, frame, viewport, extents);
@@ -472,8 +480,10 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
     // Hide already-mapped points and areas.
     // (Lines are handled in `renderLines`, because a partly mapped line is drawn as its runs.)
+    // A result that isn't worked out yet is `undefined`, and the feature is drawn until it is, like
+    // one whose OSM data isn't loaded: `conflationchange` asks for another pass when more are known.
     if (conflation && !ds.conflation.showMatched) {
-      const isMatched = (d: AbstractData) => conflation.getResult(ds, d)?.status === 'matched';
+      const isMatched = (d: AbstractData) => conflation.resultSoon(ds, d, this.id)?.status === 'matched';
       renderData.points = renderData.points.filter(d => !isMatched(d));
       renderData.polygons = renderData.polygons.filter(d => !isMatched(d));
     }
@@ -578,7 +588,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
       // A line is drawn as its runs unless its one run is the line itself (one with its own data:
       // see `LineRun.datum`). That includes a line the user has acted
       // on part of (what's left of it), or all of it (no runs, so nothing is drawn).
-      const result = conflation?.getResult(dataset, d);
+      const result = conflation?.resultSoon(dataset, d, this.id);
       const runs = result?.runs;
       const isSource = runs?.length === 1 && !runs[0].datum;
       if (runs && !isSource) {

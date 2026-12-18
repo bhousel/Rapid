@@ -25,11 +25,13 @@ data mapping's redesign, which Overture needed. Not merged yet; no pull request 
 - **Dec 18, before the pull request:** `Expression.conjuncts()` gives each part with its brackets
   (a Match rule with a `!(…)` part matched nothing); a saved lookup table can be renamed, in every
   dataset of the user's that uses it, and one that another dataset uses can't be deleted; Overture's
-  datasets are matched against OSM by default.
-- **Open:** with matching on, a frame does all the matching asked of it: all three Overture
-  datasets in downtown Seattle spend about 4 s in one frame ("What completing features costs" in
-  `vector-tiles.md`). Matching wants a time limit for each frame. Also: review the place category
-  table (a first pass by Claude), access and oneway, street addresses, a limit on `matches()`.
+  datasets are matched against OSM by default; and a frame no longer waits for matching. The Rapid
+  layer asks with `conflation.resultSoon()`: a few results are computed at once, the rest a slice
+  of a tick at a time (all three Overture datasets in downtown Seattle: the most matching in one
+  tick went from 3.6 s to 20 ms; "A frame doesn't wait for matching" in `conflation-system.md`).
+- **Open:** review the place category table (a first pass by Claude), access and oneway, street
+  addresses, a limit on `matches()`. Roads load the OSM data along each whole road, and places
+  rarely match ("What completing features costs" in `vector-tiles.md`).
 - **Next, on `cel_filters`** (branched from this one): filters written as formulas, so users can
   write their own. Evaluated and measured, not built (section 7 of `design/filter-system.md`, on
   that branch).

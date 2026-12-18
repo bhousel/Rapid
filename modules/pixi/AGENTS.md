@@ -327,6 +327,12 @@ chunk, …) are defined in its "Words used here": use them that way. The rules t
     features dirty: a filter (`PhotoSystem._filtersChanged()`), conflation results, a Rapid feature
     accepted (`RapidSystem`). A class on the layer's own data makes it do its pass by itself
     (`classChanged()`). Nothing else looks.
+- **Ask for a conflation result with `conflation.resultSoon(ds, d, this.id)`, not `getResult()`.**
+  Matching every feature in a view of a city takes seconds, and `getResult()` does it in the frame
+  that asks. `resultSoon()` returns what's known now (maybe nothing yet, maybe out of date), has
+  the rest computed between frames, and `conflationchange` asks for the layer's next pass. Call
+  `conflation.forgetWanted(this.id)` before a pass asks again for all it wants. See "A frame
+  doesn't wait for matching" in [`design/conflation-system.md`](../../design/conflation-system.md).
 - **Count work in passes, not frames.** `cull()` destroys a feature after 20 passes without seeing
   it, and a layer that kept its features did no pass.
 - **Work out a feature's style when `feature.needsStyle` says so, not when it's `dirty`.** A zoom

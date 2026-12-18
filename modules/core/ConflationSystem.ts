@@ -67,6 +67,18 @@ const MAX_CHANGES = 2000;
 const REACH_MARGIN_METERS = 1;
 /** How often (ms) an `unknown` result asks again for the OSM tiles it's missing, while it's being drawn (see `_loadMissing`). */
 const ASK_AGAIN_MS = 1000;
+/**
+ * A result that's asked for with `resultSoon()` and isn't there is computed at once for a tick's
+ * first few milliseconds of matching (this many), and waits its turn after that. So a few new
+ * features are drawn right the first time, and a whole view of them can't hold a frame up.
+ */
+const NOW_MS = 4;
+/** The results that wait are computed a slice at a time: what's left of a tick, and no less than this (ms).. */
+const SLICE_MIN_MS = 4;
+/** ..or more than this (ms). */
+const SLICE_MAX_MS = 12;
+/** While results that waited are being computed, `conflationchange` says so this often (ms), and when the last one is done. */
+const ANNOUNCE_MS = 250;
 /** A building on both sides: `building` present, and not `no` (the default rule for areas) */
 const BOTH_BUILDINGS = 'tags.building != null && tags.building != "no" && candidate.building != null && candidate.building != "no"';
 /** Where a side of a rule (see `ConflationSystem._sideOf`) keeps the way to find what kind of thing its feature is */
@@ -244,6 +256,23 @@ interface CachedResult {
   /** An `unknown` result for a feature that isn't complete: whether it asks for the rest of the feature (see `_loadMissingData`) */
   wantsRest: boolean;
 }
+
+/** A feature whose result was asked for, and waits to be computed (see `ConflationSystem.resultSoon`) */
+interface WantedResult {
+  /** The dataset that the feature belongs to */
+  ds: RapidDataset;
+  /** The feature, as it was when it was last asked for */
+  datum: AbstractData;
+  /** Who asked for it last (see `ConflationSystem.forgetWanted`) */
+  asker: string;
+}
+
+/**
+ * Why a cached result no longer holds:
+ * - `user` - the user edited the OSM data near the feature (or undid an edit), or accepted or ignored some of it
+ * - `arrival` - OSM data arrived near the feature
+ */
+type Staleness = 'user' | 'arrival';
 
 /**
  * Triage status.
@@ -684,7 +713,8 @@ export function conflationSettings(settings?: Partial<ConflationSettings> | null
  * See `design/conflation-system.md` for the full design.
  *
  * Events available:
- * - `conflationchange` - Fires when results are flushed or may have become stale, so they will be recomputed
+ * - `conflationchange` - Fires when results are flushed or may have become stale, so they will be recomputed,
+ *   and when results that waited have been computed (see `resultSoon`)
  */
 export class ConflationSystem extends AbstractSystem {
 
@@ -715,6 +745,25 @@ export class ConflationSystem extends AbstractSystem {
    * is kept when an edit flushes the results.
    */
   protected _kinds: WeakMap<AbstractData, Nullable<Preset>>;
+  /**
+   * Like `_cellChanges`, for the changes that the user's edits made. What they make stale is
+   * computed when it's next asked for, however much else is waiting (see `resultSoon`).
+   */
+  protected _cellEdits: Map<number, number>;
+  /** The `_changeCount` of the user's last edit */
+  protected _lastEdit: number;
+  /** The results that were asked for and wait to be computed, by datasetID then dataID, in the order they were asked for (see `resultSoon`) */
+  protected _wanted: Map<DatasetID, Map<DataID, WantedResult>>;
+  /** Whether a slice of the waiting results is scheduled (see `_workSoon`) */
+  protected _isWorking: boolean;
+  /** Goes up by one on a reset, so a slice that was scheduled before it does nothing */
+  protected _workGeneration: number;
+  /** Milliseconds of matching that `resultSoon` has done at once in this tick (see `NOW_MS`) */
+  protected _nowMs: number;
+  /** How many of the results that waited have been computed since `conflationchange` last said so */
+  protected _unannounced: number;
+  /** When `conflationchange` last said so (`performance.now()`) */
+  protected _announcedAt: number;
   /** While a result is computed: a place on each OSM tile that it found missing (see `_isLoaded`) */
   protected _missing: Map<TileID, Vec2>;
   /** While a result is computed: whether it found more OSM tiles missing than it would ask for (see `_isLoaded`) */
@@ -728,7 +777,7 @@ export class ConflationSystem extends AbstractSystem {
     super(context);
     this.id = 'conflation';
     this.requiredDependencies = new Set<SystemID>(['editor', 'rapid', 'spatial']);
-    this.optionalDependencies = new Set<SystemID>(['schema']);
+    this.optionalDependencies = new Set<SystemID>(['scheduler', 'schema']);
 
     this._results = new Map<DatasetID, Map<DataID, CachedResult>>();
     this._changeCount = 0;
@@ -738,6 +787,14 @@ export class ConflationSystem extends AbstractSystem {
     this._candidateSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
     this._environment = null;
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
+    this._cellEdits = new Map<number, number>();
+    this._lastEdit = 0;
+    this._wanted = new Map<DatasetID, Map<DataID, WantedResult>>();
+    this._isWorking = false;
+    this._workGeneration = 0;
+    this._nowMs = 0;
+    this._unannounced = 0;
+    this._announcedAt = 0;
     this._missing = new Map<TileID, Vec2>();
     this._tooManyMissing = false;
   }
@@ -753,12 +810,16 @@ export class ConflationSystem extends AbstractSystem {
     const context = this.context;
     const editor = context.systems.editor!;
     const rapid = context.systems.rapid!;
+    const scheduler = context.systems.scheduler;   // optional
     const schema = context.systems.schema;   // optional
     const spatial = context.systems.spatial!;
 
     return this._initPromise = super.initAsync()
       .then(() => editor.initAsync())
       .then(() => {
+        // Each tick may do a little matching at once (see `resultSoon`).
+        scheduler?.addTickCallback('conflation', () => { this._nowMs = 0; });
+
         editor
           .on('stablechange', (difference: Difference) => this._stableChanged(difference))
           .on('merge', (entityIDs: Iterable<EntityID>) => this._merged(entityIDs));
@@ -802,6 +863,11 @@ export class ConflationSystem extends AbstractSystem {
 
     this._results.clear();
     this._cellChanges.clear();
+    this._cellEdits.clear();
+    this._wanted.clear();
+    this._isWorking = false;
+    this._workGeneration++;
+    this._unannounced = 0;
     this._arrived = new WeakMap<OsmEntity, number>();
     spatial.clearMatching(spatialID => spatialID.endsWith(PIECES_SUFFIX));
     this._tests = new WeakMap<ConflationRule, RuleTest>();
@@ -836,7 +902,8 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Returns the conflation result for one feature of a dataset, computing it if needed.
+   * Returns the conflation result for one feature of a dataset, computing it now if needed.
+   * (What draws many features asks with `resultSoon()`, so that a frame doesn't wait for them all.)
    * @param ds - The dataset that the feature belongs to
    * @param datum - The new feature
    * @return The result, or `undefined` if conflation is off for the dataset or no rule covers the feature's geometry
@@ -844,6 +911,203 @@ export class ConflationSystem extends AbstractSystem {
   public getResult(ds: RapidDataset, datum: AbstractData): ConflationResult | undefined {
     if (!this.isEnabled(ds)) return undefined;
 
+    const dataID = datum.dataID;
+    const cached = this._results.get(ds.id)?.get(dataID);
+    // (A new version of the feature, with the same ID, is computed again.)
+    if (cached?.datum === datum && !this._staleBy(cached, dataID)) {
+      return this._stillHolds(cached, datum);
+    }
+    return this._refresh(ds, datum);
+  }
+
+
+  /**
+   * Returns the conflation result for one feature of a dataset as it's known now, and has it
+   * computed soon if it's missing or out of date. For what draws many features at once: all the
+   * features in a view of a city can take seconds to match, and a frame can't wait for that.
+   * - A result that's there and still holds is returned.
+   * - One that the user made stale (an edit near it, an undo, an accept or ignore of some of the
+   *   feature) is computed at once, so that what they did shows in the next frame.
+   * - Any other that's missing or stale is computed at once during a tick's first `NOW_MS` of
+   *   matching: a few new features are drawn right the first time.
+   * - After that it waits its turn, and what's returned is the stale result, or `undefined` if
+   *   there's none. What waits is computed a slice of a tick at a time (see `_workSlice`), and
+   *   `conflationchange` says when there's something new to ask for.
+   *
+   * Whoever asks should ask again for everything it still wants after `conflationchange`, and
+   * call `forgetWanted()` first: what it doesn't ask for again doesn't need computing.
+   * Without a scheduler there's no later, and this is `getResult()`.
+   * @param ds - The dataset that the feature belongs to
+   * @param datum - The new feature
+   * @param asker - A name for who's asking, e.g. a layer's ID (see `forgetWanted`)
+   * @return The result, which may be out of date. `undefined` if conflation is off for the dataset,
+   *   no rule covers the feature's geometry, or the feature waits for its first result.
+   */
+  public resultSoon(ds: RapidDataset, datum: AbstractData, asker: string): ConflationResult | undefined {
+    const context = this.context;
+    const scheduler = context.systems.scheduler;   // optional
+
+    if (!scheduler) return this.getResult(ds, datum);
+    if (!this.isEnabled(ds)) return undefined;
+
+    const dataID = datum.dataID;
+    const cached = this._results.get(ds.id)?.get(dataID);
+    const current = (cached?.datum === datum) ? cached : undefined;
+    const staleBy: Staleness | null = current ? this._staleBy(current, dataID) : 'arrival';
+    if (current && !staleBy) {
+      return this._stillHolds(current, datum);
+    }
+
+    if (staleBy === 'user' || this._nowMs < NOW_MS) {
+      const t0 = performance.now();
+      const result = this._refresh(ds, datum);
+      this._nowMs += performance.now() - t0;
+      return result;
+    }
+
+    let list = this._wanted.get(ds.id);
+    if (!list) {
+      list = new Map<DataID, WantedResult>();
+      this._wanted.set(ds.id, list);
+    }
+    const wanted = list.get(dataID);
+    if (wanted) {
+      wanted.ds = ds;
+      wanted.datum = datum;
+      wanted.asker = asker;
+    } else {
+      list.set(dataID, { ds: ds, datum: datum, asker: asker });
+    }
+    this._workSoon();
+
+    return current?.result ?? undefined;
+  }
+
+
+  /**
+   * Forgets the results that someone asked for with `resultSoon()` and that still wait to be
+   * computed. For whoever asks, before it asks again for everything it wants now (the Rapid layer,
+   * at the start of a pass): what the view has left behind since isn't computed for nothing.
+   * @param asker - The name that the results were asked for with
+   */
+  public forgetWanted(asker: string): void {
+    for (const [datasetID, list] of this._wanted) {
+      for (const [dataID, wanted] of list) {
+        if (wanted.asker === asker) list.delete(dataID);
+      }
+      if (!list.size) this._wanted.delete(datasetID);
+    }
+  }
+
+
+  /**
+   * How many results were asked for with `resultSoon()` and still wait to be computed.
+   * @return The number of results
+   */
+  public get numWaiting(): number {
+    let count = 0;
+    for (const list of this._wanted.values()) {
+      count += list.size;
+    }
+    return count;
+  }
+
+
+  /**
+   * Schedules a slice of the results that wait (see `_workSlice`), unless one is scheduled already.
+   */
+  protected _workSoon(): void {
+    const context = this.context;
+    const scheduler = context.systems.scheduler;   // optional
+
+    if (this._isWorking || !scheduler) return;
+
+    this._isWorking = true;
+    const generation = this._workGeneration;
+    scheduler.schedule(() => this._workSlice(generation))
+      .catch(() => {   // (cancelled by a reset of the scheduler)
+        if (generation === this._workGeneration) this._isWorking = false;
+      });
+  }
+
+
+  /**
+   * Computes some of the results that wait (see `resultSoon`), in the order they were asked for:
+   * as many as fit in what's left of the tick (and `SLICE_MIN_MS` at least, `SLICE_MAX_MS` at
+   * most), then schedules another slice for the rest. So the matching takes its share of each tick
+   * and no more, however much of it there is.
+   * It emits `conflationchange` when the last of them is done, and every `ANNOUNCE_MS` until then,
+   * so that what's worked out shows up while the rest is.
+   * @param generation - The `_workGeneration` when the slice was scheduled
+   */
+  protected _workSlice(generation: number): void {
+    const context = this.context;
+    const scheduler = context.systems.scheduler;   // optional
+
+    if (generation !== this._workGeneration) return;   // (scheduled before a reset)
+    this._isWorking = false;
+
+    const ms = Math.min(SLICE_MAX_MS, Math.max(SLICE_MIN_MS, scheduler?.timeRemaining() ?? 0));
+    const deadline = performance.now() + ms;
+    let hasTime = true;
+
+    for (const [datasetID, list] of this._wanted) {
+      for (const [dataID, wanted] of list) {
+        list.delete(dataID);
+        if (!this.isEnabled(wanted.ds)) continue;
+
+        this._refresh(wanted.ds, wanted.datum);
+        this._unannounced++;
+        if (performance.now() >= deadline) {
+          hasTime = false;
+          break;
+        }
+      }
+      if (!list.size) this._wanted.delete(datasetID);
+      if (!hasTime) break;
+    }
+
+    const isDone = !this._wanted.size;
+    const now = performance.now();
+    if (this._unannounced && (isDone || now - this._announcedAt >= ANNOUNCE_MS)) {
+      this._unannounced = 0;
+      this._announcedAt = now;
+      this.emit('conflationchange');
+    }
+    if (!isDone) {
+      this._workSoon();
+    }
+  }
+
+
+  /**
+   * Returns a cached result that still holds. Something that still needs a tile keeps asking for
+   * it: see `OsmService.loadTileAtLoc`, and `VectorTileService.loadMissingTiles` for the rest of a
+   * feature that isn't complete.
+   * @param cached - The cached result
+   * @param datum - The feature
+   * @return The result, or `undefined` if no rule covers the feature's geometry
+   */
+  protected _stillHolds(cached: CachedResult, datum: AbstractData): ConflationResult | undefined {
+    if (cached.missing.length || cached.wantsRest) {
+      const now = Date.now();
+      if (now - cached.askedAt >= ASK_AGAIN_MS) {
+        cached.askedAt = now;
+        this._loadMissing(cached.missing);
+        if (cached.wantsRest) this._loadMissingData(datum);
+      }
+    }
+    return cached.result ?? undefined;
+  }
+
+
+  /**
+   * Computes the result for one feature of a dataset, and caches it in place of the one it had.
+   * @param ds - The dataset that the feature belongs to
+   * @param datum - The new feature
+   * @return The result, or `undefined` if no rule covers the feature's geometry
+   */
+  protected _refresh(ds: RapidDataset, datum: AbstractData): ConflationResult | undefined {
     const context = this.context;
     const editor = context.systems.editor!;
     const rapid = context.systems.rapid!;
@@ -857,18 +1121,7 @@ export class ConflationSystem extends AbstractSystem {
 
     const dataID = datum.dataID;
     const cached = cache.get(dataID);
-    // (A new version of the feature, with the same ID, is computed again.)
-    if (cached?.datum === datum && !this._isStale(cached, dataID)) {
-      // (Something that still needs a tile keeps asking for it: see `OsmService.loadTileAtLoc`,
-      // and `VectorTileService.loadMissingTiles` for the rest of a feature that isn't complete.)
-      const now = Date.now();
-      if ((cached.missing.length || cached.wantsRest) && now - cached.askedAt >= ASK_AGAIN_MS) {
-        cached.askedAt = now;
-        this._loadMissing(cached.missing);
-        if (cached.wantsRest) this._loadMissingData(datum);
-      }
-      return cached.result ?? undefined;
-    }
+    this._wanted.get(ds.id)?.delete(dataID);   // (it isn't waiting anymore)
 
     const asOf = this._changeCount;
     this._missing.clear();
@@ -911,34 +1164,44 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * Whether a cached result no longer holds: the OSM data changed near the feature after it was
-   * computed, or the user has accepted or ignored more (or less) of the feature since.
+   * Whether a cached result no longer holds, and why: the OSM data changed near the feature after
+   * it was computed, or the user has accepted or ignored more (or less) of the feature since.
    * An `unknown` result doesn't look at the OSM data: it waits for the data to be there, so it
    * holds until another tile is merged (any tile: then it's asked again whether it's all there).
    * @param cached - The cached result
    * @param dataID - The feature's data ID
-   * @return `true` if it should be computed again
+   * @return Why it should be computed again (`user` if the user's doing is any part of it), or `null` if it holds
    */
-  protected _isStale(cached: CachedResult, dataID: DataID): boolean {
+  protected _staleBy(cached: CachedResult, dataID: DataID): Staleness | null {
     const context = this.context;
     const editor = context.systems.editor!;
     const rapid = context.systems.rapid!;
 
-    if (!cached.result) return false;   // no rule covers the feature: nothing it depends on
-
-    if (cached.result.status === 'unknown') {
-      if (editor.mergedTileCount !== cached.tiles) return true;
-    } else if (!cached.cells) {
-      if (this._changeCount > cached.asOf) return true;
-    } else {
-      for (const cell of cached.cells) {
-        if ((this._cellChanges.get(cell) ?? 0) > cached.asOf) return true;
-      }
-    }
+    if (!cached.result) return null;   // no rule covers the feature: nothing it depends on
 
     const acted = rapid.actedRanges(dataID);
-    if (acted.length !== cached.acted.length) return true;
-    return acted.some((range, i) => range[0] !== cached.acted[i][0] || range[1] !== cached.acted[i][1]);
+    if (acted.length !== cached.acted.length) return 'user';
+    if (acted.some((range, i) => range[0] !== cached.acted[i][0] || range[1] !== cached.acted[i][1])) return 'user';
+
+    const asOf = cached.asOf;
+    if (cached.result.status === 'unknown') {
+      return (editor.mergedTileCount !== cached.tiles) ? 'arrival' : null;
+    }
+
+    const isEdited = this._lastEdit > asOf;   // (there's been an edit since, somewhere)
+    if (!cached.cells) {
+      if (isEdited) return 'user';
+      return (this._changeCount > asOf) ? 'arrival' : null;
+    }
+
+    let staleBy: Staleness | null = null;
+    for (const cell of cached.cells) {
+      if ((this._cellChanges.get(cell) ?? 0) <= asOf) continue;
+      if (!isEdited) return 'arrival';
+      if ((this._cellEdits.get(cell) ?? 0) > asOf) return 'user';
+      staleBy = 'arrival';
+    }
+    return staleBy;
   }
 
 
@@ -984,13 +1247,16 @@ export class ConflationSystem extends AbstractSystem {
    * building that gets an address), so the change is noted all over its box, if that isn't more
    * than `MAX_CELLS`. (An area bigger than that, a park or a campus, is noted along its edge only.)
    * @param coords - The path, in world coordinates (a place that's missing breaks the path)
+   * @param isEdit - Whether the user's edit made the change (see `_cellEdits`)
    */
-  protected _noteChange(coords: Array<Vec2 | undefined>): void {
+  protected _noteChange(coords: Array<Vec2 | undefined>, isEdit: boolean): void {
     const count = this._changeCount;
     const cells = this._cellChanges;
+    const edits = this._cellEdits;
 
     forEachCellAlong(coords, 0, cell => {
       cells.set(cell, count);
+      if (isEdit) edits.set(cell, count);
       return true;
     });
 
@@ -1001,6 +1267,7 @@ export class ConflationSystem extends AbstractSystem {
       const ys = coords.map(coord => coord![1]);
       for (const cell of cellsInBox([Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)], 0) ?? []) {
         cells.set(cell, count);
+        if (isEdit) edits.set(cell, count);
       }
     }
   }
@@ -1011,9 +1278,10 @@ export class ConflationSystem extends AbstractSystem {
    * depend on the rest of it, e.g. on where it ends.
    * @param way - The way
    * @param graph - The graph that the way's nodes are in
+   * @param isEdit - Whether the user's edit made the change (see `_cellEdits`)
    */
-  protected _noteWay(way: OsmWay, graph: Graph): void {
-    this._noteChange(way.nodes.map(nodeID => (graph.hasEntity(nodeID) as OsmNode | undefined)?.worldCoord()));
+  protected _noteWay(way: OsmWay, graph: Graph, isEdit: boolean): void {
+    this._noteChange(way.nodes.map(nodeID => (graph.hasEntity(nodeID) as OsmNode | undefined)?.worldCoord()), isEdit);
   }
 
 
@@ -1066,7 +1334,7 @@ export class ConflationSystem extends AbstractSystem {
     if (paths.length) {
       this._changeCount++;
       for (const path of paths) {
-        this._noteChange(path);
+        this._noteChange(path, false);
       }
     }
     // (Even if nothing was noted: a line where no OSM data was loaded may have a result now.)
@@ -1091,14 +1359,15 @@ export class ConflationSystem extends AbstractSystem {
     }
 
     this._changeCount++;
+    this._lastEdit = this._changeCount;
 
     // As it is now: what changed, and whatever that's part of (a moved node's ways, a changed
     // multipolygon's members).
     for (const entity of difference.complete().values()) {
       if (entity?.type === 'way') {
-        this._noteWay(entity as OsmWay, graph);
+        this._noteWay(entity as OsmWay, graph, true);
       } else if (entity?.type === 'node') {
-        this._noteChange([(entity as OsmNode).worldCoord()]);
+        this._noteChange([(entity as OsmNode).worldCoord()], true);
       }
     }
 
@@ -1111,11 +1380,11 @@ export class ConflationSystem extends AbstractSystem {
     };
     for (const { base, head } of changes.values()) {
       if (base?.type === 'way') {
-        this._noteChange((base as OsmWay).nodes.map(coordBefore));
+        this._noteChange((base as OsmWay).nodes.map(coordBefore), true);
       } else if (base?.type === 'node') {
-        this._noteChange([(base as OsmNode).worldCoord()]);
+        this._noteChange([(base as OsmNode).worldCoord()], true);
         for (const way of (head ? graph.parentWays(head as OsmNode) : [])) {
-          if (!changes.has(way.id)) this._noteChange(way.nodes.map(coordBefore));
+          if (!changes.has(way.id)) this._noteChange(way.nodes.map(coordBefore), true);
         }
       }
     }
@@ -1156,10 +1425,13 @@ export class ConflationSystem extends AbstractSystem {
     if (datasetID) {
       const spatialID = rapid.catalog.get(datasetID)?.spatialID ?? datasetID;
       this._results.delete(datasetID);
+      this._wanted.delete(datasetID);
       spatial.clearCache(spatialID + PIECES_SUFFIX);
     } else {
       this._results.clear();
+      this._wanted.clear();
       this._cellChanges.clear();   // (nothing is left that was computed before them)
+      this._cellEdits.clear();
       spatial.clearMatching(spatialID => spatialID.endsWith(PIECES_SUFFIX));
     }
     this.emit('conflationchange');
@@ -1469,7 +1741,7 @@ export class ConflationSystem extends AbstractSystem {
    * (a long line, or one that clips the corner of a tile the user never looked at), as the
    * operations' "not downloaded" checks do. `OsmService` loads them after the view's tiles.
    * Only while OSM data loads for the view: not zoomed out, where that would be too many requests.
-   * The result is asked again when a tile is merged (see `_isStale`). Until then, `getResult` asks
+   * The result is asked again when a tile is merged (see `_staleBy`). Until then, `getResult` asks
    * for the tiles again now and then, while the feature is drawn, so they stay on the wanted list.
    * @param locs - A place on each tile, WGS84 [lon, lat]
    */

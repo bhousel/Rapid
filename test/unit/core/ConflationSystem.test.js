@@ -1,4 +1,4 @@
-import { beforeEach, describe, it, mock } from 'bun:test';
+import { afterEach, beforeEach, describe, it, mock, spyOn } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
 import osmRulesets from '../../../data/osm_rulesets.json5';
@@ -2952,6 +2952,252 @@ describe('ConflationSystem', () => {
       const result = conflation.getResult(ds, z);
       assert.strictEqual(result.status, 'unmatched');
       assert.isUndefined(result.runs);
+    });
+  });
+
+
+  describe('results that wait', () => {
+    it('without a scheduler, resultSoon computes when it\'s asked', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+
+      const result = conflation.resultSoon(ds, a, 'test');
+      assert.strictEqual(result.status, 'matched');
+      assert.strictEqual(conflation.getResult(ds, a), result);
+      assert.strictEqual(conflation.numWaiting, 0);
+    });
+
+    describe('with a scheduler', () => {
+      // This scheduler runs a slice when the test says so, and the clock moves on 5 ms each time
+      // it's read: so computing a result takes more than a tick may spend on matching at once
+      // (4 ms), and more than the least that a slice gets.
+      let scheduler, now, changes;
+
+      beforeEach(() => {
+        const tasks = [];
+        const onTick = [];
+        scheduler = {
+          schedule: fn => new Promise(resolve => { tasks.push(() => { fn(); resolve(); }); }),
+          timeRemaining: () => 0,
+          addTickCallback: (id, fn) => onTick.push(fn),
+          cancel: () => {},
+          debounce: () => {},
+          numScheduled: () => tasks.length,
+          runSlice: () => tasks.shift()?.(),
+          tick: () => onTick.forEach(fn => fn(16))
+        };
+        let clock = 1000;
+        now = spyOn(performance, 'now').mockImplementation(() => (clock += 5));
+
+        context.systems.scheduler = scheduler;
+        conflation = context.systems.conflation = new Rapid.ConflationSystem(context);
+        changes = 0;
+        conflation.on('conflationchange', () => changes++);
+        return conflation.initAsync().then(() => conflation.startAsync());
+      });
+
+      afterEach(() => {
+        now.mockRestore();
+      });
+
+      // Three sidewalks, the first of which is in OSM.
+      function sidewalks() {
+        enable([lineRule()]);
+        osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
+        return [
+          feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK),
+          feature('b', [[0, 50], [100, 50]], SIDEWALK),
+          feature('c', [[0, 90], [100, 90]], SIDEWALK)
+        ];
+      }
+
+      it('a tick\'s first result is computed at once, and the rest wait', () => {
+        const [a, b, c] = sidewalks();
+        assert.strictEqual(conflation.resultSoon(ds, a, 'test').status, 'matched');
+        assert.isUndefined(conflation.resultSoon(ds, b, 'test'));
+        assert.isUndefined(conflation.resultSoon(ds, c, 'test'));
+        assert.strictEqual(conflation.numWaiting, 2);
+        assert.isUndefined(conflation.cachedResult(ds, b));
+        assert.strictEqual(scheduler.numScheduled(), 1, 'one slice is scheduled');
+
+        scheduler.tick();
+        assert.strictEqual(conflation.resultSoon(ds, b, 'test').status, 'unmatched', 'the next tick has its share too');
+        assert.strictEqual(conflation.numWaiting, 1);
+      });
+
+      it('a slice computes what fits and leaves the rest for another, and conflationchange says when results are there', () => {
+        const [a, b, c] = sidewalks();
+        conflation.resultSoon(ds, a, 'test');
+        conflation.resultSoon(ds, b, 'test');
+        conflation.resultSoon(ds, c, 'test');
+        changes = 0;
+
+        scheduler.runSlice();
+        assert.strictEqual(conflation.cachedResult(ds, b).status, 'unmatched');
+        assert.isUndefined(conflation.cachedResult(ds, c), 'in the order they were asked for');
+        assert.strictEqual(conflation.numWaiting, 1);
+        assert.strictEqual(changes, 1, 'the first results are announced');
+        assert.strictEqual(scheduler.numScheduled(), 1, 'another slice is scheduled');
+
+        scheduler.runSlice();
+        assert.strictEqual(conflation.cachedResult(ds, c).status, 'unmatched');
+        assert.strictEqual(conflation.numWaiting, 0);
+        assert.strictEqual(changes, 2, 'and the last');
+        assert.strictEqual(scheduler.numScheduled(), 0);
+
+        // Asked again, they're there.
+        assert.strictEqual(conflation.resultSoon(ds, b, 'test'), conflation.cachedResult(ds, b));
+        assert.strictEqual(conflation.numWaiting, 0);
+      });
+
+      it('while more wait, conflationchange says so only every quarter of a second', () => {
+        enable([lineRule()]);
+        const features = [];
+        for (let i = 0; i < 8; i++) {
+          features.push(feature(`f${i}`, [[0, 10 * i], [100, 10 * i]], SIDEWALK));
+          conflation.resultSoon(ds, features[i], 'test');
+        }
+        assert.strictEqual(conflation.numWaiting, 7);
+        changes = 0;
+
+        // (Each slice computes one result, and reads the clock a few times: 15 to 30 ms.)
+        for (let i = 0; i < 6; i++) scheduler.runSlice();
+        assert.strictEqual(conflation.numWaiting, 1);
+        assert.strictEqual(changes, 1, 'the first slice, and no other yet');
+
+        scheduler.runSlice();
+        assert.strictEqual(changes, 2, 'the last slice');
+      });
+
+      it('a result that data arriving made stale is returned as it was while the new one waits', () => {
+        const [a, b] = sidewalks();
+        osmWay(2, [[0, 2000], [100, 2000]], SIDEWALK);
+        const before = conflation.resultSoon(ds, b, 'test');
+        assert.strictEqual(before.status, 'unmatched');
+        scheduler.tick();
+        conflation.resultSoon(ds, a, 'test');   // (this tick's matching at once is done)
+
+        osmWay(3, [[0, 50], [100, 50]], SIDEWALK);   // b is in OSM now
+        assert.strictEqual(conflation.resultSoon(ds, b, 'test'), before);
+        assert.strictEqual(conflation.numWaiting, 1);
+
+        scheduler.runSlice();
+        assert.strictEqual(conflation.resultSoon(ds, b, 'test').status, 'matched');
+      });
+
+      it('a result that the user\'s edit made stale is computed at once, whatever the tick has done', () => {
+        const [a, b] = sidewalks();
+        const before = conflation.resultSoon(ds, a, 'test');
+        assert.strictEqual(before.status, 'matched');
+        assert.isUndefined(conflation.resultSoon(ds, b, 'test'), 'the tick has done its matching at once');
+
+        editor.perform(Rapid.actionChangeTags('w1', PATH));   // no longer a footway
+        editor.commit({ stringID: 'beside it' });
+        const after = conflation.resultSoon(ds, a, 'test');
+        assert.strictEqual(after.status, 'unmatched');
+        assert.strictEqual(conflation.numWaiting, 1, 'only b waits');
+
+        editor.undo();
+        assert.strictEqual(conflation.resultSoon(ds, a, 'test').status, 'matched');
+      });
+
+      it('a line that the user accepted or ignored some of is computed at once', () => {
+        const [a, b] = sidewalks();
+        conflation.resultSoon(ds, a, 'test');
+        scheduler.tick();
+        const before = conflation.resultSoon(ds, b, 'test');
+        assert.deepEqual(before.runs.map(run => run.range), [[0, 1]]);
+
+        acted.set('test:b', [[0.5, 1]]);
+        const after = conflation.resultSoon(ds, b, 'test');
+        assert.deepEqual(after.runs.map(run => run.range), [[0, 0.5]]);
+        assert.strictEqual(conflation.numWaiting, 0);
+      });
+
+      it('forgetWanted forgets what one asker waits for, and leaves the others\'', () => {
+        const [a, b, c] = sidewalks();
+        conflation.resultSoon(ds, a, 'rapid');
+        conflation.resultSoon(ds, b, 'rapid');
+        conflation.resultSoon(ds, c, 'debug');
+        assert.strictEqual(conflation.numWaiting, 2);
+
+        conflation.forgetWanted('rapid');
+        assert.strictEqual(conflation.numWaiting, 1);
+
+        changes = 0;
+        scheduler.runSlice();
+        assert.isUndefined(conflation.cachedResult(ds, b), 'not computed');
+        assert.strictEqual(conflation.cachedResult(ds, c).status, 'unmatched');
+        assert.strictEqual(changes, 1);
+      });
+
+      it('a slice with nothing left to compute says nothing', () => {
+        const [a, b] = sidewalks();
+        conflation.resultSoon(ds, a, 'test');
+        conflation.resultSoon(ds, b, 'test');
+        conflation.forgetWanted('test');
+        changes = 0;
+
+        scheduler.runSlice();
+        assert.strictEqual(changes, 0);
+        assert.strictEqual(scheduler.numScheduled(), 0);
+
+        // What's asked for after that gets a slice of its own.
+        conflation.resultSoon(ds, b, 'test');
+        assert.strictEqual(scheduler.numScheduled(), 1);
+      });
+
+      it('a new version of a feature that waits is computed in place of the old one', () => {
+        const [a, b] = sidewalks();
+        conflation.resultSoon(ds, a, 'test');
+        conflation.resultSoon(ds, b, 'test');
+        const b2 = b.update({});
+        assert.isUndefined(conflation.resultSoon(ds, b2, 'test'));
+        assert.strictEqual(conflation.numWaiting, 1);
+
+        scheduler.runSlice();
+        assert.isUndefined(conflation.cachedResult(ds, b));
+        assert.strictEqual(conflation.cachedResult(ds, b2).status, 'unmatched');
+      });
+
+      it('invalidate forgets what waits, and so does turning conflation off', () => {
+        const [a, b, c] = sidewalks();
+        conflation.resultSoon(ds, a, 'test');
+        conflation.resultSoon(ds, b, 'test');
+        conflation.invalidate();
+        assert.strictEqual(conflation.numWaiting, 0);
+
+        scheduler.tick();
+        conflation.resultSoon(ds, a, 'test');
+        conflation.resultSoon(ds, c, 'test');
+        assert.strictEqual(conflation.numWaiting, 1);
+        ds.conflated = false;
+        assert.isUndefined(conflation.resultSoon(ds, c, 'test'));
+        scheduler.runSlice();
+        scheduler.runSlice();
+        ds.conflated = true;
+        assert.isUndefined(conflation.cachedResult(ds, c), 'not computed while it was off');
+      });
+
+      it('a reset forgets what waits, and a slice scheduled before it does nothing', async () => {
+        const [a, b] = sidewalks();
+        conflation.resultSoon(ds, a, 'test');
+        conflation.resultSoon(ds, b, 'test');
+        await conflation.resetAsync();
+        assert.strictEqual(conflation.numWaiting, 0);
+
+        scheduler.tick();
+        conflation.resultSoon(ds, a, 'test');
+        conflation.resultSoon(ds, b, 'test');
+        assert.strictEqual(conflation.numWaiting, 1);
+        assert.strictEqual(scheduler.numScheduled(), 2, 'the old slice, and one for what\'s asked now');
+
+        scheduler.runSlice();   // the old one
+        assert.strictEqual(conflation.numWaiting, 1);
+        scheduler.runSlice();
+        assert.strictEqual(conflation.cachedResult(ds, b).status, 'unmatched');
+      });
     });
   });
 

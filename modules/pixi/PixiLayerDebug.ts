@@ -214,6 +214,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
     if (!conflation || !rapid) return;
 
+    conflation.forgetWanted(this.id);   // (it asks again below for all it wants now)
+
     const seenShapes = new Set<string>();
     const seenRings = new Set<string>();   // (points in one place, like an address's units, get one ring)
     const pixel = 2 ** (WORLD_ZOOM - viewport.transform.zoom);   // a pixel, in world units
@@ -225,7 +227,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
         const d = item.contents as AbstractData;
         if (rapid.isAcceptedOrIgnored(d.dataID)) continue;   // nothing left to decide
 
-        const result = conflation.getResult(ds, d);
+        // (A result that isn't worked out yet shows when it is: `conflationchange` asks for a frame.)
+        const result = conflation.resultSoon(ds, d, this.id);
         if (!result) continue;
 
         const prefix = `${this.layerID}-${ds.id}-${d.id}`;

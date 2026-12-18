@@ -76,6 +76,22 @@ Picked and done on Dec 5: see `completed.md`. Left, in the order suggested:
 - **With the accept preview:** the change grid as `lib/ChangeGrid.ts`, and `_conflateLine` split into
   its phases (sample and triage, cuts and ranges, runs with their joins and trims).
 
+## Conflation: matching between frames, what's left (Dec 18)
+
+`resultSoon()` keeps matching out of the frames ("A frame doesn't wait for matching" in
+`design/conflation-system.md`). Not done, none of it measured:
+- **What's in view first.** Results are computed in the order a pass asks: dataset by dataset,
+  points and areas before lines, the padding around the view along with the view.
+- **Every tile of OSM data that's merged asks the Rapid layer for a pass** (`_merged` emits
+  `conflationchange`), with matching on or not. With no result cached and none waiting, nothing
+  could have changed, and the emit could be left out.
+- **Hide a feature until its first result,** in place of drawing it. It would show less that goes
+  away again, and make fewer Pixi features where most of a dataset is mapped (Overture's roads:
+  99% in Seattle). Against it: slow matching then looks like nothing to add.
+- **A share of the tick that grows on a slow machine.** A slice gets 4 ms when the tick is used up,
+  which is most ticks at a quarter of the M4's speed. It didn't matter in Seattle (the OSM data
+  along the roads arrives last), and may where the data is already loaded.
+
 ## Conflation: preview what an accept will do
 Deferred by Bryan (Dec 2 2026): other "bring your own data" features come first. Since the
 validators join an accepted line, nothing shows beforehand where its ends will connect (the line

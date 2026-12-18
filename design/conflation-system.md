@@ -140,8 +140,9 @@ street grid:
 `ConflationSystem` is a core system (`modules/core/ConflationSystem.ts`, id `conflation`).
 - **Required dependencies:** `editor` (the OSM caches and events), `rapid` (the dataset catalog and
   rules), `spatial` (queries).
-- **Optional dependencies:** `scheduler`, to spread recomputation across idle time. Without it, the
-  system recomputes synchronously, on demand.
+- **Optional dependencies:** `scheduler`, to compute the results that a view asks for a slice of a
+  tick at a time (see "A frame doesn't wait for matching"). Without it, every result is computed
+  when it's asked for. And `schema`, for the rules that ask what kind of thing a feature is.
 
 It is a system and not a free module because its results are runtime state. They have to be thrown
 away when the OSM data changes, when the rules change, or on `resetAsync()`.
@@ -875,11 +876,11 @@ Conflation has to work no matter what the dataset already went through:
 - **A schema change** (`schemachange`) flushes everything: whether an OSM way is a line to match or
   an area's edge depends on the schema, and so does the preset that each feature matches
   (`samePreset`).
-- **Compute lazily:** `getResult(ds, datum)` computes when first asked. The drawing code asks only for
-  visible features. If `scheduler` is present, features just outside the viewport can be computed in
-  idle time.
-- The system emits **`conflationchange`** when results are flushed or may have become stale, so the
-  drawing code can ask again.
+- **Compute lazily:** `getResult(ds, datum)` computes when first asked. The drawing code asks only
+  for the features it gathers, with `resultSoon()`, which doesn't make a frame wait for them all
+  (see "A frame doesn't wait for matching").
+- The system emits **`conflationchange`** when results are flushed or may have become stale, and
+  when results that waited have been computed, so the drawing code can ask again.
 
 ### What matching costs
 
@@ -894,9 +895,9 @@ Measured Dec 1 2026 on Albany, with the two ODOT datasets (the tables are in the
   83 ms at zoom 16.6 on the M4, a third of a second on the Surface. Since only the results near a
   change are worked out again (see "Caching and invalidation"), an edit that changes no OSM data
   costs 3 ms of matching, and accepting a line works out about 8 results again.
-- **A tile that arrives still matches every line on it at once**, in long tasks shared with
-  validation and drawing. Spreading that over frames, or doing it in idle time, is the next thing to
-  try if it shows.
+- **A tile that arrived matched every line on it at once**, in long tasks shared with validation
+  and drawing. It showed with Overture's datasets, and the matching is spread over ticks now
+  (Dec 18 2026, next section).
 - **The source's kind** (the preset lookup for `samePreset`) is worked out when a candidate first needs
   it, and kept per feature: it was a quarter of a pass when every line paid it on every pass.
 - **At the zooms where lines are accepted (19 and up), an edit costs nothing to speak of**, on
@@ -905,12 +906,98 @@ Measured Dec 1 2026 on Albany, with the two ODOT datasets (the tables are in the
   junction node) depends on the order the data loaded in. The results mean the same; 80 to 90 of
   2,370 lines differ this way between two loads of one build.
 
+### A frame doesn't wait for matching
+
+`getResult()` computes a result in the call that asks for it. The Rapid layer asked that way for
+every feature it gathered, so a pass waited for all of them. With Overture's three datasets on in
+downtown Seattle (18,000 features to match), one frame spent 3.6 s matching, and the page didn't
+answer for 4.2 s ("What completing features costs" in [`vector-tiles.md`](vector-tiles.md)).
+
+So what draws asks with `resultSoon(ds, datum, asker)` (Dec 18 2026):
+
+- **A result that's there and still holds** is returned, as before.
+- **What the user made stale is computed at once**: an edit or an undo near the feature, an accept
+  or ignore of some of it. That's a handful of results (accepting a line works out about 8 again),
+  and the next frame has to show what they did. To tell an edit from data that arrived, the cells
+  that an edit changed are noted a second time (`_cellEdits`), and `_staleBy()` answers `user` or
+  `arrival`.
+- **A tick's first 4 ms of matching are done at once** (`NOW_MS`), whatever it's for. A few new
+  features (a pan at zoom 19, a tile of buildings in a suburb) are drawn right the first time, as
+  they were before.
+- **The rest waits** (`_wanted`), and the caller gets what's known: the stale result, or `undefined`
+  for a feature that has none yet.
+- **What waits is computed a slice at a time** (`_workSlice`): a scheduler task in each tick, which
+  computes results in the order they were asked for, for what's left of the tick: 4 ms at least
+  and 12 at most (`SLICE_MIN_MS`, `SLICE_MAX_MS`, the numbers that `EditSystem.mergeAsync` has for
+  arriving data).
+- **`conflationchange` says when there's something to draw**: after the first slice, every 250 ms
+  while more wait (`ANNOUNCE_MS`), and when the last one is done. Not after every slice, because
+  each is a pass of the Rapid layer, which walks everything in its box.
+- **A pass forgets what it asked for before** (`forgetWanted(asker)`), then asks again for all it
+  gathers. So what the view left behind isn't computed, and what the view came to doesn't wait
+  behind it. A pass that gathers only a part of the box (where data arrived, or the strip that the
+  box moved over) forgets nothing. Each result that waits remembers who asked for it last: the
+  debug layer asks under its own name, so the two layers don't forget each other's.
+- **Without a scheduler** (the unit tests, a CLI), `resultSoon()` is `getResult()`.
+
+`getResult()` still computes at once, for what needs one result now (the scripts and tests that
+ask what a line is).
+
+**A feature with no result yet is drawn**, like one whose OSM data isn't loaded (`unknown`): as new,
+until the layer knows better. So a view of new data shows all of it, and what's already mapped goes
+away over the next seconds. Hiding it until it's known would show less that goes away again, and
+make fewer Pixi features. But then a place where matching is slow looks like a place with nothing
+to add, and a feature that's shown too long does less harm than one that's missing. On a first
+load it makes no difference: the features were `unknown` first, and drawn, before this too.
+
+Measured Dec 18 2026 in downtown Seattle at map zoom 16.6 with Overture's three datasets on (the
+default rules, from a reload, OSM answers from a tape). On the M4, and on the M4 with Chrome's CPU
+slowed to a quarter (a stand-in for a weak laptop, not a measurement of one):
+
+| | M4, before | M4, after | Quarter speed, before | Quarter speed, after |
+|---|---|---|---|---|
+| Matching, in all | 10.5 s | 7.8 s | 75.6 s | 35.8 s |
+| Results computed | 77,147 | 43,123 | 210,283 | 39,165 |
+| Most matching in one tick | 3.6 s | 20 ms | 17.7 s | 66 ms |
+| Longest task | 4.2 s | 0.65 s | 20.8 s | 3.4 s |
+| Tasks over 50 ms, in all | 14.4 s | 3.3 s | 102 s | 48 s |
+| Ticks over 250 ms | 11 | 4 | 43 | 18 |
+| Ticks over 100 ms | 18 | 11 | 68 | 224 |
+| Last result computed, after | 23.7 s | 19.7 s | 126 s | 122 s |
+| Settled, after | 39 s | 33 s | 199 s | 184 s |
+| Passes of the Rapid layer | 27 | 58 | 31 | 253 |
+
+- **The results are the same at the end**, in all four (places: 255 mapped already, 10,073 new;
+  buildings: 1,762 and 172; roads: 5,959 and 51).
+- **The long tasks that are left aren't matching.** With conflation off, the M4's longest is 0.6 s.
+- **It's less matching, as well as shorter pieces of it.** A result that waits for OSM data used to
+  be computed again in every pass after a tile arrived; now several tiles arrive while it waits its
+  turn.
+- **When the last result is there depends on the OSM data**, not on the matching: roads ask for the
+  tiles along their whole length (104 more requests here), and both ways finish when those have
+  arrived.
+- **There are more passes**, because none of them waits for the matching, and at quarter speed a
+  pass of this view takes over 100 ms (the three datasets have 66,000 features loaded around it). `FramePacer` spaces
+  them: about 2 a second there, 3 on the M4.
+
+What it doesn't do yet:
+- **What's in view isn't first.** Results are computed in the order a pass asks for them: dataset
+  by dataset, points and areas before lines, the padding around the view with the view.
+- **A line's pieces can be a pass behind.** A slice that computes a line's result again replaces
+  its pieces in the spatial cache at once, and the layer draws the old ones until its next pass
+  (250 ms at most). Before, both happened in one pass.
+- **A layer that's turned off doesn't forget.** What it had asked for is still computed (once).
+
 ### API sketch
 
 ```ts
 class ConflationSystem extends AbstractSystem {
   // results
-  getResult(ds: RapidDataset, datum: AbstractData): ConflationResult | undefined;
+  getResult(ds: RapidDataset, datum: AbstractData): ConflationResult | undefined;      // computed now
+  resultSoon(ds: RapidDataset, datum: AbstractData, asker: string): ConflationResult | undefined;   // as known now
+  cachedResult(ds: RapidDataset, datum: AbstractData): ConflationResult | undefined;   // as last computed
+  forgetWanted(asker: string): void;
+  numWaiting: number;
   isEnabled(ds: RapidDataset): boolean;
 
   // invalidation
@@ -921,14 +1008,15 @@ class ConflationSystem extends AbstractSystem {
 ```
 
 `getResult` returns `undefined` when conflation is off for the dataset, so callers fall back to
-today's behavior.
+today's behavior. `resultSoon` returns it too for a feature whose first result is still waiting.
 
 ### Drawing (`PixiLayerRapid`)
 
 When conflation is on for a dataset:
 - `matched` features are skipped, or drawn if `showMatched` is on. (A muted style for them, 35%
   opacity and no casing, is turned off for now, so they look like any other feature.)
-- `unmatched` and `unknown` features are drawn as they are today.
+- `unmatched` and `unknown` features are drawn as they are today, and so is a feature whose result
+  isn't computed yet (see "A frame doesn't wait for matching").
 - A line is drawn as its `runs` unless its one run is the source line itself: one Pixi feature per
   run, with IDs like `rapid-${datasetID}-${dataID}-run${i}`. That covers partly mapped lines, lines
   trimmed to their joins, and lines the user acted on part of; a line with no runs left isn't drawn.
@@ -1312,6 +1400,10 @@ The lines and circles are sprites of a 100 px filled square and circle (`filled-
 wide at every zoom. The dots draw in a new `debug-over` scene group, above the basemap, so lines
 don't hide them.
 
+It asks for results as the Rapid layer does (`resultSoon()`, under its own name), so a feature
+gets its shapes when its result is computed. That includes the points and areas of a dataset that
+shows what's already mapped, which the Rapid layer doesn't ask about.
+
 The layer is on while the `conflation` debug flag is (`context.setDebug('conflation')`). The
 Debugging card (`UiDebuggingCard`, ⌘⇧D, or "Show Debugging Panel" in the Map Data pane) turns on one
 debug view at a time, conflation or label placement, and shows a legend for it. The conflation
@@ -1347,6 +1439,12 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
   with an in-memory dataset generated from the OSM sidewalks in view. Nothing was committed.
 - Invalidation: `stablechange` and `merge` flush results, and a rule change flushes one dataset.
 - `unknown`: no result says `unmatched` or `matched` where OSM data isn't loaded.
+- Results that wait (`resultSoon()`), with a scheduler that runs a slice when the test says so and
+  a clock that moves 5 ms each time it's read: a tick's first result is computed at once and the
+  rest wait; a slice computes what fits and schedules another; `conflationchange` after the first
+  slice and the last, and not between; a stale result is returned while the new one waits; what an
+  edit, an undo, an accept or an ignore made stale is computed at once; `forgetWanted()` forgets
+  one asker's; `invalidate()`, a reset, and turning conflation off forget what waits.
 - Accepting, through the real accept action and a real `EditSystem`: a partial run's data carries its
   joins; accepting the missing part of a sidewalk reuses the existing sidewalk's end node and leaves
   the whole line already mapped; a detour's run adds two nodes to the existing way (both ends on the
