@@ -164,11 +164,5 @@ export class UiRapidDatasetAccept extends UiRapidDatasetStep {
       $accept.selectAll(`.${name}-help`)
         .text(l10n.t(`${prefix}.${name}.help`));
     }
-
-    // Under the switches, what happens whatever they say.
-    $accept.call($selection => this._renderHelp($selection, 'accept-help', [
-      `${prefix}.help.continues`,
-      `${prefix}.help.short_of_a_road`
-    ]));
   }
 }

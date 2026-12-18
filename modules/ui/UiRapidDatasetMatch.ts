@@ -276,8 +276,6 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
     // Under the table, what its columns mean.
     $match.call($selection => this._renderHelp($selection, 'match-help', [
-      `${prefix}.help.sides`,
-      `${prefix}.help.rule`,
       `${prefix}.help.samedist`,
       `${prefix}.help.sameangle`,
       `${prefix}.help.minoverlap`

@@ -1617,7 +1617,7 @@ en:
     transform:
       heading: Transform
       about: "Convert the attributes of this data into OpenStreetMap tags. These will be the tags that the feature gets when you add it to the map. The steps after this one can use both: the tags, and the source fields they came from."
-      intro: "Source Fields lists the fields of the loaded data, with their values in one feature. Rules turn them into tags, in order. Tag Preview shows the tags that come out for that feature. Point at a field, a rule or a tag to see how they connect."
+      intro: "Hover over any source field, transform rule, or tag preview to see how they connect."
       locked: This step is locked because this dataset is provided by {name}.
       is_missing: There are no rules for this dataset. Rapid can still show the data, but you will not be able to accept it.
       add_transform:  "To get started, you can:"
@@ -1715,7 +1715,7 @@ en:
           other: "Add the {n} Values That Are Missing"
     match:
       heading: Match
-      about: "Compare the incoming data against what is already on the map, to tell what is new from what is already mapped. Lines will be tested along their length and cut into new or already mapped sections."
+      about: "Compare data against what is already on the map, to tell what is new from what is already mapped. Lines will be tested along their length and cut into new or already mapped sections."
       conflated:
         label: Enable matching (conflation)
         help: "When enabled, data from this dataset will be matched against data already on the base map."
@@ -1745,12 +1745,6 @@ en:
         minoverlap:
           label: Overlap (%)
       help:
-        sides:
-          term: Source, Candidate
-          help: "Which features the row is about: points, lines or areas. The source is a feature of this dataset, and the match candidate is a feature already on the map that it is compared with."
-        rule:
-          term: Formula
-          help: "Whether the two can be the same thing: a formula in CEL, like the Transform step's, that gives true or false. tags is the source's tags (after the Transform step), source its source fields (before it), and candidate the match candidate's tags: tags.highway == \"footway\" && candidate.foot != \"no\". A tag or a field that a feature doesn't have is null. The schema's lists of values can be named, like candidate.highway in path_highway_values. With no formula, any tags will do."
         samedist:
           term: Same Distance
           help: "How far apart the two features may be, in meters. For a line, it is how far to the side."
@@ -1763,7 +1757,7 @@ en:
       rule:
         heading: "Rule {order}"
         placeholder: "same(tags.highway, candidate.highway) && sameKind(tags, candidate)"
-        candidate_help: "Type the tags of a feature that could be on the map, to test whether the rule says the two can be the same thing."
+        candidate_help: "Enter candidate feature tags to test."
         holds: The rule says they can be the same thing.
         fails: The rule says they are not the same thing.
     filter:
@@ -1772,7 +1766,7 @@ en:
       not_matching: "Match is turned off, so nothing is known to be mapped already and every feature is shown."
       showmatched:
         label: Show features that are already mapped
-        help: "Rapid normally shows only what is new. Turn this on to also see the features, and the stretches of lines, that Match found on the map already. It is a good way to check the Match rules."
+        help: "By default, Rapid only shows new data. Enable this to also see features matched to existing data."
       summary:    # the line under Filter in the flow chart
         new_only: New only
         everything: Shows all
@@ -1782,23 +1776,16 @@ en:
       no_transform: "This dataset has no Transform yet, so its features can not be accepted."
       joinends:
         label: Connect the ends of a new line
-        help: "An end of the new line that stops within 3 meters of a line of its own kind is moved onto it: a path joins paths (a sidewalk, a crossing, a cycleway, steps), and a road joins roads. It joins a line that it arrives at, not one that it runs beside, and it uses a point that is already there before it makes a new one."
+        help: "Apply the \"Almost Junction\" validator, to join compatible lines at their ends."
       joincrossings:
         label: Connect a new line where it crosses another line
-        help: "The two lines get a shared point where they cross, and a crossing where a path crosses a street. This is the fix that the Crossing Ways issue offers, so a bridge or a tunnel is left alone."
+        help: "Apply the \"Crossing Ways\" validator, to join compatible lines where they cross."
       summary:    # the line under Accept in the flow chart
         no_transform: Needs a transform
         none: Joins nothing
         both: Ends, crossings    # a new line is connected at its ends, and where it crosses another line
         ends: Ends only    # a new line is connected at its ends, but not where it crosses another line
         crossings: Crossings only    # a new line is connected where it crosses another line, but not at its ends
-      help:
-        continues:
-          term: Always
-          help: "Where a new stretch carries on from a line that is already mapped, it is joined to that line, whatever is chosen here. That needs Match: these two switches don't."
-        short_of_a_road:
-          term: Never
-          help: "An end that stops short of a road, such as a sidewalk at a driveway, is left where it is. The Almost Junction issue offers to connect it, or to mark it as an end."
 
   QA:
     osmose:
