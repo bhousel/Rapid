@@ -38,6 +38,11 @@ export interface VTPreparedFeature {
   parts: GeoJSON.Feature[];
   /** The extent of each of `parts`, WGS84 [west, south, east, north] */
   bboxes: number[][];
+  /**
+   * Set if the dataset's Clean excludes the feature (`VTPrepareOptions.leaveOut`): its properties,
+   * as for `parts`. It has no parts then.
+   */
+  excluded?: Record<string, string>;
 }
 
 /** Message data for the listeners here */
@@ -113,11 +118,12 @@ function geometryExtent(geometry: GeoJSON.Geometry): Extent {
  *   it's a copy of what the neighbor tile holds. (`decodeMVT` leaves out such a feature, but not
  *   the parts of a Multi* feature.)
  * - A feature that the dataset's Clean leaves out (`leaveOut`) is left out here. Every piece of a
- *   feature has all of its properties, so each tile leaves out its own pieces of it.
+ *   feature has all of its properties, so each tile leaves out its own pieces of it. It comes back
+ *   with its properties only (`excluded`), so the Clean step can try its rules on it too.
  * @param  results - the tile's decoded features
  * @param  tileXYZ - the tile, [x, y, z]
  * @param  options - what to know about the source
- * @return the prepared features (none that lost every part)
+ * @return the prepared features (none that lost every part, but the excluded ones, which have none)
  */
 export function prepareVTFeatures(results: MVTFeatureResult[], tileXYZ: [number, number, number], options: VTPrepareOptions = {}): VTPreparedFeature[] {
   const idField = options.idField ?? 'id';
@@ -140,7 +146,10 @@ export function prepareVTFeatures(results: MVTFeatureResult[], tileXYZ: [number,
     const prophash = utilHashcode(`${layerID}:${JSON.stringify(properties)}`).toString();
     const stableID = properties[idField];
     delete properties.id;   // (kept as `stableID`, so it doesn't become a tag)
-    if (cleanLeavesOut(leaveOut, properties)) continue;
+    if (cleanLeavesOut(leaveOut, properties)) {
+      prepared.push({ layerID: layerID, origID: origID, prophash: prophash, stableID: stableID, parts: [], bboxes: [], excluded: properties });
+      continue;
+    }
 
     // It's common for a vector tile to return 'Multi' GeoJSON features..
     // e.g. All the roads together in one `MultiLineString`.

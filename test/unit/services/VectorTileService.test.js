@@ -195,6 +195,24 @@ describe('VectorTileService', () => {
       assert.deepEqual(c.leaveOut, []);
     });
 
+    it('keeps the features that the conditions leave out, by their properties, once each', async () => {
+      _source = await _service._getSourceAsync(TEMPLATE, 'ds', { idField: 'id', leaveOut: ['source.status == "retired"'] });
+      const { TL, TR, z } = getGrid();
+      const point = tile => ({ type: 'Point', coordinates: _service._calcExtent({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[tile.wgs84Extent.min, tile.wgs84Extent.max, tile.wgs84Extent.min]] } }).center() });
+      for (const tile of [TL, TR]) {
+        _source.loaded.set(tile.id, tile);
+        const results = [
+          { layerID: 'test', origID: 1, feature: { type: 'Feature', properties: { id: 'a', status: 'retired' }, geometry: point(tile) } },
+          { layerID: 'test', origID: 2, feature: { type: 'Feature', properties: { id: `b-${tile.id}`, status: 'active' }, geometry: point(tile) } }
+        ];
+        _service._processVTResults(_source, tile, prepareVTFeatures(results, tile.xyz, { idField: 'id', leaveOut: _source.leaveOut }));
+      }
+      assert.lengthOf(cached(z), 2, 'the active ones');
+      const excluded = _service.excludedFeatures('ds');
+      assert.deepEqual(excluded.map(d => d.properties.status), ['retired'], 'one, though two tiles hold it');
+      assert.deepEqual(_service.excludedFeatures('other'), []);
+    });
+
     it('rejects when no template is given', () => {
       return _service._getSourceAsync('')
         .then(() => assert.fail('Promise was fulfilled but should have been rejected'))

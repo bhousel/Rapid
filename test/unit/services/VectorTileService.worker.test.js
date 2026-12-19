@@ -86,7 +86,14 @@ describe('VectorTileService.worker listeners', () => {
         result({ id: 'p3', confidence: 0.9, operating_status: 'permanently_closed' }, point, 'place'),
         result({ id: 'p4' }, point, 'place')
       ], xyz, { leaveOut: ['double(source.confidence) < 0.7', 'source.operating_status == "permanently_closed"'] });
-      assert.deepEqual(prepared.map(p => p.stableID), ['p2', 'p4'], '(a condition that fails leaves nothing out)');
+      const kept = prepared.filter(p => !p.excluded);
+      assert.deepEqual(kept.map(p => p.stableID), ['p2', 'p4'], '(a condition that fails leaves nothing out)');
+
+      // The ones left out come back with their properties only, for the Clean step to try rules on
+      const excluded = prepared.filter(p => p.excluded);
+      assert.deepEqual(excluded.map(p => p.stableID), ['p1', 'p3']);
+      assert.deepEqual(excluded.map(p => p.parts.length), [0, 0]);
+      assert.strictEqual(excluded[0].excluded.confidence, '0.5');
     });
   });
 

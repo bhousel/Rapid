@@ -271,6 +271,14 @@ Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`)
   that any of them is true for is left out as it loads, after it gets its ID, so the others keep
   theirs. Each condition says how many of the features loaded now it would leave out, and is
   written in the Transform step's rule editor.
+- **The features left out are kept, without their shapes** (`RapidDataset.excludedFeatures`,
+  `VectorTileService.excludedFeatures`, Dec 19 2026), and the Clean step tries its rules on them
+  too. Without them, a saved rule found nothing to exclude in the data it had excluded already:
+  `source.Phase != "Existing"` on the Montgomery County trails said 86 of 1,939 until it was
+  saved, then 0 of 1,853. A file's are kept by part and piece, as the loaded ones are counted, so
+  the total is what loads without the rules. A vector tile service keeps one for each feature of
+  its loaded tiles, from the worker, which sends a feature it leaves out with its properties only.
+  Source Data shows them after the loaded ones.
 - **Data that Rapid loads itself is cleaned, and a vector tile service's leaves features out.** A
   vector tile service (Overture) can't merge points or measure sizes, since its tiles cut the shapes
   up, but it leaves out features by the conditions in the worker that prepares each tile's features:

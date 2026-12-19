@@ -41,6 +41,7 @@ describe('UiRapidDatasetSettings', () => {
       sourceUrl: 'https://example.com/test.geojson',
       thumbnailUrl: '',
       categories: new Set(),
+      excludedFeatures: [],
       getLabel: () => 'Test',
       getDescription: () => ''
     }, props);
@@ -593,6 +594,36 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual([counter.test(0), counter.test(1001)], ['miss', 'hit']);
         click($editor(), '.cancel-button');
       } finally {
+        delete context.systems.spatial;
+      }
+    });
+
+    it('tries the rules on the features that the saved rules excluded as the data loaded, too', () => {
+      // (A rule that's saved excluded its features from the data: it still says how many it excludes, not 0.)
+      const retired = { properties: { status: 'retired' } };
+      const ds = dataset({ spatialID: 'test', clean: { mergeMeters: 0, minLineMeters: 0, minAreaMeters: 0, leaveOut: ['source.status == "retired"'] }, excludedFeatures: [retired] });
+      context.systems.spatial = { getAllItems: () => [{ properties: { status: 'active' } }, { properties: {} }] };
+      const services = context.services;
+      try {
+        const Clean = step(Rapid.UiRapidDatasetClean, ds);
+        $container.call(Clean.render);
+        click($container, '.exclude-fx');
+        const editor = Clean.RuleEditor;
+        assert.lengthOf(editor._options.features, 3, 'Source Data shows them too');
+        const counter = editor._counter(editor._parse('source.status == "retired"'));
+        assert.strictEqual(counter.total, 3);
+        assert.deepEqual([counter.test(0), counter.test(2)], ['miss', 'hit']);
+        click($editor(), '.cancel-button');
+
+        // A vector tile service keeps those of its loaded tiles
+        context.services = { overture: { canLeaveOut: true, excludedFeatures: datasetID => (datasetID === 'test' ? [retired, retired] : []) } };
+        const Tiled = step(Rapid.UiRapidDatasetClean, dataset({ custom: false, serviceID: 'overture', spatialID: 'test', clean: ds.clean }));
+        $container.call(Tiled.render);
+        click($container, '.exclude-fx');
+        assert.strictEqual(Tiled.RuleEditor._counter(Tiled.RuleEditor._parse('source.status == "retired"')).total, 4);
+        click($editor(), '.cancel-button');
+      } finally {
+        context.services = services;
         delete context.systems.spatial;
       }
     });

@@ -317,6 +317,15 @@ describe('RapidDataset', () => {
       assert.deepEqual(kept.map(d => d.properties.name).sort(), ['b', 'c']);
       assert.strictEqual(idOf(kept, 'b'), idOf(all, 'b'));
       assert.strictEqual(idOf(kept, 'c'), idOf(all, 'c'));
+
+      // The features it left out are kept by their properties, without their shapes, for the Clean step to try rules on
+      assert.deepEqual(ds.excludedFeatures.map(d => d.properties.name), ['a']);
+      assert.strictEqual(ds.excludedFeatures[0].dataID, idOf(all, 'a'));
+      assert.isNull(ds.excludedFeatures[0].asGeoJSON().geometry);
+
+      ds.clean = Rapid.cleanSettings();
+      await load(ds, features);
+      assert.lengthOf(ds.excludedFeatures, 0, 'a new load starts over');
     });
 
     it('cuts a line where the values of a field for stretches of it change, and names each piece by its stretch', async () => {

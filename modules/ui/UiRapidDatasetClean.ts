@@ -9,6 +9,7 @@ import type { CleanNumberKey, CleanSettings } from '../geo/clean.ts';
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
+import type { GeoJSONData } from '../data/GeoJSONData.ts';
 
 
 /** The step's settings, in the order they're shown, with the unit each is typed in */
@@ -122,6 +123,23 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     if (!ds?.serviceID) return false;
     const service = context.services[ds.serviceID] as { canLeaveOut?: boolean } | undefined;
     return !!service?.canLeaveOut;
+  }
+
+
+  /**
+   * Returns the dataset's loaded features, with those that the saved exclude rules excluded as the
+   * data loaded (see `RapidDataset.excludedFeatures`), which have no shapes. The rules here are tried
+   * on all of them: a rule that's saved still says how many features it excludes, not 0.
+   * @return The features (none if no data is loaded)
+   */
+  protected override _loaded(): GeoJSONData[] {
+    const ds = this.dataset;
+    const context = this.context;
+    if (!ds) return [];
+
+    const service = ds.serviceID ? context.services[ds.serviceID] as { excludedFeatures?: (datasetID: DatasetID) => GeoJSONData[] } | undefined : undefined;
+    const excluded = ds.serviceID ? (service?.excludedFeatures?.(ds.id) ?? []) : ds.excludedFeatures;
+    return excluded.length ? [...super._loaded(), ...excluded] : super._loaded();
   }
 
 
@@ -492,7 +510,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       .classed('invalid', (d: { text: string }) => !!expressionOf(d)?.error)
       .classed('empty', (d: { text: string }) => !d.text.trim());
 
-    // How many of the loaded features each would exclude (those it excluded already aren't loaded)
+    // How many of the loaded features each would exclude (with those the saved rules excluded)
     $rows.select('.exclude-count')
       .text((d: { text: string }) => {
         const expr = expressionOf(d);

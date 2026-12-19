@@ -148,6 +148,8 @@ export interface VTSource {
   wantedInflight: Set<TileID>;
   /** Map of zoom levels to their per-zoom feature caches */
   zoomCache: Map<number, VTZoomCache>;
+  /** The features of the loaded tiles that the dataset's Clean excluded, by their stable IDs (or prophash), with no shapes (see `excludedFeatures`) */
+  excluded: Map<string, GeoJSONData>;
   /** Viewport version from the last data fetch, used to skip redundant loads */
   lastv: number | null;
   /** Whether the source is a PMTiles archive (read in a worker, see `_loadTileAsync`) */
@@ -255,6 +257,7 @@ export class VectorTileService extends AbstractSystem {
       source.wantedInflight.clear();
       source.readyPromise = undefined;
       source.zoomCache.clear();
+      source.excluded.clear();
       source.lastv = null;
     }
     this._sources.clear();
@@ -293,6 +296,18 @@ export class VectorTileService extends AbstractSystem {
     const cache = this._zoomCachesNearest(source)[0];
     if (!cache) return [];
     return spatial.getVisibleItems(cache.spatialID, extent).map(hit => hit.contents as GeoJSONData);
+  }
+
+
+  /**
+   * Returns the features of a dataset's loaded tiles that its Clean excluded, with their properties
+   * but not their shapes (see `VTPreparedFeature.excluded`). The Clean step tries its rules on them too.
+   * @param datasetID - The dataset
+   * @return The features, one for each (a feature in several tiles is one)
+   */
+  public excludedFeatures(datasetID: DatasetID): GeoJSONData[] {
+    const source = [...this._sources.values()].find(source => source.datasetID === datasetID);
+    return source ? [...source.excluded.values()] : [];
   }
 
 
@@ -405,6 +420,7 @@ export class VectorTileService extends AbstractSystem {
         wanted:            new Map<TileID, VTWantedTile>(),
         wantedInflight:    new Set<TileID>(),
         zoomCache:         new Map<number, VTZoomCache>(),
+        excluded:          new Map<string, GeoJSONData>(),
         lastv:             null         // viewport version last time we fetched data
       };
 
@@ -736,7 +752,21 @@ export class VectorTileService extends AbstractSystem {
 
     const newFeatures = [];
     const tilePieces = new Map<string, VTPieces>();   // features with a stable ID, assembled after the loop
-    for (const { layerID, origID, prophash, stableID, parts, bboxes } of results) {
+    for (const { layerID, origID, prophash, stableID, parts, bboxes, excluded } of results) {
+      if (excluded) {
+        const key = stableID ?? prophash;
+        if (!source.excluded.has(key)) {
+          source.excluded.set(key, new GeoJSONData(context, {
+            id:         stableID ?? `${source.id}-excluded-${prophash}`,
+            serviceID:  this.id,
+            spatialID:  source.id,
+            datasetID:  source.datasetID,
+            geojson:    { type: 'Feature', properties: excluded, geometry: null }
+          }, true));   // (adopts it: nothing else holds the decoded tile)
+        }
+        continue;
+      }
+
       // The feature's stable ID: its source's ID field (`idField`), or else its `id` property, if it
       // has one. Overture's is `id`, the GERS ID, which doesn't depend on the tile or zoom (but is only
       // in z14 tiles). The pieces cut by tile edges share it, so it can't be the local ID until they're

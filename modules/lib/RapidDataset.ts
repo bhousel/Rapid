@@ -241,6 +241,8 @@ export class RapidDataset {
   protected _loadState: 'none' | 'loading' | 'loaded' | 'failed';
   /** The extent that the dataset's saved definition has, as far as this session knows (see `_saveExtent`) */
   protected _savedExtent: Extent | undefined;
+  /** The features that the exclude rules excluded in the last load, by their properties only (see `excludedFeatures`) */
+  protected _excluded: GeoJSONData[];
 
 
   /**
@@ -283,6 +285,7 @@ export class RapidDataset {
     this._idField = props.idField || undefined;
     this._loadState = 'none';
     this._savedExtent = this.extent && new Extent(this.extent);
+    this._excluded = [];
 
     this.labelStringID = props.labelStringID;
     this.descriptionStringID = props.descriptionStringID;
@@ -477,6 +480,7 @@ export class RapidDataset {
     // reset
     const generation = ++this._loadGeneration;
     spatial.clearCache(this.spatialID);
+    this._excluded = [];
     this._loadState = 'loading';
     options.onProgress?.({ stage: 'read', done: 0, total: 0 });
 
@@ -577,6 +581,19 @@ export class RapidDataset {
    */
   public get loadState(): 'none' | 'loading' | 'loaded' | 'failed' {
     return this._loadState;
+  }
+
+
+  /**
+   * The features of the data that Rapid loads itself that the Clean step's exclude rules excluded
+   * as it loaded (`CleanSettings.leaveOut`), with their properties but not their shapes. They aren't
+   * on the map, but the Clean step tries its rules on them too: a saved rule then says how many
+   * features it excludes, not 0 (Bryan, Dec 19 2026).
+   * @return The features, in the order they were loaded
+   * @readonly
+   */
+  public get excludedFeatures(): GeoJSONData[] {
+    return this._excluded;
   }
 
 
@@ -846,6 +863,7 @@ export class RapidDataset {
     const onProgress = options.onProgress;
     const usedKeys = new Set<string>();
     let idField: string | undefined;
+    this._excluded = [];
 
     // A property value that repeats (`"Residential"` on most of a county's buildings) is kept as one
     // string, not one for each feature: parsing gives each its own. Of 2.3 million values in 81,713
@@ -928,8 +946,11 @@ export class RapidDataset {
 
         // We may have a MultiPolygon/MultiLineString/MultiPoint..
         // For our purposes, we really want to work with them as single part features..
-        // (A feature that Clean leaves out has none. It got its key first, so the others keep theirs.)
-        const parts = cleanLeavesOut(leaveOut, feature.properties) ? [] : this._toSingleFeatures(feature);
+        // (A feature that Clean leaves out got its key first, so the others keep theirs. Its parts are
+        // made as the others are, but kept apart, without their shapes, for the Clean step to try
+        // rules on: see `excludedFeatures`.)
+        const isExcluded = cleanLeavesOut(leaveOut, feature.properties);
+        const parts = this._toSingleFeatures(feature);
         // A line may be cut where values for stretches of it change (`cutByStretch`): each piece is named by its stretch.
         const pieces = parts.flatMap((part, partIndex) => cutPart(part)
           .map(piece => ({ ...piece, id: cleanPieceID(parts.length > 1 ? `${key}:${partIndex}` : key, piece.range) })));
@@ -939,6 +960,17 @@ export class RapidDataset {
 
           const extent = this._calcExtent(part);   // sanity check
           if (!isFinite(extent.min[0])) continue;  // invalid - no coordinates?
+
+          if (isExcluded) {
+            this._excluded.push(new GeoJSONData(this.context, {
+              id:         piece.id,
+              spatialID:  this.spatialID,
+              serviceID:  this.serviceID,
+              datasetID:  this.id,
+              geojson:    { type: 'Feature', properties: part.properties, geometry: null }
+            }, true));   // (adopts it: nothing else holds the parsed data)
+            continue;
+          }
 
           const props: GeoJSONProps = {
             id:         piece.id,
