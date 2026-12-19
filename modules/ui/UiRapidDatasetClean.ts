@@ -38,8 +38,8 @@ export interface CleanInfo {
  *   and lines and areas that are too small are excluded.
  * - **Exclude Rules:** features for which a rule on their source fields is true are excluded
  *   (`CleanSettings.leaveOut`). The rules are formulas, written in the Transform step's formula editor.
- * - **Line Splitting:** a line is split where the values of fields for stretches of it change
- *   (`CleanSettings.cutAt`).
+ * - **Line Splitting:** a switch: whether a line is split where the values of its fields for
+ *   stretches of it change (`CleanSettings.cutByStretch`).
  *
  * "Exclude", not "filter": the Filter step comes after matching.
  *
@@ -53,8 +53,8 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
   protected _values: Record<CleanNumberKey, string>;
   /** The exclude rules, as the user has typed them */
   protected _exclude: Array<{ uuid: string; text: string }>;
-  /** The fields to split lines at, as the user has typed them (separated by commas) */
-  protected _cutAt: string;
+  /** Whether lines are split where their values for stretches of them change */
+  protected _cutByStretch: boolean;
   /** Unique ID for field identifiers */
   protected _uuid: string;
   /** Which of the loaded features the formula editor tests an exclude rule on */
@@ -72,7 +72,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     super(context, 'clean');
     this._values = { mergeMeters: '', minLineMeters: '', minAreaMeters: '' };
     this._exclude = [];
-    this._cutAt = '';
+    this._cutByStretch = false;
     this._uuid = crypto.randomUUID().slice(0, 8);
     this._sampleIndex = 0;
 
@@ -94,7 +94,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       this._values[key] = clean[key] ? String(clean[key]) : '';
     }
     this._exclude = clean.leaveOut.map(text => ({ uuid: crypto.randomUUID().slice(0, 8), text: text }));
-    this._cutAt = clean.cutAt.join(', ');
+    this._cutByStretch = clean.cutByStretch;
     this._sampleIndex = 0;
     this._stopLoading();
     this.RuleEditor.close();
@@ -150,7 +150,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       if (new Expression(condition).error) isOk = false;
       clean.leaveOut.push(condition);
     }
-    clean.cutAt = this._cutAt.split(',').map(field => field.trim()).filter(Boolean);
+    clean.cutByStretch = this._cutByStretch;
     return { isOk, clean };
   }
 
@@ -173,7 +173,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     const isMerging = !isFromTiles && clean.mergeMeters > 0;
     const isSizing = !isFromTiles && (clean.minLineMeters > 0 || clean.minAreaMeters > 0);
     const isExcluding = isSizing || clean.leaveOut.length > 0;
-    const isSplitting = clean.cutAt.length > 0;
+    const isSplitting = clean.cutByStretch;
     const summary = (
       isMerging && isExcluding ? 'both' :
       isMerging ? 'merge' :
@@ -546,10 +546,11 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
 
   /**
-   * Renders the Line Splitting card: the fields to split lines at (see `CleanSettings.cutAt`), and
-   * the fields of the loaded features that hold values for stretches of a line, which a click adds.
+   * Renders the Line Splitting card: the switch (see `CleanSettings.cutByStretch`), and while it's
+   * off, the fields of the loaded features that hold values for stretches of a line. (While it's
+   * on, the loaded lines are split already, so their fields don't say.)
    * @param $parent - Parent D3Selection that this content should render itself into
-   * @param isAvailable - `true` if they can be changed
+   * @param isAvailable - `true` if it can be changed
    */
   protected _renderSplit($parent: D3Selection, isAvailable: boolean): void {
     const context = this.context;
@@ -557,9 +558,8 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
     const prefix = 'rapid_dataset_settings.clean.split';  // prefix for text strings
     const uuid = this._uuid;
-    const loaded = this._triedFeatures();
-    const chosen = new Set<string>(this._cutAt.split(',').map(field => field.trim()).filter(Boolean));
-    const found = cleanStretchFields(loaded.map(d => d.properties)).filter(field => !chosen.has(field));
+    const isOn = this._cutByStretch;
+    const found = isOn ? [] : cleanStretchFields(this._loaded().map(d => d.properties));
 
     $parent.selectAll('.clean-card-about')
       .data([0])
@@ -574,58 +574,41 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     const $$row: D3EnterSelection = $row
       .enter()
       .append('div')
-      .attr('class', 'split-row');
+      .attr('class', 'field-row split-row');
+
+    $$row
+      .append('input')
+      .attr('id', `clean-split-${uuid}`)
+      .attr('class', 'field-input')
+      .attr('type', 'checkbox')
+      .call(utilNoAuto)
+      .on('input', (e: InputEvent) => {
+        this._cutByStretch = (e.currentTarget as HTMLInputElement).checked;
+        this.emit('change');
+      });
 
     $$row
       .append('label')
       .attr('for', `clean-split-${uuid}`)
       .attr('class', 'field-label');
 
-    $$row
-      .append('input')
-      .attr('id', `clean-split-${uuid}`)
-      .attr('class', 'field-input split-fields')
-      .attr('type', 'text')
-      .call(utilNoAuto)
-      .on('change', (e: Event) => {
-        this._cutAt = (e.currentTarget as HTMLInputElement).value;
-        this.emit('change');
-      });
-
-    $$row
-      .append('div')
-      .attr('class', 'split-found');
-
     // update
     $row = $row.merge($$row);
 
+    $row
+      .classed('disabled', !isAvailable);
+    $row.select('.field-input')
+      .property('disabled', !isAvailable)
+      .property('checked', isOn);
     $row.select('.field-label')
       .text(l10n.t(`${prefix}.label`));
-    $row.select('.split-fields')
-      .property('disabled', !isAvailable)
-      .attr('placeholder', l10n.t(`${prefix}.placeholder`))
-      .property('value', this._cutAt);
 
-    // The fields of the loaded features that hold stretches, and aren't chosen yet: a click adds one
-    const $found: D3Selection = $row.select('.split-found')
-      .classed('hide', !isAvailable || !found.length);
-    $found.html('');
-    if (isAvailable && found.length) {
-      $found
-        .append('span')
-        .text(l10n.t(`${prefix}.found`));
-      for (const field of found) {
-        $found
-          .append('button')
-          .attr('class', 'minor split-add')
-          .text(field)
-          .on('click', (e: PointerEvent) => {
-            (e?.currentTarget as HTMLElement | undefined)?.blur();
-            this._cutAt = [...chosen, field].join(', ');
-            this.emit('change');
-          });
-      }
-    }
+    $parent.selectAll('.split-found')
+      .data([0])
+      .join('p')
+      .attr('class', 'split-found')
+      .classed('hide', !found.length)
+      .text(found.length ? l10n.t(`${prefix}.found`, { fields: found.join(', ') }) : '');
   }
 
 

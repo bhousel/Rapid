@@ -237,7 +237,7 @@ export class OvertureService extends VectorTileService {
       labelStringID: 'rapid_menu.overture.tomtom_roads.label',
       descriptionStringID: 'rapid_menu.overture.tomtom_roads.description',
       // A segment that's a sidewalk, then a crossing, then a sidewalk again is three ways in OSM
-      clean: cleanSettings({ cutAt: ['subclass_rules', 'road_surface', 'road_flags', 'level_rules', 'width_rules'] })
+      clean: cleanSettings({ cutByStretch: true })
     });
 
     return [places, buildings, tomtomRoads];
@@ -288,7 +288,7 @@ export class OvertureService extends VectorTileService {
     if (datasetID !== 'overture-places' && zoom < MINZOOM) return;   // buildings and roads
 
     const ds = rapid?.datasets.get(datasetID);
-    super.loadTiles(url, datasetID, { idField: ds?.idField ?? 'id', leaveOut: ds?.clean.leaveOut, cutAt: ds?.clean.cutAt });
+    super.loadTiles(url, datasetID, { idField: ds?.idField ?? 'id', leaveOut: ds?.clean.leaveOut, cutByStretch: ds?.clean.cutByStretch });
   }
 
 

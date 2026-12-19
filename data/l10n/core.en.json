@@ -1899,8 +1899,8 @@
       },
       "clean": {
         "heading": "Clean",
-        "about": "Fix issues with the data before anything else sees it. Changing these settings loads the data again. What you have already accepted or ignored is kept.",
-        "locked": "This step is not available because this dataset is provided by {name}. Rapid only cleans data that it loads from a file or a URL.",
+        "about": "This step fixes issues with the data before anything else sees it. Changing these settings loads the data again. What you have already accepted or ignored is kept.",
+        "locked": "This step is locked because this dataset is provided by {name}.",
         "summary": {
           "unavailable": "Not available",
           "off": "Off",
@@ -1930,9 +1930,9 @@
         },
         "exclude": {
           "heading": "Exclude Rules",
-          "about": "A feature is excluded if any of these rules is true for its source fields, such as double(source.confidence) < 0.7 or source.operating_status == \"permanently_closed\". A field the feature doesn't have is null. The count is of the features loaded now: a feature that a rule excluded already isn't loaded.",
+          "about": "Rules are run in order. A feature is excluded if any rule returns true.",
           "none": "There are no exclude rules.",
-          "placeholder": "A rule, like source.status == \"retired\"",
+          "placeholder": "for example: source.status == \"proposed\"",
           "add": "Add a new exclude rule",
           "remove_all": "Remove all exclude rules",
           "count": "{n} of {total}",
@@ -1952,15 +1952,14 @@
         },
         "split": {
           "heading": "Line Splitting",
-          "about": "Some data gives values for stretches of a line, as fractions of its length, like Overture's subclass_rules: [{\"value\": \"sidewalk\", \"between\": [0, 0.1]}, ...]. A line is split where the stretches of these fields start and end, and each piece keeps only the values for its stretch, so the Transform step can read them like source.subclass_rules[0].value. A line from tiles is split once all of its tiles are loaded.",
-          "label": "Split lines at the stretches of",
-          "placeholder": "Fields, separated by commas",
-          "found": "Fields in the loaded data that have values for stretches of a line:"
+          "about": "Some datasets provide line data with attributes that change along the line. This is sometimes called \"linear referencing\" or \"geometry scoping\".",
+          "label": "Split lines where their values change along them",
+          "found": "The loaded data has values for stretches of a line in {fields}."
         }
       },
       "transform": {
         "heading": "Transform",
-        "about": "Convert the attributes of this data into OpenStreetMap tags. These will be the tags that the feature gets when you add it to the map. The steps after this one can use both: the tags, and the source fields they came from.",
+        "about": "This step converts the attributes of this data into OpenStreetMap tags. These will be the tags that the feature gets when you add it to the map. The steps after this one can use both: the tags, and the source fields they came from.",
         "intro": "Hover over any source field, transform rule, or tag preview to see how they connect.",
         "locked": "This step is locked because this dataset is provided by {name}.",
         "is_missing": "There are no rules for this dataset. Rapid can still show the data, but you will not be able to accept it.",
@@ -2025,7 +2024,7 @@
           },
           "value": {
             "label": "Formula",
-            "placeholder": "A formula, like {\"surface\": source.SURFACE}"
+            "placeholder": "for example:  { \"surface\": source.SURFACE }"
           },
           "tags": {
             "label": "Generated Tags",
@@ -2077,14 +2076,14 @@
           "tags_placeholder": "\"key\": \"value\"",
           "add_value": "Add a Value",
           "add_missing": {
-            "one": "Add the {n} Value That's Missing",
-            "other": "Add the {n} Values That Are Missing"
+            "one": "Add {n} value that is missing",
+            "other": "Add {n} values that are missing"
           }
         }
       },
       "match": {
         "heading": "Match",
-        "about": "Compare data against what is already on the map, to tell what is new from what is already mapped. Lines will be tested along their length and cut into new or already mapped sections.",
+        "about": "This step compares data against what is already on the map, to tell what is new from what is already mapped. Lines will be tested along their length and cut into new or already mapped sections.",
         "conflated": {
           "label": "Enable matching (conflation)",
           "help": "When enabled, data from this dataset will be matched against data already on the base map."
@@ -2139,7 +2138,7 @@
         },
         "rule": {
           "heading": "Rule {order}",
-          "placeholder": "same(tags.highway, candidate.highway) && sameKind(tags, candidate)",
+          "placeholder": "for example, same(tags.highway, candidate.highway) && sameKind(tags, candidate)",
           "candidate_help": "Enter candidate feature tags to test.",
           "holds": "The rule says they can be the same thing.",
           "fails": "The rule says they are not the same thing."
@@ -2147,7 +2146,7 @@
       },
       "filter": {
         "heading": "Filter",
-        "about": "Choose which features of this dataset are shown on the map.",
+        "about": "This step controls which features of this dataset are shown on the map.",
         "not_matching": "Match is turned off, so nothing is known to be mapped already and every feature is shown.",
         "showmatched": {
           "label": "Show features that are already mapped",
@@ -2160,7 +2159,7 @@
       },
       "accept": {
         "heading": "Accept",
-        "about": "What happens when you add a feature to the map. New lines can be connected to existing lines, so that they form a complete network.",
+        "about": "This step controls what happens when you accept a feature. New lines can be connected to existing lines, so that they form a complete network.",
         "no_transform": "This dataset has no Transform yet, so its features can not be accepted.",
         "joinends": {
           "label": "Connect the ends of a new line",

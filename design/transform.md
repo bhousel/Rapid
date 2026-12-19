@@ -297,10 +297,10 @@ in [`dataset-flow.md`](dataset-flow.md).
 
 Not done yet: `length` and `area` in a condition (the numbers cover the common case).
 
-**Step 5** (Dec 11): cutting lines by stretch, in Clean (`CleanSettings.cutAt`, `cleanCutByStretch`).
-The setting names the fields that hold values for stretches of a line (a list of `{ value, between:
-[start, end] }`). A line is cut where any of their stretches starts or ends, and each piece keeps,
-in each of those fields, the values for its stretch (the ones without `between`, and those whose
+**Step 5** (Dec 11): cutting lines by stretch, in Clean (`CleanSettings.cutByStretch`, `cleanCutByStretch`).
+A field holds values for stretches of a line if it's a list of `{ value, between: [start, end] }`
+with a `between` in it. With the setting on, a line is cut where any of their stretches starts or
+ends, and each piece keeps, in each of those fields, the values for its stretch (the ones without `between`, and those whose
 stretch holds the piece's middle), without `between`, as JSON text: `subclass_rules[0].value` in
 a row is the piece's own. The other fields are the line's.
 
@@ -316,8 +316,14 @@ a row is the piece's own. The other fields are the line's.
   fractions are of the whole segment, and a tile holds part of it. Until then it's one feature,
   incomplete, which conflation waits on anyway. A tile that makes it complete without a piece of it
   assembles it again, to cut it (`_finishWaiting`). A changed setting starts the source over.
-- **The Clean step offers the fields of the loaded data that have stretches** (`cleanStretchFields`),
-  and a click adds one.
+- **The setting is a switch, for every such field** (Dec 18; until then it named the fields, and
+  the Clean step offered the ones the loaded data had). Overture is the only source known to need
+  it. While it's off, the Clean step says which fields of the loaded data have stretches
+  (`cleanStretchFields`).
+- **Overture's `sources` isn't cut at:** it holds stretches, but of where the data came from, not
+  values. For TomTom Roads in downtown Seattle (map zoom 16, Dec 18), 41,113 segments: the five
+  fields that were named cut 8,360 of them into 55,418 pieces, and every field but `sources` cuts
+  8,600 into 55,789. With `sources`, 10,115 would be cut.
 
 For TomTom Roads in downtown Seattle (map zoom 16.6), `subclass_rules` cuts 2,792 of 13,976 segments
 into 7,272 pieces, and loading the view again takes about a second.

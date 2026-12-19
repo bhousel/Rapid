@@ -888,7 +888,7 @@ export class RapidSystem extends AbstractSystem {
         color: ds.color,
         conflated: ds.conflated,
         conflation: structuredClone(ds.conflation),
-        clean: { ...ds.clean, leaveOut: [...ds.clean.leaveOut], cutAt: [...ds.clean.cutAt] }
+        clean: { ...ds.clean, leaveOut: [...ds.clean.leaveOut] }
       };
     }
     return this._putDatasetRecordAsync(record);

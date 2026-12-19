@@ -82,7 +82,7 @@ describe('OvertureService data mappings', () => {
     assert.isTrue(Rapid.cleanLeavesOut(conditions, { confidence: '0.55' }));
     assert.isTrue(Rapid.cleanLeavesOut(conditions, { confidence: '0.95', operating_status: 'permanently_closed' }));
     assert.isFalse(Rapid.cleanLeavesOut(conditions, { confidence: '0.95', operating_status: 'open' }));
-    assert.include(roads.clean.cutAt, 'subclass_rules');
+    assert.isTrue(roads.clean.cutByStretch);
   });
 
   it('matches its datasets against OpenStreetMap by default, with the default rules', () => {

@@ -112,10 +112,10 @@ describe('RapidDataset', () => {
 
     it('includes the clean settings, and a definition that leaves them out gets the defaults', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'clean-test', clean: { minLineMeters: 0.5 } });
-      assert.deepEqual(ds.clean, { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: [], cutAt: [] });
+      assert.deepEqual(ds.clean, { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: [], cutByStretch: false });
       const restored = Rapid.RapidDataset.fromJSON(context, ds.toJSON());
       assert.deepEqual(restored.clean, ds.clean);
-      assert.deepEqual(new Rapid.RapidDataset(context, { id: 'no-clean' }).clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [], cutAt: [] });
+      assert.deepEqual(new Rapid.RapidDataset(context, { id: 'no-clean' }).clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [], cutByStretch: false });
     });
   });
 
@@ -321,7 +321,7 @@ describe('RapidDataset', () => {
 
     it('cuts a line where the values of a field for stretches of it change, and names each piece by its stretch', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'cut', idField: 'GID' });
-      ds.clean = Rapid.cleanSettings({ cutAt: ['subclass_rules'] });
+      ds.clean = Rapid.cleanSettings({ cutByStretch: true });
       const rules = [{ value: 'sidewalk', between: [0, 0.4] }, { value: 'crosswalk', between: [0.4, 1] }];
       const data = await load(ds, [line(0, { GID: 'g1', subclass_rules: rules })]);
       assert.deepEqual(data.map(d => d.dataID).sort(), ['cut:g1@0-0.4', 'cut:g1@0.4-1']);

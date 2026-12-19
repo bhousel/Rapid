@@ -450,7 +450,7 @@ describe('UiRapidDatasetSettings', () => {
     }
     it('merges points closer than 10 cm, and leaves out lines under 20 cm and areas under 400 cm², unless the dataset says otherwise', () => {
       const Clean = step(Rapid.UiRapidDatasetClean);
-      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [], cutAt: [] } });
+      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [], cutByStretch: false } });
       assert.isFalse(Clean.status().isOff);
 
       const Off = step(Rapid.UiRapidDatasetClean, dataset({ clean: { mergeMeters: 0, minLineMeters: 0, minAreaMeters: 0 } }));
@@ -469,7 +469,7 @@ describe('UiRapidDatasetSettings', () => {
       };
       type('merge', '');        // empty is 0: merge nothing
       type('minline', '0.5');
-      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: [], cutAt: [] } });
+      assert.deepEqual(Clean.check(), { isOk: true, clean: { mergeMeters: 0, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: [], cutByStretch: false } });
 
       type('minarea', '-2');
       assert.isFalse(Clean.check().isOk);
@@ -597,7 +597,7 @@ describe('UiRapidDatasetSettings', () => {
       }
     });
 
-    it('takes the fields to split lines at, and offers those of the loaded data that have stretches', () => {
+    it('splits lines with a switch, and says which fields of the loaded data have stretches while it\'s off', () => {
       const ds = dataset({ spatialID: 'test' });
       const rules = JSON.stringify([{ value: 'sidewalk', between: [0, 0.5] }, { value: 'crosswalk', between: [0.5, 1] }]);
       context.systems.spatial = { getAllItems: () => [{ properties: { subclass_rules: rules, road_surface: '[{"value":"paved","between":[0,1]}]', name: 'x' } }] };
@@ -605,16 +605,16 @@ describe('UiRapidDatasetSettings', () => {
         const Clean = step(Rapid.UiRapidDatasetClean, ds);
         Clean.on('change', () => $container.call(Clean.render));
         $container.call(Clean.render);
-        assert.deepEqual($container.selectAll('.split-add').nodes().map(node => node.textContent), ['subclass_rules', 'road_surface']);
+        const input = $container.select('.split-row input').node();
+        assert.strictEqual(input.type, 'checkbox');
+        assert.isFalse(input.checked);
+        assert.isFalse($container.select('.split-found').classed('hide'));
+        assert.match($container.select('.split-found').text(), /split\.found/);
 
-        $container.select('.split-add').node().dispatchEvent(new Event('click'));
-        assert.deepEqual(Clean.check().clean.cutAt, ['subclass_rules']);
-        assert.deepEqual($container.selectAll('.split-add').nodes().map(node => node.textContent), ['road_surface']);
-
-        const input = $container.select('.split-fields').node();
-        input.value = ' subclass_rules ,, road_surface ';
-        input.dispatchEvent(new Event('change'));
-        assert.deepEqual(Clean.check().clean.cutAt, ['subclass_rules', 'road_surface']);
+        input.checked = true;
+        input.dispatchEvent(new Event('input'));
+        assert.isTrue(Clean.check().clean.cutByStretch);
+        assert.isTrue($container.select('.split-row input').property('checked'));
         assert.isTrue($container.select('.split-found').classed('hide'));
       } finally {
         delete context.systems.spatial;
@@ -625,7 +625,7 @@ describe('UiRapidDatasetSettings', () => {
       const services = context.services;
       context.services = { overture: { canLeaveOut: true } };
       try {
-        const ds = dataset({ custom: false, serviceID: 'overture', clean: { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [], cutAt: [] } });
+        const ds = dataset({ custom: false, serviceID: 'overture', clean: { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [], cutByStretch: false } });
         const Clean = step(Rapid.UiRapidDatasetClean, ds);
         Clean.on('change', () => $container.call(Clean.render));
         $container.call(Clean.render);
@@ -639,7 +639,7 @@ describe('UiRapidDatasetSettings', () => {
 
         click($container, '.exclude-add');
         write('double(source.confidence) < 0.7');
-        assert.deepEqual(Clean.check().clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: ['double(source.confidence) < 0.7'], cutAt: [] });
+        assert.deepEqual(Clean.check().clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: ['double(source.confidence) < 0.7'], cutByStretch: false });
         assert.isFalse(Clean.status().isOff);
       } finally {
         context.services = services;

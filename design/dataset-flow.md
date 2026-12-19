@@ -277,7 +277,7 @@ Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`)
   every piece of a feature has all of its properties. When the conditions change, the source starts
   over (`VTSourceOptions.leaveOut`). For Overture's places in downtown Seattle,
   `double(confidence) < 0.7` and `operating_status == "permanently_closed"` leave out 6,760 of 21,679.
-- **Cutting lines by stretch** (`cutAt`, Dec 11 2026): fields that give values for stretches of a
+- **Cutting lines by stretch** (`cutByStretch`, Dec 11 2026): fields that give values for stretches of a
   line (Overture's `subclass_rules`) cut it into pieces, each named by its stretch, with only its own
   values (see "Step 5" in [`transform.md`](transform.md)). A vector tile source cuts a line once it's
   complete.
@@ -295,18 +295,18 @@ in the order the step does them:
   one or remove them all. The formula editor's test says whether the feature shown is excluded, and
   whether each part of the rule (its top-level `&&`s) holds, in green or red with ✓ and ✗, as the
   Match step's does.
-- **Line Splitting:** the fields to split lines at (`cutAt`), and the fields of the loaded data
-  that have stretches, which a click adds.
+- **Line Splitting:** a switch, "Split lines where their values change along them"
+  (`cutByStretch`), for every field that has values for stretches. While it's off, the card says
+  which fields of the loaded data have them.
 
 The screen says "exclude", not "leave out" or "filter" (Bryan: the Filter step, after matching, is
-the one that filters). The settings keep their names (`leaveOut`, `cutAt`), since they're saved.
+the one that filters). The exclude rules keep their setting's name (`leaveOut`), since it's saved.
 "Split" on the screen is "cut" in the code (`cleanCutByStretch`); conflation's "cut" is something
 else, at a change of status along a line.
 
-**Open:** Line Splitting may only matter to Overture's roads (no other source with values for
-stretches of a line is known). It could become a checkbox, "split lines where their values change
-along them", for every such field that the data has, or a table of formulas that say where to
-split. Left as a list of fields for now.
+**Line Splitting is a switch** (Dec 18 2026), not a list of fields or a table of formulas that say
+where to split: it may only matter to Overture's roads, since no other source with values for
+stretches of a line is known.
 
 ## Join is a stage of its own
 

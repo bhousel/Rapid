@@ -240,7 +240,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     ],
     joinEnds: true,
     joinCrossings: false,
-    clean: { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: ['source.highway == "steps"'], cutAt: [] },
+    clean: { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: ['source.highway == "steps"'], cutByStretch: false },
     numTransforms: 2
   });
 

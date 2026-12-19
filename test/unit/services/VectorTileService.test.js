@@ -1196,7 +1196,7 @@ describe('VectorTileService', () => {
 
         for (const order of permutations([A, B, C])) {
           await _service.resetAsync();
-          _source = await _service._getSourceAsync(TEMPLATE, undefined, { idField: 'id', cutAt: ['subclass_rules'] });
+          _source = await _service._getSourceAsync(TEMPLATE, undefined, { idField: 'id', cutByStretch: true });
           for (const [i, tile] of order.entries()) {
             feed(tile, [ linePiece(tile, west, east, lat, 0.05, { id: GERS, subclass_rules: rules }) ]);
             const data = cached(z);
@@ -1222,7 +1222,7 @@ describe('VectorTileService', () => {
         const rules = JSON.stringify([{ value: 'a', between: [0, 0.5] }, { value: 'b', between: [0.5, 1] }]);
 
         await _service.resetAsync();
-        _source = await _service._getSourceAsync(TEMPLATE, undefined, { idField: 'id', cutAt: ['subclass_rules'] });
+        _source = await _service._getSourceAsync(TEMPLATE, undefined, { idField: 'id', cutByStretch: true });
         feed(A, [ linePiece(A, west, east, lat, 0, { id: GERS, subclass_rules: rules }) ]);
         assert.deepEqual(cached(z).map(d => d.id), [GERS]);
 

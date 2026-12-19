@@ -17,9 +17,9 @@ const SETTINGS = { mergeMeters: 0.1, minLineMeters: 0, minAreaMeters: 0 };
 
 describe('cleanSettings', () => {
   it('fills in what\'s left out, and ignores what isn\'t a number of 0 or more', () => {
-    assert.deepEqual(Rapid.cleanSettings(), { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [], cutAt: [] });
-    assert.deepEqual(Rapid.cleanSettings({ mergeMeters: 0, minLineMeters: -1, minAreaMeters: '5' }), { mergeMeters: 0, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [], cutAt: [] });
-    assert.deepEqual(Rapid.cleanSettings({ minLineMeters: 2 }), { mergeMeters: 0.1, minLineMeters: 2, minAreaMeters: 0.04, leaveOut: [], cutAt: [] });
+    assert.deepEqual(Rapid.cleanSettings(), { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [], cutByStretch: false });
+    assert.deepEqual(Rapid.cleanSettings({ mergeMeters: 0, minLineMeters: -1, minAreaMeters: '5', cutByStretch: 'yes' }), { mergeMeters: 0, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [], cutByStretch: false });
+    assert.deepEqual(Rapid.cleanSettings({ minLineMeters: 2, cutByStretch: true }), { mergeMeters: 0.1, minLineMeters: 2, minAreaMeters: 0.04, leaveOut: [], cutByStretch: true });
   });
 
   it('keeps the conditions that leave features out, trimmed, without empty ones', () => {
@@ -151,7 +151,7 @@ describe('cleanCutByStretch', () => {
   const x = point => Rapid.sdk.geoLonToMeters(point[0] - ORIGIN[0], ORIGIN[1]);
 
   it('cuts a line where the stretches of a field start and end', () => {
-    const pieces = Rapid.cleanCutByStretch(line({ class: 'footway', subclass_rules: RULES }), ['subclass_rules']);
+    const pieces = Rapid.cleanCutByStretch(line({ class: 'footway', subclass_rules: RULES }));
     assert.deepEqual(pieces.map(p => p.range), [[0, 0.105], [0.105, 0.929], [0.929, 1]]);
     assert.deepEqual(pieces.map(p => JSON.parse(p.feature.properties.subclass_rules)), [[{ value: 'sidewalk' }], [{ value: 'crosswalk' }], [{ value: 'sidewalk' }]]);
     assert.deepEqual(pieces.map(p => p.feature.properties.class), ['footway', 'footway', 'footway']);
@@ -167,20 +167,19 @@ describe('cleanCutByStretch', () => {
 
   it('keeps a value for the whole line on every piece, and cuts at every field\'s stretches', () => {
     const surface = [{ value: 'paved' }, { value: 'gravel', between: [0.5, 1] }];
-    const pieces = Rapid.cleanCutByStretch(line({ subclass_rules: RULES, road_surface: surface }), ['subclass_rules', 'road_surface']);
+    const pieces = Rapid.cleanCutByStretch(line({ subclass_rules: RULES, road_surface: surface }));
     assert.deepEqual(pieces.map(p => p.range), [[0, 0.105], [0.105, 0.5], [0.5, 0.929], [0.929, 1]]);
     assert.deepEqual(pieces.map(p => JSON.parse(p.feature.properties.road_surface).map(v => v.value)), [['paved'], ['paved'], ['paved', 'gravel'], ['paved', 'gravel']]);
   });
 
   it('makes no piece shorter than half a meter, and leaves a line without stretches whole', () => {
     const near = JSON.stringify([{ value: 'a', between: [0, 0.003] }, { value: 'b', between: [0.003, 0.5] }, { value: 'c', between: [0.5, 0.502] }, { value: 'd', between: [0.502, 1] }]);
-    assert.deepEqual(Rapid.cleanCutByStretch(line({ r: near }), ['r']).map(p => p.range), [[0, 0.5], [0.5, 1]]);
+    assert.deepEqual(Rapid.cleanCutByStretch(line({ r: near })).map(p => p.range), [[0, 0.5], [0.5, 1]]);
 
     const plain = line({ r: '[{"value":"a"}]', name: 'x' });
-    assert.deepEqual(Rapid.cleanCutByStretch(plain, ['r']), [{ feature: plain, range: [0, 1] }]);
-    assert.deepEqual(Rapid.cleanCutByStretch(plain, []), [{ feature: plain, range: [0, 1] }]);
+    assert.deepEqual(Rapid.cleanCutByStretch(plain), [{ feature: plain, range: [0, 1] }]);
     const point = { type: 'Feature', properties: { r: RULES }, geometry: { type: 'Point', coordinates: loc(0, 0) } };
-    assert.lengthOf(Rapid.cleanCutByStretch(point, ['r']), 1);
+    assert.lengthOf(Rapid.cleanCutByStretch(point), 1);
   });
 
   it('names a piece by its stretch', () => {
@@ -190,5 +189,13 @@ describe('cleanCutByStretch', () => {
 
   it('finds the fields that hold stretches', () => {
     assert.deepEqual(Rapid.cleanStretchFields([{ a: RULES, b: '[{"value":"x"}]', c: 'text' }, { d: [{ value: 1, between: [0, 0.5] }] }]), ['a', 'd']);
+  });
+
+  it('doesn\'t cut at Overture\'s sources, which say where each stretch\'s data came from', () => {
+    const sources = JSON.stringify([{ dataset: 'OpenStreetMap', between: [0, 0.3] }, { dataset: 'OpenStreetMap', between: [0.3, 1] }]);
+    assert.deepEqual(Rapid.cleanStretchFields([{ sources: sources, subclass_rules: RULES }]), ['subclass_rules']);
+    const pieces = Rapid.cleanCutByStretch(line({ sources: sources, subclass_rules: RULES }));
+    assert.deepEqual(pieces.map(p => p.range), [[0, 0.105], [0.105, 0.929], [0.929, 1]]);
+    assert.strictEqual(pieces[0].feature.properties.sources, sources);
   });
 });

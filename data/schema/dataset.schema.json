@@ -142,10 +142,10 @@
           "type": "array",
           "items": { "type": "string" }
         },
-        "cutAt": {
-          "description": "Fields that hold values for stretches of a line (lists of { value, between: [start, end] }, like Overture's subclass_rules): a line is cut where their stretches start and end.",
-          "type": "array",
-          "items": { "type": "string" }
+        "cutByStretch": {
+          "description": "Whether a line is cut where the values of its fields for stretches of it change (lists of { value, between: [start, end] }, like Overture's subclass_rules). Left out: false.",
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false

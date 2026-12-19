@@ -22,11 +22,11 @@ export interface CleanSettings {
    */
   leaveOut: string[];
   /**
-   * Fields that hold values for stretches of a line (lists of `{ value, between: [start, end] }`, as
-   * Overture's `subclass_rules` and `road_surface`): a line is cut where their stretches start and
-   * end, and each piece keeps only the values for its stretch (see `cleanCutByStretch`)
+   * Whether a line is cut where the values of its fields for stretches of it change (lists of
+   * `{ value, between: [start, end] }`, as Overture's `subclass_rules` and `road_surface`): each
+   * piece keeps only the values for its stretch (see `cleanCutByStretch`)
    */
-  cutAt: string[];
+  cutByStretch: boolean;
 }
 
 /** A piece of a line that was cut by stretch: the feature, and the stretch of the line it covers */
@@ -50,8 +50,15 @@ export const DEFAULT_CLEAN: Readonly<CleanSettings> = {
   minLineMeters: 0.2,
   minAreaMeters: 0.04,
   leaveOut: [],
-  cutAt: []
+  cutByStretch: false
 };
+
+/**
+ * Fields that hold stretches of a line but no values to cut at: Overture's `sources` says which
+ * data each stretch came from. Of 41,113 Overture roads in downtown Seattle (Dec 18 2026), cutting
+ * at it too would cut 10,115 instead of 8,600, mostly where `subclass_rules` cuts them already.
+ */
+const NOT_VALUES = new Set<string>(['sources']);
 
 /** Cuts closer together than this along a line are one cut, in meters (a piece shorter than this is no piece) */
 const CUT_MIN_METERS = 0.5;
@@ -66,7 +73,7 @@ const NUMBER_KEYS: CleanNumberKey[] = ['mergeMeters', 'minLineMeters', 'minAreaM
  * @return Complete settings
  */
 export function cleanSettings(props?: Partial<CleanSettings> | null): CleanSettings {
-  const result = { ...DEFAULT_CLEAN, leaveOut: [] as string[], cutAt: [] as string[] };
+  const result = { ...DEFAULT_CLEAN, leaveOut: [] as string[] };
   for (const key of NUMBER_KEYS) {
     const val = props?.[key];
     if (typeof val === 'number' && isFinite(val) && val >= 0) {
@@ -77,7 +84,7 @@ export function cleanSettings(props?: Partial<CleanSettings> | null): CleanSetti
     ? val.filter(text => typeof text === 'string').map(text => text.trim()).filter(Boolean)
     : [];
   result.leaveOut = texts(props?.leaveOut);
-  result.cutAt = texts(props?.cutAt);
+  result.cutByStretch = props?.cutByStretch === true;
   return result;
 }
 
@@ -90,7 +97,7 @@ export function cleanSettings(props?: Partial<CleanSettings> | null): CleanSetti
  */
 export function cleanSettingsEqual(a: CleanSettings, b: CleanSettings): boolean {
   const same = (x: string[], y: string[]): boolean => x.length === y.length && x.every((text, i) => text === y[i]);
-  return NUMBER_KEYS.every(key => a[key] === b[key]) && same(a.leaveOut, b.leaveOut) && same(a.cutAt, b.cutAt);
+  return NUMBER_KEYS.every(key => a[key] === b[key]) && same(a.leaveOut, b.leaveOut) && a.cutByStretch === b.cutByStretch;
 }
 
 
@@ -131,8 +138,19 @@ function stretchOf(item: Record<string, unknown>): [number, number] | undefined 
 
 
 /**
- * Returns the fields of some features that hold values for stretches of a line (see `cutAt`): a
- * list in which a value has `between`.
+ * Returns `true` if a field holds values for stretches of a line (see `cutByStretch`): a list in
+ * which a value has `between`.
+ * @param field - The field's name
+ * @param value - The field's value
+ * @return `true` if a line can be cut at its stretches
+ */
+function isStretchField(field: string, value: unknown): boolean {
+  return !NOT_VALUES.has(field) && !!stretchValues(value)?.some(item => stretchOf(item));
+}
+
+
+/**
+ * Returns the fields of some features that hold values for stretches of a line (see `cutByStretch`).
  * @param features - The features' properties
  * @return The fields, in the order they're found
  */
@@ -140,8 +158,7 @@ export function cleanStretchFields(features: Iterable<Record<string, unknown> | 
   const found = new Set<string>();
   for (const properties of features) {
     for (const [k, v] of Object.entries(properties ?? {})) {
-      if (found.has(k)) continue;
-      if (stretchValues(v)?.some(item => stretchOf(item))) found.add(k);
+      if (!found.has(k) && isStretchField(k, v)) found.add(k);
     }
   }
   return [...found];
@@ -149,28 +166,27 @@ export function cleanStretchFields(features: Iterable<Record<string, unknown> | 
 
 
 /**
- * Cuts a line where the stretches of some of its fields start and end, so that each piece has one
- * set of values: Overture's road segment that's a sidewalk for its first 10%, a crossing to 93%,
+ * Cuts a line where the stretches of its fields that hold values for stretches (see
+ * `cleanStretchFields`) start and end, so that each piece has one set of values: Overture's road segment that's a sidewalk for its first 10%, a crossing to 93%,
  * then a sidewalk again (`subclass_rules`) becomes three pieces. Each piece's field holds the values
  * for its stretch, without `between` (as JSON text), so a row of the data mapping reads it as for
  * a whole line. Cuts closer together than half a meter are one.
- * A feature that isn't a line, or has no stretches in those fields, is one piece: itself.
+ * A feature that isn't a line, or has no such fields, is one piece: itself.
  * @param feature - The feature (not modified)
- * @param fields - The fields to cut at (see `CleanSettings.cutAt`)
  * @return The pieces, in order along the line
  */
-export function cleanCutByStretch(feature: GeoJSON.Feature, fields: string[]): CleanPiece[] {
+export function cleanCutByStretch(feature: GeoJSON.Feature): CleanPiece[] {
   const geometry = feature.geometry;
   const properties = feature.properties ?? {};
   const whole: CleanPiece[] = [{ feature: feature, range: [0, 1] }];
-  if (!fields.length || geometry?.type !== 'LineString') return whole;
+  if (geometry?.type !== 'LineString') return whole;
 
   // The values of each field, and where their stretches start and end
   const valuesOf = new Map<string, Array<Record<string, unknown>>>();
   const fractions = new Set<number>();
-  for (const field of fields) {
-    const values = stretchValues(properties[field]);
-    if (!values) continue;
+  for (const [field, value] of Object.entries(properties)) {
+    if (!isStretchField(field, value)) continue;
+    const values = stretchValues(value)!;
     valuesOf.set(field, values);
     for (const item of values) {
       const stretch = stretchOf(item);

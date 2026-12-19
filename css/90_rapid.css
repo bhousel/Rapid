@@ -2654,26 +2654,28 @@ img.dataset-thumbnail.inverted {
   color: #999;
   white-space: nowrap;
 }
-.modal-dataset-settings .split-row .field-label {
-  display: block;
-  margin-bottom: 4px;
-  font-size: 14px;
+/* the Line Splitting switch: the checkbox, then its label */
+.modal-dataset-settings .split-row {
+  align-items: center;
 }
-.modal.rapid-modal.modal-dataset-settings .split-row .field-input {
-  width: 100%;
+.modal-dataset-settings .split-row .field-input {
+  flex: 0 0 auto;   /* don't grow */
   margin: 0;
+  margin-inline-end: 10px;
+}
+.modal-dataset-settings .split-row .field-label {
+  flex: 1 1 0px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.modal-dataset-settings .split-row.disabled .field-label {
+  color: #999;
+  cursor: default;
 }
 .modal-dataset-settings .split-found {
-  display: flex;
-  flex-flow: row wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
+  margin: 8px 0 0 0;
   color: #bbb;
   font-size: 12px;
-}
-.modal-dataset-settings .split-found span {
-  flex: 1 0 100%;
 }
 
 /* A lookup table's values and their tags, in its editor */

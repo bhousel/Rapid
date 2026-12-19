@@ -11,7 +11,7 @@ import { RapidDataDictionary } from './RapidDataDictionary.ts';
 import { TreeStore } from '../lib/TreeStore.ts';
 import { utilFetchResponse } from '../util/fetch_response.ts';
 
-import type { CleanSettings } from '../geo/clean.ts';
+import type { CleanPiece, CleanSettings } from '../geo/clean.ts';
 import type { ConflationSettings } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { Document as XmlDocument } from '@xmldom/xmldom';
@@ -416,7 +416,7 @@ export class RapidDataset {
     }
 
     result.conflation = structuredClone(this.conflation);
-    result.clean = { ...this.clean, leaveOut: [...this.clean.leaveOut], cutAt: [...this.clean.cutAt] };
+    result.clean = { ...this.clean, leaveOut: [...this.clean.leaveOut] };
 
     return result;
   }
@@ -842,6 +842,7 @@ export class RapidDataset {
     // depends on which comes first.)
     const clean = this.clean;
     const leaveOut = cleanConditions(clean.leaveOut);
+    const cutPart = (part: GeoJSON.Feature): CleanPiece[] => clean.cutByStretch ? cleanCutByStretch(part) : [{ feature: part, range: [0, 1] }];
     const onProgress = options.onProgress;
     const usedKeys = new Set<string>();
     let idField: string | undefined;
@@ -929,8 +930,8 @@ export class RapidDataset {
         // For our purposes, we really want to work with them as single part features..
         // (A feature that Clean leaves out has none. It got its key first, so the others keep theirs.)
         const parts = cleanLeavesOut(leaveOut, feature.properties) ? [] : this._toSingleFeatures(feature);
-        // A line may be cut where values for stretches of it change (`cutAt`): each piece is named by its stretch.
-        const pieces = parts.flatMap((part, partIndex) => cleanCutByStretch(part, clean.cutAt)
+        // A line may be cut where values for stretches of it change (`cutByStretch`): each piece is named by its stretch.
+        const pieces = parts.flatMap((part, partIndex) => cutPart(part)
           .map(piece => ({ ...piece, id: cleanPieceID(parts.length > 1 ? `${key}:${partIndex}` : key, piece.range) })));
         for (const piece of pieces) {
           const part = geoCleanFeature(piece.feature, clean);

@@ -111,10 +111,11 @@ export interface VTSourceOptions {
    */
   leaveOut?: string[];
   /**
-   * Fields that hold values for stretches of a line, where a line is cut once it's complete (a
-   * dataset's Clean, see `CleanSettings.cutAt`). When they change, the source is loaded again.
+   * Whether a line is cut where the values of its fields for stretches of it change, once it's
+   * complete (a dataset's Clean, see `CleanSettings.cutByStretch`). When it changes, the source is
+   * loaded again.
    */
-  cutAt?: string[];
+  cutByStretch?: boolean;
 }
 
 /** Source for vector tile data */
@@ -131,8 +132,8 @@ export interface VTSource {
   topZoom?: number;
   /** Conditions that leave features out, in CEL (see `VTSourceOptions`) */
   leaveOut: string[];
-  /** Fields that hold values for stretches of a line, where a complete line is cut (see `VTSourceOptions`) */
-  cutAt: string[];
+  /** Whether a complete line is cut where its values for stretches change (see `VTSourceOptions`) */
+  cutByStretch: boolean;
   /** Human-readable name for this source (hostname or filename) */
   displayName: string;
   /** URL template for fetching vector tiles (contains {x}, {y}, {z} placeholders) */
@@ -377,8 +378,8 @@ export class VectorTileService extends AbstractSystem {
     // Features that were left out by other conditions may be wanted now, and features that are
     // here may not, or be cut otherwise: start the source over.
     const leaveOut = options.leaveOut ?? [];
-    const cutAt = options.cutAt ?? [];
-    if (source && JSON.stringify([source.leaveOut, source.cutAt]) !== JSON.stringify([leaveOut, cutAt])) {
+    const cutByStretch = options.cutByStretch ?? false;
+    if (source && JSON.stringify([source.leaveOut, source.cutByStretch]) !== JSON.stringify([leaveOut, cutByStretch])) {
       network.abortMatching(id => id.startsWith(`vt-${source!.id}-`));
       this._sources.delete(template);
       source = undefined;
@@ -395,7 +396,7 @@ export class VectorTileService extends AbstractSystem {
         idField:           options.idField,
         topZoom:           options.topZoom,
         leaveOut:          [...leaveOut],
-        cutAt:             [...cutAt],
+        cutByStretch:      cutByStretch,
         displayName:       hostname,
         template:          template,
         tiler:             (new Tiler().tileSize(512) as Tiler).margin(1) as Tiler,
@@ -918,7 +919,7 @@ export class VectorTileService extends AbstractSystem {
 
       // A line of a source that cuts lines by stretch is cut once it's complete: assemble it again.
       const missing = this._missingTiles(source, byTile);
-      if (!missing.length && source.cutAt.length) {
+      if (!missing.length && source.cutByStretch) {
         const assembled = this._assemble(source, assembleID, byTile);
         const localIDs = assembled.map(d => d.id);
         for (const oldID of cache.assembled.get(assembleID) ?? []) {
@@ -967,7 +968,7 @@ export class VectorTileService extends AbstractSystem {
    * parts in order of their extents, and a feature in one part gets the stable ID.
    * Each part says which tiles the feature may go on into that aren't loaded yet (`missingTileIDs`):
    * until they are, it isn't complete.
-   * A line of a source that cuts lines by stretch (`cutAt`) is cut once it's complete: the stretches
+   * A line of a source that cuts lines by stretch (`cutByStretch`) is cut once it's complete: the stretches
    * are fractions of the whole line's length. Each piece is named by its stretch
    * (`${stableID}@0.105-0.929`, see `cleanCutByStretch`).
    * @param  source     - the vector tile source
@@ -980,11 +981,11 @@ export class VectorTileService extends AbstractSystem {
     const assembled = this._assembleParts(source, stableID, byTile);
 
     const line = assembled[0];
-    if (!source.cutAt.length || assembled.length !== 1 || line.props.missingTileIDs) return assembled;
+    if (!source.cutByStretch || assembled.length !== 1 || line.props.missingTileIDs) return assembled;
     const geojson = line.asGeoJSON() as GeoJSON.Feature;
     if (geojson.geometry?.type !== 'LineString') return assembled;
 
-    const pieces = cleanCutByStretch(geojson, source.cutAt);
+    const pieces = cleanCutByStretch(geojson);
     if (pieces.length < 2) return assembled;
     return pieces.map(piece => new GeoJSONData(context, {
       ...line.props,
