@@ -180,7 +180,7 @@ export class UiRapidFormulaHelp extends EventEmitter {
       .attr('class', 'formula-help');
 
     $$help
-      .append('h4')
+      .append('h3')
       .attr('class', 'formula-help-heading');
 
     $$help

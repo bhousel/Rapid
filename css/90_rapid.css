@@ -2186,10 +2186,14 @@ img.dataset-thumbnail.inverted {
 .modal-formula-editor .rule-split:focus-visible {
   outline: none;
 }
+/* Formula Help, under the rest: a list of what a formula can use, and what the chosen one does.
+   It's a dark slate blue, as VS Code's peek view is: it isn't something to fill in, and it comes
+   from somewhere else (cel.dev). Its colors are muted, a little blue, and its selection is VS Code's. */
 .modal.rapid-modal.scroll-middle.modal-formula-editor .content > .rule-help {
   flex: 2 1 0px;
   min-height: 200px;   /* (the panes get at least 40px of it) */
   display: flex;
+  background: #1b2130;
 }
 .modal-formula-editor .rule-locked {
   grid-column: 1 / -1;
@@ -2314,7 +2318,7 @@ img.dataset-thumbnail.inverted {
 .modal.rapid-modal .rule-editor textarea.rule-expression {
   display: block;
   width: 100%;
-  min-height: 100px;
+  min-height: 150px;
   margin: 0;
   field-sizing: content;
   resize: vertical;
@@ -2499,13 +2503,8 @@ img.dataset-thumbnail.inverted {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  min-height: 0;
-  padding: 12px 20px;
-  border: 1px solid #34405a;
-  border-radius: 12px;
-  background: #1b2130;
 }
-.modal-formula-editor h4.formula-help-heading {
+.modal-formula-editor h3.formula-help-heading {
   margin: 0 0 2px 0;
   color: #e6ebf3;
 }
