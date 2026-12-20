@@ -586,27 +586,28 @@ export class UiRapidLookupTableEditor extends EventEmitter {
     $$grid
       .append('tbody');
 
-    const $$footer: D3EnterSelection = $$grid
-      .append('tfoot')
-      .append('tr')
-      .append('td')
-      .attr('colspan', '9999');
+    // Under the table, links to add a value, or the values that are missing
+    const $$links: D3EnterSelection = $$table
+      .append('div')
+      .attr('class', 'rules-actions');
 
-    $$footer
-      .append('button')
-      .attr('class', 'minor lookup-add-value')
+    $$links
+      .append('a')
+      .attr('href', '#')
+      .attr('class', 'lookup-add-value')
       .on('click', (e: PointerEvent, tableID: TableID) => {
-        (e?.currentTarget as HTMLElement | undefined)?.blur();
+        e.preventDefault();
         const table = this.editTable(tableID);
         if (!table.rows.has('')) table.rows.set('', {});   // (a value to fill in)
         this.emit('change');
       });
 
-    $$footer
-      .append('button')
-      .attr('class', 'minor lookup-add-missing')
+    $$links
+      .append('a')
+      .attr('href', '#')
+      .attr('class', 'lookup-add-missing')
       .on('click', (e: PointerEvent, tableID: TableID) => {
-        (e?.currentTarget as HTMLElement | undefined)?.blur();
+        e.preventDefault();
         const counts = this._options?.countValues(tableID) ?? new Map<string, number>();
         const table = this.editTable(tableID);
         const missing = [...counts.entries()].filter(([value]) => !table.rows.has(value)).sort((a, b) => b[1] - a[1]);
@@ -637,7 +638,7 @@ export class UiRapidLookupTableEditor extends EventEmitter {
         .text(l10n.t(`${prefix}.${column}`));
     }
 
-    $table.select('tfoot')
+    $table.select('.rules-actions')
       .classed('hide', isLocked);
     $table.select('.lookup-add-value')
       .text(l10n.t(`${prefix}.add_value`));

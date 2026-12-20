@@ -1929,8 +1929,9 @@ img.dataset-thumbnail.inverted {
   font-family: inherit;
   font-style: italic;
 }
-/* Under a table of rules (or of lookup tables), links to add or remove them: quieter than buttons */
-.modal-dataset-settings .rules-actions {
+/* Under a table of rules (or of lookup tables, or a lookup table's values), links to add or remove them: quieter than buttons */
+.modal-dataset-settings .rules-actions,
+.modal-transform-table .rules-actions {
   display: flex;
   flex-flow: column nowrap;
   align-items: flex-start;   /* (so each link is only as wide as its words) */

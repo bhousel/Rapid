@@ -2074,7 +2074,7 @@
           "count": "Features",
           "value_placeholder": "A value",
           "tags_placeholder": "\"key\": \"value\"",
-          "add_value": "Add a Value",
+          "add_value": "Add a new value",
           "add_missing": {
             "one": "Add {n} value that is missing",
             "other": "Add {n} values that are missing"
