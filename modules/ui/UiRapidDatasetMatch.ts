@@ -239,18 +239,20 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       .append('p')
       .attr('class', 'field-help conflated-help');
 
-    $$match
-      .append('p')
-      .attr('class', 'match-rules-instructions');
-
     // The rules, in a card like the Transform step's
-    $$match
+    const $$rules: D3EnterSelection = $$match
       .append('div')
-      .attr('class', 'match-rules')
+      .attr('class', 'match-rules');
+
+    $$rules
       .append('div')
       .attr('class', 'match-rules-head')
       .append('h4')
       .attr('class', 'match-rules-heading');
+
+    $$rules
+      .append('p')
+      .attr('class', 'match-rules-instructions');
 
     // update
     $match = $match.merge($$match);

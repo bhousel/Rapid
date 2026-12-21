@@ -404,8 +404,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
 
   /**
-   * Renders Rules: for each, its order, the fields it reads, a button that opens its f(x), and the
-   * tags it gives. With no rules, it offers ways to start.
+   * Renders Rules: a line on how they work, then for each, its order, the fields it reads, a button
+   * that opens its f(x), and the tags it gives. With no rules, it offers ways to start.
    * @param $parent - Parent D3Selection that this content should render itself into
    * @param features - The features that the rules are tried on
    * @param results - What each rule gives, by its uuid (see `_results`)
@@ -420,6 +420,12 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const transforms = this._transforms;
     const hasRules = transforms.length > 0;
     const columns = ['order', 'sources', 'value', 'tags'];
+
+    $parent.selectAll('.rules-about')
+      .data([0])
+      .join(enter => enter.insert('p', ':first-child'))
+      .attr('class', 'rules-about')
+      .text(l10n.t(`${prefix}.rules.about`));
 
     // With no rules, ways to start.
     const $empty: D3Selection = $parent.selectAll('.rules-empty')
@@ -728,7 +734,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     }
     const uuids = new Set<string>(rows.map(row => row.uuid!));
 
-    $panel.selectAll('.transform-row')
+    $panel.selectAll('.transform-rules .transform-row')
       .classed('related', (d: PartialDataTransform) => uuids.has(d.uuid!));
     $panel.selectAll('.preview-tag')
       .classed('related', (d: OutTag) => uuids.has(d.uuid));
@@ -1082,7 +1088,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const $$rows: D3EnterSelection = $rows
       .enter()
       .append('tr')
-      .attr('class', 'tables-row');
+      .attr('class', 'transform-row tables-row');
 
     $$rows
       .append('td')

@@ -1610,7 +1610,7 @@ en:
           help: "Leave it empty or 0 to keep every area."
       exclude:
         heading: Exclude Rules
-        about: "Rules are run in order. A feature is excluded if any rule returns true."
+        about: "If the conditions on a rule are met, the source data is excluded. Rules are run in order, and testing stops if any rule returns true."
         none: There are no exclude rules.
         placeholder: "for example: source.status == \"proposed\""
         add: Add a new exclude rule
@@ -1674,6 +1674,7 @@ en:
           other: "[…] {n} items"
       rules:
         heading: Transform Rules
+        about: "Each rule returns tags generated from source data. Rules are run in order, and later rules can override earlier rules."
       preview:
         heading: Tag Preview
         no_data: No data is loaded yet.
@@ -1742,7 +1743,7 @@ en:
         label: Enable matching (conflation)
         help: "When enabled, data from this dataset will be matched against data already on the base map."
       rules_heading: Match Rules
-      rules_instruction: "If the conditions on a row are met, the source and its match candidate are considered the same feature. Rule testing stops after any one rule matches."
+      rules_instruction: "If the conditions on a rule are met, the source and its match candidate are considered the same feature. Rules are run in order, and testing stops if any rule returns true."
       no_rules: There are no match rules, so nothing will be matched (all incoming data will be considered new).
       add_rule: Add a new match rule
       restore_defaults: Restore defaults

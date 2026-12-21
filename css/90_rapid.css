@@ -1531,7 +1531,8 @@ img.dataset-thumbnail.inverted {
   gap: 12px;
   align-items: start;
 }
-.modal-dataset-settings .clean-card-about {
+.modal-dataset-settings .clean-card-about,
+.modal-dataset-settings .rules-about {
   margin-bottom: 8px;
 }
 /* a number to type: its label, the field, its unit, with what it does under them */
@@ -1594,7 +1595,7 @@ img.dataset-thumbnail.inverted {
 
 /* The tables of rules (Match), in a card like the Transform step's Rules */
 .modal-dataset-settings .match-rules-instructions {
-  margin-top: 12px;
+  margin-bottom: 8px;
 }
 .modal-dataset-settings .match-rules {
   box-sizing: border-box;
@@ -1853,8 +1854,7 @@ img.dataset-thumbnail.inverted {
   text-align: start;
 }
 /* (light lines between the rows, like Sources, whether or not the rules can be changed; the lookup tables too) */
-.modal.rapid-modal .transform-table .transform-row td,
-.modal.rapid-modal .transform-table .tables-row td {
+.modal.rapid-modal .transform-table .transform-row td {
   border: 0;
   border-bottom: 1px solid #3a3a3a;
   background: none;
@@ -2029,10 +2029,6 @@ img.dataset-thumbnail.inverted {
 .modal.rapid-modal .tables-row td.tables-values.missing {
   color: #f0b34a;
   font-style: italic;
-}
-.modal.rapid-modal .tables-row .rapid-row-action {
-  width: 22px;
-  height: 22px;
 }
 /* "Add a lookup table for [a field]": the words are a link, and open the list */
 .modal-dataset-settings .tables-add-for {
