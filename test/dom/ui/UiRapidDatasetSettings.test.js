@@ -223,7 +223,7 @@ describe('UiRapidDatasetSettings', () => {
           assert.deepEqual($modals.selectAll('.rule-fields .tree-key').nodes().map(node => node.textContent), ['highway'], 'the fields are there, closed');
 
           // The source's tags are the feature's after the data mapping; the candidate's are typed
-          assert.strictEqual($modals.select('.match-source-tags').property('value'), '"highway": "footway"', 'as JSON writes them');
+          assert.strictEqual($modals.select('.match-source-tags').property('value'), '{ "highway": "footway" }', 'as a JSON map, as a formula writes them');
           assert.strictEqual($modals.select('.match-candidate-tags').property('value'), '');
           assert.isFalse($modals.select('.match-candidate-note').classed('hide'));
           assert.strictEqual($modals.select('.rule-result').text(), '', 'nothing to test without a candidate');
@@ -247,21 +247,21 @@ describe('UiRapidDatasetSettings', () => {
           candidateTags.dispatchEvent(new Event('input'));
           const colors = $modals.selectAll('.match-candidate-highlight span').nodes().map(node => [node.className, node.textContent]);
           assert.deepEqual(colors, [['cel-key', '"highway"'], ['cel-operator', ':'], ['cel-space', ' '], ['cel-string', '"footway"'], ['cel-punctuation', ','], ['cel-space', '\u200b']]);
-          assert.strictEqual($modals.select('.match-source-highlight').text(), '"highway": "footway"\u200b');
+          assert.strictEqual($modals.select('.match-source-highlight').text(), '{ "highway": "footway" }\u200b');
 
           // Tags typed the old way, `key=value`, are read too, and written as JSON when the box is left
           candidateTags.value = 'highway=footway\nfootway=sidewalk';
           candidateTags.dispatchEvent(new Event('input'));
           assert.deepEqual(results.at(-1)[2].tags, { highway: 'footway', footway: 'sidewalk' });
           candidateTags.dispatchEvent(new Event('change'));
-          assert.strictEqual(candidateTags.value, '"highway": "footway",\n"footway": "sidewalk"');
+          assert.strictEqual(candidateTags.value, '{\n  \"highway\": \"footway\",\n  \"footway\": \"sidewalk\"\n}');
           const keys = $modals.selectAll('.match-candidate-highlight .cel-key').nodes().map(node => node.textContent);
           assert.deepEqual(keys, ['"highway"', '"footway"']);
 
           // The buttons step through the dataset's features, and the candidate's tags that were typed stay
           $modals.select('.transform-sample-next').node().dispatchEvent(new Event('click'));
-          assert.strictEqual($modals.select('.match-source-tags').property('value'), '"highway": "path"');
-          assert.strictEqual($modals.select('.match-candidate-tags').property('value'), '"highway": "footway",\n"footway": "sidewalk"');
+          assert.strictEqual($modals.select('.match-source-tags').property('value'), '{ "highway": "path" }');
+          assert.strictEqual($modals.select('.match-candidate-tags').property('value'), '{\n  \"highway\": \"footway\",\n  \"footway\": \"sidewalk\"\n}');
           assert.isFalse($modals.select('.rule-result').classed('holds'), 'tested on the new source and the typed candidate');
 
           // A name by itself is nothing: the error says how to write it
@@ -275,8 +275,8 @@ describe('UiRapidDatasetSettings', () => {
           // The candidate's tags that were typed stay for the next rule
           $container.select('.rule-row .transform-fx').node().dispatchEvent(new Event('click'));
           const $content = Match.RuleEditor.Modal.$content;   // (the last one is still fading out)
-          assert.strictEqual($content.select('.match-source-tags').property('value'), '"highway": "footway"');
-          assert.strictEqual($content.select('.match-candidate-tags').property('value'), '"highway": "footway",\n"footway": "sidewalk"');
+          assert.strictEqual($content.select('.match-source-tags').property('value'), '{ "highway": "footway" }');
+          assert.strictEqual($content.select('.match-candidate-tags').property('value'), '{\n  \"highway\": \"footway\",\n  \"footway\": \"sidewalk\"\n}');
           Match.RuleEditor.close();
         } finally {
           delete context.systems.spatial;
@@ -954,19 +954,19 @@ describe('UiRapidDatasetSettings', () => {
           [node.querySelector('.lookup-value input').value, node.querySelector('.lookup-count').textContent]);
         assert.deepEqual(values(), [['3', '2'], ['5', '1']], 'the most common first');
 
-        // The tags of a value, as JSON writes them (with or without the commas and the braces)
+        // The tags of a value, as a JSON map (with or without the commas and the braces)
         const textarea = $modals.select('.lookup-tags-text').node();
         textarea.value = '{\n  "highway": "footway",\n  "footway": "sidewalk"\n\n  "surface": "paved"\n}';
         textarea.dispatchEvent(new Event('change'));
         assert.deepEqual(Transform.check().tables[0].lookup(3), { highway: 'footway', footway: 'sidewalk', surface: 'paved' });
         assert.deepEqual(texts($container, '.preview-tag'), ['"highway": "footway",', '"footway": "sidewalk",', '"surface": "paved"']);
-        assert.strictEqual($modals.select('.lookup-tags-text').property('value'), '"highway": "footway",\n"footway": "sidewalk",\n"surface": "paved"', 'written again as the others are');
+        assert.strictEqual($modals.select('.lookup-tags-text').property('value'), '{\n  "highway": "footway",\n  "footway": "sidewalk",\n  "surface": "paved"\n}', 'written again as the others are');
 
         // Tags typed the old way, `key=value`, are read too, and written as JSON
         textarea.value = 'highway=footway\nsurface = paved';
         textarea.dispatchEvent(new Event('change'));
         assert.deepEqual(Transform.check().tables[0].lookup(3), { highway: 'footway', surface: 'paved' });
-        assert.strictEqual($modals.select('.lookup-tags-text').property('value'), '"highway": "footway",\n"surface": "paved"');
+        assert.strictEqual($modals.select('.lookup-tags-text').property('value'), '{\n  "highway": "footway",\n  "surface": "paved"\n}');
 
         // They're in colors as they're typed: each key, its `:` and its value
         textarea.value = '"highway": "footway"';

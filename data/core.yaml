@@ -1724,14 +1724,14 @@ en:
         name_invalid: "A table's name has only letters, digits and _, and doesn't start with a digit."
         name_taken: Another table has this name.
         done: Done
-        about: "The tags that each value gives, and how many of the loaded features have it. Write one tag to a line, like \"highway\": \"footway\"."
+        about: "The tags that each value gives, and how many of the loaded features have it. Write them as a map, like { \"highway\": \"footway\", \"footway\": \"sidewalk\" }."
         no_table: There is no table by this name yet. Add a value to make one.
         also_used: "Other datasets use this table too, and a change to it changes them: {names}."
         value: Value
         tags: Tags
         count: Features
         value_placeholder: A value
-        tags_placeholder: '"key": "value"'
+        tags_placeholder: '{ "key": "value" }'
         add_value: Add a new value
         add_missing:
           one: "Add {n} value that is missing"

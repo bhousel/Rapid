@@ -30,13 +30,16 @@ const MAX_TABLE_VALUES = 200;
 
 
 /**
- * Returns a group of tags as text, as JSON writes a map's entries, one to a line: `"key": "value",`
- * (without the braces around them, and without a comma after the last).
+ * Returns a group of tags as text, as a JSON map, as a formula writes them: one tag on one line,
+ * `{ "key": "value" }`, and more than one with each on a line of its own, between the braces.
  * @param  tags - The tags
- * @return The text
+ * @return The text (empty for no tags)
  */
 export function tagsToText(tags: Record<string, string>): string {
-  return Object.entries(tags).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n');
+  const entries = Object.entries(tags).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`);
+  if (!entries.length) return '';
+  if (entries.length === 1) return `{ ${entries[0]} }`;
+  return `{\n  ${entries.join(',\n  ')}\n}`;
 }
 
 
@@ -52,9 +55,10 @@ function isKeyValue(line: string): boolean {
 
 
 /**
- * Reads a group of tags from text, as `tagsToText` writes them: `"key": "value"`, one to a line or
- * more. The commas, and the braces around them, can be there or not. A line written the old way,
- * `key=value`, is read too, and so is a number or `true` as a value. Empty lines are skipped.
+ * Reads a group of tags from text, as `tagsToText` writes them: a JSON map, `{ "key": "value" }`,
+ * with its tags on one line or more. The commas, and the braces around them, can be there or not.
+ * A line written the old way, `key=value`, is read too, and so is a number or `true` as a value.
+ * Empty lines are skipped.
  * @param  text - The text
  * @return The tags, or `null` if a line isn't tags (or a key or a value is empty)
  */
@@ -537,7 +541,7 @@ export class UiRapidLookupTableEditor extends EventEmitter {
 
   /**
    * Renders a table's values and the tags each gives, and how many of the loaded features have
-   * each value. A value's tags are written as JSON writes a map's entries, `"key": "value"` (see `tagsToText`).
+   * each value. A value's tags are written as a JSON map, `{ "key": "value" }` (see `tagsToText`).
    * @param $parent - Parent D3Selection that this content should render itself into
    * @param tableID - The table
    * @param options - What the editor needs to know about the screen under it

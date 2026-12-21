@@ -163,11 +163,13 @@ left to right as the data goes:
   place of the help that was under the editor.
 
   Tags are written as JSON writes a map's entries, one to a line, `"highway": "footway",` (since
-  Dec 15; before that, `key=value`): in Tag Preview, Test Result, a lookup table's tags, and the
-  Match editor's boxes of tags. It's what a formula writes, so what's shown is what a rule gives.
-  The boxes read the commas and the braces around the entries whether they're there or not, and
-  still read a line typed `key=value`, writing it as JSON when the box is left (`textToTags`,
-  `tagsToText`).
+  Dec 15; before that, `key=value`) in Tag Preview and Test Result. It's what a formula writes, so
+  what's shown is what a rule gives. The boxes where tags are typed (a lookup table's, and the
+  Match editor's) hold a whole JSON map, braces and all (since Dec 21), so a value of a lookup
+  table plainly gives a group of tags: `{ "surface": "asphalt" }` on one line for one tag, and each
+  tag on a line of its own between the braces for more. The boxes read the commas and the braces
+  whether they're there or not, and still read a line typed `key=value`, writing it as a map when
+  the box is left (`textToTags`, `tagsToText`).
 
   The formula is shown in colors as it's written (`Expression.tokens`, a lexer that works on any
   text, not only an expression that parses): the textarea's text is clear, over a `<pre>` with the
