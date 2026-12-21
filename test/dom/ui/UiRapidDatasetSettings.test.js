@@ -844,14 +844,23 @@ describe('UiRapidDatasetSettings', () => {
           const $lists = $modals.selectAll('.rule-name').filter(d => d.name === 'lists');
           assert.isTrue($lists.select('.rule-name-body').classed('hide'), 'closed at first');
           click($lists, '.rule-name-summary');
-          assert.deepEqual(texts($lists, '.rule-lists .tree-key'), ['minor_highway_values', 'path_highway_values']);
-          assert.deepEqual(texts($lists, '.rule-lists .tree-value'), ['["service"]', '["path", "footway"]']);
+          assert.deepEqual(texts($lists, '.rule-lists .tree-key'), ['minor_highway_values', 'path_highway_values'], 'the lists, closed');
+          assert.isTrue($lists.selectAll('.rule-lists .tree-value').nodes().every(node => node.classList.contains('summary')), 'how many items each has');
 
-          // A click on one puts it in the formula, which reads it
+          // A list opens to show its items, one to a line, and closes again
+          const listRow = name => $lists.selectAll('.rule-lists .tree-row').filter(d => d.id === name);
+          click(listRow('path_highway_values'), '.tree-toggle');
+          assert.isTrue(listRow('path_highway_values').classed('open'));
+          assert.deepEqual(texts($lists, '.rule-lists .tree-key'), ['minor_highway_values', 'path_highway_values', '0', '1']);
+          assert.deepEqual(texts($lists, '.rule-lists .tree-row.nested .tree-value'), ['"path"', '"footway"']);
+          click(listRow('path_highway_values'), '.tree-value');
+          assert.deepEqual(texts($lists, '.rule-lists .tree-key'), ['minor_highway_values', 'path_highway_values'], 'closed again');
+
+          // A click on a list's name puts it in the formula, which reads it
           const textarea = $modals.select('.rule-expression').node();
           textarea.value = '{"foot": source.highway in  ? "designated" : "no"}';
           textarea.setSelectionRange(27, 27);
-          click($lists.selectAll('.rule-lists .tree-row').filter(d => d === 'path_highway_values'), '.tree-name');
+          click(listRow('path_highway_values'), '.tree-key');
           assert.strictEqual(textarea.value, '{"foot": source.highway in lists.path_highway_values ? "designated" : "no"}');
           assert.isTrue($modals.select('.rule-error').classed('hide'));
           assert.match($modals.select('.rule-result').text(), /"foot": "designated"/);

@@ -76,6 +76,16 @@ const COUNT_SLICE_MAX_MS = 12;
 /** A count starts once the formula hasn't changed for this long (ms): not on every key */
 const COUNT_WAIT_MS = 150;
 
+/** A row of `lists` in Source Data: a list of the schema's, or an item of an open one */
+interface ListRow {
+  /** The row's key: the list's name, or the item's, `path_highway_values[0]` */
+  id: string;
+  /** The list's name */
+  name: string;
+  /** The item's index, or -1 for the list itself */
+  index: number;
+}
+
 /** A name that a formula can use, as Source Data on the left lists it: `source`, `tags`, `candidate` (and `lists`, which every formula has) */
 export interface FormulaVariable {
   /** Its name in a formula */
@@ -113,6 +123,8 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
   protected _modalClass: string;
   /** The names in Source Data that are open (they stay open for the next formula) */
   protected _openNames: Set<string>;
+  /** The schema's lists in Source Data that are open, to show their items (they stay open too) */
+  protected _openLists: Set<string>;
   /** How much of the room the top part gets, as it's dragged (kept in `ui.formulaEditor.split` too, if there are settings) */
   protected _split: number;
   /** While the handle between the parts is dragged: where it started, and how much room there is */
@@ -132,6 +144,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     this._value = '';
     this._modalClass = '';
     this._openNames = new Set<string>();
+    this._openLists = new Set<string>();
     this._split = SPLIT_DEFAULT;
     this._drag = null;
     this._countGeneration = 0;
@@ -790,8 +803,9 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
 
   /**
    * Renders what `lists` holds, in Source Data: the schema's lists of values (see
-   * `SchemaSystem.lists`), which every formula can read. Each shows its values, and a click on one
-   * puts it in the formula (`lists.path_highway_values`).
+   * `SchemaSystem.lists`), which every formula can read. Each list starts closed, with how many
+   * items it has, and opens to show them, one to a line. A click on a list's name puts it in the
+   * formula (`lists.path_highway_values`).
    * @param $parent - Parent D3Selection that this content should render itself into
    */
   protected _renderLists($parent: D3Selection): void {
@@ -799,10 +813,28 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     const l10n = context.systems.l10n!;
     const schema = context.systems.schema;   // optional
 
+    const prefix = 'rapid_dataset_settings.transform.sources';  // prefix for text strings
     const isLocked = !!this._options?.isLocked;
     const lists = schema?.lists ?? NO_LISTS;
-    const names = Object.keys(lists).sort();
-    const valuesText = (name: string): string => `[${lists[name].map(value => JSON.stringify(value)).join(', ')}]`;
+    const openLists = this._openLists;
+
+    // A row for each list, and one for each item of the open ones
+    const rows: ListRow[] = [];
+    for (const name of Object.keys(lists).sort()) {
+      rows.push({ id: name, name: name, index: -1 });
+      if (openLists.has(name)) {
+        lists[name].forEach((_value, i) => rows.push({ id: `${name}[${i}]`, name: name, index: i }));
+      }
+    }
+
+    const toggle = (d: ListRow): void => {
+      if (openLists.has(d.name)) {
+        openLists.delete(d.name);
+      } else {
+        openLists.add(d.name);
+      }
+      this.render();
+    };
 
     const $tree: D3Selection = $parent.selectAll('.rule-lists')
       .data([0])
@@ -810,7 +842,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       .attr('class', 'transform-tree rule-lists');
 
     let $rows: D3Selection = $tree.selectAll('.tree-row')
-      .data(names, (d: string) => d);
+      .data(rows, (d: ListRow) => d.id);
 
     // exit
     $rows.exit()
@@ -820,39 +852,54 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     const $$rows: D3EnterSelection = $rows
       .enter()
       .append('div')
-      .attr('class', 'tree-row leaf');
+      .attr('class', 'tree-row')
+      .classed('leaf', (d: ListRow) => d.index >= 0)
+      .classed('nested', (d: ListRow) => d.index >= 0)
+      .style('--tree-depth', (d: ListRow) => (d.index >= 0) ? 1 : 0);
 
     const $$name: D3EnterSelection = $$rows
       .append('div')
-      .attr('class', 'tree-name')
-      .on('click', (_e: PointerEvent, name: string) => {
-        if (!this._options?.isLocked) this._insert(Expression.listReference(name));
-      });
+      .attr('class', 'tree-name');
 
     $$name
       .append('span')
       .attr('class', 'tree-toggle')
+      .on('click', (_e: PointerEvent, d: ListRow) => { if (d.index < 0) toggle(d); })
       .call(uiIcon('#fas-caret-right'));
 
+    // (a list's name goes in the formula; while it's locked, it opens and closes the list)
     $$name
       .append('span')
-      .attr('class', 'tree-key');
+      .attr('class', 'tree-key')
+      .on('click', (_e: PointerEvent, d: ListRow) => {
+        if (d.index >= 0) return;
+        if (this._options?.isLocked) {
+          toggle(d);
+        } else {
+          this._insert(Expression.listReference(d.name));
+        }
+      });
 
     $$name
       .append('span')
-      .attr('class', 'tree-value text');
+      .attr('class', 'tree-value')
+      .on('click', (_e: PointerEvent, d: ListRow) => { if (d.index < 0) toggle(d); });
 
     // update
     $rows = $rows.merge($$rows).order();
 
+    const isList = (d: ListRow): boolean => d.index < 0;
+
     $rows
-      .classed('insertable', !isLocked)
-      .attr('title', isLocked ? null : l10n.t('rapid_dataset_settings.formula.help.insert_title'));
+      .classed('open', (d: ListRow) => isList(d) && openLists.has(d.name))
+      .classed('insertable', (d: ListRow) => isList(d) && !isLocked);
     $rows.select('.tree-key')
-      .text((name: string) => name);
+      .attr('title', (d: ListRow) => (isList(d) && !isLocked) ? l10n.t('rapid_dataset_settings.formula.help.insert_title') : null)
+      .text((d: ListRow) => isList(d) ? d.name : String(d.index));
     $rows.select('.tree-value')
-      .attr('title', valuesText)
-      .text(valuesText);
+      .classed('summary', isList)
+      .classed('text', (d: ListRow) => !isList(d))
+      .text((d: ListRow) => isList(d) ? l10n.t(`${prefix}.list`, { n: lists[d.name].length }) : JSON.stringify(lists[d.name][d.index]));
   }
 
 
