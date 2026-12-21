@@ -1,9 +1,10 @@
 import { Environment, serialize } from '@marcbachmann/cel-js';
+import { RapidLookupTable } from './RapidLookupTable.ts';
 
 import type { ASTNode, ParseResult } from '@marcbachmann/cel-js';
 
 
-/** A use of a lookup table in an expression: `lookup("road_types", source.road_type)` */
+/** A use of a lookup table in an expression: `lookup(tables.road_types, source.road_type)` */
 export interface ExpressionLookup {
   /** The table it names */
   table: TableID;
@@ -11,13 +12,20 @@ export interface ExpressionLookup {
   value: string;
 }
 
-/** The functions that come from outside the expression, for `Expression.environment` */
+/**
+ * The lookup tables that expressions read from the map `tables` (see `RapidLookupTable`): each
+ * table's tags for each value, by the table's ID. A table is its `rows`, as they are.
+ */
+export type ExpressionTables = Map<TableID, Map<string, Record<string, string>>>;
+
+/** The functions and values that come from outside the expression, for `Expression.environment` */
 export interface ExpressionFunctions {
   /**
-   * Returns the tags of a lookup table for a value: what `lookup(table, value)` gives, or
-   * `undefined` if the table doesn't have the value. It throws if there's no such table.
+   * Returns the lookup tables (see `RapidSystem.tableRows`): an expression reads them from the map
+   * `tables`, as `lookup(tables.road_types, source.road_type)`. It's called each time an expression
+   * that reads `tables` is evaluated, so a table that changes needs nothing parsed again.
    */
-  lookup?: (table: TableID, value: unknown) => Record<string, string> | undefined;
+  tables?: () => ExpressionTables;
   /**
    * The schema's lists of values, by their names (see `SchemaSystem.lists`): an expression reads
    * them from the map `lists`, as `candidate.highway in lists.path_highway_values`.
@@ -85,6 +93,12 @@ const ENVIRONMENT = new Environment({
   homogeneousAggregateLiterals: false    // a group of tags can mix strings and numbers
 });
 
+// `lookup(tables.road_types, source.road_type)`: the tags of a lookup table for a value, found by
+// its text (see `RapidLookupTable.keyOf`), or none for a value the table doesn't have.
+// `lookup(tables.road_types, source.road_type, {"highway": "road"})` gives the tags that come third.
+ENVIRONMENT.registerFunction('lookup(map, dyn): map', (table: unknown, value: unknown) => tableTags(table, value) ?? {});
+ENVIRONMENT.registerFunction('lookup(map, dyn, map): map', (table: unknown, value: unknown, otherwise: unknown) => tableTags(table, value) ?? otherwise);
+
 ENVIRONMENT.registerFunction('round(double): double', (x: number) => Math.round(x));
 ENVIRONMENT.registerFunction('round(double, int): double', (x: number, places: bigint) => {
   const m = 10 ** Number(places);
@@ -113,11 +127,17 @@ const LISTS = 'lists';
 /** No lists, for an environment where there's no schema (one object, so what's made from it can be kept) */
 export const NO_LISTS: Record<string, string[]> = Object.freeze({}) as Record<string, string[]>;
 
+// The map of the lookup tables (see `ExpressionFunctions.tables`): the same for every feature
+const TABLES = 'tables';
+
+/** No tables, for an environment that isn't given any */
+export const NO_TABLES: ExpressionTables = new Map();
+
 // The lists of each environment made with `Expression.environment`, so an error can say where a list is
 const ENVIRONMENT_LISTS = new WeakMap<ExpressionEnvironment, Record<string, string[]>>();
 
-// An environment with only the schema's lists, by the lists (see `Expression.listsEnvironment`)
-const LISTS_ENVIRONMENTS = new WeakMap<Record<string, string[]>, ExpressionEnvironment>();
+// What gives the tables of each environment made with `Expression.environment`
+const ENVIRONMENT_TABLES = new WeakMap<ExpressionEnvironment, () => ExpressionTables>();
 
 // CEL's reserved words: a key in a path can't be one (`source.in`), so it's written in brackets (`source["in"]`)
 const RESERVED = new Set<string>([
@@ -155,14 +175,13 @@ const NO_VALUES: Record<string, unknown> = Object.freeze({}) as Record<string, u
  * have is `null`, and `has(source.WIDTH)` is true only for a value that's there and isn't `null`. A name by itself that isn't a map, a constant or a variable that the expression
  * makes (`SURFACE`) is an error.
  *
- * The schema's lists of values are in the map `lists`, the same for every feature:
- * `candidate.highway in lists.path_highway_values`. It's there in an environment made with
- * `Expression.environment` (or `Expression.listsEnvironment`).
+ * The schema's lists of values are in the map `lists`, and the lookup tables in the map `tables`,
+ * the same for every feature: `candidate.highway in lists.path_highway_values`. They're there in an
+ * environment made with `Expression.environment`.
  *
- * `lookup("road_types", source.road_type)` gives the tags of a lookup table for a value (see
- * `RapidLookupTable`), and `lookup("road_types", source.road_type, {"highway": "road"})` gives
- * those that come third for a value the table doesn't have. It's only there in an environment that
- * has the tables (`Expression.environment`).
+ * `lookup(tables.road_types, source.road_type)` gives the tags of a lookup table for a value (see
+ * `RapidLookupTable`), and `lookup(tables.road_types, source.road_type, {"highway": "road"})` gives
+ * those that come third for a value the table doesn't have.
  */
 export class Expression {
 
@@ -189,8 +208,12 @@ export class Expression {
    * makes (`SURFACE`, where a field is `source.SURFACE`), sorted. Any is an `error`.
    */
   public readonly names: string[];
-  /** The lookup tables it uses, by a constant name, in the order it uses them */
+  /** Its lookups in a table that it names by a constant name (`lookup(tables.road_types, …)`), in order */
   public readonly lookups: ExpressionLookup[];
+  /** The lookup tables it names by a constant name (`tables.road_types`, `tables["road-types"]`), sorted */
+  public readonly tables: TableID[];
+  /** The environment it was parsed in */
+  public readonly environment: ExpressionEnvironment;
   /**
    * The keys that it gives by name, sorted: the quoted keys of the maps it can give (see `resultMaps`),
    * like `name` in `{"name": source.names.primary}`.
@@ -201,11 +224,13 @@ export class Expression {
    * each as a name by itself, which stands for nothing (see `names`).
    */
   public readonly unquotedKeys: string[];
-  /** The lookup tables whose tags it can give as they are (`lookup("road_types", source.road_type)`) */
+  /** The lookup tables whose tags it can give as they are (`lookup(tables.road_types, source.road_type)`) */
   public readonly tablesGiven: TableID[];
 
   /** The parsed expression, or `null` if it couldn't be parsed */
   protected _parsed: ParseResult | null;
+  /** What gives the lookup tables, if it reads `tables` (see `ExpressionFunctions.tables`) */
+  protected _tables: (() => ExpressionTables) | null;
 
 
   /**
@@ -222,10 +247,13 @@ export class Expression {
     this.wholeMaps = new Set<ExpressionMap>();
     this.names = [];
     this.lookups = [];
+    this.tables = [];
+    this.environment = environment;
     this.keys = [];
     this.unquotedKeys = [];
     this.tablesGiven = [];
     this._parsed = null;
+    this._tables = null;
 
     try {
       this._parsed = environment.parse(text);
@@ -236,6 +264,10 @@ export class Expression {
       this.wholeMaps = named.wholeMaps;
       this.names = named.names.filter(name => !TYPES.has(name) && !environment.hasVariable(name));   // (not a constant)
       this.lookups = namedLookups(this._parsed.ast);
+      this.tables = namedTables(this._parsed.ast);
+      if (named.names.includes(TABLES)) {
+        this._tables = ENVIRONMENT_TABLES.get(environment) ?? null;
+      }
 
       const given = resultMaps(this._parsed.ast);
       const keys = new Set<string>();
@@ -252,6 +284,13 @@ export class Expression {
       this.tablesGiven = [...new Set<TableID>(given.tables)];
     } catch (err) {
       this.error = (err instanceof Error ? err.message.split('\n')[0] : String(err)) || 'Error';
+      return;
+    }
+
+    // A table named by itself, as it was before (Dec 2026): `lookup("road_types", …)`
+    const named = this.text.includes('lookup') ? oldLookup(this.text) : undefined;
+    if (named !== undefined) {
+      this.error = `Write the table as ${Expression.tableReference(named)}: lookup(${Expression.tableReference(named)}, …)`;
       return;
     }
 
@@ -275,8 +314,8 @@ export class Expression {
    * @param  values - The feature's values: its source values (its properties), and its tags and a
    *   candidate's, for the maps the expression reads. They aren't changed.
    * @return The value it computes, as CEL gives it (a bigint for an int, an object for a map)
-   * @throws Error if it couldn't be parsed, or fails for this feature (a key a path names isn't there,
-   *   or a value isn't of a type that a function takes)
+   * @throws Error if it couldn't be parsed, names a lookup table there isn't (`tables.nope`), or fails
+   *   for this feature (a key a path names isn't there, or a value isn't of a type that a function takes)
    */
   public evaluate(values: ExpressionValues): unknown {
     if (!this._parsed || this.error) {
@@ -303,6 +342,14 @@ export class Expression {
         mapValues = filled;
       }
       vars[map] = mapValues;
+    }
+    if (this._tables) {
+      const tables = this._tables();
+      const missing = this.tables.find(tableID => !tables.has(tableID));
+      if (missing !== undefined) {
+        throw new Error(`There is no table "${missing}"`);
+      }
+      vars[TABLES] = tables;
     }
     return this._parsed(vars);
   }
@@ -342,55 +389,55 @@ export class Expression {
 
 
   /**
-   * Returns the tables that the expression uses, by a constant name.
-   * @return The tables' IDs, each once
-   */
-  public get tables(): TableID[] {
-    return [...new Set<TableID>(this.lookups.map(lookup => lookup.table))];
-  }
-
-
-  /**
-   * Returns an environment to parse expressions in, with the functions that come from outside
-   * them: those that need Rapid's data, like the lookup tables. It always has `lists`, the
-   * schema's lists of values (empty if they aren't given).
-   * @param  functions - The outside functions
+   * Returns an environment to parse expressions in, with what comes from outside them: Rapid's
+   * data, and the functions that need it. It always has `lists`, the schema's lists of values, and
+   * `tables`, the lookup tables (each empty if it isn't given).
+   * @param  functions - The outside functions and values
    * @return The environment
    */
   public static environment(functions: ExpressionFunctions): ExpressionEnvironment {
     const environment = ENVIRONMENT.clone();
-    const lookup = functions.lookup;
-    if (lookup) {
-      // `lookup(table, value)` gives no tags for a value the table doesn't have, and
-      // `lookup(table, value, {"building": "yes"})` gives the tags that come third.
-      environment.registerFunction('lookup(string, dyn): map', (table: string, value: unknown) => lookup(table, value) ?? {});
-      environment.registerFunction('lookup(string, dyn, map): map', (table: string, value: unknown, otherwise: unknown) => lookup(table, value) ?? otherwise);
-    }
     const sameKind = functions.sameKind;
     if (sameKind) {
       environment.registerFunction('sameKind(map, map): bool', (source: unknown, candidate: unknown) => sameKind(source, candidate));
     }
-    const lists = functions.lists ?? {};
+    const lists = functions.lists ?? NO_LISTS;
     environment.registerConstant(LISTS, 'map<string, list<string>>', lists);
     ENVIRONMENT_LISTS.set(environment, lists);
+    environment.registerVariable(TABLES, 'map<string, map<string, map<string, string>>>');
+    ENVIRONMENT_TABLES.set(environment, functions.tables ?? (() => NO_TABLES));
     return environment;
   }
 
 
   /**
-   * Returns an environment to parse expressions in that has only the schema's lists (`lists`), for
-   * the formulas that need nothing else from Rapid, like the Clean step's exclude rules. There's one
-   * for each object of lists (see `SchemaSystem.lists`, which makes a new one when they change).
-   * @param  lists - The schema's lists of values, by their names
-   * @return The environment
+   * Returns the schema's lists that expressions parsed in an environment read, as `lists`.
+   * @param  environment - The environment
+   * @return The lists (none for an environment not made with `Expression.environment`)
    */
-  public static listsEnvironment(lists: Record<string, string[]>): ExpressionEnvironment {
-    let environment = LISTS_ENVIRONMENTS.get(lists);
-    if (!environment) {
-      environment = Expression.environment({ lists: lists });
-      LISTS_ENVIRONMENTS.set(lists, environment);
-    }
-    return environment;
+  public static listsIn(environment: ExpressionEnvironment): Record<string, string[]> {
+    return ENVIRONMENT_LISTS.get(environment) ?? NO_LISTS;
+  }
+
+
+  /**
+   * Returns the lookup tables that expressions parsed in an environment read now, as `tables`.
+   * @param  environment - The environment
+   * @return The tables (none for an environment not made with `Expression.environment`)
+   */
+  public static tablesIn(environment: ExpressionEnvironment): ExpressionTables {
+    return ENVIRONMENT_TABLES.get(environment)?.() ?? NO_TABLES;
+  }
+
+
+  /**
+   * Returns how an expression reads a lookup table: as a key in a path of `tables` if CEL allows
+   * the name, else in brackets.
+   * @param  tableID - The table's ID
+   * @return The expression that gives the table, like `tables.road_types`
+   */
+  public static tableReference(tableID: TableID): string {
+    return Expression.isIdentifier(tableID) ? `${TABLES}.${tableID}` : `${TABLES}[${JSON.stringify(tableID)}]`;
   }
 
 
@@ -477,7 +524,7 @@ export class Expression {
           token.kind = 'constant';
         } else if (token.text === 'in') {
           token.kind = 'keyword';
-        } else if (MAPS.has(token.text) || token.text === LISTS) {
+        } else if (MAPS.has(token.text) || token.text === LISTS || token.text === TABLES) {
           token.kind = 'map';
         }
 
@@ -497,39 +544,36 @@ export class Expression {
 
 
   /**
-   * Returns an expression's text with a lookup table renamed: each `lookup("old", …)` that names
-   * the table by a constant name becomes `lookup("new", …)`. It doesn't parse the text, so it
-   * works on a rule that's still being written.
+   * Returns an expression's text with a lookup table renamed: each `tables.old` (or
+   * `tables["old"]`) becomes `tables.new` (or `tables["new"]`, for a name that can't be a key in a
+   * path). It doesn't parse the text, so it works on a rule that's still being written.
    * @param  text - The expression's text
    * @param  oldID - The table's ID
    * @param  newID - Its new ID
-   * @return The text, with the table renamed (the same text if it doesn't look up in the table)
+   * @return The text, with the table renamed (the same text if it doesn't name the table)
    */
-  public static renameLookups(text: string, oldID: TableID, newID: TableID): string {
+  public static renameTables(text: string, oldID: TableID, newID: TableID): string {
     const tokens = Expression.tokens(text);
     const isSkipped = (t: ExpressionToken) => t.kind === 'space' || t.kind === 'comment';
     const next = (i: number): number => {
       while (++i < tokens.length && isSkipped(tokens[i]));
       return i;
     };
-    const named = (t: ExpressionToken | undefined): string | undefined => {
-      if (t?.kind !== 'string') return undefined;
-      if (/^"(?:\\.|[^"\\])*"$/.test(t.text)) {
-        try {
-          return JSON.parse(t.text) as string;
-        } catch {
-          return undefined;
-        }
-      }
-      return /^'[^'\\]*'$/.test(t.text) ? t.text.slice(1, -1) : undefined;
-    };
+    const renamed = Expression.tableReference(newID).slice(TABLES.length);   // `.new` or `["new"]`
 
     tokens.forEach((token, i) => {
-      if (token.kind !== 'function' || token.text !== 'lookup') return;
-      const open = next(i);
-      const name = tokens[next(open)];
-      if (tokens[open]?.text === '(' && named(name) === oldID) {
-        name.text = JSON.stringify(newID);
+      if (token.kind !== 'map' || token.text !== TABLES) return;
+      const after = next(i);
+      const key = tokens[next(after)];
+      if (tokens[after]?.text === '.' && key?.kind === 'field' && key.text === oldID) {
+        tokens[after].text = '';
+        key.text = renamed;
+      } else if (tokens[after]?.text === '[' && key?.kind === 'field' && stringText(key.text) === oldID) {
+        const close = next(next(after));
+        if (tokens[close]?.text !== ']') return;
+        tokens[after].text = '';
+        tokens[close].text = '';
+        key.text = renamed;
       }
     });
     return tokens.map(token => token.text).join('');
@@ -662,6 +706,57 @@ function usesName(ast: ASTNode, name: string): boolean {
 
 
 /**
+ * Returns the tags of a lookup table for a value, as `lookup()` finds them: by the value's text
+ * (see `RapidLookupTable.keyOf`).
+ * @param  table - The table's rows (a `Map`, or a map written in the expression)
+ * @param  value - The value
+ * @return The tags, or `undefined` if the table doesn't have the value
+ */
+function tableTags(table: unknown, value: unknown): unknown {
+  const key = RapidLookupTable.keyOf(value);
+  if (key === undefined) return undefined;
+  if (table instanceof Map) return table.get(key);
+  if (table && typeof table === 'object' && Object.hasOwn(table, key)) return (table as Record<string, unknown>)[key];
+  return undefined;
+}
+
+
+/**
+ * Returns the text of a string token, without its quotes.
+ * @param  text - The token's text, in quotes
+ * @return The text, or `undefined` if it isn't a whole string
+ */
+function stringText(text: string): string | undefined {
+  if (/^"(?:\\.|[^"\\])*"$/.test(text)) {
+    try {
+      return JSON.parse(text) as string;
+    } catch {
+      return undefined;
+    }
+  }
+  return /^'[^'\\]*'$/.test(text) ? text.slice(1, -1) : undefined;
+}
+
+
+/**
+ * Returns the table that an expression names as it was named before Dec 2026, by itself in
+ * quotes: `lookup("road_types", …)`.
+ * @param  text - The expression's text
+ * @return The table's ID, or `undefined` if it names none that way
+ */
+function oldLookup(text: string): TableID | undefined {
+  const tokens = Expression.tokens(text).filter(t => t.kind !== 'space' && t.kind !== 'comment');
+  for (let i = 0; i < tokens.length - 2; i++) {
+    if (tokens[i].kind === 'function' && tokens[i].text === 'lookup' && tokens[i + 1].text === '(') {
+      const named = (tokens[i + 2].kind === 'string') ? stringText(tokens[i + 2].text) : undefined;
+      if (named !== undefined) return named;
+    }
+  }
+  return undefined;
+}
+
+
+/**
  * Returns the maps that an expression can give as its value, as it's written: the map it is, those
  * that either side of a `? :` gives, what `cel.bind()` gives, and the tags a `lookup()` gives for a
  * value its table doesn't have. Also the tables whose tags it gives, by a constant name.
@@ -683,7 +778,8 @@ function resultMaps(ast: ASTNode): { maps: ASTNode[], tables: TableID[] } {
       visit(node.args[2][2]);
     } else if (node.op === 'call' && node.args[0] === 'lookup') {
       const [table, , otherwise] = node.args[1];
-      if (table?.op === 'value' && typeof table.args === 'string') tables.push(table.args);
+      const tableID = tableOf(table);
+      if (tableID !== undefined) tables.push(tableID);
       visit(otherwise);
     }
   };
@@ -694,8 +790,38 @@ function resultMaps(ast: ASTNode): { maps: ASTNode[], tables: TableID[] } {
 
 
 /**
- * Returns the lookup tables that an expression uses by a constant name, and the expression that
- * gives the value it looks up in each.
+ * Returns the table that a node names by a constant name: `tables.road_types`, `tables["road-types"]`.
+ * @param  node - The node
+ * @return The table's ID, or `undefined` if the node isn't one of those
+ */
+function tableOf(node: ASTNode | undefined): TableID | undefined {
+  if (node?.op !== '.' && node?.op !== '[]') return undefined;
+  const [obj, key] = node.args as [ASTNode | undefined, unknown];
+  if (obj?.op !== 'id' || obj.args !== TABLES) return undefined;
+  if (node.op === '.' && typeof key === 'string') return key;
+  if (node.op === '[]' && (key as ASTNode)?.op === 'value' && typeof (key as ASTNode).args === 'string') return (key as ASTNode).args as string;
+  return undefined;
+}
+
+
+/**
+ * Returns the lookup tables that an expression names by a constant name, wherever it names them.
+ * @param  ast - The parsed expression
+ * @return The tables' IDs, sorted
+ */
+function namedTables(ast: ASTNode): TableID[] {
+  const found = new Set<TableID>();
+  eachNode(ast, node => {
+    const tableID = tableOf(node);
+    if (tableID !== undefined) found.add(tableID);
+  });
+  return [...found].sort();
+}
+
+
+/**
+ * Returns the lookups in a table that an expression names by a constant name, and the expression
+ * that gives the value it looks up in each.
  * @param  ast - The parsed expression
  * @return The uses of tables, in the order they're found
  */
@@ -712,8 +838,9 @@ function namedLookups(ast: ASTNode): ExpressionLookup[] {
 
     if (val.op === 'call' && val.args[0] === 'lookup') {
       const [table, value] = val.args[1];
-      if (table?.op === 'value' && typeof table.args === 'string' && value) {
-        found.push({ table: table.args, value: serialize(value) });
+      const tableID = tableOf(table);
+      if (tableID !== undefined && value) {
+        found.push({ table: tableID, value: serialize(value) });
       }
     }
     if (val.op !== 'value' && val.op !== 'id') visit(val.args);

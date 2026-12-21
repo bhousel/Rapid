@@ -47,12 +47,17 @@ describe('cleanLeavesOut', () => {
     assert.isFalse(Rapid.cleanLeavesOut([], { confidence: 0 }));
   });
 
-  it('can read the schema\'s lists, as `lists`', () => {
-    const conditions = Rapid.cleanConditions(['source.class in lists.path_highway_values'], { path_highway_values: ['footway'] });
-    assert.lengthOf(conditions, 1);
+  it('can read the schema\'s lists and the lookup tables, as `lists` and `tables`, in the environment it\'s given', () => {
+    const environment = Rapid.Expression.environment({
+      lists: { path_highway_values: ['footway'] },
+      tables: () => new Map([['closed', new Map([['permanently_closed', { closed: 'yes' }]])]])
+    });
+    const conditions = Rapid.cleanConditions(['source.class in lists.path_highway_values', 'lookup(tables.closed, source.status).closed == "yes"'], environment);
+    assert.lengthOf(conditions, 2);
     assert.isTrue(Rapid.cleanLeavesOut(conditions, { class: 'footway' }));
-    assert.isFalse(Rapid.cleanLeavesOut(conditions, { class: 'motorway' }));
-    assert.lengthOf(Rapid.cleanConditions(['source.class in path_highway_values'], { path_highway_values: ['footway'] }), 0, 'a list by itself is an unknown name');
+    assert.isTrue(Rapid.cleanLeavesOut(conditions, { class: 'motorway', status: 'permanently_closed' }));
+    assert.isFalse(Rapid.cleanLeavesOut(conditions, { class: 'motorway', status: 'open' }));
+    assert.lengthOf(Rapid.cleanConditions(['source.class in path_highway_values'], environment), 0, 'a list by itself is an unknown name');
   });
 });
 

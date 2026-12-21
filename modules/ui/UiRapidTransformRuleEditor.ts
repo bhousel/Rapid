@@ -1,9 +1,10 @@
-import { Expression, NO_LISTS } from '../lib/Expression.ts';
+import { Expression } from '../lib/Expression.ts';
 import { UiRapidFormulaEditor } from './UiRapidFormulaEditor.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
+import type { ExpressionEnvironment } from '../lib/Expression.ts';
 import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
 import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult, FormulaVariable } from './UiRapidFormulaEditor.ts';
 import type { FormulaStep } from './UiRapidFormulaHelp.ts';
@@ -17,6 +18,8 @@ export interface RuleEditorOptions extends FormulaEditorOptions {
    * of the Clean step, which is parsed and tried as that step does (see `cleanLeavesOut`).
    */
   dict: RapidDataDictionary | null;
+  /** The environment that an exclude rule of the Clean step is parsed in (with no `dict`), if it isn't the default one */
+  environment?: ExpressionEnvironment;
   /** The features that the rule is tried on, one at a time (the first of those loaded) */
   features: GeoJSONData[];
   /** Every loaded feature: the count at the bottom of Test Result tries the rule on them all */
@@ -146,16 +149,13 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
 
   /**
    * Parses an f(x): a transform rule's by the dataset's mapping, and an exclude rule as the Clean
-   * step does (with the schema's lists, see `cleanConditions`).
+   * step does (in its environment, see `cleanConditions`).
    * @param  value - The f(x)
    * @return The expression
    */
   protected _parse(value: string): Expression {
-    const context = this.context;
-    const schema = context.systems.schema;   // optional
-
     const dict = this._options?.dict;
-    return dict ? dict.expression(value) : new Expression(value, { environment: Expression.listsEnvironment(schema?.lists ?? NO_LISTS) });
+    return dict ? dict.expression(value) : new Expression(value, { environment: this._options?.environment });
   }
 
 

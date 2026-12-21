@@ -119,7 +119,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this.RuleEditor.on('sample', (index: number) => this._showSample(index));
     this.RuleEditor.on('load', () => this._loadSomeData());
     this.TableEditor.on('change', () => { this.emit('change'); });
-    this.TableEditor.on('rename', (oldID: TableID, newID: TableID) => this._renameLookups(oldID, newID));
+    this.TableEditor.on('rename', (oldID: TableID, newID: TableID) => this._renameTables(oldID, newID));
   }
 
 
@@ -1254,13 +1254,13 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
 
   /**
-   * Renames a table in the rules that look up in it, after a table was renamed.
+   * Renames a table in the rules that use it, after a table was renamed.
    * @param oldID - The table's ID
    * @param newID - Its new ID
    */
-  protected _renameLookups(oldID: TableID, newID: TableID): void {
+  protected _renameTables(oldID: TableID, newID: TableID): void {
     for (const row of this._transforms) {
-      if (row.value) row.value = Expression.renameLookups(row.value, oldID, newID);
+      if (row.value) row.value = Expression.renameTables(row.value, oldID, newID);
     }
   }
 
@@ -1291,14 +1291,14 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const values = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_TABLE_VALUES);
 
     this.TableEditor.addTable(new RapidLookupTable(tableID, values.map(([value]) => [value, {}])));
-    this._transforms.push({ order: 9999, value: `lookup(${JSON.stringify(tableID)}, ${field.path})` });
+    this._transforms.push({ order: 9999, value: `lookup(${Expression.tableReference(tableID)}, ${field.path})` });
     return tableID;
   }
 
 
   /**
    * Counts the values that the rules look up in a table, in the features: for
-   * `lookup("road_types", source.road_type)`, how many features have each `road_type`.
+   * `lookup(tables.road_types, source.road_type)`, how many features have each `road_type`.
    * @param  tableID - The table
    * @param  features - The features to count in
    * @return How many features look up each value

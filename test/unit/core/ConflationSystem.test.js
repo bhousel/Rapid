@@ -246,6 +246,8 @@ describe('ConflationSystem', () => {
     // The ranges of lines that the user accepted or ignored, by data ID (see `RapidSystem.actedRanges`)
     acted = new Map();
     context.systems.rapid.actedRanges = (dataID) => acted.get(dataID) ?? [];
+    context.systems.rapid.tables = new Map();      // (the lookup tables, and their rows as formulas read them, see `saveTable`)
+    context.systems.rapid.tableRows = new Map();
     ds = new Rapid.RapidDataset(context, { id: 'test', custom: true });
     context.systems.rapid.catalog = new Map([[ds.id, ds]]);
 
@@ -2879,11 +2881,19 @@ describe('ConflationSystem', () => {
       assert.notStrictEqual(conflation.getResult(ds, a), first);
     });
 
+    // Saves a lookup table, as `RapidSystem.saveTableAsync` does
+    function saveTable(table) {
+      const rapid = context.systems.rapid;
+      rapid.tables.set(table.id, table);
+      rapid.tableRows = new Map([...rapid.tables].map(([id, t]) => [id, t.rows]));
+      rapid.emit('tablechange', table.id);
+    }
+
     it('a changed lookup table flushes the datasets whose mappings use it', () => {
       enable([lineRule({ source: { geometry: 'line', props: [{ key: 'highway', value: 'footway' }] } })]);
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, value: 'lookup("types", source.TYPE)' }];
-      context.systems.rapid.tables = new Map([['types', new Rapid.RapidLookupTable('types', [['sw', SIDEWALK]])]]);
+      ds.dictionary.transforms = [{ order: 0, value: 'lookup(tables.types, source.TYPE)' }];
+      saveTable(new Rapid.RapidLookupTable('types', [['sw', SIDEWALK]]));
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       const a = feature('a', [[0, 1.5], [100, 1.5]], { TYPE: 'sw' });
       const first = conflation.getResult(ds, a);
@@ -2892,9 +2902,19 @@ describe('ConflationSystem', () => {
       context.systems.rapid.emit('tablechange', 'other');
       assert.strictEqual(conflation.getResult(ds, a), first);
 
-      context.systems.rapid.tables.set('types', new Rapid.RapidLookupTable('types', [['sw', RESIDENTIAL]]));
-      context.systems.rapid.emit('tablechange', 'types');
+      saveTable(new Rapid.RapidLookupTable('types', [['sw', RESIDENTIAL]]));
       assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched', 'it isn\'t a footway any more');
+    });
+
+    it('a changed lookup table flushes the datasets whose rules name it', () => {
+      saveTable(new Rapid.RapidLookupTable('kinds', [['footway', { ok: 'yes' }]]));
+      enable([lineRule({ candidate: { geometry: 'line' }, formula: 'lookup(tables.kinds, candidate.highway).ok == "yes"' })]);
+      osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+      assert.strictEqual(conflation.getResult(ds, a).status, 'matched');
+
+      saveTable(new Rapid.RapidLookupTable('kinds', [['footway', { ok: 'no' }]]));
+      assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched', 'the rule says no now');
     });
 
     it('invalidate() empties the pieces cache, and the next result fills it again', () => {

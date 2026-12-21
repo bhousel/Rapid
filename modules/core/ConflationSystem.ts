@@ -5,7 +5,7 @@ import { geomAreaOverlap, geomEdgeDistance } from '../geo/overlap.ts';
 import { geomPathLength, geomPointInPolygon, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
 import { distanceBeside, END_AT_METERS, END_JOIN_METERS, endJoinKind, findEndJoin, headingDiff, isPastEndOfWay, joinCost, joinPointOnWay, JOIN_SNAP_METERS, mayJoinEnd, openWayCoords, STUB_METERS } from '../lib/end_join.ts';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
-import { Expression } from '../lib/Expression.ts';
+import { Expression, NO_LISTS } from '../lib/Expression.ts';
 import { OsmEntity } from '../data/OsmEntity.ts';
 import { PropMatcher } from '../lib/PropMatcher.ts';
 
@@ -837,10 +837,11 @@ export class ConflationSystem extends AbstractSystem {
         // It can also change which preset a feature matches, which is what `sameKind()` compares.
         schema?.on('schemachange', () => this.invalidate());
 
-        // A changed lookup table changes the tags of the datasets whose mappings use it.
+        // A changed lookup table changes the tags of the datasets whose mappings use it, and
+        // what the rules that name it say.
         rapid.on('tablechange', (tableID: TableID) => {
           for (const ds of rapid.catalog.values()) {
-            if (ds.dictionary?.tablesUsed().has(tableID)) this.invalidate(ds.id);
+            if (ds.dictionary?.tablesUsed().has(tableID) || this._rulesUseTable(ds, tableID)) this.invalidate(ds.id);
           }
         });
       });
@@ -1470,18 +1471,40 @@ export class ConflationSystem extends AbstractSystem {
 
   /**
    * The environment that rules' conditions are parsed in: with the schema's lists
-   * (`candidate.highway in lists.path_highway_values`, see `SchemaSystem.lists`), and `sameKind()`.
-   * Without a schema there's no list, and a condition that names one holds for nothing.
+   * (`candidate.highway in lists.path_highway_values`, see `SchemaSystem.lists`), the lookup tables
+   * (`tables`, see `RapidSystem.tableRows`), and `sameKind()`. Without a schema there's no list, and
+   * a condition that names one holds for nothing.
    * @return The environment (made when it's first needed, and again after `invalidate`)
    */
   public get environment(): ExpressionEnvironment {
     const context = this.context;
+    const rapid = context.systems.rapid!;
     const schema = context.systems.schema;   // optional
 
     if (!this._environment) {
-      this._environment = Expression.environment({ lists: schema?.lists ?? {}, sameKind: sameKindOf });
+      this._environment = Expression.environment({
+        lists: schema?.lists ?? NO_LISTS,
+        tables: () => rapid.tableRows,
+        sameKind: sameKindOf
+      });
     }
     return this._environment;
+  }
+
+
+  /**
+   * Returns `true` if a dataset's rules name a lookup table (`tables.road_types`), so what they say
+   * changes with it.
+   * @param  ds - The dataset
+   * @param  tableID - The table
+   * @return `true` if one does
+   */
+  protected _rulesUseTable(ds: RapidDataset, tableID: TableID): boolean {
+    const environment = this.environment;
+    return (ds.conflation?.rules ?? []).some(rule => {
+      const text = ruleCondition(rule);
+      return !!text && new Expression(text, { environment: environment, maps: RULE_MAPS }).tables.includes(tableID);
+    });
   }
 
 

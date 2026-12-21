@@ -1,5 +1,5 @@
 import { cleanLeavesOut, cleanSettings, cleanStretchFields } from '../geo/clean.ts';
-import { Expression, NO_LISTS } from '../lib/Expression.ts';
+import { Expression } from '../lib/Expression.ts';
 import { uiIcon } from './icon.ts';
 import { rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidTransformRuleEditor } from './UiRapidTransformRuleEditor.ts';
@@ -9,6 +9,7 @@ import type { CleanNumberKey, CleanSettings } from '../geo/clean.ts';
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
+import type { ExpressionEnvironment } from '../lib/Expression.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 
 
@@ -64,6 +65,8 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
   /** The editor of an exclude rule, and the rule it's open for (`null` for a new one) */
   public RuleEditor: UiRapidTransformRuleEditor;
   protected _ruleUUID: string | null;
+  /** The environment that rules are parsed in when there's no `RapidSystem` (made when it's needed) */
+  protected _bareEnvironment: ExpressionEnvironment | null;
 
 
   /**
@@ -79,6 +82,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
     this.RuleEditor = new UiRapidTransformRuleEditor(context);
     this._ruleUUID = null;
+    this._bareEnvironment = null;
 
     this.RuleEditor.on('save', (value: string) => this._saveRule(value));
     this.RuleEditor.on('sample', (index: number) => { this._sampleIndex = index; });
@@ -144,15 +148,26 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
 
   /**
-   * Parses an exclude rule, as the dataset's Clean does (with the schema's lists, see `cleanConditions`).
+   * Parses an exclude rule, as the dataset's Clean does (see `cleanConditions`).
    * @param  text - The rule's formula
    * @return The expression
    */
   protected _condition(text: string): Expression {
-    const context = this.context;
-    const schema = context.systems.schema;   // optional
+    return new Expression(text, { environment: this._environment() });
+  }
 
-    return new Expression(text, { environment: Expression.listsEnvironment(schema?.lists ?? NO_LISTS) });
+
+  /**
+   * Returns the environment that exclude rules are parsed in: `RapidSystem`'s, with the schema's
+   * lists and the lookup tables (see `RapidSystem.environment`).
+   * @return The environment, or one with neither if there's no `RapidSystem` (in tests)
+   */
+  protected _environment(): ExpressionEnvironment {
+    const context = this.context;
+    const rapid = context.systems.rapid;   // (not in every test)
+
+    this._bareEnvironment ??= Expression.environment({});
+    return rapid?.environment ?? this._bareEnvironment;
   }
 
 
@@ -666,6 +681,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       isLocked: !this.isAvailable,
       lockedNote: locked,
       dict: null,
+      environment: this._environment(),
       features: features,
       allFeatures: this._loaded(),
       loaded: this._loadedCount(features),

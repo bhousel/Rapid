@@ -1,6 +1,7 @@
 import * as Polyclip from 'polyclip-ts';
 import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { cleanCutByStretch, cleanPieceID } from '../geo/clean.ts';
+import { Expression } from '../lib/Expression.ts';
 import { Extent, Tiler, projWgs84ToWorld, projWorldToWgs84, vecEqual, WORLD_SIZE } from '@rapid-sdk/math';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
 import { utilHashcode } from '@rapid-sdk/util';
@@ -132,6 +133,8 @@ export interface VTSource {
   topZoom?: number;
   /** Conditions that leave features out, in CEL (see `VTSourceOptions`) */
   leaveOut: string[];
+  /** The lookup tables that those conditions name (`tables.road_types`), which the worker is given with them */
+  leaveOutTables: TableID[];
   /** Whether a complete line is cut where its values for stretches change (see `VTSourceOptions`) */
   cutByStretch: boolean;
   /** Human-readable name for this source (hostname or filename) */
@@ -411,6 +414,7 @@ export class VectorTileService extends AbstractSystem {
         idField:           options.idField,
         topZoom:           options.topZoom,
         leaveOut:          [...leaveOut],
+        leaveOutTables:    [...new Set<TableID>(leaveOut.flatMap(text => new Expression(text, { environment: Expression.environment({}) }).tables))],
         cutByStretch:      cutByStretch,
         displayName:       hostname,
         template:          template,
@@ -679,6 +683,7 @@ export class VectorTileService extends AbstractSystem {
   protected _loadTileAsync(source: VTSource, tile: Tile): Promise<void> | undefined {
     const context = this.context;
     const network = context.systems.network!;
+    const rapid = context.systems.rapid;     // optional
     const schema = context.systems.schema;   // optional
 
     const tileID = tile.id;
@@ -689,8 +694,16 @@ export class VectorTileService extends AbstractSystem {
 
     const [x, y, z] = tile.xyz;
     const prepare: VTPrepareOptions = { idField: source.idField, skipLayers: this._skipLayers(source), leaveOut: source.leaveOut };
-    if (source.leaveOut.length && schema) {
-      prepare.lists = schema.lists;   // (what the conditions can read)
+    if (source.leaveOut.length) {
+      // What the conditions can read: the schema's lists, and the lookup tables they name
+      if (schema) prepare.lists = schema.lists;
+      if (rapid && source.leaveOutTables.length) {
+        prepare.tables = {};
+        for (const tableID of source.leaveOutTables) {
+          const table = rapid.tables.get(tableID);
+          if (table) prepare.tables[tableID] = table.toJSON().rows;
+        }
+      }
     }
 
     let request: Promise<VTPreparedFeature[]>;

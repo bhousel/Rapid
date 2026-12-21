@@ -3,7 +3,7 @@ import { TreeStore } from './TreeStore.ts';
 
 /** Properties of a `RapidLookupTable`, in plain JSON types (as kept in `DatabaseSystem`) */
 export interface RapidLookupTableProps {
-  /** The table's ID: what a data mapping's expressions call it, `lookup("road_types", road_type)` */
+  /** The table's ID: what formulas call it, `lookup(tables.road_types, source.road_type)` */
   id: TableID;
   /** The tags for each value, in the order they were added */
   rows: Record<string, Record<string, string>>;
@@ -12,9 +12,9 @@ export interface RapidLookupTableProps {
 
 /**
  * A `RapidLookupTable` gives a group of tags for each value of a source field (see
- * `design/transform.md`). A row of a data mapping uses it by its ID:
- * `lookup("road_types", road_type)` gives the tags of the feature's `road_type`, so one source value
- * can give several tags (`3` → `highway=footway`, `footway=sidewalk`, `surface=paved`).
+ * `design/transform.md`). A formula uses it by its ID, from the map `tables`:
+ * `lookup(tables.road_types, source.road_type)` gives the tags of the feature's `road_type`, so one
+ * source value can give several tags (`3` → `highway=footway`, `footway=sidewalk`, `surface=paved`).
  *
  * The user defines tables, and a table may be used by more than one dataset: tables are owned by
  * `RapidSystem`, beside the datasets, and kept in `DatabaseSystem`.

@@ -30,7 +30,9 @@ became a collection that asset files can define, and records where it's heading 
   local ID in any MapWithAI dataset (`isAcceptedOrIgnored`). Esri's old IDs came from a counter
   and can't be matched.
 - **The lookup tables** (`tables: Map<TableID, RapidLookupTable>`) that data mappings use
-  (`lookup("road_types", road_type)`, see [`transform.md`](transform.md)). Rapid's own come from
+  (`lookup(tables.road_types, source.road_type)`, see [`transform.md`](transform.md)), which formulas
+  read as `tableRows`, in `environment` with the schema's lists for those that need nothing else (the
+  Clean step's rules). Rapid's own come from
   asset files (a `tables` block beside `datasets`: Overture's categories are in `rapid_datasets`).
   The user makes theirs in the Transform step, and they're kept in the `DatabaseSystem` `tables`
   store; one with the ID of Rapid's own takes its place (`isUserTable`), and deleting it brings

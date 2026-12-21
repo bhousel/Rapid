@@ -1801,6 +1801,10 @@
           }
         },
         "resize": "Drag to give the formula or the help more room",
+        "table_values": {
+          "one": "{…} {n} value",
+          "other": "{…} {n} values"
+        },
         "help": {
           "heading": "Formula Help",
           "intro": "Choose a topic to learn more about it.",
@@ -1864,6 +1868,12 @@
             "signatures": "`lists.NAME`\n`value in lists.NAME`",
             "examples": "`candidate.highway in lists.path_highway_values`\n`!(tags.building in lists.private_building_values)`"
           },
+          "tables": {
+            "title": "`tables`",
+            "description": "The lookup tables, by their names: each gives a group of tags for each value of a field. The Transform step makes them and changes them, and they're shared: every dataset's formulas can read them, in every step. `lookup()` gives a table's tags for a value. Source Data shows each table, with its values and their tags.",
+            "signatures": "`tables.NAME`\n`lookup(tables.NAME, value) -> map`",
+            "examples": "`lookup(tables.road_types, source.road_type)`\n`source.road_type in tables.road_types`"
+          },
           "has": {
             "title": "`has()`",
             "description": "Whether a field (or a tag) has a value: it's there, and isn't `null`. A function can't take `null`, so `has()` guards a field that some features don't have, and the rule still gives its other tags. (Both sides of `? :` must give the same type, unless one is `dyn()`.)",
@@ -1872,9 +1882,9 @@
           },
           "lookup": {
             "title": "`lookup()`",
-            "description": "Gives the tags that a lookup table lists for a value. With a third value, it gives that for a value the table doesn't list (otherwise, no tags).",
+            "description": "Gives the tags that a lookup table lists for a value. The table is one of `tables`. A value is found by its text, so the number `3` finds the value `\"3\"`. With a third value, it gives that for a value the table doesn't list (otherwise, no tags).",
             "signatures": "`lookup(table, value) -> map`\n`lookup(table, value, otherwise) -> map`",
-            "examples": "`lookup(\"road_types\", source.road_type)`\n`lookup(\"road_types\", source.road_type, {\"highway\": \"road\"})`"
+            "examples": "`lookup(tables.road_types, source.road_type)`\n`lookup(tables.road_types, source.road_type, {\"highway\": \"road\"})`"
           },
           "same": {
             "title": "`same()`",
@@ -2049,7 +2059,7 @@
         },
         "tables": {
           "list_heading": "Lookup Tables",
-          "list_about": "A lookup table gives a group of tags for each value of a field. A rule uses one like this: lookup(\"road_types\", source.road_type). Tables are shared: every dataset's rules can use them.",
+          "list_about": "A lookup table gives a group of tags for each value of a field. A rule uses one like this: lookup(tables.road_types, source.road_type). Tables are shared: every dataset's rules can use them.",
           "list": {
             "columns": {
               "name": "Name",

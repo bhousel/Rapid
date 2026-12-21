@@ -164,7 +164,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await panel.getByRole('link', { name: 'Add a new exclude rule' }).click();
   const conditionEditor = page.locator('.modal-transform-rule');
   await conditionEditor.locator('.rule-expression').fill('source.highway == "steps"');
-  await conditionEditor.getByRole('button', { name: 'OK' }).click();
+  await conditionEditor.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(conditionEditor).toHaveCount(0);
   await expect(panel.locator('.exclude-row .transform-sources')).toHaveText('highway');
   await expect(panel.locator('.exclude-count')).toHaveText('0 of 1');
@@ -188,20 +188,20 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   };
   let ruleEditor = await editRule('candidate.highway ==');
   await expect(ruleEditor.locator('.rule-error')).toBeVisible();
-  await ruleEditor.getByRole('button', { name: 'OK' }).click();
+  await ruleEditor.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(fx).toHaveClass(/invalid/);
   await expect(flow.getByRole('tab', { name: /Match/ })).toHaveClass(/invalid/);
 
   // From another step, OK goes to the step that needs fixing
   await flow.getByRole('tab', { name: /Filter/ }).click();
   await panel.getByLabel('Show features that are already mapped').check();
-  await settings.getByRole('button', { name: 'OK' }).click();
+  await settings.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(flow.getByRole('tab', { selected: true })).toHaveText(/^Match/);
   await expect(settings).toBeVisible();
 
   ruleEditor = await editRule('candidate.highway in ["footway", "steps"]');
   await expect(ruleEditor.locator('.rule-error')).toBeHidden();
-  await ruleEditor.getByRole('button', { name: 'OK' }).click();
+  await ruleEditor.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(flow.getByRole('tab', { name: /Match/ })).not.toHaveClass(/invalid/);
 
   // Accept: a new line joins at its ends and where it crosses, each by a switch
@@ -212,7 +212,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await expect(flow.getByRole('tab', { name: /Accept/ })).toContainText('Ends only');
 
   // OK saves what was done in every step
-  await settings.getByRole('button', { name: 'OK' }).click();
+  await settings.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(settings).toBeHidden();
 
   const saved = await page.evaluate(() => {

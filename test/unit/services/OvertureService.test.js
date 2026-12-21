@@ -11,7 +11,7 @@ describe('OvertureService data mappings', () => {
   const context = new Rapid.MockContext();
   const asset = JSON5.parse(readFileSync(new URL('../../../data/rapid_datasets.json5', import.meta.url), 'utf8'));
   const tables = new Map(Object.entries(asset.scopes[0].tables).map(([id, props]) => [id, Rapid.RapidLookupTable.fromJSON({ ...props, id: id })]));
-  context.systems.rapid = { tables: tables };
+  context.systems.rapid = { tables: tables, tableRows: new Map([...tables].map(([id, table]) => [id, table.rows])) };
   const service = new Rapid.OvertureService(context);
 
   async function mapping(datasetID) {

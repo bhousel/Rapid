@@ -206,7 +206,8 @@ expressions JavaScript runs without RE2's guarantee (see "Regular expressions", 
 
 **Step 2** (Dec 10): lookup tables. A `RapidLookupTable` (`modules/lib/RapidLookupTable.ts`) gives a
 group of tags for each value: `{ id: 'road_types', rows: { 3: { highway: 'footway', footway:
-'sidewalk', surface: 'paved' } } }`. A row uses one with `lookup("road_types", road_type)`, which
+'sidewalk', surface: 'paved' } } }`. A row uses one with `lookup(tables.road_types, source.road_type)`
+(until Dec 21, `lookup("road_types", …)`, see "Tables are in a map of their own" below), which
 gives the tags for the feature's value (none for a value the table doesn't have), or
 `{"surface": lookup(...)["surface"]}` for one of them.
 
@@ -215,19 +216,19 @@ gives the tags for the feature's value (none for a value the table doesn't have)
 - **`RapidSystem` owns the tables** (`tables`), beside the datasets, and keeps the user's in the
   `DatabaseSystem` `tables` store (schema v4). `saveTableAsync` and `deleteTableAsync` emit
   `tablechange`, and conflation matches every dataset whose mapping uses that table again.
-- **A mapping names the tables it uses** by its expressions: `Expression.lookups` lists each
-  `lookup()` with a constant table name, and the expression it looks up (`road_type`).
+- **A mapping names the tables it uses** by its expressions: `Expression.tables` lists each table
+  it names by a constant name (`tables.road_types`, `tables["road-types"]`), and
+  `Expression.lookups` each `lookup()` in one, with the expression it looks up (`road_type`).
   `RapidDataDictionary.tablesUsed()` gathers them, so nothing else has to be kept.
-- **`lookup()` is only in the environment that a data mapping parses its rows in**
-  (`Expression.environment`), since it needs Rapid's tables. The Dataset Settings screen gives its
-  own copy of the mapping the tables it's changing first (`tableOverrides`), so the results show the
-  tables as they are on the screen, before OK saves them.
+- **The Dataset Settings screen gives its own copy of the mapping the tables it's changing first**
+  (`tableOverrides`), so the results show the tables as they are on the screen, before OK saves
+  them.
 - **A table can't be renamed or deleted from the screen yet.** One that no mapping uses is just kept.
 
 In the Transform step, "Add a lookup table for" under the list of tables, with a field picked from
 its list, makes a table of that
 field's values (the most common first, at most 200, from all the loaded features), named after the
-field, and adds the row `lookup("road_type", road_type)`. Under the rows, each table that the rows
+field, and adds the row `lookup(tables.road_type, source.road_type)`. Under the rows, each table that the rows
 use is shown: its values, the tags each gives (a JSON map, `{ "key": "value" }`, Dec 21), and how
 many of the loaded features have each value. A link under the table adds the values that the
 features have and the table doesn't (links, not buttons, as under the other tables, Dec 20). A line that isn't a tag is outlined in red, kept as typed, and OK waits until it's fixed.
@@ -238,7 +239,7 @@ Since then: Rapid's own tables in asset files, and a default for the values a ta
 (both in step 6), and deleting one of the user's tables, from the list.
 
 **Renaming a saved table** (Dec 18). A table of the user's can be renamed in its editor, not only
-one that's new. The rules that look up in it are renamed with it (`Expression.renameLookups`): this
+one that's new. The rules that use it are renamed with it (`Expression.renameTables`): this
 dataset's as the name is typed, and on OK the rules of the user's other datasets that use it
 (`RapidSystem.renameTableAsync`, which saves the table under its new ID and deletes the old one). A
 dataset that a service or an asset file provides keeps its own mapping, and Rapid's own tables keep
@@ -277,10 +278,38 @@ See "A side's condition is CEL" in `conflation-system.md`.
   as a whole, not each list. `lists` isn't one of the maps that a part of a rule reads
   (`conjuncts()`), so `candidate.highway in lists.path_highway_values` is still checked once for
   each candidate. Where it's parsed: conflation's environment, the data mapping's (made again when
-  the lists change), and an environment with only the lists for the Clean step's rules
-  (`Expression.listsEnvironment`), which the tile worker gets with them (`VTPrepareOptions.lists`).
-  A list written by itself is an error that says to write `lists.path_highway_values`. More hooks
-  into the schema may come later (a `matchPreset()`, Bryan, Dec 21).
+  the lists change), and `RapidSystem.environment` for the Clean step's rules, which the tile
+  worker gets with them (`VTPrepareOptions.lists`). A list written by itself is an error that says
+  to write `lists.path_highway_values`. More hooks into the schema may come later (a
+  `matchPreset()`, Bryan, Dec 21).
+- **Tables are in a map of their own, `tables`, too** (Dec 21, Bryan: "expose everything in the
+  environment to the user", so someone curious can learn what's possible by trying it):
+  `lookup(tables.road_types, source.road_type)`. Before, `lookup()` took the table's name as text,
+  and only the data mapping had it. Now:
+  - **`lookup()` is the same in every environment** (CEL's own, in `Expression`): it takes the
+    table, a map, and finds the value by its text (`RapidLookupTable.keyOf`), so it's a function
+    of what it's given and nothing else. Indexing the map (`tables.road_types[source.road_type]`)
+    would fail for a value the table doesn't have, and the number `3` wouldn't find `"3"`.
+  - **Every step's formulas read them**: Transform, Clean and Match. Source Data shows `tables`
+    beside `lists`, each table opening to its tags for each value; a click on a table puts
+    `tables.road_types` in the formula. Formula Help has `tables`, and `lookup()` in every step.
+  - **`tables` is given to each evaluation, not built into the environment**
+    (`ExpressionFunctions.tables`, a function that `Expression.evaluate` calls when the expression
+    reads `tables`), so a table that changes needs nothing parsed again. Its value is
+    `RapidSystem.tableRows`: each table's `rows` (a `Map`, which cel-js reads as a map), by ID, the
+    same object until the tables change. The data mapping puts the screen's copies in place of
+    the saved ones (`RapidDataDictionary._tableRows`). A table that a formula names and that isn't
+    there is an error, "There is no table "nope"" (not a missing field).
+  - **Where it's parsed**: the data mapping's environment, conflation's (a changed table matches
+    again the datasets whose rules name it), and `RapidSystem.environment`, the schema's lists and
+    the saved tables, for the Clean step's rules. The tile worker gets the tables that a source's
+    conditions name with them (`VTPrepareOptions.tables`), as JSON. The Clean step reads the saved
+    tables, not the ones being changed in the Transform step of the same screen; and data cleaned as
+    it loaded isn't cleaned again when a table its rules name changes.
+  - **Rapid's own tables have names a path can hold**: `overture_building_class`, not
+    `overture-building-class`, so `tables.overture_building_class` needs no brackets.
+  - A table named the old way, `lookup("road_types", …)`, is an error that says to write
+    `lookup(tables.road_types, …)`.
 - **Conditions of before are read as CEL** (`PropMatcher.conditionsToCEL`), checked against
   `PropMatcher` itself on 400 random sets of tags for 27 kinds of condition. Two things differ in
   form, not in what they say: a regular expression ignored case, so it's compared in lower case
@@ -354,12 +383,12 @@ a line in several parts (a Multi* feature, which is rare).
   `double(confidence) < 0.7` and `operating_status == "permanently_closed"`, and roads are cut at
   `subclass_rules`, `road_surface`, `road_flags`, `level_rules` and `width_rules`.
 - **Rapid's own tables come from the `rapid_datasets` asset** (a `tables` block beside `datasets`):
-  `overture-building-class`, `overture-building-subtype`, `overture-road-class` (by
-  `subtype/class`), `overture-road-subclass` and `overture-place-category`. A user's table of the same
+  `overture_building_class`, `overture_building_subtype`, `overture_road_class` (by
+  `subtype/class`), `overture_road_subclass` and `overture_place_category`. A user's table of the same
   ID takes the place of Rapid's, for every mapping that uses it, and deleting it brings Rapid's back
   (`RapidSystem.isUserTable`).
 - **`lookup(table, value, otherwise)`** gives `otherwise` for a value the table doesn't have:
-  `lookup("overture-building-class", class, lookup("overture-building-subtype", subtype, {"building": "yes"}))`.
+  `lookup(tables.overture_building_class, source.class, lookup(tables.overture_building_subtype, source.subtype, {"building": "yes"}))`.
   A value that the table has with no tags (`{}`) gives no tags; it isn't missing.
 - **The category table is a first pass** (Dec 11, by Claude, to be reviewed): the 244
   `basic_category` values in three Seattle neighborhoods, 199 of them with tags. The broad ones

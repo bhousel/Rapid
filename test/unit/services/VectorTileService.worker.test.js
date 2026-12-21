@@ -104,6 +104,16 @@ describe('VectorTileService.worker listeners', () => {
       assert.deepEqual(excluded({ path_highway_values: ['footway'] }), ['a']);
       assert.deepEqual(excluded({ path_highway_values: ['motorway'] }), ['b'], 'other lists, parsed again');
     });
+
+    it('gives the conditions the lookup tables they name', () => {
+      const point = { type: 'Point', coordinates: at(0.5, 0.5) };
+      const results = [result({ id: 'a', class: 'footway' }, point, 'segment'), result({ id: 'b', class: 'motorway' }, point, 'segment')];
+      const prepared = WORKER.prepareVTFeatures(results, xyz, {
+        leaveOut: ['lookup(tables.kinds, source.class).drop == "yes"'],
+        tables: { kinds: { motorway: { drop: 'yes' } } }
+      });
+      assert.deepEqual(prepared.filter(p => p.excluded).map(p => p.stableID), ['b']);
+    });
   });
 
 

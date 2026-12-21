@@ -126,8 +126,8 @@ describe('RapidDataDictionary', () => {
       dict.tableOverrides = new Map([['road_types', roadTypes]]);
       assert.deepEqual(dict.keysOf({ order: 0, value: '{"surface": source.SURFACE}' }), ['surface']);
       assert.deepEqual(dict.keysOf({ order: 0, value: 'source.x ? {"bridge": "yes"} : {"layer": "0"}' }), ['bridge', 'layer']);
-      assert.deepEqual(dict.keysOf({ order: 0, value: 'lookup("road_types", source.road_type, {"highway": "road"})' }), ['footway', 'highway', 'surface']);
-      assert.deepEqual(dict.keysOf({ order: 0, value: '{"surface": lookup("road_types", source.road_type)["surface"]}' }), ['surface'], 'not a table it only reads from');
+      assert.deepEqual(dict.keysOf({ order: 0, value: 'lookup(tables.road_types, source.road_type, {"highway": "road"})' }), ['footway', 'highway', 'surface']);
+      assert.deepEqual(dict.keysOf({ order: 0, value: '{"surface": lookup(tables.road_types, source.road_type)["surface"]}' }), ['surface'], 'not a table it only reads from');
       assert.deepEqual(dict.keysOf({ order: 0, value: 'source' }), []);
     });
   });
@@ -155,7 +155,7 @@ describe('RapidDataDictionary', () => {
     ]);
 
     it('gives a group of tags from a table, for a value of a field', () => {
-      const dict = dictionary([{ order: 0, value: 'lookup("road_types", source.road_type)' }]);
+      const dict = dictionary([{ order: 0, value: 'lookup(tables.road_types, source.road_type)' }]);
       dict.tableOverrides = new Map([['road_types', roadTypes]]);
       assert.deepEqual(dict.applyTransforms({ road_type: 3 }), { highway: 'footway', footway: 'sidewalk', surface: 'paved' });
       assert.deepEqual(dict.applyTransforms({ road_type: '5' }), { highway: 'footway', footway: 'crossing' });
@@ -164,14 +164,14 @@ describe('RapidDataDictionary', () => {
 
     it('finds the table in RapidSystem\'s tables', () => {
       const ctx = new Rapid.MockContext();
-      ctx.systems.rapid = { tables: new Map([['road_types', roadTypes]]) };
+      ctx.systems.rapid = { get tableRows() { return new Map([...this.tables].map(([id, table]) => [id, table.rows])); }, tables: new Map([['road_types', roadTypes]]) };
       const dict = new Rapid.RapidDataDictionary(ctx);
-      dict.transforms = [{ order: 0, value: '{"footway": lookup("road_types", source.road_type)["footway"]}' }];
+      dict.transforms = [{ order: 0, value: '{"footway": lookup(tables.road_types, source.road_type)["footway"]}' }];
       assert.deepEqual(dict.applyTransforms({ road_type: '5' }), { footway: 'crossing' });
     });
 
     it('gives the tags that come third for a value the table doesn\'t have', () => {
-      const dict = dictionary([{ order: 0, value: 'lookup("road_types", source.road_type, {"highway": "road"})' }]);
+      const dict = dictionary([{ order: 0, value: 'lookup(tables.road_types, source.road_type, {"highway": "road"})' }]);
       dict.tableOverrides = new Map([['road_types', roadTypes]]);
       assert.deepEqual(dict.applyTransforms({ road_type: '5' }), { highway: 'footway', footway: 'crossing' });
       assert.deepEqual(dict.applyTransforms({ road_type: '9' }), { highway: 'road' });
@@ -180,13 +180,13 @@ describe('RapidDataDictionary', () => {
 
     it('says when there\'s no such table', () => {
       const dict = dictionary([]);
-      assert.match(dict.applyRow({ order: 0, value: 'lookup("nope", source.x)' }, { x: '1' }).error, /no table "nope"/);
+      assert.match(dict.applyRow({ order: 0, value: 'lookup(tables.nope, source.x)' }, { x: '1' }).error, /no table "nope"/);
     });
 
     it('lists the tables the rows use', () => {
       const dict = dictionary([
-        { order: 0, value: 'lookup("road_types", source.road_type)' },
-        { order: 1, value: '{"surface": lookup("surfaces", source.SURF)["surface"]}' },
+        { order: 0, value: 'lookup(tables.road_types, source.road_type)' },
+        { order: 1, value: '{"surface": lookup(tables.surfaces, source.SURF)["surface"]}' },
         { order: 2, value: 'source' }
       ]);
       assert.deepEqual([...dict.tablesUsed()], ['road_types', 'surfaces']);

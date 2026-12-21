@@ -1466,6 +1466,9 @@ en:
           one: "It fails for {n}."
           other: "It fails for {n}."
       resize: "Drag to give the formula or the help more room"    # the tooltip of the handle between the editor's two parts
+      table_values:    # in Source Data, beside a lookup table that's closed: how many values it has tags for
+        one: "{…} {n} value"
+        other: "{…} {n} values"
       help:    # the Formula Help panel, under the formula: what a formula can use (see data/formula_help.json5)
         heading: Formula Help
         intro: Choose a topic to learn more about it.
@@ -1550,6 +1553,15 @@ en:
           examples: |-
             `candidate.highway in lists.path_highway_values`
             `!(tags.building in lists.private_building_values)`
+        tables:
+          title: "`tables`"
+          description: "The lookup tables, by their names: each gives a group of tags for each value of a field. The Transform step makes them and changes them, and they're shared: every dataset's formulas can read them, in every step. `lookup()` gives a table's tags for a value. Source Data shows each table, with its values and their tags."
+          signatures: |-
+            `tables.NAME`
+            `lookup(tables.NAME, value) -> map`
+          examples: |-
+            `lookup(tables.road_types, source.road_type)`
+            `source.road_type in tables.road_types`
         has:
           title: "`has()`"
           description: "Whether a field (or a tag) has a value: it's there, and isn't `null`. A function can't take `null`, so `has()` guards a field that some features don't have, and the rule still gives its other tags. (Both sides of `? :` must give the same type, unless one is `dyn()`.)"
@@ -1559,13 +1571,13 @@ en:
             `{"width": has(source.Width) ? dyn(round(double(source.Width))) : null}`
         lookup:
           title: "`lookup()`"
-          description: "Gives the tags that a lookup table lists for a value. With a third value, it gives that for a value the table doesn't list (otherwise, no tags)."
+          description: "Gives the tags that a lookup table lists for a value. The table is one of `tables`. A value is found by its text, so the number `3` finds the value `\"3\"`. With a third value, it gives that for a value the table doesn't list (otherwise, no tags)."
           signatures: |-
             `lookup(table, value) -> map`
             `lookup(table, value, otherwise) -> map`
           examples: |-
-            `lookup("road_types", source.road_type)`
-            `lookup("road_types", source.road_type, {"highway": "road"})`
+            `lookup(tables.road_types, source.road_type)`
+            `lookup(tables.road_types, source.road_type, {"highway": "road"})`
         same:
           title: "`same()`"
           description: "Whether both features have the tag, with the same value. A list of values (`9;11;13`) counts if one of them is the same. (`tags.highway == candidate.highway` would also be true when neither has a `highway`.)"
@@ -1711,7 +1723,7 @@ en:
         heading_new: A New Rule
       tables:
         list_heading: Lookup Tables
-        list_about: "A lookup table gives a group of tags for each value of a field. A rule uses one like this: lookup(\"road_types\", source.road_type). Tables are shared: every dataset's rules can use them."
+        list_about: "A lookup table gives a group of tags for each value of a field. A rule uses one like this: lookup(tables.road_types, source.road_type). Tables are shared: every dataset's rules can use them."
         list:
           columns:
             name: Name

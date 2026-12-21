@@ -10,7 +10,7 @@
     "datasets": {},
     "tables": {
       // Overture's building `class` -> OSM tags. Most are OSM's own values.
-      "overture-building-class": {
+      "overture_building_class": {
         "rows": {
           "agricultural": {"building": "agricultural"},
           "allotment_house": {"building": "allotment_house"},
@@ -104,7 +104,7 @@
       },
 
       // Overture's building `subtype`, for a building without a `class` -> OSM tags.
-      "overture-building-subtype": {
+      "overture_building_subtype": {
         "rows": {
           "agricultural": {"building": "farm_auxiliary"},
           "civic": {"building": "civic"},
@@ -123,7 +123,7 @@
       },
 
       // Overture's segment `subtype/class` -> OSM tags (a ferry route has no class).
-      "overture-road-class": {
+      "overture_road_class": {
         "rows": {
           "road/motorway": {"highway": "motorway"},
           "road/trunk": {"highway": "trunk"},
@@ -155,7 +155,7 @@
       },
 
       // Overture's segment `subclass` (or a stretch's, `subclass_rules`) -> OSM tags. `link` is a row of its own.
-      "overture-road-subclass": {
+      "overture_road_subclass": {
         "rows": {
           "sidewalk": {"footway": "sidewalk"},
           "crosswalk": {"footway": "crossing"},
@@ -167,7 +167,7 @@
       },
 
       // Overture's place `basic_category` -> OSM tags. A first pass, made Dec 11 2026 from the 244 values in Seattle: {} has no good OSM tag.
-      "overture-place-category": {
+      "overture_place_category": {
         "rows": {
           "restaurant": {"amenity": "restaurant"},
           "casual_eatery": {"amenity": "restaurant"},

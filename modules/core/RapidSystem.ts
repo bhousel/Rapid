@@ -2,6 +2,7 @@ import { AbstractSystem } from './AbstractSystem.ts';
 import { cleanSettings } from '../geo/clean.ts';
 import { conflationSettings, parsePieceID } from './ConflationSystem.ts';
 import { gpx } from '@tmcw/togeojson';
+import { Expression, NO_LISTS } from '../lib/Expression.ts';
 import { Extent } from '@rapid-sdk/math';
 import { osmEntityID, splitDataID } from '../data/dataID.ts';
 import { RapidDataset, RapidDataDictionary, RapidLookupTable, TreeStore } from '../lib/index.ts';
@@ -12,6 +13,7 @@ import type { CleanSettings } from '../geo/clean.ts';
 import type { ConflationSettings } from './ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { EditProps } from '../lib/Edit.ts';
+import type { ExpressionEnvironment, ExpressionTables } from '../lib/Expression.ts';
 import type { OneOrMore } from '../util/iterable.ts';
 import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
 import type { RapidLookupTableProps } from '../lib/RapidLookupTable.ts';
@@ -181,6 +183,10 @@ export class RapidSystem extends AbstractSystem {
   protected _assetTables: Map<TableID, RapidLookupTable>;
   /** The user's lookup tables, as read from or written to `DatabaseSystem` */
   protected _userTables: Map<TableID, RapidLookupTable>;
+  /** Each table's rows, by its ID, as formulas read them (see `tableRows`), until the tables change */
+  protected _tableRows: ExpressionTables | null;
+  /** The environment of formulas that need nothing of their own, and the schema's lists it has (see `environment`) */
+  protected _environment: { lists: Record<string, string[]>, environment: ExpressionEnvironment } | null;
   /** IDs of features accepted by the user */
   public readonly acceptIDs = new Set<DataID>();
   /** IDs of features ignored by the user */
@@ -238,6 +244,8 @@ export class RapidSystem extends AbstractSystem {
     this.tables = new Map<TableID, RapidLookupTable>();
     this._assetTables = new Map<TableID, RapidLookupTable>();
     this._userTables = new Map<TableID, RapidLookupTable>();
+    this._tableRows = null;
+    this._environment = null;
 
     this._defaultAssetIDs = new Set<AssetID>(['rapid_datasets']);
     this._loadedAssetIDs = new Map<AssetID, string>();
@@ -993,6 +1001,45 @@ export class RapidSystem extends AbstractSystem {
 
 
   /**
+   * The lookup tables as formulas read them, from the map `tables`: each table's rows (its tags for
+   * each value), by the table's ID (`lookup(tables.road_types, source.road_type)`, see `Expression`).
+   * It's the same object until the tables change.
+   * @return The tables' rows, which may not be changed
+   * @readonly
+   */
+  public get tableRows(): ExpressionTables {
+    if (!this._tableRows) {
+      this._tableRows = new Map();
+      for (const [tableID, table] of this.tables) {
+        this._tableRows.set(tableID, table.rows);
+      }
+    }
+    return this._tableRows;
+  }
+
+
+  /**
+   * The environment that a dataset's formulas are parsed in, where they need nothing of a step's
+   * own (the Clean step's exclude rules): the schema's lists, as `lists`, and the lookup tables, as
+   * `tables` (see `Expression`). It's made again when the lists change; a table that changes
+   * needs nothing parsed again.
+   * @return The environment
+   * @readonly
+   */
+  public get environment(): ExpressionEnvironment {
+    const context = this.context;
+    const schema = context.systems.schema;   // optional
+
+    const lists = schema?.lists ?? NO_LISTS;
+    if (this._environment?.lists !== lists) {
+      const environment = Expression.environment({ lists: lists, tables: () => this.tableRows });
+      this._environment = { lists: lists, environment: environment };
+    }
+    return this._environment.environment;
+  }
+
+
+  /**
    * Returns `true` if a lookup table is the user's own: one they made, or their copy of one of Rapid's.
    * @param  tableID - The table
    * @return `true` if it's the user's
@@ -1006,6 +1053,7 @@ export class RapidSystem extends AbstractSystem {
    * Gathers the tables that data mappings use (`tables`): Rapid's own, then the user's in their place.
    */
   protected _gatherTables(): void {
+    this._tableRows = null;
     this.tables.clear();
     for (const [tableID, table] of this._assetTables) {
       this.tables.set(tableID, table);

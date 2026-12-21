@@ -113,21 +113,59 @@ describe('Expression', () => {
   });
 
 
-  describe('lookups', () => {
-    it('lists the tables it uses by a constant name, and what it looks up in each', () => {
-      const expr = new Rapid.Expression('lookup("building", source.subtype + "/" + source.class).size() > 0 ? lookup("building", source.subtype + "/" + source.class) : lookup(source.name_of_table, source.x)');
-      assert.deepEqual(expr.lookups, [
-        { table: 'building', value: 'source.subtype + "/" + source.class' },
-        { table: 'building', value: 'source.subtype + "/" + source.class' }
-      ]);
-      assert.deepEqual(expr.tables, ['building']);
+  describe('lookup tables', () => {
+    const ROAD_TYPES = new Map([['3', { highway: 'footway', footway: 'sidewalk' }], ['5', { highway: 'path' }]]);
+    const environment = Rapid.Expression.environment({ tables: () => new Map([['road_types', ROAD_TYPES], ['odd-name', new Map()]]) });
+
+    it('reads the tables from `tables`, and lookup() gives a table\'s tags for a value, found by its text', () => {
+      const lookup = (text, source) => new Rapid.Expression(text, { environment: environment }).evaluate({ source: source });
+      assert.deepEqual({ ...lookup('lookup(tables.road_types, source.road_type)', { road_type: 3 }) }, { highway: 'footway', footway: 'sidewalk' }, 'the number 3 finds "3"');
+      assert.deepEqual({ ...lookup('lookup(tables.road_types, source.road_type)', { road_type: ' 5 ' }) }, { highway: 'path' }, 'trimmed');
+      assert.deepEqual({ ...lookup('lookup(tables.road_types, source.road_type)', { road_type: '9' }) }, {}, 'none for a value the table doesn\'t have');
+      assert.deepEqual({ ...lookup('lookup(tables.road_types, source.road_type, {"highway": "road"})', { road_type: '9' }) }, { highway: 'road' }, 'or the tags that come third');
+      assert.isTrue(lookup('source.road_type in tables.road_types', { road_type: '5' }), 'a table is a map');
+      assert.deepEqual({ ...lookup('lookup({"a": {"k": "v"}}, source.x)', { x: 'a' }) }, { k: 'v' }, 'a map written in the expression is a table too');
     });
 
-    it('needs an environment with the tables', () => {
-      assert.throws(() => new Rapid.Expression('lookup("t", source.x)').evaluate({ source: { x: '1' } }));
+    it('reads the tables as they are when it\'s evaluated, so a table can change after it\'s parsed', () => {
+      let rows = new Map([['a', { k: 'one' }]]);
+      const env = Rapid.Expression.environment({ tables: () => new Map([['t', rows]]) });
+      const expr = new Rapid.Expression('lookup(tables.t, source.x)', { environment: env });
+      assert.deepEqual({ ...expr.evaluate({ source: { x: 'a' } }) }, { k: 'one' });
+      rows = new Map([['a', { k: 'two' }]]);
+      assert.deepEqual({ ...expr.evaluate({ source: { x: 'a' } }) }, { k: 'two' });
+    });
 
-      const environment = Rapid.Expression.environment({ lookup: (table, value) => ({ table: table, value: String(value) }) });
-      assert.deepEqual({ ...new Rapid.Expression('lookup("t", source.x)', { environment: environment }).evaluate({ source: { x: 1 } }) }, { table: 't', value: '1' });
+    it('says when a table it names isn\'t there', () => {
+      const expr = new Rapid.Expression('lookup(tables.nope, source.x)', { environment: environment });
+      assert.isNull(expr.error);
+      assert.throws(() => expr.evaluate({ source: { x: '1' } }), /There is no table "nope"/);
+    });
+
+    it('lists the tables it names by a constant name, and what it looks up in each', () => {
+      const expr = new Rapid.Expression('lookup(tables.building, source.subtype + "/" + source.class).size() > 0 ? lookup(tables["odd-name"], source.x) : (source.y in tables.road_types ? lookup(tables[source.name_of_table], source.x) : {})', { environment: environment });
+      assert.isNull(expr.error);
+      assert.deepEqual(expr.lookups, [
+        { table: 'building', value: 'source.subtype + "/" + source.class' },
+        { table: 'odd-name', value: 'source.x' }
+      ]);
+      assert.deepEqual(expr.tables, ['building', 'odd-name', 'road_types']);
+    });
+
+    it('says how to write a table named by itself, as it was before', () => {
+      assert.match(new Rapid.Expression('lookup("road_types", source.x)', { environment: environment }).error, /^Write the table as tables\.road_types: lookup\(tables\.road_types, …\)$/);
+      assert.match(new Rapid.Expression('lookup("odd-name", source.x)', { environment: environment }).error, /tables\["odd-name"\]/);
+    });
+
+    it('names a table by a path if CEL allows it, else in brackets', () => {
+      assert.strictEqual(Rapid.Expression.tableReference('road_types'), 'tables.road_types');
+      assert.strictEqual(Rapid.Expression.tableReference('odd-name'), 'tables["odd-name"]');
+    });
+
+    it('gives the tables and lists of an environment', () => {
+      assert.strictEqual(Rapid.Expression.tablesIn(environment).get('road_types'), ROAD_TYPES);
+      assert.strictEqual(Rapid.Expression.tablesIn(Rapid.Expression.environment({})).size, 0);
+      assert.deepEqual(Rapid.Expression.listsIn(Rapid.Expression.environment({ lists: { a: ['b'] } })), { a: ['b'] });
     });
   });
 
@@ -161,11 +199,6 @@ describe('Expression', () => {
       const environment = Rapid.Expression.environment({ lists: LISTS });
       const expr = new Rapid.Expression('candidate.highway in lists.path_highway_values && same(tags.highway, candidate.highway)', { environment: environment, maps: ['source', 'tags', 'candidate'] });
       assert.deepEqual(expr.conjuncts().map(part => [...part.reads]), [['candidate'], ['tags', 'candidate']]);
-    });
-
-    it('keeps one environment with only the lists for each object of lists', () => {
-      assert.strictEqual(Rapid.Expression.listsEnvironment(LISTS), Rapid.Expression.listsEnvironment(LISTS));
-      assert.notStrictEqual(Rapid.Expression.listsEnvironment(LISTS), Rapid.Expression.listsEnvironment({ ...LISTS }));
     });
 
     it('names a list by a path if CEL allows it, else in brackets', () => {
@@ -227,14 +260,15 @@ describe('Expression', () => {
   });
 
 
-  describe('renameLookups', () => {
-    it('renames a table where an expression looks up in it by name', () => {
-      const rename = text => Rapid.Expression.renameLookups(text, 'old', 'new_name');
-      assert.strictEqual(rename('lookup("old", source.a)'), 'lookup("new_name", source.a)');
-      assert.strictEqual(rename('lookup( \'old\' , source.a, lookup("old", source.b, {"k": "old"}))'), 'lookup( "new_name" , source.a, lookup("new_name", source.b, {"k": "old"}))');
-      assert.strictEqual(rename('lookup("older", source.old) // lookup("old", x)'), 'lookup("older", source.old) // lookup("old", x)', 'another table, a field, a comment');
-      assert.strictEqual(rename('{"old": source.lookup, "v": "lookup(\\"old\\")"}'), '{"old": source.lookup, "v": "lookup(\\"old\\")"}', 'a key, and a string');
-      assert.strictEqual(rename('lookup("old", source.a'), 'lookup("new_name", source.a', 'a rule that isn\'t finished');
+  describe('renameTables', () => {
+    it('renames a table where an expression names it', () => {
+      const rename = (text, newID = 'new_name') => Rapid.Expression.renameTables(text, 'old', newID);
+      assert.strictEqual(rename('lookup(tables.old, source.a)'), 'lookup(tables.new_name, source.a)');
+      assert.strictEqual(rename('lookup( tables.old , source.a, lookup(tables["old"], source.b, {"k": "old"}))'), 'lookup( tables.new_name , source.a, lookup(tables.new_name, source.b, {"k": "old"}))');
+      assert.strictEqual(rename('lookup(tables.older, source.old) // lookup(tables.old, x)'), 'lookup(tables.older, source.old) // lookup(tables.old, x)', 'another table, a field, a comment');
+      assert.strictEqual(rename('{"old": source.tables, "v": "tables.old"}'), '{"old": source.tables, "v": "tables.old"}', 'a key, a field, and a string');
+      assert.strictEqual(rename('lookup(tables.old, source.a'), 'lookup(tables.new_name, source.a', 'a rule that isn\'t finished');
+      assert.strictEqual(rename('lookup(tables.old, source.a)', 'new-name'), 'lookup(tables["new-name"], source.a)', 'a name that needs brackets');
     });
   });
 

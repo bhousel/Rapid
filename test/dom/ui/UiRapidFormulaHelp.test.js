@@ -114,8 +114,7 @@ describe('UiRapidFormulaHelp', () => {
       assert.notInclude(names, 'candidate');
 
       await render('match');
-      assert.includeMembers(itemNames(), ['tags', 'candidate', 'same()*', 'sameKind()*']);
-      assert.notInclude(itemNames(), 'lookup()*');
+      assert.includeMembers(itemNames(), ['tags', 'candidate', 'same()*', 'sameKind()*', 'lists', 'tables', 'lookup()*'], 'every step\'s formulas can read the lists and the tables');
     });
 
     it('starts with the step\'s formula, and shows what a chosen item does', async () => {

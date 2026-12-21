@@ -217,9 +217,9 @@ describe('UiRapidDatasetSettings', () => {
           $container.call(Match.render);
           $container.select('.rule-row .transform-fx').node().dispatchEvent(new Event('click'));
 
-          // Source Data has `source`, the feature's fields (closed), `tags` and `candidate` (open), and the schema's `lists` (closed)
-          assert.deepEqual($modals.selectAll('.rule-name-key').nodes().map(node => node.textContent), ['source', 'tags', 'candidate', 'lists']);
-          assert.deepEqual($modals.selectAll('.rule-name-head').nodes().map(node => node.classList.contains('open')), [false, true, true, false]);
+          // Source Data has `source`, the feature's fields (closed), `tags` and `candidate` (open), and the schema's `lists` and the lookup `tables` (closed)
+          assert.deepEqual($modals.selectAll('.rule-name-key').nodes().map(node => node.textContent), ['source', 'tags', 'candidate', 'lists', 'tables']);
+          assert.deepEqual($modals.selectAll('.rule-name-head').nodes().map(node => node.classList.contains('open')), [false, true, true, false, false]);
           assert.deepEqual($modals.selectAll('.rule-fields .tree-key').nodes().map(node => node.textContent), ['highway'], 'the fields are there, closed');
 
           // The source's tags are the feature's after the data mapping; the candidate's are typed
@@ -871,6 +871,40 @@ describe('UiRapidDatasetSettings', () => {
       }
     });
 
+    it('shows the lookup tables in Source Data, which the rule can read as `tables`', () => {
+      const ds = dataset();
+      ds.dictionary.transforms = [];
+      const kinds = new Rapid.RapidLookupTable('kinds', [['footway', { foot: 'designated' }], ['path', {}]]);
+      context.systems.rapid = { get tableRows() { return new Map([...this.tables].map(([id, table]) => [id, table.rows])); }, tables: new Map([['kinds', kinds]]), catalog: new Map(), isUserTable: () => true };
+      try {
+        withFeatures([{ highway: 'footway' }], () => {
+          const Transform = rendered(ds);
+          click($container, '.transform-add-more');
+          const $tables = $modals.selectAll('.rule-name').filter(d => d.name === 'tables');
+          click($tables, '.rule-name-summary');
+          assert.deepEqual(texts($tables, '.rule-tables .tree-key'), ['kinds'], 'the tables, closed');
+
+          // A table opens to show its tags for each value
+          const tableRow = name => $tables.selectAll('.rule-tables .tree-row').filter(d => d.id === name);
+          click(tableRow('kinds'), '.tree-toggle');
+          assert.deepEqual(texts($tables, '.rule-tables .tree-row.nested .tree-key'), ['"footway"', '"path"']);
+          assert.deepEqual(texts($tables, '.rule-tables .tree-row.nested .tree-value'), ['{ "foot": "designated" }', '{}']);
+
+          // A click on a table's name puts it in the formula, which reads it
+          const textarea = $modals.select('.rule-expression').node();
+          textarea.value = 'lookup(, source.highway)';
+          textarea.setSelectionRange(7, 7);
+          click(tableRow('kinds'), '.tree-key');
+          assert.strictEqual(textarea.value, 'lookup(tables.kinds, source.highway)');
+          assert.isTrue($modals.select('.rule-error').classed('hide'));
+          assert.match($modals.select('.rule-result').text(), /"foot": "designated"/);
+          Transform.RuleEditor.close();
+        });
+      } finally {
+        delete context.systems.rapid;
+      }
+    });
+
     it('writes a rule\'s f(x) in an editor of its own, which shows what it gives as it\'s written', () => {
       const ds = dataset();
       ds.dictionary.transforms = [];
@@ -885,8 +919,8 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual(texts($modals, '.rule-fields .tree-value'), ['"paved"', '"Main St"']);
         assert.isTrue($modals.select('.rule-fields .sources-tree').classed('no-counts'), 'without the counts');
 
-        // Source Data has the names the rule can use: here `source`, which holds the fields, and is open, and the schema's `lists`
-        assert.deepEqual(texts($modals, '.rule-name-key'), ['source', 'lists']);
+        // Source Data has the names the rule can use: here `source`, which holds the fields, and is open, the schema's `lists`, and the lookup `tables`
+        assert.deepEqual(texts($modals, '.rule-name-key'), ['source', 'lists', 'tables']);
         assert.isTrue($modals.select('.rule-name-head').classed('open'));
         assert.strictEqual($modals.select('.rule-name-summary').text(), '{');
         click($modals, '.rule-name-head .tree-toggle');
@@ -984,7 +1018,7 @@ describe('UiRapidDatasetSettings', () => {
           'a field that has a table isn\'t offered');
 
         const info = Transform.check();
-        assert.deepEqual(info.transforms, [{ order: 0, value: 'lookup("road_type", source.road_type)' }]);
+        assert.deepEqual(info.transforms, [{ order: 0, value: 'lookup(tables.road_type, source.road_type)' }]);
         assert.deepEqual(info.tables.map(table => table.toJSON()), [{ id: 'road_type', rows: { 3: {}, 5: {} } }]);
         assert.deepEqual(texts($container, '.tables-row .tables-name'), ['road_type']);
 
@@ -1017,7 +1051,7 @@ describe('UiRapidDatasetSettings', () => {
         const name = $modals.select('.table-name').node();
         name.value = 'road_types';
         name.dispatchEvent(new Event('change'));
-        assert.deepEqual(Transform.check().transforms, [{ order: 0, value: 'lookup("road_types", source.road_type)' }]);
+        assert.deepEqual(Transform.check().transforms, [{ order: 0, value: 'lookup(tables.road_types, source.road_type)' }]);
         assert.deepEqual(Transform.check().tables.map(table => table.id), ['road_types']);
         assert.deepEqual(values(), [['3', '2'], ['5', '1']]);
         assert.deepEqual(texts($container, '.tables-row .tables-name'), ['road_types']);
@@ -1026,7 +1060,7 @@ describe('UiRapidDatasetSettings', () => {
 
     it('keeps tags that can\'t be read as typed, and isn\'t OK until they can', () => {
       const ds = dataset();
-      ds.dictionary.transforms = [{ order: 0, value: 'lookup("t", source.a)' }];
+      ds.dictionary.transforms = [{ order: 0, value: 'lookup(tables.t, source.a)' }];
       withFeatures([{ a: '1' }], () => {
         const Transform = rendered(ds);
 
@@ -1056,10 +1090,10 @@ describe('UiRapidDatasetSettings', () => {
     it('uses the saved tables, says which datasets use one, and adds the values it\'s missing', () => {
       const roadTypes = new Rapid.RapidLookupTable('road_types', [['3', { highway: 'footway' }]]);
       const other = { id: 'other', getLabel: () => 'Other', dictionary: { tablesUsed: () => new Set(['road_types']) } };
-      context.systems.rapid = { tables: new Map([['road_types', roadTypes]]), catalog: new Map([['other', other]]), isUserTable: () => true };
+      context.systems.rapid = { get tableRows() { return new Map([...this.tables].map(([id, table]) => [id, table.rows])); }, tables: new Map([['road_types', roadTypes]]), catalog: new Map([['other', other]]), isUserTable: () => true };
       try {
         const ds = dataset();
-        ds.dictionary.transforms = [{ order: 0, value: 'lookup("road_types", source.road_type)' }];
+        ds.dictionary.transforms = [{ order: 0, value: 'lookup(tables.road_types, source.road_type)' }];
         withFeatures([{ road_type: '3' }, { road_type: '7' }, { road_type: '8' }], () => {
           const Transform = rendered(ds);
 
@@ -1080,7 +1114,7 @@ describe('UiRapidDatasetSettings', () => {
 
     it('adds a lookup table, and deletes the user\'s', () => {
       const mine = new Rapid.RapidLookupTable('mine', [['a', { b: 'c' }]]);
-      context.systems.rapid = { tables: new Map([['mine', mine]]), catalog: new Map(), isUserTable: tableID => tableID === 'mine' };
+      context.systems.rapid = { get tableRows() { return new Map([...this.tables].map(([id, table]) => [id, table.rows])); }, tables: new Map([['mine', mine]]), catalog: new Map(), isUserTable: tableID => tableID === 'mine' };
       try {
         const Transform = rendered(dataset());
         assert.deepEqual(texts($container, '.tables-row .tables-name'), ['mine']);
@@ -1102,7 +1136,7 @@ describe('UiRapidDatasetSettings', () => {
 
     it('lists the tables like the rules, with a button that opens each, far from the one that deletes it', () => {
       const ds = dataset();
-      ds.dictionary.transforms = [{ order: 0, value: 'lookup("kinds", source.kind)' }];
+      ds.dictionary.transforms = [{ order: 0, value: 'lookup(tables.kinds, source.kind)' }];
       withFeatures([{ kind: 'a', SURFACE: 'paved', names: '{"primary":"A"}', list: '[1, 2]' }], () => {
         const Transform = rendered(ds);
 
@@ -1135,10 +1169,10 @@ describe('UiRapidDatasetSettings', () => {
     it('renames a table of the user\'s, in the rules too, and says why a name can\'t be one', () => {
       const mine = new Rapid.RapidLookupTable('mine', [['a', { b: 'c' }]]);
       const rapids = new Rapid.RapidLookupTable('rapids', [['a', { b: 'c' }]]);
-      context.systems.rapid = { tables: new Map([['mine', mine], ['rapids', rapids]]), catalog: new Map(), isUserTable: tableID => tableID === 'mine' };
+      context.systems.rapid = { get tableRows() { return new Map([...this.tables].map(([id, table]) => [id, table.rows])); }, tables: new Map([['mine', mine], ['rapids', rapids]]), catalog: new Map(), isUserTable: tableID => tableID === 'mine' };
       try {
         const ds = dataset();
-        ds.dictionary.transforms = [{ order: 0, value: 'lookup("mine", source.a)' }, { order: 1, value: 'lookup( "rapids", source.a)' }];
+        ds.dictionary.transforms = [{ order: 0, value: 'lookup(tables.mine, source.a)' }, { order: 1, value: 'lookup( tables.rapids, source.a)' }];
         const Transform = rendered(ds);
         const rename = name => {
           const input = $modals.select('.table-name').node();
@@ -1171,7 +1205,7 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual(info.renamedTables, [['mine', 'road_types']]);
         assert.deepEqual(info.tables.map(table => table.toJSON()), [{ id: 'road_types', rows: { a: { b: 'c' } } }]);
         assert.deepEqual(info.deletedTables, [], 'the rename deletes the old one');
-        assert.deepEqual(info.transforms.map(row => row.value), ['lookup("road_types", source.a)', 'lookup( "rapids", source.a)']);
+        assert.deepEqual(info.transforms.map(row => row.value), ['lookup(tables.road_types, source.a)', 'lookup( tables.rapids, source.a)']);
         assert.deepEqual(texts($container, '.tables-row .tables-name'), ['road_types', 'rapids']);
         assert.deepEqual([...mine.rows.keys()], ['a'], 'the saved table isn\'t changed until OK');
 
@@ -1182,7 +1216,7 @@ describe('UiRapidDatasetSettings', () => {
         info = Transform.check();
         assert.deepEqual(info.renamedTables, []);
         assert.deepEqual(info.deletedTables, []);
-        assert.deepEqual(info.transforms.map(row => row.value), ['lookup("mine", source.a)', 'lookup( "rapids", source.a)']);
+        assert.deepEqual(info.transforms.map(row => row.value), ['lookup(tables.mine, source.a)', 'lookup( tables.rapids, source.a)']);
 
         // A renamed table that's deleted deletes the saved one
         rename('road_types');
@@ -1200,7 +1234,7 @@ describe('UiRapidDatasetSettings', () => {
     it('doesn\'t delete a table that another dataset uses', () => {
       const shared = new Rapid.RapidLookupTable('shared', [['a', { b: 'c' }]]);
       const other = { id: 'other', getLabel: () => 'Other', dictionary: { tablesUsed: () => new Set(['shared']) } };
-      context.systems.rapid = { tables: new Map([['shared', shared]]), catalog: new Map([['other', other]]), isUserTable: () => true };
+      context.systems.rapid = { get tableRows() { return new Map([...this.tables].map(([id, table]) => [id, table.rows])); }, tables: new Map([['shared', shared]]), catalog: new Map([['other', other]]), isUserTable: () => true };
       try {
         const Transform = rendered(dataset());
         const $trash = $container.select('.tables-row .tables-action-trash');
@@ -1529,6 +1563,7 @@ describe('UiRapidDatasetSettings', () => {
       const mine = new Rapid.RapidLookupTable('mine');
       const theirs = new Rapid.RapidLookupTable('theirs', [['a', { b: 'c' }]]);
       context.systems.rapid = {
+        get tableRows() { return new Map([...this.tables].map(([id, table]) => [id, table.rows])); }, 
         tables: new Map([['mine', mine], ['theirs', theirs]]), catalog: new Map(), isUserTable: tableID => tableID === 'mine' || tableID === 'theirs',
         saveTableAsync: table => saved.push(table), deleteTableAsync: tableID => deleted.push(tableID), saveDatasetSettings: noop,
         renameTableAsync: (oldID, newID) => renamed.push([oldID, newID, saved.length])
@@ -1539,7 +1574,7 @@ describe('UiRapidDatasetSettings', () => {
       try {
         const ds = dataset({ getThumbnail: () => '', clean: {}, loadState: 'none' });
         ds.dictionary = new Rapid.RapidDataDictionary(context);
-        ds.dictionary.transforms = [{ order: 0, value: 'lookup("t", source.a)' }];
+        ds.dictionary.transforms = [{ order: 0, value: 'lookup(tables.t, source.a)' }];
         const Settings = screenFor(ds);
         Settings.step = 'transform';
 
@@ -1566,7 +1601,7 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual(saved.map(table => table.toJSON()), [{ id: 't', rows: { x: { highway: 'path' } } }, { id: 'ours', rows: { a: { b: 'c' } } }]);
         assert.deepEqual(deleted, ['mine']);
         assert.deepEqual(renamed, [['theirs', 'ours', 0]], 'renamed before the tables are saved');
-        assert.deepEqual(ds.dictionary.toJSON().transforms, [{ order: 0, value: 'lookup("t", source.a)' }]);
+        assert.deepEqual(ds.dictionary.toJSON().transforms, [{ order: 0, value: 'lookup(tables.t, source.a)' }]);
       } finally {
         delete context.systems.rapid;
         delete context.systems.gfx;

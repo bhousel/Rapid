@@ -1,11 +1,12 @@
 import { cleanConditions, cleanLeavesOut } from '../geo/clean.ts';
 import { decodeMVT } from '../core/NetworkSystem.worker.ts';
+import { Expression } from '../lib/Expression.ts';
 import { Extent, projWorldToWgs84, WORLD_SIZE } from '@rapid-sdk/math';
 import { fetchEnvelope, utilFetchResponse } from '../util/fetch_response.ts';
 import { PMTiles } from 'pmtiles';
 import { utilHashcode } from '@rapid-sdk/util';
 
-import type { Expression } from '../lib/Expression.ts';
+import type { ExpressionTables } from '../lib/Expression.ts';
 import type { FetchEnvelope } from '../util/fetch_response.ts';
 import type { MVTFeatureResult } from '../core/NetworkSystem.worker.ts';
 import type { Vec2 } from '@rapid-sdk/math';
@@ -21,6 +22,8 @@ export interface VTPrepareOptions {
   leaveOut?: string[];
   /** The schema's lists of values, which the conditions can read (`lists.path_highway_values`, see `SchemaSystem.lists`) */
   lists?: Record<string, string[]>;
+  /** The lookup tables that the conditions name (`tables.road_types`): each one's tags for each value, by its ID */
+  tables?: Record<TableID, Record<string, Record<string, string>>>;
 }
 
 /** One feature of a tile, prepared for `VectorTileService._processVTResults` */
@@ -59,21 +62,25 @@ export interface VTFetchOptions {
 }
 
 
-// The conditions that leave features out, parsed, by their text and the lists they can read (see `VTPrepareOptions.leaveOut`)
+// The conditions that leave features out, parsed, by their text and what they can read (see `VTPrepareOptions.leaveOut`)
 const conditionsCache = new Map<string, Expression[]>();
 
 /**
  * Returns the conditions that leave features out, parsed once for each set of them.
- * @param  texts - The conditions, in CEL
- * @param  lists - The schema's lists of values, which they can read
+ * @param  options - The conditions, in CEL, and the lists and tables they can read
  * @return The conditions that can be parsed
  */
-function leaveOutConditions(texts: string[], lists: Record<string, string[]> | undefined): Expression[] {
+function leaveOutConditions(options: VTPrepareOptions): Expression[] {
+  const texts = options.leaveOut ?? [];
   if (!texts.length) return [];
-  const key = JSON.stringify([texts, lists ?? {}]);
+  const key = JSON.stringify([texts, options.lists ?? {}, options.tables ?? {}]);
   let conditions = conditionsCache.get(key);
   if (!conditions) {
-    conditions = cleanConditions(texts, lists);
+    const tables: ExpressionTables = new Map();
+    for (const [tableID, rows] of Object.entries(options.tables ?? {})) {
+      tables.set(tableID, new Map(Object.entries(rows)));
+    }
+    conditions = cleanConditions(texts, Expression.environment({ lists: options.lists, tables: () => tables }));
     conditionsCache.set(key, conditions);
   }
   return conditions;
@@ -131,7 +138,7 @@ function geometryExtent(geometry: GeoJSON.Geometry): Extent {
 export function prepareVTFeatures(results: MVTFeatureResult[], tileXYZ: [number, number, number], options: VTPrepareOptions = {}): VTPreparedFeature[] {
   const idField = options.idField ?? 'id';
   const skipLayers = new Set<string>(options.skipLayers ?? []);
-  const leaveOut = leaveOutConditions(options.leaveOut ?? [], options.lists);
+  const leaveOut = leaveOutConditions(options);
   const tile = tileExtent(tileXYZ);
 
   const prepared: VTPreparedFeature[] = [];

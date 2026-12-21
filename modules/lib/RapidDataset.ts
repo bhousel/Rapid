@@ -845,8 +845,8 @@ export class RapidDataset {
     getFraction?: () => number | undefined
   ): Promise<void> {
     const context = this.context;
+    const rapid = context.systems.rapid;           // (not in every test)
     const scheduler = context.systems.scheduler;   // optional
-    const schema = context.systems.schema;         // optional
     const spatial = context.systems.spatial!;
 
     // this._dataUsed = `${extension} data file`;
@@ -859,7 +859,7 @@ export class RapidDataset {
     // (The features are made in order: which of two features with the same key gets it as it is
     // depends on which comes first.)
     const clean = this.clean;
-    const leaveOut = cleanConditions(clean.leaveOut, schema?.lists);
+    const leaveOut = cleanConditions(clean.leaveOut, rapid?.environment);
     const cutPart = (part: GeoJSON.Feature): CleanPiece[] => clean.cutByStretch ? cleanCutByStretch(part) : [{ feature: part, range: [0, 1] }];
     const onProgress = options.onProgress;
     const usedKeys = new Set<string>();

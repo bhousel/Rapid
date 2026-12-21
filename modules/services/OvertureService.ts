@@ -36,7 +36,7 @@ const SUBCLASS = '(source.subclass_rules != null && size(source.subclass_rules) 
  */
 const MAPPINGS: Record<DatasetID, Array<Omit<RapidDataTransform, 'order'>>> = {
   'overture-buildings': [
-    { value: 'lookup("overture-building-class", source.class, lookup("overture-building-subtype", source.subtype, {"building": "yes"}))' },
+    { value: 'lookup(tables.overture_building_class, source.class, lookup(tables.overture_building_subtype, source.subtype, {"building": "yes"}))' },
     { value: '{"height": string(round(double(source.height), 2))}' },
     { value: '{"min_height": string(round(double(source.min_height), 2))}' },
     { value: '{"building:levels": source.num_floors}' },
@@ -53,8 +53,8 @@ const MAPPINGS: Record<DatasetID, Array<Omit<RapidDataTransform, 'order'>>> = {
     { value: '{"name": source.names.primary}' }
   ],
   'overture-tomtom-roads': [
-    { value: 'lookup("overture-road-class", source.subtype + "/" + (source.class != null ? source.class : ""))' },
-    { value: `lookup("overture-road-subclass", ${SUBCLASS})` },
+    { value: 'lookup(tables.overture_road_class, source.subtype + "/" + (source.class != null ? source.class : ""))' },
+    { value: `lookup(tables.overture_road_subclass, ${SUBCLASS})` },
     { value: `${SUBCLASS} == "link" && source.class in ["motorway", "trunk", "primary", "secondary", "tertiary"] ? {"highway": source.class + "_link"} : {}` },
     { value: '{"name": source.names.primary}' },
     { value: '{"surface": source.road_surface[size(source.road_surface) - 1].value != "unknown" ? source.road_surface[size(source.road_surface) - 1].value : ""}' },
@@ -67,7 +67,7 @@ const MAPPINGS: Record<DatasetID, Array<Omit<RapidDataTransform, 'order'>>> = {
     { value: 'source.road_flags.exists(f, "is_indoor" in f.values) ? {"indoor": "yes"} : {}' }
   ],
   'overture-places': [
-    { value: 'lookup("overture-place-category", source.basic_category)' },
+    { value: 'lookup(tables.overture_place_category, source.basic_category)' },
     { value: '{"name": source.names.primary}' },
     { value: '{"brand": source.brand.names.primary}' },
     { value: '{"brand:wikidata": source.brand.wikidata}' },

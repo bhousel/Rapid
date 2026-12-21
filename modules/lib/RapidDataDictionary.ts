@@ -1,8 +1,8 @@
-import { Expression, NO_LISTS } from './Expression.ts';
+import { Expression, NO_LISTS, NO_TABLES } from './Expression.ts';
 import { TreeStore } from '../lib/TreeStore.ts';
 
 import type { Context } from '../Context.ts';
-import type { ExpressionEnvironment } from './Expression.ts';
+import type { ExpressionEnvironment, ExpressionTables } from './Expression.ts';
 import type { RapidLookupTable } from './RapidLookupTable.ts';
 
 
@@ -41,8 +41,8 @@ export interface RapidTransformResult {
  * - `transforms` - `Array` of `RapidDataTransform` rows
  * - `idField`    - the ID field that the mapping's source named, for a dataset without one of its own
  *
- * A row's `lookup("road_types", road_type)` finds the table in `RapidSystem.tables` (see
- * `RapidLookupTable`).
+ * A row's `lookup(tables.road_types, source.road_type)` finds the table in `RapidSystem.tables`
+ * (see `RapidLookupTable`), and its `lists.path_highway_values` in `SchemaSystem.lists`.
  */
 export class RapidDataDictionary {
 
@@ -57,7 +57,7 @@ export class RapidDataDictionary {
    */
   public idField: string | undefined;
   /**
-   * Tables that `lookup()` finds before `RapidSystem`'s: the Dataset Settings screen's copies of the
+   * Tables that a row finds in `tables` before `RapidSystem`'s: the Dataset Settings screen's copies of the
    * tables it's changing, before they're saved. Usually none.
    */
   public tableOverrides: Map<TableID, RapidLookupTable> | null;
@@ -68,6 +68,8 @@ export class RapidDataDictionary {
   protected _environment: ExpressionEnvironment | null;
   /** The schema's lists that `_environment` has */
   protected _lists: Record<string, string[]> | null;
+  /** The tables that the rows read, with `tableOverrides` in place of the saved ones, and what they were made from (see `_tableRows`) */
+  protected _rows: { saved: ExpressionTables, overrides: RapidLookupTable[], rows: ExpressionTables } | null;
 
 
   /**
@@ -81,6 +83,7 @@ export class RapidDataDictionary {
     this._parsed = new Map<string, Expression>();
     this._environment = null;
     this._lists = null;
+    this._rows = null;
   }
 
 
@@ -196,9 +199,9 @@ export class RapidDataDictionary {
 
 
   /**
-   * Returns the environment that the rows' expressions are parsed in, with `lookup()` and the
-   * schema's lists. It's made again when the lists change (the schema loaded, or changed), and
-   * the expressions are parsed again in it.
+   * Returns the environment that the rows' expressions are parsed in, with the schema's lists and
+   * the lookup tables. It's made again when the lists change (the schema loaded, or changed), and
+   * the expressions are parsed again in it. (A table that changes needs nothing parsed again.)
    * @return The environment
    */
   protected _currentEnvironment(): ExpressionEnvironment {
@@ -210,7 +213,7 @@ export class RapidDataDictionary {
       this._lists = lists;
       this._environment = Expression.environment({
         lists: lists,
-        lookup: (tableID: TableID, value: unknown) => this._lookup(tableID, value)
+        tables: () => this._tableRows()
       });
       this._parsed.clear();
     }
@@ -235,7 +238,7 @@ export class RapidDataDictionary {
 
 
   /**
-   * Renames a lookup table in the rows that look up in it: `lookup("old", …)` becomes `lookup("new", …)`.
+   * Renames a lookup table in the rows that use it: `tables.old` becomes `tables.new`.
    * @param  oldID - The table's ID
    * @param  newID - Its new ID
    * @return `true` if a row changed
@@ -244,7 +247,7 @@ export class RapidDataDictionary {
     let changed = false;
     for (const row of this.transforms) {
       if (!row.value) continue;
-      const value = Expression.renameLookups(row.value, oldID, newID);
+      const value = Expression.renameTables(row.value, oldID, newID);
       if (value === row.value) continue;
       row.value = value;
       changed = true;
@@ -276,7 +279,7 @@ export class RapidDataDictionary {
 
 
   /**
-   * Returns a lookup table, as a row's `lookup()` finds it.
+   * Returns a lookup table, as a row finds it in `tables`.
    * @param  tableID - The table
    * @return The table, or `undefined` if there's no such table
    */
@@ -289,18 +292,28 @@ export class RapidDataDictionary {
 
 
   /**
-   * Returns the tags of a lookup table for a value: what a row's `lookup()` gives.
-   * @param  tableID - The table
-   * @param  value - The value to look up
-   * @return The tags, or `undefined` if the table doesn't have the value
-   * @throws Error if there's no such table
+   * Returns the lookup tables that the rows read, as `tables`: `RapidSystem`'s, with
+   * `tableOverrides` in their place. It's the same object until either changes.
+   * @return Each table's rows, by its ID
    */
-  protected _lookup(tableID: TableID, value: unknown): Record<string, string> | undefined {
-    const table = this._table(tableID);
-    if (!table) {
-      throw new Error(`There is no table "${tableID}"`);
+  protected _tableRows(): ExpressionTables {
+    const context = this.context;
+    const rapid = context.systems.rapid;   // (not in every test)
+
+    const saved = rapid?.tableRows ?? NO_TABLES;
+    const overrides = [...(this.tableOverrides?.values() ?? [])];
+    if (!overrides.length) return saved;
+
+    const cached = this._rows;
+    if (cached?.saved === saved && cached.overrides.length === overrides.length && cached.overrides.every((table, i) => table === overrides[i])) {
+      return cached.rows;
     }
-    return table.find(value);
+    const rows: ExpressionTables = new Map(saved);
+    for (const table of overrides) {
+      rows.set(table.id, table.rows);
+    }
+    this._rows = { saved: saved, overrides: overrides, rows: rows };
+    return rows;
   }
 
 

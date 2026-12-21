@@ -24,7 +24,8 @@
         { "rapid": "source", "insert": "source" },
         { "rapid": "tags", "steps": ["match"], "insert": "tags" },
         { "rapid": "candidate", "steps": ["match"], "insert": "candidate" },
-        { "rapid": "lists", "insert": "lists" }
+        { "rapid": "lists", "insert": "lists" },
+        { "rapid": "tables", "insert": "tables" }
       ]
     },
     {
@@ -70,7 +71,7 @@
       "text": "rapid_dataset_settings.formula.help.groups.lists",
       "items": [
         { "rapid": "has", "insert": "has()", "extension": true },
-        { "rapid": "lookup", "steps": ["transform"], "insert": "lookup()", "extension": true },
+        { "rapid": "lookup", "insert": "lookup()", "extension": true },
         { "cel": "exists" },
         { "cel": "all" },
         { "cel": "exists_one" },
