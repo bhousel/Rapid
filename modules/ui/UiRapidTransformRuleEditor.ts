@@ -35,7 +35,7 @@ export interface RuleEditorOptions extends FormulaEditorOptions {
 
 /**
  * `UiRapidTransformRuleEditor` is the formula editor (see `UiRapidFormulaEditor`) of a rule of the
- * Transform step. On the left, in Source Data, is `source`: the source fields, as the screen under
+ * Transform step. On the left, in Environment, is `source`: the source fields, as the screen under
  * it shows them, with the values of one feature (a click puts a field in the formula); on the
  * right, the formula, and the tags it gives that feature. See `UiRapidDatasetTransform`.
  *
@@ -232,7 +232,7 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
 
   /**
    * Returns what tries the f(x) on every loaded feature: whether a transform rule gives it tags, or
-   * an exclude rule excludes it. (All of them, not only the first that Source Data steps through:
+   * an exclude rule excludes it. (All of them, not only the first that Environment steps through:
    * a file in some order can have none of what's looked for in its first 1,000.)
    * @param  expr - The f(x), parsed (without an error)
    * @return The counter, or `null` with no features

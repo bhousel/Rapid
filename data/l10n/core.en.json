@@ -1778,7 +1778,7 @@
       "formula": {
         "heading": "Formula Editor",
         "value": "Formula",
-        "environment": "Source Data",
+        "environment": "Environment",
         "fields": "Click a name to add it to the Formula.",
         "result": "Test Result",
         "close": "Close",
@@ -1864,13 +1864,13 @@
           },
           "lists": {
             "title": "`lists`",
-            "description": "Lists of values that the schema system loads, from the variables of Rapid's rulesets (`osm_rulesets.json5`), such as the `highway` values of paths and footways. Rapid's validators use the same lists. They're the same for every feature, and every formula can read them. Source Data shows each list, with its values.",
+            "description": "Lists of values that the schema system loads, from the variables of Rapid's rulesets (`osm_rulesets.json5`), such as the `highway` values of paths and footways. Rapid's validators use the same lists. They're the same for every feature, and every formula can read them. Environment shows each list, with its values.",
             "signatures": "`lists.NAME`\n`value in lists.NAME`",
             "examples": "`candidate.highway in lists.path_highway_values`\n`!(tags.building in lists.private_building_values)`"
           },
           "tables": {
             "title": "`tables`",
-            "description": "The lookup tables, by their names: each gives a group of tags for each value of a field. The Transform step makes them and changes them, and they're shared: every dataset's formulas can read them, in every step. `lookup()` gives a table's tags for a value. Source Data shows each table, with its values and their tags.",
+            "description": "The lookup tables, by their names: each gives a group of tags for each value of a field. The Transform step makes them and changes them, and they're shared: every dataset's formulas can read them, in every step. `lookup()` gives a table's tags for a value. Environment shows each table, with its values and their tags.",
             "signatures": "`tables.NAME`\n`lookup(tables.NAME, value) -> map`",
             "examples": "`lookup(tables.road_types, source.road_type)`\n`source.road_type in tables.road_types`"
           },
@@ -2156,7 +2156,7 @@
         "rule": {
           "heading": "Rule {order}",
           "placeholder": "for example, same(tags.highway, candidate.highway) && sameKind(tags, candidate)",
-          "candidate_help": "Enter candidate feature tags to test.",
+          "candidate_help": "Enter test tags here…",
           "holds": "The rule says they can be the same thing.",
           "fails": "The rule says they are not the same thing."
         }

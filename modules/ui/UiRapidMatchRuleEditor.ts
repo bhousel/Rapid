@@ -112,6 +112,9 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
    *   the rule); `tags`, its tags; and `candidate`, the candidate's tags, as they're typed
    */
   protected _variables(): FormulaVariable[] {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
     return [{
       name: 'source',
       render: ($parent: D3Selection) => {
@@ -126,6 +129,7 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
       render: ($parent: D3Selection) => this._renderTagsBox($parent, 'source')
     }, {
       name: 'candidate',
+      hint: l10n.t('rapid_dataset_settings.match.rule.candidate_help'),
       render: ($parent: D3Selection) => this._renderTagsBox($parent, 'candidate')
     }];
   }
@@ -162,7 +166,6 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
     const context = this.context;
     const l10n = context.systems.l10n!;
 
-    const prefix = 'rapid_dataset_settings.match.rule';  // prefix for text strings
     const hasSample = !!this._sample();
 
     if ($parent.select('.match-tags-wrap').empty()) {
@@ -212,9 +215,11 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
           uiHighlightScroll(e.currentTarget as HTMLTextAreaElement, pre);
         });
 
-      $parent
-        .append('div')
-        .attr('class', `rule-note match-${which}-note`);
+      if (which === 'source') {
+        $parent
+          .append('div')
+          .attr('class', 'rule-note match-source-note');
+      }
     }
 
     $parent.select('.match-tags')
@@ -222,14 +227,9 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
       .property('value', this._tagsText(which));
     this._renderTagsHighlight(which);
 
-    if (which === 'source') {
-      $parent.select('.match-source-note')
-        .classed('hide', hasSample)
-        .text(l10n.t('rapid_dataset_settings.transform.sources.no_data'));
-    } else {
-      $parent.select('.match-candidate-note')
-        .text(l10n.t(`${prefix}.candidate_help`));
-    }
+    $parent.select('.match-source-note')
+      .classed('hide', hasSample)
+      .text(l10n.t('rapid_dataset_settings.transform.sources.no_data'));
   }
 
 

@@ -118,14 +118,14 @@ left to right as the data goes:
   and the Clean step's conditions (`UiRapidTransformRuleEditor`), and the Match step's rules
   (`UiRapidMatchRuleEditor`). It has the heading, an f(x) like the rules' buttons with "Formula
   Editor" and which formula it is, then two parts, one over the other (since Dec 15): on top, 60%
-  of the room, Source Data on the left, and on the right the formula and what it gives (Source Data
+  of the room, Environment on the left, and on the right the formula and what it gives (Environment
   and Test Result are each in a card); under them, 40%, Formula Help, in blue, since it isn't
   something to fill in and it comes from somewhere else. Its scrollbars and the handle are blue too.
   The modal is as tall as the window, less 30px above and below, and each pane scrolls on its own.
   A handle between the parts drags (or, focused, moves with the arrow keys) to give one more of
   the room, from 20% to 80%; a double click puts it back at 60%. Where it is stays for every formula
   editor, in the setting `ui.formulaEditor.split` (kept in this browser: it depends on the screen).
-  Source Data lists the names a formula can use, each as an object of a browser's developer tools
+  Environment (called Source Data until Dec 21) lists the names a formula can use, each as an object of a browser's developer tools
   shows it: `source: {…}` opens to show what it holds, and a click on a name puts it in the formula.
   Transform and Clean have `source` (the tree of source fields, open); Match has `source` (closed),
   `tags` and `candidate` (boxes of tags, open). Which names are open stays for the next formula. A
@@ -137,7 +137,7 @@ left to right as the data goes:
   1,000 features" for an exclude rule, "Gives tags to …" for a transform rule, and for a Match rule
   "Holds for … with this candidate" (each feature with its own fields and tags, and the candidate's
   tags on the left). It says how many it fails for too. It's tried on every loaded feature, not
-  only the first 1,000 that Source Data steps through: the Montgomery County trails are in order of
+  only the first 1,000 that Environment steps through: the Montgomery County trails are in order of
   their ID, and the first trail that isn't "Existing" is the 1,666th, so a count of the first 1,000
   said 0 where the Exclude Rules table said 86 of 1,939. A subclass gives a counter, which tries the formula on one
   feature at a time (`_counter`), and the editor counts once the formula hasn't changed for 150 ms,
@@ -273,7 +273,7 @@ See "A side's condition is CEL" in `conflation-system.md`.
   formula: `candidate.highway in lists.path_highway_values`. `SchemaSystem.lists` gives the `osm`
   scope's variables that are lists, one object until the schema changes, and `Expression.environment`
   registers it as the constant `lists` (empty without a schema). The name says where a list comes
-  from, and Source Data shows `lists` beside `source`, `tags` and `candidate`, with each list's
+  from, and Environment shows `lists` beside `source`, `tags` and `candidate`, with each list's
   values, so they can be found (they're the same for every feature). Formula Help describes `lists`
   as a whole, not each list. `lists` isn't one of the maps that a part of a rule reads
   (`conjuncts()`), so `candidate.highway in lists.path_highway_values` is still checked once for
@@ -290,7 +290,7 @@ See "A side's condition is CEL" in `conflation-system.md`.
     table, a map, and finds the value by its text (`RapidLookupTable.keyOf`), so it's a function
     of what it's given and nothing else. Indexing the map (`tables.road_types[source.road_type]`)
     would fail for a value the table doesn't have, and the number `3` wouldn't find `"3"`.
-  - **Every step's formulas read them**: Transform, Clean and Match. Source Data shows `tables`
+  - **Every step's formulas read them**: Transform, Clean and Match. Environment shows `tables`
     beside `lists`, each table opening to its tags for each value; a click on a table puts
     `tables.road_types` in the formula. Formula Help has `tables`, and `lookup()` in every step.
   - **`tables` is given to each evaluation, not built into the environment**

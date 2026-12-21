@@ -18,7 +18,7 @@ data mapping's redesign, which Overture needed. Pushed, not merged; no pull requ
   lookup tables that datasets share (`RapidLookupTable`, owned by `RapidSystem`), Match rules as one
   formula, Clean rows that leave features out, and Overture's own mappings.
 - **The Formula Editor** (Dec 13–18): one editor for every formula (`UiRapidFormulaEditor`), with
-  Source Data, a Test Result, and Formula Help made from cel.dev's docs (`data/formula_help.json5`).
+  Environment, a Test Result, and Formula Help made from cel.dev's docs (`data/formula_help.json5`).
 - **Dec 18:** `Expression.conjuncts()` keeps each part's brackets; a saved lookup table can be
   renamed across the user's datasets, and one another dataset uses can't be deleted; Overture's
   datasets are matched against OSM by default; and a frame no longer waits for matching

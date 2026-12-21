@@ -217,7 +217,7 @@ describe('UiRapidDatasetSettings', () => {
           $container.call(Match.render);
           $container.select('.rule-row .transform-fx').node().dispatchEvent(new Event('click'));
 
-          // Source Data has `source`, the feature's fields (closed), `tags` and `candidate` (open), and the schema's `lists` and the lookup `tables` (closed)
+          // Environment has `source`, the feature's fields (closed), `tags` and `candidate` (open), and the schema's `lists` and the lookup `tables` (closed)
           assert.deepEqual($modals.selectAll('.rule-name-key').nodes().map(node => node.textContent), ['source', 'tags', 'candidate', 'lists', 'tables']);
           assert.deepEqual($modals.selectAll('.rule-name-head').nodes().map(node => node.classList.contains('open')), [false, true, true, false, false]);
           assert.deepEqual($modals.selectAll('.rule-fields .tree-key').nodes().map(node => node.textContent), ['highway'], 'the fields are there, closed');
@@ -225,7 +225,8 @@ describe('UiRapidDatasetSettings', () => {
           // The source's tags are the feature's after the data mapping; the candidate's are typed
           assert.strictEqual($modals.select('.match-source-tags').property('value'), '{ "highway": "footway" }', 'as a JSON map, as a formula writes them');
           assert.strictEqual($modals.select('.match-candidate-tags').property('value'), '');
-          assert.isFalse($modals.select('.match-candidate-note').classed('hide'));
+          assert.match($modals.selectAll('.rule-name').filter(d => d.name === 'candidate').select('.rule-name-hint').text(), /candidate_help/, 'what to do with it, beside its name');
+          assert.isTrue($modals.selectAll('.rule-name').filter(d => d.name === 'tags').select('.rule-name-hint').classed('hide'), 'no hint for the others');
           assert.strictEqual($modals.select('.rule-result').text(), '', 'nothing to test without a candidate');
           assert.isTrue($modals.select('.rule-count').classed('hide'), 'nor to count');
 
@@ -588,7 +589,7 @@ describe('UiRapidDatasetSettings', () => {
         $container.call(Clean.render);
         click($container, '.exclude-fx');
         const editor = Clean.RuleEditor;
-        assert.lengthOf(editor._options.features, 1000, 'Source Data steps through the first 1,000');
+        assert.lengthOf(editor._options.features, 1000, 'Environment steps through the first 1,000');
         const counter = editor._counter(editor._parse('source.status == "retired"'));
         assert.strictEqual(counter.total, 1002);
         assert.deepEqual([counter.test(0), counter.test(1001)], ['miss', 'hit']);
@@ -609,7 +610,7 @@ describe('UiRapidDatasetSettings', () => {
         $container.call(Clean.render);
         click($container, '.exclude-fx');
         const editor = Clean.RuleEditor;
-        assert.lengthOf(editor._options.features, 3, 'Source Data shows them too');
+        assert.lengthOf(editor._options.features, 3, 'Environment shows them too');
         const counter = editor._counter(editor._parse('source.status == "retired"'));
         assert.strictEqual(counter.total, 3);
         assert.deepEqual([counter.test(0), counter.test(2)], ['miss', 'hit']);
@@ -833,7 +834,7 @@ describe('UiRapidDatasetSettings', () => {
       });
     });
 
-    it('shows the schema\'s lists in Source Data, which the rule can read as `lists`', () => {
+    it('shows the schema\'s lists in Environment, which the rule can read as `lists`', () => {
       const ds = dataset();
       ds.dictionary.transforms = [];
       context.systems.schema = { lists: { path_highway_values: ['path', 'footway'], minor_highway_values: ['service'] } };
@@ -871,7 +872,7 @@ describe('UiRapidDatasetSettings', () => {
       }
     });
 
-    it('shows the lookup tables in Source Data, which the rule can read as `tables`', () => {
+    it('shows the lookup tables in Environment, which the rule can read as `tables`', () => {
       const ds = dataset();
       ds.dictionary.transforms = [];
       const kinds = new Rapid.RapidLookupTable('kinds', [['footway', { foot: 'designated' }], ['path', {}]]);
@@ -919,7 +920,7 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual(texts($modals, '.rule-fields .tree-value'), ['"paved"', '"Main St"']);
         assert.isTrue($modals.select('.rule-fields .sources-tree').classed('no-counts'), 'without the counts');
 
-        // Source Data has the names the rule can use: here `source`, which holds the fields, and is open, the schema's `lists`, and the lookup `tables`
+        // Environment has the names the rule can use: here `source`, which holds the fields, and is open, the schema's `lists`, and the lookup `tables`
         assert.deepEqual(texts($modals, '.rule-name-key'), ['source', 'lists', 'tables']);
         assert.isTrue($modals.select('.rule-name-head').classed('open'));
         assert.strictEqual($modals.select('.rule-name-summary').text(), '{');

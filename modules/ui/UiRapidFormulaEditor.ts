@@ -76,7 +76,7 @@ const COUNT_SLICE_MAX_MS = 12;
 /** A count starts once the formula hasn't changed for this long (ms): not on every key */
 const COUNT_WAIT_MS = 150;
 
-/** A row of `lists` or `tables` in Source Data: a list or a table, or an item of an open one */
+/** A row of `lists` or `tables` in Environment: a list or a table, or an item of an open one */
 interface GroupRow {
   /** The row's key: the list's or table's name, or the item's, `path_highway_values[0]` */
   id: string;
@@ -88,10 +88,12 @@ interface GroupRow {
   value: string;
 }
 
-/** A name that a formula can use, as Source Data on the left lists it: `source`, `tags`, `candidate` (and `lists` and `tables`, which every formula has) */
+/** A name that a formula can use, as Environment on the left lists it: `source`, `tags`, `candidate` (and `lists` and `tables`, which every formula has) */
 export interface FormulaVariable {
   /** Its name in a formula */
   name: string;
+  /** A hint beside its name, localized, in grey (what to do with it: "Enter test tags here…"), if any */
+  hint?: string;
   /** Renders what it holds, under its name (it's rendered while it's closed too, hidden) */
   render: ($parent: D3Selection) => void;
 }
@@ -101,7 +103,7 @@ export interface FormulaVariable {
  * `UiRapidFormulaEditor` is where a formula is written, on top of the Dataset Settings screen: a
  * rule of the Transform step, a condition of the Clean step, or a rule of the Match step. It has two
  * parts, one over the other. In the top part, left to right, as the data goes: what the formula is
- * tested on (Source Data: each name it can use, which opens to show what it holds), then the
+ * tested on (Environment: each name it can use, which opens to show what it holds), then the
  * formula, and what it gives them. In the bottom part, Formula Help: what a formula can use (see
  * `UiRapidFormulaHelp`).
  *
@@ -123,9 +125,9 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
   protected _value: string;
   /** Classes of the modal, besides the ones every formula editor has */
   protected _modalClass: string;
-  /** The names in Source Data that are open (they stay open for the next formula) */
+  /** The names in Environment that are open (they stay open for the next formula) */
   protected _openNames: Set<string>;
-  /** The lists and tables in Source Data that are open, to show their items, as `lists/name` and `tables/name` (they stay open too) */
+  /** The lists and tables in Environment that are open, to show their items, as `lists/name` and `tables/name` (they stay open too) */
   protected _openGroups: Set<string>;
   /** How much of the room the top part gets, as it's dragged (kept in `ui.formulaEditor.split` too, if there are settings) */
   protected _split: number;
@@ -777,6 +779,10 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       .attr('class', 'tree-value summary rule-name-summary')
       .on('click', toggle);
 
+    $$head
+      .append('span')
+      .attr('class', 'rule-name-hint');
+
     $$names
       .append('div')
       .attr('class', 'rule-name-body');
@@ -799,6 +805,9 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       .text((d: FormulaVariable) => d.name);
     $names.select('.rule-name-summary')
       .text((d: FormulaVariable) => isOpen(d) ? '{' : '{…}');
+    $names.select('.rule-name-hint')
+      .classed('hide', (d: FormulaVariable) => !d.hint)
+      .text((d: FormulaVariable) => d.hint ?? '');
     $names.select('.rule-name-end')
       .classed('hide', (d: FormulaVariable) => !isOpen(d));
     $names.select('.rule-name-body')
@@ -808,7 +817,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
 
 
   /**
-   * Renders what `lists` or `tables` holds, in Source Data, as the formula's environment has them
+   * Renders what `lists` or `tables` holds, in Environment, as the formula's environment has them
    * (see `Expression.listsIn` and `Expression.tablesIn`): the schema's lists of values, or the
    * lookup tables, which every formula can read. Each starts closed, with how many items it has,
    * and opens to show them, one to a line: a list's items, or a table's tags for each value. A
@@ -979,14 +988,14 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
 
 
   /**
-   * Renders which feature the formula is tested on, beside the heading of Source Data, with
+   * Renders which feature the formula is tested on, beside the heading of Environment, with
    * buttons to step through the features.
    * @param $parent - Parent D3Selection that this content should render itself into
    */
   protected abstract _renderNav($parent: D3Selection): void;
 
   /**
-   * @return The names that the formula can use, as Source Data lists them, each with what it holds
+   * @return The names that the formula can use, as Environment lists them, each with what it holds
    *   (`lists` and `tables` come after them, in every editor)
    */
   protected abstract _variables(): FormulaVariable[];

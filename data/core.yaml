@@ -1448,7 +1448,7 @@ en:
     formula:    # the Formula Editor, where a rule's formula is written (from the Transform, Clean and Match steps)
       heading: Formula Editor
       value: Formula
-      environment: Source Data    # what a formula can use, on the left: each name (source, tags) opens to show what it holds
+      environment: Environment    # what a formula can use, on the left: each name (source, tags) opens to show what it holds
       fields: Click a name to add it to the Formula.
       result: Test Result
       close: Close
@@ -1466,7 +1466,7 @@ en:
           one: "It fails for {n}."
           other: "It fails for {n}."
       resize: "Drag to give the formula or the help more room"    # the tooltip of the handle between the editor's two parts
-      table_values:    # in Source Data, beside a lookup table that's closed: how many values it has tags for
+      table_values:    # in Environment, beside a lookup table that's closed: how many values it has tags for
         one: "{…} {n} value"
         other: "{…} {n} values"
       help:    # the Formula Help panel, under the formula: what a formula can use (see data/formula_help.json5)
@@ -1546,7 +1546,7 @@ en:
           examples: "`candidate.foot != \"no\"`"
         lists:
           title: "`lists`"
-          description: "Lists of values that the schema system loads, from the variables of Rapid's rulesets (`osm_rulesets.json5`), such as the `highway` values of paths and footways. Rapid's validators use the same lists. They're the same for every feature, and every formula can read them. Source Data shows each list, with its values."
+          description: "Lists of values that the schema system loads, from the variables of Rapid's rulesets (`osm_rulesets.json5`), such as the `highway` values of paths and footways. Rapid's validators use the same lists. They're the same for every feature, and every formula can read them. Environment shows each list, with its values."
           signatures: |-
             `lists.NAME`
             `value in lists.NAME`
@@ -1555,7 +1555,7 @@ en:
             `!(tags.building in lists.private_building_values)`
         tables:
           title: "`tables`"
-          description: "The lookup tables, by their names: each gives a group of tags for each value of a field. The Transform step makes them and changes them, and they're shared: every dataset's formulas can read them, in every step. `lookup()` gives a table's tags for a value. Source Data shows each table, with its values and their tags."
+          description: "The lookup tables, by their names: each gives a group of tags for each value of a field. The Transform step makes them and changes them, and they're shared: every dataset's formulas can read them, in every step. `lookup()` gives a table's tags for a value. Environment shows each table, with its values and their tags."
           signatures: |-
             `tables.NAME`
             `lookup(tables.NAME, value) -> map`
@@ -1801,7 +1801,7 @@ en:
       rule:
         heading: "Rule {order}"
         placeholder: "for example, same(tags.highway, candidate.highway) && sameKind(tags, candidate)"
-        candidate_help: "Enter candidate feature tags to test."
+        candidate_help: "Enter test tags here…"    # in the Formula Editor, beside `candidate`, whose tags are typed in to test the rule"
         holds: The rule says they can be the same thing.
         fails: The rule says they are not the same thing.
     filter:

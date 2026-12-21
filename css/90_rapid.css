@@ -2208,7 +2208,7 @@ img.dataset-thumbnail.inverted {
   overflow-y: auto;
   padding: 2px;   /* (room for the focus ring of the formula) */
 }
-/* what's tested and what it gives are each in a card: Source Data, and Test Result */
+/* what's tested and what it gives are each in a card: Environment, and Test Result */
 .modal-formula-editor .rule-card {
   padding: 10px 12px;
   border: 1px solid #555;
@@ -2218,7 +2218,7 @@ img.dataset-thumbnail.inverted {
 .modal-formula-editor h4.rule-card-heading {
   margin: 0;
 }
-/* (Test Result takes the rest of the column, so its card ends where Source Data's does) */
+/* (Test Result takes the rest of the column, so its card ends where Environment's does) */
 .modal-formula-editor .rule-test {
   display: flex;
   flex-direction: column;
@@ -2250,7 +2250,7 @@ img.dataset-thumbnail.inverted {
 .modal-formula-editor .rule-editor .rule-label:first-child {
   margin-top: 0;
 }
-/* what the formula is tested on, Source Data: each name a formula can use, which opens to show
+/* what the formula is tested on, Environment: each name a formula can use, which opens to show
    what it holds (the source fields, as Source Fields on the screen under it shows them, or tags) */
 .modal-formula-editor .rule-side {
   display: flex;
@@ -2266,7 +2266,15 @@ img.dataset-thumbnail.inverted {
   cursor: pointer;
 }
 .modal-formula-editor .rule-name-head .rule-name-summary {
+  flex: 0 0 auto;   /* (a hint comes right after it) */
   font-style: normal;
+}
+/* a hint beside a name, of what to do with it (Match's `candidate`: "Enter test tags here…") */
+.modal-formula-editor .rule-name-head .rule-name-hint {
+  margin-inline-start: 12px;
+  color: #999;
+  font-family: sans-serif;
+  font-style: italic;
 }
 .modal-formula-editor .rule-name-head.insertable .rule-name-key {
   cursor: pointer;
