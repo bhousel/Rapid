@@ -102,8 +102,10 @@ left to right as the data goes:
   Dec 18). The links under the rules and under the lookup tables add a rule or a table. This takes the place
   of "detect", which made an `ignore` row for each field; with no rules, the column offers to copy
   every field, or to make a rule for each field (`{"field": field}`).
-- **Transform Rules**: each rule's order, the fields it reads, an f(x) button, and the tags it
-  gives ("Generated Tags"). The f(x)
+- **Transform Rules**: a line on how the rules work (each card of rules says this at its top,
+  inside the card, Dec 21), then each rule's order, the fields it reads, an f(x) button, and the
+  tags it gives ("Generated Tags"). The lookup tables' rows share the rules' row style
+  (`transform-row`). The f(x)
   opens in the Formula Editor (`UiRapidTransformRuleEditor`), on top of the screen: the same
   tree of source fields on the left, without its counts (a click puts one in the rule, and the
   ones it reads are marked; its buttons step through the features with the screen's), and on the
@@ -226,9 +228,9 @@ In the Transform step, "Add a lookup table for" under the list of tables, with a
 its list, makes a table of that
 field's values (the most common first, at most 200, from all the loaded features), named after the
 field, and adds the row `lookup("road_type", road_type)`. Under the rows, each table that the rows
-use is shown: its values, the tags each gives (as JSON writes them, `"key": "value"`), and how many of the
-loaded features have each value. A button adds the values that the features have and the table
-doesn't. A line that isn't a tag is outlined in red, kept as typed, and OK waits until it's fixed.
+use is shown: its values, the tags each gives (a JSON map, `{ "key": "value" }`, Dec 21), and how
+many of the loaded features have each value. A link under the table adds the values that the
+features have and the table doesn't (links, not buttons, as under the other tables, Dec 20). A line that isn't a tag is outlined in red, kept as typed, and OK waits until it's fixed.
 If another dataset uses the table too, the step says so: a change to it changes that dataset too.
 A table that the rows name and that doesn't exist yet says so, and adding a value makes it.
 

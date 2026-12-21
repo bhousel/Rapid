@@ -23,6 +23,11 @@ data mapping's redesign, which Overture needed. Pushed, not merged; no pull requ
   renamed across the user's datasets, and one another dataset uses can't be deleted; Overture's
   datasets are matched against OSM by default; and a frame no longer waits for matching
   (`conflation.resultSoon()`, "A frame doesn't wait for matching" in `conflation-system.md`).
+- **Dec 19–21:** Test Result counts what a formula hits in every loaded feature; Line Splitting is
+  one switch for every field with values for stretches (not `sources`); the Clean step keeps the
+  features its saved rules excluded, without their shapes, so an exclude rule's count doesn't drop
+  to 0 when the screen is opened again; each card of rules says how its rules run; and a lookup
+  table's value is written as a JSON map, `{ "key": "value" }`, so it plainly gives several tags.
 - **Open:** review the place category table (a first pass by Claude), access and oneway, street
   addresses, a limit on `matches()`. Roads load the OSM data along each whole road, and places
   rarely match ("What completing features costs" in `vector-tiles.md`).
