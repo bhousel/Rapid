@@ -1,11 +1,9 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { marked } from 'marked';
 import { RapidDataset, USER_DATASET_PREFIX } from '../lib/RapidDataset.ts';
-import { UiCombobox } from './UiCombobox.ts';
 import { uiIcon } from './icon.ts';
 import { UiModal } from './UiModal.ts';
 import { UiRapidDatasetSettings } from './UiRapidDatasetSettings.ts';
-import { utilDetect } from '../util/detect.ts';
 import { utilNoAuto } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
@@ -50,7 +48,6 @@ export class UiRapidAddDataset extends EventEmitter {
 
   // Child components
   public Modal: UiModal | null;
-  public SampleCombo: UiCombobox;
 
   /** Unique ID for field identifiers */
   protected _uuid: string;
@@ -94,36 +91,6 @@ export class UiRapidAddDataset extends EventEmitter {
 
     // Child components
     this.Modal = null;
-    this.SampleCombo = new UiCombobox(context, 'rapid-dark');
-
-    // Sample datasets
-    const sampleData = [
-      { value: 'http://bryanhousel.com/osm/STL_TREES_min.geojson' },
-      { value: 'http://bryanhousel.com/osm/Hawaii_Sidewalks_and_Paths.geojson' },
-      { value: 'http://bryanhousel.com/osm/King_County_Stops.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/freight_terminals/Freight_Terminals_osw_clean_7.nodes.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/crashes_osw_clean/Crashes_osw_clean_3.points.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/crossings_ped_bike_sanitized_validated/crossings_ped_bike_osw_tags_full_precision.edges.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/crossings_ped_bike_sanitized_validated/crossings_ped_bike.nodes.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/bike_paths_osw_tags_sanitized_validated/bike_paths_osw_tags.edges.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/bike_paths_osw_tags_sanitized_validated/bike_paths.nodes.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/union_roads_sidewalks_bikepaths_crossings/osw.edges.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/union_roads_sidewalks_bikepaths_crossings/osw.nodes.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/pedestrian_sidewalks_osw_tags/Pedestrian_Sidewalks_osw_tags.edges.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/pedestrian_sidewalks_osw_tags/Pedestrian_Sidewalks_osw_tags.nodes.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/freight_routes_cleaned/Freight_Routes_osw.edges.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/freight_routes_cleaned/Freight_Routes_osw.nodes.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/transit_osw_tags_sanitized_validated/Transit_odot_osw_tags.edges.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/transit_osw_tags_sanitized_validated/Transit_odot.nodes.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/roads_osw_tags_sanitized_validated/roads_osw_tags.edges.geojson' },
-      { value: 'http://bryanhousel.com/ODOT/roads_osw_tags_sanitized_validated/roads.nodes.geojson' },
-    ];
-
-    const detected = utilDetect();
-    if (/(localhost|127\.0\.0\.1)/.test(detected.host ?? '')) {
-      this.SampleCombo.data(sampleData);
-    }
-
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     // (This is also necessary when using `d3-selection.call`)
@@ -590,7 +557,6 @@ export class UiRapidAddDataset extends EventEmitter {
       .attr('id', `url-${uuid}`)
       .attr('class', 'field-url')
       .call(utilNoAuto)
-      .call(this.SampleCombo.attach)   // sample data
       .on('change', (e: Event) => {
         this._dsError = null;   // clear any error, clicking "next" will try again.
         this.render();          // rerendering will also run validation
