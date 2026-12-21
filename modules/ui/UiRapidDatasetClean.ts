@@ -1,5 +1,5 @@
 import { cleanLeavesOut, cleanSettings, cleanStretchFields } from '../geo/clean.ts';
-import { Expression } from '../lib/Expression.ts';
+import { Expression, NO_LISTS } from '../lib/Expression.ts';
 import { uiIcon } from './icon.ts';
 import { rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidTransformRuleEditor } from './UiRapidTransformRuleEditor.ts';
@@ -144,6 +144,19 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
 
   /**
+   * Parses an exclude rule, as the dataset's Clean does (with the schema's lists, see `cleanConditions`).
+   * @param  text - The rule's formula
+   * @return The expression
+   */
+  protected _condition(text: string): Expression {
+    const context = this.context;
+    const schema = context.systems.schema;   // optional
+
+    return new Expression(text, { environment: Expression.listsEnvironment(schema?.lists ?? NO_LISTS) });
+  }
+
+
+  /**
    * Checks the step: each setting must be a number, 0 or more (or empty, for 0), and each exclude
    * rule must be one that can be parsed (an empty one is dropped).
    * @return a CleanInfo result set
@@ -165,7 +178,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     for (const { text } of this._exclude) {
       const condition = text.trim();
       if (!condition) continue;
-      if (new Expression(condition).error) isOk = false;
+      if (this._condition(condition).error) isOk = false;
       clean.leaveOut.push(condition);
     }
     clean.cutByStretch = this._cutByStretch;
@@ -484,7 +497,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     // update
     $rows = $rows.merge($$rows).order();
 
-    const expressionOf = (d: { text: string }): Expression | null => d.text.trim() ? new Expression(d.text.trim()) : null;
+    const expressionOf = (d: { text: string }): Expression | null => d.text.trim() ? this._condition(d.text.trim()) : null;
 
     $rows.select('.transform-order')
       .text((d: { uuid: string }) => String(rules.findIndex(row => row.uuid === d.uuid)));

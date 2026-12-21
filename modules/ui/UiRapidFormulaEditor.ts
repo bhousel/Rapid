@@ -1,5 +1,5 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
-import { Expression } from '../lib/Expression.ts';
+import { Expression, NO_LISTS } from '../lib/Expression.ts';
 import { select } from 'd3-selection';
 import { uiHighlight, uiHighlightScroll } from './highlight.ts';
 import { uiIcon } from './icon.ts';
@@ -76,7 +76,7 @@ const COUNT_SLICE_MAX_MS = 12;
 /** A count starts once the formula hasn't changed for this long (ms): not on every key */
 const COUNT_WAIT_MS = 150;
 
-/** A name that a formula can use, as Source Data on the left lists it: `source`, `tags`, `candidate` */
+/** A name that a formula can use, as Source Data on the left lists it: `source`, `tags`, `candidate` (and `lists`, which every formula has) */
 export interface FormulaVariable {
   /** Its name in a formula */
   name: string;
@@ -717,8 +717,10 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       this.render();
     };
 
+    const variables = [...this._variables(), { name: 'lists', render: ($body: D3Selection) => this._renderLists($body) }];
+
     let $names: D3Selection = $parent.selectAll('.rule-name')
-      .data(this._variables(), (d: FormulaVariable) => d.name);
+      .data(variables, (d: FormulaVariable) => d.name);
 
     // exit
     $names.exit()
@@ -787,6 +789,74 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
 
 
   /**
+   * Renders what `lists` holds, in Source Data: the schema's lists of values (see
+   * `SchemaSystem.lists`), which every formula can read. Each shows its values, and a click on one
+   * puts it in the formula (`lists.path_highway_values`).
+   * @param $parent - Parent D3Selection that this content should render itself into
+   */
+  protected _renderLists($parent: D3Selection): void {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+    const schema = context.systems.schema;   // optional
+
+    const isLocked = !!this._options?.isLocked;
+    const lists = schema?.lists ?? NO_LISTS;
+    const names = Object.keys(lists).sort();
+    const valuesText = (name: string): string => `[${lists[name].map(value => JSON.stringify(value)).join(', ')}]`;
+
+    const $tree: D3Selection = $parent.selectAll('.rule-lists')
+      .data([0])
+      .join('div')
+      .attr('class', 'transform-tree rule-lists');
+
+    let $rows: D3Selection = $tree.selectAll('.tree-row')
+      .data(names, (d: string) => d);
+
+    // exit
+    $rows.exit()
+      .remove();
+
+    // enter
+    const $$rows: D3EnterSelection = $rows
+      .enter()
+      .append('div')
+      .attr('class', 'tree-row leaf');
+
+    const $$name: D3EnterSelection = $$rows
+      .append('div')
+      .attr('class', 'tree-name')
+      .on('click', (_e: PointerEvent, name: string) => {
+        if (!this._options?.isLocked) this._insert(Expression.listReference(name));
+      });
+
+    $$name
+      .append('span')
+      .attr('class', 'tree-toggle')
+      .call(uiIcon('#fas-caret-right'));
+
+    $$name
+      .append('span')
+      .attr('class', 'tree-key');
+
+    $$name
+      .append('span')
+      .attr('class', 'tree-value text');
+
+    // update
+    $rows = $rows.merge($$rows).order();
+
+    $rows
+      .classed('insertable', !isLocked)
+      .attr('title', isLocked ? null : l10n.t('rapid_dataset_settings.formula.help.insert_title'));
+    $rows.select('.tree-key')
+      .text((name: string) => name);
+    $rows.select('.tree-value')
+      .attr('title', valuesText)
+      .text(valuesText);
+  }
+
+
+  /**
    * Renders the formula in colors, under the textarea where it's written (see `Expression.tokens`).
    */
   protected _renderHighlight(): void {
@@ -843,6 +913,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
 
   /**
    * @return The names that the formula can use, as Source Data lists them, each with what it holds
+   *   (`lists` comes after them, in every editor)
    */
   protected abstract _variables(): FormulaVariable[];
 

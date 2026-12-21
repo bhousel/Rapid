@@ -132,6 +132,54 @@ describe('Expression', () => {
   });
 
 
+  describe('lists', () => {
+    const LISTS = { path_highway_values: ['path', 'footway'], 'odd-name': ['x'] };
+
+    it('reads the schema\'s lists from `lists`, the same for every feature', () => {
+      const environment = Rapid.Expression.environment({ lists: LISTS });
+      const expr = new Rapid.Expression('source.highway in lists.path_highway_values && "x" in lists["odd-name"]', { environment: environment });
+      assert.isNull(expr.error);
+      assert.deepEqual(expr.names, [], '`lists` isn\'t an unknown name');
+      assert.isTrue(expr.evaluate({ source: { highway: 'footway' } }));
+      assert.isFalse(expr.evaluate({ source: { highway: 'service' } }));
+    });
+
+    it('has `lists` in every environment it makes, empty if it isn\'t given any', () => {
+      const environment = Rapid.Expression.environment({});
+      const expr = new Rapid.Expression('size(lists) == 0', { environment: environment });
+      assert.isNull(expr.error);
+      assert.isTrue(expr.evaluate({}));
+    });
+
+    it('says to write a list of the schema\'s in `lists`', () => {
+      const environment = Rapid.Expression.environment({ lists: LISTS });
+      assert.match(new Rapid.Expression('source.highway in path_highway_values', { environment: environment }).error, /write lists\.path_highway_values$/);
+      assert.match(new Rapid.Expression('source.highway in odd', { environment: environment }).error, /write source\.odd$/, 'a name that isn\'t a list');
+    });
+
+    it('doesn\'t count `lists` as a map that a part reads', () => {
+      const environment = Rapid.Expression.environment({ lists: LISTS });
+      const expr = new Rapid.Expression('candidate.highway in lists.path_highway_values && same(tags.highway, candidate.highway)', { environment: environment, maps: ['source', 'tags', 'candidate'] });
+      assert.deepEqual(expr.conjuncts().map(part => [...part.reads]), [['candidate'], ['tags', 'candidate']]);
+    });
+
+    it('keeps one environment with only the lists for each object of lists', () => {
+      assert.strictEqual(Rapid.Expression.listsEnvironment(LISTS), Rapid.Expression.listsEnvironment(LISTS));
+      assert.notStrictEqual(Rapid.Expression.listsEnvironment(LISTS), Rapid.Expression.listsEnvironment({ ...LISTS }));
+    });
+
+    it('names a list by a path if CEL allows it, else in brackets', () => {
+      assert.strictEqual(Rapid.Expression.listReference('path_highway_values'), 'lists.path_highway_values');
+      assert.strictEqual(Rapid.Expression.listReference('odd-name'), 'lists["odd-name"]');
+    });
+
+    it('colors `lists` as a map', () => {
+      const kinds = Rapid.Expression.tokens('candidate.highway in lists.path_highway_values').filter(t => t.kind !== 'space').map(t => `${t.kind}:${t.text}`);
+      assert.includeMembers(kinds, ['map:candidate', 'map:lists', 'field:path_highway_values']);
+    });
+  });
+
+
   describe('several maps', () => {
     const MAPS = ['source', 'tags', 'candidate'];
 

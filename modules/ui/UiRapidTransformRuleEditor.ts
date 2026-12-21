@@ -1,4 +1,4 @@
-import { Expression } from '../lib/Expression.ts';
+import { Expression, NO_LISTS } from '../lib/Expression.ts';
 import { UiRapidFormulaEditor } from './UiRapidFormulaEditor.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 
@@ -145,13 +145,17 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
 
 
   /**
-   * Parses an f(x): a transform rule's by the dataset's mapping, and an exclude rule as the Clean step does.
+   * Parses an f(x): a transform rule's by the dataset's mapping, and an exclude rule as the Clean
+   * step does (with the schema's lists, see `cleanConditions`).
    * @param  value - The f(x)
    * @return The expression
    */
   protected _parse(value: string): Expression {
+    const context = this.context;
+    const schema = context.systems.schema;   // optional
+
     const dict = this._options?.dict;
-    return dict ? dict.expression(value) : new Expression(value);
+    return dict ? dict.expression(value) : new Expression(value, { environment: Expression.listsEnvironment(schema?.lists ?? NO_LISTS) });
   }
 
 
@@ -180,7 +184,7 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
       const parts = expr.conjuncts().map(part => {
         let holds = false;
         try {
-          holds = new Expression(part.text).evaluate(values) === true;
+          holds = this._parse(part.text).evaluate(values) === true;
         } catch {
           holds = false;   // (it fails for this feature)
         }

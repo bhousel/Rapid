@@ -153,8 +153,8 @@ export interface ConflationRule {
    * the same thing. `tags` is the source's tags (after the data mapping), `source` its source fields,
    * and `candidate` the candidate's tags. It gives `true` or `false`:
    * `same(tags.highway, candidate.highway) && sameKind(tags, candidate)`.
-   * - A tag the feature doesn't have is `null`, and the schema's lists are constants of their names
-   *   (`candidate.highway in path_highway_values`).
+   * - A tag the feature doesn't have is `null`, and the schema's lists are in the map `lists`
+   *   (`candidate.highway in lists.path_highway_values`).
    * - `same(a, b)`: both values are there, and the same. A list (`9;11;13`) is the same as any of
    *   its items: an address `11` is the same as a building's `9;11;13`.
    * - `sameKind(tags, candidate)`: the candidate is the same kind of thing as the source, by the presets
@@ -737,7 +737,7 @@ export class ConflationSystem extends AbstractSystem {
   protected _tests: WeakMap<ConflationRule, RuleTest>;
   /** Each candidate's side of a rule: its tags, and the way to find what kind of thing it is (see `_candidateSide`) */
   protected _candidateSides: WeakMap<OsmEntity, Record<string | symbol, unknown>>;
-  /** The environment that conditions are parsed in, with the schema's lists as constants (made when it's needed) */
+  /** The environment that conditions are parsed in, with the schema's lists (made when it's needed) */
   protected _environment: ExpressionEnvironment | null;
   /**
    * What kind of thing each source feature is (see `_sourceKind`), for the features that were asked.
@@ -1469,9 +1469,9 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * The environment that rules' conditions are parsed in: with the schema's lists as constants
-   * (`candidate.highway in path_highway_values`), and `sameKind()`. Without a schema there's no list,
-   * and a condition that names one holds for nothing.
+   * The environment that rules' conditions are parsed in: with the schema's lists
+   * (`candidate.highway in lists.path_highway_values`, see `SchemaSystem.lists`), and `sameKind()`.
+   * Without a schema there's no list, and a condition that names one holds for nothing.
    * @return The environment (made when it's first needed, and again after `invalidate`)
    */
   public get environment(): ExpressionEnvironment {
@@ -1479,12 +1479,7 @@ export class ConflationSystem extends AbstractSystem {
     const schema = context.systems.schema;   // optional
 
     if (!this._environment) {
-      const constants = new Map<string, string | string[]>();
-      for (const [variableID, variable] of schema?.getScope('osm').variables ?? []) {
-        const value = variable.value;
-        constants.set(variableID, Array.isArray(value) ? value.map(String) : String(value));
-      }
-      this._environment = Expression.environment({ constants: constants, sameKind: sameKindOf });
+      this._environment = Expression.environment({ lists: schema?.lists ?? {}, sameKind: sameKindOf });
     }
     return this._environment;
   }

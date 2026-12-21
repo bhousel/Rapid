@@ -267,8 +267,20 @@ See "A side's condition is CEL" in `conflation-system.md`.
 - **A field or tag the feature doesn't have is `null`**, in both: `tunnel == null`, `foot != "no"`.
   (In step 1 it was an error.) The Transform step still says "this feature has no `footway`" where a
   row gives nothing because of one.
-- **The schema's lists are constants** in conflation's environment (`Expression.environment({
-  constants })`), made again when the schema changes.
+- **The schema's lists are in a map of their own, `lists`** (since Dec 21; before that they were
+  constants of their names, `path_highway_values`, in conflation's environment only), in every
+  formula: `candidate.highway in lists.path_highway_values`. `SchemaSystem.lists` gives the `osm`
+  scope's variables that are lists, one object until the schema changes, and `Expression.environment`
+  registers it as the constant `lists` (empty without a schema). The name says where a list comes
+  from, and Source Data shows `lists` beside `source`, `tags` and `candidate`, with each list's
+  values, so they can be found (they're the same for every feature). Formula Help describes `lists`
+  as a whole, not each list. `lists` isn't one of the maps that a part of a rule reads
+  (`conjuncts()`), so `candidate.highway in lists.path_highway_values` is still checked once for
+  each candidate. Where it's parsed: conflation's environment, the data mapping's (made again when
+  the lists change), and an environment with only the lists for the Clean step's rules
+  (`Expression.listsEnvironment`), which the tile worker gets with them (`VTPrepareOptions.lists`).
+  A list written by itself is an error that says to write `lists.path_highway_values`. More hooks
+  into the schema may come later (a `matchPreset()`, Bryan, Dec 21).
 - **Conditions of before are read as CEL** (`PropMatcher.conditionsToCEL`), checked against
   `PropMatcher` itself on 400 random sets of tags for 27 kinds of condition. Two things differ in
   form, not in what they say: a regular expression ignored case, so it's compared in lower case
@@ -574,7 +586,8 @@ isn't a rule at all:
   conditions already (`PropMatcher`, on the transformed tags), and they become CEL too (Bryan,
   Dec 10: "anything we can do to simplify"): `highway=var(path_highway_values) & foot!=no` would be
   `highway in path_highway_values && foot != "no"`, with the rulesets' lists of values given to CEL
-  as constants (`registerConstant`).
+  as constants (`registerConstant`). (Since Dec 21 they're in the map `lists`:
+  `lists.path_highway_values`, see step 3.)
 - **Already in OSM** (need 8): decided against using the OSM ID that Overture gives (Bryan,
   Dec 10). Conflation keeps matching every feature against live OSM by its shape, as it does for any
   dataset, because:

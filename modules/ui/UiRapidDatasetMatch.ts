@@ -1,5 +1,5 @@
 import { conflationDefaults, RULE_MAPS } from '../core/ConflationSystem.ts';
-import { Expression } from '../lib/Expression.ts';
+import { Expression, NO_LISTS } from '../lib/Expression.ts';
 import { UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidMatchRuleEditor } from './UiRapidMatchRuleEditor.ts';
 import { UiRapidRulesTable } from './UiRapidRulesTable.ts';
@@ -288,13 +288,14 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
   /**
    * Returns the environment that rules' conditions are parsed in: the conflation system's, which
    * knows the schema's lists and `sameKind()` (see `ConflationSystem.environment`).
-   * @return The environment, or one without those if there's no conflation system (in tests)
+   * @return The environment, or one with the schema's lists and a `sameKind()` that's always true if there's no conflation system (in tests)
    */
   protected _environment(): ExpressionEnvironment {
     const context = this.context;
     const conflation = context.systems.conflation;   // optional
+    const schema = context.systems.schema;           // optional
 
-    return conflation?.environment ?? Expression.environment({ sameKind: () => true });
+    return conflation?.environment ?? Expression.environment({ lists: schema?.lists ?? NO_LISTS, sameKind: () => true });
   }
 
 

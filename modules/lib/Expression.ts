@@ -19,10 +19,10 @@ export interface ExpressionFunctions {
    */
   lookup?: (table: TableID, value: unknown) => Record<string, string> | undefined;
   /**
-   * Named values that an expression can use, like the lists of the schema's rulesets
-   * (`candidate.highway in path_highway_values`). A list is a list of strings.
+   * The schema's lists of values, by their names (see `SchemaSystem.lists`): an expression reads
+   * them from the map `lists`, as `candidate.highway in lists.path_highway_values`.
    */
-  constants?: Map<string, string | string[]>;
+  lists?: Record<string, string[]>;
   /**
    * Returns `true` if two features are the same kind of thing: what `sameKind(tags, candidate)`
    * gives, in a conflation rule (see `ConflationSystem`). It's handed the two maps of tags.
@@ -107,6 +107,18 @@ ENVIRONMENT.registerFunction('same(dyn, dyn): bool', (a: unknown, b: unknown) =>
 // Every map of values (see `ExpressionMap`)
 const MAPS = new Set<string>(['source', 'tags', 'candidate']);
 
+// The map of the schema's lists of values (see `ExpressionFunctions.lists`): the same for every feature
+const LISTS = 'lists';
+
+/** No lists, for an environment where there's no schema (one object, so what's made from it can be kept) */
+export const NO_LISTS: Record<string, string[]> = Object.freeze({}) as Record<string, string[]>;
+
+// The lists of each environment made with `Expression.environment`, so an error can say where a list is
+const ENVIRONMENT_LISTS = new WeakMap<ExpressionEnvironment, Record<string, string[]>>();
+
+// An environment with only the schema's lists, by the lists (see `Expression.listsEnvironment`)
+const LISTS_ENVIRONMENTS = new WeakMap<Record<string, string[]>, ExpressionEnvironment>();
+
 // CEL's reserved words: a key in a path can't be one (`source.in`), so it's written in brackets (`source["in"]`)
 const RESERVED = new Set<string>([
   'as', 'break', 'const', 'continue', 'else', 'false', 'for', 'function', 'if', 'import', 'in',
@@ -142,6 +154,10 @@ const NO_VALUES: Record<string, unknown> = Object.freeze({}) as Record<string, u
  * read as JSON, so a path can go into it (`source.names.primary`). A value that the feature doesn't
  * have is `null`, and `has(source.WIDTH)` is true only for a value that's there and isn't `null`. A name by itself that isn't a map, a constant or a variable that the expression
  * makes (`SURFACE`) is an error.
+ *
+ * The schema's lists of values are in the map `lists`, the same for every feature:
+ * `candidate.highway in lists.path_highway_values`. It's there in an environment made with
+ * `Expression.environment` (or `Expression.listsEnvironment`).
  *
  * `lookup("road_types", source.road_type)` gives the tags of a lookup table for a value (see
  * `RapidLookupTable`), and `lookup("road_types", source.road_type, {"highway": "road"})` gives
@@ -239,11 +255,13 @@ export class Expression {
       return;
     }
 
-    // A name by itself that stands for nothing: a key not in quotes, or a field written as it was before (Dec 2026)
+    // A name by itself that stands for nothing: a key not in quotes, a list without `lists.`, or a field written as it was before (Dec 2026)
     const name = this.names[0];
     if (name !== undefined) {
       if (this.unquotedKeys.includes(name)) {
         this.error = `Unknown name ${name}: write the key in quotes, {"${name}": …}`;
+      } else if (Object.hasOwn(ENVIRONMENT_LISTS.get(environment) ?? {}, name)) {
+        this.error = `Unknown name ${name}: write ${Expression.listReference(name)}`;
       } else {
         this.error = `Unknown name ${name}: write ${this.maps.map(map => Expression.fieldReference(name, map)).join(' or ')}`;
       }
@@ -334,7 +352,8 @@ export class Expression {
 
   /**
    * Returns an environment to parse expressions in, with the functions that come from outside
-   * them: those that need Rapid's data, like the lookup tables.
+   * them: those that need Rapid's data, like the lookup tables. It always has `lists`, the
+   * schema's lists of values (empty if they aren't given).
    * @param  functions - The outside functions
    * @return The environment
    */
@@ -351,15 +370,38 @@ export class Expression {
     if (sameKind) {
       environment.registerFunction('sameKind(map, map): bool', (source: unknown, candidate: unknown) => sameKind(source, candidate));
     }
-    for (const [name, value] of functions.constants ?? []) {
-      if (!Expression.isIdentifier(name) || MAPS.has(name)) continue;
-      if (Array.isArray(value)) {
-        environment.registerConstant(name, 'list<string>', value);
-      } else {
-        environment.registerConstant(name, 'string', value);
-      }
+    const lists = functions.lists ?? {};
+    environment.registerConstant(LISTS, 'map<string, list<string>>', lists);
+    ENVIRONMENT_LISTS.set(environment, lists);
+    return environment;
+  }
+
+
+  /**
+   * Returns an environment to parse expressions in that has only the schema's lists (`lists`), for
+   * the formulas that need nothing else from Rapid, like the Clean step's exclude rules. There's one
+   * for each object of lists (see `SchemaSystem.lists`, which makes a new one when they change).
+   * @param  lists - The schema's lists of values, by their names
+   * @return The environment
+   */
+  public static listsEnvironment(lists: Record<string, string[]>): ExpressionEnvironment {
+    let environment = LISTS_ENVIRONMENTS.get(lists);
+    if (!environment) {
+      environment = Expression.environment({ lists: lists });
+      LISTS_ENVIRONMENTS.set(lists, environment);
     }
     return environment;
+  }
+
+
+  /**
+   * Returns how an expression reads one of the schema's lists: as a key in a path of `lists` if CEL
+   * allows the name, else in brackets.
+   * @param  name - The list's name
+   * @return The expression that gives the list, like `lists.path_highway_values`
+   */
+  public static listReference(name: string): string {
+    return Expression.isIdentifier(name) ? `${LISTS}.${name}` : `${LISTS}[${JSON.stringify(name)}]`;
   }
 
 
@@ -435,7 +477,7 @@ export class Expression {
           token.kind = 'constant';
         } else if (token.text === 'in') {
           token.kind = 'keyword';
-        } else if (MAPS.has(token.text)) {
+        } else if (MAPS.has(token.text) || token.text === LISTS) {
           token.kind = 'map';
         }
 

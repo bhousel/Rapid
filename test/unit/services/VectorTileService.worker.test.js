@@ -95,6 +95,15 @@ describe('VectorTileService.worker listeners', () => {
       assert.deepEqual(excluded.map(p => p.parts.length), [0, 0]);
       assert.strictEqual(excluded[0].excluded.confidence, '0.5');
     });
+
+    it('gives the conditions the schema\'s lists', () => {
+      const point = { type: 'Point', coordinates: at(0.5, 0.5) };
+      const results = [result({ id: 'a', class: 'footway' }, point, 'segment'), result({ id: 'b', class: 'motorway' }, point, 'segment')];
+      const excluded = lists => WORKER.prepareVTFeatures(results, xyz, { leaveOut: ['source.class in lists.path_highway_values'], lists: lists })
+        .filter(p => p.excluded).map(p => p.stableID);
+      assert.deepEqual(excluded({ path_highway_values: ['footway'] }), ['a']);
+      assert.deepEqual(excluded({ path_highway_values: ['motorway'] }), ['b'], 'other lists, parsed again');
+    });
   });
 
 

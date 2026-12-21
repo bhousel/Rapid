@@ -133,6 +133,21 @@ describe('RapidDataDictionary', () => {
   });
 
 
+  describe('lists', () => {
+    it('reads the schema\'s lists, as `lists`, and parses its rows again when they change', () => {
+      const ctx = new Rapid.MockContext();
+      ctx.systems.schema = { lists: { path_highway_values: ['path', 'footway'] } };
+      const dict = new Rapid.RapidDataDictionary(ctx);
+      dict.transforms = [{ order: 0, value: 'source.highway in lists.path_highway_values ? {"foot": "designated"} : {}' }];
+      assert.deepEqual(dict.applyTransforms({ highway: 'footway' }), { foot: 'designated' });
+      assert.deepEqual(dict.applyTransforms({ highway: 'service' }), {});
+
+      ctx.systems.schema = { lists: { path_highway_values: ['service'] } };
+      assert.deepEqual(dict.applyTransforms({ highway: 'service' }), { foot: 'designated' });
+    });
+  });
+
+
   describe('lookup tables', () => {
     const roadTypes = new Rapid.RapidLookupTable('road_types', [
       ['3', { highway: 'footway', footway: 'sidewalk', surface: 'paved' }],

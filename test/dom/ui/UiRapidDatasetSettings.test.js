@@ -74,10 +74,10 @@ describe('UiRapidDatasetSettings', () => {
         candidate: { geometry: 'line', props: [{ key: 'foot', op: '!=', value: 'no' }] },
         sameKeys: ['highway'], samePreset: true, sameDist: 3
       }];
-      context.systems.conflation = { environment: Rapid.Expression.environment({ constants: new Map([['path_highway_values', ['path', 'footway']]]) }) };
+      context.systems.conflation = { environment: Rapid.Expression.environment({ lists: { path_highway_values: ['path', 'footway'] } }) };
       try {
         const Match = step(Rapid.UiRapidDatasetMatch, ds);
-        const formula = 'tags.highway in path_highway_values && tags.tunnel == null && candidate.foot != "no" && same(tags.highway, candidate.highway) && sameKind(tags, candidate)';
+        const formula = 'tags.highway in lists.path_highway_values && tags.tunnel == null && candidate.foot != "no" && same(tags.highway, candidate.highway) && sameKind(tags, candidate)';
         assert.strictEqual(Match.RulesTable.rows[0].formula, formula);
         assert.deepEqual(Match.check().rules, [{ source: ANY_LINE, candidate: ANY_LINE, formula: formula, sameDist: 3 }]);
       } finally {
@@ -217,9 +217,9 @@ describe('UiRapidDatasetSettings', () => {
           $container.call(Match.render);
           $container.select('.rule-row .transform-fx').node().dispatchEvent(new Event('click'));
 
-          // Source Data has `source`, the feature's fields (closed), `tags` and `candidate` (open)
-          assert.deepEqual($modals.selectAll('.rule-name-key').nodes().map(node => node.textContent), ['source', 'tags', 'candidate']);
-          assert.deepEqual($modals.selectAll('.rule-name-head').nodes().map(node => node.classList.contains('open')), [false, true, true]);
+          // Source Data has `source`, the feature's fields (closed), `tags` and `candidate` (open), and the schema's `lists` (closed)
+          assert.deepEqual($modals.selectAll('.rule-name-key').nodes().map(node => node.textContent), ['source', 'tags', 'candidate', 'lists']);
+          assert.deepEqual($modals.selectAll('.rule-name-head').nodes().map(node => node.classList.contains('open')), [false, true, true, false]);
           assert.deepEqual($modals.selectAll('.rule-fields .tree-key').nodes().map(node => node.textContent), ['highway'], 'the fields are there, closed');
 
           // The source's tags are the feature's after the data mapping; the candidate's are typed
@@ -833,6 +833,35 @@ describe('UiRapidDatasetSettings', () => {
       });
     });
 
+    it('shows the schema\'s lists in Source Data, which the rule can read as `lists`', () => {
+      const ds = dataset();
+      ds.dictionary.transforms = [];
+      context.systems.schema = { lists: { path_highway_values: ['path', 'footway'], minor_highway_values: ['service'] } };
+      try {
+        withFeatures([{ highway: 'footway' }], () => {
+          const Transform = rendered(ds);
+          click($container, '.transform-add-more');
+          const $lists = $modals.selectAll('.rule-name').filter(d => d.name === 'lists');
+          assert.isTrue($lists.select('.rule-name-body').classed('hide'), 'closed at first');
+          click($lists, '.rule-name-summary');
+          assert.deepEqual(texts($lists, '.rule-lists .tree-key'), ['minor_highway_values', 'path_highway_values']);
+          assert.deepEqual(texts($lists, '.rule-lists .tree-value'), ['["service"]', '["path", "footway"]']);
+
+          // A click on one puts it in the formula, which reads it
+          const textarea = $modals.select('.rule-expression').node();
+          textarea.value = '{"foot": source.highway in  ? "designated" : "no"}';
+          textarea.setSelectionRange(27, 27);
+          click($lists.selectAll('.rule-lists .tree-row').filter(d => d === 'path_highway_values'), '.tree-name');
+          assert.strictEqual(textarea.value, '{"foot": source.highway in lists.path_highway_values ? "designated" : "no"}');
+          assert.isTrue($modals.select('.rule-error').classed('hide'));
+          assert.match($modals.select('.rule-result').text(), /"foot": "designated"/);
+          Transform.RuleEditor.close();
+        });
+      } finally {
+        delete context.systems.schema;
+      }
+    });
+
     it('writes a rule\'s f(x) in an editor of its own, which shows what it gives as it\'s written', () => {
       const ds = dataset();
       ds.dictionary.transforms = [];
@@ -847,8 +876,8 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual(texts($modals, '.rule-fields .tree-value'), ['"paved"', '"Main St"']);
         assert.isTrue($modals.select('.rule-fields .sources-tree').classed('no-counts'), 'without the counts');
 
-        // Source Data has the names the rule can use: here only `source`, which holds the fields, and is open
-        assert.deepEqual(texts($modals, '.rule-name-key'), ['source']);
+        // Source Data has the names the rule can use: here `source`, which holds the fields, and is open, and the schema's `lists`
+        assert.deepEqual(texts($modals, '.rule-name-key'), ['source', 'lists']);
         assert.isTrue($modals.select('.rule-name-head').classed('open'));
         assert.strictEqual($modals.select('.rule-name-summary').text(), '{');
         click($modals, '.rule-name-head .tree-toggle');

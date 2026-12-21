@@ -589,7 +589,7 @@ export class PropMatcher {
    * highway=footway,path & foot!=no & !tunnel
    * tags.highway in ["footway", "path"] && tags.foot != "no" && tags.tunnel == null
    * ```
-   * - A list of the schema's (`var(path_highway_values)`) is a constant of the same name.
+   * - A list of the schema's (`var(path_highway_values)`) is read from `lists` (`lists.path_highway_values`).
    * - A regular expression on a value ignores case, as here, by comparing in lower case (unless the
    *   pattern has an escape, which lower case could change: then case counts).
    * - A comparison of numbers reads the value as a number: `double(tags.width) > 2`.
@@ -642,7 +642,7 @@ export class PropMatcher {
           const names = (typeof value === 'string') ? value.match(/^var\((.+)\)$/)?.[1] : undefined;
           if (names) {
             const lists = names.split(',').map(s => s.trim()).filter(Boolean);
-            test = lists.map(list => `${r} in ${list}`).join(' || ');
+            test = lists.map(list => `${r} in ${Expression.listReference(list)}`).join(' || ');
             if (lists.length > 1) test = `(${test})`;
           } else {
             const values = Array.isArray(value) ? value : (value === undefined ? [] : [value]);

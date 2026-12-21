@@ -1,6 +1,6 @@
 // Cleaning a dataset's features as they're loaded: what the Clean step of the data flow does.
 // See "Clean" in `design/dataset-flow.md`.
-import { Expression } from '../lib/Expression.ts';
+import { Expression, NO_LISTS } from '../lib/Expression.ts';
 import { geoLatToMeters, geoLonToMeters, geoSphericalDistance } from '@rapid-sdk/math';
 
 import type { Vec2 } from '@rapid-sdk/math';
@@ -283,10 +283,12 @@ export function cleanPieceID(id: string, range: [number, number]): string {
 /**
  * Parses the conditions that leave features out (see `CleanSettings.leaveOut`).
  * @param texts - The conditions, in CEL
+ * @param lists - The schema's lists of values, which the conditions read as `lists.path_highway_values` (see `SchemaSystem.lists`)
  * @return The conditions that can be parsed (one that can't leaves nothing out)
  */
-export function cleanConditions(texts: string[]): Expression[] {
-  return texts.map(text => new Expression(text)).filter(expr => !expr.error);
+export function cleanConditions(texts: string[], lists: Record<string, string[]> = NO_LISTS): Expression[] {
+  const environment = Expression.listsEnvironment(lists);
+  return texts.map(text => new Expression(text, { environment: environment })).filter(expr => !expr.error);
 }
 
 

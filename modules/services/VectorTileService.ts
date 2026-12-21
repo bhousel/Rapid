@@ -677,7 +677,9 @@ export class VectorTileService extends AbstractSystem {
    * @return the fetch promise, or `undefined` if the tile is loaded or loading
    */
   protected _loadTileAsync(source: VTSource, tile: Tile): Promise<void> | undefined {
-    const network = this.context.systems.network!;
+    const context = this.context;
+    const network = context.systems.network!;
+    const schema = context.systems.schema;   // optional
 
     const tileID = tile.id;
     if (source.loaded.has(tileID)) return;
@@ -687,6 +689,9 @@ export class VectorTileService extends AbstractSystem {
 
     const [x, y, z] = tile.xyz;
     const prepare: VTPrepareOptions = { idField: source.idField, skipLayers: this._skipLayers(source), leaveOut: source.leaveOut };
+    if (source.leaveOut.length && schema) {
+      prepare.lists = schema.lists;   // (what the conditions can read)
+    }
 
     let request: Promise<VTPreparedFeature[]>;
     if (source.isPMTiles) {

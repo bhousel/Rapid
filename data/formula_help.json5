@@ -23,7 +23,8 @@
         { "rapid": "formula_match", "steps": ["match"], "insert": "" },
         { "rapid": "source", "insert": "source" },
         { "rapid": "tags", "steps": ["match"], "insert": "tags" },
-        { "rapid": "candidate", "steps": ["match"], "insert": "candidate" }
+        { "rapid": "candidate", "steps": ["match"], "insert": "candidate" },
+        { "rapid": "lists", "insert": "lists" }
       ]
     },
     {

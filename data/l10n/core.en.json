@@ -1836,9 +1836,9 @@
           },
           "formula_match": {
             "title": "Formula",
-            "description": "A matching rule's formula says whether the two features can be the same thing: a formula that gives `true` or `false`. With no formula, any tags will do. The schema's lists of values can be named, like `path_highway_values`.",
+            "description": "A matching rule's formula says whether the two features can be the same thing: a formula that gives `true` or `false`. With no formula, any tags will do.",
             "signatures": "`condition -> bool`",
-            "examples": "`tags.highway == \"footway\" && candidate.foot != \"no\"`\n`candidate.highway in path_highway_values`"
+            "examples": "`tags.highway == \"footway\" && candidate.foot != \"no\"`\n`candidate.highway in lists.path_highway_values`"
           },
           "source": {
             "title": "`source`",
@@ -1857,6 +1857,12 @@
             "description": "The tags of the match candidate: the feature already on the map that the source is compared with. A tag the feature doesn't have is `null`.",
             "signatures": "`candidate.KEY`\n`candidate[\"KEY\"]`",
             "examples": "`candidate.foot != \"no\"`"
+          },
+          "lists": {
+            "title": "`lists`",
+            "description": "Lists of values that the schema system loads, from the variables of Rapid's rulesets (`osm_rulesets.json5`), such as the `highway` values of paths and footways. Rapid's validators use the same lists. They're the same for every feature, and every formula can read them. Source Data shows each list, with its values.",
+            "signatures": "`lists.NAME`\n`value in lists.NAME`",
+            "examples": "`candidate.highway in lists.path_highway_values`\n`!(tags.building in lists.private_building_values)`"
           },
           "has": {
             "title": "`has()`",

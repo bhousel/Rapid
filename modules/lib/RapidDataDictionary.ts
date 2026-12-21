@@ -1,4 +1,4 @@
-import { Expression } from './Expression.ts';
+import { Expression, NO_LISTS } from './Expression.ts';
 import { TreeStore } from '../lib/TreeStore.ts';
 
 import type { Context } from '../Context.ts';
@@ -64,8 +64,10 @@ export class RapidDataDictionary {
 
   /** The rows' expressions, parsed, by their text */
   protected _parsed: Map<string, Expression>;
-  /** The environment that the rows' expressions are parsed in, with `lookup()` */
-  protected _environment: ExpressionEnvironment;
+  /** The environment that the rows' expressions are parsed in, with `lookup()` and the schema's lists (see `_currentEnvironment`) */
+  protected _environment: ExpressionEnvironment | null;
+  /** The schema's lists that `_environment` has */
+  protected _lists: Record<string, string[]> | null;
 
 
   /**
@@ -77,9 +79,8 @@ export class RapidDataDictionary {
     this.idField = undefined;
     this.tableOverrides = null;
     this._parsed = new Map<string, Expression>();
-    this._environment = Expression.environment({
-      lookup: (tableID: TableID, value: unknown) => this._lookup(tableID, value)
-    });
+    this._environment = null;
+    this._lists = null;
   }
 
 
@@ -184,12 +185,36 @@ export class RapidDataDictionary {
    * @return The parsed expression
    */
   public expression(text: string): Expression {
+    const environment = this._currentEnvironment();
     let expr = this._parsed.get(text);
     if (!expr) {
-      expr = new Expression(text, { environment: this._environment });
+      expr = new Expression(text, { environment: environment });
       this._parsed.set(text, expr);
     }
     return expr;
+  }
+
+
+  /**
+   * Returns the environment that the rows' expressions are parsed in, with `lookup()` and the
+   * schema's lists. It's made again when the lists change (the schema loaded, or changed), and
+   * the expressions are parsed again in it.
+   * @return The environment
+   */
+  protected _currentEnvironment(): ExpressionEnvironment {
+    const context = this.context;
+    const schema = context.systems.schema;   // optional
+
+    const lists = schema?.lists ?? NO_LISTS;
+    if (!this._environment || lists !== this._lists) {
+      this._lists = lists;
+      this._environment = Expression.environment({
+        lists: lists,
+        lookup: (tableID: TableID, value: unknown) => this._lookup(tableID, value)
+      });
+      this._parsed.clear();
+    }
+    return this._environment;
   }
 
 

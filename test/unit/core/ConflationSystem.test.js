@@ -320,9 +320,11 @@ describe('ConflationSystem', () => {
         conflation.invalidate();
         return conflation.getResult(ds, a).status;
       };
-      assert.strictEqual(status('candidate.highway in path_highway_values && candidate.foot != "no"'), 'matched');
-      assert.strictEqual(status('candidate.highway in path_highway_values && candidate.tunnel == null'), 'matched', 'a tag that isn\'t there is null');
-      assert.strictEqual(status('candidate.highway in major_highway_values'), 'unmatched');
+      assert.strictEqual(status('candidate.highway in lists.path_highway_values && candidate.foot != "no"'), 'matched');
+      assert.strictEqual(status('candidate.highway in lists["path_highway_values"]'), 'matched', 'in brackets too');
+      assert.strictEqual(status('candidate.highway in lists.path_highway_values && candidate.tunnel == null'), 'matched', 'a tag that isn\'t there is null');
+      assert.strictEqual(status('candidate.highway in lists.major_highway_values'), 'unmatched');
+      assert.strictEqual(status('candidate.highway in path_highway_values'), 'unmatched', 'a list by itself is an unknown name: it\'s in `lists`');
       assert.strictEqual(status('double(candidate.width) > 2.0'), 'unmatched', 'fails: there\'s no width');
       assert.strictEqual(status('candidate.highway'), 'unmatched', 'not true: a string');
       assert.strictEqual(status('candidate.highway ='), 'unmatched', 'can\'t be parsed');
@@ -345,7 +347,7 @@ describe('ConflationSystem', () => {
       assert.strictEqual(status('tags.footway == candidate.crossing'), 'matched', 'two tags that aren\'t there are both null');
       assert.strictEqual(status('tags.highway == "path" || same(tags.surface, candidate.surface)'), 'matched');
       assert.strictEqual(status('same(source.SURFACE, candidate.surface) && tags.SURFACE == null'), 'matched', 'the source\'s fields, before the Transform step');
-      assert.strictEqual(status('candidate.highway in major_highway_values'), 'unmatched', 'the schema\'s lists');
+      assert.strictEqual(status('candidate.highway in lists.major_highway_values'), 'unmatched', 'the schema\'s lists');
       assert.strictEqual(status('tags.highway =='), 'unmatched', 'can\'t be parsed');
       assert.strictEqual(status('highway == "footway"'), 'unmatched', 'a name by itself is nothing');
       assert.strictEqual(status('tags.highway == "footway" && !(candidate.highway == "cycleway")'), 'matched', 'a part in brackets');
@@ -362,7 +364,7 @@ describe('ConflationSystem', () => {
         candidate: { geometry: 'line', props: [{ key: 'foot', op: '!=', value: 'no' }, { key: 'highway', op: 'in', value: ['footway', 'path'] }] },
         sameKeys: ['highway', 'addr:street'],
         samePreset: true
-      }), 'tags.highway in path_highway_values && tags["addr:street"] != null && tags["addr:street"] != "no" && ' +
+      }), 'tags.highway in lists.path_highway_values && tags["addr:street"] != null && tags["addr:street"] != "no" && ' +
         'candidate.foot != "no" && candidate.highway in ["footway", "path"] && ' +
         'same(tags.highway, candidate.highway) && same(tags["addr:street"], candidate["addr:street"]) && sameKind(tags, candidate)');
       assert.strictEqual(read({}), '');

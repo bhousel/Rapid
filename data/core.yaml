@@ -1510,11 +1510,11 @@ en:
             `{"COST": null}`
         formula_match:
           title: Formula
-          description: "A matching rule's formula says whether the two features can be the same thing: a formula that gives `true` or `false`. With no formula, any tags will do. The schema's lists of values can be named, like `path_highway_values`."
+          description: "A matching rule's formula says whether the two features can be the same thing: a formula that gives `true` or `false`. With no formula, any tags will do."
           signatures: "`condition -> bool`"
           examples: |-
             `tags.highway == "footway" && candidate.foot != "no"`
-            `candidate.highway in path_highway_values`
+            `candidate.highway in lists.path_highway_values`
         source:
           title: "`source`"
           description: "The feature's source fields, as its data has them (before the Transform step). A field the feature doesn't have is `null`. A field with characters other than letters, digits and `_` in its name is written in brackets. A field that holds JSON text is read as JSON."
@@ -1541,6 +1541,15 @@ en:
             `candidate.KEY`
             `candidate["KEY"]`
           examples: "`candidate.foot != \"no\"`"
+        lists:
+          title: "`lists`"
+          description: "Lists of values that the schema system loads, from the variables of Rapid's rulesets (`osm_rulesets.json5`), such as the `highway` values of paths and footways. Rapid's validators use the same lists. They're the same for every feature, and every formula can read them. Source Data shows each list, with its values."
+          signatures: |-
+            `lists.NAME`
+            `value in lists.NAME`
+          examples: |-
+            `candidate.highway in lists.path_highway_values`
+            `!(tags.building in lists.private_building_values)`
         has:
           title: "`has()`"
           description: "Whether a field (or a tag) has a value: it's there, and isn't `null`. A function can't take `null`, so `has()` guards a field that some features don't have, and the rule still gives its other tags. (Both sides of `? :` must give the same type, unless one is `dyn()`.)"

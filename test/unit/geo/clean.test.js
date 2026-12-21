@@ -46,6 +46,14 @@ describe('cleanLeavesOut', () => {
     assert.isFalse(Rapid.cleanLeavesOut(conditions, {}), 'a condition that fails doesn\'t leave it out');
     assert.isFalse(Rapid.cleanLeavesOut([], { confidence: 0 }));
   });
+
+  it('can read the schema\'s lists, as `lists`', () => {
+    const conditions = Rapid.cleanConditions(['source.class in lists.path_highway_values'], { path_highway_values: ['footway'] });
+    assert.lengthOf(conditions, 1);
+    assert.isTrue(Rapid.cleanLeavesOut(conditions, { class: 'footway' }));
+    assert.isFalse(Rapid.cleanLeavesOut(conditions, { class: 'motorway' }));
+    assert.lengthOf(Rapid.cleanConditions(['source.class in path_highway_values'], { path_highway_values: ['footway'] }), 0, 'a list by itself is an unknown name');
+  });
 });
 
 

@@ -19,6 +19,8 @@ export interface VTPrepareOptions {
   skipLayers?: string[];
   /** Conditions on a feature's properties, in CEL: a feature for which any is true is left out (the dataset's Clean, see `CleanSettings.leaveOut`) */
   leaveOut?: string[];
+  /** The schema's lists of values, which the conditions can read (`lists.path_highway_values`, see `SchemaSystem.lists`) */
+  lists?: Record<string, string[]>;
 }
 
 /** One feature of a tile, prepared for `VectorTileService._processVTResults` */
@@ -57,20 +59,21 @@ export interface VTFetchOptions {
 }
 
 
-// The conditions that leave features out, parsed, by their text (see `VTPrepareOptions.leaveOut`)
+// The conditions that leave features out, parsed, by their text and the lists they can read (see `VTPrepareOptions.leaveOut`)
 const conditionsCache = new Map<string, Expression[]>();
 
 /**
  * Returns the conditions that leave features out, parsed once for each set of them.
  * @param  texts - The conditions, in CEL
+ * @param  lists - The schema's lists of values, which they can read
  * @return The conditions that can be parsed
  */
-function leaveOutConditions(texts: string[]): Expression[] {
+function leaveOutConditions(texts: string[], lists: Record<string, string[]> | undefined): Expression[] {
   if (!texts.length) return [];
-  const key = JSON.stringify(texts);
+  const key = JSON.stringify([texts, lists ?? {}]);
   let conditions = conditionsCache.get(key);
   if (!conditions) {
-    conditions = cleanConditions(texts);
+    conditions = cleanConditions(texts, lists);
     conditionsCache.set(key, conditions);
   }
   return conditions;
@@ -128,7 +131,7 @@ function geometryExtent(geometry: GeoJSON.Geometry): Extent {
 export function prepareVTFeatures(results: MVTFeatureResult[], tileXYZ: [number, number, number], options: VTPrepareOptions = {}): VTPreparedFeature[] {
   const idField = options.idField ?? 'id';
   const skipLayers = new Set<string>(options.skipLayers ?? []);
-  const leaveOut = leaveOutConditions(options.leaveOut ?? []);
+  const leaveOut = leaveOutConditions(options.leaveOut ?? [], options.lists);
   const tile = tileExtent(tileXYZ);
 
   const prepared: VTPreparedFeature[] = [];

@@ -786,7 +786,7 @@ describe('PropMatcher.conditionsToCEL', () => {
   // The schema's lists, as conflation gives them to its conditions
   const LISTS = new Map([['path_highway_values', ['footway', 'path', 'steps']], ['minor_values', ['service']]]);
   const VARIABLES = new Map([...LISTS].map(([id, value]) => [id, new Rapid.Variable(new Rapid.MockContext(), { id: id, value: value })]));
-  const environment = Rapid.Expression.environment({ constants: LISTS });
+  const environment = Rapid.Expression.environment({ lists: Object.fromEntries(LISTS) });
 
   // Whether the conditions hold for the tags, as CEL says (an error is `false`, as conflation takes it)
   function celHolds(conditions, tags) {
@@ -814,7 +814,7 @@ describe('PropMatcher.conditionsToCEL', () => {
     assert.strictEqual(cel([{ key: 'building' }]), 'tags.building != null && tags.building != "no"');
     assert.strictEqual(cel([{ key: 'highway', op: 'in', value: ['footway', 'path'] }, { key: 'foot', op: '!=', value: 'no' }, { key: 'tunnel', op: '!exists' }]),
       'tags.highway in ["footway", "path"] && tags.foot != "no" && tags.tunnel == null');
-    assert.strictEqual(cel([{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }]), 'tags.highway in path_highway_values');
+    assert.strictEqual(cel([{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }]), 'tags.highway in lists.path_highway_values');
     assert.strictEqual(cel([{ key: 'addr:street', value: 'Main St' }]), 'tags["addr:street"] == "Main St"');
     assert.strictEqual(cel([{ key: 'name', op: '~', value: '^Main' }]), 'tags.name != null && tags.name.lowerAscii().matches("^main")');
     assert.strictEqual(cel([{ key: 'width', op: '>', value: 2 }]), 'tags.width != null && double(tags.width) > 2');
