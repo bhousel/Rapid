@@ -85,11 +85,15 @@ describe('OvertureService data mappings', () => {
     assert.isTrue(roads.clean.cutByStretch);
   });
 
-  it('matches its datasets against OpenStreetMap by default, with the default rules', () => {
+  it('matches its datasets against OpenStreetMap by default, each with rules of its own', () => {
     for (const ds of service.getAvailableDatasets()) {
       assert.isTrue(ds.conflated, ds.id);
       assert.isFalse(ds.conflation.showMatched, ds.id);
-      assert.deepEqual(ds.conflation.rules, Rapid.conflationDefaults().rules, ds.id);
     }
+
+    const [places, buildings, roads] = service.getAvailableDatasets().map(ds => ds.conflation.rules);
+    assert.deepEqual(places, Rapid.matchRulesFor('things'));   // (they have no house number or street)
+    assert.deepEqual(buildings, Rapid.matchRulesFor('buildings'));
+    assert.deepEqual(roads, [...Rapid.matchRulesFor('roads'), ...Rapid.matchRulesFor('footways')]);
   });
 });

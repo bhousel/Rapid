@@ -92,15 +92,30 @@ describe('RapidDataset', () => {
       assert.deepEqual(json.dictionary, { transforms: [{ order: 0, value: '{"a": source.a}' }], idField: 'a' });   // (read from a mapping of before)
     });
 
-    it('fills in conflation settings that a definition leaves out, like the rules', () => {
+    it('fills in conflation settings that a definition leaves out: no rules, and lines that join', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'conflation-test', conflation: { showMatched: true } });
       assert.isTrue(ds.conflation.showMatched);
-      assert.deepEqual(ds.conflation.rules, Rapid.conflationDefaults().rules);
+      assert.deepEqual(ds.conflation.rules, []);
+      assert.isTrue(ds.conflation.joinEnds);
+    });
+
+    it('keeps the conflation settings it came with, apart from the current ones', () => {
+      const rules = Rapid.matchRulesFor('roads');
+      const ds = new Rapid.RapidDataset(context, { id: 'conflation-test', conflation: { rules: rules } });
+      ds.conflation.rules[0].sameDist = 99;
+      assert.deepEqual(ds.defaultConflation.rules, rules);
+      assert.notProperty(ds.toJSON(), 'defaultConflation');
+
+      // What a custom dataset is made from is what the user saved, not something to return to.
+      const custom = new Rapid.RapidDataset(context, { id: 'custom-test', custom: true, conflation: { rules: rules } });
+      assert.deepEqual(custom.conflation.rules, rules);
+      assert.deepEqual(custom.defaultConflation.rules, []);
     });
 
     it('includes a copy of the conflation settings', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'conflation-test' });
       ds.conflation.showMatched = true;
+      ds.conflation.rules = Rapid.matchRulesFor('footways');
       ds.conflation.rules[0].sameDist = 5;
       const json = ds.toJSON();
 

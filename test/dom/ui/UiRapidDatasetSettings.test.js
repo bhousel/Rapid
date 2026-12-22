@@ -1,3 +1,5 @@
+import { matchRulesFor } from '../../../modules/core/ConflationSystem.ts';
+
 describe('UiRapidDatasetSettings', () => {
   const context = new Rapid.MockContext();
   let $container;
@@ -19,7 +21,7 @@ describe('UiRapidDatasetSettings', () => {
   const ANY_LINE = { geometry: 'line' };
   const SAME_LINE = 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)';
 
-  // Settings like the ones a dataset starts with (see `conflationDefaults`)
+  // Settings like the ones a dataset starts with (see `conflationDefaults`), and a rule
   function defaults() {
     return {
       showMatched: false,
@@ -142,7 +144,7 @@ describe('UiRapidDatasetSettings', () => {
         context.$container = d3.select(null);
       });
 
-      it('adds a row, restores the defaults, and removes a row or all of them from its table', () => {
+      it('adds a row, adds rules that are ready to use, and removes a row or all of them from its table', () => {
         const ds = dataset();
         ds.conflation.rules = [];
         const Match = step(Rapid.UiRapidDatasetMatch, ds);
@@ -171,25 +173,29 @@ describe('UiRapidDatasetSettings', () => {
         $container.select('.rule-action-trash').node().dispatchEvent(new Event('click'));
         assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 0);
 
+        // Links add rules that are ready to use, after the ones that are there
+        const add = id => $container.select(`.rules-add-${id}`).node().click();
+        add('addresses');   // (two: an address can be on a point or an area)
+        add('footways');
+        add('roads');
+        add('buildings');
+        assert.isTrue(Match.check().isOk);
+        assert.deepEqual(Match.check().rules, ['addresses', 'footways', 'roads', 'buildings'].flatMap(id => matchRulesFor(id)));
+
         // A row moves up or down, by click or by keyboard (rules are tried in order)
-        $container.select('.rules-restore-defaults').node().click();
         const conditions = () => Match.check().rules.map(rule => rule.formula ?? '');
         const before = conditions();
         $container.selectAll('.rule-row .rapid-row-move-down').nodes()[0].dispatchEvent(new Event('click'));
         assert.deepEqual(conditions(), [before[1], before[0], ...before.slice(2)]);
         $container.selectAll('.rule-row .rapid-row-move-up').nodes()[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
         assert.deepEqual(conditions(), before);
-        $container.selectAll('.rule-action-trash').nodes().forEach(node => node.dispatchEvent(new Event('click')));
-
-        $container.select('.rules-restore-defaults').node().click();
-        assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 6);   // lines, buildings, and four for points
-        assert.deepEqual($container.selectAll('.rule-row .rule-order').nodes().map(node => node.textContent), ['0', '1', '2', '3', '4', '5']);
+        assert.deepEqual($container.selectAll('.rule-row .rule-order').nodes().map(node => node.textContent), ['0', '1', '2', '3', '4']);
 
         // The buildings rule's overlap shows as a percent, and is kept as a share
         const building = Match.check().rules.find(rule => rule.source.geometry === 'area');
         assert.strictEqual(building.minOverlap, 0.5);
         const overlap = $container.selectAll('.rule-row .field-minOverlap').nodes().map(node => node.value);
-        assert.deepEqual(overlap, ['', '50', '', '', '', '']);
+        assert.deepEqual(overlap, ['', '', '', '', '50']);
 
         // Remove all is a link under the table, shown while there are rules
         assert.isFalse($container.select('.rules-actions .rules-remove-all').classed('hide'));
@@ -197,6 +203,35 @@ describe('UiRapidDatasetSettings', () => {
         assert.strictEqual($container.selectAll('.match-table .rule-row').size(), 0);
         assert.lengthOf(Match.check().rules, 0);
         assert.isTrue($container.select('.rules-remove-all').classed('hide'));
+      });
+
+      it('returns to the rules that the dataset came with, by a link that shows once they\'re changed', () => {
+        const rules = matchRulesFor('buildings');
+        const ds = dataset({ conflation: { ...defaults(), rules: rules }, defaultConflation: { ...defaults(), rules: structuredClone(rules) } });
+        const Match = step(Rapid.UiRapidDatasetMatch, ds);
+        Match.on('change', () => $container.call(Match.render));
+        $container.call(Match.render);
+        const link = () => $container.select('.rules-restore-defaults');
+        assert.isTrue(link().classed('hide'), 'nothing to return to yet');
+
+        const overlap = $container.select('.field-minOverlap').node();
+        overlap.value = '80';
+        overlap.dispatchEvent(new Event('change'));
+        assert.isFalse(link().classed('hide'), 'a changed rule');
+        link().node().click();
+        assert.deepEqual(Match.check().rules, rules);
+        assert.isTrue(link().classed('hide'));
+
+        $container.select('.rules-remove-all').node().click();
+        assert.isFalse(link().classed('hide'), 'no rules');
+        link().node().click();
+        assert.deepEqual(Match.check().rules, rules);
+
+        // A dataset that came with none has nothing to return to
+        const Other = step(Rapid.UiRapidDatasetMatch, dataset());
+        $container.selectAll('*').remove();
+        $container.call(Other.render);
+        assert.isTrue(link().classed('hide'));
       });
 
       it('tests a rule\'s condition on a feature of the dataset\'s, and one on the map', () => {

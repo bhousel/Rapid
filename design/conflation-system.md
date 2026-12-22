@@ -339,17 +339,67 @@ The candidate's condition is also how a user answers questions like "does a road
 sidewalk?" That kind of match can't be joined to, because there is no sidewalk geometry to connect to
 (see Open Questions).
 
-**Defaults** (`conflationDefaults()`): a line rule, source and candidate both lines:
-`same(tags.highway, candidate.highway) && sameKind(tags, candidate)`, `sameDist` 3, `sameAngle` 30.
-And a rule for buildings: `building` on both sides (`tags.building != null && tags.building != "no"`,
-and the same for `candidate`), `sameDist` 0, `minOverlap` 0.5. And four rules for points (see
-[Points](#points)): an address, by the same `addr:housenumber` and `addr:street` (`same()`) within 50 m
-of an OSM node or area that has it; and the same kind of thing (`sameKind()`), within 3 m of an OSM
-node or inside an OSM area. Settings
-saved before the buildings and point rules existed keep the rules they had. Conflation starts disabled, so existing behavior doesn't change
-until the user turns it on. A new line joins what's there by default (see "Joining" below).
-`conflationSettings(partial)` fills in whatever settings leave out with the defaults: a dataset's
-definition can leave any of it out, and settings saved before a setting existed have none for it.
+**Defaults** (`conflationDefaults()`): no rules, since Dec 21 2026. Conflation starts disabled, and when
+the user turns it on nothing matches until the dataset has a rule. A new line joins what's there by
+default (see "Joining" below). `conflationSettings(partial)` fills in whatever settings leave out with
+the defaults: a dataset's definition can leave any of it out, and settings saved before a setting
+existed have none for it. Datasets saved with the default rules of before keep them.
+
+**Rules that are ready to use** (`matchRulesFor(id)`): the Match step has a link that adds each.
+
+| Link | Source → candidate | Formula | Limits |
+|---|---|---|---|
+| addresses | point → point, point → area | the same `addr:housenumber` and `addr:street` (`same()`) | 50 m |
+| footways | line → line | `highway` in `lists.path_highway_values` on both sides, and the candidate isn't `foot=no`, or has the same `highway` | 4 m, 30° |
+| roads | line → line | `highway` in `lists.major_highway_values` or `lists.minor_highway_values`, on both sides | 10 m, 30° |
+| buildings | area → area | `building` on both sides, and not `no` | 0 m, 50% overlap |
+
+There's one more without a link, `things`: points of the same kind (`sameKind()`), within 3 m of a node or
+inside an area.
+
+**The services give these to their datasets**, by what each has:
+- Overture (matched from the start): `buildings`; `roads` and `footways` for TomTom Roads, which come with
+  sidewalks and paths; and `things` for Places, whose data mapping gives no house number or street for the
+  addresses rules to compare.
+- Esri (matching off until the user turns it on): by the dataset's category, and `things` for trees. The
+  survey points have no rules.
+- MapWithAI: `roads` and `buildings`. They have no effect yet: its data arrives as OSM entities, which
+  aren't matched.
+
+A dataset keeps the settings it came with in `RapidDataset.defaultConflation`, apart from the current
+ones in `conflation`. The Match step has a link that returns to those rules, shown while the rules differ.
+A custom dataset came with none.
+
+**Measured** Dec 21 2026, lines fully mapped, by the old default line rule (the same `highway` and kind, 3 m)
+and by the rules above:
+
+| Data | Lines | Old rule | 3 m | 4 m | 6 m | 10 m |
+|---|---|---|---|---|---|---|
+| Esri Roads Sample, Prescott AZ | 364 | 187 | 303 | 323 | 352 | 360 |
+| Esri footways, Boston | 1,498 | 569 | 585 | 602 | 630 | 680 |
+| Overture roads and paths, Albany OR | 1,062 | 1,049 | 1,049 | 1,049 | 1,049 | 1,049 |
+
+**How far off a road may be** (Dec 21 2026). Paths stay at 4 m, and roads get 10 m. Measured with the
+Census Bureau's current TIGER roads (TIGERweb), clipped to the view in seven places (Prescott AZ, DeKalb
+IL, Albany OR, Spencer WV, Hazard KY, Winona MS, Lewistown MT): 781 lines. Street names, which the rule
+doesn't look at, say whether a stretch matched the right road. The last row is the risk on the other side:
+of 1,632 OSM roads in those places and downtown Seattle, how many run along another road that would hide them if
+OSM didn't have them. Most of those are drive-throughs and driveways.
+
+| | 3 m | 4 m | 6 m | 8 m | 10 m | 12 m | 15 m |
+|---|---|---|---|---|---|---|---|
+| TIGER lines fully mapped, of 781 | 406 | 476 | 563 | 621 | 656 | 670 | 680 |
+| Matched a road of the same name (km) | 187.8 | 196.0 | 202.4 | 204.6 | 204.7 | 204.6 | 203.8 |
+| Matched a road of another name (km) | 8.6 | 8.9 | 9.5 | 9.7 | 9.8 | 9.8 | 9.9 |
+| OSM roads that another would hide, of 1,632 | | 38 | 47 | 64 | 78 | 103 | 143 |
+
+Most of the "other names" are the same road: a route number and a street name, or another spelling. Up to
+10 m, each step matches more lines than it hides roads; past it, the other way around. The rural places need
+it most (Winona: 29 of 121 lines at 4 m, 89 at 10 m). Accepting roads one after another
+(`accept-chain`) hasn't been tried at 10 m.
+
+Overture's lines mostly are OSM's, so the distance doesn't matter there. Without "or has the same
+`highway`", its cycleways that OSM has as `foot=no` were new (one around Albany).
 
 ### Joining
 
@@ -611,7 +661,7 @@ covered by 80% or more, or not touched at all, and anywhere from 0.3 to 0.6 call
 ones mapped. The ones in between are mostly OSM's buildings from Microsoft's footprints, which are
 smaller than Esri's or a little off. (Measured on City of Bellevue buildings, Dec 3 2026: see the log.)
 
-**Same kind.** The default rule asks for `building` on both sides, not `samePreset`: most buildings
+**Same kind.** The buildings rule asks for `building` on both sides, not `samePreset`: most buildings
 are `building=yes`, which is no kind (see "Kinds for areas and points" in Open Questions). A building
 part (`building:part`) is a thing of its own and doesn't match a building, and an area that isn't a
 building (a school's grounds) doesn't match at all.
@@ -632,7 +682,7 @@ be over a tile's edge.
 
 **What the point datasets are.** Of the catalog's datasets of points, 33 are addresses, one is
 trees (Esri Community Trees), one is survey markers, and Overture Places is the last one. So the
-default rules are for addresses first.
+rules that are ready to use for points are for addresses.
 
 **Addresses.** A dataset's address is mapped if OSM has the same `addr:housenumber` and
 `addr:street` within 50 m, on a node or on an area. The same number on the same street is that
@@ -1144,8 +1194,9 @@ What may be joined:
   Whether a sidewalk drawn along a shared path *is* that path is a matching question, for the
   dataset's rules. A second rule says so: source `highway == "footway"`, candidate
   `highway in lists.path_highway_values && foot != "no"`, 3 m and 30°, no same tags or kind. It's on the ODOT
-  sidewalks since Dec 3 2026, and isn't a default: whether a sidewalk beside a shared path is that
-  path is the dataset's call. (The numbers are in the log, Dec 2.)
+  sidewalks since Dec 3 2026. No dataset has it from the start: whether a sidewalk beside a shared path
+  is that path is the dataset's call. The Match step's footways link adds a rule like it. (The numbers
+  are in the log, Dec 2.)
 
 **An existing node comes first, and the best one is the one the end is heading for** (Dec 1 2026).
 Of the nodes within reach, the end joins the nearest, where a node counts as further away the more
@@ -1539,8 +1590,15 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
   sidewalk only matches a sidewalk or a plain footway) was built and measured first, and offered 172
   stretches along crossings that OSM already has. It's for matching only (joining kept `sameKeys`
   for a day, and has rules of its own since Dec 2).
-  The default line rule has both. See "What kind of thing a feature is".
-- **The default line rule needs the same `highway`** (`sameKeys: ['highway']`, Nov 30 2026). It began
+  The default line rule had both. See "What kind of thing a feature is".
+- **A dataset starts with no rules, and links add the common ones** (Dec 21 2026, Bryan's call). Every
+  dataset used to start with six rules, for lines, buildings, addresses and things of a kind. Most
+  datasets need one of them, and the line rule was too strict for sidewalks: it wanted the same
+  `highway`, so a sidewalk drawn along a `highway=path` was new. Links add the common ones instead
+  (addresses, footways, roads, buildings), and a service's datasets come with theirs. "Restore defaults"
+  became a link back to those. The cost: for a dataset of the user's own, turning matching on isn't
+  enough by itself, and the step says so while there are no rules.
+- **The default line rule needs the same `highway`** (until there were no default rules; `sameKeys: ['highway']`, Nov 30 2026). It began
   with no tag condition, on the reasoning that only the user can say which OSM features are "the same
   kind of thing". But then a line matched, and its ends joined, fences, streams, power lines and
   boundaries (the November 2026 bug hunt), which makes bad edits. The cost: a dataset without a data
@@ -1626,7 +1684,7 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
   preset. And an OSM cafe drawn as a building matches the cafe preset, so a source building
   footprint is another kind. So the buildings rule asks for `building` on both sides (`props`)
   instead, since Dec 3 2026. A dataset's own schema (above) can list what it stands for.
-- **Places with addresses.** The default address rules look at the address only, so a place (a
+- **Places with addresses.** The address rules look at the address only, so a place (a
   cafe at 11 Main Street) is "already mapped" when OSM has 11 Main Street on its building, without
   the cafe. Right for address datasets, wrong for places. No dataset of places has addresses in
   its data mapping yet (Overture's are JSON in a string). When one does, its rules will want the

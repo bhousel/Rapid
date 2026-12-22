@@ -214,6 +214,12 @@ export class RapidDataset {
   /** Conflation settings: whether to match this dataset against OSM, and the matching rules */
   public conflation: ConflationSettings;
   /**
+   * The conflation settings that the dataset came with, from its service or asset file, so that the
+   * user can return to them. A custom dataset has none of its own (what it's made from is what the
+   * user saved): these are `conflationDefaults`.
+   */
+  public defaultConflation: ConflationSettings;
+  /**
    * How the features are cleaned as they're loaded (see `geoCleanFeature`). Only data that Rapid
    * loads itself, from a file or a URL (`setupCustomDatasetAsync`): a service's data isn't cleaned.
    * If this changes, the data has to be loaded again.
@@ -281,6 +287,7 @@ export class RapidDataset {
     this.conflated = props.conflated ?? false;
     this.custom = props.custom ?? false;
     this.conflation = conflationSettings(props.conflation);   // a definition may leave settings out (even `rules`)
+    this.defaultConflation = conflationSettings(this.custom ? null : props.conflation);
     this.clean = cleanSettings(props.clean);
     this._idField = props.idField || undefined;
     this._loadState = 'none';

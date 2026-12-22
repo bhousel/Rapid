@@ -320,7 +320,7 @@ See "A side's condition is CEL" in `conflation-system.md`.
 Since Dec 14, `has(tags.building)` says "present" (there, and not `null`), so the condition can be
 `has(tags.building) && tags.building != "no"`. `has()` takes a path only, as in CEL: a key that
 can't be in a path is still `tags["addr:street"] != null`, and `has(tags["addr:street"])` fails
-when it's evaluated, not when it's parsed (not fixed). The default rules and the conditions made
+when it's evaluated, not when it's parsed (not fixed). The rules that are ready to use and the conditions made
 from old rules (`PropMatcher.toCEL`) still say `!= null`, which works for every key.
 
 **Step 4** (Dec 11): CEL rows in Clean, to leave features out (`CleanSettings.leaveOut`). See "Clean"
@@ -410,7 +410,7 @@ out) in 270 ms, 26,805 buildings in 460 ms, 19,161 road pieces in 850 ms. 3,484 
 `highway=footway`, `footway=sidewalk`, `surface=paved`.
 
 **Matched against OSM by default** (Dec 18, Bryan): Overture's three datasets have `conflated: true`,
-with the default rules, so what's mapped already isn't offered. A dataset whose settings the user
+with the rules for what each has (`matchRulesFor`), so what's mapped already isn't offered. A dataset whose settings the user
 saved before keeps what was saved. What it finds, and what it costs, in downtown Seattle is under
 "What completing features costs" in [`vector-tiles.md`](vector-tiles.md): most buildings and
 nearly all roads are mapped already, few places match, and with all three on the matching takes

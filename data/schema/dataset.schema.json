@@ -158,7 +158,7 @@
           "type": "boolean"
         },
         "rules": {
-          "description": "Rules for when a source feature is the same as an OpenStreetMap feature. Any one rule is enough.",
+          "description": "Rules for when a source feature is the same as an OpenStreetMap feature. Any one rule is enough. Left out: none, so nothing matches.",
           "type": "array",
           "items": { "$ref": "#/definitions/conflationRule" }
         },
@@ -193,7 +193,7 @@
           "$ref": "#/definitions/conflationSide"
         },
         "formula": {
-          "description": "The rule's formula, in CEL (see design/conflation-system.md): whether the two features can be the same thing. tags is the source's tags (after the data mapping), source its source fields, and candidate the match candidate's tags. It gives true or false, like 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)'. same(a, b): both values are there and the same (a list `9;11;13` agrees with any of its items). sameKind(tags, candidate): the presets their tags match are the same kind. A tag or field a feature doesn't have is null; the schema's lists are constants of their names. Without one, any tags.",
+          "description": "The rule's formula, in CEL (see design/conflation-system.md): whether the two features can be the same thing. tags is the source's tags (after the data mapping), source its source fields, and candidate the match candidate's tags. It gives true or false, like 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)'. same(a, b): both values are there and the same (a list `9;11;13` agrees with any of its items). sameKind(tags, candidate): the presets their tags match are the same kind. A tag or field a feature doesn't have is null; the schema's lists are in lists, like 'candidate.highway in lists.path_highway_values'. Without one, any tags.",
           "type": "string"
         },
         "sameKeys": {

@@ -1767,7 +1767,12 @@ en:
       rules_instruction: "If the conditions on a rule are met, the source and its match candidate are considered the same feature. Rules are run in order, and testing stops if any rule returns true."
       no_rules: There are no match rules, so nothing will be matched (all incoming data will be considered new).
       add_rule: Add a new match rule
-      restore_defaults: Restore defaults
+      add_example:    # links that add a rule that's ready to use
+        addresses: Add a match rule to match addresses
+        footways: Add a match rule to match footways
+        roads: Add a match rule to match roads
+        buildings: Add a match rule to match buildings
+      restore_defaults: Restore this dataset's own match rules    # shown for a dataset that came with rules, once they're changed
       remove_all: Remove all match rules
       summary:    # the line under Match in the flow chart
         off: "Off"

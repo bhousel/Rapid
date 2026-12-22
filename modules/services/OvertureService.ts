@@ -1,4 +1,5 @@
 import { cleanSettings } from '../geo/clean.ts';
+import { conflationSettings, matchRulesFor } from '../core/ConflationSystem.ts';
 import { RapidDataDictionary, RapidDataset } from '../lib/index.ts';
 import { utilFetchResponse } from '../util/fetch_response.ts';
 import { VectorTileService } from './VectorTileService.ts';
@@ -196,6 +197,7 @@ export class OvertureService extends VectorTileService {
       serviceID: 'overture',
       idField: 'id',
       conflated: true,
+      conflation: conflationSettings({ rules: matchRulesFor('things') }),   // (they have no house number or street)
       categories: ['overture', 'places'],
       color: '#00ffff',   // pure cyan
       dataUsed: ['overture', 'Overture Places'],
@@ -213,6 +215,7 @@ export class OvertureService extends VectorTileService {
       serviceID: 'overture',
       idField: 'id',
       conflated: true,
+      conflation: conflationSettings({ rules: matchRulesFor('buildings') }),
       categories: ['overture', 'buildings'],
       color: '#00ffff',  // pure cyan
       dataUsed: ['overture', 'Overture Buildings'],
@@ -228,6 +231,7 @@ export class OvertureService extends VectorTileService {
       serviceID: 'overture',
       idField: 'id',
       conflated: true,
+      conflation: conflationSettings({ rules: [...matchRulesFor('roads'), ...matchRulesFor('footways')] }),   // (they come with sidewalks and paths)
       categories: ['overture', 'tomtom', 'roads', 'featured'],
       color: '#00ffff',  // pure cyan
       dataUsed: ['overture', 'TomTom'],

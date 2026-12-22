@@ -1,4 +1,4 @@
-import { conflationDefaults, RULE_MAPS } from '../core/ConflationSystem.ts';
+import { matchRulesFor, RULE_MAPS } from '../core/ConflationSystem.ts';
 import { Expression, NO_LISTS, NO_TABLES } from '../lib/Expression.ts';
 import { UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidMatchRuleEditor } from './UiRapidMatchRuleEditor.ts';
@@ -89,7 +89,10 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
         { id: 'minoverlap', field: 'minOverlap', type: 'number', max: 100 }
       ],
       newRow: () => this._rowFromRule({ source: { geometry: 'line' }, candidate: { geometry: 'line' }, sameDist: 3 }),
-      defaultRows: () => conflationDefaults().rules.map(rule => this._rowFromRule(rule))
+      examples: (['addresses', 'footways', 'roads', 'buildings'] as const).map(id => {
+        return { id: id, newRows: () => matchRulesFor(id).map(rule => this._rowFromRule(rule)) };
+      }),
+      defaultRows: () => (this.dataset?.defaultConflation?.rules ?? []).map(rule => this._rowFromRule(rule))
     });
 
     this.RuleEditor = new UiRapidMatchRuleEditor(context);

@@ -34,10 +34,10 @@ import type { VectorTileService } from '../services/VectorTileService.ts';
 const DEFAULT_MAX_ANGLE = 30;
 /** Default least share of a source building that candidate buildings must cover (see `ConflationRule.minOverlap`). */
 const DEFAULT_MIN_OVERLAP = 0.5;
-/** What makes two addresses the same, in the default rules for points: the same number on the same street. */
+/** What makes two addresses the same (see `matchRulesFor`): the same number on the same street. */
 const SAME_ADDRESS = 'same(tags["addr:housenumber"], candidate["addr:housenumber"]) && same(tags["addr:street"], candidate["addr:street"])';
 /**
- * How far apart two points of the same address may be, in meters, in the default rules. OSM's may be
+ * How far apart two points of the same address may be, in meters (see `matchRulesFor`). OSM's may be
  * on the building and the dataset's at the door, or on the lot. (Of addresses that OSM has within
  * 100 m, 99% are within this, on 1,900 addresses in four US cities, Dec 3 2026.)
  */
@@ -79,8 +79,20 @@ const SLICE_MIN_MS = 4;
 const SLICE_MAX_MS = 12;
 /** While results that waited are being computed, `conflationchange` says so this often (ms), and when the last one is done. */
 const ANNOUNCE_MS = 250;
-/** A building on both sides: `building` present, and not `no` (the default rule for areas) */
+/** A building on both sides: `building` present, and not `no` (see `matchRulesFor`) */
 const BOTH_BUILDINGS = 'tags.building != null && tags.building != "no" && candidate.building != null && candidate.building != "no"';
+/** A path on both sides, and one that people may walk on in OSM, or of the same kind of path (see `matchRulesFor`) */
+const BOTH_PATHS = 'tags.highway in lists.path_highway_values && candidate.highway in lists.path_highway_values && (candidate.foot != "no" || same(tags.highway, candidate.highway))';
+/** A road on both sides, of any class: datasets and OSM often disagree on the class (see `matchRulesFor`) */
+const BOTH_ROADS = '(tags.highway in lists.major_highway_values || tags.highway in lists.minor_highway_values) && (candidate.highway in lists.major_highway_values || candidate.highway in lists.minor_highway_values)';
+/** How far to the side a path that's the same one may be, in meters (see `matchRulesFor`). At 3 m, many are missed. */
+const PATH_METERS = 4;
+/**
+ * How far to the side a road that's the same one may be, in meters (see `matchRulesFor`). Roads are drawn
+ * less precisely than paths, and further from each other. (With the Census Bureau's TIGER roads, more of
+ * them match up to about 10 m, and beyond it more roads match the one beside them, Dec 21 2026.)
+ */
+const ROAD_METERS = 10;
 /** Where a side of a rule (see `ConflationSystem._sideOf`) keeps the way to find what kind of thing its feature is */
 const KIND = Symbol('kind');
 /** The tags of a side that a rule's part doesn't read */
@@ -580,23 +592,9 @@ export function parsePieceID(id: DataID): { dataID: DataID; range: [number, numb
 
 
 /**
- * Returns new default conflation settings: disabled, with rules for lines, buildings and points. The line rule
- * needs the same `highway` value on both sides, so a sidewalk never matches a fence, a stream or a
- * power line beside it, and a source without a `highway` (no data mapping yet) matches nothing.
- * It also needs the same kind of thing (`sameKind`): what the presets say each feature is.
- *
- * The area rule is for buildings: a building on both sides (`building` present, and not `no`),
- * where OSM's buildings cover at least half of the dataset's. Not `sameKind`: most buildings are only
- * `building=yes`, which is no kind (see "Kinds for areas and points" in
- * `design/conflation-system.md`). A building part (`building:part`) is a thing of its own, and
- * other areas (a school's grounds) don't match at all.
- *
- * The point rules are for addresses, and for things of a kind (a tree, a bench). An address is
- * mapped if OSM has the same number on the same street within 50 m, on a node or on an area (its
- * building, usually). Nothing else is compared: a dataset's address with a unit is mapped if OSM has
- * the building's address. A point of a kind is mapped if OSM has the same kind of thing within 3 m,
- * or it's inside an area of that kind. An address only is no kind (its preset is generic), so the
- * kind rules never match it to a neighbor's address. See "Points" in `design/conflation-system.md`.
+ * Returns new default conflation settings. There are no rules: what counts as the same thing depends on
+ * the dataset, so whoever sets one up gives it the rules it needs (see `matchRulesFor`), and until then
+ * nothing matches.
  *
  * A new line joins what's there, at its ends and where it crosses a way: accepting a line shouldn't
  * leave a warning that a join could have settled.
@@ -605,17 +603,64 @@ export function parsePieceID(id: DataID): { dataID: DataID; range: [number, numb
 export function conflationDefaults(): ConflationSettings {
   return {
     showMatched: false,
-    rules: [
-      { source: { geometry: 'line' }, candidate: { geometry: 'line' }, formula: 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)', sameDist: 3, sameAngle: DEFAULT_MAX_ANGLE },
-      { source: { geometry: 'area' }, candidate: { geometry: 'area' }, formula: BOTH_BUILDINGS, sameDist: 0, minOverlap: DEFAULT_MIN_OVERLAP },
-      { source: { geometry: 'point' }, candidate: { geometry: 'point' }, formula: SAME_ADDRESS, sameDist: ADDRESS_METERS },
-      { source: { geometry: 'point' }, candidate: { geometry: 'area' }, formula: SAME_ADDRESS, sameDist: ADDRESS_METERS },
-      { source: { geometry: 'point' }, candidate: { geometry: 'point' }, formula: 'sameKind(tags, candidate)', sameDist: 3 },
-      { source: { geometry: 'point' }, candidate: { geometry: 'area' }, formula: 'sameKind(tags, candidate)', sameDist: 0 }
-    ],
+    rules: [],
     joinEnds: true,
     joinCrossings: true
   };
+}
+
+
+/** What `matchRulesFor` has rules for */
+export type MatchRulesID = 'addresses' | 'footways' | 'roads' | 'buildings' | 'things';
+
+/**
+ * Returns new rules that match a common kind of data. The services give these to their datasets, and
+ * the Match step has a link to add each of them (but not `things`).
+ *
+ * - `addresses`: an address is mapped if OSM has the same number on the same street within 50 m, on a
+ *   node or on an area (its building, usually), so there's a rule for each. Nothing else is compared:
+ *   a dataset's address with a unit is mapped if OSM has the building's address. See "Points" in
+ *   `design/conflation-system.md`.
+ * - `footways`: a path of any kind is mapped if OSM has a path of any kind beside it that people may
+ *   walk on, or one with the same `highway` (a cycleway is that cycleway, with `foot=no` too). Both sides need a path's `highway` value, so a sidewalk never matches a fence, a stream or
+ *   the road beside it, and a source without a `highway` (no data mapping yet) matches nothing.
+ * - `roads`: a road of any class is mapped if OSM has a road of any class along it. Datasets and OSM
+ *   often disagree on the class (`residential`, `service`), so it isn't compared.
+ * - `buildings`: a building on both sides (`building` present, and not `no`), where OSM's buildings
+ *   cover at least half of the dataset's. Not `sameKind`: most buildings are only `building=yes`, which
+ *   is no kind (see "Kinds for areas and points" in `design/conflation-system.md`). A building part
+ *   (`building:part`) is a thing of its own, and other areas (a school's grounds) don't match at all.
+ * - `things`: points that are a kind of thing (a tree, a cafe). One is mapped if OSM has the same kind
+ *   of thing within 3 m, or it's inside an area of that kind. An address only is no kind (its preset is
+ *   generic), so these never match it to a neighbor's address.
+ * @param id - What to match
+ * @return The rules
+ */
+export function matchRulesFor(id: MatchRulesID): ConflationRule[] {
+  switch (id) {
+    case 'addresses':
+      return [
+        { source: { geometry: 'point' }, candidate: { geometry: 'point' }, formula: SAME_ADDRESS, sameDist: ADDRESS_METERS },
+        { source: { geometry: 'point' }, candidate: { geometry: 'area' }, formula: SAME_ADDRESS, sameDist: ADDRESS_METERS }
+      ];
+    case 'footways':
+      return [
+        { source: { geometry: 'line' }, candidate: { geometry: 'line' }, formula: BOTH_PATHS, sameDist: PATH_METERS, sameAngle: DEFAULT_MAX_ANGLE }
+      ];
+    case 'roads':
+      return [
+        { source: { geometry: 'line' }, candidate: { geometry: 'line' }, formula: BOTH_ROADS, sameDist: ROAD_METERS, sameAngle: DEFAULT_MAX_ANGLE }
+      ];
+    case 'things':
+      return [
+        { source: { geometry: 'point' }, candidate: { geometry: 'point' }, formula: 'sameKind(tags, candidate)', sameDist: 3 },
+        { source: { geometry: 'point' }, candidate: { geometry: 'area' }, formula: 'sameKind(tags, candidate)', sameDist: 0 }
+      ];
+    case 'buildings':
+      return [
+        { source: { geometry: 'area' }, candidate: { geometry: 'area' }, formula: BOTH_BUILDINGS, sameDist: 0, minOverlap: DEFAULT_MIN_OVERLAP }
+      ];
+  }
 }
 
 

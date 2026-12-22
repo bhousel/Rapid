@@ -1,9 +1,11 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
+import { conflationSettings, matchRulesFor } from '../core/ConflationSystem.ts';
 import { Extent, Tiler } from '@rapid-sdk/math';
 import { GeoJSONData } from '../data/index.ts';
 import { Expression, RapidDataDictionary, RapidDataset } from '../lib/index.ts';
 import { utilQsString } from '@rapid-sdk/util';
 
+import type { ConflationRule } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
 import type { Tile, Vec2 } from '@rapid-sdk/math';
@@ -193,6 +195,14 @@ export class EsriService extends AbstractSystem {
         categories.add(c.toLowerCase().replace('/categories/', ''));
       }
 
+      // The rules that match a dataset against OpenStreetMap, by what it has
+      // (`conflated` is off until the user turns it on)
+      const rules: ConflationRule[] = [];
+      for (const id of ['addresses', 'footways', 'roads', 'buildings'] as const) {
+        if (categories.has(id)) rules.push(...matchRulesFor(id));
+      }
+      if (categories.has('trees')) rules.push(...matchRulesFor('things'));
+
       // Default these to the gold color.  Historically, the first 2 datasets in the menu
       // were Facebook Roads and Microsoft Buildings, and gold happened to be the 3rd color.
       // Today, we let users change the color and persist their preference.
@@ -201,6 +211,7 @@ export class EsriService extends AbstractSystem {
         serviceID: 'esri',
         spatialID: ds.spatialID,
         categories: [...categories],
+        conflation: conflationSettings({ rules: rules }),
         color: '#ffd600',  // gold
         dataUsed: ['esri', this.getDataUsed(ds.title)],
         label: ds.title,

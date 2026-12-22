@@ -129,6 +129,18 @@ describe('EsriService', () => {
         assert.strictEqual(ds0.id, '660457fac76344b195c555e0dff386ff');
         assert.strictEqual(ds0.label, 'Africa Buildings');
       });
+
+      it('gives each dataset the match rules for what it has, with matching off', () => {
+        const datasets = _esri.getAvailableDatasets();
+        const kinds = { buildings: 'buildings', addresses: 'addresses', footways: 'footways', roads: 'roads', trees: 'things' };
+        for (const [category, id] of Object.entries(kinds)) {
+          const ds = datasets.find(ds => ds.categories.has(category));
+          assert.isFalse(ds.conflated, category);
+          assert.deepEqual(ds.conflation.rules, Rapid.matchRulesFor(id), category);
+        }
+        const survey = datasets.find(ds => ds.label === 'NOAA NGS OPUS Survey Points');
+        assert.deepEqual(survey.conflation.rules, []);
+      });
     });
 
     describe('getDataUsed', () => {

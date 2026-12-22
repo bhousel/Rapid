@@ -855,7 +855,8 @@ describe('RapidSystem', () => {
 
       const ds = new Rapid.RapidDataset(context, sample.customDataset);
       ds.conflation.showMatched = true;
-      ds.conflation.rules[0].sameDist = 4;
+      ds.conflation.rules = Rapid.matchRulesFor('footways');
+      ds.conflation.rules[0].sameDist = 5;
       rapid.catalog.set(ds.id, ds);
       await rapid.saveDatasetSettings(ds);
 
@@ -864,7 +865,7 @@ describe('RapidSystem', () => {
       assert.isNumber(record.updatedAt);
       assert.strictEqual(record.dataset.conflated, true);   // a real boolean
       assert.isTrue(record.dataset.conflation.showMatched);
-      assert.strictEqual(record.dataset.conflation.rules[0].sameDist, 4);
+      assert.strictEqual(record.dataset.conflation.rules[0].sameDist, 5);
       assert.isUndefined(record.changes);
     });
 
@@ -893,6 +894,7 @@ describe('RapidSystem', () => {
 
       svc.color = '#123456';
       svc.conflated = true;
+      svc.conflation.rules = Rapid.matchRulesFor('buildings');
       svc.conflation.rules[0].sameDist = 7;
       await rapid.saveDatasetSettings(svc);
 
@@ -912,6 +914,7 @@ describe('RapidSystem', () => {
       assert.strictEqual(ds.color, '#123456');
       assert.isTrue(ds.conflated);
       assert.strictEqual(ds.conflation.rules[0].sameDist, 7);
+      assert.deepEqual(ds.defaultConflation.rules, [], 'what the service gave it, not what was saved');
       assert.isFalse(ds.custom);
     });
 

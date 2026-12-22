@@ -145,10 +145,8 @@ not worth much time: Bryan expects Meta to shut the roads service down at some p
     until the user has loaded every tile around it (Bryan).
   - Ideas, unmeasured: store acted ranges as coordinates or lengths from a node of the way, not
     fractions; or match each piece as the server sends it, without reassembling.
-- **The default rule is wrong for roads.** It wants the same `highway`, and ML roads are all
-  `highway=residential` (around Albany, beside OSM `service` roads). A road dataset needs "any road
-  matches any road" (`highway` in the road lists on both sides, no `sameKeys`, no `samePreset`),
-  supplied by the service as its datasets' default `conflation` settings.
+- **The rules are ready** (Dec 21): `fbRoads` comes with the roads rule (any road matches any road, 10 m), and
+  `msBuildings` with the buildings rule. They have no effect until these are matched.
 - **How much it would hide is unknown.** With `conflate_with_osm: false` the API still seems to
   leave out roads it considers mapped: around Albany it returned 7 roads, none on top of an OSM
   road, though one of 646 m runs about 6.5 m from an OSM service road all along. Judge it in a less

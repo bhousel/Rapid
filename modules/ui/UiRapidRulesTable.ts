@@ -61,13 +61,15 @@ export interface RuleColumn {
 export interface RulesTableProps<R extends RuleRow = RuleRow> {
   /** The class of the table, which tells one rules table from another */
   className: string;
-  /** Prefix for the table's own text strings: its columns are `<prefix>.fields.<id>`, and the links under it `<prefix>.add_rule`, `.restore_defaults` and `.remove_all` */
+  /** Prefix for the table's own text strings: its columns are `<prefix>.fields.<id>`, and the links under it `<prefix>.add_rule`, `.add_example.<id>`, `.restore_defaults` and `.remove_all` */
   prefix: string;
   /** The table's columns, in order */
   columns: RuleColumn[];
   /** Returns a row for a new rule */
   newRow: () => R;
-  /** Returns the rows of the default rules */
+  /** Rules that are ready to use, each with a link that adds it: its ID, and what returns its new rows (it can take more than one rule) */
+  examples: Array<{ id: string, newRows: () => R[] }>;
+  /** Returns new rows of the rules that the dataset came with (none if it came with none). A link returns to them, while the rows differ. */
   defaultRows: () => R[];
 }
 
@@ -122,7 +124,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
     const context = this.context;
     const l10n = context.systems.l10n!;
 
-    const { className, prefix, columns } = this.props;
+    const { className, prefix, columns, examples } = this.props;
     const sharedPrefix = 'rapid_dataset_settings.rules';  // prefix for the strings that every rules table uses
 
     let $table: D3Selection = $parent.selectAll(`.${className}`)
@@ -168,7 +170,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
         .text(l10n.t(`${prefix}.fields.${column.id}.label`));
     }
 
-    // Under the table, links to add a rule, restore the default rules, or remove them all
+    // Under the table, links to add a rule, add one that's ready to use, return to the dataset's own, or remove them all
     let $links: D3Selection = $parent.selectAll('.rules-actions')
       .data([0]);
 
@@ -185,6 +187,18 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
         this.rows.push(this.props.newRow());
         this.emit('change');
       });
+
+    for (const example of examples) {
+      $$links
+        .append('a')
+        .attr('href', '#')
+        .attr('class', `rules-add-${example.id}`)
+        .on('click', (e: PointerEvent) => {
+          e.preventDefault();
+          this.rows.push(...example.newRows());
+          this.emit('change');
+        });
+    }
 
     $$links
       .append('a')
@@ -210,7 +224,12 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
 
     $links.selectAll('.rules-add-rule')
       .text(l10n.t(`${prefix}.add_rule`));
+    for (const example of examples) {
+      $links.selectAll(`.rules-add-${example.id}`)
+        .text(l10n.t(`${prefix}.add_example.${example.id}`));
+    }
     $links.selectAll('.rules-restore-defaults')
+      .classed('hide', !this._canRestore())
       .text(l10n.t(`${prefix}.restore_defaults`));
     $links.selectAll('.rules-remove-all')
       .classed('hide', !this.rows.length)
@@ -346,6 +365,20 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
         $inputs.attr('placeholder', l10n.t(`${prefix}.fields.${column.id}.placeholder`));
       }
     }
+  }
+
+
+  /**
+   * Whether the dataset came with rules, and the table's rows are different from them.
+   * @return `true` if there's something to return to
+   */
+  protected _canRestore(): boolean {
+    const defaults = this.props.defaultRows();
+    if (!defaults.length) return false;
+    if (defaults.length !== this.rows.length) return true;
+
+    const valueOf = (row: R, field: string) => (row as unknown as Record<string, unknown>)[field];
+    return this.rows.some((row, i) => this.props.columns.some(({ field }) => valueOf(row, field) !== valueOf(defaults[i], field)));
   }
 
 

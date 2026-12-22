@@ -173,7 +173,10 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   await flow.getByRole('tab', { name: /Match/ }).click();
   await expect(panel.getByRole('heading', { name: 'Match', exact: true })).toBeVisible();
   await panel.getByLabel('Enable matching (conflation)').check();
-  await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('6 rules');   // lines, buildings, and four for points
+  await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('No rules');
+  await panel.getByRole('link', { name: 'Add a match rule to match footways' }).click();
+  await panel.getByRole('link', { name: 'Add a match rule to match buildings' }).click();
+  await expect(flow.getByRole('tab', { name: /Match/ })).toContainText('2 rules');
   await expect(flow.getByRole('tab', { name: /Filter/ })).toContainText('New only');
   await expect(flow.getByRole('tab', { name: /Accept/ })).toContainText('Ends, crossings');
 
@@ -232,11 +235,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     showMatched: true,
     rules: [
       'candidate.highway in ["footway", "steps"]',
-      'tags.building != null && tags.building != "no" && candidate.building != null && candidate.building != "no"',
-      'same(tags["addr:housenumber"], candidate["addr:housenumber"]) && same(tags["addr:street"], candidate["addr:street"])',
-      'same(tags["addr:housenumber"], candidate["addr:housenumber"]) && same(tags["addr:street"], candidate["addr:street"])',
-      'sameKind(tags, candidate)',
-      'sameKind(tags, candidate)'
+      'tags.building != null && tags.building != "no" && candidate.building != null && candidate.building != "no"'
     ],
     joinEnds: true,
     joinCrossings: false,
@@ -260,6 +259,9 @@ const ROADS = {
         color: '#00ffff',
         sourceUrl: '/test/e2e/data/roads.geojson',   // made absolute in the page
         conflated: true,
+        conflation: {
+          rules: [{ source: { geometry: 'line' }, candidate: { geometry: 'line' }, formula: 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)', sameDist: 3, sameAngle: 30 }]
+        },
         dictionary: {
           transforms: [
             { order: 0, function: 'ignore', source: 'id', isID: true },
