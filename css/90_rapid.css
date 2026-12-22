@@ -1620,30 +1620,118 @@ img.dataset-thumbnail.inverted {
   list-style: disc;
 }
 
-/* The tables of rules (Match), in a card like the Transform step's Rules */
-.modal-dataset-settings .match-rules-instructions {
-  margin-bottom: 8px;
+/* The Match step: a feature, the rules, and what they make of it, in columns like the Transform step's */
+.modal-dataset-settings .transform-columns.match-columns {
+  margin-top: 18px;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.75fr) minmax(0, 1fr);
 }
-.modal-dataset-settings .match-rules {
-  box-sizing: border-box;
-  width: 40%;
-  min-width: 420px;   /* (room for its columns on a narrow screen) */
-  overflow-x: auto;
-  margin: 8px 0 12px 0;
-  padding: 10px 12px;
-  border: 1px solid #555;
-  border-radius: 8px;
-  background: #2a2a2a;
+/* `source` and `tags` of the feature, as the Rapid inspector shows them */
+.modal-dataset-settings .feature-data {
+  font-family: monospace;
+  font-size: 12px;
 }
-.modal-dataset-settings .match-rules-head {
+.modal-dataset-settings .feature-data .rule-name-head .tree-key {
+  cursor: pointer;
+}
+.modal-dataset-settings .feature-data .no-tags {
+  padding-inline-start: 16px;
+  color: #999;
+}
+/* a tag that a rule reads, and the feature doesn't have */
+.modal-dataset-settings .tree-row.missing .tree-key {
+  color: #f0b34a;
+}
+.modal-dataset-settings .tree-row.missing .tree-value {
+  color: #999;
+  font-style: italic;
+}
+/* (room for what's typed, on a narrow screen) */
+.modal.rapid-modal .match-table :is(.rule-source, .rule-candidate) {
+  min-width: 62px;
+}
+.modal.rapid-modal .match-table :is(.rule-samedist, .rule-sameangle, .rule-minoverlap) {
+  min-width: 40px;
+}
+.modal.rapid-modal .match-table .rule-row td {
+  padding-left: 3px;
+  padding-right: 3px;
+}
+.modal.rapid-modal .match-table .rule-row td .field-input {
+  padding-left: 6px;
+  padding-right: 4px;
+}
+.modal.rapid-modal .rule-row td.rule-applies {
+  color: #999;
+  white-space: nowrap;
+}
+.modal.rapid-modal .rule-row td.rule-applies.warning {
+  color: #f0b34a;
+}
+.modal.rapid-modal .rule-row.related td {
+  background: #4a1548;
+}
+/* what becomes of the feature: green if it's mapped, magenta if it's new, amber if no rule can say */
+.modal-dataset-settings .match-outcome {
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-inline-start: 3px solid #888;
+  border-radius: 4px;
+  background: #222;
+  line-height: 1.5;
+}
+.modal-dataset-settings .match-outcome.nothing {
+  color: #999;
+}
+.modal-dataset-settings .match-outcome.matched,
+.modal-dataset-settings .match-outcome.partial {
+  border-color: #6fbf73;
+}
+.modal-dataset-settings .match-outcome.unmatched {
+  border-color: #c6d;
+}
+.modal-dataset-settings .match-outcome.no_rule {
+  border-color: #f0b34a;
+  background: #f0b34a1f;
+  color: #f3d9a4;
+}
+.modal-dataset-settings .match-matches {
+  margin-bottom: 10px;
+  padding: 0 4px;
+}
+.modal-dataset-settings .match-matches-heading {
+  color: #999;
+  font-size: 11px;
+}
+.modal-dataset-settings .preview-rule {
+  padding: 6px 4px;
+  border-top: 1px solid #3a3a3a;
+}
+.modal-dataset-settings .preview-rule.related {
+  background: #4a1548;
+}
+.modal-dataset-settings .preview-rule.disabled {
+  opacity: 0.5;
+}
+.modal-dataset-settings .preview-rule-head {
   display: flex;
-  align-items: center;
-  min-height: 28px;
-  margin-bottom: 8px;
+  justify-content: space-between;
+  gap: 8px;
 }
-.modal-dataset-settings .dataset-step h4.match-rules-heading {
-  margin: 0;
+.modal-dataset-settings .preview-rule-status {
+  color: #a9e0ab;
 }
+.modal-dataset-settings .preview-rule.not-applies .preview-rule-status {
+  color: #f0b34a;
+}
+/* (it's for another geometry: nothing to fix) */
+.modal-dataset-settings .preview-rule.not-applies.noted .preview-rule-status {
+  color: #999;
+}
+.modal-dataset-settings .preview-rule-note {
+  color: #999;
+}
+
+/* The tables of rules (Match) */
 .modal-dataset-settings .rules-table {
   border-collapse: separate;   /* (like the Transform step's rules) */
   border-spacing: 0;
@@ -2284,11 +2372,11 @@ img.dataset-thumbnail.inverted {
   min-height: 0;
   overflow-y: auto;
 }
-:is(.modal-formula-editor, .rapid-inspector) .rule-name-head .tree-toggle,
-:is(.modal-formula-editor, .rapid-inspector) .rule-name-head .rule-name-summary {
+:is(.modal-formula-editor, .modal-dataset-settings, .rapid-inspector) .rule-name-head .tree-toggle,
+:is(.modal-formula-editor, .modal-dataset-settings, .rapid-inspector) .rule-name-head .rule-name-summary {
   cursor: pointer;
 }
-:is(.modal-formula-editor, .rapid-inspector) .rule-name-head .rule-name-summary {
+:is(.modal-formula-editor, .modal-dataset-settings, .rapid-inspector) .rule-name-head .rule-name-summary {
   flex: 0 0 auto;   /* (a hint comes right after it) */
   font-style: normal;
 }
@@ -2307,7 +2395,7 @@ img.dataset-thumbnail.inverted {
     text-decoration: underline;
   }
 }
-:is(.modal-formula-editor, .rapid-inspector) .rule-name-body {
+:is(.modal-formula-editor, .modal-dataset-settings, .rapid-inspector) .rule-name-body {
   padding-inline-start: 16px;
 }
 .modal-formula-editor .rule-name-body .match-tags-wrap {
@@ -2316,7 +2404,332 @@ img.dataset-thumbnail.inverted {
 .modal-formula-editor .rule-name-body .rule-note {
   font-family: sans-serif;
 }
-:is(.modal-formula-editor, .rapid-inspector) .rule-name-end {
+:is(.modal-formula-editor, .modal-dataset-settings, .rapid-inspector) .rule-name-end {
+  padding-inline-start: 16px;
+  margin-bottom: 4px;
+  color: #999;
+}
+.modal-formula-editor .rule-side-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-bottom: 4px;
+}
+.modal-formula-editor h4.rule-side-heading {
+  flex: 1 1 auto;
+}
+.modal-formula-editor .rule-fields-hint {
+  margin-bottom: 8px;
+  color: #999;
+  font-size: 12px;
+}
+.rapid-modal .transform-tree.no-used .tree-used,
+.rapid-modal .transform-tree.no-used .tree-header-used {
+  display: none;
+}
+.rapid-modal .tree-row.insertable .tree-name {
+  cursor: pointer;
+}
+.modal.rapid-modal .rule-editor textarea.rule-expression {
+  display: block;
+  width: 100%;
+  min-height: 150px;
+  margin: 0;
+  field-sizing: content;
+  resize: vertical;
+}
+/* Text in colors (a formula, or tags): a textarea's own text is clear, over the same text in colors (see `uiHighlight`) */
+.rapid-modal .highlight-wrap {
+  position: relative;
+}
+.rapid-modal .highlight-wrap pre.highlight {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: #444;
+  color: #ddd;
+  font-family: monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  pointer-events: none;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.modal.rapid-modal .highlight-wrap textarea,
+.modal.rapid-modal .highlight-wrap textarea:active:not(.disabled) {
+  position: relative;   /* (over its colors) */
+  padding: 4px 12px;
+  background: transparent;
+  color: transparent;
+  caret-color: #eee;
+  font-family: monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  scrollbar-gutter: stable;
+}
+.modal.rapid-modal .highlight-wrap textarea::placeholder {
+  color: #999;
+}
+.rapid-modal .highlight-wrap.locked pre.highlight {
+  background: #222;
+  opacity: 0.8;
+}
+/* the colors of CEL, as Source Fields and Tag Preview have them: a key (a field's, or a tag's)
+   is pink, text is green, and a number blue (in a formula, a box of tags, and Formula Help's examples) */
+.rapid-modal .cel-key,
+.rapid-modal .cel-field {
+  color: #e88ae4;
+}
+.rapid-modal .cel-string {
+  color: #b5d99c;
+}
+.rapid-modal .cel-number,
+.rapid-modal .cel-constant {
+  color: #9cc3f5;
+}
+.rapid-modal .cel-function {
+  color: #e6c07b;
+}
+.rapid-modal .cel-map,
+.rapid-modal .cel-name {
+  color: #eee;
+}
+.rapid-modal .cel-keyword,
+.rapid-modal .cel-operator {
+  color: #c9a8e8;
+}
+.rapid-modal .cel-punctuation {
+  color: #999;
+}
+.rapid-modal .cel-comment {
+  color: #888;
+  font-style: italic;
+}
+.modal.rapid-modal .modal-transform-table input.table-name {
+  width: 100%;
+  margin: 0;
+  font-family: monospace;
+}
+.modal-formula-editor .rule-error {
+  margin-top: 4px;
+  color: #e8a197;
+  font-size: 12px;
+}
+.modal-formula-editor .rule-result {
+  min-height: 80px;
+  padding: 6px 8px;
+  border: 1px solid #555;
+  border-radius: 4px;
+  background: #222;
+  font-family: monospace;
+  white-space: pre-line;
+  word-break: break-word;
+}
+.modal-formula-editor .rule-result.nothing {
+  color: #999;
+  font-family: inherit;
+}
+.modal-formula-editor .rule-result.error {
+  color: #e8a197;
+  font-family: inherit;
+}
+.modal-formula-editor .rule-result .preview-tag {
+  padding: 0;
+  font-size: 13px;
+}
+/* a tag that the formula gives no value: it isn't a tag */
+.modal-formula-editor .rule-skipped {
+  color: #999;
+  font-style: italic;
+}
+.modal-formula-editor .rule-note {
+  color: #999;
+  font-size: 12px;
+}
+.modal-transform-table .step-help {
+  font-size: 12px;
+}
+.modal.rapid-modal.modal-formula-editor .modal-section.buttons,
+.modal.rapid-modal.modal-transform-table .modal-section.buttons {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+}
+
+/* The editor of a matching rule's condition: the tags it's tested on, and what it gives them */
+.modal.rapid-modal .modal-match-rule textarea.match-tags,
+.modal.rapid-modal.modal-match-rule textarea.match-tags {
+  display: block;
+  width: 100%;
+  min-height: 80px;
+  margin: 0;
+  field-sizing: content;
+  resize: vertical;
+}
+.modal-match-rule .rule-side .rule-note {
+  margin-top: 4px;
+}
+.modal-match-rule .rule-result {
+  min-height: 0;
+  font-family: inherit;
+}
+/* whether a condition holds, and each of its parts (a sentence, not a value: no room kept for lines) */
+.modal-formula-editor .rule-result.holds,
+.modal-formula-editor .rule-result.fails {
+  min-height: 0;
+  font-family: inherit;
+}
+.modal-formula-editor .rule-result.holds {
+  border-color: #6fbf73;
+  color: #a9e0ab;
+}
+.modal-formula-editor .rule-result.fails {
+  border-color: #e06c5b;
+  color: #e8a197;
+}
+:is(.modal-formula-editor, .modal-dataset-settings) ul.rule-parts,
+.modal-dataset-settings .dataset-step ul.rule-parts {
+  margin: 8px 0 0 0;
+  list-style: none;
+  font-family: monospace;
+  font-size: 12px;
+}
+.modal-dataset-settings .dataset-step ul.rule-parts {
+  margin-top: 2px;
+}
+:is(.modal-formula-editor, .modal-dataset-settings) .rule-part {
+  padding: 2px 0;
+  word-break: break-word;
+}
+:is(.modal-formula-editor, .modal-dataset-settings) .rule-part.holds {
+  color: #a9e0ab;
+}
+:is(.modal-formula-editor, .modal-dataset-settings) .rule-part.fails {
+  color: #e8a197;
+}
+:is(.modal-formula-editor, .modal-dataset-settings) .rule-part.waits {
+  color: #999;
+}
+
+/* Formula Help, under the rest: a list of what a formula can use, and what the chosen one does.
+   It's a dark slate blue, as VS Code's peek view is: it isn't something to fill in, and it comes
+   from somewhere else (cel.dev). Its colors are muted, a little blue, and its selection is VS Code's. */
+.modal.rapid-modal.scroll-middle.modal-formula-editor .content > .rule-help {
+  flex: 2 1 0px;
+  min-height: 200px;   /* (the panes get at least 40px of it) */
+  display: flex;
+  background: #1b2130;
+}
+.modal-formula-editor .rule-locked {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  margin-bottom: 12px;
+}
+.modal-formula-editor .rule-side,
+.modal-formula-editor .rule-editor {
+  grid-row: 2;
+  min-height: 0;
+}
+.modal-formula-editor .rule-editor {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 2px;   /* (room for the focus ring of the formula) */
+}
+/* what's tested and what it gives are each in a card: Environment, and Test Result */
+.modal-formula-editor .rule-card {
+  padding: 10px 12px;
+  border: 1px solid #555;
+  border-radius: 8px;
+  background: #2a2a2a;
+}
+.modal-formula-editor h4.rule-card-heading {
+  margin: 0;
+}
+/* (Test Result takes the rest of the column, so its card ends where Environment's does) */
+.modal-formula-editor .rule-test {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  margin-top: 16px;
+}
+/* how many of the features the formula hits, at the bottom of the card: quiet, it's a summary */
+.modal-formula-editor .rule-count {
+  margin: auto 0 0 0;
+  padding-top: 10px;
+  color: #999;
+  font-size: 12px;
+  transition: opacity 0.15s;
+}
+/* (counting again, for the formula as it's changed: the last count, until the new one is done) */
+.modal-formula-editor .rule-count.counting {
+  opacity: 0.4;
+}
+.modal-formula-editor h4.rule-test-result-label {
+  margin-bottom: 8px;
+}
+.modal-formula-editor .rule-label,
+.modal-transform-table .rule-label {
+  display: block;
+  margin: 12px 0 4px 0;
+  font-weight: bold;
+  color: #fff;
+}
+.modal-formula-editor .rule-editor .rule-label:first-child {
+  margin-top: 0;
+}
+/* what the formula is tested on, Environment: each name a formula can use, which opens to show
+   what it holds (the source fields, as Source Fields on the screen under it shows them, or tags) */
+.modal-formula-editor .rule-side {
+  display: flex;
+  flex-direction: column;
+}
+.modal-formula-editor .rule-names {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+:is(.modal-formula-editor, .modal-dataset-settings, .rapid-inspector) .rule-name-head .tree-toggle,
+:is(.modal-formula-editor, .modal-dataset-settings, .rapid-inspector) .rule-name-head .rule-name-summary {
+  cursor: pointer;
+}
+:is(.modal-formula-editor, .modal-dataset-settings, .rapid-inspector) .rule-name-head .rule-name-summary {
+  flex: 0 0 auto;   /* (a hint comes right after it) */
+  font-style: normal;
+}
+/* a hint beside a name, of what to do with it (Match's `candidate`: "Enter test tags here…") */
+.modal-formula-editor .rule-name-head .rule-name-hint {
+  margin-inline-start: 12px;
+  color: #999;
+  font-family: sans-serif;
+  font-style: italic;
+}
+.modal-formula-editor .rule-name-head.insertable .rule-name-key {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .modal-formula-editor .rule-name-head.insertable .rule-name-key:hover {
+    text-decoration: underline;
+  }
+}
+:is(.modal-formula-editor, .modal-dataset-settings, .rapid-inspector) .rule-name-body {
+  padding-inline-start: 16px;
+}
+.modal-formula-editor .rule-name-body .match-tags-wrap {
+  margin: 2px 0;
+}
+.modal-formula-editor .rule-name-body .rule-note {
+  font-family: sans-serif;
+}
+:is(.modal-formula-editor, .modal-dataset-settings, .rapid-inspector) .rule-name-end {
   padding-inline-start: 16px;
   margin-bottom: 4px;
   color: #999;

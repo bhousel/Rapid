@@ -192,6 +192,9 @@ any feature, and nothing is compared. The debug layer drew nothing for them, whi
 They still count as new (`unmatched`), but the result says `noRule`, and its `queryRadius` is the
 largest `sameDist` of all the rules for its geometry, so the debug layer draws where the feature
 would be tested, in gray. The legend says "no tags to match" for both cases.
+`same(tags.name, candidate.name)` needs a `name` of the source, whatever the candidate is, so a
+feature without one is known not to apply before anything is searched (`sourceConditionOf`). A point
+with no address looks 3 m around for its own kind of thing, not 50 m for an address.
 
 **Untested features load what they need** (Dec 7 2026). The view's tiles alone left some features
 untested for good: a 3 km trail that clipped 2 m into a tile the user never looked at stayed

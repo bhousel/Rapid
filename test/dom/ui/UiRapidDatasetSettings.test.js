@@ -246,7 +246,9 @@ describe('UiRapidDatasetSettings', () => {
             results.push([formula, source, candidate]);
             return { error: null, holds: source.tags.highway === candidate.tags.highway, parts: [{ text: 'a', holds: true }, { text: 'b', holds: false }] };
           },
-          ruleTester: (formula, geometry, candidate) => source => source.tags.highway === candidate.tags.highway
+          ruleTester: (formula, geometry, candidate) => source => source.tags.highway === candidate.tags.highway,
+          sourceTester: () => source => ({ applies: source.tags.highway !== 'path', parts: [{ text: 'a', holds: source.tags.highway !== 'path' }, { text: 'b', holds: null }] }),
+          previewFeature: () => undefined
         };
         try {
           const Match = step(Rapid.UiRapidDatasetMatch, ds);
@@ -263,8 +265,15 @@ describe('UiRapidDatasetSettings', () => {
           assert.strictEqual($modals.select('.match-candidate-tags').property('value'), '');
           assert.match($modals.selectAll('.rule-name').filter(d => d.name === 'candidate').select('.rule-name-hint').text(), /candidate_help/, 'what to do with it, beside its name');
           assert.isTrue($modals.selectAll('.rule-name').filter(d => d.name === 'tags').select('.rule-name-hint').classed('hide'), 'no hint for the others');
-          assert.strictEqual($modals.select('.rule-result').text(), '', 'nothing to test without a candidate');
-          assert.isTrue($modals.select('.rule-count').classed('hide'), 'nor to count');
+
+          // Without a candidate, it says whether the rule can apply to the feature, and to how many
+          assert.match($modals.select('.rule-result').text(), /rule\.applies/);
+          assert.deepEqual($modals.selectAll('.rule-part').nodes().map(node => node.className), ['rule-part holds', 'rule-part waits']);
+          assert.match($modals.select('.rule-count').text(), /formula\.count\.applies/);
+          $modals.select('.transform-sample-next').node().dispatchEvent(new Event('click'));
+          assert.match($modals.select('.rule-result').text(), /rule\.not_applies/);
+          assert.isTrue($modals.select('.rule-result').classed('fails'));
+          $modals.select('.transform-sample-prev').node().dispatchEvent(new Event('click'));
 
           const candidateTags = $modals.select('.match-candidate-tags').node();
           candidateTags.value = '"highway": "footway",\n"footway": "sidewalk"';
@@ -319,6 +328,106 @@ describe('UiRapidDatasetSettings', () => {
           delete context.systems.spatial;
           delete context.systems.conflation;
         }
+      });
+    });
+
+    describe('with some loaded features', () => {
+      const line = props => ({ properties: props, geoms: { parts: [{ type: 'LineString' }] } });
+      const ROADS = 'has(tags.highway) && has(candidate.highway)';
+      let previews;
+
+      beforeEach(() => {
+        previews = [];
+        context.systems.spatial = { getAllItems: () => [line({ NAME: 'Vista Dr', KIND: 'road' }), line({ NAME: 'Elm St', KIND: 'road' })] };
+        context.systems.conflation = {
+          environment: Rapid.Expression.environment({ sameKind: () => true }),
+          sourceTester: () => source => ({ applies: !!source.tags.highway, parts: [{ text: 'has(tags.highway)', holds: !!source.tags.highway }, { text: 'has(candidate.highway)', holds: null }] }),
+          previewFeature: (datum, tags) => {
+            previews.push(tags);
+            return { status: 'unmatched', partial: true, candidates: [], samples: [], runs: [{ status: 'matched', range: [0, 0.25] }, { status: 'unmatched', range: [0.25, 1] }] };
+          }
+        };
+      });
+      afterEach(() => {
+        delete context.systems.spatial;
+        delete context.systems.conflation;
+      });
+
+      function match(props) {
+        const Match = step(Rapid.UiRapidDatasetMatch, dataset({ conflation: { ...defaults(), rules: [{ ...defaults().rules[0], formula: ROADS }] }, ...props }));
+        Match.on('change', () => $container.call(Match.render));   // as the screen does
+        return Match;
+      }
+      const dictionary = tagsOf => ({ applyTransforms: tagsOf });
+
+      it('says when its rules can\'t apply to any of them, and which tag they need', () => {
+        const Match = match();
+        Match.dictionary = dictionary(props => ({ name: props.NAME }));
+        $container.call(Match.render);
+
+        // The feature's tags, and the one that the rule reads and it doesn't have
+        assert.deepEqual($container.selectAll('.match-sources .rule-name-key').nodes().map(node => node.textContent), ['source', 'tags']);
+        const $tags = $container.selectAll('.match-sources .rule-name').filter(d => d.name === 'tags').selectAll('.tree-row.leaf');
+        assert.deepEqual($tags.nodes().map(node => [node.querySelector('.tree-key').textContent, node.classList.contains('missing')]), [['name', false], ['highway', true]]);
+
+        assert.isFalse($container.select('.match-none-apply').classed('hide'));
+        assert.match($container.select('.match-none-apply').text(), /none_apply.*none_have/);
+        assert.isTrue($container.select('.rule-row .rule-applies').classed('warning'));
+
+        assert.isTrue($container.select('.match-outcome').classed('no_rule'));
+        assert.isTrue($container.select('.preview-rule').classed('not-applies'));
+        assert.deepEqual($container.selectAll('.preview-rule .rule-part').nodes().map(node => node.className), ['rule-part fails', 'rule-part waits']);
+        assert.lengthOf(previews, 0, 'nothing to compare');
+      });
+
+      it('compares the feature shown with the map, by the tags of the Transform as it is now', () => {
+        const Match = match();
+        Match.dictionary = dictionary(props => ({ name: props.NAME, highway: 'residential' }));
+        $container.call(Match.render);
+
+        assert.isTrue($container.select('.match-none-apply').classed('hide'));
+        assert.isFalse($container.select('.rule-row .rule-applies').classed('warning'));
+        assert.isTrue($container.select('.match-outcome').classed('partial'));
+        assert.deepEqual(previews.at(-1), { name: 'Vista Dr', highway: 'residential' });
+
+        $container.select('.match-sources .transform-sample-next').node().dispatchEvent(new Event('click'));
+        assert.deepEqual(previews.at(-1), { name: 'Elm St', highway: 'residential' });
+      });
+
+      it('marks what connects: a rule, the tags it reads, and what it makes of the feature', () => {
+        const Match = match();
+        Match.dictionary = dictionary(props => ({ name: props.NAME, highway: 'residential' }));
+        $container.call(Match.render);
+
+        const related = () => $container.selectAll('.related').nodes().map(node => node.className.split(' ')[0]);
+        $container.select('.rule-row').node().dispatchEvent(new Event('mouseenter'));
+        assert.deepEqual(related(), ['tree-row', 'rule-row', 'preview-rule']);
+        $container.select('.rule-row').node().dispatchEvent(new Event('mouseleave'));
+        assert.deepEqual(related(), []);
+      });
+
+      it('says that the feature is new while matching is off, or there are no rules', () => {
+        const Off = match({ conflated: false });
+        Off.dictionary = null;
+        $container.call(Off.render);
+        assert.isTrue($container.select('.match-outcome').classed('off'));
+        assert.isTrue($container.select('.match-none-apply').classed('hide'));
+
+        $container.selectAll('*').remove();
+        const None = match({ conflation: { ...defaults(), rules: [] } });
+        None.dictionary = null;
+        $container.call(None.render);
+        assert.isTrue($container.select('.match-outcome').classed('no_rules'));
+      });
+
+      it('offers to load some data when none is loaded', () => {
+        context.systems.spatial = { getAllItems: () => [] };
+        const Match = match();
+        $container.call(Match.render);
+        assert.isFalse($container.select('.match-sources .sources-no-data').empty());
+        assert.isTrue($container.select('.match-outcome').classed('nothing'));
+        assert.isTrue($container.select('.match-none-apply').classed('hide'));
+        assert.strictEqual($container.select('.rule-row .rule-applies').text(), '');
       });
     });
 

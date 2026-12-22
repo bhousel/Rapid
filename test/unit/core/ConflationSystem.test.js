@@ -1200,9 +1200,10 @@ describe('ConflationSystem', () => {
       assert.deepEqual(near.candidates.map(c => c.entityID), ['n1']);
       assert.closeTo(near.candidates[0].distance, 2, 0.01);
 
-      // For the debug layer: where the tree is, and how far the point looked (the largest sameDist, 50 m)
+      // For the debug layer: where the tree is, and how far the point looked (the largest sameDist of the
+      // rules that apply: 3 m. A tree has no address, so the address rules' 50 m don't count.)
       assert.closeTo(meters(Rapid.sdk.projWorldToWgs84(near.candidates[0].coord), loc(0, 0)), 0, 0.01);
-      assert.closeTo(near.queryRadius / Rapid.geoMetersToWorld(1, ORIGIN[1]), 50, 0.5);
+      assert.closeTo(near.queryRadius / Rapid.geoMetersToWorld(1, ORIGIN[1]), 3, 0.05);
 
       const far = conflation.getResult(ds, point('b', [5, 0], TREE));
       assert.strictEqual(far.status, 'unmatched');
@@ -2480,6 +2481,44 @@ describe('ConflationSystem', () => {
       const a = conflation.getResult(ds, area('a', [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]], {}));
       assert.strictEqual(a.status, 'unmatched');
       assert.isTrue(a.noRule);
+    });
+
+    it('a rule with `same()` can\'t apply to a feature that has no value to be the same', () => {
+      enable([lineRule({ formula: 'same(tags["highway"], candidate.highway)' })]);
+      const line = [[0, 1.5], [100, 1.5]];
+      assert.isTrue(conflation.getResult(ds, feature('a', line, { name: 'Vista Dr' })).noRule);
+      assert.isUndefined(conflation.getResult(ds, feature('b', line, SIDEWALK)).noRule);
+
+      // One of two is enough here, so nothing is known before there's a candidate
+      enable([lineRule({ formula: 'same(tags.ref, candidate.ref) || same(tags.name, candidate.name)' })]);
+      assert.isUndefined(conflation.getResult(ds, feature('c', line, { name: 'Vista Dr' })).noRule);
+    });
+
+    it('sourceTester says which parts of a formula a source passes, before there\'s a candidate', () => {
+      const test = conflation.sourceTester('has(tags.highway) && source.kind == "road" && same(tags.name, candidate.name) && candidate.foot != "no"');
+      const holds = (tags, fields) => {
+        const result = test({ tags: tags, fields: fields });
+        return [result.applies, ...result.parts.map(part => part.holds)];
+      };
+      assert.deepEqual(holds({ highway: 'service', name: 'A' }, { kind: 'road' }), [true, true, true, null, null]);
+      assert.deepEqual(holds({ name: 'A' }, { kind: 'road' }), [false, false, true, null, null]);
+      assert.deepEqual(holds({ highway: 'service' }, {}), [false, true, false, false, null]);
+      assert.deepEqual(conflation.sourceTester('')({ tags: {}, fields: {} }), { applies: true, parts: [] });
+      assert.isNull(conflation.sourceTester('has('));
+    });
+
+    it('previewFeature compares a feature with other rules and tags, and keeps nothing', () => {
+      enable([]);
+      osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [120, 1.5]], { kind: 'walk' });
+      assert.isUndefined(conflation.getResult(ds, a));
+
+      const result = conflation.previewFeature(a, SIDEWALK, { rules: [lineRule()], joinEnds: true });
+      assert.isTrue(result.partial);
+      assert.deepEqual(result.runs.map(run => run.status), ['matched', 'unmatched']);
+      assert.isUndefined(result.runs[0].datum, 'no pieces are made');
+      assert.isTrue(conflation.previewFeature(a, {}, { rules: [lineRule({ formula: 'has(tags.highway)' })], joinEnds: true }).noRule);
+      assert.isUndefined(conflation.getResult(ds, a), 'the dataset has no rules still');
     });
 
     describe('loading the OSM data that a feature needs', () => {

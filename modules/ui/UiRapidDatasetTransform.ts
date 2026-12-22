@@ -183,6 +183,18 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
 
   /**
+   * The data dictionary, as the step has it now, for the steps after this one (the rules and the lookup
+   * tables may not be saved yet).
+   * @return The dictionary, or `null` if there are no rules
+   */
+  public get dictionary(): RapidDataDictionary | null {
+    const transforms = this.check().transforms;
+    this._dict.transforms = transforms;
+    return transforms.length ? this._dict : null;
+  }
+
+
+  /**
    * Returns how the step is set up now, for its box in the flow chart.
    * @return The step's status
    */

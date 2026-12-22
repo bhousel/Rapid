@@ -41,8 +41,8 @@ export interface FormulaTestResult {
   tags?: Array<{ key: string, value: string }>;
   /** The keys of the tags it gives no value (`null` or `""`): they're shown after the tags */
   skipped?: string[];
-  /** The parts of a condition, and whether each holds, if it has more than one */
-  parts?: Array<{ text: string, holds: boolean }>;
+  /** The parts of a condition, and whether each holds, if it has more than one (`null` if that isn't known yet) */
+  parts?: Array<{ text: string, holds: boolean | null }>;
 }
 
 /**
@@ -50,8 +50,11 @@ export interface FormulaTestResult {
  * of Test Result (see `UiRapidFormulaEditor._count`).
  */
 export interface FormulaCounter {
-  /** What a hit is: `true` for a condition that's true, `tags` for a rule that gives tags, `match` for a match rule that holds */
-  kind: 'true' | 'tags' | 'match';
+  /**
+   * What a hit is: `true` for a condition that's true, `tags` for a rule that gives tags, `match`
+   * for a match rule that holds, `applies` for a match rule that could, before there's a candidate
+   */
+  kind: 'true' | 'tags' | 'match' | 'applies';
   /** How many features there are to try it on */
   total: number;
   /** Tries it on the feature at an index: `hit`, `miss`, or `failed` (an error, like a function given a field of the wrong type) */
@@ -499,8 +502,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     $content.select('.rule-parts').selectAll('li')
       .data(result?.parts ?? [])
       .join('li')
-      .attr('class', d => d.holds ? 'rule-part holds' : 'rule-part fails')
-      .text(d => `${d.holds ? '✓' : '✗'} ${d.text}`);
+      .call(rapidRenderRulePart);
 
     this._count(isValid ? expr : null);
   }
@@ -954,4 +956,18 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
    * @return The step whose formula it is: Formula Help lists what that step's formulas can use
    */
   protected abstract _step(): FormulaStep;
+}
+
+
+/**
+ * Renders the parts of a condition, each with a mark: whether it holds, doesn't, or isn't known yet.
+ * @param $parts - The parts' elements, each with its part as its datum
+ */
+export function rapidRenderRulePart($parts: D3Selection): void {
+  type RulePart = NonNullable<FormulaTestResult['parts']>[number];
+  const stateOf = (d: RulePart): string => (d.holds === null) ? 'waits' : d.holds ? 'holds' : 'fails';
+  const MARKS: Record<string, string> = { holds: '✓', fails: '✗', waits: '…' };
+  $parts
+    .attr('class', (d: RulePart) => `rule-part ${stateOf(d)}`)
+    .text((d: RulePart) => `${MARKS[stateOf(d)]} ${d.text}`);
 }

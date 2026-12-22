@@ -13,7 +13,7 @@ import type { AbstractData } from '../data/AbstractData.ts';
 import type { Context } from '../Context.ts';
 import type { Difference } from '../lib/Difference.ts';
 import type { EndJoinQuery, JoinPoint } from '../lib/end_join.ts';
-import type { ExpressionEnvironment, ExpressionMap, ExpressionValues } from '../lib/Expression.ts';
+import type { ExpressionConjunct, ExpressionEnvironment, ExpressionMap, ExpressionValues } from '../lib/Expression.ts';
 import type { LinePosition } from '../geo/geom.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { GeometryPart } from '../lib/GeometryPart.ts';
@@ -219,6 +219,14 @@ export interface RuleTestResult {
   holds: boolean;
   /** Each of its top-level `&&`s, as written, and whether it holds */
   parts: Array<{ text: string, holds: boolean }>;
+}
+
+/** What a rule's condition says of a source feature alone, before there's a candidate (see `ConflationSystem.sourceTester`) */
+export interface RuleSourceTest {
+  /** `false` if the rule can't say "same" for this feature, whatever the candidate is */
+  applies: boolean;
+  /** Each of its top-level `&&`s, as written, and whether it holds (`null` if that depends on the candidate) */
+  parts: Array<{ text: string, holds: boolean | null }>;
 }
 
 /**
@@ -470,6 +478,26 @@ interface SampleHit {
 
 /** Pieces of lines go in a cache named after their line's spatial ID, with this suffix (`fbRoads.pieces`). */
 const PIECES_SUFFIX = '.pieces';
+
+/** The spatial ID of the copy of a feature that `ConflationSystem.previewFeature` tests: it's in no cache */
+const PREVIEW_ID = 'conflation-preview';
+
+/** `same()` of two values that are each read from a map by name, as a whole part of a condition */
+const MAP_VALUE = '(?:source|tags|candidate)(?:\\.[A-Za-z_]\\w*|\\["[^"\\\\]+"\\])';
+const SAME_VALUES = new RegExp(`^same\\(\\s*(${MAP_VALUE})\\s*,\\s*(${MAP_VALUE})\\s*\\)$`);
+
+/**
+ * Returns what a part of a rule's condition asks of the source feature alone, as a condition of its
+ * own. A part that doesn't read the candidate asks all of it. One like
+ * `same(tags.highway, candidate.highway)` can't hold unless the source has a `highway`.
+ * @param part - The part (see `Expression.conjuncts`)
+ * @return The condition, or `null` if nothing can be said without the candidate
+ */
+function sourceConditionOf(part: ExpressionConjunct): string | null {
+  if (!part.reads.has('candidate')) return `(${part.text})`;
+  const values = part.text.match(SAME_VALUES)?.slice(1).filter(value => !value.startsWith('candidate'));
+  return values?.length ? values.map(value => `${value} != null`).join(' && ') : null;
+}
 
 
 /**
@@ -1503,21 +1531,68 @@ export class ConflationSystem extends AbstractSystem {
   protected _compute(ds: RapidDataset, datum: AbstractData): ConflationResult | undefined {
     if (!(datum instanceof GeoJSONData)) return undefined;   // OSM-backed datasets: not yet
 
+    const conflation = ds.conflation;
+    if (!conflation) return undefined;
+
+    return this._conflate(datum, conflation, () => ds.dictionary ? ds.dictionary.applyTransforms(datum.properties) : datum.properties);
+  }
+
+
+  /**
+   * Computes the result for one feature, with the settings and the tags that it's given.
+   * @param datum - The new feature
+   * @param conflation - The rules, and whether the ends of lines join
+   * @param tagsOf - Returns the feature's tags, after the data mapping (it isn't called for a feature that no rule covers)
+   * @return The result, or `undefined` if no rule covers the feature's geometry
+   */
+  protected _conflate(
+    datum: GeoJSONData,
+    conflation: Pick<ConflationSettings, 'rules' | 'joinEnds'>,
+    tagsOf: () => Record<string, unknown>
+  ): ConflationResult | undefined {
     const part = datum.geoms.parts[0];   // single part only, like `actionRapidAcceptFeature`
     if (!part?.orig || !part.world) return undefined;
 
     const geometry: ConflationGeometry = part.type === 'LineString' ? 'line' : part.type === 'Polygon' ? 'area' : 'point';
-    const rules = (ds.conflation?.rules ?? []).filter(rule => rule.source.geometry === geometry);
+    const rules = (conflation.rules ?? []).filter(rule => rule.source.geometry === geometry);
     if (!rules.length) return undefined;
 
-    const tags = ds.dictionary ? ds.dictionary.applyTransforms(datum.properties) : datum.properties;
+    const tags = tagsOf();
     if (geometry === 'line') {
-      return this._conflateLine(datum, rules, !!ds.conflation?.joinEnds, tags, part);
+      return this._conflateLine(datum, rules, !!conflation.joinEnds, tags, part);
     } else if (geometry === 'area') {
       return this._conflateArea(datum, rules, tags, part);
     } else {
       return this._conflatePoint(datum, rules, tags, part);
     }
+  }
+
+
+  /**
+   * Compares a feature with the map using settings that aren't saved (for the Match step of the
+   * Dataset Settings screen, which shows what the rules do as they're changed). Nothing is kept: the
+   * dataset's own results and pieces stay as they are, no OSM data is loaded for it, and what the
+   * user accepted or ignored doesn't count.
+   * @param datum - The feature
+   * @param tags - Its tags, after the data mapping
+   * @param conflation - The rules, and whether the ends of lines join
+   * @return The result, or `undefined` if no rule covers the feature's geometry
+   */
+  public previewFeature(datum: GeoJSONData, tags: Record<string, unknown>, conflation: Pick<ConflationSettings, 'rules' | 'joinEnds'>): ConflationResult | undefined {
+    const context = this.context;
+
+    const copy = new GeoJSONData(context, {
+      id: 'feature',
+      spatialID: PREVIEW_ID,
+      datasetID: datum.props.datasetID,
+      serviceID: datum.props.serviceID,
+      missingTileIDs: datum.props.missingTileIDs,
+      geojson: datum.asGeoJSON()
+    });
+    const result = this._conflate(copy, conflation, () => tags);
+    this._missing.clear();   // (the tiles that it needs aren't asked for)
+    this._tooManyMissing = false;
+    return result;
   }
 
 
@@ -1585,6 +1660,10 @@ export class ConflationSystem extends AbstractSystem {
           const readsSource = part.reads.has('source') || part.reads.has('tags');
           const group = part.reads.has('candidate') ? (readsSource ? 'pair' : 'candidate') : 'source';
           groups[group].push(`(${part.text})`);
+          if (group === 'pair') {   // (what it needs of the source is known before there's a candidate)
+            const condition = sourceConditionOf(part);
+            if (condition) groups.source.push(condition);
+          }
         }
         const make = (parts: string[]): Expression | null => parts.length ? new Expression(parts.join(' && '), { environment: environment, maps: RULE_MAPS }) : null;
         test.source = make(groups.source);
@@ -1757,6 +1836,41 @@ export class ConflationSystem extends AbstractSystem {
         this._testSides.set(source.tags, side);
       }
       return expr.evaluate({ source: source.fields, tags: side.side, candidate: candidateSide }) === true;
+    };
+  }
+
+
+  /**
+   * Returns what tests a rule's formula on source features alone, before there's a candidate (for the
+   * Match step, which says how many of the dataset's features each rule can apply to). It says the same as
+   * matching does (see `_meetsSource`). The formula is parsed once.
+   * @param formula - The formula (see `ConflationRule.formula`)
+   * @return A function that tests a source (its fields, and its tags after the data mapping); `null`
+   *   if the formula can't be read
+   */
+  public sourceTester(formula: string): ((source: { tags: Record<string, string>, fields: Record<string, unknown> }) => RuleSourceTest) | null {
+    const environment = this.environment;
+    const text = formula.trim();
+    if (!text) return () => ({ applies: true, parts: [] });
+
+    const expr = new Expression(text, { environment: environment, maps: RULE_MAPS });
+    if (expr.error) return null;
+
+    const parts = expr.conjuncts().map(part => {
+      const condition = sourceConditionOf(part);
+      return {
+        text: part.text,
+        readsCandidate: part.reads.has('candidate'),
+        expr: condition ? new Expression(condition, { environment: environment, maps: RULE_MAPS }) : null
+      };
+    });
+    return (source) => {
+      const sides: ExpressionValues = { source: source.fields, tags: source.tags };
+      const tested = parts.map(part => {
+        const holds = this._holds(part.expr, sides, NO_TAGS);
+        return { text: part.text, holds: (holds && part.readsCandidate) ? null : holds };
+      });
+      return { applies: tested.every(part => part.holds !== false), parts: tested };
     };
   }
 
@@ -2899,6 +3013,8 @@ export class ConflationSystem extends AbstractSystem {
   protected _makePieces(datum: GeoJSONData, runs: LineRun[], sourceMeters: number): void {
     const context = this.context;
     const spatial = context.systems.spatial!;
+
+    if (datum.props.spatialID === PREVIEW_ID) return;   // (only looked at, see `previewFeature`)
 
     const dataID = datum.dataID;
     const pieces: GeoJSONData<ConflationPieceProps>[] = [];

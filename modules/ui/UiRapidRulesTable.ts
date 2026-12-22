@@ -47,12 +47,15 @@ export interface RuleColumn {
    * - `text` - free text
    * - `checkbox` - on or off
    * - `number` - a number from 0 up to `max`
+   * - `info` - no input: what the owner says of the rule (`info`)
    */
-  type: 'geometry' | 'fx' | 'text' | 'checkbox' | 'number';
+  type: 'geometry' | 'fx' | 'text' | 'checkbox' | 'number' | 'info';
   /** `number`: the largest value allowed (default: no limit) */
   max?: number;
   /** Whether the column's input has a placeholder, the string `fields.<id>.placeholder` */
   hasPlaceholder?: boolean;
+  /** `info`: returns what to say of a row, by its uuid (localized), and whether it's a warning */
+  info?: (uuid: string) => { text: string, isWarning: boolean };
 }
 
 /**
@@ -86,6 +89,7 @@ export interface RulesTableProps<R extends RuleRow = RuleRow> {
  * Events available:
  * - `change`:  Fires when the user changed, added or removed a row
  * - `edit`:    Fires with a row's uuid, to open the editor of its condition
+ * - `hover`:   Fires with the row's element and its uuid as the pointer comes over a row, and with `null` as it leaves
  */
 export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter {
   public context: Context;
@@ -249,7 +253,9 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
     const $$rows: D3EnterSelection = $rows
       .enter()
       .append('tr')
-      .attr('class', 'rule-row');
+      .attr('class', 'rule-row')
+      .on('mouseenter', (e: PointerEvent, d: R) => this.emit('hover', e.currentTarget as HTMLElement, d.uuid))
+      .on('mouseleave', (e: PointerEvent) => this.emit('hover', e.currentTarget as HTMLElement, null));
 
     // Sets a field of the row that an input belongs to, from the input.
     const changed = (field: string) => (e: Event, d: R) => {
@@ -271,6 +277,8 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
       const $$cell: D3EnterSelection = $$rows
         .append('td')
         .attr('class', `rule-${column.id}`);
+
+      if (column.type === 'info') continue;
 
       if (column.type === 'fx') {
         $$cell
@@ -344,6 +352,13 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
     rapidUpdateMoveActions($rows, this.rows.length, l10n);
 
     for (const column of columns) {
+      if (column.type === 'info') {
+        $rows.select(`.rule-${column.id}`)
+          .classed('warning', (d: R) => !!column.info?.(d.uuid).isWarning)
+          .text((d: R) => column.info?.(d.uuid).text ?? '');
+        continue;
+      }
+
       const $inputs: D3Selection = $rows.select(`.field-${column.field}`)
         .classed('invalid', isInvalid(column.field));
 
@@ -378,7 +393,8 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
     if (defaults.length !== this.rows.length) return true;
 
     const valueOf = (row: R, field: string) => (row as unknown as Record<string, unknown>)[field];
-    return this.rows.some((row, i) => this.props.columns.some(({ field }) => valueOf(row, field) !== valueOf(defaults[i], field)));
+    const columns = this.props.columns.filter(column => column.type !== 'info');
+    return this.rows.some((row, i) => columns.some(({ field }) => valueOf(row, field) !== valueOf(defaults[i], field)));
   }
 
 

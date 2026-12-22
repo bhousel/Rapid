@@ -218,7 +218,9 @@ export class UiRapidDatasetSettings extends EventEmitter {
    */
   protected _check(): { isOk: boolean; statuses: Map<DatasetStepID, DatasetStepStatus> } {
     const isMatching = this.Match.check().conflated;
-    const hasTransform = this.Transform.check().transforms.length > 0;
+    const dictionary = this.Transform.dictionary;
+    const hasTransform = !!dictionary;
+    this.Match.dictionary = dictionary;
 
     const statuses = new Map<DatasetStepID, DatasetStepStatus>();
     let isOk = true;

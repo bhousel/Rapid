@@ -12,7 +12,7 @@ import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './
 import type { FormulaStep } from './UiRapidFormulaHelp.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { RapidName } from './rapid_names.ts';
-import type { RuleTestResult } from '../core/ConflationSystem.ts';
+import type { RuleSourceTest, RuleTestResult } from '../core/ConflationSystem.ts';
 
 
 /** What the editor shows: the rule, and what to test it on */
@@ -34,6 +34,8 @@ export interface MatchRuleEditorOptions extends FormulaEditorOptions {
    * `ConflationSystem.ruleTester`), or `null` if it can't be tested here
    */
   tester: ((formula: string, candidate: Record<string, string>) => ((source: { fields: Record<string, unknown>, tags: Record<string, string> }) => boolean) | null) | null;
+  /** Returns what tests a formula on a source alone (see `ConflationSystem.sourceTester`), or `null` if it can't be tested here */
+  sourceTester: ((formula: string) => ((source: { fields: Record<string, unknown>, tags: Record<string, string> }) => RuleSourceTest) | null) | null;
 }
 
 
@@ -305,9 +307,9 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
 
   /**
    * Tests the condition on the tags on the left: whether it holds for them, and whether each of
-   * its parts does.
+   * its parts does. Before there's a candidate, it says whether the rule can apply to the source at all.
    * @param  expr - The condition, parsed (without an error)
-   * @return Whether it holds, or `null` with nothing to test (the tags can't be read, or there's no candidate)
+   * @return Whether it holds, or `null` with nothing to test (the tags can't be read)
    */
   protected _test(expr: Expression): FormulaTestResult | null {
     const options = this._options!;
@@ -317,9 +319,20 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
     const prefix = 'rapid_dataset_settings.match.rule';  // prefix for text strings
     const source = this._tagsIn('source');
     const candidate = this._tagsIn('candidate');
-    if (!options.test || !source || !candidate || !Object.keys(candidate).length) return null;
+    if (!options.test || !source || !candidate) return null;
 
     const sample = this._sample();
+    if (!Object.keys(candidate).length) {
+      if (!sample && !Object.keys(source).length) return { text: l10n.t(`${prefix}.nothing`), status: 'nothing' };
+      const tested = options.sourceTester?.(expr.text)?.({ fields: sample?.properties ?? {}, tags: source });
+      if (!tested) return null;
+      return {
+        text: l10n.t(tested.applies ? `${prefix}.applies` : `${prefix}.not_applies`),
+        status: tested.applies ? 'nothing' : 'fails',
+        parts: tested.parts
+      };
+    }
+
     const result = options.test(expr.text, { fields: sample?.properties ?? {}, tags: source }, candidate);
     if (result.error) {
       return { text: result.error, status: 'error' };
@@ -335,23 +348,26 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
   /**
    * Returns what tests the condition on every loaded source feature of the rule's geometry, with its
    * own fields and tags, and the candidate's tags on the left: how many of them the rule would take
-   * to be that candidate.
+   * to be that candidate. Before there's a candidate, it's how many the rule can apply to.
    * @param  expr - The condition, parsed (without an error)
-   * @return The counter, or `null` with nothing to count (no features, or no candidate)
+   * @return The counter, or `null` with nothing to count (no features)
    */
   protected _counter(expr: Expression): FormulaCounter | null {
     const options = this._options!;
     const features = options.allFeatures ?? options.features;
     const candidate = this._tagsIn('candidate');
-    if (!options.tester || !features.length || !candidate || !Object.keys(candidate).length) return null;
+    if (!features.length || !candidate) return null;
 
-    const test = options.tester(expr.text, candidate);
+    const hasCandidate = Object.keys(candidate).length > 0;
+    const testSource = hasCandidate ? null : options.sourceTester?.(expr.text);
+    const test = hasCandidate ? options.tester?.(expr.text, candidate)
+      : testSource && ((source: { fields: Record<string, unknown>, tags: Record<string, string> }) => testSource(source).applies);
     if (!test) return null;
 
     // (Each feature's tags are worked out once, the first time they're asked for.)
     const sources = this._sources ??= [];
     return {
-      kind: 'match',
+      kind: hasCandidate ? 'match' : 'applies',
       total: features.length,
       test: (index: number) => {
         const feature = features[index];

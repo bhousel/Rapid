@@ -1814,6 +1814,10 @@
             "one": "Holds for {hits} of {total} feature, with this candidate.",
             "other": "Holds for {hits} of {total} features, with this candidate."
           },
+          "applies": {
+            "one": "Can apply to {hits} of {total} feature.",
+            "other": "Can apply to {hits} of {total} features."
+          },
           "failed": {
             "one": "It fails for {n}.",
             "other": "It fails for {n}."
@@ -2117,6 +2121,7 @@
       "match": {
         "heading": "Match",
         "about": "This step compares data against what is already on the map, to tell what is new from what is already mapped. Lines will be tested along their length and cut into new or already mapped sections.",
+        "intro": "Hover over any tag, match rule, or part of the preview to see how they connect.",
         "conflated": {
           "label": "Enable matching (conflation)",
           "help": "When enabled, data from this dataset will be matched against data already on the base map."
@@ -2124,6 +2129,30 @@
         "rules_heading": "Match Rules",
         "rules_instruction": "If the conditions on a rule are met, the source and its match candidate are considered the same feature. Rules are run in order, and testing stops if any rule returns true.",
         "no_rules": "There are no match rules, so nothing will be matched (all incoming data will be considered new).",
+        "none_apply": {
+          "one": "These rules can't apply to the {total} loaded feature, so nothing will be matched.",
+          "other": "These rules can't apply to any of the {total} loaded features, so nothing will be matched."
+        },
+        "none_have": "The rules read {keys}, but none of the features have it. You can set it in the Transform step.",
+        "sources": {
+          "heading": "Source Data"
+        },
+        "preview": {
+          "heading": "Match Preview",
+          "off": "Matching is off, so this feature counts as new.",
+          "no_rules": "There are no match rules, so this feature counts as new.",
+          "no_rule": "No rule applies to this feature, so it counts as new without being compared to the map.",
+          "unknown": "Rapid hasn't loaded the map data around this feature, so it can't be compared yet.",
+          "matched": "Already mapped: this feature matches what is on the map.",
+          "partial": "Partly mapped: {percent}% of this feature matches what is on the map.",
+          "unmatched": "New: this feature doesn't match anything on the map.",
+          "rule": "Rule {order}",
+          "applies": "Applies",
+          "not_applies": "Doesn't apply",
+          "geometry": "This rule is for {expected} features, and this feature's geometry is {actual}.",
+          "invalid": "This rule's formula can't be read.",
+          "matches": "Matches"
+        },
         "add_rule": "Add a new match rule",
         "add_example": {
           "addresses": "Add a match rule to match addresses",
@@ -2159,6 +2188,10 @@
           },
           "minoverlap": {
             "label": "Overlap (%)"
+          },
+          "applies": {
+            "label": "Applies To",
+            "count": "{n} of {total}"
           }
         },
         "help": {
@@ -2173,6 +2206,10 @@
           "minoverlap": {
             "term": "Overlap",
             "help": "For areas, how much of their surface must overlap, in percent."
+          },
+          "applies": {
+            "term": "Applies To",
+            "help": "How many of the loaded features have the fields and tags that the rule needs. The rest can't match anything with this rule."
           }
         },
         "rule": {
@@ -2180,7 +2217,10 @@
           "placeholder": "for example, same(tags.highway, candidate.highway) && sameKind(tags, candidate)",
           "candidate_help": "Enter test tags here…",
           "holds": "The rule says they can be the same thing.",
-          "fails": "The rule says they are not the same thing."
+          "fails": "The rule says they are not the same thing.",
+          "nothing": "Enter test tags to test this rule.",
+          "applies": "This rule can apply to this feature. Enter test tags for the candidate to see whether they match.",
+          "not_applies": "This rule can't apply to this feature, whatever the candidate is."
         }
       },
       "filter": {

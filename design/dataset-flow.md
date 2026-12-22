@@ -460,6 +460,24 @@ that a summary is cut short with an ellipsis.
   table for a few hours (Bryan had wondered about "checkboxes for which validators to run when
   data is accepted", which is where this is heading: see `validation-system.md`).
 
+**Match shows a feature, the rules, and what they make of it** (Dec 22, a prototype). It was one card
+of rules, and a dataset whose rules could match nothing looked like one whose rules worked. Bryan's
+own TIGER roads had only a `name`, so the roads rule, which needs a `highway`, applied to none of 512
+features, and nothing said so. Now it has three columns, as Transform does:
+- *Source Data*: one of the loaded features, its `source` and `tags`, the ones in view first (the map
+  is loaded around them). A tag that a rule reads and the feature doesn't have is listed too, as
+  "(no tag)".
+- *Match Rules*: each rule says how many of the loaded features it can apply to (Applies To), from the
+  parts of its formula that don't need a candidate (`ConflationSystem.sourceTester`). If that's none
+  for every rule, a note says so, and names the tags that no feature has.
+- *Match Preview*: whether the feature is new, mapped, or partly mapped, what it matches, and which parts of
+  each rule it passes. It's compared with the map as it is, by the rules as they are on the screen
+  (`ConflationSystem.previewFeature`), and nothing is kept.
+
+Match reads the tags from the Transform step as it is on the screen, saved or not. (Before, the rule's
+editor read the saved ones.) The Formula Editor's Test Result says the same of a rule before any
+candidate's tags are typed in, where it was empty.
+
 ## Open questions
 
 - **Should a sidewalk's crossings of roads be on by default?** Bryan, Dec 2: a path that joins a

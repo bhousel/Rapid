@@ -109,3 +109,78 @@ export function rapidRenderNames(context: Context, $parent: D3Selection, names: 
     .classed('hide', (d: RapidName) => !isOpen(d))
     .each((d: RapidName, i: number, nodes: ArrayLike<HTMLElement>) => d.render(select(nodes[i])));
 }
+
+
+/** A tag to show (see `rapidRenderTags`): `value` is `null` for one that the feature doesn't have */
+export interface RapidTagRow {
+  key: string;
+  value: string | null;
+}
+
+
+/**
+ * Renders a feature's tags, as a browser's developer tools show what an object holds. (The Rapid
+ * inspector shows them under `tags`, and so does the Match step.)
+ * @param context - Global shared application context
+ * @param $parent - Parent D3Selection that this content should render itself into
+ * @param tags - The tags
+ * @param wanted - Keys to show even if the feature has no such tag: those that a rule reads
+ */
+export function rapidRenderTags(context: Context, $parent: D3Selection, tags: Record<string, unknown>, wanted: string[] = []): void {
+  const l10n = context.systems.l10n!;
+
+  const rows: RapidTagRow[] = Object.entries(tags).map(([key, value]) => ({ key: key, value: String(value) }));
+  for (const key of wanted) {
+    if (!Object.hasOwn(tags, key)) rows.push({ key: key, value: null });
+  }
+
+  const $tree: D3Selection = $parent.selectAll('.transform-tree')
+    .data([0])
+    .join('div')
+    .attr('class', 'transform-tree');
+
+  let $rows: D3Selection = $tree.selectAll('.tree-row')
+    .data(rows, (d: RapidTagRow) => d.key);
+
+  // exit
+  $rows.exit()
+    .remove();
+
+  // enter
+  const $$rows: D3EnterSelection = $rows.enter()
+    .append('div')
+    .attr('class', 'tree-row leaf');
+
+  const $$name: D3EnterSelection = $$rows
+    .append('div')
+    .attr('class', 'tree-name');
+
+  $$name
+    .append('span')
+    .attr('class', 'tree-toggle');
+
+  $$name
+    .append('span')
+    .attr('class', 'tree-key');
+
+  $$name
+    .append('span')
+    .attr('class', 'tree-value');
+
+  // update
+  $rows = $rows.merge($$rows).order();
+
+  $rows
+    .classed('missing', (d: RapidTagRow) => d.value === null);
+  $rows.select('.tree-key')
+    .text((d: RapidTagRow) => d.key);
+  $rows.select('.tree-value')
+    .classed('text', (d: RapidTagRow) => d.value !== null)
+    .text((d: RapidTagRow) => (d.value === null) ? l10n.t('rapid_dataset_settings.transform.result.nothing') : JSON.stringify(d.value));
+
+  $parent.selectAll('.no-tags')
+    .data(rows.length ? [] : [0])
+    .join('div')
+    .attr('class', 'no-tags')
+    .text(l10n.t('rapid_dataset_settings.transform.preview.nothing'));
+}

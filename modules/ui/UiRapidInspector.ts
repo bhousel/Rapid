@@ -1,7 +1,7 @@
 import { select, selection } from 'd3-selection';
 import { actionNoop, actionRapidAcceptFeature } from '../actions/index.ts';
 import { GeoJSONData, OsmEntity } from '../data/index.ts';
-import { rapidRenderNames } from './rapid_names.ts';
+import { rapidRenderNames, rapidRenderTags } from './rapid_names.ts';
 import { uiIcon } from './icon.ts';
 //import { uiRapidFirstEditDialog } from './rapid_first_edit_dialog.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
@@ -298,7 +298,7 @@ export class UiRapidInspector {
     const dictionary = ds.dictionary;
     if (dictionary) {
       const tags = dictionary.applyTransforms(source);
-      names.push({ name: 'tags', render: $body => this._renderTags($body, tags) });
+      names.push({ name: 'tags', render: $body => rapidRenderTags(context, $body, tags) });
     }
 
     // Until the user opens or closes them, only the last one is open: the tags, if there are any to show.
@@ -338,66 +338,6 @@ export class UiRapidInspector {
       isLocked: true,
       isOneFeature: true
     });
-  }
-
-
-  /**
-   * Renders the feature's tags, under `tags`.
-   * @param $parent - Parent D3Selection that this content should render itself into
-   * @param tags - The tags that the feature gets when it's accepted
-   */
-  protected _renderTags($parent: D3Selection, tags: Record<string, string>): void {
-    const context = this.context;
-    const l10n = context.systems.l10n!;
-
-    const entries = Object.entries(tags);
-
-    const $tree: D3Selection = $parent.selectAll('.transform-tree')
-      .data([0])
-      .join('div')
-      .attr('class', 'transform-tree');
-
-    let $rows: D3Selection = $tree.selectAll('.tree-row')
-      .data(entries, (d: [string, string]) => d[0]);
-
-    // exit
-    $rows.exit()
-      .remove();
-
-    // enter
-    const $$rows: D3EnterSelection = $rows.enter()
-      .append('div')
-      .attr('class', 'tree-row leaf');
-
-    const $$name: D3EnterSelection = $$rows
-      .append('div')
-      .attr('class', 'tree-name');
-
-    $$name
-      .append('span')
-      .attr('class', 'tree-toggle');
-
-    $$name
-      .append('span')
-      .attr('class', 'tree-key');
-
-    $$name
-      .append('span')
-      .attr('class', 'tree-value text');
-
-    // update
-    $rows = $rows.merge($$rows).order();
-
-    $rows.select('.tree-key')
-      .text((d: [string, string]) => d[0]);
-    $rows.select('.tree-value')
-      .text((d: [string, string]) => JSON.stringify(d[1]));
-
-    $parent.selectAll('.no-tags')
-      .data(entries.length ? [] : [0])
-      .join('div')
-      .attr('class', 'no-tags')
-      .text(l10n.t('rapid_dataset_settings.transform.preview.nothing'));
   }
 
 
