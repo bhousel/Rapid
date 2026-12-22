@@ -25,18 +25,17 @@ for pieces of lines, and acted ranges. See "Feature IDs" in `design/rapid-system
 - Service datasets (Esri, Overture, MapWithAI) bring their own IDs; check that they're stable too.
 
 ## Custom datasets backed by a service
-People have asked to point Rapid at their own data on a server, not just a file: a `sourceUrl` to an
-Esri FeatureServer (`serviceID: 'esri'`, and `EsriService` walks the server's layers and loads tiles), or
-to another OSM-like API (`serviceID: 'osm'`, to conflate it against the main OSM API, or an
-OpenStreetMap ↔ OpenHistoricalMap bridge).
-- The model already allows it: `custom` says who owns the definition (the user can edit or delete
-  it), `serviceID` says who loads the data (a service, or Rapid itself from the file). They're independent.
-- Done: `_loadDatasetSettings` doesn't call `setupCustomDatasetAsync()` for a custom dataset that has a
-  `serviceID`. `setupCustomDatasetAsync()` and `PixiLayerRapid` test `serviceID`, not `custom`.
-- Still assumes custom means no service: `_datasetsChanged` skips custom datasets when fetching a data
-  dictionary from the service (a custom Esri dataset may want the service's dictionary as a start);
-  the services find datasets by `datasetID` in their own catalogs, so they'd need to take a `sourceUrl`;
-  `UiRapidAddDataset` only makes file and URL datasets.
+The user can add layers of any public ArcGIS server (Dec 22: "The user's own ArcGIS server" in
+`design/rapid-system.md`). Left, if people ask:
+- **Clean for data from a server**: `EsriService` could clean its GeoJSON as `RapidDataset` does. The
+  step is locked for now, so a server's features can't be excluded by a rule either.
+- **Servers that need a login**: where would a token be kept? Not unencrypted.
+- **Changing the layers later**: IDs start with the layer's number, so adding one wouldn't change the others'.
+- **A data mapping to start from**: an ArcGIS layer lists its fields and the values they can have.
+- **Better thumbnails** (low priority): a new dataset gets one of Rapid's four pictures, by whether it has
+  points, lines or areas. The pictures are of points, roads and buildings, so a river gets the roads.
+- **Another OSM-like API** (`serviceID: 'osm'`), to conflate it against the main OSM API, or an
+  OpenStreetMap ↔ OpenHistoricalMap bridge.
 
 ## Conflation: what JOSM users will ask for
 From reading JOSM's Conflation plugin (see "Prior art" in `design/conflation-system.md`). Roughly in

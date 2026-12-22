@@ -25,6 +25,43 @@ const DATASET = {
 };
 const SIDEWALK_MIDDLE = [-85.632635, 41.948896];
 
+// A made-up ArcGIS server, with roads in two layers (and a simplified copy of one), near `TEST_MAP`
+const SERVER_URL = 'https://gis.example.com/arcgis/rest/services/County/My_Roads/MapServer';
+const SERVER_LAYERS = [[1, 'Highways, small scale', 650001], [2, 'Highways', 1001], [8, 'Streets', 1001]].map(([id, name, maxScale]) => ({
+  id, name, maxScale,
+  geometryType: 'esriGeometryPolyline',
+  capabilities: 'Map,Query,Data',
+  supportedQueryFormats: 'JSON, geoJSON',
+  maxRecordCount: 1000,
+  fields: [{ name: 'OBJECTID', type: 'esriFieldTypeOID' }, { name: 'GlobalID', type: 'esriFieldTypeGlobalID' }, { name: 'NAME', type: 'esriFieldTypeString' }]
+}));
+
+
+/**
+ * Answers for the made-up server: its layers, a sample of their features, where they are, and the
+ * features in a tile (the same road in every tile, and in a sample). Like a real MapServer, it finds nothing in a box
+ * unless it's told that the box is in degrees.
+ */
+function answerForServer(route) {
+  const url = new URL(route.request().url());
+  const params = url.searchParams;
+  const headers = { 'access-control-allow-origin': '*' };
+  if (url.pathname.endsWith('/layers')) return route.fulfill({ headers, json: { layers: SERVER_LAYERS } });
+  if (url.pathname.endsWith('/MapServer')) return route.fulfill({ headers, json: { serviceDescription: 'Roads of the county' } });
+
+  const layerID = Number(url.pathname.match(/MapServer\/(\d+)\/query$/)[1]);
+  const properties = { OBJECTID: 7, GlobalID: `road-${layerID}`, NAME: 'Main St' };
+  if (params.has('returnExtentOnly')) {
+    const extent = { xmin: -86, ymin: 41, xmax: -85, ymax: 42, spatialReference: { wkid: 4326 } };
+    return route.fulfill({ headers, json: { extent } });
+  }
+  if (params.get('f') === 'json') return route.fulfill({ headers, json: { features: [{ attributes: properties }] } });
+
+  const y = 41.9489 + layerID / 10000;
+  const road = { type: 'Feature', properties, geometry: { type: 'MultiLineString', coordinates: [[[-85.6330, y], [-85.6322, y]]] } };
+  return route.fulfill({ headers, json: { type: 'FeatureCollection', features: (params.get('inSR') === '4326' || !params.has('geometry')) ? [road] : [] } });
+}
+
 
 test('shows a Rapid dataset, and adds a feature from it to OSM', async ({ page, consoleErrors }) => {
   await startRapid(page, TEST_MAP);
@@ -365,5 +402,72 @@ test('remembers the pieces that were accepted and ignored, after a reload', asyn
   expect(after).toEqual({ acceptIDs: [ACCEPTED], ignoreIDs: [IGNORED], newWays: ['East Bennett Street'] });
 
   await waitForIdle(page);
+  expect(consoleErrors).toEqual([]);
+});
+
+
+test('has data to set up a server\'s dataset with, while the map is somewhere else', async ({ page, consoleErrors }) => {
+  await page.context().route(url => url.href.startsWith(SERVER_URL), answerForServer);
+  await page.context().route('https://api.openstreetmap.org/api/0.6/map.json*', route => route.fulfill({ json: { version: '0.6', elements: [] } }));   // (the ocean)
+  await startRapid(page, 'map=17/0.0000/0.0000');
+
+  await page.locator('button.rapid-features').click();
+  await page.locator('.row-custom-dataset').click();
+  const screen = page.locator('.modal-add-dataset');
+  await screen.locator('.field-url').fill(`${SERVER_URL}/8`);
+  await screen.getByRole('button', { name: 'Next' }).click();
+
+  const settings = page.locator('.modal-dataset-settings');
+  await expect(settings.locator('.row-description textarea')).toHaveValue('Roads of the county');
+  await expect(settings.locator('.row-thumbnailurl input')).toHaveValue(/data-roads\.png$/);
+  await settings.getByText('Transform', { exact: true }).first().click();
+  await expect(settings.locator('.sources-tree')).toContainText('NAME');
+
+  // The map hasn't moved
+  expect(await page.evaluate(() => rapidContext.viewport.centerLoc().map(n => Math.abs(Math.round(n))))).toEqual([0, 0]);
+  await waitForIdle(page);
+  expect(consoleErrors).toEqual([]);
+});
+
+
+test('adds layers of an ArcGIS server as a dataset, and loads them again after a reload', async ({ page, consoleErrors }) => {
+  await page.context().route(url => url.href.startsWith(SERVER_URL), answerForServer);
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+
+  await page.locator('button.rapid-features').click();
+  await page.locator('.row-custom-dataset').click();
+  const screen = page.locator('.modal-add-dataset');
+  const next = screen.getByRole('button', { name: 'Next' });
+
+  // The url names a layer, so that one starts out checked. Check another.
+  await screen.locator('.field-url').fill(`${SERVER_URL}/8`);
+  await expect(screen.getByRole('checkbox', { name: 'Streets' })).toBeChecked();
+  await expect(screen.getByRole('checkbox')).toHaveCount(3);
+  await screen.getByRole('checkbox', { name: 'Highways Lines', exact: true }).check();
+  await expect(screen.locator('.row-name input')).toHaveValue('My Roads');
+  await next.click();
+
+  // Its settings open. The server's details can't be changed.
+  const settings = page.locator('.modal-dataset-settings');
+  await expect(settings).toBeVisible();
+  await expect(settings.locator('.row-sourceurl input')).toHaveValue(SERVER_URL);
+  await expect(settings.locator('.row-sourcelayers input')).toHaveValue('Highways, Streets');
+  await expect(settings.locator('.row-idfield input')).toHaveValue('GlobalID');
+  await expect(settings.locator('.row-sourcelayers input')).toBeDisabled();
+  await settings.getByRole('button', { name: 'OK' }).click();
+
+  // The features of both layers load, named by the ID field
+  const loaded = () => page.evaluate(() => rapidContext.systems.spatial.getAllItems('user-My_Roads').map(d => d.dataID).sort());
+  const expected = ['user-My_Roads:2-road-2', 'user-My_Roads:8-road-8'];
+  await expect.poll(loaded).toEqual(expected);
+  await waitForIdle(page);
+
+  // It's still there after a reload, with the same IDs
+  await page.reload();
+  await waitForOsmData(page);
+  await expect.poll(loaded).toEqual(expected);
+  await waitForIdle(page);
+
   expect(consoleErrors).toEqual([]);
 });

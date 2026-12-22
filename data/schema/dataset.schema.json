@@ -61,8 +61,27 @@
       "maxItems": 2
     },
     "sourceUrl": {
-      "description": "URL for the data (currently .geojson, .json, .gpx, or .kml).",
+      "description": "URL for the data: a file (currently .geojson, .json, .gpx, or .kml), or with serviceID 'esri', a public ArcGIS server (.../FeatureServer or .../MapServer).",
       "type": "string"
+    },
+    "sourceLayers": {
+      "description": "Which of the server's layers the data comes from, for a sourceUrl that has several. Omit it for all of them.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "The layer's number on the server.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "What the server calls the layer, to show to the user.",
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      }
     },
     "sourceFileID": {
       "description": "ID of a file stored in the browser's database. Only meaningful in the browser that stored the file.",

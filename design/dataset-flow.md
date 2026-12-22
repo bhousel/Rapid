@@ -289,7 +289,8 @@ Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`)
   line (Overture's `subclass_rules`) cut it into pieces, each named by its stretch, with only its own
   values (see "Step 5" in [`transform.md`](transform.md)). A vector tile source cuts a line once it's
   complete.
-  Esri's and MapWithAI's data arrive through their services, and the step is locked for them. Esri's
+  Esri's and MapWithAI's data arrive through their services, and the step is locked for them (and for
+  the user's own dataset on an ArcGIS server). Esri's
   GeoJSON could be cleaned the same way where `EsriService` makes its `GeoJSONData`.
 - **Later, maybe:** points that repeat (the same address twice), lines that double back on themselves,
   and rings that cross themselves.

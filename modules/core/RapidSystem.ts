@@ -1086,6 +1086,7 @@ export class RapidSystem extends AbstractSystem {
 
   /**
    * Deletes a custom dataset that the user added: its saved definition, its stored file (if any),
+   * what its service has loaded for it (if any),
    * and its place in the catalog and on the Rapid menu.
    * @param  datasetID - The custom dataset to delete
    * @return Promise resolved when the saved data has been deleted
@@ -1098,6 +1099,8 @@ export class RapidSystem extends AbstractSystem {
     if (!ds?.custom) return Promise.resolve();   // only the user's own datasets can be deleted
 
     ds.cancelLoad();   // (if its data is still loading)
+    const service = context.services[ds.serviceID] as any;
+    service?.removeDataset?.(datasetID);
     this.catalog.delete(datasetID);
     this.removeDatasets(datasetID);
 
@@ -1367,6 +1370,7 @@ export class RapidSystem extends AbstractSystem {
    *   (Nothing is saved at startup or while the url sets the datasets.)
    * - Drop a link's `dataset_ids` from the url once the enabled datasets no longer match it (see `API.md`).
    *   The datasets aren't written to the url.
+   * - Tell each added dataset's service about it, if the dataset isn't one of the service's own.
    * - Try to setup a RapidDataDictionary for each added dataset.
    * - trigger a redraw.
    * - emit a 'datasetchange' event.
@@ -1449,13 +1453,17 @@ export class RapidSystem extends AbstractSystem {
     }
 
 
-    // Schedule data dictionary setup if needed.
-    // If this is not setup, Rapid can still display the data, but Accept/Ignore will be unavailable.
     for (const datasetID of this.addedDatasetIDs) {
       const ds = this.catalog.get(datasetID);
-      if (!ds || !ds.serviceID || ds.custom) continue;
-      if (!ds.dictionary) {
-        const service = context.services[ds.serviceID] as any;
+      if (!ds || !ds.serviceID) continue;
+
+      // A dataset on a server of the user's (or an asset file's) choosing: the service has to know about it to load it.
+      const service = context.services[ds.serviceID] as any;
+      service?.registerDataset?.(ds);
+
+      // Schedule data dictionary setup if needed.
+      // If this is not setup, Rapid can still display the data, but Accept/Ignore will be unavailable.
+      if (!ds.dictionary && !ds.custom) {
         if (!service || typeof service.getDataDictionaryAsync !== 'function') continue;
 
         service.getDataDictionaryAsync(ds.id)

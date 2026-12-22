@@ -669,7 +669,10 @@ is in `data/schema/dataset.schema.json`.
 * `label`, `description` — Display name and description
   (or `labelStringID`, `descriptionStringID` to localize them)
 * `serviceID` — The service that provides the data.  Omit it for data that Rapid loads itself.
-* `sourceUrl` — URL for the data (currently `.geojson`, `.json`, `.gpx`, or `.kml`)
+* `sourceUrl` — URL for the data: a file (currently `.geojson`, `.json`, `.gpx`, or `.kml`), or with
+  `serviceID: 'esri'`, a public ArcGIS server (`…/FeatureServer` or `…/MapServer`)
+* `sourceLayers` — Which of the server's layers to load, as `[{ id: 8, name: 'Local Roads' }]`
+  (all of them, if it's left out)
 * `categories` — Keywords for filtering the catalog (e.g. `buildings`, `footways`, `featured`, `preview`)
 * `color` — Display color, as a CSS hex color
 * `dataUsed` — Source attribution, added to the changeset

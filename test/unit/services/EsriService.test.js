@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, it, mock } from 'bun:test';
+import * as sdk from '@rapid-sdk/math';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it, mock } from 'bun:test';
 import { assert } from 'chai';
 import fetchMock from 'fetch-mock';
 import * as Rapid from '../../../modules/headless.js';
@@ -187,6 +188,286 @@ describe('EsriService', () => {
         _esri._gotTile(ds, layer(0), { type: 'FeatureCollection', features: [building(7, 0)] });
         return _esri.resetAsync()
           .then(() => assert.isUndefined(context.systems.spatial.getData(`${datasetID}:0-7`)));
+      });
+
+      it('splits a feature with several parts, and numbers them', () => {
+        const ds = _esri._datasets.get(datasetID);
+        const lines = [[[0, 0], [0, 1]], [[1, 0], [1, 1]]];
+        const multi = { type: 'Feature', properties: { OBJECTID: 7 }, geometry: { type: 'MultiLineString', coordinates: lines } };
+        const single = { type: 'Feature', properties: { OBJECTID: 8 }, geometry: { type: 'MultiLineString', coordinates: [lines[0]] } };
+        _esri._gotTile(ds, layer(0), { type: 'FeatureCollection', features: [multi, single] });
+
+        const ids = context.systems.spatial.getAllItems(datasetID).map(d => d.dataID).sort();
+        assert.deepEqual(ids, [`${datasetID}:0-7:0`, `${datasetID}:0-7:1`, `${datasetID}:0-8`]);
+      });
+    });
+
+
+    // A server of the user's own choosing, like the Census Bureau's TIGERweb
+    describe('custom servers', () => {
+      const url = 'https://example.com/arcgis/rest/services/Census/My_Roads/MapServer';
+
+      function serverLayer(id, props = {}) {
+        return {
+          id: id,
+          name: `Roads ${id}`,
+          geometryType: 'esriGeometryPolyline',
+          capabilities: 'Map,Query,Data',
+          supportedQueryFormats: 'JSON, geoJSON, PBF',
+          maxRecordCount: 1000,
+          minScale: 0,
+          maxScale: 0,
+          extent: { xmin: -10018754.17, ymin: 0, xmax: 0, ymax: 5621521.49, spatialReference: { wkid: 102100, latestWkid: 3857 } },
+          fields: [{ name: 'OBJECTID', type: 'esriFieldTypeOID' }, { name: 'OID', type: 'esriFieldTypeString' }, { name: 'NAME', type: 'esriFieldTypeString' }],
+          ...props
+        };
+      }
+
+      function mockLayers(layers) {
+        fetchMock.route(`${url}/layers?f=json`, { layers: layers });
+      }
+
+      function mockSample(id, rows) {
+        fetchMock.route(new RegExp(`/${id}/query\\?.*outFields`), { features: rows.map(attributes => ({ attributes })) });
+      }
+
+      function mockExtent(response) {
+        fetchMock.route(/returnExtentOnly/, response);
+      }
+
+      function road(props) {
+        return { type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: [[0, 0], [0, 1]] } };
+      }
+
+      function dataset(props = {}) {
+        return new Rapid.RapidDataset(context, {
+          id: 'user-roads', custom: true, serviceID: 'esri', sourceUrl: url, sourceLayers: [{ id: 2 }, { id: 8 }], idField: 'OID', ...props
+        });
+      }
+
+      // Rejects with the error's code, so a test can compare it
+      function codeOf(promise) {
+        return promise.then(() => assert.fail('Promise was fulfilled but should have been rejected'), err => err.code);
+      }
+
+      afterEach(() => _esri.removeDataset('user-roads'));
+
+
+      it('reads the url of a server, and the number of a layer', () => {
+        assert.deepEqual(_esri.parseServerUrl(url), { url: url, layerID: null });
+        assert.deepEqual(_esri.parseServerUrl(` ${url}/ `), { url: url, layerID: null });
+        assert.deepEqual(_esri.parseServerUrl(`${url}/8`), { url: url, layerID: 8 });
+        assert.deepEqual(_esri.parseServerUrl(`${url}/0/query?where=1%3D1&f=geojson`), { url: url, layerID: 0 });
+        assert.deepEqual(_esri.parseServerUrl(`${url}?token=secret`), { url: url, layerID: null });   // (a token isn't kept)
+        assert.deepEqual(_esri.parseServerUrl('http://example.com/a/FeatureServer/3'), { url: 'http://example.com/a/FeatureServer', layerID: 3 });
+      });
+
+      it('doesn\'t take other urls for a server', () => {
+        assert.isNull(_esri.parseServerUrl(''));
+        assert.isNull(_esri.parseServerUrl('https://example.com/roads.geojson'));
+        assert.isNull(_esri.parseServerUrl('https://example.com/FeatureServers.geojson'));
+        assert.isNull(_esri.parseServerUrl('https://example.com/roads.geojson?from=/FeatureServer'));
+      });
+
+      it('lists the layers that Rapid can load', async () => {
+        mockLayers([
+          serverLayer(0, { name: 'All roads', type: 'Group Layer', geometryType: undefined }),
+          serverLayer(1, { maxScale: 650001 }),
+          serverLayer(2, { maxScale: 1001 }),
+          serverLayer(3, { geometryType: 'esriGeometryPolygon' }),
+          serverLayer(4, { geometryType: 'esriGeometryPoint' }),
+          serverLayer(5, { capabilities: 'Map' })
+        ]);
+        const info = await _esri.getServerInfoAsync(url);
+        assert.deepEqual(info, {
+          name: 'My_Roads',
+          layers: [
+            { id: 1, name: 'Roads 1', geometry: 'line', isZoomedOut: true },
+            { id: 2, name: 'Roads 2', geometry: 'line', isZoomedOut: false },
+            { id: 3, name: 'Roads 3', geometry: 'area', isZoomedOut: false },
+            { id: 4, name: 'Roads 4', geometry: 'point', isZoomedOut: false }
+          ]
+        });
+      });
+
+      it('says why a server can\'t be used', async () => {
+        const responses = {
+          login: { error: { code: 499, message: 'Token Required' } },   // (with a status of 200)
+          server: { error: { code: 400, message: 'Invalid URL' } },
+          no_layers: { layers: [serverLayer(0, { geometryType: undefined })] },
+          no_geojson: { layers: [serverLayer(0, { supportedQueryFormats: 'JSON, AMF' })] },
+          unreachable: { throws: new TypeError('Failed to fetch') }
+        };
+        for (const [code, response] of Object.entries(responses)) {
+          fetchMock.removeRoutes().route(`${url}/layers?f=json`, response);
+          assert.strictEqual(await codeOf(_esri.getServerInfoAsync(url)), code);
+        }
+        fetchMock.removeRoutes().route(`${url}/layers?f=json`, 403);
+        assert.strictEqual(await codeOf(_esri.getServerInfoAsync(url)), 'login');
+      });
+
+      it('picks an ID field that isn\'t the row number, if its values are all different', async () => {
+        mockLayers([serverLayer(2), serverLayer(8)]);
+        mockSample(2, [{ OID: 'a' }, { OID: 'b' }]);
+        mockSample(8, [{ OID: 'c' }]);
+        mockExtent({ extent: { xmin: 1, ymin: 2, xmax: 3, ymax: 4, spatialReference: { wkid: 4326 } } });
+
+        const details = await _esri.getDatasetDetailsAsync(url, [2, 8]);
+        assert.strictEqual(details.idField, 'OID');
+        assert.deepEqual([details.extent.min, details.extent.max], [[1, 2], [3, 4]]);
+      });
+
+      it('falls back to the row number for the ID, and to the extent that the layer says', async () => {
+        mockLayers([serverLayer(2), serverLayer(8)]);
+        mockSample(2, [{ OID: 'a' }, { OID: 'a' }]);
+        mockSample(8, [{ OID: 'c' }]);
+        mockExtent({ error: { code: 500, message: 'Timed out' } });
+
+        const details = await _esri.getDatasetDetailsAsync(url, [2, 8]);
+        assert.strictEqual(details.idField, 'OBJECTID');
+        assert.closeTo(details.extent.min[0], -90, 0.001);
+        assert.closeTo(details.extent.max[1], 45, 0.001);
+      });
+
+      it('says what the features are, and describes them in plain text', async () => {
+        const detailsOf = async (layerIDs, about, layers) => {
+          fetchMock.removeRoutes();
+          mockLayers(layers ?? [serverLayer(2, { description: '<b>Main</b> roads' }), serverLayer(8), serverLayer(9, { geometryType: 'esriGeometryPoint' })]);
+          fetchMock.route(`${url}?f=json`, about);
+          mockExtent({ error: { code: 500, message: 'Timed out' } });
+          fetchMock.route(/outFields/, { features: [] });
+          const { geometry, description } = await _esri.getDatasetDetailsAsync(url, layerIDs);
+          return { geometry, description };
+        };
+
+        const about = { serviceDescription: '', description: '<p>Roads &amp; signs</p><p>of the county</p>' };
+        assert.deepEqual(await detailsOf([2, 8], about), { geometry: 'line', description: 'Roads & signs of the county' });
+        assert.deepEqual(await detailsOf([2], about), { geometry: 'line', description: 'Main roads' });   // (the layer's own)
+        assert.deepEqual(await detailsOf([8], about), { geometry: 'line', description: 'Roads & signs of the county' });
+        assert.deepEqual(await detailsOf([2, 9], { serviceDescription: 'Roads' }), { geometry: undefined, description: 'Roads' });
+        assert.deepEqual(await detailsOf([2, 8], 500), { geometry: 'line', description: '' });   // (it can do without)
+
+        const { description } = await detailsOf([2, 8], { serviceDescription: 'road '.repeat(1000) });
+        assert.isAtMost(description.length, 500);
+        assert.match(description, /road…$/);
+      });
+
+      it('loads a sample of each layer, wherever the map is, and doesn\'t load those features again', async () => {
+        mockLayers([serverLayer(2), serverLayer(8)]);
+        fetchMock.route(/\/2\/query\?.*f=geojson.*where=OBJECTID%3C%3D250/, { features: [road({ OBJECTID: 1, OID: 'a' }), road({ OBJECTID: 2, OID: 'b' })] });
+        fetchMock.route(/\/8\/query\?.*where=OBJECTID/, { features: [] });   // (its rows have higher numbers)
+        fetchMock.route(/\/8\/query\?.*where=1%3D1/, { features: [road({ OBJECTID: 900, OID: 'c' })] });
+        _esri.registerDataset(dataset());
+
+        assert.strictEqual(await _esri.loadSampleAsync('user-roads'), 3);
+        const loaded = () => _esri.context.systems.spatial.getAllItems('user-roads').map(d => d.dataID).sort();
+        assert.deepEqual(loaded(), ['user-roads:2-a', 'user-roads:2-b', 'user-roads:8-c']);
+
+        const ds = _esri._datasets.get('user-roads');
+        _esri._gotTile(ds, ds.layers[0], { type: 'FeatureCollection', features: [road({ OBJECTID: 1, OID: 'a' })] });
+        assert.lengthOf(loaded(), 3);
+      });
+
+      it('leaves a sample out if the dataset is removed while it loads, and fails if the server does', async () => {
+        mockLayers([serverLayer(2), serverLayer(8)]);
+        fetchMock.route(/outFields/, { features: [road({ OBJECTID: 1, OID: 'a' })] });
+        _esri.registerDataset(dataset());
+        const sample = _esri.loadSampleAsync('user-roads');
+        _esri.removeDataset('user-roads');
+        assert.strictEqual(await sample, 0);
+        assert.isEmpty(_esri.context.systems.spatial.getAllItems('user-roads'));
+
+        fetchMock.removeRoutes();
+        mockLayers([serverLayer(2)]);
+        fetchMock.route(/outFields/, { error: { code: 500, message: 'Timed out' } });
+        _esri.registerDataset(dataset());
+        assert.strictEqual(await codeOf(_esri.loadSampleAsync('user-roads')), 'server');
+      });
+
+      it('looks for the first features of them all if no rows have low numbers', async () => {
+        mockLayers([serverLayer(8)]);
+        mockExtent({ error: { code: 500, message: 'Timed out' } });
+        fetchMock.route(/where=OBJECTID/, { features: [] });
+        fetchMock.route(/outFields.*where=1%3D1/, { features: [{ attributes: { OID: 'a' } }] });
+
+        const details = await _esri.getDatasetDetailsAsync(url, [8]);
+        assert.strictEqual(details.idField, 'OID');
+      });
+
+      it('loads only the chosen layers, and names the features by the ID field', async () => {
+        mockLayers([serverLayer(1), serverLayer(2), serverLayer(8)]);
+        _esri.registerDataset(dataset());
+        const ds = _esri._datasets.get('user-roads');
+        await _esri._loadDatasetLayersAsync(ds);
+        assert.deepEqual(ds.layers.map(layer => layer.id), [2, 8]);
+        assert.strictEqual(ds.layers[0].objectIdField, 'OBJECTID');   // (the server didn't name it)
+
+        const features = [
+          road({ OBJECTID: 1, OID: 'a', source: 'survey' }),
+          road({ OBJECTID: 1, OID: 'a', source: 'survey' }),   // the same feature, on another tile
+          road({ OBJECTID: 2, OID: 'a' }),                     // another feature whose ID repeats
+          road({ OBJECTID: 3, OID: null })
+        ];
+        _esri._gotTile(ds, ds.layers[0], { type: 'FeatureCollection', features: features });
+        const data = _esri.context.systems.spatial.getAllItems('user-roads');
+        assert.sameMembers(data.map(d => d.dataID), ['user-roads:2-a', 'user-roads:2-a.2', 'user-roads:2-3']);
+
+        const first = data.find(d => d.dataID === 'user-roads:2-a');
+        assert.strictEqual(first.properties.source, 'survey');   // the data's own field stays as it is
+      });
+
+      it('says that the box it asks for is in degrees, and asks for pages only if it can', async () => {
+        mockLayers([serverLayer(2), serverLayer(8, { advancedQueryCapabilities: { supportsPagination: false } })]);
+        _esri.registerDataset(dataset());
+        const ds = _esri._datasets.get('user-roads');
+        await _esri._loadDatasetLayersAsync(ds);
+
+        const tile = { id: '0,0,0', wgs84Extent: new sdk.Extent([0, 0], [1, 1]) };
+        const [paged, unpaged] = ds.layers.map(layer => new URL(_esri._tileURL(ds, layer, tile)).searchParams);
+        assert.strictEqual(paged.get('inSR'), '4326');
+        assert.strictEqual(paged.get('resultRecordCount'), '1000');
+        assert.strictEqual(unpaged.get('inSR'), '4326');
+        assert.isFalse(unpaged.has('resultRecordCount'));
+      });
+
+      it('doesn\'t ask a server that failed again on every frame', async () => {
+        fetchMock.route(`${url}/layers?f=json`, { error: { code: 499, message: 'Token Required' } });
+        _esri.registerDataset(dataset());
+        const ds = _esri._datasets.get('user-roads');
+        const err = await _esri._loadDatasetLayersAsync(ds).then(() => null, err => err);
+        assert.match(err.message, /Token Required/);
+
+        _esri.loadTiles('user-roads');
+        assert.isNull(ds._layersPromise);
+        assert.lengthOf(fetchMock.callHistory.calls(), 1);
+      });
+
+      it('keeps a dataset it has, replaces one whose layers are different, and leaves its own alone', () => {
+        _esri.registerDataset(dataset());
+        const ds = _esri._datasets.get('user-roads');
+        _esri.registerDataset(dataset());
+        assert.strictEqual(_esri._datasets.get('user-roads'), ds);
+        _esri.registerDataset(dataset({ sourceLayers: [{ id: 8 }] }));
+        assert.deepEqual([..._esri._datasets.get('user-roads').layerIDs], [8]);
+
+        const id = '660457fac76344b195c555e0dff386ff';
+        const own = _esri._datasets.get(id);
+        _esri.registerDataset(dataset({ id: id }));
+        _esri.removeDataset(id);
+        assert.strictEqual(_esri._datasets.get(id), own);
+        assert.lengthOf(_esri.getAvailableDatasets(), 198);   // (a registered dataset isn't one of the service's own)
+      });
+
+      it('forgets a dataset and its data', () => {
+        _esri.registerDataset(dataset());
+        const ds = _esri._datasets.get('user-roads');
+        const layer = { id: 2, objectIdField: 'OBJECTID', _cache: { seenIDs: new Set(), usedKeys: new Set(), nextPage: new Map() } };
+        _esri._gotTile(ds, layer, { type: 'FeatureCollection', features: [road({ OBJECTID: 1, OID: 'a' })] });
+        assert.lengthOf(_esri.context.systems.spatial.getAllItems('user-roads'), 1);
+
+        _esri.removeDataset('user-roads');
+        assert.isFalse(_esri._datasets.has('user-roads'));
+        assert.isEmpty(_esri.context.systems.spatial.getAllItems('user-roads'));
       });
     });
 

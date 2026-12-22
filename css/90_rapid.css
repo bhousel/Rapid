@@ -1151,6 +1151,46 @@ img.dataset-thumbnail.inverted {
   height: 90px;
   width: 100%;
 }
+.modal-add-dataset .row-layers.hide,
+.modal-add-dataset .layers-list.hide {
+  display: none;
+}
+.modal-add-dataset .layers-instructions {
+  margin-bottom: 5px;
+}
+.modal-add-dataset .layers-list {
+  display: flex;
+  flex-flow: column nowrap;
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid #888a;
+  border-radius: 4px;
+}
+.modal-add-dataset .layer-item {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.modal-add-dataset .layer-item:hover {
+  background: #fff2;
+}
+.modal-add-dataset .layer-item input {
+  flex: 0 0 auto;
+}
+.modal-add-dataset .layer-name {
+  flex: 1 1 auto;
+  color: #fff;
+}
+.modal-add-dataset .layer-details {
+  flex: 0 0 auto;
+}
+.modal-add-dataset .layer-item.zoomed-out .layer-name,
+.modal-add-dataset .layer-item.zoomed-out .layer-details {
+  color: #999;
+}
 .modal-add-dataset .rapid-add-dataset-progress {
   display: flex;
   flex-flow: column nowrap;

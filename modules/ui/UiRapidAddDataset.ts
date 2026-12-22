@@ -1,3 +1,4 @@
+import { EsriServerError } from '../services/EsriService.ts';
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { marked } from 'marked';
 import { RapidDataset, USER_DATASET_PREFIX } from '../lib/RapidDataset.ts';
@@ -8,7 +9,9 @@ import { utilNoAuto } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
-import type { DatasetLoadProgress, RapidDatasetProps } from '../lib/RapidDataset.ts';
+import type { DatasetLoadProgress, DatasetSourceLayer, RapidDatasetProps } from '../lib/RapidDataset.ts';
+import type { EsriServerInfo, EsriServerLayer } from '../services/EsriService.ts';
+import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { StorageViability } from '../core/DatabaseSystem.ts';
 
 
@@ -30,6 +33,25 @@ interface FieldInfo {
   datasetFile?: File;
   /** Dataset Url */
   datasetUrl?: string;
+  /** The layers chosen, if the Url is a server's (see `ServerInfo`) */
+  datasetLayers?: DatasetSourceLayer[];
+}
+
+
+/**
+ * The ArcGIS server whose URL the user entered, and the layers that they chose from it.
+ */
+interface ServerInfo {
+  /** The server's URL, without a layer's number or a query */
+  url: string;
+  /** The layer's number at the end of the URL that the user entered, if there was one */
+  layerID: number | null;
+  /** What the server says it has (`null` until it answers) */
+  info: EsriServerInfo | null;
+  /** Why the server can't be used, if it can't (localized when it's shown) */
+  error: EsriServerError | null;
+  /** The layers that are checked */
+  layerIDs: Set<number>;
 }
 
 
@@ -39,6 +61,10 @@ interface FieldInfo {
  * When these fields are acceptable, the user can press "Next" to load the data, add the Dataset to the
  * RapidSystem catalog and continue to the Dataset Settings Modal. A progress bar shows the data loading,
  * and Cancel stops it.
+ *
+ * If the URL is an ArcGIS server's (`…/FeatureServer` or `…/MapServer`), the server is asked for its
+ * layers, and the user checks which of them to add. They become one dataset, which `EsriService`
+ * loads by tile, so there's no data to load here. The layers can't be changed later, like the URL.
  *
  * Events available:
  * - `done` - Fires when the user is finished
@@ -57,6 +83,8 @@ export class UiRapidAddDataset extends EventEmitter {
   protected _seenIDs: Set<string> | null;
   /** The current file list, if any */
   protected _fileList: FileList | null;
+  /** The server whose URL is entered, if it's a server's */
+  protected _server: ServerInfo | null;
 
   /** Error with dataset creation, if any */
   protected _dsError: string | null;
@@ -83,6 +111,7 @@ export class UiRapidAddDataset extends EventEmitter {
     this._seenNames = null;
     this._seenIDs = null;
     this._fileList = null;
+    this._server = null;
     this._dsError = null;
     this._fileError = null;
     this._storageViability = null;
@@ -99,12 +128,14 @@ export class UiRapidAddDataset extends EventEmitter {
     this.render = this.render.bind(this);
     this.rerender = () => this.render();
     this._setFileList = this._setFileList.bind(this);
+    this._checkServer = this._checkServer.bind(this);
     this._checkFields = this._checkFields.bind(this);
     this._clickedNext = this._clickedNext.bind(this);
     this._done = this._done.bind(this);
     this._renderHeading = this._renderHeading.bind(this);
     this._renderFields = this._renderFields.bind(this);
     this._renderSource = this._renderSource.bind(this);
+    this._renderLayers = this._renderLayers.bind(this);
     this._renderProgress = this._renderProgress.bind(this);
     this._renderButtons = this._renderButtons.bind(this);
   }
@@ -221,6 +252,7 @@ export class UiRapidAddDataset extends EventEmitter {
 
     const context = this.context;
     const database = context.systems.database;
+    const esri = context.services.esri;
     const rapid = context.systems.rapid!;
     const spatial = context.systems.spatial!;
 
@@ -245,6 +277,7 @@ export class UiRapidAddDataset extends EventEmitter {
     };
 
     let ds: RapidDataset | null = null;   // (once it's made)
+    let geometry: EsriServerLayer['geometry'] | undefined;   // (if the features are all the same)
 
     Promise.resolve()
       .then((): Promise<any> => {
@@ -253,6 +286,19 @@ export class UiRapidAddDataset extends EventEmitter {
           const fileID = `${this._uuid}:${datasetID}:${file.name}`;
           props.sourceFileID = fileID;
           return database.putFileAsync(file, { id: fileID });
+
+        } else if (esri && fieldInfo.datasetUrl && fieldInfo.datasetLayers) {  // source is a server
+          const layers = fieldInfo.datasetLayers;
+          props.serviceID = 'esri';
+          props.sourceUrl = fieldInfo.datasetUrl;
+          props.sourceLayers = layers;
+          return esri.getDatasetDetailsAsync(fieldInfo.datasetUrl, layers.map(layer => layer.id))
+            .then(details => {
+              props.idField = details.idField;
+              props.extent = details.extent;
+              props.description = details.description;
+              geometry = details.geometry;
+            });
 
         } else if (fieldInfo.datasetUrl) {  // source is a Url
           props.sourceUrl = fieldInfo.datasetUrl;
@@ -265,6 +311,15 @@ export class UiRapidAddDataset extends EventEmitter {
       .then((): Promise<RapidDataset> => {
         checkOpen();
         const loading = ds = this._loading = new RapidDataset(context, props);
+
+        // A service loads the data where the map is. Load some now, wherever it is, for the settings.
+        if (esri && loading.serviceID) {
+          esri.registerDataset(loading);
+          return esri.loadSampleAsync(loading.id)
+            .catch(err => { console.error(err); })   // eslint-disable-line no-console
+            .then(() => loading);                    // (the settings offer to try again)
+        }
+
         // Does it work? (Loading it picks its ID field too, before any ids are made, so the data only
         // loads once: picking one later would load it again.)
         return loading.setupCustomDatasetAsync({
@@ -275,12 +330,16 @@ export class UiRapidAddDataset extends EventEmitter {
               this._renderProgress(this.Modal.$content!);
             }
           }
-        }).then(() => loading);
+        }).then(() => {
+          geometry = this._geometryOf(spatial.getAllItems<GeoJSONData>(loading.spatialID));
+          return loading;
+        });
       })
       .then((added: RapidDataset) => {
         checkOpen();
         this._loading = null;
         this._progress = null;
+        added.thumbnailUrl = added.getThumbnail(geometry);
         rapid.catalog.set(added.id, added);   // add it to the catalog
         rapid.enableDatasets(added.id);    // add it to the menu
         rapid.saveDatasetSettings(added);  // persist settings
@@ -295,6 +354,7 @@ export class UiRapidAddDataset extends EventEmitter {
         this._loading = null;
         this._progress = null;
         if (ds) {
+          esri?.removeDataset(ds.id);
           spatial.clearCache(ds.spatialID);
         }
         if (database && props.sourceFileID) {
@@ -304,9 +364,25 @@ export class UiRapidAddDataset extends EventEmitter {
 
         if ((err as Error)?.name === 'AbortError') return;   // ok, the user closed the modal
         console.error(`Dataset setup failed for ${datasetID}: `, err);  // eslint-disable-line no-console
-        this._dsError = 'Error: ' + (err as Error)?.message;
+        this._dsError = (err instanceof EsriServerError) ? this._serverErrorText(err) : 'Error: ' + (err as Error)?.message;
         this.render();
       });
+  }
+
+
+  /**
+   * Finds out what a dataset's features are, if they're all the same.
+   * @param features - The dataset's features
+   * @return What they are, or `undefined` if there are different kinds (or none)
+   */
+  protected _geometryOf(features: GeoJSONData[]): EsriServerLayer['geometry'] | undefined {
+    const types = new Set<string | undefined>();
+    for (const d of features) {
+      types.add(d.geoms?.parts[0]?.type);
+      if (types.size > 1) return undefined;
+    }
+    const [type] = types;
+    return (type === 'Point') ? 'point' : (type === 'LineString') ? 'line' : (type === 'Polygon') ? 'area' : undefined;
   }
 
 
@@ -557,6 +633,7 @@ export class UiRapidAddDataset extends EventEmitter {
       .attr('id', `url-${uuid}`)
       .attr('class', 'field-url')
       .call(utilNoAuto)
+      .on('input', this._checkServer)
       .on('change', (e: Event) => {
         this._dsError = null;   // clear any error, clicking "next" will try again.
         this.render();          // rerendering will also run validation
@@ -565,6 +642,11 @@ export class UiRapidAddDataset extends EventEmitter {
     $$url
       .append('div')
       .attr('class', 'field-feedback');
+
+    /* Layers, if the Url is a server's */
+    $$source
+      .append('div')
+      .attr('class', 'field-row row-layers');
 
 
     // update
@@ -625,6 +707,104 @@ export class UiRapidAddDataset extends EventEmitter {
         $update => $update,
         $exit => $exit.remove()
       );
+
+    $source.selectAll('.row-layers')
+      .call(this._renderLayers);
+  }
+
+
+  /**
+   * Renders the layers of the server whose URL is entered, with a checkbox for each. It's hidden if
+   * the URL isn't a server's. While the server is being asked for them, it says so.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   */
+  protected _renderLayers($parent: D3Selection): void {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const prefix = 'rapid_add_dataset.layers';  // prefix for text strings
+    const server = this._server;
+    const layers = server?.info?.layers ?? [];
+
+    $parent
+      .classed('hide', !server || !!server.error);
+
+    let $wrap: D3Selection = $parent.selectAll('.layers-wrap')
+      .data([0]);
+
+    // enter
+    const $$wrap: D3EnterSelection = $wrap.enter()
+      .append('div')
+      .attr('class', 'layers-wrap');
+
+    $$wrap
+      .append('div')
+      .attr('class', 'layers-instructions');
+
+    $$wrap
+      .append('div')
+      .attr('class', 'layers-list');
+
+    // update
+    $wrap = $wrap.merge($$wrap);
+
+    $wrap.selectAll('.layers-instructions')
+      .text(l10n.t(`${prefix}.${server?.info ? 'instructions' : 'loading'}`));
+
+    const $list: D3Selection = $wrap.selectAll('.layers-list')
+      .classed('hide', !layers.length);
+
+    let $layers: D3Selection = $list.selectAll('.layer-item')
+      .data(layers, (d: EsriServerLayer) => `${server!.url}/${d.id}`);
+
+    // exit
+    $layers.exit()
+      .remove();
+
+    // enter
+    const $$layers: D3EnterSelection = $layers.enter()
+      .append('label')
+      .attr('class', 'layer-item');
+
+    $$layers
+      .append('input')
+      .attr('type', 'checkbox')
+      .on('change', (e: Event, d: EsriServerLayer) => {
+        const picked = this._server?.layerIDs;
+        if ((e.currentTarget as HTMLInputElement).checked) {
+          picked?.add(d.id);
+        } else {
+          picked?.delete(d.id);
+        }
+        this._dsError = null;   // clear any error, clicking "next" will try again.
+        this.render();          // rerendering will also run validation
+      });
+
+    $$layers
+      .append('span')
+      .attr('class', 'layer-name');
+
+    $$layers
+      .append('span')
+      .attr('class', 'layer-details');
+
+    // update
+    $layers = $layers.merge($$layers).order();
+
+    $layers
+      .classed('zoomed-out', (d: EsriServerLayer) => d.isZoomedOut);
+
+    $layers.select('input')
+      .property('checked', (d: EsriServerLayer) => !!server?.layerIDs.has(d.id));
+
+    $layers.select('.layer-name')
+      .text((d: EsriServerLayer) => d.name);
+
+    $layers.select('.layer-details')
+      .text((d: EsriServerLayer) => {
+        const geometry = l10n.t(`${prefix}.${d.geometry}`);
+        return d.isZoomedOut ? l10n.t(`${prefix}.zoomed_out`, { geometry: geometry }) : geometry;
+      });
   }
 
 
@@ -728,6 +908,88 @@ export class UiRapidAddDataset extends EventEmitter {
 
 
   /**
+   * Called as the user enters a URL. If it's an ArcGIS server's, ask the server for its layers.
+   * If the URL names a layer, or the server has only one, that layer starts out checked. The name
+   * and ID of the dataset are filled in from the server's name, if they're empty.
+   */
+  protected _checkServer(): void {
+    if (!this.Modal) return;
+
+    const context = this.context;
+    const esri = context.services.esri;   // optional
+    const $content = this.Modal.$content!;
+    const uuid = this._uuid;
+
+    const urlNode = $content.selectAll(`#url-${uuid}`).node() as HTMLTextAreaElement | null;
+    const parsed = esri?.parseServerUrl(urlNode?.value ?? '');
+    const current = this._server;
+
+    if (!esri || !parsed) {
+      if (!current) return;
+      this._server = null;
+      this.render();
+      return;
+    }
+
+    const isSameServer = (current?.url === parsed.url && !current.error);   // (one that failed is asked again)
+    if (isSameServer && current.layerID === parsed.layerID) return;   // no change
+
+    const server: ServerInfo = {
+      url: parsed.url,
+      layerID: parsed.layerID,
+      info: isSameServer ? current.info : null,
+      error: null,
+      layerIDs: new Set<number>()
+    };
+    this._server = server;
+    this._dsError = null;
+
+    const checkLayer = (): void => {
+      const layers = server.info?.layers ?? [];
+      const layer = (layers.length === 1) ? layers[0] : layers.find(layer => layer.id === server.layerID);
+      if (layer) server.layerIDs.add(layer.id);
+    };
+    const fillIn = (id: string, value: string): void => {
+      const node = $content.selectAll(`#${id}-${uuid}`).node() as HTMLInputElement | null;
+      if (node && !node.value.trim()) node.value = value;
+    };
+
+    if (server.info) {
+      checkLayer();
+      this.render();
+      return;
+    }
+
+    this.render();
+    esri.getServerInfoAsync(server.url)
+      .then(info => {
+        server.info = info;
+        checkLayer();
+        if (this._server !== server || !this.Modal) return;
+        fillIn('name', info.name.replace(/_+/g, ' ').trim());
+        fillIn('identifier', info.name.replace(/[^\w\-]+/g, '_').slice(0, 36));
+      })
+      .catch((err: unknown) => {
+        server.error = (err instanceof EsriServerError) ? err : new EsriServerError('server', (err as Error)?.message);
+      })
+      .finally(() => {
+        if (this._server === server) this.render();   // (the user may have entered another since)
+      });
+  }
+
+
+  /**
+   * Returns what to tell the user about a server that can't be used.
+   * @param err - What went wrong
+   * @return The localized message
+   */
+  protected _serverErrorText(err: EsriServerError): string {
+    const l10n = this.context.systems.l10n!;
+    return l10n.t(`rapid_add_dataset.layers.error.${err.code}`, { message: err.message });
+  }
+
+
+  /**
    * Accepts a `FileList`, either from the drag and drop handler or the file input.
    * Also check whether the `DatabaseSystem` exists and has the quota needed to store this file.
    * @param fileList - Files to process (only first one is used), or `null` to reset
@@ -737,6 +999,7 @@ export class UiRapidAddDataset extends EventEmitter {
     const database = context.systems.database;
 
     this._fileList = fileList;
+    if (fileList?.length) this._server = null;   // (the file replaces the url)
 
     Promise.resolve()
       .then(() => {
@@ -864,11 +1127,31 @@ export class UiRapidAddDataset extends EventEmitter {
       if (urlVal && !sourceErrors.length) {
         result.datasetUrl = urlVal;
       }
+      this._checkLayers(result, sourceErrors);
     }
 
     // required values must be present
     result.isOk = !!(result.datasetID && result.datasetName && (result.datasetUrl || result.datasetFile));
     return result;
+  }
+
+
+  /**
+   * The part of `_checkFields` for the URL of a server: it needs at least one layer.
+   * @param result - The field values collected so far. If the URL is a server's, this sets the
+   *   server's URL and the chosen layers, or clears the URL if it can't be used yet.
+   * @param sourceErrors - The errors with the dataset's source, to add to
+   */
+  protected _checkLayers(result: FieldInfo, sourceErrors: string[]): void {
+    const server = this._server;
+    if (!server) return;
+
+    if (server.error && !sourceErrors.length) {
+      sourceErrors.push(this._serverErrorText(server.error));
+    }
+    const layers = (server.info?.layers ?? []).filter(layer => server.layerIDs.has(layer.id));
+    result.datasetUrl = (layers.length && !sourceErrors.length) ? server.url : undefined;
+    result.datasetLayers = layers.map(layer => ({ id: layer.id, name: layer.name }));
   }
 
 }

@@ -30,6 +30,8 @@ data mapping's redesign, which Overture needed. Pushed, not merged; no pull requ
   table's value is written as a JSON map, `{ "key": "value" }`, so it plainly gives several tags.
   A new dataset has no Match rules: links add the ones for addresses, footways, roads
   and buildings, and the services' datasets come with theirs (`matchRulesFor`).
+- **Dec 22:** the user can add layers of any public ArcGIS server as a dataset ("The user's own ArcGIS
+  server" in `design/rapid-system.md`). Tried with the Census Bureau's TIGER roads, for a demo.
 - **Open:** review the place category table (a first pass by Claude), access and oneway, street
   addresses, a limit on `matches()`. Roads load the OSM data along each whole road, and places
   rarely match ("What completing features costs" in `vector-tiles.md`).

@@ -41,6 +41,7 @@ describe('UiRapidDatasetSettings', () => {
       dictionary: { transforms: [{ order: 0, value: '{"highway": source.highway}' }] },
       color: '#da26d3',
       sourceUrl: 'https://example.com/test.geojson',
+      sourceLayers: [],
       thumbnailUrl: '',
       categories: new Set(),
       excludedFeatures: [],
@@ -1368,6 +1369,37 @@ describe('UiRapidDatasetSettings', () => {
       }
     });
 
+    it('asks a dataset\'s service for a sample if it can, and says so if there is none', async () => {
+      const services = context.services;
+      const items = [];
+      let finish;
+      context.services = { esri: { started: true, loadSampleAsync: () => new Promise((resolve, reject) => { finish = { resolve, reject }; }) } };
+      context.systems.spatial = { getAllItems: () => items };
+      const settle = () => new Promise(resolve => { setTimeout(resolve, 0); });
+      const note = () => $container.select('.sources-no-data').text();
+      try {
+        rendered(dataset({ serviceID: 'esri', loadState: 'none' }));
+        click($container, '.sources-load');
+        assert.match(note(), /sources\.loading/);
+
+        finish.resolve(0);
+        await settle();
+        assert.match(note(), /sources\.failed/);
+        assert.isFalse($container.select('.sources-load').classed('hide'), 'it can be tried again');
+
+        click($container, '.sources-load');
+        assert.match(note(), /sources\.loading/);
+        items.push({ properties: { MTFCC: 'S1400' } });
+        finish.resolve(1);
+        await settle();
+        assert.strictEqual($container.selectAll('.sources-no-data').size(), 0);
+        assert.deepEqual(texts($container, '.sources-tree .tree-key'), ['MTFCC']);
+      } finally {
+        context.services = services;
+        delete context.systems.spatial;
+      }
+    });
+
     it('offers to load some data in the rule\'s editor too', () => {
       let loads = 0;
       const ds = dataset({ loadState: 'none', setupCustomDatasetAsync: () => { loads++; ds.loadState = 'loading'; return Promise.resolve(); } });
@@ -1509,6 +1541,32 @@ describe('UiRapidDatasetSettings', () => {
       assert.isTrue($container.select('.row-name input').property('disabled'));
       assert.isTrue($container.select('.row-description textarea').property('disabled'));
       assert.strictEqual($container.selectAll('.rapid-colorpicker-wrap').size(), 1);
+    });
+
+    it('shows the server, layers and ID field of the user\'s own dataset on a server, which can\'t be changed', () => {
+      const ds = dataset({
+        serviceID: 'esri',
+        sourceUrl: 'https://example.com/MapServer',
+        sourceLayers: [{ id: 2, name: 'Highways' }, { id: 8 }],
+        idField: 'OID'
+      });
+      const Source = step(Rapid.UiRapidDatasetSource, ds);
+      $container.call(Source.render);
+
+      assert.strictEqual(Source.status().summary, context.systems.l10n.t('rapid_dataset_settings.source.summary.server'));
+      for (const [row, value] of Object.entries({ sourceurl: ds.sourceUrl, sourcelayers: 'Highways, 8', idfield: 'OID' })) {
+        const $row = $container.select(`.row-${row}`);
+        assert.isFalse($row.classed('hide'), row);
+        assert.strictEqual($row.select('input').property('value'), value);
+        assert.isTrue($row.select('input').property('disabled'), row);
+      }
+      assert.isFalse($container.select('.row-name input').property('disabled'));   // (the user's own to change)
+    });
+
+    it('has no row for layers when the data is a file', () => {
+      const Source = step(Rapid.UiRapidDatasetSource);
+      $container.call(Source.render);
+      assert.isTrue($container.select('.row-sourcelayers').classed('hide'));
     });
   });
 

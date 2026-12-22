@@ -49,6 +49,14 @@ describe('RapidDataset', () => {
     assert.isTrue(result.categories.has('buildings'));
   });
 
+  it('saves which of a server\'s layers it comes from', () => {
+    const sourceLayers = [{ id: 2, name: 'Primary Roads' }, { id: 8, name: 'Local Roads' }];
+    const ds = new Rapid.RapidDataset(context, { id: 'roads', custom: true, serviceID: 'esri', sourceUrl: 'https://example.com/MapServer', sourceLayers });
+    const copy = Rapid.RapidDataset.fromJSON(context, JSON.parse(JSON.stringify(ds.toJSON())));
+    assert.deepEqual(copy.sourceLayers, sourceLayers);
+    assert.deepEqual(new Rapid.RapidDataset(context, { id: 'file' }).sourceLayers, []);
+  });
+
   it('uses provided thumbnailUrl', () => {
     const props = {
       id: 'thumbnail-test',

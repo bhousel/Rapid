@@ -944,6 +944,25 @@ describe('RapidSystem', () => {
       assert.isUndefined(await database.get('datasets', 'my-custom'));
     });
 
+    it('tells the service about a custom dataset on a server, and when it\'s deleted', async () => {
+      const registered = new Set();
+      context.services = { esri: { registerDataset: ds => registered.add(ds.id), removeDataset: id => registered.delete(id) } };
+      try {
+        const rapid = makeRapid();
+        await rapid.initAsync();
+        const ds = new Rapid.RapidDataset(context, { id: 'user-roads', custom: true, serviceID: 'esri', sourceUrl: 'https://example.com/MapServer' });
+        rapid.catalog.set(ds.id, ds);
+        rapid.enableDatasets(ds.id);
+        assert.isTrue(registered.has('user-roads'));
+        assert.isNull(ds.dictionary);   // (the user makes the data mapping)
+
+        await rapid.deleteCustomDatasetAsync(ds.id);
+        assert.isFalse(registered.has('user-roads'));
+      } finally {
+        context.services = {};
+      }
+    });
+
     it('does not delete a dataset that the user did not add', async () => {
       const rapid = makeRapid();
       const ds = new Rapid.RapidDataset(context, sample.msBuildings);

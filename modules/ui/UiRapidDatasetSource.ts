@@ -135,7 +135,9 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
     const ds = this.dataset;
 
     let summary = '';
-    if (ds?.serviceID) {
+    if (ds?.serviceID && ds.custom) {
+      summary = l10n.t(`${prefix}.server`);
+    } else if (ds?.serviceID) {
       summary = rapidServiceName(context, ds.serviceID);
     } else if (ds?.sourceFileID) {
       summary = l10n.t(`${prefix}.file`);
@@ -257,6 +259,25 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
       .classed('disabled', true)
       .property('value', ds.sourceUrl || '');
 
+    /* sourceLayers (chosen when the dataset was added, see `UiRapidAddDataset`) */
+    const $$sourceLayers: D3EnterSelection = $$wrap
+      .append('div')
+      .attr('class', 'field-row row-sourcelayers')
+      .classed('hide', !ds.sourceLayers.length);   // only show if a value exists
+
+    $$sourceLayers
+      .append('label')
+      .attr('for', `sourcelayers-${uuid}`)
+      .attr('class', 'field-label');
+    $$sourceLayers
+      .append('input')
+      .attr('id', `sourcelayers-${uuid}`)
+      .attr('class', 'field-input')
+      .call(utilNoAuto)
+      .property('disabled', true)
+      .classed('disabled', true)
+      .property('value', ds.sourceLayers.map(layer => layer.name ?? layer.id).join(', '));
+
     /* sourceFileID */
     const $$sourceFileID: D3EnterSelection = $$wrap
       .append('div')
@@ -299,7 +320,7 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
     const $$idField: D3EnterSelection = $$wrap
       .append('div')
       .attr('class', 'field-row row-idfield')
-      .classed('hide', !!ds.serviceID);   // a service's data has ids of its own
+      .classed('hide', !!ds.serviceID && !ds.custom);   // a service's own datasets have ids of their own
 
     $$idField
       .append('label')
@@ -400,6 +421,8 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
       .text(l10n.t(`${prefix}.fields.serviceid.label`));
     $wrap.selectAll('.row-sourceurl .field-label')
       .text(l10n.t(`${prefix}.fields.sourceurl.label`));
+    $wrap.selectAll('.row-sourcelayers .field-label')
+      .text(l10n.t(`${prefix}.fields.sourcelayers.label`));
     $wrap.selectAll('.row-sourcefileid .field-label')
       .text(l10n.t(`${prefix}.fields.sourcefileid.label`));
     $wrap.selectAll('.row-datasetid .field-label')

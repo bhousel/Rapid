@@ -27,6 +27,9 @@ const MAX_TRIED = 1000;
 const LOAD_ZOOM = 17;
 const MAX_LOAD_TRIES = 40;
 
+/** Loads some of a dataset's features, wherever they are. Resolves with how many (see `EsriService`). */
+type LoadSample = (datasetID: DatasetID) => Promise<number>;
+
 /**
  * What a step says about itself, for its box in the flow chart.
  */
@@ -67,6 +70,8 @@ export abstract class UiRapidDatasetStep extends EventEmitter {
   protected _dataset: RapidDataset | null;
   /** The timer that checks for data being loaded (see `_loadSomeData`), while it's waiting */
   protected _loadTimer: ReturnType<typeof setTimeout> | null;
+  /** How loading a sample from the dataset's service is going (see `_loadSample`), if one was asked for */
+  protected _sample: { state: 'loading' | 'failed' } | null;
 
 
   /**
@@ -81,6 +86,7 @@ export abstract class UiRapidDatasetStep extends EventEmitter {
     this.hasTransform = false;
     this._dataset = null;
     this._loadTimer = null;
+    this._sample = null;
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     // (This is also necessary when using `d3-selection.call`)
@@ -246,6 +252,7 @@ export abstract class UiRapidDatasetStep extends EventEmitter {
    */
   protected _loadState(): SourceFieldsOptions['loadState'] {
     const ds = this.dataset;
+    if (this._sample && !this._loaded().length) return this._sample.state;
     if (this._loadTimer !== null || ds?.loadState === 'loading') return 'loading';
     return (ds?.loadState === 'failed') ? 'failed' : null;
   }
@@ -253,16 +260,23 @@ export abstract class UiRapidDatasetStep extends EventEmitter {
 
   /**
    * Starts loading some of the dataset's data, so that rules can be tried on it. Rapid loads a
-   * dataset of a file or a url all at once. A service's data is loaded by tiles, near where the map
-   * is (or where the dataset is, if its extent is known and the map isn't there), and the map moves
-   * there, close enough to load them. The screen shows the data as it arrives.
+   * dataset of a file or a url all at once. A service that can load a sample does that, and the map
+   * stays where it is. Any other service loads its data by tiles, near where the map is (or where the
+   * dataset is, if its extent is known and the map isn't there), and the map moves there, close enough
+   * to load them. The screen shows the data as it arrives.
    */
   protected _loadSomeData(): void {
     const ds = this.dataset;
     const context = this.context;
     const map = context.systems.map;   // (not on every screen in the tests)
     const viewport = context.viewport;
-    if (!ds || this._loadTimer !== null) return;
+    if (!ds || this._loadTimer !== null || this._sample?.state === 'loading') return;
+
+    const service = context.services[ds.serviceID] as { started?: boolean, loadSampleAsync?: LoadSample } | undefined;
+    if (service?.started && service.loadSampleAsync) {
+      this._loadSample(ds.id, id => service.loadSampleAsync!(id));
+      return;
+    }
 
     if (!ds.serviceID) {
       ds.setupCustomDatasetAsync()
@@ -284,6 +298,27 @@ export abstract class UiRapidDatasetStep extends EventEmitter {
 
     this._waitForData(0, -1);
     this.emit('change');
+  }
+
+
+  /**
+   * Loads a sample of the dataset's features from its service, and shows it when it arrives.
+   * @param datasetID - The dataset
+   * @param load - The service's function that loads a sample
+   */
+  protected _loadSample(datasetID: DatasetID, load: LoadSample): void {
+    const sample: { state: 'loading' | 'failed' } = this._sample = { state: 'loading' };
+    this.emit('change');
+
+    load(datasetID)
+      .catch((err: Error) => {
+        console.error(`Loading a sample failed for ${datasetID}:  `, err);  // eslint-disable-line no-console
+      })
+      .then(() => {
+        if (this._sample !== sample) return;   // the step started over
+        sample.state = 'failed';               // (it only shows if there's still no data)
+        this.emit('change');
+      });
   }
 
 
@@ -322,6 +357,7 @@ export abstract class UiRapidDatasetStep extends EventEmitter {
    * Stops waiting for data that `_loadSomeData` started loading (the data still loads).
    */
   protected _stopLoading(): void {
+    this._sample = null;
     if (this._loadTimer !== null) {
       globalThis.clearTimeout(this._loadTimer);
       this._loadTimer = null;

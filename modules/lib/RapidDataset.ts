@@ -4,7 +4,7 @@ import { DOMParser } from '@xmldom/xmldom';
 import { Extent } from '@rapid-sdk/math';
 import { featureKey } from '../data/dataID.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
-import { geojsonFeatures } from '../util/util.ts';
+import { geojsonFeatures, geojsonSingleFeatures } from '../util/util.ts';
 import { gpx, kml } from '@tmcw/togeojson';
 import { rapidDatasetListeners } from './RapidDataset.worker.ts';
 import { RapidDataDictionary } from './RapidDataDictionary.ts';
@@ -49,9 +49,9 @@ const SHARED_VALUE_LENGTH_MAX = 64;
  * The names of properties that usually identify features, most likely first, matched without case.
  * `OBJECTID` is what every Esri FeatureServer has (see `detectIDField`).
  */
-const ID_FIELD_NAMES = ['objectid', 'oid', 'fid', 'globalid', 'guid', 'id', '_id'];
+export const ID_FIELD_NAMES = ['objectid', 'oid', 'fid', 'globalid', 'guid', 'id', '_id'];
 /** How many features `detectIDField` looks at */
-const ID_SAMPLE_SIZE = 1000;
+export const ID_SAMPLE_SIZE = 1000;
 
 /**
  * The start of every datasetID the user adds. Nothing that Rapid ships (datasets, services, cache
@@ -82,6 +82,15 @@ export interface DatasetLoadProgress {
 }
 
 
+/** A layer of the server that a dataset's data comes from (see `RapidDatasetProps.sourceLayers`) */
+export interface DatasetSourceLayer {
+  /** The layer's number on the server */
+  id: number;
+  /** What the server calls it, to show to the user */
+  name?: string;
+}
+
+
 /**
  * Properties that define a `RapidDataset`.
  */
@@ -108,8 +117,10 @@ export interface RapidDatasetProps {
    */
   extent: Extent | Vec2[];
 
-  /** URL for the data. */
+  /** URL for the data: a file, or the server that a service loads it from (an Esri `…/FeatureServer`). */
   sourceUrl: string;
+  /** Which of the server's layers the data comes from, for a `sourceUrl` with several (none means all of them) */
+  sourceLayers: DatasetSourceLayer[];
   /** FileID for the data. If set, we will look in the `DatabaseSystem` for this data */
   sourceFileID: FileID;
 
@@ -157,7 +168,8 @@ export interface RapidDatasetProps {
 /**
  * A `RapidDataset` represents an external source of data that can be loaded into Rapid.
  * Datasets may be provided from various services (Esri, MapWithAI, Overture, etc.)
- * or be a custom dataset without a `serviceID`.
+ * or be a custom dataset: a file that Rapid loads itself (without a `serviceID`), or the user's own
+ * server that a service loads (see `EsriService.registerDataset`).
  */
 export class RapidDataset {
 
@@ -189,6 +201,8 @@ export class RapidDataset {
 
   /** URL for the data */
   public sourceUrl: string;
+  /** Which of the server's layers the data comes from (none means all of them) */
+  public sourceLayers: DatasetSourceLayer[];
   /** FileID for the data. If set, we will look in the `DatabaseSystem` for this data */
   public sourceFileID: FileID;
 
@@ -273,6 +287,7 @@ export class RapidDataset {
 
     // For custom datasets, we can retrieve them from a URL or a File.
     this.sourceUrl = props.sourceUrl ?? '';
+    this.sourceLayers = (props.sourceLayers ?? []).map(layer => ({ ...layer }));
     this.sourceFileID = props.sourceFileID ?? '';
 
     this.itemUrl = props.itemUrl ?? '';
@@ -351,13 +366,16 @@ export class RapidDataset {
 
   /**
    * Choose a default thumbnail if we weren't supplied one.
+   * @param geometry - Optional, what the dataset's features are, if they're all the same
    * @return URL for thumbnail image
    */
-  public getThumbnail(): string {
+  public getThumbnail(geometry?: 'point' | 'line' | 'area'): string {
     let type: string;
     if (this.categories.has('buildings'))     type = 'buildings';
     else if (this.categories.has('footways')) type = 'footways';
     else if (this.categories.has('roads'))    type = 'roads';
+    else if (geometry === 'area') type = 'buildings';
+    else if (geometry === 'line') type = 'roads';
     else type = 'points';
 
     const assets = this.context.systems.assets;
@@ -399,6 +417,7 @@ export class RapidDataset {
     if (this.dataUsed.length)      result.dataUsed = this.dataUsed.slice();
     if (this.color)                result.color = this.color;
     if (this.sourceUrl)            result.sourceUrl = this.sourceUrl;
+    if (this.sourceLayers.length)  result.sourceLayers = this.sourceLayers.map(layer => ({ ...layer }));
     if (this.sourceFileID)         result.sourceFileID = this.sourceFileID;
     if (this.itemUrl)              result.itemUrl = this.itemUrl;
     if (this.thumbnailUrl)         result.thumbnailUrl = this.thumbnailUrl;
@@ -958,7 +977,7 @@ export class RapidDataset {
         // made as the others are, but kept apart, without their shapes, for the Clean step to try
         // rules on: see `excludedFeatures`.)
         const isExcluded = cleanLeavesOut(leaveOut, feature.properties);
-        const parts = this._toSingleFeatures(feature);
+        const parts = geojsonSingleFeatures(feature);
         // A line may be cut where values for stretches of it change (`cutByStretch`): each piece is named by its stretch.
         const pieces = parts.flatMap((part, partIndex) => cutPart(part)
           .map(piece => ({ ...piece, id: cleanPieceID(parts.length > 1 ? `${key}:${partIndex}` : key, piece.range) })));
@@ -1061,39 +1080,6 @@ export class RapidDataset {
     return match?.[0] ?? null;
   }
 
-
-  /**
-   * Call this to convert a multi feature to an array of single features
-   * (e.g. convert MultiPolygon to array of Polygons)
-   * (If passed a single feature, this will just return the single feature in an array)
-   * NOTE: CODE COPIED FROM `VectorTileService` !!!
-   * @param  geojson - any GeoJSON Feature
-   * @return array of single GeoJSON Features
-   */
-  protected _toSingleFeatures(geojson: GeoJSON.Feature): GeoJSON.Feature[] {
-    const result: GeoJSON.Feature[] = [];
-    const geometry = geojson?.geometry;
-    if (!geojson || !geometry) return result;
-    if (geometry.type === 'GeometryCollection') return result;  // pacify TypeScript
-
-    const type = geometry.type;
-    const coords = geometry.coordinates;
-
-    // Treat single types as multi types to keep the code simple
-    const parts = /^Multi/.test(type) ? coords : [coords];
-
-    for (const part of parts) {
-      result.push({
-        type: 'Feature',
-        geometry: {
-          type: type.replace('Multi', ''),
-          coordinates: part
-        },
-        properties: { ...geojson.properties }   // shallow copy
-      } as GeoJSON.Feature);
-    }
-    return result;
-  }
 
   /**
    * Computes the geographic extent covering a GeoJSON feature's geometry.

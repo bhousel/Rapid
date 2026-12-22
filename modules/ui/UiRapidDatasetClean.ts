@@ -131,6 +131,22 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
 
   /**
+   * Returns why the step can't be set up for this dataset, if it can't (see `isAvailable`).
+   * @return The localized note, or `null` if it can
+   */
+  protected _lockedText(): string | null {
+    const ds = this.dataset;
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+    if (this.isAvailable) return null;
+
+    const prefix = 'rapid_dataset_settings.clean';  // prefix for text strings
+    if (ds?.custom) return l10n.t(`${prefix}.locked_server`);
+    return l10n.t(`${prefix}.locked`, { name: rapidServiceName(context, ds?.serviceID ?? '') });
+  }
+
+
+  /**
    * Returns the dataset's loaded features, with those that the saved exclude rules excluded as the
    * data loaded (see `RapidDataset.excludedFeatures`), which have no shapes. The rules here are tried
    * on all of them: a rule that's saved still says how many features it excludes, not 0.
@@ -246,7 +262,6 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     const l10n = context.systems.l10n!;
 
     const prefix = 'rapid_dataset_settings.clean';  // prefix for text strings
-    const ds = this.dataset;
     const isAvailable = this.isAvailable;
 
     let $clean: D3Selection = $parent.selectAll('.dataset-clean')
@@ -288,7 +303,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     // update
     $clean = $clean.merge($$clean);
 
-    const locked = isAvailable ? null : l10n.t(`${prefix}.locked`, { name: rapidServiceName(context, ds?.serviceID ?? '') });
+    const locked = this._lockedText();
     $clean
       .call(this._renderAbout)
       .call($selection => this._renderNote($selection, 'clean-locked', locked));
@@ -672,7 +687,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     const index = uuid ? this._exclude.findIndex(row => row.uuid === uuid) : -1;
     const row = this._exclude[index];
     const features = this._triedFeatures();
-    const locked = this.isAvailable ? null : l10n.t('rapid_dataset_settings.clean.locked', { name: rapidServiceName(context, this.dataset?.serviceID ?? '') });
+    const locked = this._lockedText();
 
     this._ruleUUID = row ? row.uuid : null;
     this.RuleEditor.show({

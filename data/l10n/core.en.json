@@ -1700,13 +1700,28 @@
         "insufficient": "Insufficient storage: {requested} requested, {available} available."
       },
       "url": {
-        "instructions": "Or, enter a URL to any of the above file types.",
+        "instructions": "Or, enter a URL to any of the above file types, or to an Esri FeatureServer or MapServer.",
         "tokens": "Supported replacement tokens:",
         "xyz": "`{zoom}` or `{z}`, `{x}`, `{y}` for Z/X/Y tile scheme",
         "example_file": "https://example.com/custom.gpx",
         "example_xyz": "https://example.com/{z}/{x}/{y}.mvt?access_token=123",
         "example_pmtiles": "https://example.com/buildings.pmtiles",
         "placeholder": "Enter a url"
+      },
+      "layers": {
+        "instructions": "Choose the layers to add. They will be added as one dataset.",
+        "loading": "Asking the server for its layers…",
+        "point": "Points",
+        "line": "Lines",
+        "area": "Areas",
+        "zoomed_out": "{geometry}, for zoomed-out maps",
+        "error": {
+          "login": "This server needs a login. Rapid can only use public servers.",
+          "no_geojson": "This server can't provide GeoJSON, which Rapid needs.",
+          "no_layers": "This server has no layers that Rapid can use.",
+          "server": "The server answered with an error: {message}",
+          "unreachable": "Rapid couldn't reach this server. It may be down, or it may not allow requests from web pages."
+        }
       },
       "progress": {
         "read": "Reading the data…",
@@ -1729,7 +1744,8 @@
         "locked": "These details can not be changed because this dataset is provided by {name}. You can still choose its color.",
         "summary": {
           "file": "From a file",
-          "url": "From a URL"
+          "url": "From a URL",
+          "server": "From an Esri server"
         },
         "fields": {
           "serviceid": {
@@ -1737,6 +1753,9 @@
           },
           "sourceurl": {
             "label": "Source URL"
+          },
+          "sourcelayers": {
+            "label": "Source Layers"
           },
           "sourcefileid": {
             "label": "Source File ID"
@@ -1917,6 +1936,7 @@
         "heading": "Clean",
         "about": "This step fixes issues with the data before anything else sees it. Changing these settings loads the data again. What you have already accepted or ignored is kept.",
         "locked": "This step is locked because this dataset is provided by {name}.",
+        "locked_server": "This step is locked because this dataset comes from a server. Rapid can't clean its data yet.",
         "summary": {
           "unavailable": "Not available",
           "off": "Off",

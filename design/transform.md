@@ -194,8 +194,8 @@ With the pointer over a field, a rule or a tag, the others it's connected to are
 only as tall as it needs. Under the rules, in a card of their own, are the lookup tables (the ones the
 rules use, and the user's own), each opened in an editor
 of its own (`UiRapidLookupTableEditor`), which also keeps the changes to tables until OK. With no data
-loaded, "Load some data" loads a file's data, or a service's tiles near the map (moving the map close
-enough to load them).
+loaded, "Load some data" loads a file's data, a sample of an Esri dataset, or another service's tiles
+near the map (moving the map close enough to load them).
 
 Measured on 15,868 ODOT sidewalks in Chrome (M4): two rows take 25 ms for all of them (81 ms the
 first time, which makes each feature's variables), a group row 16 ms, and copying everything 12 to
