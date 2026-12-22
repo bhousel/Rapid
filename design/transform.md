@@ -100,8 +100,8 @@ left to right as the data goes:
   values they have ("Distinct Values", which helps in making a lookup table), and the rules that
   read it. Its rows have no buttons: they took too much room (removed Dec 13, and their code
   Dec 18). The links under the rules and under the lookup tables add a rule or a table. This takes the place
-  of "detect", which made an `ignore` row for each field; with no rules, the column offers to copy
-  every field, or to make a rule for each field (`{"field": field}`).
+  of "detect", which made an `ignore` row for each field. (Until Dec 22, a dataset with no rules was
+  also offered a rule for each field. Writing one in the f(x) editor got easy enough without it.)
 - **Transform Rules**: a line on how the rules work (each card of rules says this at its top,
   inside the card, Dec 21), then each rule's order, the fields it reads, an f(x) button, and the
   tags it gives ("Generated Tags"). The lookup tables' rows share the rules' row style

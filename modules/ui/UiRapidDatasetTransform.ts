@@ -313,7 +313,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const $sources: D3Selection = $transform.select('.transform-sources .transform-column-body');
     this.SourceFields.renderNav($transform.select('.transform-sources .transform-column-tools'), sourceOptions);
     this.SourceFields.renderTree($sources, sourceOptions);
-    this._renderRules($transform.select('.transform-rules .transform-column-body'), features, results, info, isLocked);
+    this._renderRules($transform.select('.transform-rules .transform-column-body'), results, info, isLocked);
     this._renderPreview($transform.select('.transform-preview .transform-column-body'), features, results);
     this._renderTableList($transform.select('.transform-tables .transform-column-body'), features, isLocked);
 
@@ -405,14 +405,13 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
   /**
    * Renders Rules: a line on how they work, then for each, its order, the fields it reads, a button
-   * that opens its f(x), and the tags it gives. With no rules, it offers ways to start.
+   * that opens its f(x), and the tags it gives. With no rules, it says so.
    * @param $parent - Parent D3Selection that this content should render itself into
-   * @param features - The features that the rules are tried on
    * @param results - What each rule gives, by its uuid (see `_results`)
    * @param info - The rules, as checked
    * @param isLocked - `true` if the rules can't be changed
    */
-  protected _renderRules($parent: D3Selection, features: GeoJSONData[], results: Map<string, RowResult>, info: TransformInfo, isLocked: boolean): void {
+  protected _renderRules($parent: D3Selection, results: Map<string, RowResult>, info: TransformInfo, isLocked: boolean): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
@@ -427,7 +426,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .attr('class', 'rules-about')
       .text(l10n.t(`${prefix}.rules.about`));
 
-    // With no rules, ways to start.
+    // A note, if there are no rules or only the copy rule
     const $empty: D3Selection = $parent.selectAll('.rules-empty')
       .data([0])
       .join('div')
@@ -439,44 +438,6 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         .append('div')
         .attr('class', 'step-note')
         .text(l10n.t(`${prefix}.is_missing`));
-
-      if (!isLocked) {
-        $empty
-          .append('div')
-          .text(l10n.t(`${prefix}.add_transform`));
-
-        const $list: D3Selection = $empty
-          .append('ul');
-
-        $list
-          .append('li')
-          .append('a')
-          .attr('href', '#')
-          .attr('class', 'transform-create-default')
-          .on('click', (e: PointerEvent) => {
-            e.preventDefault();
-            this._createDefault();
-            this.emit('change');
-          })
-          .text(l10n.t(`${prefix}.default_transform`));
-
-        $list
-          .append('li')
-          .append('a')
-          .attr('href', '#')
-          .attr('class', 'transform-create-each')
-          .classed('disabled', !features.length)
-          .on('click', (e: PointerEvent) => {
-            e.preventDefault();
-            this._createForEachField();
-            this.emit('change');
-          })
-          .text(l10n.t(`${prefix}.for_each_field`));
-
-        $empty
-          .append('div')
-          .text(l10n.t(`${prefix}.one_by_one`));
-      }
     } else if (info.isDefault) {
       $empty
         .append('p')
@@ -1328,28 +1289,5 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       }
     }
     return counts;
-  }
-
-
-  /**
-   * Create a default transform.
-   * This just adds a row that copies all source attributes directly to target tags.
-   */
-  protected _createDefault(): void {
-    if (this._transforms.length > 0) return;   // there are transforms already
-    this._transforms.push({ order: 0, value: 'source' });
-  }
-
-
-  /**
-   * Makes a rule for each source field of the loaded data, which copies it to a tag of the same
-   * name: a place to start, where each rule can then be changed or deleted.
-   */
-  protected _createForEachField(): void {
-    if (this._transforms.length > 0) return;   // there are transforms already
-    let order = 0;
-    for (const node of UiRapidSourceFields.fieldTree(this._triedFeatures()).values()) {
-      this._transforms.push({ order: order++, value: RapidDataDictionary.tagExpression(node.field, node.path) });
-    }
   }
 }

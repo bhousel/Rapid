@@ -1329,15 +1329,17 @@ describe('UiRapidDatasetSettings', () => {
       });
     });
 
-    it('is off without rules, and offers to make some', () => {
+    it('is off without rules, and offers to add one', () => {
       const Transform = step(Rapid.UiRapidDatasetTransform, dataset({ dictionary: null }));
       Transform.on('change', () => $container.call(Transform.render));
       assert.isTrue(Transform.status().isOff);
 
       $container.call(Transform.render);
       assert.strictEqual($container.selectAll('.transform-row').size(), 0);
+      assert.match($container.select('.rules-empty').text(), /transform\.is_missing/);
+      assert.isFalse($container.select('.transform-add-more').classed('hide'));
 
-      click($container, '.transform-create-default');
+      click($container, '.transform-add-copyall');
       assert.isTrue(Transform.check().isDefault);
       assert.isFalse(Transform.status().isOff);
       assert.strictEqual($container.selectAll('.transform-row').size(), 1);
@@ -1418,18 +1420,6 @@ describe('UiRapidDatasetSettings', () => {
       } finally {
         delete context.systems.spatial;
       }
-    });
-
-    it('can make a rule for each field', () => {
-      withFeatures([{ SURFACE: 'paved', 'addr:street': 'Main St', names: '{"primary":"A"}' }], () => {
-        const Transform = rendered(dataset({ dictionary: null }));
-        click($container, '.transform-create-each');
-        assert.deepEqual(Transform.check().transforms, [
-          { order: 0, value: '{"SURFACE": source.SURFACE}' },
-          { order: 1, value: '{"addr:street": source["addr:street"]}' },
-          { order: 2, value: '{"names": source.names}' }
-        ]);
-      });
     });
 
     it('can\'t be changed for a dataset that a service provides, but its rules can be read', () => {

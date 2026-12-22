@@ -1740,10 +1740,6 @@ img.dataset-thumbnail.inverted {
 .modal-dataset-settings .rules-empty > div {
   margin-bottom: 8px;
 }
-.modal-dataset-settings .rules-empty a.disabled {
-  pointer-events: none;
-  opacity: 0.5;
-}
 
 /* A tree of fields (Sources, and the feature that Preview shows), like a browser's developer tools */
 .rapid-modal .transform-tree {
