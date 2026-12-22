@@ -1,6 +1,6 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { Expression } from '../lib/Expression.ts';
-import { select } from 'd3-selection';
+import { rapidRenderNames } from './rapid_names.ts';
 import { uiHighlight, uiHighlightScroll } from './highlight.ts';
 import { uiIcon } from './icon.ts';
 import { UiModal } from './UiModal.ts';
@@ -10,6 +10,7 @@ import { utilNoAuto } from '../util/index.ts';
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { FormulaStep } from './UiRapidFormulaHelp.ts';
+import type { RapidName } from './rapid_names.ts';
 
 
 // How much of the room the top part gets, at first, and at least and at most (the bottom part, Formula Help, gets the rest)
@@ -86,16 +87,6 @@ interface GroupRow {
   key: string | null;
   /** What's shown beside the key: the item, or how many items there are */
   value: string;
-}
-
-/** A name that a formula can use, as Environment on the left lists it: `source`, `tags`, `candidate` (and `lists` and `tables`, which every formula has) */
-export interface FormulaVariable {
-  /** Its name in a formula */
-  name: string;
-  /** A hint beside its name, localized, in grey (what to do with it: "Enter test tags here…"), if any */
-  hint?: string;
-  /** Renders what it holds, under its name (it's rendered while it's closed too, hidden) */
-  render: ($parent: D3Selection) => void;
 }
 
 
@@ -719,100 +710,25 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
    * @param $parent - Parent D3Selection that this content should render itself into
    */
   protected _renderNames($parent: D3Selection): void {
-    const context = this.context;
-    const l10n = context.systems.l10n!;
-
-    const isLocked = !!this._options?.isLocked;
     const openNames = this._openNames;
-
-    const toggle = (_e: PointerEvent, d: FormulaVariable): void => {
-      if (openNames.has(d.name)) {
-        openNames.delete(d.name);
-      } else {
-        openNames.add(d.name);
-      }
-      this.render();
-    };
-
-    const variables = [
+    const names: RapidName[] = [
       ...this._variables(),
       { name: 'lists', render: ($body: D3Selection) => this._renderGroups($body, 'lists') },
       { name: 'tables', render: ($body: D3Selection) => this._renderGroups($body, 'tables') }
     ];
 
-    let $names: D3Selection = $parent.selectAll('.rule-name')
-      .data(variables, (d: FormulaVariable) => d.name);
-
-    // exit
-    $names.exit()
-      .remove();
-
-    // enter
-    const $$names: D3EnterSelection = $names
-      .enter()
-      .append('div')
-      .attr('class', 'rule-name');
-
-    const $$head: D3EnterSelection = $$names
-      .append('div')
-      .attr('class', 'tree-row rule-name-head');
-
-    $$head
-      .append('span')
-      .attr('class', 'tree-toggle')
-      .on('click', toggle)
-      .call(uiIcon('#fas-caret-right'));
-
-    $$head
-      .append('span')
-      .attr('class', 'tree-key rule-name-key')
-      .on('click', (e: PointerEvent, d: FormulaVariable) => {
-        if (this._options?.isLocked) {
-          toggle(e, d);
+    rapidRenderNames(this.context, $parent, names, {
+      isOpen: name => openNames.has(name),
+      onToggle: name => {
+        if (openNames.has(name)) {
+          openNames.delete(name);
         } else {
-          this._insert(d.name);
+          openNames.add(name);
         }
-      });
-
-    $$head
-      .append('span')
-      .attr('class', 'tree-value summary rule-name-summary')
-      .on('click', toggle);
-
-    $$head
-      .append('span')
-      .attr('class', 'rule-name-hint');
-
-    $$names
-      .append('div')
-      .attr('class', 'rule-name-body');
-
-    $$names
-      .append('div')
-      .attr('class', 'rule-name-end')
-      .text('}');
-
-    // update
-    $names = $names.merge($$names).order();
-
-    const isOpen = (d: FormulaVariable): boolean => openNames.has(d.name);
-
-    $names.select('.rule-name-head')
-      .classed('open', isOpen)
-      .classed('insertable', !isLocked);
-    $names.select('.rule-name-key')
-      .attr('title', isLocked ? null : l10n.t('rapid_dataset_settings.formula.help.insert_title'))
-      .text((d: FormulaVariable) => d.name);
-    $names.select('.rule-name-summary')
-      .text((d: FormulaVariable) => isOpen(d) ? '{' : '{…}');
-    $names.select('.rule-name-hint')
-      .classed('hide', (d: FormulaVariable) => !d.hint)
-      .text((d: FormulaVariable) => d.hint ?? '');
-    $names.select('.rule-name-end')
-      .classed('hide', (d: FormulaVariable) => !isOpen(d));
-    $names.select('.rule-name-body')
-      .classed('hide', (d: FormulaVariable) => !isOpen(d))
-      .each((d: FormulaVariable, i: number, nodes: ArrayLike<HTMLElement>) => d.render(select(nodes[i])));
+        this.render();
+      },
+      onInsert: this._options?.isLocked ? null : name => this._insert(name)
+    });
   }
 
 
@@ -998,7 +914,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
    * @return The names that the formula can use, as Environment lists them, each with what it holds
    *   (`lists` and `tables` come after them, in every editor)
    */
-  protected abstract _variables(): FormulaVariable[];
+  protected abstract _variables(): RapidName[];
 
   /**
    * Shows on the inputs what the formula, as it's written, does with them (the fields it reads).

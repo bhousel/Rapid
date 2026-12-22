@@ -1,14 +1,17 @@
 import { select, selection } from 'd3-selection';
 import { actionNoop, actionRapidAcceptFeature } from '../actions/index.ts';
 import { GeoJSONData, OsmEntity } from '../data/index.ts';
+import { rapidRenderNames } from './rapid_names.ts';
 import { uiIcon } from './icon.ts';
 //import { uiRapidFirstEditDialog } from './rapid_first_edit_dialog.ts';
+import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 import { UiTooltip } from './UiTooltip.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { KeyBindingScope } from '../core/KeyboardSystem.ts';
 import type { RapidAcceptEditProps, RapidIgnoreEditProps } from '../core/RapidSystem.ts';
+import type { RapidName } from './rapid_names.ts';
 
 const ACCEPT_FEATURES_LIMIT = 50;
 
@@ -40,7 +43,7 @@ interface ChoiceData {
  *    <div class='heading'>…</div>
  *    <div class='body'>
  *      <div class='feature-info'/>              // Dataset name, e.g. "Microsoft Buildings"
- *      <div class='tag-info'/>                  // List of tags on this feature
+ *      <div class='feature-data'/>              // Its `source` fields, and the `tags` it would get
  *      <div class='rapid-inspector-choices'/>   // Accept/Ignore buttons
  *    </div>
  *  </div>
@@ -52,6 +55,8 @@ export class UiRapidInspector {
   protected _datum: OsmEntity | GeoJSONData | null;
 
   protected _keys: string[] | null;
+  /** Which of `source` and `tags` the user has opened (`true`) or closed (`false`): they stay so for the next feature */
+  protected _openNames: Map<string, boolean>;
   /**
    * Isolated keyboard scope.  Its keys ('A','D','M','R') collide with the OSM operation
    * shortcuts, so this scope is enabled only while a Rapid feature is being inspected
@@ -66,6 +71,7 @@ export class UiRapidInspector {
   // Child components
   public AcceptTooltip: UiTooltip;
   public IgnoreTooltip: UiTooltip;
+  public SourceFields: UiRapidSourceFields;
 
   // accept and enter one of these modes:
   public moveFeature: (e?: Event, d?: any) => void;
@@ -85,6 +91,7 @@ export class UiRapidInspector {
 
     this._datum = null;
     this._keys = null;
+    this._openNames = new Map<string, boolean>();
 
     // D3 selections
     this.$parent = null;
@@ -93,6 +100,7 @@ export class UiRapidInspector {
     // Create child components
     this.AcceptTooltip = new UiTooltip(context).placement('bottom');
     this.IgnoreTooltip = new UiTooltip(context).placement('bottom');
+    this.SourceFields = new UiRapidSourceFields(context);
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     // (This is also necessary when using `d3-selection.call`)
@@ -100,7 +108,7 @@ export class UiRapidInspector {
     this.ignoreFeature = this.ignoreFeature.bind(this);
     this.render = this.render.bind(this);
     this._renderFeatureInfo = this._renderFeatureInfo.bind(this);
-    this._renderTagInfo = this._renderTagInfo.bind(this);
+    this._renderFeatureData = this._renderFeatureData.bind(this);
     this._renderChoices = this._renderChoices.bind(this);
     this._renderChoice = this._renderChoice.bind(this);
     this._setupKeybinding = this._setupKeybinding.bind(this);
@@ -110,6 +118,7 @@ export class UiRapidInspector {
     this.rotateFeature = (e, d) => this.acceptFeature(e, d, 'rotate');
 
     // Setup event handlers
+    this.SourceFields.on('change', () => this.render());
     const l10n = context.systems.l10n!;
     l10n.on('localechange', this._setupKeybinding);
     this._setupKeybinding();
@@ -209,7 +218,7 @@ export class UiRapidInspector {
 
     $body
       .call(this._renderFeatureInfo)
-      .call(this._renderTagInfo)
+      .call(this._renderFeatureData)
       .call(this._renderChoices);
   }
 
@@ -266,80 +275,129 @@ export class UiRapidInspector {
 
 
   /**
-   * Renders the 'tag-info' section
+   * Renders the 'feature-data' section: what the feature has, as the formula editor's Environment
+   * shows it. `source` is its data as it came. `tags` is what the dataset's Transform makes of it,
+   * the tags it gets when it's accepted (if there is a Transform).
    * @param $parent - Parent D3Selection that this content should render itself into
    */
-  public _renderTagInfo($parent: D3Selection): void {
+  public _renderFeatureData($parent: D3Selection): void {
     const datum = this.datum;
     if (!datum) return;
 
     const context = this.context;
-    const l10n = context.systems.l10n!;
     const rapid = context.systems.rapid!;
 
     const datasetID = datum.props.datasetID as DatasetID;
     const ds = rapid.catalog.get(datasetID);
     if (!ds) return;   // Need a dataset to do anything
 
-    // Try to find "tags" on the selected datum.
-    let tags = datum instanceof OsmEntity ? datum.tags    // OSM-like data has `tags`
-      : datum instanceof GeoJSONData ? datum.properties   // GeoJSON-like data has `properties`
-      : {} as Record<string, unknown>;
+    // OSM-like data has `tags`, GeoJSON-like data has `properties`.
+    const source: Record<string, unknown> = datum instanceof OsmEntity ? datum.tags : datum.properties;
+    const names: RapidName[] = [{ name: 'source', render: $body => this._renderSource($body, source) }];
 
-    // If we have a data dictionary, apply it.
     const dictionary = ds.dictionary;
     if (dictionary) {
-      tags = dictionary.applyTransforms(tags);
+      const tags = dictionary.applyTransforms(source);
+      names.push({ name: 'tags', render: $body => this._renderTags($body, tags) });
     }
 
-    const tagData = Object.entries(tags);
+    // Until the user opens or closes them, only the last one is open: the tags, if there are any to show.
+    const isOpen = (name: string): boolean => this._openNames.get(name) ?? (name === names.at(-1)!.name);
 
-    // Render the tag wrapper
-    let $tagInfo: D3Selection = $parent.selectAll('.tag-info')
-      .data([0]);
+    const $data: D3Selection = $parent.selectAll('.feature-data')
+      .data([0])
+      .join('div')
+      .attr('class', 'feature-data');
 
-    // enter
-    const $$tagInfo: D3EnterSelection = $tagInfo.enter()
-      .append('div')
-      .attr('class', 'tag-info');
-
-    const $$tagBag: D3EnterSelection = $$tagInfo
-      .append('div')
-      .attr('class', 'tag-bag');
-
-    $$tagBag
-      .append('div')
-      .attr('class', 'tag-heading');
-
-    // update
-    $tagInfo = $tagInfo.merge($$tagInfo);
-
-    $tagInfo.selectAll('.tag-heading')
-      .text(l10n.t('text.tag', { n: tagData.length }));
+    rapidRenderNames(context, $data, names, {
+      isOpen: isOpen,
+      onToggle: name => {
+        this._openNames.set(name, !isOpen(name));
+        this.render();
+      },
+      onInsert: null
+    });
+  }
 
 
-    // Render the tags
-    const $bag: D3Selection = $tagInfo.selectAll('.tag-bag');
-    const $items: D3Selection = $bag.selectAll('.tag-entry')
-      .data(tagData, (d: [string, unknown]) => d[0]);
+  /**
+   * Renders the feature's source fields, under `source`.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   * @param source - The feature's source values
+   */
+  protected _renderSource($parent: D3Selection, source: Record<string, unknown>): void {
+    this.SourceFields.renderTree($parent, {
+      features: [{ properties: source }],
+      loaded: 1,
+      loadState: null,
+      sampleIndex: 0,
+      readBy: null,
+      readAll: [],
+      showCounts: false,
+      canInsert: false,
+      isLocked: true,
+      isOneFeature: true
+    });
+  }
+
+
+  /**
+   * Renders the feature's tags, under `tags`.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   * @param tags - The tags that the feature gets when it's accepted
+   */
+  protected _renderTags($parent: D3Selection, tags: Record<string, string>): void {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+
+    const entries = Object.entries(tags);
+
+    const $tree: D3Selection = $parent.selectAll('.transform-tree')
+      .data([0])
+      .join('div')
+      .attr('class', 'transform-tree');
+
+    let $rows: D3Selection = $tree.selectAll('.tree-row')
+      .data(entries, (d: [string, string]) => d[0]);
 
     // exit
-    $items.exit()
+    $rows.exit()
       .remove();
 
     // enter
-    const $$items: D3EnterSelection = $items.enter()
+    const $$rows: D3EnterSelection = $rows.enter()
       .append('div')
-      .attr('class', 'tag-entry');
+      .attr('class', 'tree-row leaf');
 
-    $$items
+    const $$name: D3EnterSelection = $$rows
       .append('div')
-      .attr('class', 'tag-key')
-      .text((d: [string, unknown]) => d[0]);
-    $$items
-      .append('div')
-      .attr('class', 'tag-value')
-      .text((d: [string, unknown]) => d[1]);
+      .attr('class', 'tree-name');
+
+    $$name
+      .append('span')
+      .attr('class', 'tree-toggle');
+
+    $$name
+      .append('span')
+      .attr('class', 'tree-key');
+
+    $$name
+      .append('span')
+      .attr('class', 'tree-value text');
+
+    // update
+    $rows = $rows.merge($$rows).order();
+
+    $rows.select('.tree-key')
+      .text((d: [string, string]) => d[0]);
+    $rows.select('.tree-value')
+      .text((d: [string, string]) => JSON.stringify(d[1]));
+
+    $parent.selectAll('.no-tags')
+      .data(entries.length ? [] : [0])
+      .join('div')
+      .attr('class', 'no-tags')
+      .text(l10n.t('rapid_dataset_settings.transform.preview.nothing'));
   }
 
 

@@ -453,43 +453,30 @@ button.rapid-inspector-close svg {
   font-size: 13px;
 }
 
-.rapid-inspector .tag-info {
-  padding: 7px;
-  background: #444;
+/* what the feature has, `source` and `tags`, as the formula editor's Environment shows them */
+.rapid-inspector .feature-data {
+  max-height: 50vh;   /* (the buttons to accept or ignore it are under it) */
+  padding: 8px;
+  background: #2a2a2a;
   color: #ddd;
   border-radius: 0 0 5px 5px;
-  border: 1px transparent;
-  overflow-x: auto;
+  overflow-y: auto;
+  font-family: monospace;
+  font-size: 12px;
 }
-.rapid-inspector .tag-bag {
-  display: flex;
-  flex-flow: row wrap;
-  align-items: center
+.rapid-inspector .feature-data .tree-row {
+  align-items: baseline;
 }
-.rapid-inspector .tag-heading {
-  padding-left: 3px;
+.rapid-inspector .feature-data .tree-value {
+  white-space: normal;   /* (the sidebar is narrow: a long value goes on to the next line) */
+  overflow-wrap: anywhere;
 }
-
-.rapid-inspector .tag-info .tag-entry {
-  display: flex;
-  flex: 0 1 auto;
-
-  border: 1px solid #aaaa;
-  border-radius: 5px;
-  font-size: smaller;
-  font-weight: 300;
-  margin: 0 3px;
+.rapid-inspector .feature-data .rule-name-head .tree-key {
+  cursor: pointer;
 }
-
-.rapid-inspector .tag-key,
-.rapid-inspector .tag-value {
-  flex: 0 1 auto;
-  padding: 0px 3px;
-}
-
-.rapid-inspector .tag-key {
-  font-weight: bold;
-  font-size: unset;
+.rapid-inspector .feature-data .no-tags {
+  padding-inline-start: 16px;
+  color: #999;
 }
 
 .rapid-inspector-choices {
@@ -1742,11 +1729,11 @@ img.dataset-thumbnail.inverted {
 }
 
 /* A tree of fields (Sources, and the feature that Preview shows), like a browser's developer tools */
-.rapid-modal .transform-tree {
+:is(.rapid-modal, .rapid-inspector) .transform-tree {
   font-family: monospace;
   font-size: 12px;
 }
-.rapid-modal .tree-row {
+:is(.rapid-modal, .rapid-inspector) .tree-row {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1755,11 +1742,11 @@ img.dataset-thumbnail.inverted {
   border-radius: 3px;
 }
 @media (hover: hover) {
-  .rapid-modal .tree-row:hover {
+  :is(.rapid-modal, .rapid-inspector) .tree-row:hover {
     background: #3a3a3a;
   }
 }
-.rapid-modal .tree-name {
+:is(.rapid-modal, .rapid-inspector) .tree-name {
   display: flex;
   flex: 1 1 auto;
   align-items: baseline;
@@ -1808,53 +1795,53 @@ img.dataset-thumbnail.inverted {
   flex: 0 0 44px;
 } */
 /* (the formula editor's tree has only the fields and their values) */
-.rapid-modal .transform-tree.no-counts .tree-header,
-.rapid-modal .transform-tree.no-counts .tree-count,
-.rapid-modal .transform-tree.no-counts .tree-distinct,
-.rapid-modal .transform-tree.no-counts .tree-used {
+:is(.rapid-modal, .rapid-inspector) .transform-tree.no-counts .tree-header,
+:is(.rapid-modal, .rapid-inspector) .transform-tree.no-counts .tree-count,
+:is(.rapid-modal, .rapid-inspector) .transform-tree.no-counts .tree-distinct,
+:is(.rapid-modal, .rapid-inspector) .transform-tree.no-counts .tree-used {
   display: none;
 }
-.rapid-modal .tree-row:not(.leaf) .tree-name {
+:is(.rapid-modal, .rapid-inspector) .tree-row:not(.leaf) .tree-name {
   cursor: pointer;
 }
-.rapid-modal .tree-toggle {
+:is(.rapid-modal, .rapid-inspector) .tree-toggle {
   flex: 0 0 12px;
   width: 12px;
 }
-.rapid-modal .tree-toggle .icon {
+:is(.rapid-modal, .rapid-inspector) .tree-toggle .icon {
   width: 10px;
   height: 10px;
   color: #aaa;
   transition: transform 100ms;
 }
-.rapid-modal .tree-row.leaf .tree-toggle .icon {
+:is(.rapid-modal, .rapid-inspector) .tree-row.leaf .tree-toggle .icon {
   visibility: hidden;
 }
-.rapid-modal .tree-row.open .tree-toggle .icon {
+:is(.rapid-modal, .rapid-inspector) .tree-row.open .tree-toggle .icon {
   transform: rotate(90deg);
 }
-.rapid-modal .tree-key {
+:is(.rapid-modal, .rapid-inspector) .tree-key {
   flex: 0 0 auto;
   color: #e88ae4;
 }
-.rapid-modal .tree-key::after {
+:is(.rapid-modal, .rapid-inspector) .tree-key::after {
   content: ':';
   color: #999;
 }
-.rapid-modal .tree-row.unread .tree-key {
+:is(.rapid-modal, .rapid-inspector) .tree-row.unread .tree-key {
   color: #b98ab7;
 }
-.rapid-modal .tree-value {
+:is(.rapid-modal, .rapid-inspector) .tree-value {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   color: #9cc3f5;
 }
-.rapid-modal .tree-value.text {
+:is(.rapid-modal, .rapid-inspector) .tree-value.text {
   color: #b5d99c;
 }
-.rapid-modal .tree-value.summary {
+:is(.rapid-modal, .rapid-inspector) .tree-value.summary {
   color: #999;
   font-style: italic;
 }
@@ -1865,7 +1852,7 @@ img.dataset-thumbnail.inverted {
   font-family: sans-serif;
   font-size: 11px;
 }
-.rapid-modal .tree-row.absent .tree-key {
+:is(.rapid-modal, .rapid-inspector) .tree-row.absent .tree-key {
   opacity: 0.6;
 }
 
@@ -2107,8 +2094,8 @@ img.dataset-thumbnail.inverted {
 }
 
 /* Rules, field names and tags are code: they read left to right in every locale */
-.rapid-modal .tree-key,
-.rapid-modal .tree-value,
+:is(.rapid-modal, .rapid-inspector) .tree-key,
+:is(.rapid-modal, .rapid-inspector) .tree-value,
 .modal-dataset-settings .transform-row td.transform-sources,
 .modal-dataset-settings .transform-row td.transform-tags,
 .modal-dataset-settings .preview-tag,
@@ -2297,11 +2284,11 @@ img.dataset-thumbnail.inverted {
   min-height: 0;
   overflow-y: auto;
 }
-.modal-formula-editor .rule-name-head .tree-toggle,
-.modal-formula-editor .rule-name-head .rule-name-summary {
+:is(.modal-formula-editor, .rapid-inspector) .rule-name-head .tree-toggle,
+:is(.modal-formula-editor, .rapid-inspector) .rule-name-head .rule-name-summary {
   cursor: pointer;
 }
-.modal-formula-editor .rule-name-head .rule-name-summary {
+:is(.modal-formula-editor, .rapid-inspector) .rule-name-head .rule-name-summary {
   flex: 0 0 auto;   /* (a hint comes right after it) */
   font-style: normal;
 }
@@ -2320,7 +2307,7 @@ img.dataset-thumbnail.inverted {
     text-decoration: underline;
   }
 }
-.modal-formula-editor .rule-name-body {
+:is(.modal-formula-editor, .rapid-inspector) .rule-name-body {
   padding-inline-start: 16px;
 }
 .modal-formula-editor .rule-name-body .match-tags-wrap {
@@ -2329,7 +2316,7 @@ img.dataset-thumbnail.inverted {
 .modal-formula-editor .rule-name-body .rule-note {
   font-family: sans-serif;
 }
-.modal-formula-editor .rule-name-end {
+:is(.modal-formula-editor, .rapid-inspector) .rule-name-end {
   padding-inline-start: 16px;
   margin-bottom: 4px;
   color: #999;

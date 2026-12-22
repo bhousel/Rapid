@@ -6,10 +6,11 @@ import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { ExpressionEnvironment } from '../lib/Expression.ts';
 import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
-import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult, FormulaVariable } from './UiRapidFormulaEditor.ts';
+import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './UiRapidFormulaEditor.ts';
 import type { FormulaStep } from './UiRapidFormulaHelp.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { RapidDataDictionary, RapidDataTransform, RapidTransformResult } from '../lib/RapidDataDictionary.ts';
+import type { RapidName } from './rapid_names.ts';
 
 /** What the editor shows: the rule, and what to try it on */
 export interface RuleEditorOptions extends FormulaEditorOptions {
@@ -85,7 +86,7 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
    * @return `source`: the source fields, as the screen under it shows them, with the values of the
    *   feature the formula is tested on (a click puts one in the formula)
    */
-  protected _variables(): FormulaVariable[] {
+  protected _variables(): RapidName[] {
     return [{
       name: 'source',
       render: ($parent: D3Selection) => {

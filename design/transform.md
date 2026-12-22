@@ -399,6 +399,11 @@ a line in several parts (a Multi* feature, which is rare).
   `covered`, `indoor`, `maxspeed` (one without conditions) and `name`.
 - **A place's address is only its postcode and city.** The street address is free text with
   abbreviations (`325 9th Ave`), which OSM spells out, so it's left for later.
+- **The Rapid inspector shows `source` and `tags`** (Dec 22), as the formula editor's Environment does
+  and with the same code (`rapidRenderNames`, `UiRapidSourceFields`): the feature's fields that have a
+  value, and the tags it gets when it's accepted. `tags` starts open, or `source` if the dataset has no
+  Transform, and what the user opens or closes stays so for the next feature. Before, it showed only
+  the tags, or the source fields as if they were tags, with a blank for each field that was `null`.
 - **Overture's features show in the Rapid inspector**, with accept and ignore, and
   `UiOvertureInspector` is gone. Accept is disabled while a feature isn't complete, and pressing it
   asks for the rest of the feature and says to try again in a moment.

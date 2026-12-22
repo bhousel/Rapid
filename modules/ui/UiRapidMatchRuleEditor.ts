@@ -8,9 +8,10 @@ import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { Expression } from '../lib/Expression.ts';
 import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
-import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult, FormulaVariable } from './UiRapidFormulaEditor.ts';
+import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './UiRapidFormulaEditor.ts';
 import type { FormulaStep } from './UiRapidFormulaHelp.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
+import type { RapidName } from './rapid_names.ts';
 import type { RuleTestResult } from '../core/ConflationSystem.ts';
 
 
@@ -111,7 +112,7 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
    * @return What the rule is tested on: `source`, the source feature's fields (a click puts one in
    *   the rule); `tags`, its tags; and `candidate`, the candidate's tags, as they're typed
    */
-  protected _variables(): FormulaVariable[] {
+  protected _variables(): RapidName[] {
     const context = this.context;
     const l10n = context.systems.l10n!;
 

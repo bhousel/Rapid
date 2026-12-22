@@ -32,6 +32,7 @@ data mapping's redesign, which Overture needed. Pushed, not merged; no pull requ
   and buildings, and the services' datasets come with theirs (`matchRulesFor`).
 - **Dec 22:** the user can add layers of any public ArcGIS server as a dataset ("The user's own ArcGIS
   server" in `design/rapid-system.md`). Tried with the Census Bureau's TIGER roads, for a demo.
+  The Rapid inspector shows a feature's `source` and `tags` as the Formula Editor's Environment does.
 - **Open:** review the place category table (a first pass by Claude), access and oneway, street
   addresses, a limit on `matches()`. Roads load the OSM data along each whole road, and places
   rarely match ("What completing features costs" in `vector-tiles.md`).

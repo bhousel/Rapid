@@ -41,8 +41,8 @@ export interface FieldNode {
 
 /** What the tree shows, and what its rows can do */
 export interface SourceFieldsOptions {
-  /** The features whose fields it shows */
-  features: GeoJSONData[];
+  /** The features whose fields it shows (only their `properties` are read) */
+  features: Pick<GeoJSONData, 'properties'>[];
   /** How many features are loaded (more than `features`, if only the first of them are tried) */
   loaded: number;
   /** While there are no features: `loading` if data is loading, `failed` if it failed to load, else `null` */
@@ -59,6 +59,8 @@ export interface SourceFieldsOptions {
   canInsert: boolean;
   /** `true` if the rules can't be changed (a click puts nothing in the formula) */
   isLocked: boolean;
+  /** `true` to show the one feature as it is, with every item of its lists (the Rapid inspector does) */
+  isOneFeature?: boolean;
   /** Returns `true` for a field to mark (one the rule being written reads), if any are marked */
   isMarked?: (node: FieldNode) => boolean;
 }
@@ -74,8 +76,9 @@ const MAX_ITEMS = 50;
  * `UiRapidSourceFields` shows the fields that a dataset's loaded features have, as a tree, like a
  * browser's developer tools show an object: a field that holds JSON opens to show what it holds.
  * Each shows its value in one of the features (buttons step through them), how many of the
- * features have it, and how many different values they have. The Transform step shows it (see `UiRapidDatasetTransform`), and so does the
- * editor of a rule (see `UiRapidTransformRuleEditor`), each with a tree of its own.
+ * features have it, and how many different values they have. The Transform step shows it (see `UiRapidDatasetTransform`), and so do the
+ * editor of a rule (see `UiRapidTransformRuleEditor`) and the Rapid inspector (see
+ * `UiRapidInspector`), each with a tree of its own.
  *
  * It's handed the selections to render into, with what to show, on each render: its owner renders
  * it again when something changes.
@@ -138,7 +141,9 @@ export class UiRapidSourceFields extends EventEmitter {
     const prefix = 'rapid_dataset_settings.transform.sources';  // prefix for text strings
     const expanded = this._expanded;
     const features = options.features;
-    const shown = visibleNodes(UiRapidSourceFields.fieldTree(features).values(), expanded);
+    const nodes = (options.isOneFeature && features.length) ? UiRapidSourceFields.valueTree(features[0].properties)
+      : UiRapidSourceFields.fieldTree(features);
+    const shown = visibleNodes(nodes.values(), expanded);
     const readBy = options.readBy;
     const readAll = options.readAll;
     const isInsert = options.canInsert;
@@ -365,7 +370,7 @@ export class UiRapidSourceFields extends EventEmitter {
    * @param  features - The features to look at
    * @return The source fields, in the order they're first seen, each holding what's inside it
    */
-  public static fieldTree(features: GeoJSONData[]): Map<string, FieldNode> {
+  public static fieldTree(features: Pick<GeoJSONData, 'properties'>[]): Map<string, FieldNode> {
     const roots = new Map<string, FieldNode>();
     const distinct = new Map<FieldNode, Set<string>>();
     let size = 0;
