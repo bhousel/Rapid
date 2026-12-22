@@ -186,6 +186,13 @@ service that made the feature for the rest of it (`VectorTileService.loadMissing
 `unknown`, and an untested point its `queryRadius`, so the debug layer shows where they would be
 tested, and that they aren't yet, rather than nothing (an untested area already had its gray marker).
 
+**So is a feature that no rule applies to** (Dec 22 2026). A new dataset's data mapping often doesn't
+set the tags that its rules read (TIGER roads with a `name` and no `highway`). Then no rule applies to
+any feature, and nothing is compared. The debug layer drew nothing for them, which looked broken.
+They still count as new (`unmatched`), but the result says `noRule`, and its `queryRadius` is the
+largest `sameDist` of all the rules for its geometry, so the debug layer draws where the feature
+would be tested, in gray. The legend says "no tags to match" for both cases.
+
 **Untested features load what they need** (Dec 7 2026). The view's tiles alone left some features
 untested for good: a 3 km trail that clipped 2 m into a tile the user never looked at stayed
 `unknown`, and its Add would have added all of it, unchecked. So a result that isn't tested for want
@@ -1403,10 +1410,11 @@ Later kinds of matching, beyond what's matched now (Steps 8 and later):
 
 `PixiLayerDebug`'s Microsoft-buildings check is gone; the area matcher (Step 8) replaces it. The
 debug layer now shows how conflation sees each enabled dataset that has conflation on:
-- across each sample, a line colored by status (green matched, red unmatched, gray unknown,
-  and yellow for a sample that didn't match but isn't offered as new: absorbed into a matched run, or
-  in a stretch that a join trims off, `SampleMatch.absorbed`), as far as it looks for OSM features to each side (the
-  largest `sameDist`, the result's `queryRadius`, so with one rule it's exactly the test). Its
+- across each sample, a line colored by status (green matched, red unmatched, gray untested, which is
+  `unknown` or `noRule`, and yellow for a sample that didn't match but isn't offered as new: absorbed
+  into a matched run, or in a stretch that a join trims off, `SampleMatch.absorbed`), as far as it
+  looks for OSM features to each side (the largest `sameDist`, the result's `queryRadius`, so with
+  one rule it's exactly the test). Its
   direction comes from `SampleMatch.headings`: straight across the segment the sample is on, across
   both segments for a sample on a vertex, and a circle for a stub, which looks all around. There's no
   dot at the sample itself (Dec 3 2026): the sample is where its line crosses the source line, and a dot

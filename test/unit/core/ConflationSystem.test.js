@@ -2454,6 +2454,34 @@ describe('ConflationSystem', () => {
       assert.closeTo(result.queryRadius / Rapid.geoMetersToWorld(1, ORIGIN[1]), 10, 1e-6);
     });
 
+    it('a line that no rule applies to is new, and says so, with how far it would look', () => {
+      enable([lineRule({ formula: 'has(tags.highway) && has(candidate.highway)' })]);
+      const result = conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], { name: 'Vista Dr' }));
+      assert.strictEqual(result.status, 'unmatched');
+      assert.isTrue(result.noRule);
+      assert.isAbove(result.samples.length, 10);
+      assert.isTrue(result.samples.every(sample => sample.headings.length), 'drawn across the line, not all around');
+      assert.closeTo(result.queryRadius / Rapid.geoMetersToWorld(1, ORIGIN[1]), 3, 1e-6);
+
+      assert.isUndefined(conflation.getResult(ds, feature('b', [[0, 1.5], [100, 1.5]], SIDEWALK)).noRule);
+    });
+
+    it('so does a point or an area that no rule applies to', () => {
+      const formula = 'has(tags.building)';
+      enable([
+        { source: { geometry: 'point' }, candidate: { geometry: 'point' }, sameDist: 10, formula: formula },
+        { source: { geometry: 'area' }, candidate: { geometry: 'area' }, sameDist: 0, formula: formula }
+      ]);
+      const p = conflation.getResult(ds, point('p', [0, 0], {}));
+      assert.strictEqual(p.status, 'unmatched');
+      assert.isTrue(p.noRule);
+      assert.closeTo(p.queryRadius / Rapid.geoMetersToWorld(1, ORIGIN[1]), 10, 1e-6);
+
+      const a = conflation.getResult(ds, area('a', [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]], {}));
+      assert.strictEqual(a.status, 'unmatched');
+      assert.isTrue(a.noRule);
+    });
+
     describe('loading the OSM data that a feature needs', () => {
       let loaded;
 

@@ -100,10 +100,12 @@ type MarkerKind = ConflationStatus | 'join' | 'cut';
  * - an area, matched as a whole: a square inside it, and beside the square how much of it OSM's
  *   areas cover, together (the result's `covered`), written as a percentage (none when it's 0)
  *
- * **Match results**, the color of each test's shape: green matched, red unmatched, gray unknown (OSM
- * data isn't loaded there). Yellow instead, for a sample of a line that didn't match but isn't added
- * either (`SampleMatch.absorbed`): it's in a stretch too short to be new, beside an already-mapped one,
- * or on the end of a run that goes on a little past the way it joins at a cut, which the join trims off.
+ * **Match results**, the color of each test's shape: green matched, red unmatched, gray untested:
+ * there are no tags to match, either OSM's (its data isn't loaded there) or the feature's own (no
+ * rule applies to it, `ConflationResult.noRule`). Yellow instead, for a sample of a line that didn't
+ * match but isn't added either (`SampleMatch.absorbed`): it's in a stretch too short to be new, beside
+ * an already-mapped one, or on the end of a run that goes on a little past the way it joins at a cut,
+ * which the join trims off.
  *
  * **Other details:**
  * - a larger blue dot where each run would join an existing OSM way
@@ -236,7 +238,7 @@ export class PixiLayerDebug extends AbstractPixiLayer {
         result.samples?.forEach((sample, i) => {
           if (sample.acted) return;   // in a stretch that the user accepted or ignored: no run covers it
 
-          const color = sample.absorbed ? ABSORBED_COLOR : STATUS_COLORS[sample.status];
+          const color = sample.absorbed ? ABSORBED_COLOR : STATUS_COLORS[result.noRule ? 'unknown' : sample.status];
           if (r) {
             // Where the sample looks for OSM features: to each side, across the line..
             sample.headings.forEach((heading, j) => {
@@ -321,7 +323,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
     const isArea = part.type === 'Polygon';
     const center = (isArea ? world.poi : undefined) ?? world.extent.center();   // (inside the area)
-    const color = STATUS_COLORS[result.status];
+    const status = result.noRule ? 'unknown' : result.status;   // (no rule applies: it wasn't tested)
+    const color = STATUS_COLORS[status];
 
     // How far a point looks, all around.
     const r = result.queryRadius;
@@ -354,13 +357,13 @@ export class PixiLayerDebug extends AbstractPixiLayer {
     // "50%" is enough for a `minOverlap` of 0.5, and "100%" is all of it. Nothing for an area that
     // nothing covers: most new buildings, where "0%" everywhere hid the near misses.
     const percent = Math.floor(100 * Math.min(1, Math.max(0, result.covered ?? 0)));
-    if (isArea && result.status !== 'unknown' && percent > 0) {
-      this._renderText(`${prefix}-percent`, `${percent}%`, center, [PERCENT_OFFSET, 0], STATUS_COLORS[result.status], pixel, viewport, seenShapes);
+    if (isArea && status !== 'unknown' && percent > 0) {
+      this._renderText(`${prefix}-percent`, `${percent}%`, center, [PERCENT_OFFSET, 0], color, pixel, viewport, seenShapes);
     }
 
     // An area's square, colored by its status. (A point's ring says its status: a marker would cover the point's own.)
     if (isArea) {
-      this._renderMarker(`${prefix}-whole`, projWorldToWgs84(center), result.status, frame, viewport);
+      this._renderMarker(`${prefix}-whole`, projWorldToWgs84(center), status, frame, viewport);
     }
   }
 

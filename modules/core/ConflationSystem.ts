@@ -416,9 +416,16 @@ export interface ConflationResult {
   /** Lines: one entry per sample, in order along the line (`unknown` ones, for a line that can't be tested yet) */
   samples?: SampleMatch[];
   /**
+   * Set on a feature that no rule can apply to: its own fields and tags fail every rule's condition
+   * (often because the data mapping doesn't set the tags that the rules read yet). It isn't compared
+   * with anything, and counts as new. The debug layer draws it as untested.
+   */
+  noRule?: boolean;
+  /**
    * Lines: how far each sample looks for candidates, to each side of the line, in world units (the largest
    * `sameDist` of the rules whose source conditions the line meets). Points: how far the point
-   * looks, all around. The debug layer draws it.
+   * looks, all around. With `noRule`, how far it would look: the largest `sameDist` of all the rules
+   * for its geometry. The debug layer draws it.
    */
   queryRadius?: number;
   /**
@@ -1947,7 +1954,9 @@ export class ConflationSystem extends AbstractSystem {
     const loc = part.orig!.extent.center();
     const lat = loc[1];
     const metersPerWorld = 1 / geoMetersToWorld(1, lat);
-    const queryMeters = Math.max(0, ...active.map(rule => rule.sameDist));
+    const noRule = !active.length || undefined;
+    const reaching = noRule ? rules : active;   // (with no rule that applies, the debug layer shows where it would be tested)
+    const queryMeters = Math.max(0, ...reaching.map(rule => rule.sameDist));
     const queryR = geoMetersToWorld(queryMeters, lat);
 
     // Samples are spaced by the smallest `sameDist`, so runs have that resolution.
@@ -2013,16 +2022,16 @@ export class ConflationSystem extends AbstractSystem {
           status: 'unknown',
           entityIDs: [],
           wayIDs: [],
-          headings: active.every(isStubFor) ? [] : localAt(sample),
+          headings: reaching.every(isStubFor) ? [] : localAt(sample),
           acted: (acted.length > 0 && !runs.some(run => at >= run.range[0] && at <= run.range[1])) || undefined
         };
       });
 
       if (!acted.length) {
-        return { dataID: dataID, status: 'unknown', partial: false, candidates: [], samples: unknownSamples, queryRadius: queryR };
+        return { dataID: dataID, status: 'unknown', partial: false, candidates: [], samples: unknownSamples, noRule: noRule, queryRadius: queryR };
       }
       this._makePieces(datum, runs, sourceMeters);
-      return { dataID: dataID, status: 'unknown', partial: false, candidates: [], samples: unknownSamples, queryRadius: queryR, runs: runs };
+      return { dataID: dataID, status: 'unknown', partial: false, candidates: [], samples: unknownSamples, noRule: noRule, queryRadius: queryR, runs: runs };
     }
 
     // A line with no length (its points are all in one place) has no stretches to cut it into.
@@ -2228,7 +2237,7 @@ export class ConflationSystem extends AbstractSystem {
         status: status,
         entityIDs: hits.map(h => h.entityID),
         wayIDs: hits.map(h => h.wayID),
-        headings: active.every(isStubFor) ? [] : localAt(pos)
+        headings: reaching.every(isStubFor) ? [] : localAt(pos)
       };
     };
 
@@ -2657,6 +2666,7 @@ export class ConflationSystem extends AbstractSystem {
       partial: statuses.has('matched') && statuses.size > 1,
       candidates: [],
       samples: sampleMatches,
+      noRule: noRule,
       queryRadius: queryR,
       joinRadius: geoMetersToWorld(endJoinMeters, lat),
       joinSearches: joinSearches,
@@ -2710,7 +2720,7 @@ export class ConflationSystem extends AbstractSystem {
       return { dataID: dataID, status: 'unknown', partial: false, candidates: [] };
     }
     if (!active.length) {
-      return { dataID: dataID, status: 'unmatched', partial: false, candidates: [] };
+      return { dataID: dataID, status: 'unmatched', partial: false, candidates: [], noRule: true };
     }
 
     const loc = part.orig!.extent.center();
@@ -2824,6 +2834,9 @@ export class ConflationSystem extends AbstractSystem {
     const sourceSide = this._sourceSide(datum, sourceTags, 'point', loc);
     const active = rules.filter(rule => this._meetsSource(rule, sourceSide));
 
+    // How far it looks, for the debug layer (or would look, with no rule that applies).
+    const reach = geoMetersToWorld(Math.max(0, ...(active.length ? active : rules).map(rule => rule.sameDist)), loc[1]);
+
     const metersPerWorld = 1 / geoMetersToWorld(1, loc[1]);
     const queryR = geoMetersToWorld(Math.max(0, ...active.map(rule => rule.sameDist)) + REACH_MARGIN_METERS, loc[1]);
     const box = { minX: point[0] - queryR, minY: point[1] - queryR, maxX: point[0] + queryR, maxY: point[1] + queryR };
@@ -2832,10 +2845,10 @@ export class ConflationSystem extends AbstractSystem {
     const corners: Vec2[] = [[box.minX, box.minY], [box.maxX, box.minY], [box.maxX, box.maxY], [box.minX, box.maxY]];
     if (!this._isLoaded([point, ...corners])) {
       // (With how far it would look, so the debug layer shows it, gray.)
-      return { dataID: dataID, status: 'unknown', partial: false, candidates: [], queryRadius: queryR - geoMetersToWorld(REACH_MARGIN_METERS, loc[1]) };
+      return { dataID: dataID, status: 'unknown', partial: false, candidates: [], noRule: !active.length || undefined, queryRadius: reach };
     }
     if (!active.length) {
-      return { dataID: dataID, status: 'unmatched', partial: false, candidates: [] };
+      return { dataID: dataID, status: 'unmatched', partial: false, candidates: [], noRule: true, queryRadius: reach };
     }
 
     const seen = new Set<EntityID>();
@@ -2871,7 +2884,7 @@ export class ConflationSystem extends AbstractSystem {
       status: isMatched ? 'matched' : 'unmatched',
       partial: false,
       candidates: candidates,
-      queryRadius: queryR - geoMetersToWorld(REACH_MARGIN_METERS, loc[1])
+      queryRadius: reach
     };
   }
 
