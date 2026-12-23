@@ -1,4 +1,4 @@
-import { vecAngle, vecDot, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
+import { geomPathLength, vecAngle, vecDot, vecEqual, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
 
 import type { Graph } from './Graph.ts';
 import type { OsmNode } from '../data/OsmNode.ts';
@@ -420,4 +420,87 @@ export function findEndJoin(query: EndJoinQuery): JoinPoint | undefined {
   if (bestNode.isMeeting || !across) return bestNode.join;
   if (bestNode.cost - joinCost(coord, outward, across.coord, metersPerWorld) <= JOIN_SNAP_METERS) return bestNode.join;
   return bestMeeting?.join ?? across;
+}
+
+
+/**
+ * Finds where to trim a line so it ends near `point`: walking back from the line's end, the first place
+ * where the line stops getting closer to `point`. That's not always the point on the line nearest to
+ * it: a run that leaves a node and comes back to it passes the node twice, and its end must be trimmed
+ * on its way back, not on its way out.
+ * @param coords - The line, in world coordinates
+ * @param point - The point to trim near
+ * @return The index of the end of the segment to trim in, and the point to trim at
+ */
+function trimPoint(coords: Vec2[], point: Vec2): { index: number; point: Vec2 } | undefined {
+  for (let i = coords.length - 1; i > 0; i--) {
+    const closest = vecProject(point, [coords[i - 1], coords[i]]);
+    if (!closest) continue;   // a segment with no length
+    // Still getting closer at the segment's start, so the trim is further back.
+    if (i > 1 && vecEqual(closest.point, coords[i - 1], 1e-12)) continue;
+    return { index: i, point: closest.point };
+  }
+  return undefined;
+}
+
+
+/**
+ * Returns how far along a line `trimPoint` would trim it.
+ * @param coords - The line, in world coordinates
+ * @param point - The point to trim near
+ * @return The distance from the line's start to the trim, in world units (the line's length if it can't be trimmed)
+ */
+export function trimDistance(coords: Vec2[], point: Vec2): number {
+  const trim = trimPoint(coords, point);
+  if (!trim) return geomPathLength(coords);
+  return geomPathLength([...coords.slice(0, trim.index), trim.point]);
+}
+
+
+/**
+ * Trims a line so it ends at `point`, projected onto its last stretch (see `trimPoint`).
+ * Leaves the line as it is if trimming would leave nothing of it.
+ * @param coords - The line, in world coordinates
+ * @param point - The point to trim at
+ * @return The trimmed line, in world coordinates
+ */
+function trimEnd(coords: Vec2[], point: Vec2): Vec2[] {
+  const trim = trimPoint(coords, point);
+  if (!trim) return coords;
+  const trimmed = coords.slice(0, trim.index);   // the points before the trimmed segment's end
+  if (!vecEqual(trimmed.at(-1)!, trim.point, 1e-9)) {
+    trimmed.push(trim.point);
+  }
+  return (trimmed.length >= 2 && geomPathLength(trimmed) > 0) ? trimmed : coords;
+}
+
+
+/**
+ * Trims a line so it starts at `point`, projected onto its first stretch (see `trimPoint`).
+ * Leaves the line as it is if trimming would leave nothing of it.
+ * @param coords - The line, in world coordinates
+ * @param point - The point to trim at
+ * @return The trimmed line, in world coordinates
+ */
+function trimStart(coords: Vec2[], point: Vec2): Vec2[] {
+  const reversed = [...coords].reverse();
+  const trimmed = trimEnd(reversed, point);
+  return trimmed === reversed ? coords : trimmed.reverse();
+}
+
+
+/**
+ * Returns the part of a run that's added when it's accepted. The run's end node is moved to what it
+ * joins, so what the line does past there is left out: without this, it would go past the join, and
+ * hook back to it (e.g. around a corner). Each end is trimmed to the place where the line stops getting
+ * closer to its join.
+ * @param coords - The run, in world coordinates
+ * @param joins - The run's joins, and the points that its cuts are at, where those aren't its first and last
+ * @return The part to add, in world coordinates
+ */
+export function trimToJoins(coords: Vec2[], joins: { startJoin?: JoinPoint, endJoin?: JoinPoint, startCut?: number, endCut?: number }): Vec2[] {
+  let kept = coords.slice(joins.startCut ?? 0, (joins.endCut ?? coords.length - 1) + 1);
+  if (joins.endJoin) kept = trimEnd(kept, joins.endJoin.coord);
+  if (joins.startJoin) kept = trimStart(kept, joins.startJoin.coord);
+  return kept;
 }

@@ -942,3 +942,14 @@ The accept chain, on entirely new lines, before and after all three:
 - *Measured from the cut, or from the point straight across on the way:* first tried from the point
   across. From the cut is simpler to explain and to draw, and changed 1 of the 577 roads (Cemetery Ln, whose
   junction is more than 20 m from the cut).
+
+**The trim moved to when a piece is accepted.** With the cut drawn once, there was still a gap on Pecan
+St: 7.4 m between the cut and where the new piece began, that belonged to neither side (see "What's past a join at
+a cut" in the design doc for why, and what it does now). To check that only the drawing changed, every new
+piece in view was accepted, each on a graph of its own, with the build before and the build after:
+
+| | New pieces | That join at a cut | Drawn longer now | Accepted ways that differ |
+|---|---|---|---|---|
+| Winona | 94 | 49 | 10, by up to 8.0 m | 0 |
+| Spencer | 95 | 63 | 7, by up to 7.2 m | 0 |
+| ODOT | 538 | 25 | 11, by up to 4.0 m | 0 |

@@ -3,7 +3,7 @@ import { GeoJSONData } from '../data/GeoJSONData.ts';
 import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong, geomSamplesAlong } from '../geo/geom.ts';
 import { geomAreaOverlap, geomEdgeDistance } from '../geo/overlap.ts';
 import { geomPathLength, geomPointInPolygon, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
-import { distanceBeside, END_AT_METERS, END_JOIN_METERS, endJoinKind, findEndJoin, headingDiff, isPastEndOfWay, joinPointOnWay, JOIN_SNAP_METERS, mayJoinEnd, openWayCoords, STUB_METERS } from '../lib/end_join.ts';
+import { distanceBeside, END_AT_METERS, END_JOIN_METERS, endJoinKind, findEndJoin, headingDiff, isPastEndOfWay, joinPointOnWay, JOIN_SNAP_METERS, mayJoinEnd, openWayCoords, STUB_METERS, trimDistance } from '../lib/end_join.ts';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
 import { Expression, NO_LISTS } from '../lib/Expression.ts';
 import { OsmEntity } from '../data/OsmEntity.ts';
@@ -347,8 +347,7 @@ export interface SampleMatch {
   headings: number[];
   /**
    * Set on a sample that didn't match on its own, but isn't offered as new either: it's in a stretch too
-   * short to be a run of its own, beside an already-mapped one (see `_lineRanges`), or in a stretch
-   * that a join trims off the end of a run (see `LineRun.trimmedStart`).
+   * short to be a run of its own, beside an already-mapped one (see `_lineRanges`).
    */
   absorbed?: boolean;
   /**
@@ -373,6 +372,10 @@ export interface ConflationPieceProps extends GeoJSONProps {
   startJoin?: JoinPoint;
   /** Join for the run's last node, if the run ends at a cut */
   endJoin?: JoinPoint;
+  /** Which of the piece's points the cut is at, where it isn't the first one (see `LineRun.startCut`) */
+  startCut?: number;
+  /** Which of the piece's points the cut is at, where it isn't the last one (see `LineRun.endCut`) */
+  endCut?: number;
 }
 
 /** A maximal stretch of a new line whose samples share a status. */
@@ -384,7 +387,10 @@ export interface LineRun {
    * It can reach a little past `coords`, over a sliver too short to be a run of its own.
    */
   range: [number, number];
-  /** WGS84 sub-line of the original geometry */
+  /**
+   * WGS84 sub-line of the original geometry: all of the run, up to the cuts at its ends. Accepting a run
+   * that joins something leaves out what's past the join (see `trimToJoins`).
+   */
   coords: Vec2[];
   /**
    * Set when the start of this run meets an already-mapped stretch (a cut): where it joins the way
@@ -395,13 +401,13 @@ export interface LineRun {
   /** Set when the end of this run meets an already-mapped stretch (see `startJoin`) */
   endJoin?: JoinPoint;
   /**
-   * The stretch that `startJoin` trims off the start of this run (WGS84), if it's more than a few
-   * centimeters: the run is trimmed to end where it joins. It's in the run's `range`, so acting on
-   * the run settles it, but not in `coords`: it isn't added when the run is accepted.
+   * Which of `coords` the cut at the start is at, if the run goes on past it to the line's own start: it
+   * takes in an already-mapped stretch there that's too short to be a run (see `isShortEnd` in
+   * `_conflateLine`). Accepting the run settles that stretch, and leaves it out of what it adds.
    */
-  trimmedStart?: Vec2[];
-  /** The stretch that `endJoin` trims off the end of this run (see `trimmedStart`) */
-  trimmedEnd?: Vec2[];
+  startCut?: number;
+  /** Which of `coords` the cut at the end is at, if the run goes on past it to the line's own end (see `startCut`) */
+  endCut?: number;
   /**
    * A data element for just this stretch (a piece), so it can be drawn, selected, accepted and ignored on its own.
    * Its data ID is `pieceID(dataID, range)`. Every run has one, unless it is the source line itself
@@ -2633,8 +2639,8 @@ export class ConflationSystem extends AbstractSystem {
 
     // No cut within reach of an end of the line (Bryan, Dec 7 2026). A stretch already mapped at an
     // end that's shorter than an end reaches, or than a sliver, isn't a run of its own: the new run
-    // beside it takes it in, as part of what its join at the cut trims off. The run is accepted as
-    // before (from the cut, joined there), and acting on it settles the whole end. As a run of its
+    // beside it takes it in, and remembers where the cut was (`startCut`, `endCut`). The run is accepted
+    // as before (from the cut, joined there), and acting on it settles the whole end. As a run of its
     // own, the stretch became a sliver once the run beside it was acted on, with nothing left to
     // take it in, and the line never counted as acted on.
     const isShortEnd = (r: number): boolean => {
@@ -2668,38 +2674,25 @@ export class ConflationSystem extends AbstractSystem {
     const fracOf = (pos: { index: number; t: number }) => (total > 0 ? distOf(pos) / total : 0);
     const acted = rapid.actedRanges(dataID);
 
-    // Marks the samples in a stretch that a join trims off (between two distances along the line).
-    const markTrimmed = (from: number, to: number): void => {
-      samples.forEach((sample, i) => {
-        const d = distOf(sample);
-        if (d >= from && d <= to && sampleMatches[i].status === 'unmatched') {
-          sampleMatches[i].absorbed = true;
-        }
-      });
+    // Adds a dropped end (see `dropFirst`) to the run beside it, and notes where the cut is: the stretch
+    // of it that's left, between `frac` and the cut, if the user acted on some.
+    const takeInStart = (run: LineRun, frac: number, cut: LinePosition): void => {
+      if (frac >= fracOf(cut)) return;
+      const dropped = toWgs84(subLine(source, geomPositionAlong(source, dist, frac * total), cut)).slice(0, -1);
+      run.coords = [...dropped, ...run.coords];
+      run.startCut = dropped.length;
     };
-
-    // Adds a dropped end (see `dropFirst`) to what a run's join trims off, as its first or last part:
-    // the stretch of it that's left, between `frac` and the cut at `cut`.
-    const trimDroppedEnd = (run: LineRun, frac: number, cut: LinePosition, which: 'start' | 'end'): void => {
-      const distinct = (coords: Vec2[]): Vec2[] => coords.filter((coord, j) => j === 0 || !vecEqual(coord, coords[j - 1]));
-      const at = geomPositionAlong(source, dist, frac * total);
-      if (which === 'start' && frac < fracOf(cut)) {
-        const dropped = toWgs84(subLine(source, at, cut));
-        run.trimmedStart = distinct(run.trimmedStart ? [...dropped, ...run.trimmedStart] : dropped);
-      } else if (which === 'end' && frac > fracOf(cut)) {
-        const dropped = toWgs84(subLine(source, cut, at));
-        run.trimmedEnd = distinct(run.trimmedEnd ? [...run.trimmedEnd, ...dropped] : dropped);
-      }
+    const takeInEnd = (run: LineRun, frac: number, cut: LinePosition): void => {
+      if (frac <= fracOf(cut)) return;
+      const dropped = toWgs84(subLine(source, cut, geomPositionAlong(source, dist, frac * total))).slice(1);
+      run.endCut = run.coords.length - 1;
+      run.coords = [...run.coords, ...dropped];
     };
 
     const runs: LineRun[] = [];
     const slivers: Array<[number, number]> = [];
     ranges.forEach((range, i) => {
-      if ((i === 0 && dropFirst) || (i === ranges.length - 1 && dropLast)) {   // (the run beside it takes it in)
-        if ((i === 0) ? keepFirst : keepLast) return;   // (and adds it: its samples show what they matched)
-        for (let j = range.start; j <= range.end; j++) sampleMatches[j].absorbed = true;
-        return;
-      }
+      if ((i === 0 && dropFirst) || (i === ranges.length - 1 && dropLast)) return;   // (the run beside it takes it in)
       const prev = ranges[i - 1];
       const next = ranges[i + 1];
       const toLineStart = (i === 1 && dropFirst);
@@ -2734,7 +2727,7 @@ export class ConflationSystem extends AbstractSystem {
 
         // A run that isn't already mapped reaches to where a neighboring already-mapped stretch ends,
         // and joins the OSM way that matched there (if that way is a line, not an area's edge).
-        let coords = subLine(source, spanStart, spanEnd);
+        const coords = subLine(source, spanStart, spanEnd);
         const run: LineRun = { status: range.status, range: span, coords: [] };
 
         if (isStart && prev?.status === 'matched') {
@@ -2761,39 +2754,16 @@ export class ConflationSystem extends AbstractSystem {
           }
         }
 
-        // Trim the run to its joins: it ends at the point on the source line nearest each join.
-        // The extension above, or a join that snapped to a nearby node, can otherwise leave the run
-        // reaching past where it connects (e.g. around a corner), which would add a hook on accept.
-        // What a join trims off stays in the run's range, and is kept to be drawn: it's the part of the
-        // line that won't be added. Its samples aren't offered as new, whatever they matched.
-        if (run.endJoin) {
-          const kept = trimEnd(coords, run.endJoin.coord);
-          const trimmedOff = trimmedPart(coords, kept);
-          if (trimmedOff && geomPathLength(trimmedOff) * metersPerWorld >= BOUNDARY_METERS) {
-            run.trimmedEnd = toWgs84(trimmedOff);
-            markTrimmed(distOf(spanStart) + geomPathLength(kept) + endEpsilon, distOf(spanEnd) + endEpsilon);
-          }
-          coords = kept;
-        }
-        if (run.startJoin) {
-          const reversed = [...coords].reverse();
-          const kept = trimStart(coords, run.startJoin.coord);
-          const trimmedOff = trimmedPart(reversed, [...kept].reverse());
-          if (kept !== coords && trimmedOff && geomPathLength(trimmedOff) * metersPerWorld >= BOUNDARY_METERS) {
-            run.trimmedStart = toWgs84(trimmedOff.reverse());
-            markTrimmed(distOf(spanStart) - endEpsilon, distOf(spanStart) + geomPathLength(trimmedOff) - endEpsilon);
-          }
-          coords = kept;
-        }
-
         for (const join of [run.startJoin, run.endJoin]) {
           const coord = join && searchedFrom.get(join);
           if (coord) joinSearches.push({ coord: coord, radius: geoMetersToWorld(endMeters, lat) });
         }
 
-        if (toLineStart && isStart) trimDroppedEnd(run, span[0], start, 'start');
-        if (toLineEnd && isEnd) trimDroppedEnd(run, span[1], end, 'end');
+        // The run is all of its stretch of the line, up to the cuts. What's past its joins is left out when
+        // it's accepted (`trimToJoins`).
         run.coords = toWgs84(coords);
+        if (toLineStart && isStart) takeInStart(run, span[0], start);
+        if (toLineEnd && isEnd) takeInEnd(run, span[1], end);
         runs.push(run);
       }
     });
@@ -3085,6 +3055,8 @@ export class ConflationSystem extends AbstractSystem {
         sourceID: dataID,
         startJoin: run.startJoin,
         endJoin: run.endJoin,
+        startCut: run.startCut,
+        endCut: run.endCut,
         geojson: {
           type: 'Feature',
           properties: datum.properties,
@@ -3221,87 +3193,6 @@ function subLine(source: Vec2[], from: { index: number; t: number }, to: { index
     result.push(coord);
   }
   return result;
-}
-
-
-/**
- * Finds where to trim a line so it ends near `point`: walking back from the line's end, the first place
- * where the line stops getting closer to `point`. That's not always the point on the line nearest to
- * it: a run that leaves a node and comes back to it passes the node twice, and its end must be trimmed
- * on its way back, not on its way out.
- * @param coords - The line, in world coordinates
- * @param point - The point to trim near
- * @return The index of the end of the segment to trim in, and the point to trim at
- */
-function trimPoint(coords: Vec2[], point: Vec2): { index: number; point: Vec2 } | undefined {
-  for (let i = coords.length - 1; i > 0; i--) {
-    const closest = vecProject(point, [coords[i - 1], coords[i]]);
-    if (!closest) continue;   // a segment with no length
-    // Still getting closer at the segment's start, so the trim is further back.
-    if (i > 1 && vecEqual(closest.point, coords[i - 1], 1e-12)) continue;
-    return { index: i, point: closest.point };
-  }
-  return undefined;
-}
-
-
-/**
- * Returns the stretch that trimming a line's end took off.
- * @param coords - The line before it was trimmed
- * @param kept - The line after (from `trimEnd`)
- * @return The stretch from where `kept` ends to where `coords` ends, or `undefined` if nothing was trimmed off
- */
-function trimmedPart(coords: Vec2[], kept: Vec2[]): Vec2[] | undefined {
-  if (kept === coords || !kept.length) return undefined;
-  const last = kept.at(-1)!;
-  const rest = coords.slice(kept.length - 1);
-  if (!rest.length) return undefined;
-  return vecEqual(rest[0], last, 1e-12) ? rest : [last, ...rest];
-}
-
-
-/**
- * Returns how far along a line `trimPoint` would trim it.
- * @param coords - The line, in world coordinates
- * @param point - The point to trim near
- * @return The distance from the line's start to the trim, in world units (the line's length if it can't be trimmed)
- */
-function trimDistance(coords: Vec2[], point: Vec2): number {
-  const trim = trimPoint(coords, point);
-  if (!trim) return geomPathLength(coords);
-  return geomPathLength([...coords.slice(0, trim.index), trim.point]);
-}
-
-
-/**
- * Trims a line so it ends at `point`, projected onto its last stretch (see `trimPoint`).
- * Leaves the line as it is if trimming would leave nothing of it.
- * @param coords - The line, in world coordinates
- * @param point - The point to trim at
- * @return The trimmed line, in world coordinates
- */
-function trimEnd(coords: Vec2[], point: Vec2): Vec2[] {
-  const trim = trimPoint(coords, point);
-  if (!trim) return coords;
-  const trimmed = coords.slice(0, trim.index);   // the points before the trimmed segment's end
-  if (!vecEqual(trimmed.at(-1)!, trim.point, 1e-9)) {
-    trimmed.push(trim.point);
-  }
-  return (trimmed.length >= 2 && geomPathLength(trimmed) > 0) ? trimmed : coords;
-}
-
-
-/**
- * Trims a line so it starts at `point`, projected onto its first stretch (see `trimPoint`).
- * Leaves the line as it is if trimming would leave nothing of it.
- * @param coords - The line, in world coordinates
- * @param point - The point to trim at
- * @return The trimmed line, in world coordinates
- */
-function trimStart(coords: Vec2[], point: Vec2): Vec2[] {
-  const reversed = [...coords].reverse();
-  const trimmed = trimEnd(reversed, point);
-  return trimmed === reversed ? coords : trimmed.reverse();
 }
 
 

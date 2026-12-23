@@ -64,7 +64,7 @@ Each of these words means one thing, in the code, its comments, the tests and th
 them that way. A line goes through them in this order:
 
 ```text
-source line → samples → a status for each → runs, with a cut between two → joins at the cuts, and trims → a piece for each run
+source line → samples → a status for each → runs, with a cut between two → joins at the cuts → a piece for each run → accepted, and trimmed to its joins
 ```
 
 | Word | Meaning |
@@ -77,7 +77,7 @@ source line → samples → a status for each → runs, with a cut between two �
 | **run** | A longest stretch of a line whose samples share a status (`LineRun`). |
 | **cut** | Where one run ends and the next begins. Only that. |
 | **join** | Where an accepted line connects to an existing way (`JoinPoint`). At a cut, the matcher knows it (`startJoin`, `endJoin`). At the line's own ends and where it crosses a way, the validators find it when the line is accepted. The UI says "connect". |
-| **trim** | What a join takes off the end of a run, so that it ends where it joins (`trimmedStart`, `trimmedEnd`, `trimPoint`). |
+| **trim** | What's left out of a piece when it's accepted: what it has past the ways that it joins (`trimToJoins`). |
 | **piece** | The data element made for a run, which is drawn, selected, accepted and ignored on its own (`ConflationPieceProps`, `pieceID`, the `.pieces` cache). |
 | **span** | What's left of a range once the acted ranges are taken out (`subtractRanges`). |
 | **sliver** | A stretch too short to be a run, absorbed into the run beside it (`absorbSlivers`, `SampleMatch.absorbed`). |
@@ -862,9 +862,8 @@ status is triaged from the runs that are left.
 **No cut within reach of a line's end** (Bryan, Dec 7 2026). An already-mapped stretch at an end of
 the line, shorter than an end reaches (`END_JOIN_METERS`) or the sample spacing, whichever is longer,
 isn't a run of its own when the run beside it is new. That run takes it in: it's still cut and joined
-where the stretch begins, as before, and the stretch is the first or last part of what its join trims
-off (`trimmedStart`, `trimmedEnd`; its samples are `absorbed`). So the way that's added is the same,
-and acting on the run settles the line to its end. As a run of its own, the stretch was left over
+where the stretch begins, as before (`startCut` and `endCut` say where), and accepting the run leaves
+the stretch out. So the way that's added is the same, and acting on the run settles the line to its end. As a run of its own, the stretch was left over
 once the run beside it was acted on: too short to offer, with no run left to take it in, so the line
 never counted as acted on (bug hunt item 9, what was left of it).
 
@@ -890,7 +889,7 @@ If an existing node of that way is within 1 m of it, the run joins at that node 
 added. In practice, a run joins an existing node where the OSM way ends, and joins mid-segment
 where the new line leaves an OSM way and comes back to it.
 
-**Runs are trimmed to their joins.** After its joins are found, each end of a run is cut near its
+**Runs are trimmed to their joins, when they're accepted** (`trimToJoins`). Each end of a run is cut near its
 `JoinPoint`: walking in from that end, where the run stops getting closer to the join. (Not the
 point nearest the join anywhere on the run: a detour that leaves a node and comes back to it passes
 the node twice, and was once cut down to a stub on its way out.) Without this, the run could reach
@@ -1104,13 +1103,12 @@ When conflation is on for a dataset:
   isn't computed yet (see "A frame doesn't wait for matching").
 - A line is drawn as its `runs` unless its one run is the source line itself: one Pixi feature per
   run, with IDs like `rapid-${datasetID}-${dataID}-run${i}`. That covers partly mapped lines, lines
-  trimmed to their joins, and lines the user acted on part of; a line with no runs left isn't drawn.
+  that join something at a cut, and lines the user acted on part of; a line with no runs left isn't drawn.
   Each run is styled by its own status, and bound to its own data (`LineRun.datum`), so it can be
   selected, accepted and ignored on its own. That includes an already-mapped run (when `showMatched`
   is on), so Add and Ignore act on that stretch, not the whole line.
-- With `showMatched` on, what a run's joins trim off its ends is drawn too, styled like an
-  already-mapped stretch and bound to the run's data (see "What a join at a cut trims off"). So every part of
-  a line can be seen then, whatever was accepted around it.
+- A new run is drawn as far as the cuts at its ends, with what accepting it will leave out (see "What's
+  past a join at a cut"). So with `showMatched` on, all of a line can be seen, with no gaps.
 - Already-mapped areas and points are hidden the same way (each is matched as a whole).
 
 The layer remembers, for each Pixi feature, which result (or run) it was last drawn from, and rebuilds
@@ -1198,21 +1196,26 @@ to the sidewalk. What was wrong was where the rest joined: straight across from 
 node on the crossing 1.1 m from the junction where the crossing meets the mapped sidewalk (ODOT
 `sdot_Pedestrian_Sidewalks_5995_1`, Hill Street). Now it joins that junction.
 
-**What a join at a cut trims off** (Dec 1 2026). A run is trimmed to end where it joins, so the
-stretch past that point isn't added. It's still in the run's range, so acting on the run settles
-it, and the run carries it (`LineRun.trimmedStart`, `trimmedEnd`, when it's 10 cm or more):
-`PixiLayerRapid` draws it like an already-mapped stretch when `showMatched` is on, and its samples
-in the debug view are yellow, not red (`SampleMatch.absorbed`). Before, that stretch was drawn
-nowhere, and which part of a short line could be seen changed with each accept nearby. (Making it a
-run of its own was considered: accepting the new run would leave it behind, to be matched again
-later, and a long one could come back as new.)
+**What's past a join at a cut is left out on accept, and not before** (Bryan, Dec 23 2026). Accepting a
+run moves its end onto what it joins. The other points of the line stay where they are, so what the
+line does before it gets there has to go, or it would go past the join and hook back to it. That's the
+trim. It's made when the run is accepted (`trimPiece` in `actionRapidAcceptFeature`), as the almost
+junction validator does at a line's own ends. Until then the run is all of its stretch of the line, up to
+the cut: that's what is drawn, highlighted, selected and settled, and its samples are red, because they
+belong to a new piece.
 
-*A trim isn't a cut.* The debug view's cut marker is only for a line that's cut in two (the match
-changes there, or the user acted on a stretch). A trim has the join's marker at that spot, and the
-selection's halo and the hover glow end at the join. The trimmed stretch still selects the run when
-it's clicked. The two runs at a cut share it, so it has one square, at the end of the stretch that's
-mapped. (Until Dec 23 2026 the square was drawn at the end of each run's shape. A trim was a few
-decimeters when that was written, so the two looked like one. On Pecan St the trim is 7.4 m.)
+From October to Dec 23 the trim was made when the line was matched, so the run's shape already ended
+short of the cut. At 3 m the gap was a few decimeters. At 20 m, on Pecan St in Winona, it was 7.4 m: with
+"show already mapped" off nothing was drawn there, and with it on, that stretch was drawn as already
+mapped, and selecting either side didn't highlight it. A user would wonder what it was.
+
+*What goes, and what stays:* walking in from the cut, everything up to where the line stops getting
+closer to the join. The next point of the line is then joined to it directly. A stretch that first turns
+away from the join, and comes nearer to it later, stays: a detour that leaves a node and comes back to it
+would otherwise be cut down to a stub.
+
+*A trim isn't a cut.* A cut is where a line is divided into runs: the match changes there, or the user
+acted on a stretch. The two runs at a cut share it, so the debug view draws one square.
 
 #### What the end of a line joins
 
@@ -1452,7 +1455,7 @@ Later kinds of matching, beyond what's matched now (Steps 8 and later):
 debug layer now shows how conflation sees each enabled dataset that has conflation on:
 - across each sample, a line colored by status (green matched, red unmatched, gray untested, which is
   `unknown` or `noRule`, and yellow for a sample that didn't match but isn't offered as new: absorbed
-  into a matched run, or in a stretch that a join trims off, `SampleMatch.absorbed`), as far as it
+  into a matched run, `SampleMatch.absorbed`), as far as it
   looks for OSM features to each side (the largest `sameDist`, the result's `queryRadius`, so with
   one rule it's exactly the test). Its
   direction comes from `SampleMatch.headings`: straight across the segment the sample is on, across
@@ -1465,8 +1468,7 @@ debug layer now shows how conflation sees each enabled dataset that has conflati
   across. Each circle has its own radius (`JoinSearch`), since a cut looks further than an end (until
   Dec 23 2026 all of them were 3 m);
 - a magenta square at every cut, where the line is divided into runs (a change of status, or a
-  stretch the user acted on; never at the line's own ends, and not where a join trims the end of a
-  run: the join's marker is there, see "A trim isn't a cut").
+  stretch the user acted on; never at the line's own ends).
 
 A point or an area is matched as a whole (Dec 3 2026), so it gets:
 - around a point, a ring colored by its status, as far as it looks (the largest `sameDist`, the
@@ -1558,7 +1560,7 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
   joins nothing where it was cut; a line acted on in full has no runs; slivers are dropped.
   `RapidSystem.actedRanges` and the feature ids from `RapidDataset` have their own tests.
 - Real-data cases, rebuilt synthetically: a run whose join snapped to a node behind a corner is
-  trimmed to end beside that node; a 1 cm stub at a junction is already mapped (distance only), and
+  trimmed to that node when it's accepted; a 1 cm stub at a junction is already mapped (distance only), and
   a stub with nothing nearby is still new.
 - **Accepting lines one after another, in a real browser: `bun run accept-chain`**
   (`scripts/accept_chain.ts`, Dec 1 2026). It takes the lines that are entirely new around a place,
@@ -1582,8 +1584,8 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
   before a junction further on; a short line with one junction in reach of both ends joins it once;
   a line whose far end is the nearest thing to its near end joins at the far end only; a line of a
   few centimeters at an existing node is that node; a short connector that passes a junction with
-  both ends in reach of it is that junction, and a longer loop there is not; what a join trims off
-  is kept on the run, with its samples marked.
+  both ends in reach of it is that junction, and a longer loop there is not; a run reaches
+  to its cuts, and what it has past its joins is left out when it's accepted.
 
 ## Resolved Decisions (from review)
 

@@ -666,7 +666,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
 
   /**
-   * Draws a partly mapped (or partly accepted, or trimmed) line as its separate runs, one feature per run.
+   * Draws a partly mapped (or partly accepted) line as its separate runs, one feature per run.
    * Each run is bound to its own data (`LineRun.datum`), so selecting it selects just that stretch, and
    * accepting or ignoring it acts on just that stretch. That includes an already-mapped run, which is
    * drawn when the dataset shows them.
@@ -723,39 +723,6 @@ export class PixiLayerRapid extends AbstractPixiLayer {
       }
 
       this.retainFeature(feature, frame);
-
-      // What the run's joins trim off its ends isn't added with it, so it's drawn like an already-mapped
-      // stretch, when the dataset shows those: all of the line can be seen then. It belongs to the run
-      // (it's in its range), so it selects the run. It gets no halo or glow of its own, though: those
-      // go around what accepting the run would add, and they end where the run joins.
-      if (!showMatched) continue;
-      const trimmedOffs = [run.trimmedStart, run.trimmedEnd];
-      for (let j = 0; j < trimmedOffs.length; j++) {
-        const coords = trimmedOffs[j];
-        if (!coords) continue;
-
-        const trimmedID = `${featureID}-trimmed${j}`;
-        let trimmed = this.features.get(trimmedID) as PixiFeatureLine | undefined;
-        if (!trimmed) {
-          trimmed = new PixiFeatureLine(this, trimmedID);
-        }
-
-        if (this._drawnFrom.get(trimmed) !== run) {
-          this._drawnFrom.set(trimmed, run);
-          const part = new GeometryPart(context);
-          part.setData({ type: 'LineString', coordinates: coords });
-          trimmed.geometry = part;
-          trimmed.data = run.datum ?? d;
-          trimmed.dirty = true;
-        }
-
-        if (trimmed.dirty) {
-          trimmed.style = this._lineStyle(colorNum, 'matched');
-          this.updateFeature(trimmed, frame, viewport, parentContainer);
-        }
-
-        this.retainFeature(trimmed, frame);
-      }
     }
   }
 

@@ -58,13 +58,13 @@ Picked and done on Dec 5: see `completed.md`. Left, in the order suggested:
 - **The join logic that's still in `ConflationSystem`** (Dec 5, Bryan thinking it over). The validators
   own joining on accept (the Accept step's `joinEnds` and `joinCrossings`), but two pieces are left,
   both reading the rules in `lib/end_join.ts` since Dec 5:
-  - *Joins at a cut* (`cutJoinAt`, the trims, "two joins can't use up the run"). Only the matcher
+  - *Joins at a cut* (`cutJoinAt`, "two joins can't use up the run"). Only the matcher
     knows which way matched next to a cut: the run's end there is beside that way and parallel to
     it, which is what `waysAlongEnd` makes the validator skip (the shared-path case). But it also
     picks an end or a junction of that way in reach over a new node, a small copy of `findEndJoin`'s choice.
     Accept applies cut joins whatever `joinEnds` says. Open: should they follow `joinEnds`? Should
     the junction preference move to the accept action (the conflation reporting only the way and
-    the point straight across), and what does that do to the trims, which are drawn?
+    the point straight across)? (The trims moved there on Dec 23.)
   - *The short-line check* (`endJoinAt`, `segmentBetween`). A short line that matched nothing is
     already mapped if both its ends would join one node (a hub of connectors where OSM has one
     junction, or a segment of a few centimeters) or the two nodes of one segment. It predicts joins
@@ -73,7 +73,7 @@ Picked and done on Dec 5: see `completed.md`. Left, in the order suggested:
     segment of a target that a rule allows; measure with the replay), or ask the accept itself on a
     scratch graph (the accept preview, below).
 - **With the accept preview:** the change grid as `lib/ChangeGrid.ts`, and `_conflateLine` split into
-  its phases (sample and triage, cuts and ranges, runs with their joins and trims).
+  its phases (sample and triage, cuts and ranges, runs with their joins).
 
 ## Conflation: matching between frames, what's left (Dec 18)
 

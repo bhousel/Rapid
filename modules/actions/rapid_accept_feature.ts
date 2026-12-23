@@ -3,7 +3,8 @@ import { actionAutofix } from './autofix.ts';
 import { GeoJSONData, OsmEntity, OsmNode, OsmRelation, OsmWay } from '../data/index.ts';
 import { geoMetersToWorld } from '../geo/geom.ts';
 import { Graph } from '../lib/Graph.ts';
-import { Extent, geoMetersToLat, geoMetersToLon, projWorldToWgs84, vecAdd, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
+import { Extent, geoMetersToLat, geoMetersToLon, projWgs84ToWorld, projWorldToWgs84, vecAdd, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
+import { trimToJoins } from '../lib/end_join.ts';
 import { validateAlmostJunction } from '../validators/almost_junction.ts';
 import { validateCrossingWays } from '../validators/crossing_ways.ts';
 
@@ -41,7 +42,7 @@ export interface RapidAcceptAction extends Action {
  * Handles nodes, ways, and relations, including connection points to existing ways.
  * A piece of a partly mapped line (see `ConflationPieceProps`) connects to the existing way that it
  * was cut from, where its props say (`startJoin`, `endJoin`): only the matcher knows which way
- * matched next to a cut. A join that no longer fits the graph is skipped. What the line's other
+ * matched next to a cut. What the piece has past there isn't added (see `trimPiece`). A join that no longer fits the graph is skipped. What the line's other
  * ends connect to, and where it crosses a way, is found here (see `joinEnds`, `joinCrossings`).
  * @param   datum  - Data to accept - should be OSMEntity-like or GeoJSONData-like.
  * @return  An Action function that adds the given Rapid feature to the main graph
@@ -418,7 +419,7 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData): RapidA
 
     // LineString:  make nodes, single way
     } else if (geom.type === 'LineString') {
-      const nodelist = acceptCoordinates(orig.coords as Vec2[]);
+      const nodelist = acceptCoordinates(trimPiece(data, orig.coords as Vec2[]));
       if (nodelist.length < 2) return null;
 
       const w = new OsmWay(context, { nodes: nodelist, tags: tags });
@@ -464,6 +465,26 @@ export function actionRapidAcceptFeature(datum: OsmEntity | GeoJSONData): RapidA
     }
 
     return null;
+
+
+    /**
+     * Leaves out what a piece of a line has past the ways that it joins (see `trimToJoins`).
+     * @param  data - The piece, or a line that isn't one
+     * @param  coords - Its coordinates
+     * @return The coordinates to add: all of them, for a line that isn't a piece
+     */
+    function trimPiece(data: GeoJSONData, coords: Vec2[]): Vec2[] {
+      const piece = data.props as Partial<ConflationPieceProps>;
+      if (!piece.startJoin && !piece.endJoin && !piece.startCut && !piece.endCut) return coords;
+
+      const original = new Map<Vec2, Vec2>();   // so a point that stays keeps its exact location
+      const world = coords.map(coord => {
+        const point = projWgs84ToWorld(coord);
+        original.set(point, coord);
+        return point;
+      });
+      return trimToJoins(world, piece).map(point => original.get(point) ?? projWorldToWgs84(point));
+    }
 
 
     /**

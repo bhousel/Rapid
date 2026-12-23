@@ -1978,7 +1978,7 @@ describe('ConflationSystem', () => {
       // just south of that node, runs east for 3 m beside the first meters of the crossing, then
       // turns south. Its first 3 m are already mapped, and the rest is cut there, beside the crossing.
       // Those 3 m are too short to be a run of their own, so close to the line's start: the new run
-      // takes them in, as what its join at the cut trims off.
+      // takes them in, and leaves them out of what it adds when it's accepted.
       const CORNER = [[-1.3, -1.2], [1.45, -2.05], [10.6, -64]];
       function corner(isOnStreet = false) {
         const nodes = [
@@ -2012,15 +2012,26 @@ describe('ConflationSystem', () => {
 
         // Straight across from the cut is a point on the crossing 1.2 m from the junction: too far to snap.
         const run = result.runs[0];
-        assert.isBelow(meters(run.coords[0], loc(1.45, -2.05)), 0.3, 'cut where the line turns');
+        const cut = run.coords[run.startCut];
+        assert.isBelow(meters(cut, loc(1.45, -2.05)), 0.3, 'cut where the line turns');
         assert.deepEqual(run.range, [0, 1], 'the already-mapped start is part of the run');
-        assert.isBelow(meters(run.trimmedStart[0], loc(-1.3, -1.2)), 0.01, 'trimmed off from the line\'s start');
-        assert.isBelow(meters(run.trimmedStart.at(-1), run.coords[0]), 0.01, '...to the cut');
+        assert.isBelow(meters(run.coords[0], loc(-1.3, -1.2)), 0.01, 'and is drawn and selected with it');
         assert.strictEqual(run.startJoin.nodeID, 'n-junction');
         assert.strictEqual(run.startJoin.wayID, 'w-crossing');
 
         // The cut looked around for it, and the debug layer draws that.
-        assert.isTrue(result.joinSearches.some(search => meters(Rapid.sdk.projWorldToWgs84(search.coord), run.coords[0]) < 0.3));
+        assert.isTrue(result.joinSearches.some(search => meters(Rapid.sdk.projWorldToWgs84(search.coord), cut) < 0.3));
+      });
+
+      it('accepting that run leaves out the already-mapped start, and goes straight to the junction', () => {
+        setupAccept();
+        enable([lineRule()]);
+        corner();
+        const run = conflation.getResult(ds, feature('a', CORNER, SIDEWALK)).runs[0];
+        const way = accept(run.datum);
+        assert.lengthOf(way.nodes, 2);
+        assert.strictEqual(way.first(), 'n-junction');
+        assert.isBelow(meters(editor.stable.graph.entity(way.last()).loc, loc(10.6, -64)), 0.01);
       });
 
       it('a node that the way shares with a street is not a junction to join', () => {
@@ -2068,6 +2079,33 @@ describe('ConflationSystem', () => {
           const cut = Rapid.sdk.projWorldToWgs84(result.joinSearches[0].coord);
           assert.isBelow(meters(cut, result.runs[0].coords.at(-1)), 0.01, 'looked for from the cut');
           assert.closeTo(result.joinSearches[0].radius, result.queryRadius, 1e-9);
+        });
+
+        it('a run reaches to the cut, and what\'s past its join is left out when it\'s accepted', () => {
+          // Like Pecan St: the road drifts away from OSM's, and turns off 17 m before that one ends. It has two
+          // more points while it's still getting nearer to that end.
+          setupAccept();
+          enableRoads();
+          const w1 = osmWay(1, [[0, 0], [117, 0]], ROAD);
+          const points = [[50, -2], [100, 8.6], [102, 10], [104, 11.8], [112, 19], [160, 108]];
+          const result = conflation.getResult(ds, feature('a', points, ROAD));
+          const [mapped, run] = result.runs;
+          assert.deepEqual(result.runs.map(r => r.status), ['matched', 'unmatched']);
+          assert.strictEqual(run.startJoin.nodeID, w1.last());
+
+          // No gap between the two, on the map or in what's selected, and the samples on it are new.
+          assert.deepEqual(run.coords[0], mapped.coords.at(-1));
+          assert.deepEqual(run.datum.geoms.parts[0].orig.coords, run.coords);
+          assert.notInclude(result.samples.map(sample => !!sample.absorbed), true);
+
+          // Accepted, it goes from the end of OSM's road straight to where the road leaves for good.
+          const way = accept(run.datum);
+          assert.strictEqual(way.first(), w1.last());
+          const graph = editor.stable.graph;
+          const next = graph.entity(way.nodes[1]).loc;
+          assert.isBelow(meters(next, loc(112, 19)), 0.01);
+          assert.lengthOf(way.nodes, 3);
+          assert.isBelow(meters(graph.entity(way.last()).loc, loc(160, 108)), 0.01);
         });
 
         it('a run doesn\'t join an end of the way that\'s further from the cut than sameDist', () => {

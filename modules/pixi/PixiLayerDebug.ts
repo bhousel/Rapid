@@ -104,8 +104,7 @@ type MarkerKind = ConflationStatus | 'join' | 'cut';
  * there are no tags to match, either OSM's (its data isn't loaded there) or the feature's own (no
  * rule applies to it, `ConflationResult.noRule`). Yellow instead, for a sample of a line that didn't
  * match but isn't added either (`SampleMatch.absorbed`): it's in a stretch too short to be new, beside
- * an already-mapped one, or on the end of a run that goes on a little past the way it joins at a cut,
- * which the join trims off.
+ * an already-mapped one.
  *
  * **Other details:**
  * - a larger blue dot where each run would join an existing OSM way
@@ -369,10 +368,6 @@ export class PixiLayerDebug extends AbstractPixiLayer {
    * Returns where a line is cut into runs: once for each place where one run ends and the next
    * begins, because the status changes or a stretch the user accepted or ignored was cut out. Never at
    * an end of the line itself.
-   * (Not where a join trims the end of a run, the part of a line that goes on past the way it joins:
-   * the line isn't cut in two there. That can be some meters from the cut, where a dataset's
-   * `sameDist` is large. The join has a marker of its own, and the samples on what's trimmed off
-   * are yellow.)
    * @param result - The line's conflation result
    * @return The cuts, in WGS84
    */
@@ -380,8 +375,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
     const cuts: Vec2[] = [];
     const runs = result.runs ?? [];
     runs.forEach((run, i) => {
-      const start = run.trimmedStart?.[0] ?? run.coords[0];
-      const end = run.trimmedEnd?.at(-1) ?? run.coords.at(-1);
+      const start = run.coords[0];
+      const end = run.coords.at(-1);
       const isAtPrevious = runs[i - 1]?.range[1] === run.range[0];   // the end of the run before is this same cut
       if (start && run.range[0] > 0 && !isAtPrevious) cuts.push(start);
       if (end && run.range[1] < 1) cuts.push(end);
