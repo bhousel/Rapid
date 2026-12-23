@@ -61,7 +61,7 @@ Picked and done on Dec 5: see `completed.md`. Left, in the order suggested:
   - *Joins at a cut* (`cutJoinAt`, the trims, "two joins can't use up the run"). Only the matcher
     knows which way matched next to a cut: the run's end there is beside that way and parallel to
     it, which is what `waysAlongEnd` makes the validator skip (the shared-path case). But it also
-    picks a junction on that way within 3 m over a new node, a small copy of `findEndJoin`'s choice.
+    picks an end or a junction of that way in reach over a new node, a small copy of `findEndJoin`'s choice.
     Accept applies cut joins whatever `joinEnds` says. Open: should they follow `joinEnds`? Should
     the junction preference move to the accept action (the conflation reporting only the way and
     the point straight across), and what does that do to the trims, which are drawn?

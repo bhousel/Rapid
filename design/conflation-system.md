@@ -639,6 +639,14 @@ and the sample is further past that node than it is off to the side.
 - "On the node" is compared within a millimeter: world coordinates are large enough that a point on
   a node projects a hair off it.
 
+**A line's end that's on a way may only touch it** (Dec 23 2026). The rule above is about the way's own
+ends, and a loop has none. Nor does it help where a line ends on a road's bend. There the way goes on to
+both sides of the line's end, and if it's within `sameAngle`, that last sample matched. For a line shorter
+than `sameDist`, that was enough: the rest was a leftover beside a match, so all of it was already
+mapped. In Winona, a 16 m road between a street and a loop disappeared when the loop was accepted. So
+where an end of a line is on a way (within 10 cm), the way counts there only if it also counts 1 m
+further in (`TOUCH_METERS`). A line that runs along the loop still matches it.
+
 Since samples look across the line (above, Dec 1 2026), most of what's past a way's end isn't found
 in the first place. The rule stays for what still is: a line that meets the end of a way at a slant
 crosses the way's last segment there, and a line that begins on a way's end node touches it. (With
@@ -859,6 +867,13 @@ off (`trimmedStart`, `trimmedEnd`; its samples are `absorbed`). So the way that'
 and acting on the run settles the line to its end. As a run of its own, the stretch was left over
 once the run beside it was acted on: too short to offer, with no run left to take it in, so the line
 never counted as acted on (bug hunt item 9, what was left of it).
+
+*Unless what it joins there is further off than an end reaches* (`keepsEnd`, Dec 23 2026). Trimming the
+line back to its join is for a line that goes on a little past the way it joins. Where `sameDist` is
+large, a line can begin off to the side of a way's end, and its first meters count as mapped (Wymawar
+Dr, Winona: OSM's road ends 15 m to the side). Then the run goes on to the line's own end, and nothing
+is trimmed for the cut. That end joins an end or a junction of the way in reach of it, if there is one.
+Otherwise it has no join until it's accepted, like any other end of a line.
 
 **Cutting runs out of a line.** A run is cut from the original geometry, not rebuilt from samples.
 Each sample is a `LinePosition`, with the segment `index` and parameter `t` it's at, so the start and
@@ -1154,16 +1169,27 @@ that point (`joinPointOnWay`). The join (`JoinPoint`) is on the run, and accepti
   a loop. And where a short run between two mapped stretches has both its joins within 10 cm of each
   other on the line, the end farther from what it joins gives up its join.
 
-**A junction of the matched way comes before a new node** (`cutJoinAt`, Dec 1 2026). If the point
-straight across would make a new node, and a junction of the matched way is within reach of the
-cut, the run joins the junction.
-- *A junction* here is a node that another way the run could join shares (another footway). Not
+**An end or a junction of the matched way comes before a new node** (`cutJoinAt`, `joinNodeNear`; Dec 1
+2026, and since Dec 23 also an end, and as far as matching reaches). If the point straight across
+would make a new node, and the matched way has one of these within reach of the cut, the run joins the
+nearest.
+- *In reach* is the sample spacing (the smallest `sameDist` of the rules that apply to the line), or
+  the 3 m that an end reaches (`END_JOIN_METERS`) if that's more. A dataset whose roads may be 20 m to
+  the side can't be held to 3 m when it joins them. It's measured from the cut, all around.
+- *A junction* is a node that another way the run could join shares (another footway). Not
   the node where a crossing meets the street it crosses: that's a node of two ways too, and joining
   a sidewalk to it would connect the sidewalk to the street.
-- *Not behind the cut*: more than 90° off the way the run is heading there (into the mapped
-  stretch). A junction back along the run itself would fold a short run onto its own far end
-  (ODOT `893_1`, before this was ruled out).
-- Of several, the one the run is heading for (`joinCost`, as at a line's end).
+- *An end* is the way's first or last node. If other lines are on it, they end there too: a road ends
+  where a path begins (Herring St, Winona), and that's a place to join. A crossing that ends in the
+  middle of a street isn't.
+- *Not a node that the run's other end is nearer to.* A short run would be folded onto its own far
+  end (ODOT `893_1`). Until Dec 23 the rule was "not behind the cut" (more than 90° off the way the run
+  is heading there). With a reach of 20 m, that kept a road from the very end it carries on from, where
+  TIGER's road turns off a few meters before OSM's stops (Pecan St, Winona).
+
+A join can move the end of a road some meters sideways: 17 m, for Pecan St. That's fine (Bryan, Dec
+23): data like TIGER's doesn't line up perfectly, and a user can clean up a shape after accepting it.
+Two nodes close together that should be one are harder to notice.
 
 This is what the hooked ends needed. A sidewalk line that turns a corner runs beside the first
 meters of the crossing there, and those meters are already mapped, as the crossing: rightly, since
@@ -1184,7 +1210,9 @@ later, and a long one could come back as new.)
 *A trim isn't a cut.* The debug view's cut marker is only for a line that's cut in two (the match
 changes there, or the user acted on a stretch). A trim has the join's marker at that spot, and the
 selection's halo and the hover glow end at the join. The trimmed stretch still selects the run when
-it's clicked.
+it's clicked. The two runs at a cut share it, so it has one square, at the end of the stretch that's
+mapped. (Until Dec 23 2026 the square was drawn at the end of each run's shape. A trim was a few
+decimeters when that was written, so the two looked like one. On Pecan St the trim is 7.4 m.)
 
 #### What the end of a line joins
 
@@ -1433,7 +1461,9 @@ debug layer now shows how conflation sees each enabled dataset that has conflati
   there covered the line;
 - a translucent blue circle at each end of a line that looked for something to join
   (`ConflationResult.joinSearches`), as far as it looked, and a larger blue dot at every join it found.
-  A cut has the circle too, where it found a junction to join and so doesn't join straight across;
+  A cut has the circle too, where it found an end or a junction to join and so doesn't join straight
+  across. Each circle has its own radius (`JoinSearch`), since a cut looks further than an end (until
+  Dec 23 2026 all of them were 3 m);
 - a magenta square at every cut, where the line is divided into runs (a change of status, or a
   stretch the user acted on; never at the line's own ends, and not where a join trims the end of a
   run: the join's marker is there, see "A trim isn't a cut").

@@ -994,6 +994,38 @@ describe('ConflationSystem', () => {
       assert.isFalse(result.partial);
     });
 
+    it('a line goes by the distances of the rules that apply to it, not of the others', () => {
+      // A dataset of roads and paths: 20 m for roads, 10 m for paths. A road past the end of OSM's
+      // road by 15 m is already mapped, whether or not there's a rule for paths.
+      const ROAD = { highway: 'residential' };
+      const roads = lineRule({ candidate: { geometry: 'line' }, sameDist: 20, formula: 'tags.highway == "residential"' });
+      const paths = lineRule({ candidate: { geometry: 'line' }, sameDist: 10, formula: 'tags.highway == "path"' });
+      osmWay(1, [[0, 0], [100, 0]], ROAD);
+      for (const rules of [[roads], [roads, paths]]) {
+        enable(rules);
+        const result = conflation.getResult(ds, feature(`a${rules.length}`, [[0, 5], [115, 5]], ROAD));
+        assert.deepEqual(result.runs.map(r => r.status), ['matched'], `${rules.length} rules`);
+      }
+    });
+
+    it('a short line that only touches a way with its end isn\'t already mapped', () => {
+      // Like a TIGER road in Winona, Mississippi: 16 m between a road and a loop. Its end is on the
+      // loop, which runs on to both sides of it.
+      const ROAD = { highway: 'residential' };
+      enable([lineRule({ candidate: { geometry: 'line' }, sameDist: 20 })]);
+      const loop = [[0, 0], [20, 8], [40, 30], [70, 0], [40, -30], [20, -8]];
+      editor.merge([
+        ...loop.map((c, i) => new Rapid.OsmNode(context, { id: `n-loop${i}`, loc: loc(...c) })),
+        new Rapid.OsmWay(context, { id: 'w-loop', nodes: [0, 1, 2, 3, 4, 5, 0].map(i => `n-loop${i}`), tags: ROAD })
+      ]);
+      const stub = conflation.getResult(ds, feature('a', [[-16, 0], [0, 0]], ROAD));
+      assert.strictEqual(stub.status, 'unmatched');
+
+      // A line along the loop is the loop, though its ends are on it.
+      const along = conflation.getResult(ds, feature('b', [[0, 0], [20, 8], [40, 30]], ROAD));
+      assert.strictEqual(along.status, 'matched');
+    });
+
     it('a partial line has the share of its samples that are already mapped', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
@@ -1988,7 +2020,7 @@ describe('ConflationSystem', () => {
         assert.strictEqual(run.startJoin.wayID, 'w-crossing');
 
         // The cut looked around for it, and the debug layer draws that.
-        assert.isTrue(result.joinSearches.some(coord => meters(Rapid.sdk.projWorldToWgs84(coord), run.coords[0]) < 0.3));
+        assert.isTrue(result.joinSearches.some(search => meters(Rapid.sdk.projWorldToWgs84(search.coord), run.coords[0]) < 0.3));
       });
 
       it('a node that the way shares with a street is not a junction to join', () => {
@@ -2001,9 +2033,10 @@ describe('ConflationSystem', () => {
         assert.isUndefined(run.startJoin.nodeID, 'a new node, straight across');
       });
 
-      it('a junction behind the cut, back along the run, is not joined', () => {
+      it('a junction in reach is joined, even one that\'s back along the run', () => {
         // The line runs east beside a sidewalk, then turns off to the north-east. Where it's cut,
-        // the sidewalk has a junction 2 m further east: beside the new run, not ahead of it.
+        // the sidewalk has a junction 2 m further east: beside the new run, not ahead of it. A new
+        // node straight across from the cut would be 2 m from the junction.
         enable([lineRule()]);
         editor.merge([
           new Rapid.OsmNode(context, { id: 'n-a', loc: loc(-50, 0) }),
@@ -2016,8 +2049,66 @@ describe('ConflationSystem', () => {
         const result = withEndJoins(feature('a', [[-40, 1.5], [0, 1.5], [20, 36]], SIDEWALK));
         const run = result.runs.find(r => r.status === 'unmatched');
         assert.isBelow(meters(run.coords[0], loc(0, 1.5)), 1, 'cut where the line turns off');
-        assert.strictEqual(run.startJoin.wayID, 'w-sidewalk');
-        assert.notStrictEqual(run.startJoin.nodeID, 'n-b');
+        assert.strictEqual(run.startJoin.nodeID, 'n-b');
+      });
+
+      describe('with roads, within a sameDist of 20 m', () => {
+        const ROAD = { highway: 'residential' };
+        const enableRoads = () => enable([lineRule({ source: { geometry: 'line' }, candidate: { geometry: 'line' }, sameDist: 20 })]);
+
+        it('a run joins the end of the way, not a new node beside it, and the search is as wide as sameDist', () => {
+          // Like Pecan St in Winona, Mississippi: OSM's road ends 15 m after the TIGER road turns off.
+          enableRoads();
+          const w1 = osmWay(1, [[0, 0], [115, 0]], ROAD);
+          const result = withEndJoins(feature('a', [[0, 8], [100, 8], [200, 108]], ROAD));
+          assert.deepEqual(result.runs.map(r => r.status), ['matched', 'unmatched']);
+          assert.strictEqual(result.runs[1].startJoin.nodeID, w1.last());
+
+          assert.lengthOf(result.joinSearches, 1);
+          const cut = Rapid.sdk.projWorldToWgs84(result.joinSearches[0].coord);
+          assert.isBelow(meters(cut, result.runs[0].coords.at(-1)), 0.01, 'looked for from the cut');
+          assert.closeTo(result.joinSearches[0].radius, result.queryRadius, 1e-9);
+        });
+
+        it('a run doesn\'t join an end of the way that\'s further from the cut than sameDist', () => {
+          enableRoads();
+          osmWay(1, [[0, 0], [160, 0]], ROAD);
+          const run = withEndJoins(feature('a', [[0, 8], [100, 8], [200, 208]], ROAD)).runs[1];
+          assert.strictEqual(run.startJoin.wayID, 'w1');
+          assert.isUndefined(run.startJoin.nodeID);
+        });
+
+        it('the end of a road where a path begins is an end to join', () => {
+          enableRoads();
+          const w1 = osmWay(1, [[0, 0], [115, 0]], ROAD);
+          editor.merge([
+            new Rapid.OsmNode(context, { id: 'n-path', loc: loc(115, -50) }),
+            new Rapid.OsmWay(context, { id: 'w-path', nodes: [w1.last(), 'n-path'], tags: { highway: 'path' } })
+          ]);
+          const run = withEndJoins(feature('a', [[0, 8], [100, 8], [200, 108]], ROAD)).runs[1];
+          assert.strictEqual(run.startJoin.nodeID, w1.last());
+        });
+
+        it('a run doesn\'t join a node that its other end is nearer to', () => {
+          // OSM's road comes back around, and ends 13 m from the cut and 12 m from the new piece's far end.
+          enableRoads();
+          osmWay(1, [[0, 0], [160, 0], [160, 20], [112, 20]], ROAD);
+          const runs = withEndJoins(feature('a', [[0, 8], [100, 8], [116, 31]], ROAD)).runs;
+          assert.deepEqual(runs.map(r => r.status), ['matched', 'unmatched']);
+          assert.strictEqual(runs[1].startJoin.wayID, 'w1');
+          assert.isUndefined(runs[1].startJoin.nodeID);
+        });
+
+        it('a line that begins beside a way\'s end, off to the side, isn\'t cut where they part, and joins that end', () => {
+          // Like Wymawar in Winona: its first meters are within 20 m of the end of OSM's road.
+          enableRoads();
+          const w1 = osmWay(1, [[-100, 0], [5, 0]], ROAD);
+          const a = feature('a', [[0, 15], [150, 60]], ROAD);
+          const result = withEndJoins(a);
+          assert.deepEqual(result.runs.map(r => [r.status, ...r.range]), [['unmatched', 0, 1]]);
+          assert.strictEqual(result.runs[0].startJoin.nodeID, w1.last());
+          assert.isBelow(meters(result.runs[0].coords[0], loc(0, 15)), 1, 'it begins where the line does');
+        });
       });
     });
 
@@ -2196,7 +2287,6 @@ describe('ConflationSystem', () => {
       const unmapped = withEndJoins(feature('b', [[60, 0.5], [60, 40]], { kind: 'sidewalk' }));
       assert.strictEqual(unmapped.status, 'unmatched');
       assert.isUndefined(unmapped.runs?.[0]?.startJoin);
-      assert.strictEqual(unmapped.joinRadius, 0);
 
       // With a data mapping that makes it a footway, it's in one.
       ds.dictionary = new Rapid.RapidDataDictionary(context);
@@ -2212,7 +2302,6 @@ describe('ConflationSystem', () => {
 
       const a = withEndJoins(feature('a', [[50, 2.5], [50, 40]], SIDEWALK));   // 2.5 m short
       assert.strictEqual(a.runs[0].startJoin.wayID, 'w1');
-      assert.closeTo(a.joinRadius, 3 * a.queryRadius, 1e-9);
 
       const b = withEndJoins(feature('b', [[60, 3.5], [60, 40]], SIDEWALK));   // 3.5 m short
       assert.isUndefined(b.runs?.[0]?.startJoin);
@@ -2228,7 +2317,6 @@ describe('ConflationSystem', () => {
       const run = result.runs.find(r => r.status === 'unmatched');
       assert.strictEqual(run.startJoin.wayID, 'w1');
       assert.isUndefined(run.endJoin);
-      assert.strictEqual(result.joinRadius, 0);
     });
 
     describe('the kinds of line, with a rule for the same highway and kind', () => {

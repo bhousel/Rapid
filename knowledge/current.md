@@ -38,6 +38,7 @@ data mapping's redesign, which Overture needed. Pushed, not merged; no pull requ
   More candidates are in `backlog/datasets.md`.
 - **Dec 23:** the Clean step works for data from ArcGIS servers, and `RapidDataset.managedBy` says which
   datasets have locked parts ("What the user can change" in `design/rapid-system.md`).
+- **Dec 23:** joins for roads matched at 20 m (section 17 of `design/conflation-system-log.md`).
 - **Open:** review the place category table (a first pass by Claude), access and oneway, street
   addresses, a limit on `matches()`. Roads load the OSM data along each whole road, and places
   rarely match ("What completing features costs" in `vector-tiles.md`).

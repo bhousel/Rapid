@@ -34,6 +34,7 @@ the numbers, and what they say. Then change `conflation-system.md` to say what's
 | 14 | The sharpen pass (Dec 5) |
 | 15 | No cut within reach of a line's end (Dec 7) |
 | 16 | A gap is twice as long as an end (Dec 22) |
+| 17 | Joins, with roads up to 20 m apart (Dec 23) |
 
 ## 1. The problem it started from (October 2026)
 
@@ -885,8 +886,9 @@ it. It fixed that line and changed no other. The limit does the same with less.
 The accept chain (the 350 new sidewalks nearest the middle of that view of Albany, at 4 m) gave the same
 numbers before and after, in both orders.
 
-It was run on TIGER roads too (Dec 23), as the catalog ships them (20 m), with the limit at one and at two
-sample spacings. The numbers and the issues were the same with both, in both orders:
+It was run on TIGER roads too (Dec 23), with the catalog's rules, with the limit at one and at two
+sample spacings. (The roads rule is 20 m, but the spacing was 10 m, by the bug in section 17. So the
+limits compared here were 10 m and 20 m.) The numbers and the issues were the same with both, in both orders:
 
 | Entirely new roads | Accepted | Whole (walk / shuffled) | Eaten | Vanished | Pairs with a shared node |
 |---|---|---|---|---|---|
@@ -898,5 +900,45 @@ sample spacings. The numbers and the issues were the same with both, in both ord
   2 in Spencer aren't cut any more.
 - *The two that vanished are right.* TIGER has those roads twice, with the same shape and two names
   (Batton Dr and Batten Dr, Camelot Dr and Camelot Ln). `gap` counts one of them, but it isn't a hole.
-- *The two that were eaten look like the join at a cut,* which is still open: the line lost 13.7 m and 19.3 m next to
+- *The two that were eaten look like the join at a cut* (see section 17): the line lost 13.7 m and 19.3 m next to
   a road accepted earlier, and joined a new node along it, not the end that they share.
+
+## 17. Joins, with roads up to 20 m apart (Dec 23)
+
+Conflation was built on sidewalks matched at 3 or 4 m. TIGER's roads are matched at 20 m, and three
+things that were too small to notice at 3 m weren't at 20:
+
+1. **The sample spacing came from all of a dataset's rules,** not the ones that apply to the line. The
+   catalog's TIGER Roads has a 20 m rule for roads and a 10 m rule for paths, so its roads were sampled,
+   and cut, as if they were paths. (Lamar St was still cut there after section 16.)
+2. **A cut joined a new node a few meters from the end of the road** that it should have joined. It only
+   looked 3 m around, only for junctions, and only ahead of it.
+3. **A short line was already mapped if its end touched a loop** that had just been accepted.
+
+What the first one did, on the 577 TIGER roads in view in Winona MS and Spencer WV:
+
+| Roads cut into pieces | Before | After |
+|---|---|---|
+| Winona (328) | 58 | 38 |
+| Spencer (249) | 68 | 44 |
+
+The accept chain, on entirely new lines, before and after all three:
+
+| | Whole (walk / shuffled) | Eaten | Pairs with a shared node |
+|---|---|---|---|
+| Winona, before | 69 / 68 of 69 | 0 / 1 | 15 of 16 / 11 of 15 |
+| Winona, after | 68 / 68 of 68 | 0 / 0 | 15 of 15 / 14 of 14 |
+| Spencer, before | 43 / 43 of 46 | 1 / 1 | 9 of 11 / 9 of 11 |
+| Spencer, after | 43 / 42 of 45 | 0 / 1 | 9 of 11 / 9 of 11 |
+| ODOT, before | 333 / 331 of 350 | 1 / 2 | 270 of 277 / 269 of 277 |
+| ODOT, after | 333 / 331 of 350 | 1 / 2 | 271 of 277 / 269 of 277 |
+
+- *One line fewer in each place* is one that's already mapped now, by the first fix.
+- *What got worse:* in Spencer, two roads that touch, 17 m and 34 m long, are accepted 6.9 m apart, from
+  the first fix. Charleston Rd still loses the stretch next to a road accepted earlier when they're shuffled,
+  24.8 m of it. In ODOT's walk, one 10.6 m sidewalk that was already hidden (`12338_1`) is now a gap: its
+  neighbors no longer connect another way.
+- *The first fix needs the third.* With only the first, a 16 m road in Winona vanished in the walk.
+- *Measured from the cut, or from the point straight across on the way:* first tried from the point
+  across. From the cut is simpler to explain and to draw, and changed 1 of the 577 roads (Cemetery Ln, whose
+  junction is more than 20 m from the cut).
