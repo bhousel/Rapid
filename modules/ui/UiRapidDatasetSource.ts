@@ -1,6 +1,6 @@
 import { select } from 'd3-selection';
 import { UiCombobox } from './UiCombobox.ts';
-import { rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
+import { rapidProviderName, rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidColorpicker } from './UiRapidColorpicker.ts';
 import { utilNoAuto, utilSafeURL } from '../util/index.ts';
 
@@ -138,7 +138,7 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
     if (ds?.serviceID && ds.custom) {
       summary = l10n.t(`${prefix}.server`);
     } else if (ds?.serviceID) {
-      summary = rapidServiceName(context, ds.serviceID);
+      summary = rapidProviderName(context, ds);
     } else if (ds?.sourceFileID) {
       summary = l10n.t(`${prefix}.file`);
     } else if (ds?.sourceUrl) {
@@ -182,7 +182,7 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
     // update
     $source = $source.merge($$source);
 
-    const locked = ds.custom ? null : l10n.t(`${prefix}.locked`, { name: rapidServiceName(context, ds.serviceID) });
+    const locked = ds.custom ? null : l10n.t(`${prefix}.locked`, { name: rapidProviderName(context, ds) });
     $source
       .call(this._renderAbout)
       .call($selection => this._renderNote($selection, 'source-locked', locked));

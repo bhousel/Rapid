@@ -4,7 +4,7 @@ import { RapidLookupTable } from '../lib/RapidLookupTable.ts';
 import { rapidAppendMoveActions, rapidMoveRow, rapidUpdateMoveActions } from './UiRapidRulesTable.ts';
 import { select } from 'd3-selection';
 import { uiIcon } from './icon.ts';
-import { rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
+import { rapidProviderName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidLookupTableEditor } from './UiRapidLookupTableEditor.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 import { UiRapidTransformRuleEditor } from './UiRapidTransformRuleEditor.ts';
@@ -311,7 +311,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       $instructionsWrap
         .append('div')
         .attr('class', 'step-note')
-        .text(l10n.t(`${prefix}.locked`, { name: rapidServiceName(context, ds.serviceID) }));
+        .text(l10n.t(`${prefix}.locked`, { name: rapidProviderName(context, ds) }));
     }
 
     for (const column of ['sources', 'rules', 'preview']) {
@@ -898,7 +898,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const l10n = context.systems.l10n!;
 
     if (!ds || ds.custom) return null;
-    return l10n.t('rapid_dataset_settings.transform.locked', { name: rapidServiceName(context, ds.serviceID) });
+    return l10n.t('rapid_dataset_settings.transform.locked', { name: rapidProviderName(context, ds) });
   }
 
 

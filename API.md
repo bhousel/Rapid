@@ -579,8 +579,8 @@ The catalog of datasets is built in layers:
    These can add datasets, or replace or delete the ones from services.
 3. The custom datasets that the user added themselves.
 
-At init time, Rapid loads the default dataset asset (`rapid_datasets`, which has no datasets of
-its own yet, and Rapid's own lookup tables).
+At init time, Rapid loads the default dataset asset (`data/rapid_datasets.json5`: public domain
+datasets like TIGER Roads, and Rapid's own lookup tables).
 You can override which assets are loaded using the `datasets=` URL parameter, or customize
 them by calling `RapidSystem.merge(…)`.  The `dataset_ids=` URL parameter then chooses which
 datasets are enabled.
@@ -611,19 +611,18 @@ to the Rapid menu.  The user can change its color, but not its definition.
 
         idField: 'OBJECTID',       // the source attribute that identifies features
 
-        // How the source attributes become OSM tags: rows of expressions in CEL (see design/transform.md).
-        // A row with a `target` gives that tag; one without gives a group of tags.
+        // How the source attributes become OSM tags: rows of formulas in CEL (see design/transform.md).
+        // Each gives a map of tags.
         dictionary: {
           transforms: [
-            { order: 0, value: '"footway"', target: 'highway' },
-            { order: 1, value: 'TYPE == "SW" ? "sidewalk" : "crossing"', target: 'footway' },
-            { order: 2, value: 'lookup("my_surfaces", SURFACE)' }   // a group of tags, from a table
+            { order: 0, value: '{"highway": "footway", "footway": source.TYPE == "SW" ? "sidewalk" : "crossing"}' },
+            { order: 1, value: 'lookup(tables.my_surfaces, source.SURFACE)' }   // the tags from a table
           ]
         },
 
         // Cleaning the features as they load: leave some out, cut lines by stretch (and more)
         clean: {
-          leaveOut: ['STATUS == "retired"']
+          leaveOut: ['source.STATUS == "retired"']
         },
 
         // Matching against OSM: features that are already mapped are hidden
@@ -632,9 +631,8 @@ to the Rapid menu.  The user can change its color, but not its definition.
           showMatched: false,
           rules: [{
             source: { geometry: 'line' },
-            target: { geometry: 'line', when: 'highway == "footway"' },   // a condition on the tags, in CEL
-            sameKeys: ['highway'],
-            samePreset: true,
+            candidate: { geometry: 'line' },
+            formula: 'same(tags.highway, candidate.highway)',   // on the tags of both, in CEL
             sameDist: 3,
             sameAngle: 30
           }],
@@ -647,7 +645,7 @@ to the Rapid menu.  The user can change its color, but not its definition.
     },
 
     // Lookup tables appear in a `tables` block, keyed by tableID: the tags that each value gives.
-    // A row of a dataset's dictionary uses one with `lookup("my_surfaces", SURFACE)`. A table the
+    // A row of a dataset's dictionary uses one with `lookup(tables.my_surfaces, source.SURFACE)`. A table the
     // user made with the same ID takes the place of one from an asset.
     tables: {
       "my_surfaces": {
@@ -670,7 +668,11 @@ is in `data/schema/dataset.schema.json`.
   (or `labelStringID`, `descriptionStringID` to localize them)
 * `serviceID` — The service that provides the data.  Omit it for data that Rapid loads itself.
 * `sourceUrl` — URL for the data: a file (currently `.geojson`, `.json`, `.gpx`, or `.kml`), or with
-  `serviceID: 'esri'`, a public ArcGIS server (`…/FeatureServer` or `…/MapServer`)
+  `serviceID: 'esri'`, a public ArcGIS server (`…/FeatureServer` or `…/MapServer`), or with
+  `serviceID: 'vectortile'`, a `.pmtiles` archive of vector tiles
+* `idField` — The source attribute that identifies features.  Without one, a file's features and the
+  points of vector tiles are identified by their contents.  Lines and areas of vector tiles need one:
+  they come in pieces.
 * `sourceLayers` — Which of the server's layers to load, as `[{ id: 8, name: 'Local Roads' }]`
   (all of them, if it's left out)
 * `categories` — Keywords for filtering the catalog (e.g. `buildings`, `footways`, `featured`, `preview`)

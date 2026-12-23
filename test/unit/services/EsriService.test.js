@@ -183,6 +183,15 @@ describe('EsriService', () => {
         assert.lengthOf(spatial.getAllItems(datasetID), 2);   // the repeated feature is skipped
       });
 
+      it('names a feature by its own id if the server sends the object ID field in lowercase', () => {
+        const ds = _esri._datasets.get(datasetID);
+        const feature = { ...building(7, 0), id: 7, properties: { objectid: 7 } };
+        _esri._gotTile(ds, layer(0), { type: 'FeatureCollection', features: [feature, feature] });
+
+        const ids = context.systems.spatial.getAllItems(datasetID).map(d => d.dataID);
+        assert.deepEqual(ids, [`${datasetID}:0-7`]);
+      });
+
       it('resetAsync clears the data', () => {
         const ds = _esri._datasets.get(datasetID);
         _esri._gotTile(ds, layer(0), { type: 'FeatureCollection', features: [building(7, 0)] });

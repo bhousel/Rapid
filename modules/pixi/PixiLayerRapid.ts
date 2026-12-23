@@ -17,6 +17,7 @@ import type { RapidDataset } from '../lib/RapidDataset.ts';
 import type { PixiScene } from './PixiScene.ts';
 import type { RenderFrame } from './RenderFrame.ts';
 import type { OsmTags } from '../data/types.ts';
+import type { VectorTileService } from '../services/VectorTileService.ts';
 
 
 /** Minimum zoom level where Rapid data is rendered */
@@ -153,7 +154,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
   public get supported(): boolean {
     // return true if any of these are installed
     const services = this.context.services;
-    return !!(services.mapwithai || services.esri || services.overture);
+    return !!(services.mapwithai || services.esri || services.overture || services.vectortile);
   }
 
 
@@ -180,6 +181,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
     const esri = context.services.esri;
     const mapwithai = context.services.mapwithai;
     const overture = context.services.overture;
+    const vectortile = context.services.vectortile;
 
     // This code is written in a way that we can work with whatever
     // data-providing services are installed.
@@ -187,6 +189,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
     if (esri)      services.push(esri);
     if (mapwithai) services.push(mapwithai);
     if (overture)  services.push(overture);
+    if (vectortile) services.push(vectortile);
 
     if (val && services.length) {
       Promise.all(services.map(service => service.startAsync()))
@@ -283,7 +286,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
   /**
    * Whether this layer draws data from a spatial cache (see `AbstractPixiLayer.gathersFrom`): an
-   * enabled dataset's. (An Overture dataset's vector tiles are kept in one cache, named by the dataset.)
+   * enabled dataset's. (A dataset's vector tiles are kept in one cache, named by the dataset.)
    * @param spatialID - The cache's spatial ID
    * @return `true` if this layer draws data from it
    */
@@ -353,7 +356,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
       return;
     }
 
-    const service = context.services[ds.serviceID] as any;  // 'mapwithai', 'esri', 'overture'
+    const service = context.services[ds.serviceID] as any;  // 'mapwithai', 'esri', 'overture', 'vectortile'
     if (!service?.started) return;
 
     if (viewZoom >= 15) {  // avoid firing off too many API requests
@@ -374,7 +377,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
     const conflation = context.systems.conflation;   // optional
     const rapid = context.systems.rapid!;
 
-    const service = context.services[ds.serviceID] as any;  // 'mapwithai', 'esri', 'overture'
+    const service = context.services[ds.serviceID] as any;  // 'mapwithai', 'esri', 'overture', 'vectortile'
     if (ds.serviceID && !service?.started) return;
 
     // Gather data
@@ -437,10 +440,10 @@ export class PixiLayerRapid extends AbstractPixiLayer {
         }
       }
 
-    /* Overture */
-    } else if (ds.serviceID === 'overture') {
-      const overture = context.services.overture!;
-      const data = this._gatherIn(extents, extent => overture.getData(ds.id, extent));   // GeoJSONData from the VectorTileService
+    /* Overture, and the PMTiles archives that asset files define */
+    } else if (ds.serviceID === 'overture' || ds.serviceID === 'vectortile') {
+      const vectortile = context.services[ds.serviceID] as VectorTileService;
+      const data = this._gatherIn(extents, extent => vectortile.getData(ds.id, extent));   // GeoJSONData
       for (const d of data) {
         if (rapid.isAcceptedOrIgnored(d.dataID)) continue;
 

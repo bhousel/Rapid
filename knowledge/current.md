@@ -33,6 +33,9 @@ data mapping's redesign, which Overture needed. Pushed, not merged; no pull requ
 - **Dec 22:** the user can add layers of any public ArcGIS server as a dataset ("The user's own ArcGIS
   server" in `design/rapid-system.md`). Tried with the Census Bureau's TIGER roads, for a demo.
   The Rapid inspector shows a feature's `source` and `tags` as the Formula Editor's Environment does.
+- **Dec 22:** the catalog has datasets of Rapid's own: TIGER Roads, NHD (two) and NAD+ ("The datasets that
+  Rapid ships" in `design/rapid-system.md`). PMTiles archives can be datasets, from an asset file only.
+  More candidates are in `backlog/datasets.md`.
 - **Open:** review the place category table (a first pass by Claude), access and oneway, street
   addresses, a limit on `matches()`. Roads load the OSM data along each whole road, and places
   rarely match ("What completing features costs" in `vector-tiles.md`).

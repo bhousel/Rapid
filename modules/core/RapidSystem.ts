@@ -289,6 +289,7 @@ export class RapidSystem extends AbstractSystem {
     const assets = context.systems.assets;
     const database = context.systems.database;
     const editor = context.systems.editor;
+    const l10n = context.systems.l10n;
     const settings = context.systems.settings;
     const urlhash = context.systems.urlhash;
 
@@ -303,6 +304,7 @@ export class RapidSystem extends AbstractSystem {
           assets?.initAsync(),
           database?.initAsync(),
           editor?.initAsync(),
+          l10n?.initAsync(),   // (the asset files' datasets are made below, with their labels)
           settings?.initAsync(),
           urlhash?.initAsync()
         ];

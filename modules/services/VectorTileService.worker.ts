@@ -4,6 +4,7 @@ import { Expression } from '../lib/Expression.ts';
 import { Extent, projWorldToWgs84, WORLD_SIZE } from '@rapid-sdk/math';
 import { fetchEnvelope, utilFetchResponse } from '../util/fetch_response.ts';
 import { PMTiles } from 'pmtiles';
+import { utilHash53 } from '../util/string.ts';
 import { utilHashcode } from '@rapid-sdk/util';
 
 import type { ExpressionTables } from '../lib/Expression.ts';
@@ -16,6 +17,8 @@ import type { Vec2 } from '@rapid-sdk/math';
 export interface VTPrepareOptions {
   /** The property that holds each feature's stable ID (the source's `idField`); `id` if not given */
   idField?: string;
+  /** Whether a point without a stable ID is given one, made from its contents (see `VTSourceOptions.keyPoints`) */
+  keyPoints?: boolean;
   /** Layers whose features are left out (a source with no use for them, like TomTom Roads' `connector` points) */
   skipLayers?: string[];
   /** Conditions on a feature's properties, in CEL: a feature for which any is true is left out (the dataset's Clean, see `CleanSettings.leaveOut`) */
@@ -34,7 +37,7 @@ export interface VTPreparedFeature {
   origID?: number;
   /** The hash of the feature's layer and properties: neighbor pieces with the same one may be merged */
   prophash: string;
-  /** The feature's stable ID: the value of its ID field (or of `id`), if it has one */
+  /** The feature's stable ID: the value of its ID field (or of `id`), or a point's hash (`VTPrepareOptions.keyPoints`), if it has one */
   stableID?: string;
   /**
    * The feature's single-part pieces (a Multi* feature is split), without the ones wholly in the
@@ -124,6 +127,7 @@ function geometryExtent(geometry: GeoJSON.Geometry): Extent {
  * - Every property becomes a string, and the properties are sorted, so they can be hashed: the
  *   `prophash` (with the layer) decides which pieces may be merged.
  * - The ID field's value (or `id`'s) is kept as `stableID`, and `id` is left out of the properties.
+ *   A point without one can be given a hash of its contents instead (`keyPoints`).
  * - Multi* features are split into their parts, and a part wholly in the tile's buffer is left out:
  *   it's a copy of what the neighbor tile holds. (`decodeMVT` leaves out such a feature, but not
  *   the parts of a Multi* feature.)
@@ -154,7 +158,7 @@ export function prepareVTFeatures(results: MVTFeatureResult[], tileXYZ: [number,
       properties[k] = String(feature.properties![k]);
     }
     const prophash = utilHashcode(`${layerID}:${JSON.stringify(properties)}`).toString();
-    const stableID = properties[idField];
+    let stableID: string | undefined = properties[idField];
     delete properties.id;   // (kept as `stableID`, so it doesn't become a tag)
     if (cleanLeavesOut(leaveOut, properties)) {
       prepared.push({ layerID: layerID, origID: origID, prophash: prophash, stableID: stableID, parts: [], bboxes: [], excluded: properties });
@@ -177,6 +181,11 @@ export function prepareVTFeatures(results: MVTFeatureResult[], tileXYZ: [number,
       bboxes.push([extent.min[0], extent.min[1], extent.max[0], extent.max[1]]);
     }
     if (!parts.length) continue;
+
+    if (options.keyPoints && !stableID && type === 'Point') {
+      const coords = parts.map(part => (part.geometry as GeoJSON.Point).coordinates);
+      stableID = utilHash53(JSON.stringify([layerID, properties, coords]));
+    }
 
     prepared.push({ layerID: layerID, origID: origID, prophash: prophash, stableID: stableID, parts: parts, bboxes: bboxes });
   }

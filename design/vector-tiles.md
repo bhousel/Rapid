@@ -82,6 +82,13 @@ pieces (`_assemble`). The result depends only on which tiles are loaded, not on 
 - The local ID is the stable ID, or `${stableID}:${part}` for a feature that's in several parts, in
   order of their extents. Parts that a later tile joins are removed (`assembled`).
 
+**Points without an ID** (Dec 22). A dataset from an asset file can be a PMTiles archive (`serviceID:
+'vectortile'`, `registerDataset`). NAD+, the first one, holds address points with no ID. A point
+is whole in its tile, so the worker gives it a stable ID: a hash of its layer, properties and place
+(`VTSourceOptions.keyPoints`). It's the same on every load, until the source changes the point. Lines
+and areas without an ID get none, since their pieces differ by tile. The dataset then has one cache,
+as Overture's do. (One archive can't be two datasets, or a dataset and custom data: a source is found by its URL.)
+
 **Knowing when a feature is complete** (Dec 10, step 4). Each tile's pieces note the neighbor tiles
 across the edges they reach (`reaches`), where the feature may go on. Reaching an edge counts, within
 half a cell of the tile's grid, because a source whose tiles have no buffer cuts features exactly at

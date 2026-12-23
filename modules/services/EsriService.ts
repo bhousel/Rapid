@@ -770,7 +770,9 @@ export class EsriService extends AbstractSystem {
     if (!parts.length) return [];
 
     // Try to pick a stable identifier for the feature
-    const objectID = properties[layer.objectIdField] ?? properties.OBJECTID ?? properties.FID ?? properties.id;
+    // (`feature.id` is the object ID too, outside of `properties`. It's needed when the server lists its field
+    // as `OBJECTID`, but sends the property as `objectid`: then none of the names before it are found.)
+    const objectID = properties[layer.objectIdField] ?? properties.OBJECTID ?? properties.FID ?? properties.id ?? feature.id;
     if (objectID === null || objectID === undefined) return [];
     const objectIDString = String(objectID);
 

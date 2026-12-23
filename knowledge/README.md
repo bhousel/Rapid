@@ -24,7 +24,7 @@ Read the ones for the area you're working in.
 `backlog/` was split by topic (Dec 2026), when it passed 40 KB: `conflation.md` (third-party
 data, Dataset Settings, matching and joining), `rendering.md` (the renderer, styles, frames),
 `architecture.md` (systems, startup, workers, validators), `editing.md` (editing and the UI),
-`testing.md` and `follow-ups.md` (small items, and what the pre.4 release check left).
+`testing.md`, `datasets.md` (public domain datasets for the catalog) and `follow-ups.md` (small items, and what the pre.4 release check left).
 
 `decisions/` was split by topic too (Nov 2026): `rendering.md` (the scene, batches, shaders, frame
 pacing, styles, textures), `data.md` (graphs, spatial indexes, actions, settings, the url),

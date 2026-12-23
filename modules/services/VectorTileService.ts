@@ -9,6 +9,7 @@ import { vectorTileServiceListeners } from './VectorTileService.worker.ts';
 
 import type { Context } from '../Context.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
+import type { RapidDataset } from '../lib/RapidDataset.ts';
 import type { Tile, Vec2 } from '@rapid-sdk/math';
 import type { VTPreparedFeature, VTPrepareOptions } from './VectorTileService.worker.ts';
 
@@ -104,6 +105,12 @@ interface VTWantedTile {
 export interface VTSourceOptions {
   /** The property that holds each feature's stable ID, the same in every tile (a dataset's `idField`) */
   idField?: string;
+  /**
+   * Whether a point without a stable ID is given one, a hash of its contents (as a file's features
+   * are, see `featureKey`). A point is whole in its tile, so it's the same on every load, until the
+   * source changes the point. (Lines and areas come in pieces, so theirs would change with the tiles.)
+   */
+  keyPoints?: boolean;
   /** The highest zoom the source has tiles for (a PMTiles archive's header says, if this isn't given) */
   topZoom?: number;
   /**
@@ -129,6 +136,8 @@ export interface VTSource {
   /** The property that holds each feature's stable ID, if the source has one (see `VTSourceOptions`).
    *  Features are then assembled from their pieces by it, and named by it. */
   idField?: string;
+  /** Whether a point without a stable ID is given a hash of its contents as one (see `VTSourceOptions`) */
+  keyPoints: boolean;
   /** The highest zoom the source has tiles for, if it's known (see `VTSourceOptions`) */
   topZoom?: number;
   /** Conditions that leave features out, in CEL (see `VTSourceOptions`) */
@@ -181,6 +190,8 @@ export class VectorTileService extends AbstractSystem {
 
   /** Map of URL templates to their VTSource objects */
   protected _sources: Map<string, VTSource>;
+  /** The datasets that `registerDataset` added, whose tiles are at their `sourceUrl` */
+  protected _datasets: Map<DatasetID, RapidDataset>;
   /**
    * `true`: a dataset of this service can leave features out, by its Clean settings'
    * conditions (`VTSourceOptions.leaveOut`). Its other Clean settings don't apply to tiles.
@@ -206,7 +217,20 @@ export class VectorTileService extends AbstractSystem {
 
     // Sources are identified by their URL template..
     this._sources = new Map<string, VTSource>();
+    this._datasets = new Map<DatasetID, RapidDataset>();
+  }
 
+
+  /**
+   * Adds a dataset whose data is a PMTiles archive, at its `sourceUrl`: an asset file's, with
+   * `serviceID: 'vectortile'`. `RapidSystem` calls this for each one on the menu. Its tiles are then
+   * loaded and its data read by its datasetID (`loadTiles`, `getData`).
+   * Without an `idField`, only its points can be told apart after a reload (see `VTSourceOptions.keyPoints`).
+   * @param dataset - The dataset (nothing happens if it's another service's, like one of Overture's)
+   */
+  public registerDataset(dataset: RapidDataset): void {
+    if (dataset.serviceID !== 'vectortile' || !dataset.sourceUrl) return;
+    this._datasets.set(dataset.id, dataset);
   }
 
 
@@ -286,12 +310,12 @@ export class VectorTileService extends AbstractSystem {
 
   /**
    * Get already loaded data that appears in the current map view
-   * @param  template - template to get data for
+   * @param  template - template to get data for, or the datasetID of a registered dataset
    * @param extent - The part of the world to look in, in world coordinates (by default the view)
    * @return Array of data
    */
   public getData(template: string, extent?: Extent): GeoJSONData[] {
-    const source = this._sources.get(template);
+    const source = this._sources.get(this._datasets.get(template)?.sourceUrl ?? template);
     if (!source) return [];
 
     const spatial = this.context.systems.spatial!;
@@ -338,11 +362,23 @@ export class VectorTileService extends AbstractSystem {
 
   /**
    * Schedule any data requests needed to cover the current map view
-   * @param  template - template to load tiles for
+   * @param  template - template to load tiles for, or the datasetID of a registered dataset
    * @param  datasetID - optional datasetID to identify this source by
    * @param  options - what's known about the source, if anything (used when it's first seen)
    */
   public loadTiles(template: string, datasetID?: DatasetID, options: VTSourceOptions = {}): void {
+    const dataset = this._datasets.get(template);
+    if (dataset) {
+      template = dataset.sourceUrl;
+      datasetID = dataset.id;
+      options = {
+        idField: dataset.idField,
+        keyPoints: !dataset.idField,
+        leaveOut: dataset.clean.leaveOut,
+        cutByStretch: dataset.clean.cutByStretch
+      };
+    }
+
     this._getSourceAsync(template, datasetID, options)
       .then(source => {
         const context = this.context;
@@ -412,6 +448,7 @@ export class VectorTileService extends AbstractSystem {
         id:                datasetID ?? utilHashcode(template).toString(),
         datasetID:         datasetID,
         idField:           options.idField,
+        keyPoints:         options.keyPoints ?? false,
         topZoom:           options.topZoom,
         leaveOut:          [...leaveOut],
         leaveOutTables:    [...new Set<TableID>(leaveOut.flatMap(text => new Expression(text, { environment: Expression.environment({}) }).tables))],
@@ -498,13 +535,14 @@ export class VectorTileService extends AbstractSystem {
 
   /**
    * Whether a source keeps its data in one cache, named by the source's ID: it has stable IDs, and
-   * its top zoom is known, so only that zoom is loaded. Only then is its data whole and named the same
+   * its top zoom is known, so only that zoom is loaded. (Points can be given stable IDs, see
+   * `VTSourceOptions.keyPoints`.) Only then is its data whole and named the same
    * way on every load, which a dataset needs, to accept from it (see `design/vector-tiles.md`).
    * @param  source - the vector tile source
    * @return `true` if it has one cache
    */
   protected _hasOneCache(source: VTSource): boolean {
-    return !!source.idField && source.topZoom !== undefined;
+    return (!!source.idField || source.keyPoints) && source.topZoom !== undefined;
   }
 
 
@@ -693,7 +731,7 @@ export class VectorTileService extends AbstractSystem {
     if (network.isInflight(requestID)) return;
 
     const [x, y, z] = tile.xyz;
-    const prepare: VTPrepareOptions = { idField: source.idField, skipLayers: this._skipLayers(source), leaveOut: source.leaveOut };
+    const prepare: VTPrepareOptions = { idField: source.idField, keyPoints: source.keyPoints, skipLayers: this._skipLayers(source), leaveOut: source.leaveOut };
     if (source.leaveOut.length) {
       // What the conditions can read: the schema's lists, and the lookup tables they name
       if (schema) prepare.lists = schema.lists;
@@ -790,7 +828,7 @@ export class VectorTileService extends AbstractSystem {
       // in z14 tiles). The pieces cut by tile edges share it, so it can't be the local ID until they're
       // merged on it (see `design/data-ids.md`).
       // For a source with stable IDs, the feature's pieces are kept by that ID, and assembled below.
-      const assembleID = source.idField ? stableID : undefined;
+      const assembleID = (source.idField || source.keyPoints) ? stableID : undefined;
       let pieces: VTPieces | undefined;
       if (assembleID) {
         pieces = tilePieces.get(assembleID);

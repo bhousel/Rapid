@@ -10,7 +10,7 @@
       "type": "string"
     },
     "serviceID": {
-      "description": "The service that provides this dataset's data (e.g. 'mapwithai', 'esri', 'overture'). Omit it for a dataset that Rapid loads from its sourceUrl.",
+      "description": "The service that provides this dataset's data (e.g. 'mapwithai', 'esri', 'overture', 'vectortile'). Omit it for a dataset that Rapid loads from its sourceUrl.",
       "type": "string"
     },
     "spatialID": {
@@ -61,7 +61,7 @@
       "maxItems": 2
     },
     "sourceUrl": {
-      "description": "URL for the data: a file (currently .geojson, .json, .gpx, or .kml), or with serviceID 'esri', a public ArcGIS server (.../FeatureServer or .../MapServer).",
+      "description": "URL for the data: a file (currently .geojson, .json, .gpx, or .kml), or with serviceID 'esri', a public ArcGIS server (.../FeatureServer or .../MapServer), or with serviceID 'vectortile', a .pmtiles archive of vector tiles.",
       "type": "string"
     },
     "sourceLayers": {

@@ -1407,6 +1407,42 @@ describe('VectorTileService', () => {
     });
   });
 
+  describe('registerDataset', () => {
+    const URL = 'https://example.com/addresses.pmtiles';
+
+    it('loads and reads a registered dataset by its datasetID', () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'my-addresses', serviceID: 'vectortile', sourceUrl: URL, clean: { leaveOut: ['source.x == "1"'] } });
+      _service.registerDataset(ds);
+
+      const calls = [];
+      _service._getSourceAsync = (...args) => {
+        calls.push(args);
+        return new Promise(() => {});
+      };
+      _service.loadTiles('my-addresses');
+      assert.deepEqual(calls, [[URL, 'my-addresses', { idField: undefined, keyPoints: true, leaveOut: ['source.x == "1"'], cutByStretch: false }]]);
+      assert.deepEqual(_service.getData('my-addresses'), [], 'nothing loaded yet');
+    });
+
+    it('uses the dataset\'s ID field, if it has one', () => {
+      _service.registerDataset(new Rapid.RapidDataset(context, { id: 'my-trees', serviceID: 'vectortile', sourceUrl: URL, idField: 'tree_id' }));
+      const calls = [];
+      _service._getSourceAsync = (...args) => {
+        calls.push(args[2]);
+        return new Promise(() => {});
+      };
+      _service.loadTiles('my-trees');
+      assert.strictEqual(calls[0].idField, 'tree_id');
+      assert.isFalse(calls[0].keyPoints);
+    });
+
+    it('leaves another service\'s dataset alone', () => {
+      _service.registerDataset(new Rapid.RapidDataset(context, { id: 'overture-places', serviceID: 'overture', sourceUrl: URL }));
+      assert.strictEqual(_service._datasets.size, 0);
+    });
+  });
+
+
   describe('one cache for a source with stable IDs and a top zoom', () => {
     const GERS = '08b2a100d2c8dfff0200c5a9a3ad0e4f';
 
@@ -1432,6 +1468,37 @@ describe('VectorTileService', () => {
       assert.lengthOf(spatial.getAllItems(`my-dataset.z${z}`), 0, 'no cache for the zoom');
       assert.isTrue(_service.holdsData(TEMPLATE, 'my-dataset'));
       assert.deepEqual(_service.getData(TEMPLATE).map(d => d.id), [GERS]);
+    });
+
+    it('gives points without an ID one made from their contents, the same on every load', async () => {
+      const { TL, z } = getGrid();
+      const w = TL.wgs84Extent.min[0];
+      const n = TL.wgs84Extent.max[1];
+      const size = TL.wgs84Extent.max[0] - w;
+      const at = (x, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: [w + size * x, n - size * 0.3] } });
+      const address = { 'addr:housenumber': '12', 'addr:street': 'Main Street' };
+      const points = [at(0.2, address), at(0.4, address), at(0.4, { ...address, 'addr:unit': 'B' })];
+
+      const load = async features => {
+        await _service.resetAsync();
+        _source = await _service._getSourceAsync(TEMPLATE, 'my-addresses', { keyPoints: true, topZoom: z });
+        const results = features.map(feature => ({ layerID: 'addresses', feature: structuredClone(feature) }));
+        _service._processVTResults(_source, TL, prepareVTFeatures(results, TL.xyz, { keyPoints: true }));
+        return context.systems.spatial.getAllItems('my-addresses').map(d => d.dataID).sort();
+      };
+
+      const first = await load(points);
+      assert.lengthOf(new Set(first), 3, 'one for each: the place and the tags both count');
+      assert.isTrue(first.every(dataID => !dataID.includes('geojson-')));
+      assert.deepEqual(await load([...points].reverse()), first, 'the same IDs, in any order');
+    });
+
+    it('gives lines without an ID none, even if points are given one', () => {
+      const { TL } = getGrid();
+      const [w, s] = TL.wgs84Extent.min;
+      const prepared = prepareVTFeatures([{ layerID: 'roads', feature: line([[w, s], TL.wgs84Extent.center()], { highway: 'path' }) }], TL.xyz, { keyPoints: true });
+      assert.lengthOf(prepared, 1);
+      assert.isUndefined(prepared[0].stableID);
     });
 
     it('keeps a cache for each zoom when the top zoom isn\'t known', async () => {

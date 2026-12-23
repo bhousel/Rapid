@@ -1,7 +1,7 @@
 import { cleanLeavesOut, cleanSettings, cleanStretchFields } from '../geo/clean.ts';
 import { Expression } from '../lib/Expression.ts';
 import { uiIcon } from './icon.ts';
-import { rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
+import { rapidProviderName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidTransformRuleEditor } from './UiRapidTransformRuleEditor.ts';
 import { utilNoAuto } from '../util/index.ts';
 
@@ -142,7 +142,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
     const prefix = 'rapid_dataset_settings.clean';  // prefix for text strings
     if (ds?.custom) return l10n.t(`${prefix}.locked_server`);
-    return l10n.t(`${prefix}.locked`, { name: rapidServiceName(context, ds?.serviceID ?? '') });
+    return l10n.t(`${prefix}.locked`, { name: ds ? rapidProviderName(context, ds) : '' });
   }
 
 

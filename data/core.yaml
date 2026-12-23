@@ -1315,6 +1315,18 @@ en:
       tomtom_roads:
         label: TomTom Roads
         description: "Road network data sourced from TomTom, available through the Overture Maps Foundation."
+    nad_plus:
+      label: NAD+ Addresses
+      description: "Address points in the United States from the National Address Database and some local governments, tidied for OpenStreetMap by watmildon."
+    nhd_streams:
+      label: NHD Streams and Canals
+      description: "Rivers, streams, canals and pipelines in the United States, from the U.S. Geological Survey's National Hydrography Dataset. It's no longer updated, and its accuracy varies, so check each one against imagery."
+    nhd_waterbodies:
+      label: NHD Lakes and Wetlands
+      description: "Lakes, ponds, reservoirs, wetlands and wide rivers in the United States, from the U.S. Geological Survey's National Hydrography Dataset. It's no longer updated, and its accuracy varies, so check each one against imagery."
+    tiger_roads:
+      label: TIGER Roads
+      description: "Roads and trails in the United States, from the U.S. Census Bureau. Good for finding missing roads and names, but check their shapes against imagery."
 
   rapid_poweruser:
     beta: Beta Feature
@@ -1364,6 +1376,7 @@ en:
       preview: preview
       roads: roads
       trees: trees
+      water: water
 
   rapid_add_dataset:
     heading: Add Custom Dataset
@@ -1427,6 +1440,7 @@ en:
         file: From a file
         url: From a URL
         server: From an Esri server
+      vectortile: Vector tiles    # the Service ID of a dataset whose data is a PMTiles archive
       fields:
         serviceid:
           label: Service ID

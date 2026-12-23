@@ -53,7 +53,7 @@ The catalog is built in layers, each able to replace or delete what the earlier 
 | Layer | Defined by | Data loaded by | User can change | Saved in |
 |---|---|---|---|---|
 | 1. Services | `MapWithAIService`, `EsriService`, `OvertureService` (`getAvailableDatasets()`) | The service | Color, `conflated`, the conflation rules | `DatabaseSystem` `datasets` store (`changes`) |
-| 2. Asset files | `rapid_datasets` (empty), `datasets=`, or `RapidSystem.merge()` | The service if `serviceID` is set, otherwise Rapid, from `sourceUrl` | Color, `conflated`, the conflation rules | `DatabaseSystem` `datasets` store (`changes`) |
+| 2. Asset files | `rapid_datasets` (public domain datasets), `datasets=`, or `RapidSystem.merge()` | The service if `serviceID` is set, otherwise Rapid, from `sourceUrl` | Color, `conflated`, the conflation rules | `DatabaseSystem` `datasets` store (`changes`) |
 | 3. The user | `UiRapidAddDataset` (a dropped file, or the URL of a file or an ArcGIS server) | Rapid, from `sourceUrl` or `sourceFileID`, or `EsriService` for a server | Everything but where it comes from; can delete | `DatabaseSystem` `datasets` store |
 
 Asset files use the same format as imagery, styles and schema (`assetID`, `scopes[]`), with a
@@ -120,6 +120,31 @@ define a dataset on a server the same way.
 are already mapped, about 120 look new, and the rest run out of view.
 
 `assetID` records which asset file defined a dataset, if any.
+
+### The datasets that Rapid ships (Dec 22 2026)
+
+`data/rapid_datasets.json5` defines well-known datasets, so that users don't have to set them up
+(Bryan's idea). The first four are of the United States:
+
+| Dataset | Data loaded by | Its tags come from |
+|---|---|---|
+| TIGER Roads | `EsriService`, the Census Bureau's TIGERweb | `MTFCC`, and the parts of the name, by tables |
+| NHD Streams and Canals, NHD Lakes and Wetlands | `EsriService`, the US Geological Survey | `FCODE`, by the table on the OSM wiki |
+| NAD+ Addresses | `VectorTileService`, one PMTiles archive | They're OSM tags already |
+
+- **They're Rapid's, not the service's.** The settings screen says "provided by Rapid"
+  (`rapidProviderName`). The user can change the color and the match rules, but not the Transform.
+- **TIGER's names are written in full by code, not by abbreviation.** Every part of a name has a code
+  (`SUFTYP`), and the Census Bureau lists what each stands for. So `Ave` is Avenida or Avenue, and `St`
+  is never Saint, with no guessing. A type that has no abbreviation isn't in the table: the formula takes it as it is.
+- **NHD is two datasets**, since a dataset has one ID field and one mapping, and the fields of its
+  layers are written differently (`fcode`, `FCODE`).
+- **NAD+ has no IDs**, so its points are named by a hash of their contents ("Points without an ID"
+  in `vector-tiles.md`).
+- **NHD streams match within 20 m.** Of 98 streams that could be tested in four places (West
+  Virginia, Corvallis, the Catskills, Houma), 14 matched at 10 m, 26 at 20 m, and 29 at 30 m.
+- **NHD was retired in 2023**, and the OSM wiki says not to import it. Its description says to check it
+  against imagery. Its successor (3DHP) is on the same server, with other fields.
 
 ## Lifecycle
 
