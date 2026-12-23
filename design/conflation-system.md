@@ -765,8 +765,17 @@ already-mapped feature.
 
 **Short runs are absorbed.** A run that isn't matched, is shorter than the sample spacing, and sits next to a
 matched run is treated as matched. These are almost always misalignment at the ends of a match,
-such as a new sidewalk that overshoots the OSM one by a meter or two. And a gap that short is closed
-by the join of whatever continues from there.
+such as a new sidewalk that overshoots the OSM one by a meter or two.
+
+**A gap between two matched runs must be twice that long to be new** (Bryan, Dec 22 2026;
+`MIN_GAP_FACTOR`), so a line isn't cut in the middle for a short stretch. Two reasons:
+- *Every place in a shorter gap is within `sameDist` of where the line matched,* on one side or the
+  other. In image processing this is a "morphological closing": grow the matches by `sameDist`, and the
+  gaps that fill up weren't gaps. At an end of the line there's a match on one side only, so the same
+  reasoning gives one `sameDist` there, and that limit stays.
+- *A gap that long always has two samples or more.*
+
+It was measured on roads and sidewalks: see "A gap is twice as long as an end" in the log.
 
 The run is measured between its boundaries (found to 10 cm, see below), not between its samples:
 a 20 cm tail is absorbed, and 4.7 m of sidewalk past the end of an OSM way is offered (Nov 30 2026:
@@ -1557,7 +1566,8 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
 - **Lines come first.** Points and polygons follow the same pipeline later.
 - **Triage uses limits per sample, not thresholds on a score** (decided during Step 3, see [Scoring](#scoring)).
 - **Minimum run length.** A run that isn't matched, is shorter than the sample spacing, and sits next
-  to a matched run is treated as matched. Measured between its boundaries since Nov 30 2026.
+  to a matched run is treated as matched. Measured between its boundaries since Nov 30 2026. Between
+  two matched runs, the limit is twice the sample spacing (Dec 22 2026).
 - **No minimum line length; stubs are judged by distance only.** Short source lines are kept (some
   are real, like curb-ramp connectors), but a line under 1 m skips the angle test (Nov 30 2026: it
   was any line under `sameDist`).

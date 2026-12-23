@@ -33,6 +33,7 @@ the numbers, and what they say. Then change `conflation-system.md` to say what's
 | 13 | Buildings and addresses (Dec 3) |
 | 14 | The sharpen pass (Dec 5) |
 | 15 | No cut within reach of a line's end (Dec 7) |
+| 16 | A gap is twice as long as an end (Dec 22) |
 
 ## 1. The problem it started from (October 2026)
 
@@ -857,3 +858,29 @@ joins a junction of the way it was cut at") added a dog-leg back toward the junc
   builds), 3 lines that an earlier accept had eaten 0.5 to 2.7 m of now arrive whole (walk: 330 →
   331 whole; shuffled: 320 → 322). Every other number, and the issues afterward, are the same.
 
+## 16. A gap is twice as long as an end (Dec 22)
+
+TIGER's Lamar St in Winona, Mississippi, with roads matched at 20 m, was cut 29 m from its end. OSM has
+that street, but its last 24 m turn toward the junction, 42° off the TIGER line, and the rule allows 30°. The
+stretch that didn't match was 24.2 m long, over the limit of 20 m, with one sample in it. Accepting the
+piece would have added a second road beside the one that's there.
+
+Bryan's idea: a stretch should have room for two samples before a line is cut for it, so twice
+`sameDist`. Tried on TIGER roads at 10 m and at 20 m (Winona MS, DeKalb IL, Spencer WV, Albany OR: 299
+lines), and on 799 ODOT sidewalks around Albany at 4 m. These are the stretches that would no
+longer be offered. "Far" ones have a place farther than `sameDist` from any OSM road (or path), in any
+direction:
+
+| | No longer offered | Far |
+|---|---|---|
+| Between two matched runs | 4 | 1, by 0.3 m |
+| At an end of a line | 37 | 28 |
+
+The ends are mostly roads and sidewalks that go on past where OSM's stop, which is what the user is looking for. So
+the limit is twice as long between two matched runs, and the same as before at an end.
+
+Also tried, for Lamar St: allowing twice the angle in a gap, for the ways that matched on either side of
+it. It fixed that line and changed no other. The limit does the same with less.
+
+The accept chain (the 350 new sidewalks nearest the middle of that view of Albany, at 4 m) gave the same
+numbers before and after, in both orders. It hasn't been run on roads.

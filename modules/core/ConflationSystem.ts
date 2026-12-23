@@ -49,6 +49,11 @@ const ADDRESS_METERS = 50;
 const BENDY_ANGLE_FACTOR = 2;
 /** Lines are sampled at least this far apart (meters), so a `sameDist` of 0 still gives a usable spacing. */
 const MIN_SAMPLE_METERS = 1;
+/**
+ * A stretch that didn't match, between two that did, is new if it's at least this many sample spacings
+ * long. In a shorter one, no place is farther than `sameDist` from where the line matched.
+ */
+const MIN_GAP_FACTOR = 2;
 /** Where the status changes along a line, the boundary between runs is found to within this distance (meters). */
 const BOUNDARY_METERS = 0.1;
 /**
@@ -3045,11 +3050,12 @@ export class ConflationSystem extends AbstractSystem {
   /**
    * Groups consecutive samples with the same status into ranges.
    * A stretch shorter than `minLength` that isn't already mapped, next to an already-mapped one,
-   * is treated as already mapped. These are usually misalignment noise at the ends of a match,
-   * and a gap that short is closed by the join of whatever continues from it.
+   * is treated as already mapped. These are usually misalignment noise at the ends of a match.
+   * So is a gap, with an already-mapped stretch on both sides of it, that's shorter than
+   * `MIN_GAP_FACTOR` times that: the line isn't cut for it.
    * @param sampleMatches - Triage for each sample
    * @param lengthOf - Returns the length of a range's stretch of the line, in meters
-   * @param minLength - Minimum length of a stretch that isn't already mapped, in meters
+   * @param minLength - Minimum length of a stretch that isn't already mapped, at an end of the line, in meters
    * @return The ranges, in order
    */
   protected _lineRanges(
@@ -3078,10 +3084,12 @@ export class ConflationSystem extends AbstractSystem {
     for (let r = 0; r < ranges.length; r++) {
       const range = ranges[r];
       if (range.status === 'matched') continue;
-      const hasMatchedNeighbor = ranges[r - 1]?.status === 'matched' || ranges[r + 1]?.status === 'matched';
-      if (!hasMatchedNeighbor) continue;
+      const isMatchedBefore = ranges[r - 1]?.status === 'matched';
+      const isMatchedAfter = ranges[r + 1]?.status === 'matched';
+      if (!isMatchedBefore && !isMatchedAfter) continue;
 
-      if (lengthOf(range) < minLength) {
+      const isGap = isMatchedBefore && isMatchedAfter;
+      if (lengthOf(range) < (isGap ? MIN_GAP_FACTOR * minLength : minLength)) {
         for (let i = range.start; i <= range.end; i++) absorbed.add(i);
       }
     }

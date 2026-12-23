@@ -963,6 +963,37 @@ describe('ConflationSystem', () => {
       assert.isTrue(short.samples.at(-1).absorbed);
     });
 
+    it('a gap between two matches is new only from twice sameDist', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [30, 0]], SIDEWALK);
+      osmWay(2, [[35, 0], [60, 0]], SIDEWALK);      // 5 m further on
+      osmWay(3, [[0, 50], [30, 50]], SIDEWALK);
+      osmWay(4, [[37, 50], [60, 50]], SIDEWALK);    // 7 m further on
+
+      // All of a 5 m gap is within 3 m of where the line matched, so the line isn't cut.
+      const short = conflation.getResult(ds, feature('a', [[0, 1], [60, 1]], SIDEWALK));
+      assert.strictEqual(short.status, 'matched');
+      assert.deepEqual(short.runs.map(r => r.status), ['matched']);
+      assert.isTrue(short.samples.some(sample => sample.absorbed));
+
+      const long = conflation.getResult(ds, feature('b', [[0, 51], [60, 51]], SIDEWALK));
+      assert.deepEqual(long.runs.map(r => r.status), ['matched', 'unmatched', 'matched']);
+    });
+
+    it('a road isn\'t cut where the OSM road turns to its junction', () => {
+      // Like Lamar St in Winona, Mississippi. For its last 24 m the OSM road is 42° off the TIGER road,
+      // which goes straight on over the cross street, and ends beside the road on the other side of it.
+      const ROAD = { highway: 'residential' };
+      enable([lineRule({ candidate: { geometry: 'line', props: [{ key: 'highway', value: 'residential' }] }, sameDist: 20 })]);
+      osmWay(1, [[0, 15], [130, 15], [147.7, -0.9]], ROAD);
+      osmWay(2, [[156, 8], [250, 8]], ROAD);
+
+      const result = conflation.getResult(ds, feature('a', [[0, 0], [160.7, 0]], ROAD));
+      assert.include(result.samples.map(sample => sample.status), 'unmatched');
+      assert.strictEqual(result.status, 'matched');
+      assert.isFalse(result.partial);
+    });
+
     it('a partial line has the share of its samples that are already mapped', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
