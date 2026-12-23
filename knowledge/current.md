@@ -36,6 +36,8 @@ data mapping's redesign, which Overture needed. Pushed, not merged; no pull requ
 - **Dec 22:** the catalog has datasets of Rapid's own: TIGER Roads, NHD (two) and NAD+ ("The datasets that
   Rapid ships" in `design/rapid-system.md`). PMTiles archives can be datasets, from an asset file only.
   More candidates are in `backlog/datasets.md`.
+- **Dec 23:** the Clean step works for data from ArcGIS servers, and `RapidDataset.managedBy` says which
+  datasets have locked parts ("What the user can change" in `design/rapid-system.md`).
 - **Open:** review the place category table (a first pass by Claude), access and oneway, street
   addresses, a limit on `matches()`. Roads load the OSM data along each whole road, and places
   rarely match ("What completing features costs" in `vector-tiles.md`).
@@ -68,8 +70,8 @@ done is in `completed.md` (December 2026). Measure a change to matching or joini
   ("Conflation: what JOSM users will ask for"). Known bugs: none.
 
 ## What an edit records (`EditSystem`)
-Design: [`design/edit-system.md`](../design/edit-system.md). Steps 2–5 done. Next: step 6 (edits that use
-external data on OSM features). PR #5's `EditSystem.dataVersion` fits here; not landed. Its author
+Design: [`design/edit-system.md`](../design/edit-system.md). Steps 2–5 done. Step 6 (edits that use
+external data on OSM features) is in `backlog/editing.md`. PR #5's `EditSystem.dataVersion` fits here; not landed. Its author
 is trying pre.4 against PR #5 first (Nov 30).
 
 ## Rendering

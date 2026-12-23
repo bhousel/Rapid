@@ -1337,7 +1337,7 @@ export class RapidSystem extends AbstractSystem {
         if (typeof changes.color === 'string')      ds.color = changes.color;
         if (typeof changes.conflated === 'boolean') ds.conflated = changes.conflated;
         if (changes.conflation)                     ds.conflation = conflationSettings(changes.conflation);   // (saved before a setting existed, it has none for it)
-        if (changes.clean)                          ds.clean = cleanSettings({ ...ds.clean, ...changes.clean });   // (what they leave out is the dataset's own)
+        if (changes.clean)                          ds.clean = cleanSettings({ ...ds.clean, ...changes.clean, cutByStretch: ds.clean.cutByStretch });   // (what they leave out is the dataset's own, and so is how lines are split)
       }
 
       if (!record.dataset) continue;   // not one of the user's own datasets

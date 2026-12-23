@@ -667,8 +667,8 @@ What it changes in Clean:
 - **Clean isn't locked for a service's data any more.** Today only data that Rapid loads itself is
   cleaned. Overture needs leaving out and cutting, so a vector tile source applies Clean too:
   leaving out in the worker, as each tile's features are prepared (every piece of a feature has its
-  properties), and cutting after assembly (above). Esri could follow, where `EsriService` makes its
-  features.
+  properties), and cutting after assembly (above). `EsriService` does it where it makes its features
+  (Dec 23).
 - **The three settings stay numbers** (`mergeMeters`, `minLineMeters`, `minAreaMeters`). They're
   the common case, and easier to set as numbers than as `length < 0.2`.
 - **Data IDs don't change** when a feature is left out. Cutting makes new ones, as above.

@@ -46,7 +46,8 @@ describe('UiRapidDatasetSettings', () => {
       categories: new Set(),
       excludedFeatures: [],
       getLabel: () => 'Test',
-      getDescription: () => ''
+      getDescription: () => '',
+      get managedBy() { return props.custom === false ? (props.assetID || props.serviceID || null) : null; }
     }, props);
   }
 
@@ -823,8 +824,39 @@ describe('UiRapidDatasetSettings', () => {
       }
     });
 
-    it('can\'t be set up for a dataset that a service provides', () => {
-      const Clean = step(Rapid.UiRapidDatasetClean, dataset({ custom: false, serviceID: 'esri' }));
+    it('only locks line splitting for a managed dataset whose service cleans its data', () => {
+      const services = context.services;
+      context.services = { esri: { canLeaveOut: true, canCleanShapes: true } };
+      try {
+        const isDisabled = sel => $container.select(sel).property('disabled');
+
+        for (const props of [{ serviceID: 'esri' }, { serviceID: 'esri', assetID: 'rapid_datasets' }, { assetID: 'rapid_datasets' }]) {
+          $container.selectAll('*').remove();
+          const Clean = step(Rapid.UiRapidDatasetClean, dataset({ custom: false, ...props }));
+          $container.call(Clean.render);
+          assert.isTrue(Clean.isAvailable);
+          assert.isFalse(Clean.isFromTiles);
+          assert.isTrue($container.select('.clean-locked').classed('hide'));
+          assert.isFalse(isDisabled('.row-merge input'));
+          assert.isFalse($container.select('.exclude-add').empty());
+          assert.isTrue(isDisabled('.split-row input'));
+          assert.isFalse($container.select('.split-locked').classed('hide'));
+        }
+
+        // the user's own dataset, on a server
+        $container.selectAll('*').remove();
+        const Mine = step(Rapid.UiRapidDatasetClean, dataset({ serviceID: 'esri' }));
+        $container.call(Mine.render);
+        assert.isFalse(isDisabled('.row-merge input'));
+        assert.isFalse(isDisabled('.split-row input'));
+        assert.isTrue($container.select('.split-locked').classed('hide'));
+      } finally {
+        context.services = services;
+      }
+    });
+
+    it('can\'t be set up for a dataset whose service can\'t clean its data', () => {
+      const Clean = step(Rapid.UiRapidDatasetClean, dataset({ custom: false, serviceID: 'mapwithai' }));
       $container.call(Clean.render);
 
       assert.isTrue(Clean.status().isOff);

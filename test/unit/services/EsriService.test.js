@@ -425,6 +425,60 @@ describe('EsriService', () => {
         assert.strictEqual(first.properties.source, 'survey');   // the data's own field stays as it is
       });
 
+      it('cleans features as they load, without changing their IDs, and keeps the excluded ones apart', async () => {
+        mockLayers([serverLayer(2)]);
+        _esri.registerDataset(dataset({
+          sourceLayers: [{ id: 2 }],
+          clean: { mergeMeters: 0.1, minLineMeters: 1, leaveOut: ['source.kind == "river"'], cutByStretch: true }
+        }));
+        const ds = _esri._datasets.get('user-roads');
+        await _esri._loadDatasetLayersAsync(ds);
+
+        const line = (properties, coordinates) => ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates } });
+        const stretches = [{ value: 'a', between: [0, 0.5] }, { value: 'b', between: [0.5, 1] }];
+        _esri._gotTile(ds, ds.layers[0], { type: 'FeatureCollection', features: [
+          line({ OID: 'jog' }, [[0, 0], [0.0000001, 0], [0.001, 0]]),    // two points 1 cm apart
+          line({ OID: 'tiny' }, [[0, 0], [0.000001, 0]]),                // 11 cm long
+          line({ OID: 'river', kind: 'river' }, [[0, 0], [0.001, 0]]),
+          line({ OID: 'split', surface: stretches }, [[0, 0], [0.001, 0]])
+        ].map((feature, i) => ({ ...feature, id: i + 1 })) });
+
+        const data = _esri.context.systems.spatial.getAllItems('user-roads');
+        assert.sameMembers(data.map(d => d.dataID), ['user-roads:2-jog', 'user-roads:2-split@0-0.5', 'user-roads:2-split@0.5-1']);
+        assert.lengthOf(data.find(d => d.dataID === 'user-roads:2-jog').asGeoJSON().geometry.coordinates, 2);
+
+        const excluded = _esri.excludedFeatures('user-roads');
+        assert.deepEqual(excluded.map(d => d.dataID), ['user-roads:2-river']);
+        assert.strictEqual(excluded[0].properties.kind, 'river');
+        assert.deepEqual(_esri.excludedFeatures('missing'), []);
+      });
+
+      it('forgets the loaded data when the dataset is cleaned otherwise, to load it again', async () => {
+        const ctx = _esri.context;
+        mockLayers([serverLayer(2)]);
+        fetchMock.route(/\/2\/query/, { features: [road({ OBJECTID: 1, OID: 'a' }), road({ OBJECTID: 2, OID: 'b' })] });
+        const settings = dataset({ sourceLayers: [{ id: 2 }] });
+        ctx.systems.rapid = { catalog: new Map([['user-roads', settings]]) };
+        try {
+          _esri.registerDataset(settings);
+          const loaded = () => ctx.systems.spatial.getAllItems('user-roads').map(d => d.dataID).sort();
+          assert.strictEqual(await _esri.loadSampleAsync('user-roads'), 2);
+          assert.strictEqual(await _esri.loadSampleAsync('user-roads'), 0);   // (it has them)
+
+          settings.clean = Rapid.cleanSettings({ ...settings.clean, leaveOut: ['source.OID == "a"'] });
+          assert.strictEqual(await _esri.loadSampleAsync('user-roads'), 1);
+          assert.deepEqual(loaded(), ['user-roads:2-b']);
+          assert.lengthOf(_esri.excludedFeatures('user-roads'), 1);
+
+          settings.clean = Rapid.cleanSettings({ ...settings.clean, leaveOut: [] });
+          _esri._syncClean(_esri._datasets.get('user-roads'));
+          assert.isEmpty(loaded());
+          assert.isEmpty(_esri.excludedFeatures('user-roads'));
+        } finally {
+          delete ctx.systems.rapid;
+        }
+      });
+
       it('says that the box it asks for is in degrees, and asks for pages only if it can', async () => {
         mockLayers([serverLayer(2), serverLayer(8, { advancedQueryCapabilities: { supportsPagination: false } })]);
         _esri.registerDataset(dataset());

@@ -120,7 +120,7 @@
       "$ref": "#/definitions/conflation"
     },
     "clean": {
-      "description": "How the features are cleaned as they're loaded, before they're transformed. Only data that Rapid loads itself, from a file or a URL.",
+      "description": "How the features are cleaned as they're loaded, before they're transformed. Data from vector tiles only has features left out and lines cut, and MapWithAI's isn't cleaned.",
       "$ref": "#/definitions/clean"
     },
     "idField": {

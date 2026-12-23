@@ -502,8 +502,8 @@ export class UiRapidDatasetSettings extends EventEmitter {
     conflation?.invalidate(ds.id);   // match again with the new rules
 
     // Data is cleaned as it's loaded, so if that changed, load it again. (Its ids don't change:
-    // they're worked out before a feature is cleaned.) A vector tile source loads again by itself,
-    // when it sees that what it leaves out has changed (see `VTSourceOptions.leaveOut`).
+    // they're worked out before a feature is cleaned.) A service loads its data again by itself, when it
+    // sees that this has changed (see `VTSourceOptions.leaveOut`, and `EsriService.loadTiles`).
     const prevClean = ds.clean;
     let needsLoad = false;
     if (this.Clean.isAvailable) {
@@ -511,8 +511,8 @@ export class UiRapidDatasetSettings extends EventEmitter {
       needsLoad = !ds.serviceID && !cleanSettingsEqual(ds.clean, prevClean);
     }
 
-    // Custom datasets allow more things to be changed:
-    if (ds.custom) {
+    // The user's own datasets allow more things to be changed:
+    if (!ds.managedBy) {
       ds.label = detailsInfo.name || '';
       ds.description = detailsInfo.description || '';
       (ds as any)._label = detailsInfo.name!;                       // todo avoid this duplication

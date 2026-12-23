@@ -7,6 +7,10 @@ Designed in `design/multiselection.md` (proposed Oct 2026): a selection pane (th
 that slides to a command pane, like `UiInspector`; replace geometry first. It follows the data IDs work,
 which made any mix of data selectable. Bryan wants to land the current branch for testers first.
 
+## Edits that touch both OSM and external data
+Step 6 of the rollout in `design/edit-system.md`: edits that copy from external data onto OSM features, and
+undoing what they do to both as one edit. Not started. Bryan likes it, and put it in the backlog (Dec 23).
+
 ## Remappable keyboard shortcuts (KeyboardSystem phases 2 & 3)
 Phase 1 (the `KeyboardSystem` conversion + command scaffolding) is done — see
 [`design/keyboard-system.md`](../design/keyboard-system.md) and

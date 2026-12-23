@@ -1,4 +1,5 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
+import { cleanConditions, cleanCutByStretch, cleanLeavesOut, cleanPieceID, cleanSettings, cleanSettingsEqual, geoCleanFeature } from '../geo/clean.ts';
 import { conflationSettings, matchRulesFor } from '../core/ConflationSystem.ts';
 import { Extent, Tiler } from '@rapid-sdk/math';
 import { GeoJSONData } from '../data/index.ts';
@@ -8,6 +9,7 @@ import { geojsonSingleFeatures } from '../util/util.ts';
 import { utilHtmlToText } from '../util/string.ts';
 import { utilQsString } from '@rapid-sdk/util';
 
+import type { CleanSettings } from '../geo/clean.ts';
 import type { ConflationRule } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
@@ -156,6 +158,10 @@ interface EsriDataset {
   layerIDs: Set<number> | null;
   /** The field that identifies features, or null for the layer's `objectIdField` */
   idField: string | null;
+  /** How its features are cleaned: a copy of the settings that the loaded data was cleaned with (see `_syncClean`) */
+  clean: CleanSettings;
+  /** The features that the exclude rules excluded, without their shapes (see `excludedFeatures`) */
+  excluded: GeoJSONData[];
   /** `true` if `registerDataset` added it, rather than the ArcGIS group */
   isRegistered: boolean;
   /** Inflight promise for loading layer schema info */
@@ -236,6 +242,11 @@ interface EsriField {
  */
 export class EsriService extends AbstractSystem {
 
+  /** The Clean step can exclude features of this service's datasets by rules (see `UiRapidDatasetClean`) */
+  public readonly canLeaveOut: boolean;
+  /** The Clean step can merge points, and exclude small lines and areas */
+  public readonly canCleanShapes: boolean;
+
   /** Tiler instance configured for the Esri tile zoom level */
   protected _tiler: Tiler;
   /** Map of all known Esri datasets, keyed by DatasetID */
@@ -250,6 +261,8 @@ export class EsriService extends AbstractSystem {
   public constructor(context: Context) {
     super(context);
     this.id = 'esri';
+    this.canLeaveOut = true;
+    this.canCleanShapes = true;
     this.requiredDependencies = new Set<SystemID>(['network', 'spatial']);
     this.optionalDependencies = new Set<SystemID>(['gfx', 'locations']);
 
@@ -288,21 +301,11 @@ export class EsriService extends AbstractSystem {
    */
   public resetAsync(): Promise<void> {
     const network = this.context.systems.network!;
-    const spatial = this.context.systems.spatial!;
 
     network.clearMatching(id => id.startsWith('esri-'));
 
     for (const ds of this._datasets.values()) {
-      spatial.clearCache(ds.spatialID);
-      ds.lastv = null;
-
-      // clear layer caches
-      for (const layer of ds.layers || []) {
-        const cache = layer._cache;
-        cache.seenIDs.clear();
-        cache.usedKeys.clear();
-        cache.nextPage.clear();
-      }
+      this._clearData(ds);
     }
 
     return Promise.resolve();
@@ -479,6 +482,8 @@ export class EsriService extends AbstractSystem {
       layers: null,
       layerIDs: layerIDs.length ? new Set<number>(layerIDs) : null,
       idField: dataset.idField ?? null,
+      clean: cleanSettings(dataset.clean),
+      excluded: [],
       isRegistered: true,
       _layersPromise: null,
       _layersRetryAt: 0
@@ -526,6 +531,7 @@ export class EsriService extends AbstractSystem {
       })
       .then(samples => {
         if (!this._isCurrent(ds)) return 0;   // removed while this was loading
+        this._syncClean(ds);
         return samples.reduce((sum, geojson, i) => sum + this._gotTile(ds, ds.layers![i], geojson), 0);
       });
   }
@@ -599,6 +605,18 @@ export class EsriService extends AbstractSystem {
 
 
   /**
+   * Returns the features of a dataset that its exclude rules excluded as they loaded, with their
+   * properties but not their shapes. The Clean step tries its rules on them too (see
+   * `RapidDataset.excludedFeatures`).
+   * @param datasetID - The dataset
+   * @return The features, in the order they were loaded
+   */
+  public excludedFeatures(datasetID: DatasetID): GeoJSONData[] {
+    return this._datasets.get(datasetID)?.excluded ?? [];
+  }
+
+
+  /**
    * This returns the string to use for the changeset `data_used` tag.
    * For Rapid#1309 we need to change the "data used" string from
    * 'Google Buildings for <Country>' to 'Google Open Buildings'.
@@ -617,6 +635,7 @@ export class EsriService extends AbstractSystem {
 
   /**
    * Schedule any data requests needed to cover the current map view.
+   * If the user has changed how the dataset is cleaned, its data is loaded again.
    * @param datasetID - datasetID to load tiles for
    * @throws Will throw if the datasetID is not found
    */
@@ -647,6 +666,8 @@ export class EsriService extends AbstractSystem {
     const context = this.context;
     const network = context.systems.network!;
     const viewport = context.viewport;
+
+    this._syncClean(ds);
 
     if (ds.lastv === viewport.v) return;  // exit early if the view is unchanged
     ds.lastv = viewport.v;
@@ -737,11 +758,14 @@ export class EsriService extends AbstractSystem {
    * @return How many features were new
    */
   protected _gotTile(ds: EsriDataset, layer: EsriLayer, geojson: GeoJSON.FeatureCollection): number {
-    const spatial = this.context.systems.spatial!;
+    const context = this.context;
+    const rapid = context.systems.rapid;   // (not in every test)
+    const spatial = context.systems.spatial!;
 
+    const leaveOut = cleanConditions(ds.clean.leaveOut, rapid?.environment);
     const results: GeoJSONData[] = [];
     for (const feature of geojson.features ?? []) {
-      results.push(...this._parseFeature(ds, layer, feature));
+      results.push(...this._parseFeature(ds, layer, feature, leaveOut));
     }
 
     if (results.length) {
@@ -757,12 +781,15 @@ export class EsriService extends AbstractSystem {
    * Its local ID is `${layer}-${key}`, since IDs are only unique within a layer. The key is the value
    * of the dataset's ID field if it has one, or else the object ID. A feature with several parts is
    * split, as a file's is, and each part adds its number to the ID (`${layer}-${key}:${part}`).
+   * It's cleaned as a file's is too, after it has its ID, so that changing how doesn't change the ID.
+   * One that the exclude rules exclude is kept in `ds.excluded`.
    * @param ds - the dataset we fetched
    * @param layer - the layer within the dataset we fetched
    * @param feature - the GeoJSON feature that we fetched
+   * @param leaveOut - the dataset's exclude rules, parsed
    * @return The data for that feature, one for each of its parts (none if we skipped it)
    */
-  protected _parseFeature(ds: EsriDataset, layer: EsriLayer, feature: GeoJSON.Feature): GeoJSONData[] {
+  protected _parseFeature(ds: EsriDataset, layer: EsriLayer, feature: GeoJSON.Feature, leaveOut: Expression[]): GeoJSONData[] {
     const context = this.context;
     const properties = feature.properties ?? {};
 
@@ -790,17 +817,29 @@ export class EsriService extends AbstractSystem {
     }
     const localID = `${layer.id}-${key}`.replace(/[:,]/g, '_');   // see `featureKey` in `RapidDataset`
 
-    return parts.map((part, i) => new GeoJSONData(context, {
-      id: parts.length > 1 ? `${localID}:${i}` : localID,
-      spatialID: ds.spatialID,
-      serviceID: 'esri',
-      datasetID: ds.id,
-      geojson: {
-        type: 'Feature',
-        geometry: part.geometry,
-        properties: parseTags(properties)
+    const isExcluded = leaveOut.length > 0 && cleanLeavesOut(leaveOut, parseTags(properties));
+    const results: GeoJSONData[] = [];
+    for (const [i, part] of parts.entries()) {
+      const partID = parts.length > 1 ? `${localID}:${i}` : localID;
+      const whole: GeoJSON.Feature = { type: 'Feature', geometry: part.geometry, properties: parseTags(properties) };
+      const pieces = ds.clean.cutByStretch ? cleanCutByStretch(whole) : [{ feature: whole, range: [0, 1] as Vec2 }];
+
+      for (const piece of pieces) {
+        const cleaned = geoCleanFeature(piece.feature, ds.clean);
+        if (!cleaned) continue;   // too small
+
+        const data = new GeoJSONData(context, {
+          id: cleanPieceID(partID, piece.range),
+          spatialID: ds.spatialID,
+          serviceID: 'esri',
+          datasetID: ds.id,
+          geojson: isExcluded ? { type: 'Feature', geometry: null, properties: cleaned.properties } : cleaned
+        }, true);   // (adopts the feature: nothing else holds the response)
+
+        (isExcluded ? ds.excluded : results).push(data);
       }
-    }, true));   // (adopts the feature: nothing else holds the response)
+    }
+    return results;
 
 
     /**
@@ -890,6 +929,8 @@ export class EsriService extends AbstractSystem {
     ds.layers = null;   // the schema info will live here
     ds.layerIDs = null;
     ds.idField = null;
+    ds.clean = cleanSettings();
+    ds.excluded = [];
     ds.isRegistered = false;
     ds._layersPromise = null;
     ds._layersRetryAt = 0;
@@ -968,6 +1009,46 @@ export class EsriService extends AbstractSystem {
 
       return ds._layersPromise;
     }
+  }
+
+
+  /**
+   * Forgets the data that was loaded for a dataset (not its requests).
+   * @param ds - The dataset
+   */
+  protected _clearData(ds: EsriDataset): void {
+    const spatial = this.context.systems.spatial!;
+
+    spatial.clearCache(ds.spatialID);
+    ds.lastv = null;
+    ds.excluded = [];
+
+    // clear layer caches
+    for (const layer of ds.layers || []) {
+      const cache = layer._cache;
+      cache.seenIDs.clear();
+      cache.usedKeys.clear();
+      cache.nextPage.clear();
+    }
+  }
+
+
+  /**
+   * Takes how a dataset is cleaned from its settings (`RapidDataset.clean`). If that has changed, the
+   * data that's loaded was cleaned otherwise, so it's forgotten, to be loaded again.
+   * @param ds - The dataset
+   */
+  protected _syncClean(ds: EsriDataset): void {
+    const context = this.context;
+    const network = context.systems.network!;
+    const rapid = context.systems.rapid;   // (not in every test)
+
+    const clean = rapid?.catalog.get(ds.id)?.clean;   // (a dataset that's being added isn't there yet)
+    if (!clean || cleanSettingsEqual(clean, ds.clean)) return;
+
+    ds.clean = cleanSettings(clean);
+    network.clearMatching(id => id.startsWith(`esri-${ds.id}-`));
+    this._clearData(ds);
   }
 
 

@@ -133,6 +133,15 @@ describe('RapidDataset', () => {
       assert.strictEqual(ds.conflation.rules[0].sameDist, 5);   // a copy
     });
 
+    it('says what manages the dataset, if it isn\'t the user', () => {
+      const managedBy = props => new Rapid.RapidDataset(context, { id: 'test', ...props }).managedBy;
+      assert.strictEqual(managedBy({ serviceID: 'esri' }), 'esri');
+      assert.strictEqual(managedBy({ assetID: 'rapid_datasets', serviceID: 'esri' }), 'rapid_datasets');
+      assert.strictEqual(managedBy({ assetID: 'rapid_datasets' }), 'rapid_datasets');
+      assert.isNull(managedBy({ custom: true }));
+      assert.isNull(managedBy({ custom: true, serviceID: 'esri' }));   // the user's own server
+    });
+
     it('includes the clean settings, and a definition that leaves them out gets the defaults', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'clean-test', clean: { minLineMeters: 0.5 } });
       assert.deepEqual(ds.clean, { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: [], cutByStretch: false });

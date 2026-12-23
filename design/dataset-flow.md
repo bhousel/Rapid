@@ -75,8 +75,7 @@ exception: that's found when it's accepted, by the validator that would report t
 
 **Not every dataset takes every box.** Match works on features that are `GeoJSONData`, which is
 how files and Esri's datasets load. The MapWithAI datasets arrive as OSM entities in a graph of
-their own, already matched on a server, and go from Load straight to Filter. Clean only works on
-data that Rapid loads itself, from a file or a URL: a service's data isn't cleaned. Lines, polygons
+their own, already matched on a server, and go from Load straight to Filter. Lines, polygons
 (buildings) and points (addresses, things of a kind) are matched. Only lines are joined: a polygon
 or a point is new or already mapped as a whole.
 
@@ -279,7 +278,10 @@ Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`)
   the total is what loads without the rules. A vector tile service keeps one for each feature of
   its loaded tiles, from the worker, which sends a feature it leaves out with its properties only.
   Environment shows them after the loaded ones.
-- **Data that Rapid loads itself is cleaned, and a vector tile service's leaves features out.** A
+- **Data that Rapid loads itself is cleaned, and so is an ArcGIS server's** (Dec 23 2026), where
+  `EsriService` makes each feature's `GeoJSONData`. When the settings change, it forgets the
+  dataset's data and loads it again (`_syncClean`).
+- **A vector tile service's only leaves features out.** A
   vector tile service (Overture) can't merge points or measure sizes, since its tiles cut the shapes
   up, but it leaves out features by the conditions in the worker that prepares each tile's features:
   every piece of a feature has all of its properties. When the conditions change, the source starts
@@ -289,9 +291,10 @@ Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`)
   line (Overture's `subclass_rules`) cut it into pieces, each named by its stretch, with only its own
   values (see "Step 5" in [`transform.md`](transform.md)). A vector tile source cuts a line once it's
   complete.
-  Esri's and MapWithAI's data arrive through their services, and the step is locked for them (and for
-  the user's own dataset on an ArcGIS server). Esri's
-  GeoJSON could be cleaned the same way where `EsriService` makes its `GeoJSONData`.
+- **MapWithAI's data isn't cleaned:** it arrives as OSM ways that share nodes. The step isn't available for it.
+- **The user may clean a dataset that they don't manage, but not split its lines** (Bryan, Dec 23
+  2026; see "What the user can change" in [`rapid-system.md`](rapid-system.md)). Leaving features out changes
+  only what they see. A split makes new IDs, so what they accepted or ignored would be forgotten.
 - **Later, maybe:** points that repeat (the same address twice), lines that double back on themselves,
   and rings that cross themselves.
 

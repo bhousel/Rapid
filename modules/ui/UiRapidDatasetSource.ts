@@ -1,6 +1,6 @@
 import { select } from 'd3-selection';
 import { UiCombobox } from './UiCombobox.ts';
-import { rapidProviderName, rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
+import { rapidManagerName, rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidColorpicker } from './UiRapidColorpicker.ts';
 import { utilNoAuto, utilSafeURL } from '../util/index.ts';
 
@@ -135,10 +135,10 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
     const ds = this.dataset;
 
     let summary = '';
-    if (ds?.serviceID && ds.custom) {
+    if (ds?.serviceID && !ds.managedBy) {
       summary = l10n.t(`${prefix}.server`);
     } else if (ds?.serviceID) {
-      summary = rapidProviderName(context, ds);
+      summary = rapidManagerName(context, ds);
     } else if (ds?.sourceFileID) {
       summary = l10n.t(`${prefix}.file`);
     } else if (ds?.sourceUrl) {
@@ -182,7 +182,7 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
     // update
     $source = $source.merge($$source);
 
-    const locked = ds.custom ? null : l10n.t(`${prefix}.locked`, { name: rapidProviderName(context, ds) });
+    const locked = ds.managedBy ? l10n.t(`${prefix}.locked`, { name: rapidManagerName(context, ds) }) : null;
     $source
       .call(this._renderAbout)
       .call($selection => this._renderNote($selection, 'source-locked', locked));
@@ -205,7 +205,7 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
     if (!ds) return;   // need a dataset to do anything
 
     const prefix = 'rapid_dataset_settings.source';  // prefix for text strings
-    const isLocked = !ds.custom;     // Can only change these details for custom datasets
+    const isLocked = !!ds.managedBy;
     const uuid = this._uuid;
 
     let $wrap: D3Selection = $parent.selectAll('.dataset-details-wrap')
@@ -320,7 +320,7 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
     const $$idField: D3EnterSelection = $$wrap
       .append('div')
       .attr('class', 'field-row row-idfield')
-      .classed('hide', !!ds.serviceID && !ds.custom);   // a service's own datasets have ids of their own
+      .classed('hide', !!ds.serviceID && !!ds.managedBy);   // a service's own datasets have ids of their own
 
     $$idField
       .append('label')

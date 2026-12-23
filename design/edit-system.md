@@ -13,7 +13,7 @@ that an edit has to record more than changes to the OSM graph, and records where
 > redo now show where the change is, move the map only when needed, restore the selection from before
 > or after the edit, and one more redo returns the user to where they were (step 4). Backups are v4:
 > they save base versions instead of base entities, and restore fetches them (step 5).
-> Next: edits that use external data on OSM features (see [Rollout](#rollout)).
+> Later: edits that use external data on OSM features (see [Rollout](#rollout)).
 
 ## Words used here
 

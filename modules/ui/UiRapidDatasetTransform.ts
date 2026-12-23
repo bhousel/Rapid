@@ -4,7 +4,7 @@ import { RapidLookupTable } from '../lib/RapidLookupTable.ts';
 import { rapidAppendMoveActions, rapidMoveRow, rapidUpdateMoveActions } from './UiRapidRulesTable.ts';
 import { select } from 'd3-selection';
 import { uiIcon } from './icon.ts';
-import { rapidProviderName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
+import { rapidManagerName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidLookupTableEditor } from './UiRapidLookupTableEditor.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 import { UiRapidTransformRuleEditor } from './UiRapidTransformRuleEditor.ts';
@@ -231,7 +231,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const l10n = context.systems.l10n!;
 
     const prefix = 'rapid_dataset_settings.transform';  // prefix for text strings
-    const isLocked = !ds.custom;     // Can only change these details for custom datasets
+    const isLocked = !!ds.managedBy;
 
     // Check the transforms (this puts them in order).
     const info = this.check();
@@ -311,7 +311,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       $instructionsWrap
         .append('div')
         .attr('class', 'step-note')
-        .text(l10n.t(`${prefix}.locked`, { name: rapidProviderName(context, ds) }));
+        .text(l10n.t(`${prefix}.locked`, { name: rapidManagerName(context, ds) }));
     }
 
     for (const column of ['sources', 'rules', 'preview']) {
@@ -860,7 +860,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this.RuleEditor.show({
       subtitle: row ? l10n.t(`${prefix}.heading`, { order: row.order ?? 0 }) : l10n.t(`${prefix}.heading_new`),
       value: row?.value ?? '',
-      isLocked: !ds.custom,
+      isLocked: !!ds.managedBy,
       lockedNote: this._lockedNote(),
       dict: this._dict,
       features: features,
@@ -897,8 +897,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
-    if (!ds || ds.custom) return null;
-    return l10n.t('rapid_dataset_settings.transform.locked', { name: rapidProviderName(context, ds) });
+    if (!ds?.managedBy) return null;
+    return l10n.t('rapid_dataset_settings.transform.locked', { name: rapidManagerName(context, ds) });
   }
 
 
@@ -1216,7 +1216,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const rapid = context.systems.rapid;   // (not on every screen in the tests)
 
     return {
-      isLocked: !ds?.custom,
+      isLocked: !ds || !!ds.managedBy,
       lockedNote: this._lockedNote(),
       countValues: (tableID: TableID) => this._lookedUp(tableID, this._loaded()),
       usersOf: (tableID: TableID) => [...(rapid?.catalog.values() ?? [])]

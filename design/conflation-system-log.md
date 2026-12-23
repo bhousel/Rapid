@@ -883,4 +883,20 @@ Also tried, for Lamar St: allowing twice the angle in a gap, for the ways that m
 it. It fixed that line and changed no other. The limit does the same with less.
 
 The accept chain (the 350 new sidewalks nearest the middle of that view of Albany, at 4 m) gave the same
-numbers before and after, in both orders. It hasn't been run on roads.
+numbers before and after, in both orders.
+
+It was run on TIGER roads too (Dec 23), as the catalog ships them (20 m), with the limit at one and at two
+sample spacings. The numbers and the issues were the same with both, in both orders:
+
+| Entirely new roads | Accepted | Whole (walk / shuffled) | Eaten | Vanished | Pairs with a shared node |
+|---|---|---|---|---|---|
+| Winona MS | 69 | 69 / 68 | 0 / 1 | 0 / 0 | 15 of 16 / 11 of 15 |
+| Spencer WV | 46 | 43 / 43 | 1 / 1 | 2 / 2 | 9 of 11 / 9 of 11 |
+
+- *The chain only accepts lines that are entirely new,* and the limit is about lines that match in part.
+  So this says that the limit did no harm, not that it helps. Of the lines in view, 4 in Winona and
+  2 in Spencer aren't cut any more.
+- *The two that vanished are right.* TIGER has those roads twice, with the same shape and two names
+  (Batton Dr and Batten Dr, Camelot Dr and Camelot Ln). `gap` counts one of them, but it isn't a hole.
+- *The two that were eaten look like the join at a cut,* which is still open: the line lost 13.7 m and 19.3 m next to
+  a road accepted earlier, and joined a new node along it, not the end that they share.

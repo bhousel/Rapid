@@ -145,7 +145,7 @@ export interface RapidDatasetProps {
   custom: boolean;
   /** Conflation settings: whether to match this dataset against OSM, and the matching rules */
   conflation: ConflationSettings;
-  /** How the features are cleaned as they're loaded (a vector tile service's only leave out and cut, see `UiRapidDatasetClean`) */
+  /** How the features are cleaned as they're loaded (what a service can do of it differs, see `UiRapidDatasetClean`) */
   clean: CleanSettings;
   /**
    * The source property that identifies features: their keys are its values (see `featureKey`).
@@ -234,8 +234,8 @@ export class RapidDataset {
    */
   public defaultConflation: ConflationSettings;
   /**
-   * How the features are cleaned as they're loaded (see `geoCleanFeature`). Only data that Rapid
-   * loads itself, from a file or a URL (`setupCustomDatasetAsync`): a service's data isn't cleaned.
+   * How the features are cleaned as they're loaded (see `geoCleanFeature`): by `setupCustomDatasetAsync`
+   * for data that Rapid loads itself, or by the service, if it can (see `UiRapidDatasetClean`).
    * If this changes, the data has to be loaded again.
    */
   public clean: CleanSettings;
@@ -361,6 +361,21 @@ export class RapidDataset {
    */
   public get idField(): string | undefined {
     return this._idField ?? this.dictionary?.idField;
+  }
+
+  /**
+   * What defines this dataset, if it isn't the user: the asset file that it came from (its `assetID`),
+   * or else the service that listed it (its `serviceID`, see `getAvailableDatasets`). The user may
+   * choose which of a managed dataset's features to see, and how they're matched and joined, but not
+   * its details, how its lines are split, or how its fields become tags.
+   * (A `serviceID` doesn't say this by itself: a service may only load the data, for a dataset of the
+   * user's own or an asset file's, see `EsriService.registerDataset`.)
+   * @return  The assetID or serviceID, or `null` for the user's own dataset
+   * @readonly
+   */
+  public get managedBy(): AssetID | ServiceID | null {
+    if (this.custom) return null;
+    return this.assetID || this.serviceID || null;
   }
 
 

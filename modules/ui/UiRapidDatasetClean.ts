@@ -1,7 +1,7 @@
 import { cleanLeavesOut, cleanSettings, cleanStretchFields } from '../geo/clean.ts';
 import { Expression } from '../lib/Expression.ts';
 import { uiIcon } from './icon.ts';
-import { rapidProviderName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
+import { rapidManagerName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidTransformRuleEditor } from './UiRapidTransformRuleEditor.ts';
 import { utilNoAuto } from '../util/index.ts';
 
@@ -19,6 +19,17 @@ const FIELDS: Array<{ key: CleanNumberKey; id: string; unit: string }> = [
   { key: 'minLineMeters', id: 'minline', unit: 'm' },
   { key: 'minAreaMeters', id: 'minarea', unit: 'm²' }
 ];
+
+
+/** What a service can do of the Clean step */
+interface CleaningService {
+  /** `true` if it leaves out the features that the exclude rules are true for */
+  canLeaveOut?: boolean;
+  /** `true` if it merges points, and leaves out small lines and areas */
+  canCleanShapes?: boolean;
+  /** Returns the features that the saved exclude rules excluded, without their shapes */
+  excludedFeatures?: (datasetID: DatasetID) => GeoJSONData[];
+}
 
 
 /**
@@ -45,9 +56,12 @@ export interface CleanInfo {
  *
  * "Exclude", not "filter": the Filter step comes after matching.
  *
- * Data that Rapid loads itself, from a file or a URL, is cleaned. A dataset from a vector tile
- * service can only exclude features and split lines: its tiles are cut up, so their shapes aren't
- * cleaned. For a dataset from another service the step is locked.
+ * Data that Rapid loads itself, from a file or a URL, is cleaned, and so is an ArcGIS server's. A
+ * dataset from a vector tile service can only exclude features and split lines: its tiles are cut up,
+ * so their shapes aren't cleaned. For MapWithAI's datasets the step isn't available.
+ *
+ * The user can't change the switch of a dataset that they don't manage (see `RapidDataset.managedBy`):
+ * a piece of a line is named by its stretch, so what was accepted or ignored would be forgotten.
  */
 export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
@@ -107,12 +121,13 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
 
   /**
-   * Whether the dataset's data is cleaned at all: data that Rapid loads itself is, and a vector
-   * tile service's can exclude features (see `isFromTiles`).
+   * Whether the dataset's data is cleaned at all: data that Rapid loads itself is, and a service's
+   * if the service can exclude features (`canLeaveOut`).
    * @return `true` if the step can be set up for this dataset
    */
   public get isAvailable(): boolean {
-    return !!this.dataset && (!this.dataset.serviceID || this.isFromTiles);
+    const ds = this.dataset;
+    return !!ds && (!ds.serviceID || !!this._cleaner?.canLeaveOut);
   }
 
 
@@ -122,11 +137,18 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
    * @return `true` if only excluding features and splitting lines apply
    */
   public get isFromTiles(): boolean {
+    return !!this._cleaner?.canLeaveOut && !this._cleaner.canCleanShapes;
+  }
+
+
+  /**
+   * The dataset's service, by what it can do of this step (see `EsriService`, `VectorTileService`).
+   * @return The service, or `undefined` for data that Rapid loads itself
+   */
+  protected get _cleaner(): CleaningService | undefined {
     const ds = this.dataset;
     const context = this.context;
-    if (!ds?.serviceID) return false;
-    const service = context.services[ds.serviceID] as { canLeaveOut?: boolean } | undefined;
-    return !!service?.canLeaveOut;
+    return ds?.serviceID ? context.services[ds.serviceID] as CleaningService | undefined : undefined;
   }
 
 
@@ -141,8 +163,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     if (this.isAvailable) return null;
 
     const prefix = 'rapid_dataset_settings.clean';  // prefix for text strings
-    if (ds?.custom) return l10n.t(`${prefix}.locked_server`);
-    return l10n.t(`${prefix}.locked`, { name: ds ? rapidProviderName(context, ds) : '' });
+    return l10n.t(`${prefix}.unavailable`, { name: ds ? rapidManagerName(context, ds) : '' });
   }
 
 
@@ -154,11 +175,9 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
    */
   protected override _loaded(): GeoJSONData[] {
     const ds = this.dataset;
-    const context = this.context;
     if (!ds) return [];
 
-    const service = ds.serviceID ? context.services[ds.serviceID] as { excludedFeatures?: (datasetID: DatasetID) => GeoJSONData[] } | undefined : undefined;
-    const excluded = ds.serviceID ? (service?.excludedFeatures?.(ds.id) ?? []) : ds.excludedFeatures;
+    const excluded = ds.serviceID ? (this._cleaner?.excludedFeatures?.(ds.id) ?? []) : ds.excludedFeatures;
     return excluded.length ? [...super._loaded(), ...excluded] : super._loaded();
   }
 
@@ -611,7 +630,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
    * off, the fields of the loaded features that hold values for stretches of a line. (While it's
    * on, the loaded lines are split already, so their fields don't say.)
    * @param $parent - Parent D3Selection that this content should render itself into
-   * @param isAvailable - `true` if it can be changed
+   * @param isAvailable - `true` if the step can be set up for this dataset
    */
   protected _renderSplit($parent: D3Selection, isAvailable: boolean): void {
     const context = this.context;
@@ -621,6 +640,11 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     const uuid = this._uuid;
     const isOn = this._cutByStretch;
     const found = isOn ? [] : cleanStretchFields(this._loaded().map(d => d.properties));
+    const ds = this.dataset;
+    const isManaged = !!ds?.managedBy;
+    const canChange = isAvailable && !isManaged;
+
+    this._renderNote($parent, 'split-locked', (isAvailable && isManaged) ? l10n.t(`${prefix}.locked`, { name: rapidManagerName(context, ds) }) : null);
 
     $parent.selectAll('.clean-card-about')
       .data([0])
@@ -657,9 +681,9 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     $row = $row.merge($$row);
 
     $row
-      .classed('disabled', !isAvailable);
+      .classed('disabled', !canChange);
     $row.select('.field-input')
-      .property('disabled', !isAvailable)
+      .property('disabled', !canChange)
       .property('checked', isOn);
     $row.select('.field-label')
       .text(l10n.t(`${prefix}.label`));
@@ -668,7 +692,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       .data([0])
       .join('p')
       .attr('class', 'split-found')
-      .classed('hide', !found.length)
+      .classed('hide', !found.length || !canChange)
       .text(found.length ? l10n.t(`${prefix}.found`, { fields: found.join(', ') }) : '');
   }
 

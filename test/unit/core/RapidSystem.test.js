@@ -821,6 +821,18 @@ describe('RapidSystem', () => {
       assert.deepInclude(record.changes, { color: '#123456', conflated: true });
       assert.deepEqual(record.changes.conflation, ds.conflation);
     });
+
+    it('applies the user\'s changes to how an asset dataset is cleaned, but not to how its lines are split', async () => {
+      const rapid = makeRapid();
+      rapid.merge(sidewalks);
+      const ds = rapid.catalog.get('my-sidewalks');
+      ds.clean = Rapid.cleanSettings({ minLineMeters: 5, leaveOut: ['source.a == "b"'], cutByStretch: true });
+      await rapid.saveDatasetSettings(ds);
+
+      ds.clean = Rapid.cleanSettings();
+      rapid._loadDatasetSettings();
+      assert.deepEqual(ds.clean, Rapid.cleanSettings({ minLineMeters: 5, leaveOut: ['source.a == "b"'], cutByStretch: false }));
+    });
   });
 
 

@@ -1435,7 +1435,7 @@ en:
     source:
       heading: Source
       about: "Where this dataset comes from, what it is called, and how it looks in the list of datasets."
-      locked: "These details can not be changed because this dataset is provided by {name}. You can still choose its color."
+      locked: "These details can not be changed because this dataset is managed by {name}. You can still choose its color."
       summary:    # the line under Source in the flow chart, for a dataset that the user added
         file: From a file
         url: From a URL
@@ -1640,10 +1640,9 @@ en:
     clean:
       heading: Clean
       about: "This step fixes issues with the data before anything else sees it. Changing these settings loads the data again. What you have already accepted or ignored is kept."
-      locked: "This step is locked because this dataset is provided by {name}."
-      locked_server: "This step is locked because this dataset comes from a server. Rapid can't clean its data yet."
+      unavailable: "This step is not available for this dataset, because {name} prepares its data before Rapid loads it."
       summary:    # the line under Clean in the flow chart
-        unavailable: Not available    # the dataset comes from a service, so its data is not cleaned
+        unavailable: Not available    # the dataset's service can't clean its data
         off: "Off"
         merge: Merges points    # points of a line or an area that are too close together are merged into one
         excludes_small: Excludes small ones    # lines and areas that are too small are excluded
@@ -1685,12 +1684,13 @@ en:
         heading: Line Splitting
         about: "Some datasets provide line data with attributes that change along the line. This is sometimes called \"linear referencing\" or \"geometry scoping\"."
         label: Split lines where their values change along them
+        locked: "This can not be changed because this dataset is managed by {name}."
         found: "The loaded data has values for stretches of a line in {fields}."
     transform:
       heading: Transform
       about: "This step converts the attributes of this data into OpenStreetMap tags. These will be the tags that the feature gets when you add it to the map. The steps after this one can use both: the tags, and the source fields they came from."
       intro: "Hover over any source field, transform rule, or tag preview to see how they connect."
-      locked: This step is locked because this dataset is provided by {name}.
+      locked: These rules can not be changed because this dataset is managed by {name}.
       is_missing: There are no rules for this dataset. Rapid can still show the data, but you will not be able to accept it.
       is_default: These rules copy every field as it is. This is the default setting for source data that already uses OpenStreetMap's tags.
       add_more: Add a new transform rule

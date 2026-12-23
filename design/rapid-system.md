@@ -52,8 +52,8 @@ The catalog is built in layers, each able to replace or delete what the earlier 
 
 | Layer | Defined by | Data loaded by | User can change | Saved in |
 |---|---|---|---|---|
-| 1. Services | `MapWithAIService`, `EsriService`, `OvertureService` (`getAvailableDatasets()`) | The service | Color, `conflated`, the conflation rules | `DatabaseSystem` `datasets` store (`changes`) |
-| 2. Asset files | `rapid_datasets` (public domain datasets), `datasets=`, or `RapidSystem.merge()` | The service if `serviceID` is set, otherwise Rapid, from `sourceUrl` | Color, `conflated`, the conflation rules | `DatabaseSystem` `datasets` store (`changes`) |
+| 1. Services | `MapWithAIService`, `EsriService`, `OvertureService` (`getAvailableDatasets()`) | The service | Color, `clean` (but not line splitting), `conflated`, the conflation rules | `DatabaseSystem` `datasets` store (`changes`) |
+| 2. Asset files | `rapid_datasets` (public domain datasets), `datasets=`, or `RapidSystem.merge()` | The service if `serviceID` is set, otherwise Rapid, from `sourceUrl` | Color, `clean` (but not line splitting), `conflated`, the conflation rules | `DatabaseSystem` `datasets` store (`changes`) |
 | 3. The user | `UiRapidAddDataset` (a dropped file, or the URL of a file or an ArcGIS server) | Rapid, from `sourceUrl` or `sourceFileID`, or `EsriService` for a server | Everything but where it comes from; can delete | `DatabaseSystem` `datasets` store |
 
 Asset files use the same format as imagery, styles and schema (`assetID`, `scopes[]`), with a
@@ -63,7 +63,7 @@ API.md, "Rapid Datasets"). Datasets aren't specific to a scope yet; use the `'*'
 ### Two independent flags: `custom` and `serviceID`
 
 - **`custom`: who owns the definition.** `true` only for datasets the user added themselves. They can
-  edit or delete those; everything else is locked except a few settings like the color.
+  edit or delete those. What they can change of the others is below.
 - **`serviceID`: who loads the data.** If set, that service loads it. If not, Rapid loads the file
   itself (`RapidDataset.setupCustomDatasetAsync()`, despite the name) into the dataset's spatial cache,
   a slice at a time (see "Load makes the features a slice at a time" in `dataset-flow.md`), and
@@ -72,6 +72,26 @@ API.md, "Rapid Datasets"). Datasets aren't specific to a scope yet; use the `'*'
 These are independent. Datasets from asset files are `custom: false`, with or without a `serviceID`.
 A custom dataset can have a `serviceID` too: the user's own ArcGIS server (below). Another OSM-like API
 to conflate against could be next ("Custom datasets backed by a service" in the backlog).
+
+### What the user can change (Dec 23 2026)
+
+`RapidDataset.managedBy` says what defines a dataset, if it isn't the user: its `assetID` if an asset file
+does, or else its `serviceID`, for the ones that a service lists (`getAvailableDatasets`). It's `null` for
+the user's own, whatever loads them. The settings screen names it ("managed by Esri", or "by Rapid" for
+Rapid's own asset file), and locks these for a managed dataset (Bryan's design):
+
+| Step | Locked |
+|---|---|
+| Source | Everything but the color |
+| Clean | Line Splitting |
+| Transform | Everything |
+| Match, Filter, Accept | Nothing |
+
+So the user can leave out what they don't want to see, and say how the data is matched and joined, but
+not change its fields or what they become.
+
+What a service can't do is another matter: MapWithAI's data isn't cleaned at all, and shapes from
+vector tiles aren't (`canLeaveOut` and `canCleanShapes` on the services say so).
 
 ### The user's own ArcGIS server (Dec 22 2026)
 
@@ -132,8 +152,8 @@ are already mapped, about 120 look new, and the rest run out of view.
 | NHD Streams and Canals, NHD Lakes and Wetlands | `EsriService`, the US Geological Survey | `FCODE`, by the table on the OSM wiki |
 | NAD+ Addresses | `VectorTileService`, one PMTiles archive | They're OSM tags already |
 
-- **They're Rapid's, not the service's.** The settings screen says "provided by Rapid"
-  (`rapidProviderName`). The user can change the color and the match rules, but not the Transform.
+- **They're Rapid's, not the service's.** The settings screen says "managed by Rapid"
+  (see "What the user can change").
 - **TIGER's names are written in full by code, not by abbreviation.** Every part of a name has a code
   (`SUFTYP`), and the Census Bureau lists what each stands for. So `Ave` is Avenida or Avenue, and `St`
   is never Saint, with no guessing. A type that has no abbreviation isn't in the table: the formula takes it as it is.

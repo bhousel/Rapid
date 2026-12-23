@@ -11,6 +11,8 @@ Rapid datasets, the Dataset Settings screen, matching against OSM, and joining w
 - Counts for the whole dataset were turned down for the settings screen (Bryan, Dec 3): they change
   with what OSM data is loaded. Counts in view, in a panel beside the map, don't have that problem
   as much, but check with Bryan before adding them.
+- **For a someday redesign of the UI** (Bryan, Dec 23), with more widgets that the user can do things with.
+  The info cards are an early version of that. The Match step's preview covers part of it until then.
 
 ## Stable IDs for external data: follow-ups
 Done (Oct 22): `${datasetID}:${isID value ?? content hash}:${partIndex}` for features, `${dataID}@${start}-${end}`
@@ -27,8 +29,6 @@ for pieces of lines, and acted ranges. See "Feature IDs" in `design/rapid-system
 ## Custom datasets backed by a service
 The user can add layers of any public ArcGIS server (Dec 22: "The user's own ArcGIS server" in
 `design/rapid-system.md`). Left, if people ask:
-- **Clean for data from a server**: `EsriService` could clean its GeoJSON as `RapidDataset` does. The
-  step is locked for now, so a server's features can't be excluded by a rule either.
 - **Servers that need a login**: where would a token be kept? Not unencrypted.
 - **Changing the layers later**: IDs start with the layer's number, so adding one wouldn't change the others'.
 - **A data mapping to start from**: an ArcGIS layer lists its fields and the values they can have.
