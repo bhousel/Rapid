@@ -976,3 +976,23 @@ Without it, on ODOT's sidewalks and crossings in four parts of Albany (sidewalks
   were about 1,780 new lines in those views.
 - *The accept chain* (350 lines): 333 / 332 whole (333 / 331 before), nothing gone and no gaps in either;
   pairs that share a node 268 of 274 / 267 of 275 (271 of 277 / 269 of 277 before).
+
+## 19. A bend just past the cut (Dec 24)
+
+Devine St in Winona is cut 0.6 m before a bend, 2.7 m from the junction it joins. The bend is further
+from the junction than the cut is, so the trim kept it, and the accepted road went from the junction out to the
+bend and turned 98° there. Three ways to leave it out were compared with the trim before, on every new
+piece in view, each accepted on a graph of its own. *Turns* are the ways' corners of over 60° near a cut, and
+*off* is how many ends have a way more than 3 m from the data, past the first new sample.
+
+| | Winona (57 ends at a cut) | Spencer (78) | ODOT (25) |
+|---|---|---|---|
+| Before | 6 turns, 24 off | 10 turns, 16 off | 1 turn, 0 off |
+| From the join to the line's next point after the first new sample | 0 turns, 29 off | 2 turns, 33 off | 0 turns, 0 off |
+| From the join to that sample, always | 16 turns, 10 off | 16 turns, 15 off | 4 turns, 0 off |
+| From the join to that sample, if a point was left out (built) | 3 turns, 24 off | 7 turns, 16 off | 0 turns, 0 off |
+
+- *The next point* lost real bends: Burton Dr's corner, 16 m of it.
+- *Always* put a new corner in roads that had none: 85° on Pecan Ln, whose join is 19 m to the side.
+- *What was built* changes 21, 39 and 7 ends. None is further from the data than before. The corners that are left
+  are where the join is well to the side of the line (11 m on Williams Dr, 19 m on Burton Dr).

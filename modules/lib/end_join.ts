@@ -1,3 +1,4 @@
+import { geomLineDistances, geomPositionAlong } from '../geo/geom.ts';
 import { geomPathLength, vecAngle, vecDot, vecEqual, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
 
 import type { Graph } from './Graph.ts';
@@ -50,6 +51,23 @@ export interface JoinPoint {
   nodeID?: EntityID;
   /** When there is no `nodeID`: the segment of the way that `coord` is on (add a node there) */
   edge?: [EntityID, EntityID];
+}
+
+
+/** What `trimToJoins` needs to know about a run (see `LineRun` in `ConflationSystem.ts`, which has these). */
+export interface TrimProps {
+  /** What the start of the run joins, if anything */
+  startJoin?: JoinPoint;
+  /** What the end of the run joins, if anything */
+  endJoin?: JoinPoint;
+  /** Which of the run's points the cut at its start is at, where it isn't the first one */
+  startCut?: number;
+  /** Which of the run's points the cut at its end is at, where it isn't the last one */
+  endCut?: number;
+  /** How far it is from the cut at the start to the run's first sample, in world units */
+  startTrim?: number;
+  /** How far it is from the run's last sample to the cut at the end, in world units */
+  endTrim?: number;
 }
 
 
@@ -493,14 +511,40 @@ function trimStart(coords: Vec2[], point: Vec2): Vec2[] {
  * Returns the part of a run that's added when it's accepted. The run's end node is moved to what it
  * joins, so what the line does past there is left out: without this, it would go past the join, and
  * hook back to it (e.g. around a corner). Each end is trimmed to the place where the line stops getting
- * closer to its join.
+ * closer to its join. After that, the points before the run's first sample there are left out too: the
+ * cut can be on one side of a bend and the join on the other, and going around it would leave a zigzag.
+ * The line goes from the join to where that sample is, and on from there. (Where there are no
+ * such points, it goes from the join to its next point, as it is.)
  * @param coords - The run, in world coordinates
- * @param joins - The run's joins, and the points that its cuts are at, where those aren't its first and last
+ * @param joins - The run's joins, and where its cuts and its samples are
  * @return The part to add, in world coordinates
  */
-export function trimToJoins(coords: Vec2[], joins: { startJoin?: JoinPoint, endJoin?: JoinPoint, startCut?: number, endCut?: number }): Vec2[] {
-  let kept = coords.slice(joins.startCut ?? 0, (joins.endCut ?? coords.length - 1) + 1);
-  if (joins.endJoin) kept = trimEnd(kept, joins.endJoin.coord);
-  if (joins.startJoin) kept = trimStart(kept, joins.startJoin.coord);
-  return kept;
+export function trimToJoins(coords: Vec2[], joins: TrimProps): Vec2[] {
+  const run = coords.slice(joins.startCut ?? 0, (joins.endCut ?? coords.length - 1) + 1);
+  const toEnd = joins.endJoin ? trimEnd(run, joins.endJoin.coord) : run;
+  const kept = joins.startJoin ? trimStart(toEnd, joins.startJoin.coord) : toEnd;
+
+  // How far along what's kept the first and the last sample are, where that end joins something
+  const dist = geomLineDistances(kept);
+  const length = dist.at(-1)!;
+  const startTrimmed = geomPathLength(toEnd) - length;
+  const endTrimmed = geomPathLength(run) - geomPathLength(toEnd);
+  const from = joins.startJoin ? Math.max(0, (joins.startTrim ?? 0) - startTrimmed) : 0;
+  const to = joins.endJoin ? Math.min(length, length - (joins.endTrim ?? 0) + endTrimmed) : length;
+  const epsilon = 1e-6 * length;
+  if (to - from < -epsilon) return kept;   // the trims meet: a short run, all of it near a cut
+
+  const inner = kept.slice(1, -1);
+  const isBefore = (i: number) => dist[i + 1] < from - epsilon;
+  const isAfter = (i: number) => dist[i + 1] > to + epsilon;
+  const result = inner.filter((_, i) => !isBefore(i) && !isAfter(i));
+  const add = (d: number, where: 'start' | 'end'): void => {
+    const point = geomPositionAlong(kept, dist, d).coord;
+    const next = (where === 'start') ? result[0] : result.at(-1);
+    if (next && vecEqual(point, next, epsilon)) return;   // (there's a point of the line right there)
+    if (where === 'start') result.unshift(point); else result.push(point);
+  };
+  if (inner.some((_, i) => isBefore(i))) add(from, 'start');
+  if (inner.some((_, i) => isAfter(i))) add(to, 'end');
+  return [kept[0], ...result, kept.at(-1)!];
 }

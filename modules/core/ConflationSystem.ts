@@ -375,6 +375,10 @@ export interface ConflationPieceProps extends GeoJSONProps {
   startCut?: number;
   /** Which of the piece's points the cut is at, where it isn't the last one (see `LineRun.endCut`) */
   endCut?: number;
+  /** How far it is from the cut at the start to the piece's first sample, in world units (see `LineRun.startTrim`) */
+  startTrim?: number;
+  /** How far it is from the piece's last sample to the cut at the end, in world units (see `LineRun.startTrim`) */
+  endTrim?: number;
 }
 
 /** A maximal stretch of a new line whose samples share a status. */
@@ -407,6 +411,14 @@ export interface LineRun {
   startCut?: number;
   /** Which of `coords` the cut at the end is at, if the run goes on past it to the line's own end (see `startCut`) */
   endCut?: number;
+  /**
+   * How far it is from the cut at the start to the run's first sample, in world units. The cut is somewhere
+   * between the last sample that matched and that one. Accepting the run leaves out the points that the
+   * line has in between (see `trimToJoins`).
+   */
+  startTrim?: number;
+  /** How far it is from the run's last sample to the cut at the end, in world units (see `startTrim`) */
+  endTrim?: number;
   /**
    * A data element for just this stretch (a piece), so it can be drawn, selected, accepted and ignored on its own.
    * Its data ID is `pieceID(dataID, range)`. Every run has one, unless it is the source line itself
@@ -457,10 +469,10 @@ export interface ConflationResult {
    */
   queryRadius?: number;
   /**
-   * Lines: where this system looked around for something to join: the cuts that looked for an end or a
-   * junction of the way that matched there, whether or not they found one (one that has a node straight
-   * across doesn't look, see `cutJoinAt`), and the two ends of a short line that's already mapped
-   * because of what's in reach of them. The debug layer draws a circle at each.
+   * Lines: where this system looked for something to join: every cut that a new run meets a mapped way
+   * at, whatever it found (see `cutJoinAt`), an end of the line that looked instead of a cut (`keepsEnd`),
+   * and the two ends of a short line that's already mapped because of what's in reach of them.
+   * The debug layer draws a circle at each.
    * (What the end of a new line joins is looked for when the line is accepted, not here.)
    */
   joinSearches?: JoinSearch[];
@@ -2448,8 +2460,6 @@ export class ConflationSystem extends AbstractSystem {
       const way = wayID && graph.hasEntity(wayID) as OsmWay | undefined;
       if (!way || reachOf(wayID) < 0) return undefined;
 
-      joinSearches.push({ coord: coord, radius: geoMetersToWorld(endMeters, lat) });
-
       let best: JoinPoint | undefined;
       let bestMeters = endMeters;
       for (const nodeID of new Set(way.nodes)) {
@@ -2673,6 +2683,19 @@ export class ConflationSystem extends AbstractSystem {
       run.coords = [...run.coords, ...dropped];
     };
 
+    // Joins one end of a new run to the way that matched beside it, notes where it looked, and says how far
+    // it is from the cut to the run's first sample there (see `LineRun.startTrim`).
+    // Where the run goes on to the line's own end (`isKept`, see `keepsEnd`), there's no cut to trim from.
+    const joinRunEnd = (boundary: RunBoundary, isKept: boolean, end: LinePosition, otherEnd: LinePosition, sample: LinePosition) => {
+      const wayID = lineWayOf(boundary.match);
+      const coord = positionOf(source, end);
+      if (wayID) joinSearches.push({ coord: coord, radius: geoMetersToWorld(endMeters, lat) });
+
+      const join = isKept ? joinNodeNear(wayID, coord, positionOf(source, otherEnd)) : cutJoinAt(wayID, end, otherEnd);
+      const trim = (join && !isKept) ? Math.abs(distOf(sample) - distOf(end)) : undefined;
+      return { join: join, trim: trim };
+    };
+
     const runs: LineRun[] = [];
     const slivers: Array<[number, number]> = [];
     ranges.forEach((range, i) => {
@@ -2715,12 +2738,14 @@ export class ConflationSystem extends AbstractSystem {
         const run: LineRun = { status: range.status, range: span, coords: [] };
 
         if (isStart && prev?.status === 'matched') {
-          const wayID = lineWayOf(boundaries[i - 1].match);
-          run.startJoin = isKeptStart ? joinNodeNear(wayID, source[0], coords.at(-1)!) : cutJoinAt(wayID, start, spanEnd);
+          const { join, trim } = joinRunEnd(boundaries[i - 1], isKeptStart, start, spanEnd, samples[range.start]);
+          run.startJoin = join;
+          run.startTrim = trim;
         }
         if (isEnd && next?.status === 'matched') {
-          const wayID = lineWayOf(boundaries[i].match);
-          run.endJoin = isKeptEnd ? joinNodeNear(wayID, source.at(-1)!, coords[0]) : cutJoinAt(wayID, end, spanStart);
+          const { join, trim } = joinRunEnd(boundaries[i], isKeptEnd, end, spanStart, samples[range.end]);
+          run.endJoin = join;
+          run.endTrim = trim;
         }
 
         // The two joins can't use up the run between them: a short run between two mapped stretches
@@ -3036,6 +3061,8 @@ export class ConflationSystem extends AbstractSystem {
         endJoin: run.endJoin,
         startCut: run.startCut,
         endCut: run.endCut,
+        startTrim: run.startTrim,
+        endTrim: run.endTrim,
         geojson: {
           type: 'Feature',
           properties: datum.properties,

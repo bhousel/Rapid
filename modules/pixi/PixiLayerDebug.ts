@@ -109,8 +109,8 @@ type MarkerKind = ConflationStatus | 'join' | 'cut';
  * - a larger blue dot where each run would join an existing OSM way
  * - a magenta square at each cut, where the line is cut in two: the match changes there, or a
  *   stretch that the user accepted or ignored was cut out
- * - a blue circle at a cut that looked around for an end or a junction to join, as far as it looked,
- *   whether or not it found one. A cut with a node straight across joins that, and doesn't look.
+ * - a blue circle at a cut where a new run meets a mapped way: how far it looks for something to join,
+ *   whatever it finds. Where a line isn't cut because that's too near its end, the circle is at the end.
  *   (Also at the two ends of a short line that's already mapped because of what's in reach of them.)
  *   What the end of a new line joins isn't shown: it's found when the line is accepted.
  * - a line from a point to each OSM feature that it matched, to the place on the feature that its

@@ -39,7 +39,7 @@ data mapping's redesign, which Overture needed. Pushed, not merged; no pull requ
 - **Dec 23:** the Clean step works for data from ArcGIS servers, and `RapidDataset.managedBy` says which
   datasets have locked parts ("What the user can change" in `design/rapid-system.md`).
 - **Dec 23:** joins for roads matched at 20 m, and a piece is trimmed to its joins when it's accepted, not
-  when it's matched; lines under 1 m are matched like any other (sections 17 and 18 of
+  when it's matched; lines under 1 m are matched like any other (sections 17 to 19 of
   `design/conflation-system-log.md`).
 - **Open:** review the place category table (a first pass by Claude), access and oneway, street
   addresses, a limit on `matches()`. Roads load the OSM data along each whole road, and places

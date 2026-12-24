@@ -1835,8 +1835,11 @@ describe('ConflationSystem', () => {
         assert.lengthOf(sample.headings, 1);
         assert.closeTo(Math.abs(Math.sin(sample.headings[0])), 0, 1e-6);   // east or west, in world coordinates
       }
-      // (Its start is new. What that end joins isn't looked for until the line is accepted.)
-      assert.lengthOf(straight.joinSearches, 0);
+      // Its start is new, and is cut where the sidewalk begins. The cut looks for something to join, even
+      // though the sidewalk's first node is straight across. (What the line's own start joins isn't looked
+      // for until it's accepted.)
+      assert.lengthOf(straight.joinSearches, 1);
+      assert.isBelow(meters(Rapid.sdk.projWorldToWgs84(straight.joinSearches[0].coord), loc(0, 1)), 0.2);
 
       // At a sharp turn, the sample at the corner looks across both legs too.
       const bent = withEndJoins(feature('b', [[60, 21], [89, 21], [89, 50]], SIDEWALK));
@@ -2020,8 +2023,9 @@ describe('ConflationSystem', () => {
         assert.strictEqual(run.startJoin.nodeID, 'n-junction');
         assert.strictEqual(run.startJoin.wayID, 'w-crossing');
 
-        // The cut looked around for it, and the debug layer draws that.
-        assert.isTrue(result.joinSearches.some(search => meters(Rapid.sdk.projWorldToWgs84(search.coord), cut) < 0.3));
+        // The cut looked around for it, and the debug layer draws that, once.
+        assert.lengthOf(result.joinSearches, 1);
+        assert.isBelow(meters(Rapid.sdk.projWorldToWgs84(result.joinSearches[0].coord), cut), 0.3);
       });
 
       it('accepting that run leaves out the already-mapped start, and goes straight to the junction', () => {
@@ -2109,14 +2113,49 @@ describe('ConflationSystem', () => {
           assert.deepEqual(run.datum.geoms.parts[0].orig.coords, run.coords);
           assert.notInclude(result.samples.map(sample => !!sample.absorbed), true);
 
-          // Accepted, it goes from the end of OSM's road straight to where the road leaves for good.
+          // Accepted, it goes from the end of OSM's road straight to the first place that was found to be new,
+          // and leaves out the line's points before that.
           const way = accept(run.datum);
           assert.strictEqual(way.first(), w1.last());
           const graph = editor.stable.graph;
+          const firstNew = result.samples.find(sample => sample.status === 'unmatched');
           const next = graph.entity(way.nodes[1]).loc;
-          assert.isBelow(meters(next, loc(112, 19)), 0.01);
+          assert.isBelow(meters(next, Rapid.sdk.projWorldToWgs84(firstNew.coord)), 0.01);
           assert.lengthOf(way.nodes, 3);
           assert.isBelow(meters(graph.entity(way.last()).loc, loc(160, 108)), 0.01);
+        });
+
+        it('a bend between the cut and the first new sample is left out, so the way doesn\'t zigzag', () => {
+          // Like Devine St in Winona: OSM's road ends at a junction. The TIGER road goes past it, 3 m to the
+          // side, and bends just after the cut, away from the junction.
+          setupAccept();
+          enableRoads();
+          const w1 = osmWay(1, [[0, 0], [100, 0]], ROAD);
+          const result = conflation.getResult(ds, feature('a', [[0, 3], [101.5, 3], [170, -47]], ROAD));
+          const run = result.runs[1];
+          assert.deepEqual(result.runs.map(r => r.status), ['matched', 'unmatched']);
+          assert.strictEqual(run.startJoin.nodeID, w1.last());
+          assert.lengthOf(run.coords, 3, 'the bend is part of the run');
+
+          const way = accept(run.datum);
+          const graph = editor.stable.graph;
+          const locs = way.nodes.map(nodeID => graph.entity(nodeID).loc);
+          const firstNew = result.samples.find(sample => sample.status === 'unmatched');
+          assert.lengthOf(locs, 3);
+          assert.strictEqual(way.first(), w1.last());
+          assert.isBelow(meters(locs[1], Rapid.sdk.projWorldToWgs84(firstNew.coord)), 0.01);
+          assert.isBelow(meters(locs[2], loc(170, -47)), 0.01);
+        });
+
+        it('a run with no bend between the cut and the first new sample gets no extra point', () => {
+          setupAccept();
+          enableRoads();
+          const w1 = osmWay(1, [[0, 0], [100, 0]], ROAD);
+          const run = conflation.getResult(ds, feature('a', [[0, 3], [170, 3], [200, 50]], ROAD)).runs[1];
+          const way = accept(run.datum);
+          assert.strictEqual(way.first(), w1.last());
+          assert.lengthOf(way.nodes, 3);
+          assert.isBelow(meters(editor.stable.graph.entity(way.nodes[1]).loc, loc(170, 3)), 0.01);
         });
 
         it('a run doesn\'t join an end of the way that\'s further from the cut than sameDist', () => {
@@ -2157,6 +2196,16 @@ describe('ConflationSystem', () => {
           assert.deepEqual(result.runs.map(r => [r.status, ...r.range]), [['unmatched', 0, 1]]);
           assert.strictEqual(result.runs[0].startJoin.nodeID, w1.last());
           assert.isBelow(meters(result.runs[0].coords[0], loc(0, 15)), 1, 'it begins where the line does');
+        });
+
+        it('a line that isn\'t cut near its end says that its end looked around, not the place it would be cut', () => {
+          // The same, beside a road that goes on: straight across from where they part is no node of it.
+          enableRoads();
+          osmWay(1, [[-100, 0], [200, 0]], ROAD);
+          const result = withEndJoins(feature('a', [[0, 15], [150, 60]], ROAD));
+          assert.deepEqual(result.runs.map(r => [r.status, ...r.range]), [['unmatched', 0, 1]]);
+          assert.lengthOf(result.joinSearches, 1);
+          assert.isBelow(meters(Rapid.sdk.projWorldToWgs84(result.joinSearches[0].coord), loc(0, 15)), 0.01);
         });
       });
     });

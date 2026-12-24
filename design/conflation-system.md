@@ -191,7 +191,7 @@ set the tags that its rules read (TIGER roads with a `name` and no `highway`). T
 any feature, and nothing is compared. The debug layer drew nothing for them, which looked broken.
 They still count as new (`unmatched`), but the result says `noRule`, and its `queryRadius` is the
 largest `sameDist` of all the rules for its geometry, so the debug layer draws where the feature
-would be tested, in gray. The legend says "no tags to match" for both cases.
+would be tested, in gray. The legend names both reasons: no tags to match, or OSM data not all loaded.
 `same(tags.name, candidate.name)` needs a `name` of the source, whatever the candidate is, so a
 feature without one is known not to apply before anything is searched (`sourceConditionOf`). A point
 with no address looks 3 m around for its own kind of thing, not 50 m for an address.
@@ -210,6 +210,8 @@ get loaded even when nothing else is merging.
 - A feature that needs more tiles than the list holds (`OsmService.maxWantedTiles`, 50, a line of
   20 km or so) asks for none, and is tested once the user has looked along it. Of the 1,939
   Montgomery County trails, none needs that many (the longest crosses 49 tiles, 99% cross 16 or fewer).
+  Some of TIGER's highways do: it has each one once per name, and in Winona the lines named "US Hwy 51" (32 km,
+  79 tiles) and "US Hwy 82" (38 km, 91 tiles) stay gray, on top of shorter ones that match.
 - Before the wanted list, these tiles went into `NetworkSystem`'s queue with the view's, so they held
   up the view (it loaded in 2.4–3.2 s at z15 instead of 1.1–2.4 s), and `loadTileAtLoc` dropped
   requests once more than 50 were queued, an old guard from iD (iD#6417). The list replaces both.
@@ -1212,6 +1214,16 @@ closer to the join. The next point of the line is then joined to it directly. A 
 away from the join, and comes nearer to it later, stays: a detour that leaves a node and comes back to it
 would otherwise be cut down to a stub.
 
+*Then the points before the first new sample go too* (`startTrim`, `endTrim`; Bryan, Dec 24 2026). The cut is
+somewhere between the last sample that matched and the first that didn't, and it doesn't matter much
+where. If the line bends between the cut and that first new sample, and the bend is further from the join
+than the cut is, the rule above kept it, and the way went from the join out to the bend and turned back
+(Devine St, Winona: a 98° corner, 3 m from the junction). So those points are left out, and the way goes
+from the join straight to where the first new sample is, and on along the line. If the line has no point there, nothing
+changes, and the way goes from the join to the line's next point. Where a run is so short that the
+two ends' trims would meet, only the first rule applies. Two other versions were measured, and were worse
+(section 19 of the log).
+
 *A trim isn't a cut.* A cut is where a line is divided into runs: the match changes there, or the user
 acted on a stretch. The two runs at a cut share it, so the debug view draws one square.
 
@@ -1460,11 +1472,14 @@ debug layer now shows how conflation sees each enabled dataset that has conflati
   both segments for a sample on a vertex. There's no
   dot at the sample itself (Dec 3 2026): the sample is where its line crosses the source line, and a dot
   there covered the line;
-- a translucent blue circle at each cut that looked around for an end or a junction to join
-  (`ConflationResult.joinSearches`), as far as it looked, whether or not it found one (until Dec 23 2026,
-  only if it did). A cut with no circle didn't need to look: there's a node straight across. The two ends
-  of a short line that's already mapped because of what they found have one too. Each circle has its own
-  radius (`JoinSearch`), since a cut looks further than an end;
+- a translucent blue circle at each cut where a new run meets a mapped way: how far it looks for something to
+  join there (`ConflationResult.joinSearches`), whatever it finds. That's simple to explain: a cut
+  looks for a join (Bryan, Dec 24 2026; until then a cut with a node straight across had none, since it takes
+  that node without looking further). A cut has none where nothing is joined: beside a stretch the user
+  acted on, or an area's edge. Where a line isn't cut because that's too near its end (`keepsEnd`), the
+  end looks instead, so the circle is there, with no magenta square. The two ends of a short line that's
+  already mapped because of what they found have one too. Each circle has its own radius (`JoinSearch`),
+  since a cut looks further than an end;
 - a larger blue dot at every join;
 - a magenta square at every cut, where the line is divided into runs (a change of status, or a
   stretch the user acted on; never at the line's own ends).

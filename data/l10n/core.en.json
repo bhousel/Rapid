@@ -986,7 +986,7 @@
               "matched": "Matched existing OSM data",
               "unmatched": "Did not match (the data is new)",
               "absorbed": "Did not match (too short to count as new)",
-              "unknown": "Untested (no tags to match)"
+              "unknown": "Untested (no tags to match, or not all of its OSM data is loaded)"
             },
             "details": {
               "title": "Other details",
