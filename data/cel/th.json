@@ -1,0 +1,321 @@
+{
+  "th": {
+    "_groups": {
+      "1_core_macros": "1. มาโครหลัก",
+      "2_core_operators": "2. โอเปอเรเตอร์หลัก",
+      "general_string_functions": "ฟังก์ชันทั่วไปและฟังก์ชันสตริง",
+      "date_and_time_selector_functions": "ฟังก์ชันตัวเลือกวันที่และเวลา",
+      "type_conversions": "การแปลงประเภท",
+      "bindings_library": "ไลบรารีการเชื่อมโยง",
+      "strings_library": "คลังสตริง"
+    },
+    "has": {
+      "group": "1_core_macros",
+      "title": "`has(container.field)`",
+      "description": "ทดสอบว่ามีฟิลด์ในข้อความหรือคีย์ในแผนที่หรือไม่",
+      "signatures": "`has(container.field) -> bool`",
+      "examples": "`has(request.auth.claims.email)`"
+    },
+    "all": {
+      "group": "1_core_macros",
+      "title": "`list.all(var, predicate)`",
+      "description": "ทดสอบว่าองค์ประกอบทั้งหมดในรายการเป็นไปตามเพรดิเคตหรือไม่",
+      "signatures": "`list.all(var, predicate) -> bool`",
+      "examples": "`[1, 2, 3].all(x, x > 0) // true`"
+    },
+    "exists": {
+      "group": "1_core_macros",
+      "title": "`list.exists(var, predicate)`",
+      "description": "ทดสอบว่าองค์ประกอบอย่างน้อย 1 รายการในลิสต์เป็นไปตามเพรดิเคตหรือไม่",
+      "signatures": "`list.exists(var, predicate) -> bool`",
+      "examples": "`[1, 2, 3].exists(x, x > 2) // true`"
+    },
+    "exists_one": {
+      "group": "1_core_macros",
+      "title": "`list.exists_one(var, predicate)`",
+      "description": "ทดสอบว่ามีองค์ประกอบเพียง 1 รายการในรายการที่ตรงตามเพรดิเคตหรือไม่",
+      "signatures": "`list.exists_one(var, predicate) -> bool`",
+      "examples": "`[1, 2, 3].exists_one(x, x == 2) // true`"
+    },
+    "filter": {
+      "group": "1_core_macros",
+      "title": "`list.filter(var, predicate)`",
+      "description": "กรององค์ประกอบของรายการตามเพรดิเคต",
+      "signatures": "`list.filter(var, predicate) -> list`",
+      "examples": "`[1, 2, 3].filter(x, x > 1) // [2, 3]`"
+    },
+    "map": {
+      "group": "1_core_macros",
+      "title": "`list.map(var, transform)`",
+      "description": "เปลี่ยนรูปแบบแต่ละองค์ประกอบของลิสต์โดยใช้การแสดงออก เปลี่ยนรูปแบบองค์ประกอบของรายการที่ตรงตามตัวกรอง",
+      "signatures": "`list.map(var, transform) -> list`\n`list.map(var, filter, transform) -> list`",
+      "examples": "`[1, 2, 3].map(x, x * 2) // [2, 4, 6]`\n`[1, 2, 3].map(x, x > 1, x * 2) // [4, 6]`"
+    },
+    "operator.arithmetic": {
+      "group": "2_core_operators",
+      "title": "เลขคณิต (`+`, `-`, `*`, `/`, `%`)",
+      "description": "การดำเนินการทางคณิตศาสตร์มาตรฐาน การปฏิเสธ (`-x`) และเอกลักษณ์ (`+x`) การต่อรายการ (`list + list`) รองรับใน Go, C++, Java และ Python",
+      "signatures": "`T + T -> T`\n`T - T -> T`\n`T * T -> T`\n`T / T -> T`\n`T % T -> T`\n`-T -> T`\n`+T -> T`\n`list + list -> list`",
+      "examples": "`1 + 2 * 3 // 7`\n`[1] + [2] // [1, 2]`"
+    },
+    "operator.comparison": {
+      "group": "2_core_operators",
+      "title": "การเปรียบเทียบ (`==`, `!=`, `<`, `<=`, `>`, `>=`)",
+      "description": "การเปรียบเทียบมาตรฐาน การเปรียบเทียบตัวเลขเป็นแบบไม่เหมือนกัน (เช่น `1 == 1.0`)",
+      "signatures": "`T == T -> bool`\n`T != T -> bool`\n`T < T -> bool`\n`T <= T -> bool`\n`T > T -> bool`\n`T >= T -> bool`",
+      "examples": "`x < 42.0`\n`1 == 1.0 // true`"
+    },
+    "operator.logical": {
+      "group": "2_core_operators",
+      "title": "เชิงตรรกะ (`!`, `&&`, `||`, `? :`)",
+      "description": "Logical NOT, AND, OR และ Ternary Conditional และ/หรือใช้การประเมินแบบลัด",
+      "signatures": "`!bool -> bool`\n`bool && bool -> bool`\n`bool || bool -> bool`\n`bool ? T : T -> T`",
+      "examples": "`x > 0 ? \"positive\" : \"non-positive\"`"
+    },
+    "operator.indexing": {
+      "group": "2_core_operators",
+      "title": "การจัดทำดัชนี (`[]`)",
+      "description": "เข้าถึงองค์ประกอบของลิสต์ตามดัชนี หรือค้นหาคีย์ในแมป",
+      "signatures": "`list[int] -> T`\n`map[K] -> V`",
+      "examples": "`tags[0]`\n`users['john']`"
+    },
+    "operator.membership": {
+      "group": "2_core_operators",
+      "title": "การเป็นสมาชิก (`in`)",
+      "description": "ตรวจสอบว่าองค์ประกอบอยู่ในลิสต์หรือคีย์อยู่ในแมป",
+      "signatures": "`T in list -> bool`\n`K in map -> bool`",
+      "examples": "`'admin' in roles`"
+    },
+    "size": {
+      "group": "general_string_functions",
+      "title": "`size`",
+      "description": "แสดงขนาดของสตริง (อักขระ), ไบต์, รายการ หรือแมป",
+      "signatures": "`size(T) -> int` (โดยที่ `T` คือ `string`, `bytes`, `list` หรือ `map`)",
+      "examples": "`size(\"hello\") // 5`"
+    },
+    "contains": {
+      "group": "general_string_functions",
+      "title": "`contains`",
+      "description": "แสดงว่าสตริงมีสตริงย่อยหรือไม่",
+      "signatures": "`string.contains(string) -> bool`",
+      "examples": "`\"hello\".contains(\"ell\") // true`"
+    },
+    "startsWith": {
+      "group": "general_string_functions",
+      "title": "`startsWith`",
+      "description": "แสดงว่าสตริงขึ้นต้นด้วยคำนำหน้าหรือไม่",
+      "signatures": "`string.startsWith(string) -> bool`",
+      "examples": "`\"hello\".startsWith(\"he\") // true`"
+    },
+    "endsWith": {
+      "group": "general_string_functions",
+      "title": "`endsWith`",
+      "description": "แสดงผลว่าสตริงลงท้ายด้วยคำต่อท้ายหรือไม่",
+      "signatures": "`string.endsWith(string) -> bool`",
+      "examples": "`\"hello\".endsWith(\"lo\") // true`"
+    },
+    "matches": {
+      "group": "general_string_functions",
+      "title": "`matches`",
+      "description": "แสดงผลว่าสตริงตรงกับนิพจน์ทั่วไป RE2 หรือไม่",
+      "signatures": "`string.matches(string) -> bool`",
+      "examples": "`\"123\".matches(r\"^\\d+$\") // true`"
+    },
+    "getFullYear": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getFullYear`",
+      "description": "แสดงปีเป็นตัวเลข 4 หลัก",
+      "signatures": "`timestamp.getFullYear([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getFullYear() // 2026`"
+    },
+    "getMonth": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getMonth`",
+      "description": "แสดงเดือน (0-11)",
+      "signatures": "`timestamp.getMonth([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getMonth() // 6`"
+    },
+    "getDayOfMonth": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getDayOfMonth`",
+      "description": "แสดงผลวันของเดือน (1-31)",
+      "signatures": "`timestamp.getDayOfMonth([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getDayOfMonth() // 23`"
+    },
+    "getDayOfWeek": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getDayOfWeek`",
+      "description": "แสดงวันในสัปดาห์ (0 = วันอาทิตย์)",
+      "signatures": "`timestamp.getDayOfWeek([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getDayOfWeek() // 4`"
+    },
+    "getDayOfYear": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getDayOfYear`",
+      "description": "แสดงวันในปี (0-365)",
+      "signatures": "`timestamp.getDayOfYear([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getDayOfYear() // 203`"
+    },
+    "getHours": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getHours`",
+      "description": "แสดงผลชั่วโมง (0-23)",
+      "signatures": "`timestamp.getHours([tz]) -> int`\n`duration.getHours() -> int`",
+      "examples": "`duration(\"1h30m\").getHours() // 1`"
+    },
+    "getMinutes": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getMinutes`",
+      "description": "แสดงผลนาที (0-59)",
+      "signatures": "`timestamp.getMinutes([tz]) -> int`\n`duration.getMinutes() -> int`",
+      "examples": "`duration(\"1h30m\").getMinutes() // 30`"
+    },
+    "getSeconds": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getSeconds`",
+      "description": "แสดงผลวินาที (0-59)",
+      "signatures": "`timestamp.getSeconds([tz]) -> int`\n`duration.getSeconds() -> int`",
+      "examples": "`duration(\"1h30m45s\").getSeconds() // 45`"
+    },
+    "getMilliseconds": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getMilliseconds`",
+      "description": "แสดงผลมิลลิวินาที (0-999)",
+      "signatures": "`timestamp.getMilliseconds([tz]) -> int`\n`duration.getMilliseconds() -> int`",
+      "examples": "`duration(\"1.5s\").getMilliseconds() // 500`"
+    },
+    "bool": {
+      "group": "type_conversions",
+      "title": "`bool`",
+      "description": "แปลงเป็นบูลีน",
+      "signatures": "`bool(bool) -> bool`\n`bool(string) -> bool`",
+      "examples": "`bool(\"true\") // true`"
+    },
+    "bytes": {
+      "group": "type_conversions",
+      "title": "`bytes`",
+      "description": "แปลงเป็นไบต์",
+      "signatures": "`bytes(bytes) -> bytes`\n`bytes(string) -> bytes`",
+      "examples": "`bytes(\"hello\") // b\"hello\"`"
+    },
+    "double": {
+      "group": "type_conversions",
+      "title": "`double`",
+      "description": "แปลงเป็นจำนวนทศนิยมแบบความแม่นยำสองเท่า",
+      "signatures": "`double(double) -> double`\n`double(int) -> double`\n`double(uint) -> double`\n`double(string) -> double`",
+      "examples": "`double(1) // 1.0`"
+    },
+    "duration": {
+      "group": "type_conversions",
+      "title": "`duration`",
+      "description": "แปลงเป็นระยะเวลา",
+      "signatures": "`duration(duration) -> duration`\n`duration(string) -> duration`",
+      "examples": "`duration(\"1.5s\") // 1.5s duration`"
+    },
+    "int": {
+      "group": "type_conversions",
+      "title": "`int`",
+      "description": "แปลงเป็นจำนวนเต็มแบบมีเครื่องหมาย 64 บิต",
+      "signatures": "`int(int) -> int`\n`int(uint) -> int`\n`int(double) -> int` (ปัดเป็น 0)\n`int(string) -> int`\n`int(timestamp) -> int` (วินาทีตั้งแต่ Epoch)",
+      "examples": "`int(1.5) // 1`"
+    },
+    "string": {
+      "group": "type_conversions",
+      "title": "`string`",
+      "description": "แปลงเป็นสตริง แปลง IP หรือ CIDR เป็นสตริง",
+      "signatures": "`string(T) -> string` (รองรับ `bool`, `int`, `uint`, `double`, `bytes`, `timestamp`, `duration`)\n`string(IP) -> string`\n`string(CIDR) -> string`",
+      "examples": "`string(1.5) // \"1.5\"`\n`string(ip(\"192.168.0.1\")) // \"192.168.0.1\"`"
+    },
+    "timestamp": {
+      "group": "type_conversions",
+      "title": "`timestamp`",
+      "description": "แปลงเป็น Timestamp",
+      "signatures": "`timestamp(timestamp) -> timestamp`\n`timestamp(string) -> timestamp` (RFC3339)",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\")`"
+    },
+    "uint": {
+      "group": "type_conversions",
+      "title": "`uint`",
+      "description": "แปลงเป็นจำนวนเต็มแบบไม่มีเครื่องหมาย 64 บิต",
+      "signatures": "`uint(uint) -> uint`\n`uint(int) -> uint`\n`uint(double) -> uint`\n`uint(string) -> uint`",
+      "examples": "`uint(1) // 1u`"
+    },
+    "dyn": {
+      "group": "type_conversions",
+      "title": "`dyn`",
+      "description": "ส่งค่าไปยังประเภทแบบไดนามิกเพื่อตรวจสอบประเภท",
+      "signatures": "`dyn(T) -> dyn`",
+      "examples": "`dyn([1, \"two\"])`"
+    },
+    "type": {
+      "group": "type_conversions",
+      "title": "`type`",
+      "description": "แสดงผลประเภทของค่า",
+      "signatures": "`type(T) -> type`",
+      "examples": "`type(1) // int`"
+    },
+    "cel.bind": {
+      "group": "bindings_library",
+      "title": "`cel.bind`",
+      "description": "เชื่อมโยงตัวแปรภายในเพื่อหลีกเลี่ยงการประเมินที่ซ้ำกัน",
+      "signatures": "`cel.bind(varName, initExpr, resultExpr) -> T`",
+      "examples": "`cel.bind(x, a + b, x * x)`"
+    },
+    "indexOf": {
+      "group": "strings_library",
+      "title": "`indexOf`",
+      "description": "แสดงดัชนีของการเกิดสตริงย่อยครั้งแรก หรือ -1",
+      "signatures": "`string.indexOf(substr, [start]) -> int`",
+      "examples": "`\"hello\".indexOf(\"l\") // 2`"
+    },
+    "lastIndexOf": {
+      "group": "strings_library",
+      "title": "`lastIndexOf`",
+      "description": "แสดงดัชนีของการเกิดสตริงย่อยครั้งสุดท้าย หรือ -1",
+      "signatures": "`string.lastIndexOf(substr, [end]) -> int`",
+      "examples": "`\"hello\".lastIndexOf(\"l\") // 3`"
+    },
+    "join": {
+      "group": "strings_library",
+      "title": "`join`",
+      "description": "ต่อสตริง",
+      "signatures": "`list(string).join([separator]) -> string`",
+      "examples": "`[\"a\", \"b\"].join(\"-\") // \"a-b\"`"
+    },
+    "split": {
+      "group": "strings_library",
+      "title": "`split`",
+      "description": "แยกสตริงตามตัวคั่น",
+      "signatures": "`string.split(separator, [limit]) -> list(string)`",
+      "examples": "`\"a-b\".split(\"-\") // [\"a\", \"b\"]`"
+    },
+    "substring": {
+      "group": "strings_library",
+      "title": "`substring`",
+      "description": "ส่งคืนสตริงย่อย (รวมจุดเริ่มต้น ไม่รวมจุดสิ้นสุด)",
+      "signatures": "`string.substring(start, [end]) -> string`",
+      "examples": "`\"hello\".substring(1, 3) // \"el\"`"
+    },
+    "trim": {
+      "group": "strings_library",
+      "title": "`trim`",
+      "description": "ตัดช่องว่าง Unicode",
+      "signatures": "`string.trim() -> string`",
+      "examples": "`\" hello \".trim() // \"hello\"`"
+    },
+    "lowerAscii": {
+      "group": "strings_library",
+      "title": "`lowerAscii`",
+      "description": "แปลงอักขระ ASCII เป็นตัวพิมพ์เล็ก",
+      "signatures": "`string.lowerAscii() -> string`",
+      "examples": "`\"Hello\".lowerAscii() // \"hello\"`"
+    },
+    "upperAscii": {
+      "group": "strings_library",
+      "title": "`upperAscii`",
+      "description": "แปลงอักขระ ASCII เป็นตัวพิมพ์ใหญ่",
+      "signatures": "`string.upperAscii() -> string`",
+      "examples": "`\"Hello\".upperAscii() // \"HELLO\"`"
+    }
+  }
+}

@@ -557,6 +557,24 @@ describe('validateAlmostJunction', () => {
       assert.lengthOf(issuesOf(validator, 'w1'), 0);
     });
 
+    it('a way under a meter long goes by its heading too, like any other', () => {
+      // `w1` and `w2` are 0.6 m long, and `w3` runs north, 0.6 m west of them. `w1` is heading for it,
+      // and connects to it there. `w2` runs along it.
+      load([
+        new Rapid.OsmNode(context, { id: 'n1', loc: [0.000005, 0] }),
+        new Rapid.OsmNode(context, { id: 'n2', loc: [0.00001, 0] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: footway }),
+        new Rapid.OsmNode(context, { id: 'n3', loc: [0.000005, 0.0005] }),
+        new Rapid.OsmNode(context, { id: 'n4', loc: [0.000005, 0.000505] }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n4'], tags: footway }),
+        new Rapid.OsmNode(context, { id: 'n5', loc: [0, 0.001] }),
+        new Rapid.OsmNode(context, { id: 'n6', loc: [0, -0.001] }),
+        new Rapid.OsmWay(context, { id: 'w3', nodes: ['n5', 'n6'], tags: footway })
+      ]);
+      assert.deepEqual(issuesOf(validator, 'w1').map(issue => issue.entityIds[1]), ['n1']);
+      assert.lengthOf(issuesOf(validator, 'w2'), 0);
+    });
+
     it('an end doesn\'t connect to a way on another level', () => {
       endAt(footway, { highway: 'footway', bridge: 'yes', layer: '1' });
       assert.lengthOf(issuesOf(validator, 'w1'), 0);

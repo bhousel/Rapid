@@ -33,6 +33,8 @@ the numbers, and what they say. Then change `conflation-system.md` to say what's
 | 13 | Buildings and addresses (Dec 3) |
 | 14 | The sharpen pass (Dec 5) |
 | 15 | No cut within reach of a line's end (Dec 7) |
+| 16 | A gap is twice as long as an end (Dec 22) |
+| 17 | Joins, with roads up to 20 m apart (Dec 23) |
 
 ## 1. The problem it started from (October 2026)
 
@@ -857,3 +859,173 @@ joins a junction of the way it was cut at") added a dog-leg back toward the junc
   builds), 3 lines that an earlier accept had eaten 0.5 to 2.7 m of now arrive whole (walk: 330 →
   331 whole; shuffled: 320 → 322). Every other number, and the issues afterward, are the same.
 
+## 16. A gap is twice as long as an end (Dec 22)
+
+TIGER's Lamar St in Winona, Mississippi, with roads matched at 20 m, was cut 29 m from its end. OSM has
+that street, but its last 24 m turn toward the junction, 42° off the TIGER line, and the rule allows 30°. The
+stretch that didn't match was 24.2 m long, over the limit of 20 m, with one sample in it. Accepting the
+piece would have added a second road beside the one that's there.
+
+Bryan's idea: a stretch should have room for two samples before a line is cut for it, so twice
+`sameDist`. Tried on TIGER roads at 10 m and at 20 m (Winona MS, DeKalb IL, Spencer WV, Albany OR: 299
+lines), and on 799 ODOT sidewalks around Albany at 4 m. These are the stretches that would no
+longer be offered. "Far" ones have a place farther than `sameDist` from any OSM road (or path), in any
+direction:
+
+| | No longer offered | Far |
+|---|---|---|
+| Between two matched runs | 4 | 1, by 0.3 m |
+| At an end of a line | 37 | 28 |
+
+The ends are mostly roads and sidewalks that go on past where OSM's stop, which is what the user is looking for. So
+the limit is twice as long between two matched runs, and the same as before at an end.
+
+Also tried, for Lamar St: allowing twice the angle in a gap, for the ways that matched on either side of
+it. It fixed that line and changed no other. The limit does the same with less.
+
+The accept chain (the 350 new sidewalks nearest the middle of that view of Albany, at 4 m) gave the same
+numbers before and after, in both orders.
+
+It was run on TIGER roads too (Dec 23), with the catalog's rules, with the limit at one and at two
+sample spacings. (The roads rule is 20 m, but the spacing was 10 m, by the bug in section 17. So the
+limits compared here were 10 m and 20 m.) The numbers and the issues were the same with both, in both orders:
+
+| Entirely new roads | Accepted | Whole (walk / shuffled) | Eaten | Vanished | Pairs with a shared node |
+|---|---|---|---|---|---|
+| Winona MS | 69 | 69 / 68 | 0 / 1 | 0 / 0 | 15 of 16 / 11 of 15 |
+| Spencer WV | 46 | 43 / 43 | 1 / 1 | 2 / 2 | 9 of 11 / 9 of 11 |
+
+- *The chain only accepts lines that are entirely new,* and the limit is about lines that match in part.
+  So this says that the limit did no harm, not that it helps. Of the lines in view, 4 in Winona and
+  2 in Spencer aren't cut any more.
+- *The two that vanished are right.* TIGER has those roads twice, with the same shape and two names
+  (Batton Dr and Batten Dr, Camelot Dr and Camelot Ln). `gap` counts one of them, but it isn't a hole.
+- *The two that were eaten look like the join at a cut* (see section 17): the line lost 13.7 m and 19.3 m next to
+  a road accepted earlier, and joined a new node along it, not the end that they share.
+
+## 17. Joins, with roads up to 20 m apart (Dec 23)
+
+Conflation was built on sidewalks matched at 3 or 4 m. TIGER's roads are matched at 20 m, and three
+things that were too small to notice at 3 m weren't at 20:
+
+1. **The sample spacing came from all of a dataset's rules,** not the ones that apply to the line. The
+   catalog's TIGER Roads has a 20 m rule for roads and a 10 m rule for paths, so its roads were sampled,
+   and cut, as if they were paths. (Lamar St was still cut there after section 16.)
+2. **A cut joined a new node a few meters from the end of the road** that it should have joined. It only
+   looked 3 m around, only for junctions, and only ahead of it.
+3. **A short line was already mapped if its end touched a loop** that had just been accepted.
+
+What the first one did, on the 577 TIGER roads in view in Winona MS and Spencer WV:
+
+| Roads cut into pieces | Before | After |
+|---|---|---|
+| Winona (328) | 58 | 38 |
+| Spencer (249) | 68 | 44 |
+
+The accept chain, on entirely new lines, before and after all three:
+
+| | Whole (walk / shuffled) | Eaten | Pairs with a shared node |
+|---|---|---|---|
+| Winona, before | 69 / 68 of 69 | 0 / 1 | 15 of 16 / 11 of 15 |
+| Winona, after | 68 / 68 of 68 | 0 / 0 | 15 of 15 / 14 of 14 |
+| Spencer, before | 43 / 43 of 46 | 1 / 1 | 9 of 11 / 9 of 11 |
+| Spencer, after | 43 / 42 of 45 | 0 / 1 | 9 of 11 / 9 of 11 |
+| ODOT, before | 333 / 331 of 350 | 1 / 2 | 270 of 277 / 269 of 277 |
+| ODOT, after | 333 / 331 of 350 | 1 / 2 | 271 of 277 / 269 of 277 |
+
+- *One line fewer in each place* is one that's already mapped now, by the first fix.
+- *What got worse:* in Spencer, two roads that touch, 17 m and 34 m long, are accepted 6.9 m apart, from
+  the first fix. Charleston Rd still loses the stretch next to a road accepted earlier when they're shuffled,
+  24.8 m of it. In ODOT's walk, one 10.6 m sidewalk that was already hidden (`12338_1`) is now a gap: its
+  neighbors no longer connect another way.
+- *The first fix needs the third.* With only the first, a 16 m road in Winona vanished in the walk.
+- *Measured from the cut, or from the point straight across on the way:* first tried from the point
+  across. From the cut is simpler to explain and to draw, and changed 1 of the 577 roads (Cemetery Ln, whose
+  junction is more than 20 m from the cut).
+
+**The trim moved to when a piece is accepted.** With the cut drawn once, there was still a gap on Pecan
+St: 7.4 m between the cut and where the new piece began, that belonged to neither side (see "What's past a join at
+a cut" in the design doc for why, and what it does now). To check that only the drawing changed, every new
+piece in view was accepted, each on a graph of its own, with the build before and the build after:
+
+| | New pieces | That join at a cut | Drawn longer now | Accepted ways that differ |
+|---|---|---|---|---|
+| Winona | 94 | 49 | 10, by up to 8.0 m | 0 |
+| Spencer | 95 | 63 | 7, by up to 7.2 m | 0 |
+| ODOT | 538 | 25 | 11, by up to 4.0 m | 0 |
+
+## 18. No test of their own for lines under 1 m (Dec 23)
+
+A source line under 1 m was matched by distance only, all around, since Oct 19: the ODOT data has lines of
+a centimeter, whose heading means nothing. The Clean step has left out lines under 20 cm since Dec 3, so the
+rule was only about lines of 20 cm to 1 m (860 of ODOT's 16,451 sidewalks), which do have a heading.
+
+Without it, on ODOT's sidewalks and crossings in four parts of Albany (sidewalks only in one of them):
+
+| | Lines |
+|---|---|
+| In view | 3,384 |
+| Under 1 m | 315 |
+| The same result | 287 |
+| Already mapped before, new now | 23 |
+| Already mapped before, partly now | 5 |
+
+- *About half of the 28* touch a new line that goes on from them: they're the first bit of a new sidewalk
+  that branches off a mapped one (`3272_1`, `4376_1`), and the branch now begins where the data does.
+- *Most of the others* are scraps between mapped lines (`17192_1`, `11968_1`), now offered as new. There
+  were about 1,780 new lines in those views.
+- *The accept chain* (350 lines): 333 / 332 whole (333 / 331 before), nothing gone and no gaps in either;
+  pairs that share a node 268 of 274 / 267 of 275 (271 of 277 / 269 of 277 before).
+
+## 19. A bend just past the cut (Dec 24)
+
+Devine St in Winona is cut 0.6 m before a bend, 2.7 m from the junction it joins. The bend is further
+from the junction than the cut is, so the trim kept it, and the accepted road went from the junction out to the
+bend and turned 98° there. Three ways to leave it out were compared with the trim before, on every new
+piece in view, each accepted on a graph of its own. *Turns* are the ways' corners of over 60° near a cut, and
+*off* is how many ends have a way more than 3 m from the data, past the first new sample.
+
+| | Winona (57 ends at a cut) | Spencer (78) | ODOT (25) |
+|---|---|---|---|
+| Before | 6 turns, 24 off | 10 turns, 16 off | 1 turn, 0 off |
+| From the join to the line's next point after the first new sample | 0 turns, 29 off | 2 turns, 33 off | 0 turns, 0 off |
+| From the join to that sample, always | 16 turns, 10 off | 16 turns, 15 off | 4 turns, 0 off |
+| From the join to that sample, if a point was left out (built) | 3 turns, 24 off | 7 turns, 16 off | 0 turns, 0 off |
+
+- *The next point* lost real bends: Burton Dr's corner, 16 m of it.
+- *Always* put a new corner in roads that had none: 85° on Pecan Ln, whose join is 19 m to the side.
+- *What was built* changes 21, 39 and 7 ends. None is further from the data than before. The corners that are left
+  are where the join is well to the side of the line (11 m on Williams Dr, 19 m on Burton Dr).
+
+## 20. No rule of its own for the joins of lines under 1 m (Dec 24)
+
+An end doesn't join a way that runs along the line. For a line under 1 m the angle wasn't checked, so any way
+in reach counted as running along it, also one straight ahead. Of 318 ODOT lines under 1 m in four views of
+Albany, 18 come out differently without that rule: 7 join something that they didn't, 8 are already mapped,
+and 3 join at another place (one of them, `8524_1`, no longer moves the end of an OSM sidewalk by 1.4 m). Of
+79,222 highways in OSM data from about 20 places, 5 are under 1 m with a loose end, and none has a warning
+with or without the rule.
+
+On its own that made something else worse. When a line's first bit was accepted before the next piece of it,
+the bit now reached past the start of that piece, to the sidewalk that it joined. In 4 of 7 such places the piece
+joined the bit's far end, and lay on top of it. Bryan saw why: the piece's end is on the bit, so its sample
+should have matched, and the piece should have been cut there. The sample didn't match, because the bit
+ended before the 1 m where `TOUCH_METERS` looks. Two changes: look halfway to the way's end if it's nearer than
+that, and don't let a match under 1 m take in a longer leftover.
+
+The accept chains, with the same lines (walk / shuffled):
+
+| | Whole, before | Whole, after | Pairs sharing a node, before | After | Issues, before | After |
+|---|---|---|---|---|---|---|
+| Albany, west (210 lines) | 198 / 203 | 200 / 205 | 126 of 129 / 134 of 136 | 128 of 131 / 136 of 138 | 48 / 51 | 46 / 49 |
+| Albany, round (348) | 311 / 305 | 312 / 306 | 233 of 240 / 216 of 224 | 236 of 243 / 217 of 225 | 51 / 54 | 51 / 53 |
+| Albany (350) | 333 / 331 | 333 / 331 | 271 of 277 / 269 of 277 | the same | 82 / 81 | 82 / 81 |
+| Winona (68) and Spencer (45) | 68 / 68, 43 / 42 | the same | the same | the same | 30, 14 | the same |
+
+- *Nothing gone, doubled or looped* in any of them.
+- *Before anything is accepted*, no line of the 577 in Winona and Spencer comes out differently. Of the 3,450
+  in the four Albany views, 30 do: 8 are already mapped (above), 10 match at an end sample that didn't, with the
+  same result, and 12 short ones (0.5 to 3.4 m) that were hidden are offered. Those 12 are the second change: less
+  than 1 m of them is mapped, and the rest goes on past the end of an OSM sidewalk.
+- *One of the 12* (`8023_1`) was accepted with its first node twice: its only new sample is its first point, and
+  the trim added a point there. Fixed in `trimToJoins`.

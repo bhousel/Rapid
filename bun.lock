@@ -9,6 +9,7 @@
         "@mapbox/polylabel": "^1.0.2",
         "@mapbox/sexagesimal": "^1.2.0",
         "@mapbox/vector-tile": "^3.0.0",
+        "@marcbachmann/cel-js": "^8.0.0",
         "@openstreetmap/id-tagging-schema": "^7.3.0",
         "@rapid-sdk/math": "1.0.0-pre.5",
         "@rapid-sdk/util": "1.0.0-pre.5",
@@ -125,6 +126,8 @@
     "@maplibre/mlt": ["@maplibre/mlt@1.4.0", "", { "dependencies": { "@mapbox/point-geometry": "^1.1.0" } }, "sha512-kDjapA8mGAkSAAZr+ZF875w38PdJg7xS79oEADD7S/QdXELmd4hNHgZR/o5WRkWLBgWjKHJdHj/yRyYmU9Inbg=="],
 
     "@maplibre/vt-pbf": ["@maplibre/vt-pbf@4.3.3", "", { "dependencies": { "@mapbox/point-geometry": "^1.1.0", "@types/geojson": "^7946.0.16", "pbf": "^5.1.2" } }, "sha512-dEe5XUd64RQbxNxy2OzIkJnwNDWjVmSXjCd0A7zLirm7QJ/WWbmtDFIkfsiM4yt1cplqzG6oSivRYeWx1SM1yg=="],
+
+    "@marcbachmann/cel-js": ["@marcbachmann/cel-js@8.0.0", "", { "bin": { "cel-evaluate": "bin/cel-evaluate.js" } }, "sha512-oaTrAziGr3zDLFiMt/yLU3nZuRMawyWQB5X1a0I7s9eGy3JYzX9l8ZXXHyMd64nzbeVFZTewuUShwsZQdK6UCA=="],
 
     "@openstreetmap/id-tagging-schema": ["@openstreetmap/id-tagging-schema@7.3.0", "", {}, "sha512-z2nQgHLNwCjebDxlKBaERjg02UmcJyemAtsXExJFlXNNc4K9l7EdtfkGs064Y0IgzUltmUxM/FeUBRyhb4kv6w=="],
 

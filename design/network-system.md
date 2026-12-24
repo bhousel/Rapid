@@ -171,6 +171,10 @@ interface NetworkFetchOptions extends Omit<RequestInit, 'signal'> {
   /** Defers result resolution through SchedulerSystem at the given priority.
    *  Prevents heavy .then() chains from blowing frame budgets. */
   resultPriority?: 'urgent' | 'normal' | 'idle';
+
+  /** Sends a named listener's task to the same worker as every other task with this key, for state
+   *  that lives in a worker between tasks (a PMTiles archive's cached directories, Dec 2026). */
+  affinity?: string;
 }
 ```
 

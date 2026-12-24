@@ -221,6 +221,16 @@ describe('GeoJSONData', () => {
     });
   });
 
+  describe('isComplete', () => {
+    it('is complete, unless it says which tiles it goes on into that aren\'t loaded', () => {
+      const a = new Rapid.GeoJSONData(context, { geojson: sample.point });
+      assert.isTrue(a.isComplete());
+      const b = a.update({ missingTileIDs: ['1,2,14'] });
+      assert.isFalse(b.isComplete());
+      assert.isTrue(b.update({ missingTileIDs: [] }).isComplete());
+    });
+  });
+
   describe('serviceID', () => {
     it('gets the serviceID property', () => {
       const a = new Rapid.GeoJSONData(context, { serviceID: 'mapillary', geojson: sample.point });

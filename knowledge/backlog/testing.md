@@ -20,6 +20,9 @@ Tests to add, flaky tests, and test cleanup. Items planned but not yet started.
   against it.
 
 ## Flaky tests
+- `rapid.test.js` › `remembers the pieces that were accepted and ignored, after a reload` (e2e). Run 24 times
+  at once, the lines are sometimes still whole 5 s after the reload (3 and 6 of 24, on two builds). Once,
+  its last check found that loading `roads.geojson` had been aborted. Neither is explained.
 - `EditSystem` › `toBackup returns the structured object that toJSON stringifies`: builds two backups
   and expects them to be identical, so it fails when the clock ticks between the two calls.
 - `DatabaseSystem` blob tests fail when that file runs alone (Blob through the in-memory clone),

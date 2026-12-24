@@ -2,9 +2,10 @@ import { AbstractSystem } from './AbstractSystem.ts';
 import { cleanSettings } from '../geo/clean.ts';
 import { conflationSettings, parsePieceID } from './ConflationSystem.ts';
 import { gpx } from '@tmcw/togeojson';
+import { Expression, NO_LISTS } from '../lib/Expression.ts';
 import { Extent } from '@rapid-sdk/math';
 import { osmEntityID, splitDataID } from '../data/dataID.ts';
-import { RapidDataset, RapidDataDictionary, TreeStore } from '../lib/index.ts';
+import { RapidDataset, RapidDataDictionary, RapidLookupTable, TreeStore } from '../lib/index.ts';
 import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
 import { utilIterable } from '../util/iterable.ts';
 
@@ -12,8 +13,10 @@ import type { CleanSettings } from '../geo/clean.ts';
 import type { ConflationSettings } from './ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { EditProps } from '../lib/Edit.ts';
+import type { ExpressionEnvironment, ExpressionTables } from '../lib/Expression.ts';
 import type { OneOrMore } from '../util/iterable.ts';
 import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
+import type { RapidLookupTableProps } from '../lib/RapidLookupTable.ts';
 import type { RapidDatasetProps } from '../lib/RapidDataset.ts';
 import type { Vec2 } from '@rapid-sdk/math';
 
@@ -39,6 +42,11 @@ export interface DatasetInputScope {
   scope: ScopeID;
   /** Object mapping DatasetID to dataset properties (or null to delete) */
   datasets?: Record<DatasetID, DatasetInputProps | null>;
+  /**
+   * Object mapping TableID to a lookup table (or null to delete): Rapid's own tables, like Overture's
+   * categories (see `RapidLookupTable`). A user's table of the same ID takes its place.
+   */
+  tables?: Record<TableID, Omit<RapidLookupTableProps, 'id'> | null>;
 }
 
 /**
@@ -48,8 +56,11 @@ export interface DatasetInputScope {
 export interface DatasetInputProps extends Omit<Partial<RapidDatasetProps>, 'id' | 'assetID' | 'custom' | 'extent'> {
   /** Bounding extent of the dataset, as `[[minLon, minLat], [maxLon, maxLat]]` */
   extent?: [Vec2, Vec2];
-  /** Data dictionary: how the source attributes become OSM tags */
-  dictionary?: { transforms?: Partial<RapidDataTransform>[] };
+  /**
+   * Data dictionary: how the source attributes become OSM tags. (A definition from before rows were
+   * expressions has rows with a `function`, which `RapidDataDictionary.fromJSON` reads too.)
+   */
+  dictionary?: { transforms?: Partial<RapidDataTransform>[], idField?: string };
 }
 
 
@@ -94,6 +105,12 @@ export interface DatasetRecord {
   dataset?: Record<string, unknown>;
   /** The user's changes to a dataset from a service or an asset file */
   changes?: DatasetChanges;
+}
+
+/** A lookup table the user defined, in the `DatabaseSystem` `tables` store (see `RapidLookupTable`) */
+export interface TableRecord extends RapidLookupTableProps {
+  /** When the record was last written (ms since epoch) */
+  updatedAt: number;
 }
 
 /** Props of the edit made when the user accepts a Rapid feature (or pieces of one). */
@@ -142,9 +159,11 @@ const RAPID_COLORS: readonly string[] = [
  * - `addedDatasetIDs`   - `Set<DatasetID>` of Dataset IDs added to the Rapid menu
  * - `enabledDatasetIDs` - `Set<DatasetID>` of Dataset IDs that are checked as 'visible'
  * - `datasets`    - computed subset of `catalog` - only the datasets that are added to the Rapid menu
+ * - `tables`      - `Map<TableID, RapidLookupTable>` of the lookup tables that data mappings use
  *
  * Events available:
  * - `datasetchange` - Fires when datasets are added/removed from the list
+ * - `tablechange`   - Fires when a lookup table is saved or deleted, with its ID
  * - `taskchanged`
  *
  * See `design/rapid-system.md` for the full design.
@@ -155,6 +174,19 @@ export class RapidSystem extends AbstractSystem {
   public readonly catalog = new Map<DatasetID, RapidDataset>();
   /** All the dataset 'categories' we know about, free-text keywords attached to datasets */
   public readonly categories = new Set<string>();
+  /**
+   * The lookup tables that data mappings use, by their ID: Rapid's own, from asset files, and the
+   * user's, kept in `DatabaseSystem`. A user's table takes the place of Rapid's of the same ID.
+   */
+  public readonly tables: Map<TableID, RapidLookupTable>;
+  /** Rapid's own lookup tables, from the asset files (see `DatasetInputScope.tables`) */
+  protected _assetTables: Map<TableID, RapidLookupTable>;
+  /** The user's lookup tables, as read from or written to `DatabaseSystem` */
+  protected _userTables: Map<TableID, RapidLookupTable>;
+  /** Each table's rows, by its ID, as formulas read them (see `tableRows`), until the tables change */
+  protected _tableRows: ExpressionTables | null;
+  /** The environment of formulas that need nothing of their own, and the schema's lists it has (see `environment`) */
+  protected _environment: { lists: Record<string, string[]>, environment: ExpressionEnvironment } | null;
   /** IDs of features accepted by the user */
   public readonly acceptIDs = new Set<DataID>();
   /** IDs of features ignored by the user */
@@ -209,6 +241,11 @@ export class RapidSystem extends AbstractSystem {
     this.id = 'rapid';
     this._actedRanges = new Map<DataID, Array<[number, number]>>();
     this._legacyIDs = new Set<EntityID>();
+    this.tables = new Map<TableID, RapidLookupTable>();
+    this._assetTables = new Map<TableID, RapidLookupTable>();
+    this._userTables = new Map<TableID, RapidLookupTable>();
+    this._tableRows = null;
+    this._environment = null;
 
     this._defaultAssetIDs = new Set<AssetID>(['rapid_datasets']);
     this._loadedAssetIDs = new Map<AssetID, string>();
@@ -252,6 +289,7 @@ export class RapidSystem extends AbstractSystem {
     const assets = context.systems.assets;
     const database = context.systems.database;
     const editor = context.systems.editor;
+    const l10n = context.systems.l10n;
     const settings = context.systems.settings;
     const urlhash = context.systems.urlhash;
 
@@ -266,6 +304,7 @@ export class RapidSystem extends AbstractSystem {
           assets?.initAsync(),
           database?.initAsync(),
           editor?.initAsync(),
+          l10n?.initAsync(),   // (the asset files' datasets are made below, with their labels)
           settings?.initAsync(),
           urlhash?.initAsync()
         ];
@@ -288,7 +327,8 @@ export class RapidSystem extends AbstractSystem {
 
         return Promise.all([
           this.loadDatasetAssetsAsync(),
-          this._readDatasetRecordsAsync()
+          this._readDatasetRecordsAsync(),
+          this._readTablesAsync()
         ]);
       })
       .then(() => {});
@@ -646,6 +686,22 @@ export class RapidSystem extends AbstractSystem {
       }
     }
 
+    // Rapid's own lookup tables, in the same layers
+    this._assetTables.clear();
+    for (const input of this._inputs) {
+      for (const inputScope of input.scopes ?? []) {
+        for (const [tableID, props] of Object.entries(inputScope.tables ?? {})) {
+          if (props) {   // add or replace
+            const table = RapidLookupTable.fromJSON({ ...props, id: tableID });
+            if (table) this._assetTables.set(tableID, table);
+          } else {   // remove
+            utilWildcardDelete(this._assetTables, tableID);
+          }
+        }
+      }
+    }
+    this._gatherTables();
+
     this.categories.clear();
     for (const ds of this.catalog.values()) {
       for (const category of ds.categories) {
@@ -842,10 +898,171 @@ export class RapidSystem extends AbstractSystem {
         color: ds.color,
         conflated: ds.conflated,
         conflation: structuredClone(ds.conflation),
-        clean: { ...ds.clean }
+        clean: { ...ds.clean, leaveOut: [...ds.clean.leaveOut] }
       };
     }
     return this._putDatasetRecordAsync(record);
+  }
+
+
+  /**
+   * Saves a lookup table: it takes the place of the one with its ID (if any), for every data mapping
+   * that uses it, and is written to the `DatabaseSystem` `tables` store (if available).
+   * @param  table - The table to save
+   * @return Promise resolved when the table has been written
+   */
+  public saveTableAsync(table: RapidLookupTable): Promise<void> {
+    const context = this.context;
+    const database = context.systems.database;
+
+    this._userTables.set(table.id, table);
+    this._gatherTables();
+    this.emit('tablechange', table.id);
+    if (!database) return Promise.resolve();
+
+    const record: TableRecord = { ...table.toJSON(), updatedAt: Date.now() };
+    return database.put('tables', record)
+      .then(() => {})
+      .catch((err: any) => {
+        console.error(`Couldn't save table ${table.id}:  `, err);  // eslint-disable-line no-console
+      });
+  }
+
+
+  /**
+   * Deletes the user's lookup table. If Rapid has its own of that ID, it takes its place again;
+   * otherwise a data mapping that still uses it gives nothing where it does.
+   * @param  tableID - The table to delete
+   * @return Promise resolved when the table has been deleted from `DatabaseSystem`
+   */
+  public deleteTableAsync(tableID: TableID): Promise<void> {
+    const context = this.context;
+    const database = context.systems.database;
+
+    if (!this._userTables.delete(tableID)) return Promise.resolve();
+    this._gatherTables();
+    this.emit('tablechange', tableID);
+    if (!database) return Promise.resolve();
+
+    return database.delete('tables', tableID)
+      .then(() => {})
+      .catch((err: any) => {
+        console.error(`Couldn't delete table ${tableID}:  `, err);  // eslint-disable-line no-console
+      });
+  }
+
+
+  /**
+   * Renames one of the user's lookup tables: it's saved under its new ID, and the one under its
+   * old ID is deleted (if Rapid has its own of that ID, it takes its place again). The rules of
+   * the user's datasets that look up in it are renamed too, so they keep the tags they gave.
+   * (A dataset from a service or an asset file has its own data mapping, which stays as it is.)
+   * Nothing happens if the table isn't one of the user's, or another table has the new ID.
+   * @param  oldID - The table's ID
+   * @param  newID - Its new ID
+   * @return Promise resolved when the table and the datasets have been written
+   */
+  public renameTableAsync(oldID: TableID, newID: TableID): Promise<void> {
+    const table = this._userTables.get(oldID);
+    if (!table || !newID || newID === oldID || this.tables.has(newID)) return Promise.resolve();
+
+    const renamed: RapidDataset[] = [];
+    for (const ds of this.catalog.values()) {
+      if (ds.custom && ds.dictionary?.renameTable(oldID, newID)) renamed.push(ds);
+    }
+
+    return Promise.all([
+      this.saveTableAsync(new RapidLookupTable(newID, table.rows)),
+      this.deleteTableAsync(oldID),
+      ...renamed.map(ds => this.saveDatasetSettings(ds))
+    ]).then(() => {});
+  }
+
+
+  /**
+   * Reads the user's lookup tables from the `DatabaseSystem` `tables` store.
+   * Without `DatabaseSystem` there are none to read. Errors are logged; the tables just won't appear.
+   * @return Promise resolved when the tables have been read
+   */
+  protected async _readTablesAsync(): Promise<void> {
+    const context = this.context;
+    const database = context.systems.database;
+    if (!database) return;
+
+    try {
+      this._userTables.clear();
+      for (const record of await database.getAll<TableRecord>('tables')) {
+        const table = RapidLookupTable.fromJSON(record);
+        if (table) this._userTables.set(table.id, table);
+      }
+    } catch (err) {
+      console.error(`Couldn't read the saved tables:  `, err);  // eslint-disable-line no-console
+    }
+    this._gatherTables();
+  }
+
+
+  /**
+   * The lookup tables as formulas read them, from the map `tables`: each table's rows (its tags for
+   * each value), by the table's ID (`lookup(tables.road_types, source.road_type)`, see `Expression`).
+   * It's the same object until the tables change.
+   * @return The tables' rows, which may not be changed
+   * @readonly
+   */
+  public get tableRows(): ExpressionTables {
+    if (!this._tableRows) {
+      this._tableRows = new Map();
+      for (const [tableID, table] of this.tables) {
+        this._tableRows.set(tableID, table.rows);
+      }
+    }
+    return this._tableRows;
+  }
+
+
+  /**
+   * The environment that a dataset's formulas are parsed in, where they need nothing of a step's
+   * own (the Clean step's exclude rules): the schema's lists, as `lists`, and the lookup tables, as
+   * `tables` (see `Expression`). It's made again when the lists change; a table that changes
+   * needs nothing parsed again.
+   * @return The environment
+   * @readonly
+   */
+  public get environment(): ExpressionEnvironment {
+    const context = this.context;
+    const schema = context.systems.schema;   // optional
+
+    const lists = schema?.lists ?? NO_LISTS;
+    if (this._environment?.lists !== lists) {
+      const environment = Expression.environment({ lists: lists, tables: () => this.tableRows });
+      this._environment = { lists: lists, environment: environment };
+    }
+    return this._environment.environment;
+  }
+
+
+  /**
+   * Returns `true` if a lookup table is the user's own: one they made, or their copy of one of Rapid's.
+   * @param  tableID - The table
+   * @return `true` if it's the user's
+   */
+  public isUserTable(tableID: TableID): boolean {
+    return this._userTables.has(tableID);
+  }
+
+
+  /**
+   * Gathers the tables that data mappings use (`tables`): Rapid's own, then the user's in their place.
+   */
+  protected _gatherTables(): void {
+    this._tableRows = null;
+    this.tables.clear();
+    for (const [tableID, table] of this._assetTables) {
+      this.tables.set(tableID, table);
+    }
+    for (const [tableID, table] of this._userTables) {
+      this.tables.set(tableID, table);
+    }
   }
 
 
@@ -871,6 +1088,7 @@ export class RapidSystem extends AbstractSystem {
 
   /**
    * Deletes a custom dataset that the user added: its saved definition, its stored file (if any),
+   * what its service has loaded for it (if any),
    * and its place in the catalog and on the Rapid menu.
    * @param  datasetID - The custom dataset to delete
    * @return Promise resolved when the saved data has been deleted
@@ -883,6 +1101,8 @@ export class RapidSystem extends AbstractSystem {
     if (!ds?.custom) return Promise.resolve();   // only the user's own datasets can be deleted
 
     ds.cancelLoad();   // (if its data is still loading)
+    const service = context.services[ds.serviceID] as any;
+    service?.removeDataset?.(datasetID);
     this.catalog.delete(datasetID);
     this.removeDatasets(datasetID);
 
@@ -1117,7 +1337,7 @@ export class RapidSystem extends AbstractSystem {
         if (typeof changes.color === 'string')      ds.color = changes.color;
         if (typeof changes.conflated === 'boolean') ds.conflated = changes.conflated;
         if (changes.conflation)                     ds.conflation = conflationSettings(changes.conflation);   // (saved before a setting existed, it has none for it)
-        if (changes.clean)                          ds.clean = cleanSettings(changes.clean);
+        if (changes.clean)                          ds.clean = cleanSettings({ ...ds.clean, ...changes.clean, cutByStretch: ds.clean.cutByStretch });   // (what they leave out is the dataset's own, and so is how lines are split)
       }
 
       if (!record.dataset) continue;   // not one of the user's own datasets
@@ -1152,6 +1372,7 @@ export class RapidSystem extends AbstractSystem {
    *   (Nothing is saved at startup or while the url sets the datasets.)
    * - Drop a link's `dataset_ids` from the url once the enabled datasets no longer match it (see `API.md`).
    *   The datasets aren't written to the url.
+   * - Tell each added dataset's service about it, if the dataset isn't one of the service's own.
    * - Try to setup a RapidDataDictionary for each added dataset.
    * - trigger a redraw.
    * - emit a 'datasetchange' event.
@@ -1234,13 +1455,17 @@ export class RapidSystem extends AbstractSystem {
     }
 
 
-    // Schedule data dictionary setup if needed.
-    // If this is not setup, Rapid can still display the data, but Accept/Ignore will be unavailable.
     for (const datasetID of this.addedDatasetIDs) {
       const ds = this.catalog.get(datasetID);
-      if (!ds || !ds.serviceID || ds.custom) continue;
-      if (!ds.dictionary) {
-        const service = context.services[ds.serviceID] as any;
+      if (!ds || !ds.serviceID) continue;
+
+      // A dataset on a server of the user's (or an asset file's) choosing: the service has to know about it to load it.
+      const service = context.services[ds.serviceID] as any;
+      service?.registerDataset?.(ds);
+
+      // Schedule data dictionary setup if needed.
+      // If this is not setup, Rapid can still display the data, but Accept/Ignore will be unavailable.
+      if (!ds.dictionary && !ds.custom) {
         if (!service || typeof service.getDataDictionaryAsync !== 'function') continue;
 
         service.getDataDictionaryAsync(ds.id)

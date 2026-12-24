@@ -6,6 +6,7 @@
 export * from './Category.ts';
 export * from './Difference.ts';
 export * from './Edit.ts';
+export * from './Expression.ts';
 export * from './Field.ts';
 export * from './Geometry.ts';
 export * from './GeometryPart.ts';
@@ -19,6 +20,7 @@ export * from './Preset.ts';
 export * from './PropMatcher.ts';
 export * from './RapidDataDictionary.ts';
 export * from './RapidDataset.ts';
+export * from './RapidLookupTable.ts';
 export * from './Ruleset.ts';
 export * from './SessionDifference.ts';
 export * from './Style.ts';

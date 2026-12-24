@@ -17,6 +17,7 @@ import type { RapidDataset } from '../lib/RapidDataset.ts';
 import type { PixiScene } from './PixiScene.ts';
 import type { RenderFrame } from './RenderFrame.ts';
 import type { OsmTags } from '../data/types.ts';
+import type { VectorTileService } from '../services/VectorTileService.ts';
 
 
 /** Minimum zoom level where Rapid data is rendered */
@@ -153,7 +154,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
   public get supported(): boolean {
     // return true if any of these are installed
     const services = this.context.services;
-    return !!(services.mapwithai || services.esri || services.overture);
+    return !!(services.mapwithai || services.esri || services.overture || services.vectortile);
   }
 
 
@@ -180,6 +181,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
     const esri = context.services.esri;
     const mapwithai = context.services.mapwithai;
     const overture = context.services.overture;
+    const vectortile = context.services.vectortile;
 
     // This code is written in a way that we can work with whatever
     // data-providing services are installed.
@@ -187,6 +189,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
     if (esri)      services.push(esri);
     if (mapwithai) services.push(mapwithai);
     if (overture)  services.push(overture);
+    if (vectortile) services.push(vectortile);
 
     if (val && services.length) {
       Promise.all(services.map(service => service.startAsync()))
@@ -282,20 +285,18 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
 
   /**
-   * Whether this layer draws data from a spatial cache (see `AbstractPixiLayer.gathersFrom`):
-   * an enabled dataset's, or for an Overture dataset, its vector tiles' (a cache for each zoom).
+   * Whether this layer draws data from a spatial cache (see `AbstractPixiLayer.gathersFrom`): an
+   * enabled dataset's. (A dataset's vector tiles are kept in one cache, named by the dataset.)
    * @param spatialID - The cache's spatial ID
    * @return `true` if this layer draws data from it
    */
   public override gathersFrom(spatialID: SpatialID): boolean {
-    const overture = this.context.services.overture;
     const rapid = this.context.systems.rapid;
     if (!rapid) return false;
 
     for (const ds of rapid.datasets.values()) {
       if (!rapid.enabledDatasetIDs.has(ds.id)) continue;
       if (ds.spatialID === spatialID) return true;
-      if (ds.serviceID === 'overture' && overture?.holdsData(ds.id, spatialID)) return true;
     }
     return false;
   }
@@ -307,6 +308,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
    * @param viewport - Pixi viewport to use for rendering
    */
   public render(frame: RenderFrame, viewport: Viewport): void {
+    const conflation = this.context.systems.conflation;   // optional
     const rapid = this.context.systems.rapid!;
     const viewZoom = viewport.transform.zoom;
     if (!this.enabled || viewZoom < MINZOOM) return;
@@ -325,6 +327,13 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
     const extents = this._gatherExtents(frame, viewport);
     if (!extents.length) return;   // only the view moved, inside the cull box the last pass covered
+
+    // A pass asks for the conflation result of everything it gathers (`resultSoon`), so what the
+    // last pass asked for and still waits for can go: the view may have left it behind.
+    // (Not when this gathers only a part of the cull box: the rest is still wanted.)
+    if (!this._catchingUp) {
+      conflation?.forgetWanted(this.id);
+    }
 
     for (const ds of datasets) {
       this.renderDataset(ds, frame, viewport, extents);
@@ -347,7 +356,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
       return;
     }
 
-    const service = context.services[ds.serviceID] as any;  // 'mapwithai', 'esri', 'overture'
+    const service = context.services[ds.serviceID] as any;  // 'mapwithai', 'esri', 'overture', 'vectortile'
     if (!service?.started) return;
 
     if (viewZoom >= 15) {  // avoid firing off too many API requests
@@ -368,7 +377,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
     const conflation = context.systems.conflation;   // optional
     const rapid = context.systems.rapid!;
 
-    const service = context.services[ds.serviceID] as any;  // 'mapwithai', 'esri', 'overture'
+    const service = context.services[ds.serviceID] as any;  // 'mapwithai', 'esri', 'overture', 'vectortile'
     if (ds.serviceID && !service?.started) return;
 
     // Gather data
@@ -431,10 +440,10 @@ export class PixiLayerRapid extends AbstractPixiLayer {
         }
       }
 
-    /* Overture */
-    } else if (ds.serviceID === 'overture') {
-      const overture = context.services.overture!;
-      const data = this._gatherIn(extents, extent => overture.getData(ds.id, extent));   // GeoJSONData from the VectorTileService
+    /* Overture, and the PMTiles archives that asset files define */
+    } else if (ds.serviceID === 'overture' || ds.serviceID === 'vectortile') {
+      const vectortile = context.services[ds.serviceID] as VectorTileService;
+      const data = this._gatherIn(extents, extent => vectortile.getData(ds.id, extent));   // GeoJSONData
       for (const d of data) {
         if (rapid.isAcceptedOrIgnored(d.dataID)) continue;
 
@@ -445,12 +454,9 @@ export class PixiLayerRapid extends AbstractPixiLayer {
           renderData.lines.push(d);
         }
 
-        // The TomTom Roads dataset includes standalone points at all junctions.
-        // These do not seem to have useful information in them.
-        if (ds.id !== 'overture-tomtom-roads') {
-          if (d.geoms.parts.some(part => part.type === 'Point')) {
-            renderData.points.push(d);
-          }
+        // (TomTom Roads' points at every junction are left out by `OvertureService._skipLayers`.)
+        if (d.geoms.parts.some(part => part.type === 'Point')) {
+          renderData.points.push(d);
         }
       }
 
@@ -477,8 +483,10 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
     // Hide already-mapped points and areas.
     // (Lines are handled in `renderLines`, because a partly mapped line is drawn as its runs.)
+    // A result that isn't worked out yet is `undefined`, and the feature is drawn until it is, like
+    // one whose OSM data isn't loaded: `conflationchange` asks for another pass when more are known.
     if (conflation && !ds.conflation.showMatched) {
-      const isMatched = (d: AbstractData) => conflation.getResult(ds, d)?.status === 'matched';
+      const isMatched = (d: AbstractData) => conflation.resultSoon(ds, d, this.id)?.status === 'matched';
       renderData.points = renderData.points.filter(d => !isMatched(d));
       renderData.polygons = renderData.polygons.filter(d => !isMatched(d));
     }
@@ -583,7 +591,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
       // A line is drawn as its runs unless its one run is the line itself (one with its own data:
       // see `LineRun.datum`). That includes a line the user has acted
       // on part of (what's left of it), or all of it (no runs, so nothing is drawn).
-      const result = conflation?.getResult(dataset, d);
+      const result = conflation?.resultSoon(dataset, d, this.id);
       const runs = result?.runs;
       const isSource = runs?.length === 1 && !runs[0].datum;
       if (runs && !isSource) {
@@ -658,7 +666,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
 
   /**
-   * Draws a partly mapped (or partly accepted, or trimmed) line as its separate runs, one feature per run.
+   * Draws a partly mapped (or partly accepted) line as its separate runs, one feature per run.
    * Each run is bound to its own data (`LineRun.datum`), so selecting it selects just that stretch, and
    * accepting or ignoring it acts on just that stretch. That includes an already-mapped run, which is
    * drawn when the dataset shows them.
@@ -715,39 +723,6 @@ export class PixiLayerRapid extends AbstractPixiLayer {
       }
 
       this.retainFeature(feature, frame);
-
-      // What the run's joins trim off its ends isn't added with it, so it's drawn like an already-mapped
-      // stretch, when the dataset shows those: all of the line can be seen then. It belongs to the run
-      // (it's in its range), so it selects the run. It gets no halo or glow of its own, though: those
-      // go around what accepting the run would add, and they end where the run joins.
-      if (!showMatched) continue;
-      const trimmedOffs = [run.trimmedStart, run.trimmedEnd];
-      for (let j = 0; j < trimmedOffs.length; j++) {
-        const coords = trimmedOffs[j];
-        if (!coords) continue;
-
-        const trimmedID = `${featureID}-trimmed${j}`;
-        let trimmed = this.features.get(trimmedID) as PixiFeatureLine | undefined;
-        if (!trimmed) {
-          trimmed = new PixiFeatureLine(this, trimmedID);
-        }
-
-        if (this._drawnFrom.get(trimmed) !== run) {
-          this._drawnFrom.set(trimmed, run);
-          const part = new GeometryPart(context);
-          part.setData({ type: 'LineString', coordinates: coords });
-          trimmed.geometry = part;
-          trimmed.data = run.datum ?? d;
-          trimmed.dirty = true;
-        }
-
-        if (trimmed.dirty) {
-          trimmed.style = this._lineStyle(colorNum, 'matched');
-          this.updateFeature(trimmed, frame, viewport, parentContainer);
-        }
-
-        this.retainFeature(trimmed, frame);
-      }
     }
   }
 

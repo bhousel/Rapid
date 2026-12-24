@@ -51,7 +51,7 @@ export interface MVTFeatureResult {
  * @param  z  Tile z coordinate
  * @return  Array of MVTFeatureResult
  */
-function decodeMVT(buffer: ArrayBuffer | null, x: number, y: number, z: number): MVTFeatureResult[] {
+export function decodeMVT(buffer: ArrayBuffer | null, x: number, y: number, z: number): MVTFeatureResult[] {
   if (!buffer) return [];
 
   const vt = new VectorTile(new PbfReader(buffer));

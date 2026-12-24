@@ -233,6 +233,8 @@ export class SchemaSystem extends AbstractSystem {
   protected _areaSignature: string;
   /** How many schema loads are in progress (what counts as an area isn't settled until they finish) */
   protected _loadingCount: number;
+  /** The lists of values for formulas, and the generation they were made in (see `lists`) */
+  protected _lists: { generation: number, lists: Record<string, string[]> } | null;
 
 
   /**
@@ -273,6 +275,7 @@ export class SchemaSystem extends AbstractSystem {
     this._areaGeneration = 0;
     this._areaSignature = '';
     this._loadingCount = 0;
+    this._lists = null;
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     this._hashChanged = this._hashChanged.bind(this);
@@ -452,6 +455,7 @@ export class SchemaSystem extends AbstractSystem {
 
     this._loadedAssetIDs.clear();
     this._scopes.clear();
+    this._lists = null;
     this._currLocaleCode = null;
 
 
@@ -506,6 +510,26 @@ gfx?.scene?.reset();  // throw it all away
    */
   public get generation(): number {
     return this._generation;
+  }
+
+  /**
+   * The lists of values that the `osm` scope's variables hold (`path_highway_values` and the
+   * others, in `osm_rulesets.json5`), by their names, for formulas: a formula reads them as
+   * `lists.path_highway_values` (see `Expression`). A variable that isn't a list isn't one of them.
+   * The object is the same until the schema changes, so what's made from it can be kept until then.
+   * @return The lists, which may not be changed
+   * @readonly
+   */
+  public get lists(): Record<string, string[]> {
+    if (this._lists?.generation !== this._generation) {
+      const lists: Record<string, string[]> = {};
+      for (const [variableID, variable] of this.getScope('osm').variables) {
+        const value = variable.value;
+        if (Array.isArray(value)) lists[variableID] = value.map(String);
+      }
+      this._lists = { generation: this._generation, lists: lists };
+    }
+    return this._lists.lists;
   }
 
   /**

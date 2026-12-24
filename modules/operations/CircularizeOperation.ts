@@ -102,7 +102,7 @@ export class CircularizeOperation extends AbstractOperation {
       return disabledReasons[0] as string;
     } else if (!isNew && tooLarge()) {
       return 'too_large';
-    } else if (!isNew && notDownloaded()) {
+    } else if (!isNew && !editor.ensureDataMergedAt(coords)) {
       return 'not_downloaded';
     } else if (this.selectedIDs.some(context.hasHiddenConnections)) {
       return 'connected_to_hidden';
@@ -114,21 +114,6 @@ export class CircularizeOperation extends AbstractOperation {
     function tooLarge(): boolean {
       const allowLargeEdits = rapid?.isPoweruserFeatureEnabled('allowLargeEdits') ?? false;
       return !allowLargeEdits && extent.percentContainedIn(viewport.visibleExtent()) < 0.8;
-    }
-
-    // If fhe selection spans tiles that haven't been downloaded yet
-    function notDownloaded(): boolean {
-      if (context.inIntro) return false;
-      const osm = context.services.osm;
-      if (osm) {
-        // (in the editor, not only downloaded: what the selection connects to has to be there)
-        const missing = coords.filter(loc => !editor.isDataMergedAtLoc(loc));
-        if (missing.length) {
-          missing.forEach(loc => context.loadTileAtLoc(loc));
-          return true;
-        }
-      }
-      return false;
     }
   }
 

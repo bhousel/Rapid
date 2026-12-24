@@ -1,0 +1,321 @@
+{
+  "id": {
+    "_groups": {
+      "1_core_macros": "1. Makro Inti",
+      "2_core_operators": "2. Operator Inti",
+      "general_string_functions": "Fungsi Umum & String",
+      "date_and_time_selector_functions": "Fungsi Pemilih Tanggal dan Waktu",
+      "type_conversions": "Konversi Jenis",
+      "bindings_library": "Library Pengikatan",
+      "strings_library": "Library String"
+    },
+    "has": {
+      "group": "1_core_macros",
+      "title": "`has(container.field)`",
+      "description": "Menguji apakah kolom ada dalam pesan, atau kunci dalam peta.",
+      "signatures": "`has(container.field) -> bool`",
+      "examples": "`has(request.auth.claims.email)`"
+    },
+    "all": {
+      "group": "1_core_macros",
+      "title": "`list.all(var, predicate)`",
+      "description": "Menguji apakah semua elemen dalam daftar memenuhi predikat.",
+      "signatures": "`list.all(var, predicate) -> bool`",
+      "examples": "`[1, 2, 3].all(x, x > 0) // true`"
+    },
+    "exists": {
+      "group": "1_core_macros",
+      "title": "`list.exists(var, predicate)`",
+      "description": "Menguji apakah setidaknya satu elemen dalam daftar memenuhi predikat.",
+      "signatures": "`list.exists(var, predicate) -> bool`",
+      "examples": "`[1, 2, 3].exists(x, x > 2) // true`"
+    },
+    "exists_one": {
+      "group": "1_core_macros",
+      "title": "`list.exists_one(var, predicate)`",
+      "description": "Menguji apakah tepat satu elemen dalam daftar memenuhi predikat.",
+      "signatures": "`list.exists_one(var, predicate) -> bool`",
+      "examples": "`[1, 2, 3].exists_one(x, x == 2) // true`"
+    },
+    "filter": {
+      "group": "1_core_macros",
+      "title": "`list.filter(var, predicate)`",
+      "description": "Memfilter elemen daftar sesuai dengan predikat.",
+      "signatures": "`list.filter(var, predicate) -> list`",
+      "examples": "`[1, 2, 3].filter(x, x > 1) // [2, 3]`"
+    },
+    "map": {
+      "group": "1_core_macros",
+      "title": "`list.map(var, transform)`",
+      "description": "Mengubah setiap elemen daftar menggunakan ekspresi. Mengubah elemen daftar yang memenuhi predikat filter.",
+      "signatures": "`list.map(var, transform) -> list`\n`list.map(var, filter, transform) -> list`",
+      "examples": "`[1, 2, 3].map(x, x * 2) // [2, 4, 6]`\n`[1, 2, 3].map(x, x > 1, x * 2) // [4, 6]`"
+    },
+    "operator.arithmetic": {
+      "group": "2_core_operators",
+      "title": "Aritmetika (`+`, `-`, `*`, `/`, `%`)",
+      "description": "Operasi aritmatika standar. Negasi (`-x`) dan Identitas (`+x`). Penggabungan daftar (`list + list`) didukung di Go, C++, Java, dan Python.",
+      "signatures": "`T + T -> T`\n`T - T -> T`\n`T * T -> T`\n`T / T -> T`\n`T % T -> T`\n`-T -> T`\n`+T -> T`\n`list + list -> list`",
+      "examples": "`1 + 2 * 3 // 7`\n`[1] + [2] // [1, 2]`"
+    },
+    "operator.comparison": {
+      "group": "2_core_operators",
+      "title": "Perbandingan (`==`, `!=`, `<`, `<=`, `>`, `>=`)",
+      "description": "Perbandingan standar. Perbandingan numerik bersifat heterogen (mis. `1 == 1.0`).",
+      "signatures": "`T == T -> bool`\n`T != T -> bool`\n`T < T -> bool`\n`T <= T -> bool`\n`T > T -> bool`\n`T >= T -> bool`",
+      "examples": "`x < 42.0`\n`1 == 1.0 // true`"
+    },
+    "operator.logical": {
+      "group": "2_core_operators",
+      "title": "Logis (`!`, `&&`, `||`, `? :`)",
+      "description": "Logika NOT, AND, OR, dan Bersyarat Ternary. DAN/ATAU gunakan evaluasi short-circuit.",
+      "signatures": "`!bool -> bool`\n`bool && bool -> bool`\n`bool || bool -> bool`\n`bool ? T : T -> T`",
+      "examples": "`x > 0 ? \"positive\" : \"non-positive\"`"
+    },
+    "operator.indexing": {
+      "group": "2_core_operators",
+      "title": "Pengindeksan (`[]`)",
+      "description": "Mengakses elemen daftar berdasarkan indeks, atau kunci penelusuran dalam peta.",
+      "signatures": "`list[int] -> T`\n`map[K] -> V`",
+      "examples": "`tags[0]`\n`users['john']`"
+    },
+    "operator.membership": {
+      "group": "2_core_operators",
+      "title": "Keanggotaan (`in`)",
+      "description": "Periksa apakah elemen ada dalam daftar, atau kunci ada dalam peta.",
+      "signatures": "`T in list -> bool`\n`K in map -> bool`",
+      "examples": "`'admin' in roles`"
+    },
+    "size": {
+      "group": "general_string_functions",
+      "title": "`size`",
+      "description": "Menampilkan ukuran string (karakter), byte, daftar, atau peta.",
+      "signatures": "`size(T) -> int` (dengan `T` adalah `string`, `bytes`, `list`, atau `map`)",
+      "examples": "`size(\"hello\") // 5`"
+    },
+    "contains": {
+      "group": "general_string_functions",
+      "title": "`contains`",
+      "description": "Menampilkan apakah string berisi substring.",
+      "signatures": "`string.contains(string) -> bool`",
+      "examples": "`\"hello\".contains(\"ell\") // true`"
+    },
+    "startsWith": {
+      "group": "general_string_functions",
+      "title": "`startsWith`",
+      "description": "Menampilkan apakah string dimulai dengan awalan.",
+      "signatures": "`string.startsWith(string) -> bool`",
+      "examples": "`\"hello\".startsWith(\"he\") // true`"
+    },
+    "endsWith": {
+      "group": "general_string_functions",
+      "title": "`endsWith`",
+      "description": "Menampilkan apakah string diakhiri dengan akhiran.",
+      "signatures": "`string.endsWith(string) -> bool`",
+      "examples": "`\"hello\".endsWith(\"lo\") // true`"
+    },
+    "matches": {
+      "group": "general_string_functions",
+      "title": "`matches`",
+      "description": "Menampilkan apakah string cocok dengan ekspresi reguler RE2.",
+      "signatures": "`string.matches(string) -> bool`",
+      "examples": "`\"123\".matches(r\"^\\d+$\") // true`"
+    },
+    "getFullYear": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getFullYear`",
+      "description": "Menampilkan tahun 4 digit.",
+      "signatures": "`timestamp.getFullYear([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getFullYear() // 2026`"
+    },
+    "getMonth": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getMonth`",
+      "description": "Menampilkan bulan (0-11).",
+      "signatures": "`timestamp.getMonth([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getMonth() // 6`"
+    },
+    "getDayOfMonth": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getDayOfMonth`",
+      "description": "Menampilkan hari dalam sebulan (1-31).",
+      "signatures": "`timestamp.getDayOfMonth([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getDayOfMonth() // 23`"
+    },
+    "getDayOfWeek": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getDayOfWeek`",
+      "description": "Menampilkan hari dalam seminggu (0 = Minggu).",
+      "signatures": "`timestamp.getDayOfWeek([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getDayOfWeek() // 4`"
+    },
+    "getDayOfYear": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getDayOfYear`",
+      "description": "Menampilkan hari dalam setahun (0-365).",
+      "signatures": "`timestamp.getDayOfYear([tz]) -> int`",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\").getDayOfYear() // 203`"
+    },
+    "getHours": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getHours`",
+      "description": "Menampilkan jam (0-23).",
+      "signatures": "`timestamp.getHours([tz]) -> int`\n`duration.getHours() -> int`",
+      "examples": "`duration(\"1h30m\").getHours() // 1`"
+    },
+    "getMinutes": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getMinutes`",
+      "description": "Menampilkan menit (0-59).",
+      "signatures": "`timestamp.getMinutes([tz]) -> int`\n`duration.getMinutes() -> int`",
+      "examples": "`duration(\"1h30m\").getMinutes() // 30`"
+    },
+    "getSeconds": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getSeconds`",
+      "description": "Menampilkan detik (0-59).",
+      "signatures": "`timestamp.getSeconds([tz]) -> int`\n`duration.getSeconds() -> int`",
+      "examples": "`duration(\"1h30m45s\").getSeconds() // 45`"
+    },
+    "getMilliseconds": {
+      "group": "date_and_time_selector_functions",
+      "title": "`getMilliseconds`",
+      "description": "Menampilkan milidetik (0-999).",
+      "signatures": "`timestamp.getMilliseconds([tz]) -> int`\n`duration.getMilliseconds() -> int`",
+      "examples": "`duration(\"1.5s\").getMilliseconds() // 500`"
+    },
+    "bool": {
+      "group": "type_conversions",
+      "title": "`bool`",
+      "description": "Dikonversi menjadi boolean.",
+      "signatures": "`bool(bool) -> bool`\n`bool(string) -> bool`",
+      "examples": "`bool(\"true\") // true`"
+    },
+    "bytes": {
+      "group": "type_conversions",
+      "title": "`bytes`",
+      "description": "Dikonversi menjadi byte.",
+      "signatures": "`bytes(bytes) -> bytes`\n`bytes(string) -> bytes`",
+      "examples": "`bytes(\"hello\") // b\"hello\"`"
+    },
+    "double": {
+      "group": "type_conversions",
+      "title": "`double`",
+      "description": "Mengonversi ke float presisi ganda.",
+      "signatures": "`double(double) -> double`\n`double(int) -> double`\n`double(uint) -> double`\n`double(string) -> double`",
+      "examples": "`double(1) // 1.0`"
+    },
+    "duration": {
+      "group": "type_conversions",
+      "title": "`duration`",
+      "description": "Mengonversi ke durasi.",
+      "signatures": "`duration(duration) -> duration`\n`duration(string) -> duration`",
+      "examples": "`duration(\"1.5s\") // 1.5s duration`"
+    },
+    "int": {
+      "group": "type_conversions",
+      "title": "`int`",
+      "description": "Mengonversi ke bilangan bulat 64-bit yang telah ditandai.",
+      "signatures": "`int(int) -> int`\n`int(uint) -> int`\n`int(double) -> int` (membulatkan ke nol)\n`int(string) -> int`\n`int(timestamp) -> int` (detik sejak epoch)",
+      "examples": "`int(1.5) // 1`"
+    },
+    "string": {
+      "group": "type_conversions",
+      "title": "`string`",
+      "description": "Mengonversi ke string. Mengonversi IP atau CIDR menjadi string.",
+      "signatures": "`string(T) -> string` (mendukung `bool`, `int`, `uint`, `double`, `bytes`, `timestamp`, `duration`)\n`string(IP) -> string`\n`string(CIDR) -> string`",
+      "examples": "`string(1.5) // \"1.5\"`\n`string(ip(\"192.168.0.1\")) // \"192.168.0.1\"`"
+    },
+    "timestamp": {
+      "group": "type_conversions",
+      "title": "`timestamp`",
+      "description": "Mengonversi ke stempel waktu.",
+      "signatures": "`timestamp(timestamp) -> timestamp`\n`timestamp(string) -> timestamp` (RFC3339)",
+      "examples": "`timestamp(\"2026-07-23T00:00:00Z\")`"
+    },
+    "uint": {
+      "group": "type_conversions",
+      "title": "`uint`",
+      "description": "Mengonversi ke bilangan bulat 64-bit tanpa tanda.",
+      "signatures": "`uint(uint) -> uint`\n`uint(int) -> uint`\n`uint(double) -> uint`\n`uint(string) -> uint`",
+      "examples": "`uint(1) // 1u`"
+    },
+    "dyn": {
+      "group": "type_conversions",
+      "title": "`dyn`",
+      "description": "Mengubah nilai menjadi jenis dinamis untuk pemeriksaan jenis.",
+      "signatures": "`dyn(T) -> dyn`",
+      "examples": "`dyn([1, \"two\"])`"
+    },
+    "type": {
+      "group": "type_conversions",
+      "title": "`type`",
+      "description": "Menampilkan jenis nilai.",
+      "signatures": "`type(T) -> type`",
+      "examples": "`type(1) // int`"
+    },
+    "cel.bind": {
+      "group": "bindings_library",
+      "title": "`cel.bind`",
+      "description": "Mengikat variabel lokal untuk menghindari evaluasi duplikat.",
+      "signatures": "`cel.bind(varName, initExpr, resultExpr) -> T`",
+      "examples": "`cel.bind(x, a + b, x * x)`"
+    },
+    "indexOf": {
+      "group": "strings_library",
+      "title": "`indexOf`",
+      "description": "Menampilkan indeks kemunculan pertama substring, atau -1.",
+      "signatures": "`string.indexOf(substr, [start]) -> int`",
+      "examples": "`\"hello\".indexOf(\"l\") // 2`"
+    },
+    "lastIndexOf": {
+      "group": "strings_library",
+      "title": "`lastIndexOf`",
+      "description": "Menampilkan indeks kemunculan terakhir substring, atau -1.",
+      "signatures": "`string.lastIndexOf(substr, [end]) -> int`",
+      "examples": "`\"hello\".lastIndexOf(\"l\") // 3`"
+    },
+    "join": {
+      "group": "strings_library",
+      "title": "`join`",
+      "description": "Menggabungkan string.",
+      "signatures": "`list(string).join([separator]) -> string`",
+      "examples": "`[\"a\", \"b\"].join(\"-\") // \"a-b\"`"
+    },
+    "split": {
+      "group": "strings_library",
+      "title": "`split`",
+      "description": "Memisahkan string berdasarkan pemisah.",
+      "signatures": "`string.split(separator, [limit]) -> list(string)`",
+      "examples": "`\"a-b\".split(\"-\") // [\"a\", \"b\"]`"
+    },
+    "substring": {
+      "group": "strings_library",
+      "title": "`substring`",
+      "description": "Menampilkan substring (mulai inklusif, akhir eksklusif).",
+      "signatures": "`string.substring(start, [end]) -> string`",
+      "examples": "`\"hello\".substring(1, 3) // \"el\"`"
+    },
+    "trim": {
+      "group": "strings_library",
+      "title": "`trim`",
+      "description": "Memangkas spasi kosong Unicode.",
+      "signatures": "`string.trim() -> string`",
+      "examples": "`\" hello \".trim() // \"hello\"`"
+    },
+    "lowerAscii": {
+      "group": "strings_library",
+      "title": "`lowerAscii`",
+      "description": "Mengonversi karakter ASCII menjadi huruf kecil.",
+      "signatures": "`string.lowerAscii() -> string`",
+      "examples": "`\"Hello\".lowerAscii() // \"hello\"`"
+    },
+    "upperAscii": {
+      "group": "strings_library",
+      "title": "`upperAscii`",
+      "description": "Mengonversi karakter ASCII menjadi huruf besar.",
+      "signatures": "`string.upperAscii() -> string`",
+      "examples": "`\"Hello\".upperAscii() // \"HELLO\"`"
+    }
+  }
+}

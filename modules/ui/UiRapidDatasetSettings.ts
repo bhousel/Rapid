@@ -1,3 +1,4 @@
+import { cleanSettingsEqual } from '../geo/clean.ts';
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { osmEntityID } from '../data/dataID.ts';
 import { RapidDataDictionary } from '../lib/RapidDataDictionary.ts';
@@ -67,7 +68,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
     this.context = context;
 
     this._dataset = null;
-    this._stepID = 'transform';   // the first step that most datasets need set up
+    this._stepID = 'source';   // (always the first step, as the flow reads)
 
     // Child components
     this.Flow = new UiRapidDatasetFlow(context);
@@ -217,7 +218,9 @@ export class UiRapidDatasetSettings extends EventEmitter {
    */
   protected _check(): { isOk: boolean; statuses: Map<DatasetStepID, DatasetStepStatus> } {
     const isMatching = this.Match.check().conflated;
-    const hasTransform = this.Transform.check().transforms.length > 0;
+    const dictionary = this.Transform.dictionary;
+    const hasTransform = !!dictionary;
+    this.Match.dictionary = dictionary;
 
     const statuses = new Map<DatasetStepID, DatasetStepStatus>();
     let isOk = true;
@@ -498,17 +501,18 @@ export class UiRapidDatasetSettings extends EventEmitter {
     ds.conflation = { ...ds.conflation, showMatched: filterInfo.showMatched, rules: matchInfo.rules, joinEnds: acceptInfo.joinEnds, joinCrossings: acceptInfo.joinCrossings };
     conflation?.invalidate(ds.id);   // match again with the new rules
 
-    // Data that Rapid loads itself is cleaned as it's loaded, so if that changed, load it again.
-    // (Its ids don't change: they're worked out before a feature is cleaned.)
+    // Data is cleaned as it's loaded, so if that changed, load it again. (Its ids don't change:
+    // they're worked out before a feature is cleaned.) A service loads its data again by itself, when it
+    // sees that this has changed (see `VTSourceOptions.leaveOut`, and `EsriService.loadTiles`).
     const prevClean = ds.clean;
     let needsLoad = false;
     if (this.Clean.isAvailable) {
       ds.clean = cleanInfo.clean;
-      needsLoad = (Object.keys(ds.clean) as Array<keyof typeof ds.clean>).some(k => ds.clean[k] !== prevClean[k]);
+      needsLoad = !ds.serviceID && !cleanSettingsEqual(ds.clean, prevClean);
     }
 
-    // Custom datasets allow more things to be changed:
-    if (ds.custom) {
+    // The user's own datasets allow more things to be changed:
+    if (!ds.managedBy) {
       ds.label = detailsInfo.name || '';
       ds.description = detailsInfo.description || '';
       (ds as any)._label = detailsInfo.name!;                       // todo avoid this duplication
@@ -523,6 +527,18 @@ export class UiRapidDatasetSettings extends EventEmitter {
         ds.dictionary.transforms = transformInfo.transforms;
       } else {
         ds.dictionary = null;
+      }
+
+      // The lookup tables that were renamed (in the other datasets that use them too), then the
+      // ones that were changed or made (other datasets that use them change too)
+      for (const [oldID, newID] of transformInfo.renamedTables) {
+        rapid.renameTableAsync(oldID, newID);
+      }
+      for (const table of transformInfo.tables) {
+        rapid.saveTableAsync(table);
+      }
+      for (const tableID of transformInfo.deletedTables) {
+        rapid.deleteTableAsync(tableID);
       }
     }
 

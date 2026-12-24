@@ -1,0 +1,116 @@
+{
+  // What the Formula Help panel of the Formula Editor lists, in order (see `UiRapidFormulaHelp`).
+  //
+  // Each item is one of:
+  //  - `cel`: a function, a macro or an operator of CEL, as cel.dev describes it, in `data/cel/<locale>.json`
+  //    (`bun run cel-docs` gathers those from cel.dev)
+  //  - `rapid`: something that Rapid adds, described in core.yaml under `rapid_dataset_settings.formula.functions`
+  //
+  // `steps` lists the steps whose formulas can use it: `clean`, `transform`, `match` (all of them, if it's left out).
+  // `insert` is what "Insert into formula" puts in the formula, at the cursor (`""` for none).
+  //   For a `cel` function it's `name()`, or `.name()` for one called on a value, if it's left out.
+  // `extension: true` marks a function that Rapid adds to CEL (or changes): the list shows it with a "*".
+  "source": "https://cel.dev/reference/api-reference",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "groups": [
+    {
+      // (the first topic that a step lists is the one that the panel starts on: its formula)
+      "id": "basics",
+      "text": "rapid_dataset_settings.formula.help.groups.basics",
+      "items": [
+        { "rapid": "formula_clean", "steps": ["clean"], "insert": "" },
+        { "rapid": "formula_transform", "steps": ["transform"], "insert": "" },
+        { "rapid": "formula_match", "steps": ["match"], "insert": "" },
+        { "rapid": "source", "insert": "source" },
+        { "rapid": "tags", "steps": ["match"], "insert": "tags" },
+        { "rapid": "candidate", "steps": ["match"], "insert": "candidate" },
+        { "rapid": "lists", "insert": "lists" },
+        { "rapid": "tables", "insert": "tables" }
+      ]
+    },
+    {
+      "id": "matching",
+      "text": "rapid_dataset_settings.formula.help.groups.matching",
+      "items": [
+        { "rapid": "same", "steps": ["match"], "insert": "same()", "extension": true },
+        { "rapid": "sameKind", "steps": ["match"], "insert": "sameKind(tags, candidate)", "extension": true }
+      ]
+    },
+    {
+      "id": "operators",
+      "text": "rapid_dataset_settings.formula.help.groups.operators",
+      "items": [
+        { "cel": "operator.comparison", "insert": "" },
+        { "cel": "operator.logical", "insert": "" },
+        { "cel": "operator.arithmetic", "insert": "" },
+        { "cel": "operator.membership", "insert": "" },
+        { "cel": "operator.indexing", "insert": "" }
+      ]
+    },
+    {
+      "id": "text",
+      "text": "rapid_dataset_settings.formula.help.groups.text",
+      "items": [
+        { "cel": "contains" },
+        { "cel": "startsWith" },
+        { "cel": "endsWith" },
+        { "cel": "matches" },
+        { "cel": "lowerAscii" },
+        { "cel": "upperAscii" },
+        { "cel": "trim" },
+        { "cel": "substring" },
+        { "cel": "indexOf" },
+        { "cel": "lastIndexOf" },
+        { "cel": "split" },
+        { "cel": "join" },
+        { "cel": "size" }
+      ]
+    },
+    {
+      "id": "lists",
+      "text": "rapid_dataset_settings.formula.help.groups.lists",
+      "items": [
+        { "rapid": "has", "insert": "has()", "extension": true },
+        { "rapid": "lookup", "insert": "lookup()", "extension": true },
+        { "cel": "exists" },
+        { "cel": "all" },
+        { "cel": "exists_one" },
+        { "cel": "filter" },
+        { "cel": "map" }
+      ]
+    },
+    {
+      "id": "math",
+      "text": "rapid_dataset_settings.formula.help.groups.math",
+      "items": [
+        { "rapid": "round", "insert": "round()", "extension": true }
+      ]
+    },
+    {
+      "id": "conversions",
+      "text": "rapid_dataset_settings.formula.help.groups.conversions",
+      "items": [
+        { "cel": "string" },
+        { "cel": "int" },
+        { "cel": "double" },
+        { "cel": "bool" },
+        { "cel": "type" },
+        { "cel": "dyn" }
+      ]
+    },
+    {
+      "id": "dates",
+      "text": "rapid_dataset_settings.formula.help.groups.dates",
+      "items": [
+        { "cel": "timestamp" },
+        { "cel": "duration" },
+        { "cel": "getFullYear" },
+        { "cel": "getMonth" },
+        { "cel": "getDayOfMonth" },
+        { "cel": "getDayOfWeek" },
+        { "cel": "getHours" },
+        { "cel": "getMinutes" }
+      ]
+    }
+  ]
+}

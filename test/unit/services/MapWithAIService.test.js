@@ -155,6 +155,8 @@ describe('MapWithAIService', () => {
         const ds1 = results[1];
         assert.instanceOf(ds1, Rapid.RapidDataset);
         assert.strictEqual(ds1.id, 'msBuildings');
+        assert.deepEqual(ds0.conflation.rules, Rapid.matchRulesFor('roads'));
+        assert.deepEqual(ds1.conflation.rules, Rapid.matchRulesFor('buildings'));
 
         const ds2 = results[2];
         assert.instanceOf(ds2, Rapid.RapidDataset);

@@ -148,33 +148,21 @@ Callers choose descriptive IDs: `'validation-ui-render'`, `'hash-update'`, `'tag
 
 ### Idle Work Execution
 
-After rendering completes each tick, the scheduler drains its idle queue with whatever budget remains:
+After the tick callbacks (the map's frame), the scheduler drains its queues with what's left of
+the tick (`_drainQueues`): urgent tasks all, whatever the time; normal tasks until the tick's
+deadline, and for at least `MIN_NORMAL_MS` (decision 6); idle tasks until the deadline, with half of
+what's left under light pressure, and not at all under more (see "Backpressure").
 
-```typescript
-private _drainIdleQueue(deadline: number): void {
-  // Drain by priority: urgent, then normal, then idle
-  for (const queue of [this._urgentQueue, this._normalQueue, this._idleQueue]) {
-    while (queue.length > 0) {
-      const next = queue[0];
-
-      // Check if we have enough budget for this task
-      const estimatedDuration = this._taskStats.get(next.workID)?.avgDuration ?? 1;
-      if (performance.now() + estimatedDuration > deadline) return;
-
-      // Run it
-      queue.shift();
-      const start = performance.now();
-      next.fn();
-      const elapsed = performance.now() - start;
-
-      // Update running average for this workID
-      this._updateTaskStats(next.workID, elapsed);
-    }
-  }
-}
-```
-
-The scheduler maintains an exponential moving average of each `workID`'s execution time. Before starting a task, it checks whether the estimated duration fits in the remaining budget. If not, the task waits for the next tick. Urgent tasks always drain before normal, and normal before idle.
+A task runs whole once it starts: the scheduler doesn't estimate how long one will take. So work
+that's big takes a slice of it at a time, as much as fits in what's left of the tick
+(`timeRemaining()`, like `requestIdleCallback`'s), and schedules another task for the rest:
+- `EditSystem.mergeAsync`: the entities of a tile of OSM data (4 to 12 ms a slice).
+- `RapidDataset`: the features of a file that's loading (4 to 12 ms).
+- `ConflationSystem`: the conflation results that the map asked for and that wait
+  (`resultSoon()`, 4 to 12 ms). It also has a tick callback, which gives each tick 4 ms of matching
+  at once ("A frame doesn't wait for matching" in [`conflation-system.md`](conflation-system.md)).
+- `SchemaSystem`: the preset search index.
+- `ValidationSystem`: the entities waiting to be validated.
 
 ### Backpressure
 
@@ -465,7 +453,7 @@ Resolved design questions (kept for context):
 
 ## Open Questions
 
-1. **Tick callback registration API** — Should GraphicsSystem call `scheduler.addTickCallback(fn)` to register, or should the scheduler call `gfx._tick()` directly? The callback approach is more decoupled (any system could register tick work), but direct calling is simpler and GraphicsSystem is the only consumer for now. Leaning toward callback registration for extensibility.
+1. **Tick callback registration API** — Should GraphicsSystem call `scheduler.addTickCallback(fn)` to register, or should the scheduler call `gfx._tick()` directly? The callback approach is more decoupled (any system could register tick work), but direct calling is simpler and GraphicsSystem is the only consumer for now. Leaning toward callback registration for extensibility. **Answered:** callback registration (Phase 2). `GraphicsSystem` and `ConflationSystem` register one.
 
 2. **Render throttle interaction** — GraphicsSystem currently throttles rendering to every 250ms via `_timeToNextRender`. With the scheduler owning tick timing, should this logic move to the scheduler (as a render-specific policy), or stay in GraphicsSystem (since it's a rendering concern)? Leaning toward keeping it in GraphicsSystem — the scheduler provides the budget, GraphicsSystem decides whether it's time to actually re-render. **Answered (Nov 2026):** it stayed in GraphicsSystem, as a `FramePacer` (see "Frame pacing" in [`graphics-system.md`](graphics-system.md)). It doesn't read the scheduler's pressure level: at a dense place the scheduler's queues emptied in the same time with 16 times the frames drawn. (They take about 25 s after the place is drawn, for about 5 s of work: see `knowledge/backlog/rendering.md`.)
 

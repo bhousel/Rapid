@@ -608,7 +608,10 @@ what the developer is seeing when they report a problem.
    Both start commands replace a copy of themselves that's already running (whoever starts it last
    wins), so it's fine to start them in the background; the developer can restart them from a terminal.
 3. Drive the Rapid tab with `bun run cdp`. It attaches to the running Chrome (port 9222), so it sees
-   exactly what the developer sees:
+   exactly what the developer sees. It drives only the tab with Rapid from this computer's server
+   (`127.0.0.1:8080`, the dev build first), and leaves any other Rapid alone, such as a deployed
+   one the developer has open. So do `measure` and `accept-chain`; a script of your own should
+   pick its tab with `findRapidTab()` from `scripts/rapid_tab.ts`. Its commands:
    - `bun run cdp shot <out.png>`: screenshot the tab, then read the image
    - `bun run cdp eval -e "<code>"` or `bun run cdp eval <file.js>`: run a snippet in the page; `return`
      a value to get it back as JSON (the snippet is an async function body, so it can `await`)

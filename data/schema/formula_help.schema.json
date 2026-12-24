@@ -1,0 +1,83 @@
+{
+  "$id": "formula_help.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Formula Help",
+  "description": "What the Formula Help panel of the Formula Editor lists, in order (see data/formula_help.json5).",
+  "type": "object",
+  "properties": {
+    "source": {
+      "description": "The page that the docs of CEL's functions are from (data/cel/<locale>.json), credited under the panel.",
+      "type": "string",
+      "format": "uri"
+    },
+    "license": {
+      "description": "The license of those docs.",
+      "type": "string",
+      "format": "uri"
+    },
+    "groups": {
+      "description": "The groups of the list, in order.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/group" },
+      "minItems": 1
+    }
+  },
+  "required": ["source", "license", "groups"],
+  "additionalProperties": false,
+
+  "definitions": {
+    "group": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The group's id.",
+          "type": "string"
+        },
+        "text": {
+          "description": "The string ID of its heading.",
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/item" },
+          "minItems": 1
+        }
+      },
+      "required": ["id", "text", "items"],
+      "additionalProperties": false
+    },
+    "item": {
+      "type": "object",
+      "properties": {
+        "cel": {
+          "description": "A function, macro or operator of CEL, as cel.dev describes it: its id in data/cel/<locale>.json.",
+          "type": "string"
+        },
+        "rapid": {
+          "description": "Something Rapid adds: its id under rapid_dataset_settings.formula.functions in core.yaml.",
+          "type": "string"
+        },
+        "steps": {
+          "description": "The steps whose formulas can use it (all of them, if it's left out).",
+          "type": "array",
+          "items": { "enum": ["clean", "transform", "match"] },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "insert": {
+          "description": "What 'Insert into formula' puts in the formula (\"\" for none). For a cel function it's name(), or .name(), if it's left out.",
+          "type": "string"
+        },
+        "extension": {
+          "description": "true for a function that Rapid adds to CEL (or changes): the list shows it with a '*'.",
+          "type": "boolean"
+        }
+      },
+      "oneOf": [
+        { "required": ["cel"] },
+        { "required": ["rapid"] }
+      ],
+      "additionalProperties": false
+    }
+  }
+}

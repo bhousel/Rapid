@@ -95,24 +95,24 @@ type MarkerKind = ConflationStatus | 'join' | 'cut';
  *   drawn on the point itself, so its own marker shows. Points in one place (an address's units)
  *   share one ring.
  * - a line: across each sample along it, a line as far as it looks for OSM features to each side.
- *   The sample is where it crosses the line: there's no dot there. A line too short to have a
- *   heading looks all around: a circle.
+ *   The sample is where it crosses the line: there's no dot there.
  * - an area, matched as a whole: a square inside it, and beside the square how much of it OSM's
  *   areas cover, together (the result's `covered`), written as a percentage (none when it's 0)
  *
- * **Match results**, the color of each test's shape: green matched, red unmatched, gray unknown (OSM
- * data isn't loaded there). Yellow instead, for a sample of a line that didn't match but isn't added
- * either (`SampleMatch.absorbed`): it's in a stretch too short to be new, beside an already-mapped one,
- * or on the end of a run that goes on a little past the way it joins at a cut, which the join trims off.
+ * **Match results**, the color of each test's shape: green matched, red unmatched, gray untested:
+ * there are no tags to match, either OSM's (its data isn't loaded there) or the feature's own (no
+ * rule applies to it, `ConflationResult.noRule`). Yellow instead, for a sample of a line that didn't
+ * match but isn't added either (`SampleMatch.absorbed`): it's in a stretch too short to be new, beside
+ * an already-mapped one.
  *
  * **Other details:**
  * - a larger blue dot where each run would join an existing OSM way
  * - a magenta square at each cut, where the line is cut in two: the match changes there, or a
  *   stretch that the user accepted or ignored was cut out
- * - a blue circle at a cut that joins a junction it found nearby, not the point straight across,
- *   as far as it looked (and at the two ends of a short line that's already mapped because of
- *   what's in reach of them). What the end of a new line joins isn't shown: it's found when the
- *   line is accepted.
+ * - a blue circle at a cut where a new run meets a mapped way: how far it looks for something to join,
+ *   whatever it finds. Where a line isn't cut because that's too near its end, the circle is at the end.
+ *   (Also at the two ends of a short line that's already mapped because of what's in reach of them.)
+ *   What the end of a new line joins isn't shown: it's found when the line is accepted.
  * - a line from a point to each OSM feature that it matched, to the place on the feature that its
  *   distance is measured to (none when that's the point itself: on it, or inside an area). (An
  *   area drew one too, to a small blue dot inside each OSM area it nearly matched, fainter the less
@@ -214,6 +214,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
     if (!conflation || !rapid) return;
 
+    conflation.forgetWanted(this.id);   // (it asks again below for all it wants now)
+
     const seenShapes = new Set<string>();
     const seenRings = new Set<string>();   // (points in one place, like an address's units, get one ring)
     const pixel = 2 ** (WORLD_ZOOM - viewport.transform.zoom);   // a pixel, in world units
@@ -225,7 +227,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
         const d = item.contents as AbstractData;
         if (rapid.isAcceptedOrIgnored(d.dataID)) continue;   // nothing left to decide
 
-        const result = conflation.getResult(ds, d);
+        // (A result that isn't worked out yet shows when it is: `conflationchange` asks for a frame.)
+        const result = conflation.resultSoon(ds, d, this.id);
         if (!result) continue;
 
         const prefix = `${this.layerID}-${ds.id}-${d.id}`;
@@ -233,36 +236,26 @@ export class PixiLayerDebug extends AbstractPixiLayer {
         result.samples?.forEach((sample, i) => {
           if (sample.acted) return;   // in a stretch that the user accepted or ignored: no run covers it
 
-          const color = sample.absorbed ? ABSORBED_COLOR : STATUS_COLORS[sample.status];
+          const color = sample.absorbed ? ABSORBED_COLOR : STATUS_COLORS[result.noRule ? 'unknown' : sample.status];
           if (r) {
-            // Where the sample looks for OSM features: to each side, across the line..
+            // Where the sample looks for OSM features: to each side, across the line.
             sample.headings.forEach((heading, j) => {
               this._renderShape(`${prefix}-across${i}-${j}`, {
                 texture: SQUARE_TEXTURE, coord: sample.coord, width: 2 * r, height: SHAPE_WIDTH * pixel,
                 rotation: heading + Math.PI / 2, color: color, alpha: SHAPE_OPACITY
               }, seenShapes);
             });
-            // ..or all around, for a line too short to have a heading.
-            if (!sample.headings.length) {
-              this._renderShape(`${prefix}-around${i}`, {
-                texture: CIRCLE_TEXTURE, coord: sample.coord, width: 2 * r, height: 2 * r,
-                rotation: 0, color: color, alpha: CIRCLE_ALPHA
-              }, seenShapes);
-            }
           }
           // (No dot at the sample itself: its lines cross there, and a dot covered the line.)
         });
 
         // Where something to join was looked for, all around (see `ConflationResult.joinSearches`).
-        const joinR = result.joinRadius;
-        if (joinR) {
-          result.joinSearches?.forEach((coord, i) => {
-            this._renderShape(`${prefix}-search${i}`, {
-              texture: CIRCLE_TEXTURE, coord: coord, width: 2 * joinR, height: 2 * joinR,
-              rotation: 0, color: JOIN_COLOR, alpha: CIRCLE_ALPHA
-            }, seenShapes);
-          });
-        }
+        result.joinSearches?.forEach((search, i) => {
+          this._renderShape(`${prefix}-search${i}`, {
+            texture: CIRCLE_TEXTURE, coord: search.coord, width: 2 * search.radius, height: 2 * search.radius,
+            rotation: 0, color: JOIN_COLOR, alpha: CIRCLE_ALPHA
+          }, seenShapes);
+        });
 
         this._cutsOf(result).forEach((loc, i) => {
           this._renderMarker(`${prefix}-cut${i}`, loc, 'cut', frame, viewport);
@@ -318,7 +311,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
     const isArea = part.type === 'Polygon';
     const center = (isArea ? world.poi : undefined) ?? world.extent.center();   // (inside the area)
-    const color = STATUS_COLORS[result.status];
+    const status = result.noRule ? 'unknown' : result.status;   // (no rule applies: it wasn't tested)
+    const color = STATUS_COLORS[status];
 
     // How far a point looks, all around.
     const r = result.queryRadius;
@@ -351,35 +345,34 @@ export class PixiLayerDebug extends AbstractPixiLayer {
     // "50%" is enough for a `minOverlap` of 0.5, and "100%" is all of it. Nothing for an area that
     // nothing covers: most new buildings, where "0%" everywhere hid the near misses.
     const percent = Math.floor(100 * Math.min(1, Math.max(0, result.covered ?? 0)));
-    if (isArea && result.status !== 'unknown' && percent > 0) {
-      this._renderText(`${prefix}-percent`, `${percent}%`, center, [PERCENT_OFFSET, 0], STATUS_COLORS[result.status], pixel, viewport, seenShapes);
+    if (isArea && status !== 'unknown' && percent > 0) {
+      this._renderText(`${prefix}-percent`, `${percent}%`, center, [PERCENT_OFFSET, 0], color, pixel, viewport, seenShapes);
     }
 
     // An area's square, colored by its status. (A point's ring says its status: a marker would cover the point's own.)
     if (isArea) {
-      this._renderMarker(`${prefix}-whole`, projWorldToWgs84(center), result.status, frame, viewport);
+      this._renderMarker(`${prefix}-whole`, projWorldToWgs84(center), status, frame, viewport);
     }
   }
 
 
   /**
-   * Returns where a line is cut into runs: each end of a run whose range starts or ends inside the
-   * line, where the status changes or a stretch the user accepted or ignored was cut out. Never at
+   * Returns where a line is cut into runs: once for each place where one run ends and the next
+   * begins, because the status changes or a stretch the user accepted or ignored was cut out. Never at
    * an end of the line itself.
-   * (Not where a join trims the end of a run, the few decimeters of a line that go on past the way
-   * it joins: the line isn't cut in two there. The join's own marker is at that spot, and the
-   * sample on what's trimmed off is yellow.)
    * @param result - The line's conflation result
    * @return The cuts, in WGS84
    */
   protected _cutsOf(result: ConflationResult): Vec2[] {
     const cuts: Vec2[] = [];
-    for (const run of result.runs ?? []) {
+    const runs = result.runs ?? [];
+    runs.forEach((run, i) => {
       const start = run.coords[0];
       const end = run.coords.at(-1);
-      if (start && run.range[0] > 0) cuts.push(start);
+      const isAtPrevious = runs[i - 1]?.range[1] === run.range[0];   // the end of the run before is this same cut
+      if (start && run.range[0] > 0 && !isAtPrevious) cuts.push(start);
       if (end && run.range[1] < 1) cuts.push(end);
-    }
+    });
     return cuts;
   }
 
@@ -387,9 +380,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
   /**
    * Draws one of the shapes that show where conflation looks: the line across a sample (a target
    * counts if it crosses that line within `sameDist` of the sample, and the line reaches the largest
-   * `sameDist` of the rules, the result's `queryRadius`, to each side), the circle around a stub's
-   * sample, or the circle around a line's end that looks for something to join (as far as an
-   * end reaches, the result's `joinRadius`).
+   * `sameDist` of the rules, the result's `queryRadius`, to each side), or the circle around a place
+   * that looked for something to join (see `JoinSearch`).
    * A shape keeps its sprite while it's in view. What changes about it (a line's width in world
    * units, at each zoom) is set on that sprite.
    * @param shapeID - Unique id for the shape

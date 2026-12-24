@@ -1,6 +1,6 @@
 import { select } from 'd3-selection';
 import { UiCombobox } from './UiCombobox.ts';
-import { rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
+import { rapidManagerName, rapidServiceName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidColorpicker } from './UiRapidColorpicker.ts';
 import { utilNoAuto, utilSafeURL } from '../util/index.ts';
 
@@ -135,8 +135,10 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
     const ds = this.dataset;
 
     let summary = '';
-    if (ds?.serviceID) {
-      summary = rapidServiceName(context, ds.serviceID);
+    if (ds?.serviceID && !ds.managedBy) {
+      summary = l10n.t(`${prefix}.server`);
+    } else if (ds?.serviceID) {
+      summary = rapidManagerName(context, ds);
     } else if (ds?.sourceFileID) {
       summary = l10n.t(`${prefix}.file`);
     } else if (ds?.sourceUrl) {
@@ -180,7 +182,7 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
     // update
     $source = $source.merge($$source);
 
-    const locked = ds.custom ? null : l10n.t(`${prefix}.locked`, { name: rapidServiceName(context, ds.serviceID) });
+    const locked = ds.managedBy ? l10n.t(`${prefix}.locked`, { name: rapidManagerName(context, ds) }) : null;
     $source
       .call(this._renderAbout)
       .call($selection => this._renderNote($selection, 'source-locked', locked));
@@ -203,7 +205,7 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
     if (!ds) return;   // need a dataset to do anything
 
     const prefix = 'rapid_dataset_settings.source';  // prefix for text strings
-    const isLocked = !ds.custom;     // Can only change these details for custom datasets
+    const isLocked = !!ds.managedBy;
     const uuid = this._uuid;
 
     let $wrap: D3Selection = $parent.selectAll('.dataset-details-wrap')
@@ -257,6 +259,25 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
       .classed('disabled', true)
       .property('value', ds.sourceUrl || '');
 
+    /* sourceLayers (chosen when the dataset was added, see `UiRapidAddDataset`) */
+    const $$sourceLayers: D3EnterSelection = $$wrap
+      .append('div')
+      .attr('class', 'field-row row-sourcelayers')
+      .classed('hide', !ds.sourceLayers.length);   // only show if a value exists
+
+    $$sourceLayers
+      .append('label')
+      .attr('for', `sourcelayers-${uuid}`)
+      .attr('class', 'field-label');
+    $$sourceLayers
+      .append('input')
+      .attr('id', `sourcelayers-${uuid}`)
+      .attr('class', 'field-input')
+      .call(utilNoAuto)
+      .property('disabled', true)
+      .classed('disabled', true)
+      .property('value', ds.sourceLayers.map(layer => layer.name ?? layer.id).join(', '));
+
     /* sourceFileID */
     const $$sourceFileID: D3EnterSelection = $$wrap
       .append('div')
@@ -299,7 +320,7 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
     const $$idField: D3EnterSelection = $$wrap
       .append('div')
       .attr('class', 'field-row row-idfield')
-      .classed('hide', !!ds.serviceID);   // a service's data has ids of its own
+      .classed('hide', !!ds.serviceID && !!ds.managedBy);   // a service's own datasets have ids of their own
 
     $$idField
       .append('label')
@@ -400,6 +421,8 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
       .text(l10n.t(`${prefix}.fields.serviceid.label`));
     $wrap.selectAll('.row-sourceurl .field-label')
       .text(l10n.t(`${prefix}.fields.sourceurl.label`));
+    $wrap.selectAll('.row-sourcelayers .field-label')
+      .text(l10n.t(`${prefix}.fields.sourcelayers.label`));
     $wrap.selectAll('.row-sourcefileid .field-label')
       .text(l10n.t(`${prefix}.fields.sourcefileid.label`));
     $wrap.selectAll('.row-datasetid .field-label')

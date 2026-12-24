@@ -1734,6 +1734,21 @@ describe('SchemaSystem', () => {
   });
 
 
+  describe('lists', () => {
+    it('gives the osm scope\'s lists of values, by their names, the same object until the schema changes', () => {
+      const schema = new Rapid.SchemaSystem(context);
+      schema.merge({ assetID: 'test_lists', scopes: [{ scope: 'osm', variables: { path_highway_values: ['path', 'footway'], one_value: 'x' } }] });
+      const lists = schema.lists;
+      assert.deepEqual(lists, { path_highway_values: ['path', 'footway'] }, 'a variable that isn\'t a list isn\'t one');
+      assert.strictEqual(schema.lists, lists);
+
+      schema.merge({ assetID: 'test_lists_2', scopes: [{ scope: 'osm', variables: { minor_highway_values: ['service'] } }] });
+      assert.notStrictEqual(schema.lists, lists);
+      assert.deepEqual(schema.lists, { path_highway_values: ['path', 'footway'], minor_highway_values: ['service'] });
+    });
+  });
+
+
   describe('removeLifecyclePrefix', () => {
     const _schema = new Rapid.SchemaSystem(context);
 

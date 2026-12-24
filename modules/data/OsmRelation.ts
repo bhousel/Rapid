@@ -452,7 +452,7 @@ export class OsmRelation extends OsmEntity {
    * @param graph - the Graph that holds the topology needed
    * @return `true` if the all members are present in the graph, `false` if not
    */
-  public isComplete(graph: Graph): boolean {
+  public override isComplete(graph: Graph): boolean {
     for (const member of this.members) {
       if (!graph.hasEntity(member.id)) {
         return false;

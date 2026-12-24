@@ -453,13 +453,8 @@ export class SelectMode extends AbstractMode {
       const layerID = splitDataID(datum.dataID)[0];   // its cache, which is also its layer, e.g. 'mapillary-signs' or 'mapillary-detections'
       photos.selectDetection(layerID, datum.id);
 
-    // Selected Overture feature...
-    } else if (datasetID && serviceID === 'overture') {
-      Sidebar.OvertureInspector.datum = datum as GeoJSONData;
-      sidebarContent = Sidebar.OvertureInspector.render;
-
-    // Selected Rapid feature...
-    } else if (datasetID && serviceID !== 'overture') {
+    // Selected Rapid feature (Overture's too)...
+    } else if (datasetID) {
       Sidebar.RapidInspector.datum = datum as OsmEntity | GeoJSONData;
       sidebarContent = Sidebar.RapidInspector.render;
 

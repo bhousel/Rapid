@@ -519,6 +519,50 @@ describe('EditSystem', () => {
         await _editor.resetAsync();
         assert.isFalse(_editor.isDataMergedAt([world(0.01)]));
       });
+
+      describe('ensureDataMergedAt', () => {
+        let asked;
+        const origLoadTileAtLoc = context.loadTileAtLoc;
+
+        beforeEach(() => {
+          asked = [];
+          // An OSM service whose tiles are 0.02° across, from lon 0
+          context.services.osm = { getTileAtLoc: ([lon]) => ({ id: `tile-${Math.floor(lon / 0.02)}` }) };
+          context.loadTileAtLoc = loc => asked.push(loc);
+        });
+
+        afterEach(() => {
+          delete context.services.osm;
+          context.loadTileAtLoc = origLoadTileAtLoc;
+        });
+
+        it('asks for the tiles where the data isn\'t merged, once for each tile', async () => {
+          await _editor.mergeAsync([], tile('tile-a', -0.001, 0.021));
+          const locs = [[0.001, 0], [0.01, 0], [0.025, 0], [0.03, 0], [0.05, 0]];
+          assert.isFalse(_editor.ensureDataMergedAt(locs));
+          assert.deepEqual(asked, [[0.025, 0], [0.05, 0]], 'tile-1 and tile-2, not tile-0, which is merged');
+        });
+
+        it('is true, and asks for nothing, where the data is merged', async () => {
+          await _editor.mergeAsync([], tile('tile-a', -0.001, 0.021));
+          assert.isTrue(_editor.ensureDataMergedAt([[0.001, 0], [0.02, 0]]));
+          assert.lengthOf(asked, 0);
+        });
+
+        it('is true without an OSM service, or in the walkthrough: what\'s in the graph is all there is', () => {
+          delete context.services.osm;
+          assert.isTrue(_editor.ensureDataMergedAt([[0.5, 0]]));
+
+          context.services.osm = { getTileAtLoc: () => ({ id: 'tile' }) };
+          context.inIntro = true;
+          try {
+            assert.isTrue(_editor.ensureDataMergedAt([[0.5, 0]]));
+          } finally {
+            context.inIntro = false;
+          }
+          assert.lengthOf(asked, 0);
+        });
+      });
     });
 
     describe('updateBase', () => {

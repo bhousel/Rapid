@@ -227,3 +227,21 @@ describe('utilStableStringify', () => {
     assert.notStrictEqual(Rapid.utilStableStringify([1, 2]), Rapid.utilStableStringify([2, 1]));
   });
 });
+
+
+describe('utilHtmlToText', () => {
+  it('takes the tags out, and keeps the words apart', () => {
+    assert.strictEqual(Rapid.utilHtmlToText('<div>Roads,<br/>and <b>rail</b>roads</div><p>2026</p>'), 'Roads, and railroads 2026');
+    assert.strictEqual(Rapid.utilHtmlToText('<style>p { color: red }</style>Roads'), 'Roads');
+  });
+
+  it('leaves plain text as it is, on one line', () => {
+    assert.strictEqual(Rapid.utilHtmlToText(''), '');
+    assert.strictEqual(Rapid.utilHtmlToText(' speed < 30,\n\n width > 2 '), 'speed < 30, width > 2');
+  });
+
+  it('decodes entities, and HTML that was escaped', () => {
+    assert.strictEqual(Rapid.utilHtmlToText('Smith &amp; Sons&nbsp;&#8211; &#x41;'), 'Smith & Sons – A');
+    assert.strictEqual(Rapid.utilHtmlToText('&lt;span style="x:&amp;quot;y&amp;quot;"&gt;Roads&lt;/span&gt; &amp;amp; rail'), 'Roads & rail');
+  });
+});

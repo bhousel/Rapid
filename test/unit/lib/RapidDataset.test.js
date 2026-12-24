@@ -49,6 +49,14 @@ describe('RapidDataset', () => {
     assert.isTrue(result.categories.has('buildings'));
   });
 
+  it('saves which of a server\'s layers it comes from', () => {
+    const sourceLayers = [{ id: 2, name: 'Primary Roads' }, { id: 8, name: 'Local Roads' }];
+    const ds = new Rapid.RapidDataset(context, { id: 'roads', custom: true, serviceID: 'esri', sourceUrl: 'https://example.com/MapServer', sourceLayers });
+    const copy = Rapid.RapidDataset.fromJSON(context, JSON.parse(JSON.stringify(ds.toJSON())));
+    assert.deepEqual(copy.sourceLayers, sourceLayers);
+    assert.deepEqual(new Rapid.RapidDataset(context, { id: 'file' }).sourceLayers, []);
+  });
+
   it('uses provided thumbnailUrl', () => {
     const props = {
       id: 'thumbnail-test',
@@ -89,18 +97,33 @@ describe('RapidDataset', () => {
       assert.strictEqual(json.hidden, false);
       assert.notProperty(json, 'custom');
       assert.notProperty(json, 'filtered');
-      assert.deepEqual(json.dictionary, { transforms: [{ order: 0, function: 'copy', source: 'a', target: 'a', isID: true }] });
+      assert.deepEqual(json.dictionary, { transforms: [{ order: 0, value: '{"a": source.a}' }], idField: 'a' });   // (read from a mapping of before)
     });
 
-    it('fills in conflation settings that a definition leaves out, like the rules', () => {
+    it('fills in conflation settings that a definition leaves out: no rules, and lines that join', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'conflation-test', conflation: { showMatched: true } });
       assert.isTrue(ds.conflation.showMatched);
-      assert.deepEqual(ds.conflation.rules, Rapid.conflationDefaults().rules);
+      assert.deepEqual(ds.conflation.rules, []);
+      assert.isTrue(ds.conflation.joinEnds);
+    });
+
+    it('keeps the conflation settings it came with, apart from the current ones', () => {
+      const rules = Rapid.matchRulesFor('roads');
+      const ds = new Rapid.RapidDataset(context, { id: 'conflation-test', conflation: { rules: rules } });
+      ds.conflation.rules[0].sameDist = 99;
+      assert.deepEqual(ds.defaultConflation.rules, rules);
+      assert.notProperty(ds.toJSON(), 'defaultConflation');
+
+      // What a custom dataset is made from is what the user saved, not something to return to.
+      const custom = new Rapid.RapidDataset(context, { id: 'custom-test', custom: true, conflation: { rules: rules } });
+      assert.deepEqual(custom.conflation.rules, rules);
+      assert.deepEqual(custom.defaultConflation.rules, []);
     });
 
     it('includes a copy of the conflation settings', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'conflation-test' });
       ds.conflation.showMatched = true;
+      ds.conflation.rules = Rapid.matchRulesFor('footways');
       ds.conflation.rules[0].sameDist = 5;
       const json = ds.toJSON();
 
@@ -110,12 +133,21 @@ describe('RapidDataset', () => {
       assert.strictEqual(ds.conflation.rules[0].sameDist, 5);   // a copy
     });
 
+    it('says what manages the dataset, if it isn\'t the user', () => {
+      const managedBy = props => new Rapid.RapidDataset(context, { id: 'test', ...props }).managedBy;
+      assert.strictEqual(managedBy({ serviceID: 'esri' }), 'esri');
+      assert.strictEqual(managedBy({ assetID: 'rapid_datasets', serviceID: 'esri' }), 'rapid_datasets');
+      assert.strictEqual(managedBy({ assetID: 'rapid_datasets' }), 'rapid_datasets');
+      assert.isNull(managedBy({ custom: true }));
+      assert.isNull(managedBy({ custom: true, serviceID: 'esri' }));   // the user's own server
+    });
+
     it('includes the clean settings, and a definition that leaves them out gets the defaults', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'clean-test', clean: { minLineMeters: 0.5 } });
-      assert.deepEqual(ds.clean, { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04 });
+      assert.deepEqual(ds.clean, { mergeMeters: 0.1, minLineMeters: 0.5, minAreaMeters: 0.04, leaveOut: [], cutByStretch: false });
       const restored = Rapid.RapidDataset.fromJSON(context, ds.toJSON());
       assert.deepEqual(restored.clean, ds.clean);
-      assert.deepEqual(new Rapid.RapidDataset(context, { id: 'no-clean' }).clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04 });
+      assert.deepEqual(new Rapid.RapidDataset(context, { id: 'no-clean' }).clean, { mergeMeters: 0.1, minLineMeters: 0.2, minAreaMeters: 0.04, leaveOut: [], cutByStretch: false });
     });
   });
 
@@ -155,9 +187,9 @@ describe('RapidDataset', () => {
       assert.isTrue(ds.conflated);
       assert.isFalse(ds.hidden);
       assert.deepEqual(ds.dictionary.transforms, [
-        { order: 1, function: 'copy', source: 'highway', target: 'highway' },
-        { order: 0, function: 'ignore', source: 'OBJECTID', isID: true }
+        { order: 1, value: '{"highway": source.highway}' }
       ]);
+      assert.strictEqual(ds.idField, 'OBJECTID');
     });
 
     it('does not modify the object it is given', () => {
@@ -193,7 +225,7 @@ describe('RapidDataset', () => {
       return data.find(d => d.properties.name === name)?.dataID;
     }
 
-    it('idField is the dataset\'s own, before the data mapping\'s `isID` transform', () => {
+    it('idField is the dataset\'s own, before the one the data mapping\'s source named', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'own', idField: 'OBJECTID' });
       ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
       assert.strictEqual(ds.idField, 'OBJECTID');
@@ -221,7 +253,7 @@ describe('RapidDataset', () => {
       assert.strictEqual(idOf(loaded(ds), 'a'), 'picked:7');
     });
 
-    it('idField is the source of the data mapping\'s `isID` transform, if any', () => {
+    it('idField is the one the data mapping\'s source named (an `isID` row of before), if any', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'idfield' });
       assert.isUndefined(ds.idField);
       ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: '*', target: '*' }] });
@@ -305,6 +337,36 @@ describe('RapidDataset', () => {
       assert.lengthOf(cleaned, 1);   // the short line is left out
       assert.lengthOf(cleaned[0].asGeoJSON().geometry.coordinates, 3);   // the 1 cm jog is merged
       assert.strictEqual(idOf(cleaned, 'jog'), idOf(raw, 'jog'));
+    });
+
+    it('leaves out the features that a condition of Clean is true for, and the others keep their ids', async () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'leaving' });
+      const features = [line(0, { name: 'a', status: 'retired' }), line(10, { name: 'b', status: 'active' }), line(20, { name: 'c' })];
+      const all = await load(ds, features);
+
+      ds.clean = Rapid.cleanSettings({ leaveOut: ['source.status == "retired"', 'source.name == "nope"'] });
+      const kept = await load(ds, features);
+      assert.deepEqual(kept.map(d => d.properties.name).sort(), ['b', 'c']);
+      assert.strictEqual(idOf(kept, 'b'), idOf(all, 'b'));
+      assert.strictEqual(idOf(kept, 'c'), idOf(all, 'c'));
+
+      // The features it left out are kept by their properties, without their shapes, for the Clean step to try rules on
+      assert.deepEqual(ds.excludedFeatures.map(d => d.properties.name), ['a']);
+      assert.strictEqual(ds.excludedFeatures[0].dataID, idOf(all, 'a'));
+      assert.isNull(ds.excludedFeatures[0].asGeoJSON().geometry);
+
+      ds.clean = Rapid.cleanSettings();
+      await load(ds, features);
+      assert.lengthOf(ds.excludedFeatures, 0, 'a new load starts over');
+    });
+
+    it('cuts a line where the values of a field for stretches of it change, and names each piece by its stretch', async () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'cut', idField: 'GID' });
+      ds.clean = Rapid.cleanSettings({ cutByStretch: true });
+      const rules = [{ value: 'sidewalk', between: [0, 0.4] }, { value: 'crosswalk', between: [0.4, 1] }];
+      const data = await load(ds, [line(0, { GID: 'g1', subclass_rules: rules })]);
+      assert.deepEqual(data.map(d => d.dataID).sort(), ['cut:g1@0-0.4', 'cut:g1@0.4-1']);
+      assert.deepEqual(JSON.parse(data.find(d => d.id === 'g1@0-0.4').properties.subclass_rules), [{ value: 'sidewalk' }]);
     });
 
     it('a part keeps its number when another part is left out', async () => {

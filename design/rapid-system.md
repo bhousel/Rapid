@@ -29,10 +29,22 @@ became a collection that asset files can define, and records where it's heading 
   (`w-123`), with no dataset (an ignore record has no sources either), so a bare ID matches that
   local ID in any MapWithAI dataset (`isAcceptedOrIgnored`). Esri's old IDs came from a counter
   and can't be matched.
+- **The lookup tables** (`tables: Map<TableID, RapidLookupTable>`) that data mappings use
+  (`lookup(tables.road_types, source.road_type)`, see [`transform.md`](transform.md)), which formulas
+  read as `tableRows`, in `environment` with the schema's lists for those that need nothing else (the
+  Clean step's rules). Rapid's own come from
+  asset files (a `tables` block beside `datasets`: Overture's categories are in `rapid_datasets`).
+  The user makes theirs in the Transform step, and they're kept in the `DatabaseSystem` `tables`
+  store; one with the ID of Rapid's own takes its place (`isUserTable`), and deleting it brings
+  Rapid's back. A table belongs to no one dataset: any mapping can use it. `saveTableAsync` and
+  `deleteTableAsync` emit `tablechange`, and conflation matches the datasets that use the table
+  again. `renameTableAsync` saves one of the user's tables under a new ID, deletes the old one, and
+  renames it in the rules of the user's datasets that look up in it.
 - A few odds and ends: the task boundary (`setTaskExtentByGpxData`), and whether the user has had
   power-user mode on this session.
 
-Events: `datasetchange` (datasets added, removed, enabled, or the catalog changed) and `taskchanged`.
+Events: `datasetchange` (datasets added, removed, enabled, or the catalog changed), `tablechange`
+(a lookup table saved or deleted, with its ID) and `taskchanged`.
 
 ## Where datasets come from
 
@@ -40,9 +52,9 @@ The catalog is built in layers, each able to replace or delete what the earlier 
 
 | Layer | Defined by | Data loaded by | User can change | Saved in |
 |---|---|---|---|---|
-| 1. Services | `MapWithAIService`, `EsriService`, `OvertureService` (`getAvailableDatasets()`) | The service | Color, `conflated`, the conflation rules | `DatabaseSystem` `datasets` store (`changes`) |
-| 2. Asset files | `rapid_datasets` (empty), `datasets=`, or `RapidSystem.merge()` | The service if `serviceID` is set, otherwise Rapid, from `sourceUrl` | Color, `conflated`, the conflation rules | `DatabaseSystem` `datasets` store (`changes`) |
-| 3. The user | `UiRapidAddDataset` (a URL or a dropped file) | Rapid, from `sourceUrl` or `sourceFileID` | Everything; can delete | `DatabaseSystem` `datasets` store |
+| 1. Services | `MapWithAIService`, `EsriService`, `OvertureService` (`getAvailableDatasets()`) | The service | Color, `clean` (but not line splitting), `conflated`, the conflation rules | `DatabaseSystem` `datasets` store (`changes`) |
+| 2. Asset files | `rapid_datasets` (public domain datasets), `datasets=`, or `RapidSystem.merge()` | The service if `serviceID` is set, otherwise Rapid, from `sourceUrl` | Color, `clean` (but not line splitting), `conflated`, the conflation rules | `DatabaseSystem` `datasets` store (`changes`) |
+| 3. The user | `UiRapidAddDataset` (a dropped file, or the URL of a file or an ArcGIS server) | Rapid, from `sourceUrl` or `sourceFileID`, or `EsriService` for a server | Everything but where it comes from; can delete | `DatabaseSystem` `datasets` store |
 
 Asset files use the same format as imagery, styles and schema (`assetID`, `scopes[]`), with a
 `datasets` collection keyed by datasetID, and `null` to delete. The merge rules are the same too (see
@@ -51,18 +63,108 @@ API.md, "Rapid Datasets"). Datasets aren't specific to a scope yet; use the `'*'
 ### Two independent flags: `custom` and `serviceID`
 
 - **`custom`: who owns the definition.** `true` only for datasets the user added themselves. They can
-  edit or delete those; everything else is locked except a few settings like the color.
+  edit or delete those. What they can change of the others is below.
 - **`serviceID`: who loads the data.** If set, that service loads it. If not, Rapid loads the file
   itself (`RapidDataset.setupCustomDatasetAsync()`, despite the name) into the dataset's spatial cache,
   a slice at a time (see "Load makes the features a slice at a time" in `dataset-flow.md`), and
   `PixiLayerRapid` draws it from there.
 
 These are independent. Datasets from asset files are `custom: false`, with or without a `serviceID`.
-Later we want custom datasets *with* a `serviceID`: the user's own Esri FeatureServer, or another
-OSM-like API to conflate against. See the backlog item "Custom datasets backed by a service" for the
-places that still assume a custom dataset has no service.
+A custom dataset can have a `serviceID` too: the user's own ArcGIS server (below). Another OSM-like API
+to conflate against could be next ("Custom datasets backed by a service" in the backlog).
+
+### What the user can change (Dec 23 2026)
+
+`RapidDataset.managedBy` says what defines a dataset, if it isn't the user: its `assetID` if an asset file
+does, or else its `serviceID`, for the ones that a service lists (`getAvailableDatasets`). It's `null` for
+the user's own, whatever loads them. The settings screen names it ("managed by Esri", or "by Rapid" for
+Rapid's own asset file), and locks these for a managed dataset (Bryan's design):
+
+| Step | Locked |
+|---|---|
+| Source | Everything but the color |
+| Clean | Line Splitting |
+| Transform | Everything |
+| Match, Filter, Accept | Nothing |
+
+So the user can leave out what they don't want to see, and say how the data is matched and joined, but
+not change its fields or what they become.
+
+What a service can't do is another matter: MapWithAI's data isn't cleaned at all, and shapes from
+vector tiles aren't (`canLeaveOut` and `canCleanShapes` on the services say so).
+
+### The user's own ArcGIS server (Dec 22 2026)
+
+The user enters the URL of any public `…/FeatureServer` or `…/MapServer` on the Add Dataset screen,
+and checks which of its layers to add. `EsriService` loads them by tile, as it loads the ArcGIS group's
+datasets. The first one tried was the Census Bureau's TIGERweb.
+
+- **The layers make one dataset**, with one data mapping and one set of match rules (`sourceLayers`).
+  All of TIGER's roads are three layers (primary, secondary, local) with the same fields. For layers
+  that have nothing to do with each other, the user adds the server twice.
+- **The server and its layers don't change** once the dataset is added, like a file's URL. The Source
+  step shows them.
+- **The ID field** is one of the usual names, if every layer has it and a sample of the features have
+  values that are all different. Otherwise it's the server's own row number (`objectIdField`, or the
+  field of type `esriFieldTypeOID`, since a MapServer's layers don't name theirs). For a file,
+  `OBJECTID` is the first choice. Here it's the last, because a server may number its rows again when
+  the data is published again. TIGER's roads have an `OID` of the Census Bureau's own.
+- **Only public servers.** A login would mean keeping a token in the browser, unencrypted. A query in
+  the URL is dropped, and a token with it.
+- **Layers for zoomed-out maps are marked.** Six of TIGERweb's ten layers are the same roads for
+  smaller scales. A layer's `maxScale` tells: past 1:18,056 (about zoom 15) it's no use for editing.
+- **What a MapServer needs that a hosted FeatureServer doesn't:** `inSR=4326`, or it finds nothing in
+  the box. The ArcGIS group's datasets give the same answer with or without it.
+- **Errors come with a status of 200** and an `error` in the body. The screen says what's wrong (a
+  login, an old server without GeoJSON, no layers, no answer). While the map is in use, a server that
+  fails is asked again after 30 s, not on every frame.
+- **Asking about the whole dataset can be slow.** TIGERweb took 36 s to give the first 1,000 of the US
+  local roads, and gave no extent in 60 s. By row number (`OBJECTID<=1000`) the sample took 0.3 s. The
+  extent gets 3 s, and then it's the one that the layer says it has, which can be far too big (a
+  county's buildings in Utah say they reach from the Pacific to Germany).
+- **A sample is loaded first, wherever it is** (`loadSampleAsync`): the first 500 features, from all of
+  the layers together, become part of the dataset before its settings open, so there's something to
+  set up Transform and Match with. The rest loads by tiles, near the map. Moving the map to the data
+  didn't work for TIGER: its extent reaches around the world (Guam, the Aleutians), so every place
+  looks like it's in the data, and its center is in Algeria. "Load some data" does the same for any
+  Esri dataset, and the map stays where it is.
+- **The description and thumbnail are filled in.** The description is the server's own, as plain text
+  (or the layer's, if one of several was chosen). The thumbnail is one of Rapid's, by what the
+  features are; files get one the same way. A server may have its own (`/info/thumbnail`), but
+  TIGERweb's is a blank map with the names of states on it.
+
+`RapidSystem` hands each dataset on the menu to its service (`registerDataset`), so an asset file can
+define a dataset on a server the same way.
+
+**Tried at Winona, Mississippi:** 351 TIGER roads load. With the roads rule at 10 m, about 190 of them
+are already mapped, about 120 look new, and the rest run out of view.
 
 `assetID` records which asset file defined a dataset, if any.
+
+### The datasets that Rapid ships (Dec 22 2026)
+
+`data/rapid_datasets.json5` defines well-known datasets, so that users don't have to set them up
+(Bryan's idea). The first four are of the United States:
+
+| Dataset | Data loaded by | Its tags come from |
+|---|---|---|
+| TIGER Roads | `EsriService`, the Census Bureau's TIGERweb | `MTFCC`, and the parts of the name, by tables |
+| NHD Streams and Canals, NHD Lakes and Wetlands | `EsriService`, the US Geological Survey | `FCODE`, by the table on the OSM wiki |
+| NAD+ Addresses | `VectorTileService`, one PMTiles archive | They're OSM tags already |
+
+- **They're Rapid's, not the service's.** The settings screen says "managed by Rapid"
+  (see "What the user can change").
+- **TIGER's names are written in full by code, not by abbreviation.** Every part of a name has a code
+  (`SUFTYP`), and the Census Bureau lists what each stands for. So `Ave` is Avenida or Avenue, and `St`
+  is never Saint, with no guessing. A type that has no abbreviation isn't in the table: the formula takes it as it is.
+- **NHD is two datasets**, since a dataset has one ID field and one mapping, and the fields of its
+  layers are written differently (`fcode`, `FCODE`).
+- **NAD+ has no IDs**, so its points are named by a hash of their contents ("Points without an ID"
+  in `vector-tiles.md`).
+- **NHD streams match within 20 m.** Of 98 streams that could be tested in four places (West
+  Virginia, Corvallis, the Catskills, Houma), 14 matched at 10 m, 26 at 20 m, and 29 at 30 m.
+- **NHD was retired in 2023**, and the OSM wiki says not to import it. Its description says to check it
+  against imagery. Its successor (3DHP) is on the same server, with other fields.
 
 ## Lifecycle
 
@@ -124,7 +226,8 @@ feature's `id` is just the part after the first colon, and its `dataID` is the w
   - A repeated ID value gets the hash added (`7.k3j9x`); a repeat of that, or an exact duplicate
     feature, gets a counter (`.1`, `.2`).
 - **An Esri feature:** `${datasetID}:${layer}-${objectid}`, since object IDs are only unique within a
-  layer. Esri data is kept as GeoJSON and converted to OSM when accepted, like a file's.
+  layer. A dataset on the user's own server has the value of its ID field in place of the object ID,
+  and a feature with several parts is split and numbered, as a file's is. Esri data is kept as GeoJSON and converted to OSM when accepted, like a file's.
 - **A MapWithAI feature:** `${datasetID}:${entityID}`, with the server's entity IDs (`fbRoads:w-123`).
 - **A piece of a line:** `${datasetID}.pieces:${key}@${start}-${end}` (`pieceID` in
   `ConflationSystem`), where `start` and `end` are the stretch it covers as fractions of the line's
@@ -257,7 +360,7 @@ Things to decide when this is built:
 2. **Restore the selection after a restart.** With stable IDs, Rapid could come back up with the same
    external feature (or piece of a line) selected.
 3. **Accept and ignore that outlive the edit session** (see "Feature IDs" above).
-4. **Custom datasets backed by a service** (backlog).
+4. **Custom datasets backed by a service:** ArcGIS servers are done; what's left is in the backlog.
 
 ## Known rough edges
 

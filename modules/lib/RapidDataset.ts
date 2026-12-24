@@ -1,17 +1,17 @@
-import { cleanSettings, geoCleanFeature } from '../geo/clean.ts';
+import { cleanConditions, cleanCutByStretch, cleanLeavesOut, cleanPieceID, cleanSettings, geoCleanFeature } from '../geo/clean.ts';
 import { conflationSettings } from '../core/ConflationSystem.ts';
 import { DOMParser } from '@xmldom/xmldom';
 import { Extent } from '@rapid-sdk/math';
 import { featureKey } from '../data/dataID.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
-import { geojsonFeatures } from '../util/util.ts';
+import { geojsonFeatures, geojsonSingleFeatures } from '../util/util.ts';
 import { gpx, kml } from '@tmcw/togeojson';
 import { rapidDatasetListeners } from './RapidDataset.worker.ts';
 import { RapidDataDictionary } from './RapidDataDictionary.ts';
 import { TreeStore } from '../lib/TreeStore.ts';
 import { utilFetchResponse } from '../util/fetch_response.ts';
 
-import type { CleanSettings } from '../geo/clean.ts';
+import type { CleanPiece, CleanSettings } from '../geo/clean.ts';
 import type { ConflationSettings } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { Document as XmlDocument } from '@xmldom/xmldom';
@@ -49,9 +49,9 @@ const SHARED_VALUE_LENGTH_MAX = 64;
  * The names of properties that usually identify features, most likely first, matched without case.
  * `OBJECTID` is what every Esri FeatureServer has (see `detectIDField`).
  */
-const ID_FIELD_NAMES = ['objectid', 'oid', 'fid', 'globalid', 'guid', 'id', '_id'];
+export const ID_FIELD_NAMES = ['objectid', 'oid', 'fid', 'globalid', 'guid', 'id', '_id'];
 /** How many features `detectIDField` looks at */
-const ID_SAMPLE_SIZE = 1000;
+export const ID_SAMPLE_SIZE = 1000;
 
 /**
  * The start of every datasetID the user adds. Nothing that Rapid ships (datasets, services, cache
@@ -82,6 +82,15 @@ export interface DatasetLoadProgress {
 }
 
 
+/** A layer of the server that a dataset's data comes from (see `RapidDatasetProps.sourceLayers`) */
+export interface DatasetSourceLayer {
+  /** The layer's number on the server */
+  id: number;
+  /** What the server calls it, to show to the user */
+  name?: string;
+}
+
+
 /**
  * Properties that define a `RapidDataset`.
  */
@@ -108,8 +117,10 @@ export interface RapidDatasetProps {
    */
   extent: Extent | Vec2[];
 
-  /** URL for the data. */
+  /** URL for the data: a file, or the server that a service loads it from (an Esri `…/FeatureServer`). */
   sourceUrl: string;
+  /** Which of the server's layers the data comes from, for a `sourceUrl` with several (none means all of them) */
+  sourceLayers: DatasetSourceLayer[];
   /** FileID for the data. If set, we will look in the `DatabaseSystem` for this data */
   sourceFileID: FileID;
 
@@ -134,7 +145,7 @@ export interface RapidDatasetProps {
   custom: boolean;
   /** Conflation settings: whether to match this dataset against OSM, and the matching rules */
   conflation: ConflationSettings;
-  /** How the features are cleaned as they're loaded (only data that Rapid loads itself, from a file or a URL) */
+  /** How the features are cleaned as they're loaded (what a service can do of it differs, see `UiRapidDatasetClean`) */
   clean: CleanSettings;
   /**
    * The source property that identifies features: their keys are its values (see `featureKey`).
@@ -157,7 +168,8 @@ export interface RapidDatasetProps {
 /**
  * A `RapidDataset` represents an external source of data that can be loaded into Rapid.
  * Datasets may be provided from various services (Esri, MapWithAI, Overture, etc.)
- * or be a custom dataset without a `serviceID`.
+ * or be a custom dataset: a file that Rapid loads itself (without a `serviceID`), or the user's own
+ * server that a service loads (see `EsriService.registerDataset`).
  */
 export class RapidDataset {
 
@@ -189,6 +201,8 @@ export class RapidDataset {
 
   /** URL for the data */
   public sourceUrl: string;
+  /** Which of the server's layers the data comes from (none means all of them) */
+  public sourceLayers: DatasetSourceLayer[];
   /** FileID for the data. If set, we will look in the `DatabaseSystem` for this data */
   public sourceFileID: FileID;
 
@@ -214,8 +228,14 @@ export class RapidDataset {
   /** Conflation settings: whether to match this dataset against OSM, and the matching rules */
   public conflation: ConflationSettings;
   /**
-   * How the features are cleaned as they're loaded (see `geoCleanFeature`). Only data that Rapid
-   * loads itself, from a file or a URL (`setupCustomDatasetAsync`): a service's data isn't cleaned.
+   * The conflation settings that the dataset came with, from its service or asset file, so that the
+   * user can return to them. A custom dataset has none of its own (what it's made from is what the
+   * user saved): these are `conflationDefaults`.
+   */
+  public defaultConflation: ConflationSettings;
+  /**
+   * How the features are cleaned as they're loaded (see `geoCleanFeature`): by `setupCustomDatasetAsync`
+   * for data that Rapid loads itself, or by the service, if it can (see `UiRapidDatasetClean`).
    * If this changes, the data has to be loaded again.
    */
   public clean: CleanSettings;
@@ -241,6 +261,8 @@ export class RapidDataset {
   protected _loadState: 'none' | 'loading' | 'loaded' | 'failed';
   /** The extent that the dataset's saved definition has, as far as this session knows (see `_saveExtent`) */
   protected _savedExtent: Extent | undefined;
+  /** The features that the exclude rules excluded in the last load, by their properties only (see `excludedFeatures`) */
+  protected _excluded: GeoJSONData[];
 
 
   /**
@@ -265,6 +287,7 @@ export class RapidDataset {
 
     // For custom datasets, we can retrieve them from a URL or a File.
     this.sourceUrl = props.sourceUrl ?? '';
+    this.sourceLayers = (props.sourceLayers ?? []).map(layer => ({ ...layer }));
     this.sourceFileID = props.sourceFileID ?? '';
 
     this.itemUrl = props.itemUrl ?? '';
@@ -279,10 +302,12 @@ export class RapidDataset {
     this.conflated = props.conflated ?? false;
     this.custom = props.custom ?? false;
     this.conflation = conflationSettings(props.conflation);   // a definition may leave settings out (even `rules`)
+    this.defaultConflation = conflationSettings(this.custom ? null : props.conflation);
     this.clean = cleanSettings(props.clean);
     this._idField = props.idField || undefined;
     this._loadState = 'none';
     this._savedExtent = this.extent && new Extent(this.extent);
+    this._excluded = [];
 
     this.labelStringID = props.labelStringID;
     this.descriptionStringID = props.descriptionStringID;
@@ -329,26 +354,43 @@ export class RapidDataset {
    * The source property that identifies features. Data IDs are built from it when the data is loaded
    * (see `featureKey`), so it doesn't change: what the user accepted or ignored is remembered by them.
    * It's picked when a dataset is added (`detectIDField`). A dataset that doesn't have one of its own
-   * takes the data mapping's `isID` field, as datasets did before (`fromJSON` keeps it).
+   * takes the one its data mapping's source named (`RapidDataDictionary.idField`), as datasets did
+   * before (`fromJSON` keeps it).
    * @return  The property name, or `undefined` (a feature's key is a hash of its contents)
    * @readonly
    */
   public get idField(): string | undefined {
-    if (this._idField) return this._idField;
-    const transform = this.dictionary?.transforms.find(t => t.isID && t.source && t.source !== '*');
-    return transform?.source;
+    return this._idField ?? this.dictionary?.idField;
+  }
+
+  /**
+   * What defines this dataset, if it isn't the user: the asset file that it came from (its `assetID`),
+   * or else the service that listed it (its `serviceID`, see `getAvailableDatasets`). The user may
+   * choose which of a managed dataset's features to see, and how they're matched and joined, but not
+   * its details, how its lines are split, or how its fields become tags.
+   * (A `serviceID` doesn't say this by itself: a service may only load the data, for a dataset of the
+   * user's own or an asset file's, see `EsriService.registerDataset`.)
+   * @return  The assetID or serviceID, or `null` for the user's own dataset
+   * @readonly
+   */
+  public get managedBy(): AssetID | ServiceID | null {
+    if (this.custom) return null;
+    return this.assetID || this.serviceID || null;
   }
 
 
   /**
    * Choose a default thumbnail if we weren't supplied one.
+   * @param geometry - Optional, what the dataset's features are, if they're all the same
    * @return URL for thumbnail image
    */
-  public getThumbnail(): string {
+  public getThumbnail(geometry?: 'point' | 'line' | 'area'): string {
     let type: string;
     if (this.categories.has('buildings'))     type = 'buildings';
     else if (this.categories.has('footways')) type = 'footways';
     else if (this.categories.has('roads'))    type = 'roads';
+    else if (geometry === 'area') type = 'buildings';
+    else if (geometry === 'line') type = 'roads';
     else type = 'points';
 
     const assets = this.context.systems.assets;
@@ -390,6 +432,7 @@ export class RapidDataset {
     if (this.dataUsed.length)      result.dataUsed = this.dataUsed.slice();
     if (this.color)                result.color = this.color;
     if (this.sourceUrl)            result.sourceUrl = this.sourceUrl;
+    if (this.sourceLayers.length)  result.sourceLayers = this.sourceLayers.map(layer => ({ ...layer }));
     if (this.sourceFileID)         result.sourceFileID = this.sourceFileID;
     if (this.itemUrl)              result.itemUrl = this.itemUrl;
     if (this.thumbnailUrl)         result.thumbnailUrl = this.thumbnailUrl;
@@ -417,7 +460,7 @@ export class RapidDataset {
     }
 
     result.conflation = structuredClone(this.conflation);
-    result.clean = { ...this.clean };
+    result.clean = { ...this.clean, leaveOut: [...this.clean.leaveOut] };
 
     return result;
   }
@@ -441,7 +484,8 @@ export class RapidDataset {
       ds.dictionary = RapidDataDictionary.fromJSON(context, dictJSON);
     }
 
-    // A definition from before datasets had an `idField` names it in its data mapping (`isID`).
+    // A definition from before datasets had an `idField` names it in its data mapping (`isID`, see
+    // `RapidDataDictionary.fromJSON`).
     // It's kept as the dataset's own, so that changing the mapping can't change the features' ids.
     ds._idField ??= ds.idField;
 
@@ -477,6 +521,7 @@ export class RapidDataset {
     // reset
     const generation = ++this._loadGeneration;
     spatial.clearCache(this.spatialID);
+    this._excluded = [];
     this._loadState = 'loading';
     options.onProgress?.({ stage: 'read', done: 0, total: 0 });
 
@@ -577,6 +622,19 @@ export class RapidDataset {
    */
   public get loadState(): 'none' | 'loading' | 'loaded' | 'failed' {
     return this._loadState;
+  }
+
+
+  /**
+   * The features of the data that Rapid loads itself that the Clean step's exclude rules excluded
+   * as it loaded (`CleanSettings.leaveOut`), with their properties but not their shapes. They aren't
+   * on the map, but the Clean step tries its rules on them too: a saved rule then says how many
+   * features it excludes, not 0 (Bryan, Dec 19 2026).
+   * @return The features, in the order they were loaded
+   * @readonly
+   */
+  public get excludedFeatures(): GeoJSONData[] {
+    return this._excluded;
   }
 
 
@@ -828,6 +886,7 @@ export class RapidDataset {
     getFraction?: () => number | undefined
   ): Promise<void> {
     const context = this.context;
+    const rapid = context.systems.rapid;           // (not in every test)
     const scheduler = context.systems.scheduler;   // optional
     const spatial = context.systems.spatial!;
 
@@ -841,9 +900,12 @@ export class RapidDataset {
     // (The features are made in order: which of two features with the same key gets it as it is
     // depends on which comes first.)
     const clean = this.clean;
+    const leaveOut = cleanConditions(clean.leaveOut, rapid?.environment);
+    const cutPart = (part: GeoJSON.Feature): CleanPiece[] => clean.cutByStretch ? cleanCutByStretch(part) : [{ feature: part, range: [0, 1] }];
     const onProgress = options.onProgress;
     const usedKeys = new Set<string>();
     let idField: string | undefined;
+    this._excluded = [];
 
     // A property value that repeats (`"Residential"` on most of a county's buildings) is kept as one
     // string, not one for each feature: parsing gives each its own. Of 2.3 million values in 81,713
@@ -926,16 +988,34 @@ export class RapidDataset {
 
         // We may have a MultiPolygon/MultiLineString/MultiPoint..
         // For our purposes, we really want to work with them as single part features..
-        const parts = this._toSingleFeatures(feature);
-        for (let partIndex = 0; partIndex < parts.length; partIndex++) {
-          const part = geoCleanFeature(parts[partIndex], clean);
+        // (A feature that Clean leaves out got its key first, so the others keep theirs. Its parts are
+        // made as the others are, but kept apart, without their shapes, for the Clean step to try
+        // rules on: see `excludedFeatures`.)
+        const isExcluded = cleanLeavesOut(leaveOut, feature.properties);
+        const parts = geojsonSingleFeatures(feature);
+        // A line may be cut where values for stretches of it change (`cutByStretch`): each piece is named by its stretch.
+        const pieces = parts.flatMap((part, partIndex) => cutPart(part)
+          .map(piece => ({ ...piece, id: cleanPieceID(parts.length > 1 ? `${key}:${partIndex}` : key, piece.range) })));
+        for (const piece of pieces) {
+          const part = geoCleanFeature(piece.feature, clean);
           if (!part) continue;   // too small
 
           const extent = this._calcExtent(part);   // sanity check
           if (!isFinite(extent.min[0])) continue;  // invalid - no coordinates?
 
+          if (isExcluded) {
+            this._excluded.push(new GeoJSONData(this.context, {
+              id:         piece.id,
+              spatialID:  this.spatialID,
+              serviceID:  this.serviceID,
+              datasetID:  this.id,
+              geojson:    { type: 'Feature', properties: part.properties, geometry: null }
+            }, true));   // (adopts it: nothing else holds the parsed data)
+            continue;
+          }
+
           const props: GeoJSONProps = {
-            id:         parts.length > 1 ? `${key}:${partIndex}` : key,
+            id:         piece.id,
             spatialID:  this.spatialID,
             serviceID:  this.serviceID,
             datasetID:  this.id,
@@ -1015,39 +1095,6 @@ export class RapidDataset {
     return match?.[0] ?? null;
   }
 
-
-  /**
-   * Call this to convert a multi feature to an array of single features
-   * (e.g. convert MultiPolygon to array of Polygons)
-   * (If passed a single feature, this will just return the single feature in an array)
-   * NOTE: CODE COPIED FROM `VectorTileService` !!!
-   * @param  geojson - any GeoJSON Feature
-   * @return array of single GeoJSON Features
-   */
-  protected _toSingleFeatures(geojson: GeoJSON.Feature): GeoJSON.Feature[] {
-    const result: GeoJSON.Feature[] = [];
-    const geometry = geojson?.geometry;
-    if (!geojson || !geometry) return result;
-    if (geometry.type === 'GeometryCollection') return result;  // pacify TypeScript
-
-    const type = geometry.type;
-    const coords = geometry.coordinates;
-
-    // Treat single types as multi types to keep the code simple
-    const parts = /^Multi/.test(type) ? coords : [coords];
-
-    for (const part of parts) {
-      result.push({
-        type: 'Feature',
-        geometry: {
-          type: type.replace('Multi', ''),
-          coordinates: part
-        },
-        properties: { ...geojson.properties }   // shallow copy
-      } as GeoJSON.Feature);
-    }
-    return result;
-  }
 
   /**
    * Computes the geographic extent covering a GeoJSON feature's geometry.

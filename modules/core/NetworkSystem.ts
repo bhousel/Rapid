@@ -55,6 +55,14 @@ export interface NetworkFetchOptions extends Omit<RequestInit, 'signal'> {
    * @see DispatchOptions.resultPriority
    */
   resultPriority?: DispatchOptions['resultPriority'];
+
+  /**
+   * Sends a named listener's task to the same worker as every other task with this key, for a job
+   * whose state lives in a worker between tasks (a PMTiles archive's cached directories).
+   * Passed through to `WorkerSystem.dispatch()`.
+   * @see DispatchOptions.affinity
+   */
+  affinity?: DispatchOptions['affinity'];
 }
 
 
@@ -794,6 +802,7 @@ export class NetworkSystem extends AbstractSystem {
     const listenerID = options?.listenerID;
     const listenerData = options?.listenerData;
     const resultPriority = options?.resultPriority;
+    const affinity = options?.affinity;
     const useWorker = worker && worker.workerURL && !fetchFn && !mainThread;
 
     // Resolve relative URLs to absolute so that worker-dispatched fetches
@@ -810,7 +819,9 @@ export class NetworkSystem extends AbstractSystem {
     // Dispatch to a named listener
     if (listenerID) {
       const payload = { url, init, ...listenerData };
-      const dispatchOpts: DispatchOptions | undefined = resultPriority ? { resultPriority } : undefined;
+      let dispatchOpts: DispatchOptions | undefined;
+      if (resultPriority) dispatchOpts = { ...dispatchOpts, resultPriority };
+      if (affinity) dispatchOpts = { ...dispatchOpts, affinity };
 
       if (useWorker) {
         return worker.dispatch<FetchEnvelope<T>>(listenerID, payload, signal, dispatchOpts);
@@ -875,6 +886,7 @@ export class NetworkSystem extends AbstractSystem {
       listenerID: _lid,
       listenerData: _td,
       resultPriority: _rp,
+      affinity: _af,
       ...init
     } = options;
 

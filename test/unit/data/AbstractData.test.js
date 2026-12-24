@@ -118,6 +118,13 @@ describe('AbstractData', () => {
     });
   });
 
+  describe('isComplete', () => {
+    it('is complete by default: most data arrives whole', () => {
+      const a = new Rapid.AbstractData(context);
+      assert.isTrue(a.isComplete());
+    });
+  });
+
   describe('asGeoJSON', () => {
     it('throws when calling AbstractData.asGeoJSON', () => {
       const a = new Rapid.AbstractData(context);

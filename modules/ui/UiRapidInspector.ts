@@ -1,14 +1,17 @@
 import { select, selection } from 'd3-selection';
 import { actionNoop, actionRapidAcceptFeature } from '../actions/index.ts';
 import { GeoJSONData, OsmEntity } from '../data/index.ts';
+import { rapidRenderNames, rapidRenderTags } from './rapid_names.ts';
 import { uiIcon } from './icon.ts';
 //import { uiRapidFirstEditDialog } from './rapid_first_edit_dialog.ts';
+import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 import { UiTooltip } from './UiTooltip.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { KeyBindingScope } from '../core/KeyboardSystem.ts';
 import type { RapidAcceptEditProps, RapidIgnoreEditProps } from '../core/RapidSystem.ts';
+import type { RapidName } from './rapid_names.ts';
 
 const ACCEPT_FEATURES_LIMIT = 50;
 
@@ -40,7 +43,7 @@ interface ChoiceData {
  *    <div class='heading'>…</div>
  *    <div class='body'>
  *      <div class='feature-info'/>              // Dataset name, e.g. "Microsoft Buildings"
- *      <div class='tag-info'/>                  // List of tags on this feature
+ *      <div class='feature-data'/>              // Its `source` fields, and the `tags` it would get
  *      <div class='rapid-inspector-choices'/>   // Accept/Ignore buttons
  *    </div>
  *  </div>
@@ -52,6 +55,8 @@ export class UiRapidInspector {
   protected _datum: OsmEntity | GeoJSONData | null;
 
   protected _keys: string[] | null;
+  /** Which of `source` and `tags` the user has opened (`true`) or closed (`false`): they stay so for the next feature */
+  protected _openNames: Map<string, boolean>;
   /**
    * Isolated keyboard scope.  Its keys ('A','D','M','R') collide with the OSM operation
    * shortcuts, so this scope is enabled only while a Rapid feature is being inspected
@@ -66,6 +71,7 @@ export class UiRapidInspector {
   // Child components
   public AcceptTooltip: UiTooltip;
   public IgnoreTooltip: UiTooltip;
+  public SourceFields: UiRapidSourceFields;
 
   // accept and enter one of these modes:
   public moveFeature: (e?: Event, d?: any) => void;
@@ -85,6 +91,7 @@ export class UiRapidInspector {
 
     this._datum = null;
     this._keys = null;
+    this._openNames = new Map<string, boolean>();
 
     // D3 selections
     this.$parent = null;
@@ -93,6 +100,7 @@ export class UiRapidInspector {
     // Create child components
     this.AcceptTooltip = new UiTooltip(context).placement('bottom');
     this.IgnoreTooltip = new UiTooltip(context).placement('bottom');
+    this.SourceFields = new UiRapidSourceFields(context);
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     // (This is also necessary when using `d3-selection.call`)
@@ -100,7 +108,7 @@ export class UiRapidInspector {
     this.ignoreFeature = this.ignoreFeature.bind(this);
     this.render = this.render.bind(this);
     this._renderFeatureInfo = this._renderFeatureInfo.bind(this);
-    this._renderTagInfo = this._renderTagInfo.bind(this);
+    this._renderFeatureData = this._renderFeatureData.bind(this);
     this._renderChoices = this._renderChoices.bind(this);
     this._renderChoice = this._renderChoice.bind(this);
     this._setupKeybinding = this._setupKeybinding.bind(this);
@@ -110,6 +118,7 @@ export class UiRapidInspector {
     this.rotateFeature = (e, d) => this.acceptFeature(e, d, 'rotate');
 
     // Setup event handlers
+    this.SourceFields.on('change', () => this.render());
     const l10n = context.systems.l10n!;
     l10n.on('localechange', this._setupKeybinding);
     this._setupKeybinding();
@@ -209,7 +218,7 @@ export class UiRapidInspector {
 
     $body
       .call(this._renderFeatureInfo)
-      .call(this._renderTagInfo)
+      .call(this._renderFeatureData)
       .call(this._renderChoices);
   }
 
@@ -266,80 +275,69 @@ export class UiRapidInspector {
 
 
   /**
-   * Renders the 'tag-info' section
+   * Renders the 'feature-data' section: what the feature has, as the formula editor's Environment
+   * shows it. `source` is its data as it came. `tags` is what the dataset's Transform makes of it,
+   * the tags it gets when it's accepted (if there is a Transform).
    * @param $parent - Parent D3Selection that this content should render itself into
    */
-  public _renderTagInfo($parent: D3Selection): void {
+  public _renderFeatureData($parent: D3Selection): void {
     const datum = this.datum;
     if (!datum) return;
 
     const context = this.context;
-    const l10n = context.systems.l10n!;
     const rapid = context.systems.rapid!;
 
     const datasetID = datum.props.datasetID as DatasetID;
     const ds = rapid.catalog.get(datasetID);
     if (!ds) return;   // Need a dataset to do anything
 
-    // Try to find "tags" on the selected datum.
-    let tags = datum instanceof OsmEntity ? datum.tags    // OSM-like data has `tags`
-      : datum instanceof GeoJSONData ? datum.properties   // GeoJSON-like data has `properties`
-      : {} as Record<string, unknown>;
+    // OSM-like data has `tags`, GeoJSON-like data has `properties`.
+    const source: Record<string, unknown> = datum instanceof OsmEntity ? datum.tags : datum.properties;
+    const names: RapidName[] = [{ name: 'source', render: $body => this._renderSource($body, source) }];
 
-    // If we have a data dictionary, apply it.
     const dictionary = ds.dictionary;
     if (dictionary) {
-      tags = dictionary.applyTransforms(tags);
+      const tags = dictionary.applyTransforms(source);
+      names.push({ name: 'tags', render: $body => rapidRenderTags(context, $body, tags) });
     }
 
-    const tagData = Object.entries(tags);
+    // Until the user opens or closes them, only the last one is open: the tags, if there are any to show.
+    const isOpen = (name: string): boolean => this._openNames.get(name) ?? (name === names.at(-1)!.name);
 
-    // Render the tag wrapper
-    let $tagInfo: D3Selection = $parent.selectAll('.tag-info')
-      .data([0]);
+    const $data: D3Selection = $parent.selectAll('.feature-data')
+      .data([0])
+      .join('div')
+      .attr('class', 'feature-data');
 
-    // enter
-    const $$tagInfo: D3EnterSelection = $tagInfo.enter()
-      .append('div')
-      .attr('class', 'tag-info');
-
-    const $$tagBag: D3EnterSelection = $$tagInfo
-      .append('div')
-      .attr('class', 'tag-bag');
-
-    $$tagBag
-      .append('div')
-      .attr('class', 'tag-heading');
-
-    // update
-    $tagInfo = $tagInfo.merge($$tagInfo);
-
-    $tagInfo.selectAll('.tag-heading')
-      .text(l10n.t('text.tag', { n: tagData.length }));
+    rapidRenderNames(context, $data, names, {
+      isOpen: isOpen,
+      onToggle: name => {
+        this._openNames.set(name, !isOpen(name));
+        this.render();
+      },
+      onInsert: null
+    });
+  }
 
 
-    // Render the tags
-    const $bag: D3Selection = $tagInfo.selectAll('.tag-bag');
-    const $items: D3Selection = $bag.selectAll('.tag-entry')
-      .data(tagData, (d: [string, unknown]) => d[0]);
-
-    // exit
-    $items.exit()
-      .remove();
-
-    // enter
-    const $$items: D3EnterSelection = $items.enter()
-      .append('div')
-      .attr('class', 'tag-entry');
-
-    $$items
-      .append('div')
-      .attr('class', 'tag-key')
-      .text((d: [string, unknown]) => d[0]);
-    $$items
-      .append('div')
-      .attr('class', 'tag-value')
-      .text((d: [string, unknown]) => d[1]);
+  /**
+   * Renders the feature's source fields, under `source`.
+   * @param $parent - Parent D3Selection that this content should render itself into
+   * @param source - The feature's source values
+   */
+  protected _renderSource($parent: D3Selection, source: Record<string, unknown>): void {
+    this.SourceFields.renderTree($parent, {
+      features: [{ properties: source }],
+      loaded: 1,
+      loadState: null,
+      sampleIndex: 0,
+      readBy: null,
+      readAll: [],
+      showCounts: false,
+      canInsert: false,
+      isLocked: true,
+      isOneFeature: true
+    });
   }
 
 
@@ -423,7 +421,9 @@ export class UiRapidInspector {
     const l10n = context.systems.l10n!;
 
     const $choice = select(nodes[i]);
-    const isDisabled = (d.key === 'accept' && this.isAcceptFeatureDisabled());
+    const isOverLimit = (d.key === 'accept' && this.isAcceptFeatureDisabled());
+    const isIncomplete = (d.key === 'accept' && !this.isFeatureComplete());
+    const isDisabled = isOverLimit || isIncomplete;
 
     // .choice-wrap
     let $choiceWrap: D3Selection = $choice.selectAll('.choice-wrap')
@@ -480,8 +480,11 @@ export class UiRapidInspector {
     let title: string | null = null;
     let shortcut: string | null = null;
     if (d.key === 'accept') {
-      if (isDisabled) {
+      if (isOverLimit) {
         title = l10n.t('rapid_inspector.option_accept.disabled', { n: ACCEPT_FEATURES_LIMIT } );
+        shortcut = '';
+      } else if (isIncomplete) {
+        title = l10n.t('rapid_inspector.option_accept.incomplete');
         shortcut = '';
       } else {
         title = l10n.t('rapid_inspector.option_accept.tooltip');
@@ -532,6 +535,25 @@ export class UiRapidInspector {
 
 
   /**
+   * Whether the feature is all here: a feature from vector tiles isn't until every tile it goes on
+   * into is loaded (see `GeoJSONData.isComplete`). Accepting it before then would add only part of
+   * it, so accept waits (decided Dec 10 2026, see `design/vector-tiles.md`).
+   * (It looks at the newest copy of the feature: the one the inspector has may be older.)
+   * @return `true` if it can be accepted as it is
+   */
+  public isFeatureComplete(): boolean {
+    const datum = this.datum;
+    if (!(datum instanceof GeoJSONData)) return true;
+
+    const context = this.context;
+    const spatial = context.systems.spatial!;
+
+    const newest = spatial.getData<GeoJSONData>(datum.dataID) ?? datum;
+    return newest.isComplete();
+  }
+
+
+  /**
    * Called when the user presses Add Feature.
    * @param  [e] - the triggering event, if any
    * @param  [d] - object bound to the selection (i.e. the command) (not used)
@@ -559,6 +581,14 @@ export class UiRapidInspector {
           { n: ACCEPT_FEATURES_LIMIT }
         )
       });
+      return;
+    }
+
+    // A feature from tiles that isn't all here yet: ask for the rest, and wait.
+    if (!this.isFeatureComplete()) {
+      const service = (datum instanceof GeoJSONData) ? context.services[datum.props.serviceID as ServiceID] as { loadMissingTiles?: (d: GeoJSONData) => void } | undefined : undefined;
+      service?.loadMissingTiles?.(datum as GeoJSONData);
+      ui?.Flash.show({ duration: 5000, label: l10n.t('rapid_inspector.option_accept.incomplete_flash') });
       return;
     }
 

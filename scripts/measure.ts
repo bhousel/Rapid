@@ -1,5 +1,6 @@
 import { chromium } from '@playwright/test';
 import { PLACES } from './places.ts';
+import { findRapidTab, noRapidTabMessage } from './rapid_tab.ts';
 import { useTape } from './tape.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs, styleText } from 'node:util';
@@ -86,9 +87,9 @@ const browser = await chromium.connectOverCDP(cdpURL).catch(() => {
 });
 
 const pages = browser.contexts().flatMap(c => c.pages());
-const page = pages.find(p => p.url().includes('index-dev.html') || p.url().includes('index.html')) ?? pages[0];
+const page = findRapidTab(pages);
 if (!page) {
-  console.error(styleText('redBright', 'No open tab found.'));
+  console.error(styleText('redBright', noRapidTabMessage(pages)));
   process.exit(1);
 }
 const tape = values.tape ? await useTape(page, values.tape) : null;

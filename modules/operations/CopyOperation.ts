@@ -72,7 +72,7 @@ export class CopyOperation extends AbstractOperation {
 
     for (i = 0; i < selected.relation.length; i++) {
       entity = selected.relation[i];
-      if (!skip[entity.id] && (entity as OsmRelation).isComplete(graph)) {
+      if (!skip[entity.id] && entity.isComplete(graph)) {
         canCopy.push(entity.id);
         skip = this._getDescendants(entity.id, graph, skip);
       }

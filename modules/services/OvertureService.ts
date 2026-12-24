@@ -1,10 +1,14 @@
-import { RapidDataset } from '../lib/index.ts';
+import { cleanSettings } from '../geo/clean.ts';
+import { conflationSettings, matchRulesFor } from '../core/ConflationSystem.ts';
+import { RapidDataDictionary, RapidDataset } from '../lib/index.ts';
 import { utilFetchResponse } from '../util/fetch_response.ts';
 import { VectorTileService } from './VectorTileService.ts';
 
 import type { Context } from '../Context.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { Extent } from '@rapid-sdk/math';
+import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
+import type { VTSource } from './VectorTileService.ts';
 
 
 /**
@@ -18,6 +22,63 @@ const WANTED_THEMES = new Set(['buildings', 'places', 'transportation']);
 
 /** Minimum zoom level for loading data */
 const MINZOOM = 14;
+
+// A segment's subclass: the last of its `subclass_rules` (a piece cut by stretch has its own, and one
+// for a stretch comes after one for the whole segment), or its `subclass`.
+const SUBCLASS = '(source.subclass_rules != null && size(source.subclass_rules) > 0 ? source.subclass_rules[size(source.subclass_rules) - 1].value : source.subclass)';
+
+/**
+ * Each dataset's data mapping: how Overture's fields become OSM tags (see `design/transform.md`).
+ * The tables they look up are Rapid's own, in `data/rapid_datasets.json5`. A field the feature
+ * doesn't have gives no tag, and neither does an empty string (CEL's `? :` takes two of a type, so
+ * `{"surface": … ? source.road_surface[0].value : ""}`, not `: null`), or an empty map. Values for stretches of a road (`subclass_rules`,
+ * `road_surface`) are read from the last of them, since a road is cut by stretch in Clean (see
+ * `getAvailableDatasets`).
+ */
+const MAPPINGS: Record<DatasetID, Array<Omit<RapidDataTransform, 'order'>>> = {
+  'overture-buildings': [
+    { value: 'lookup(tables.overture_building_class, source.class, lookup(tables.overture_building_subtype, source.subtype, {"building": "yes"}))' },
+    { value: '{"height": string(round(double(source.height), 2))}' },
+    { value: '{"min_height": string(round(double(source.min_height), 2))}' },
+    { value: '{"building:levels": source.num_floors}' },
+    { value: '{"building:levels:underground": source.num_floors_underground}' },
+    { value: '{"building:min_level": source.min_floor}' },
+    { value: '{"roof:shape": source.roof_shape}' },
+    { value: '{"roof:height": source.roof_height}' },
+    { value: '{"roof:direction": source.roof_direction}' },
+    { value: '{"roof:orientation": source.roof_orientation}' },
+    { value: '{"roof:material": source.roof_material}' },
+    { value: '{"roof:colour": source.roof_color}' },
+    { value: '{"building:material": source.facade_material}' },
+    { value: '{"building:colour": source.facade_color}' },
+    { value: '{"name": source.names.primary}' }
+  ],
+  'overture-tomtom-roads': [
+    { value: 'lookup(tables.overture_road_class, source.subtype + "/" + (source.class != null ? source.class : ""))' },
+    { value: `lookup(tables.overture_road_subclass, ${SUBCLASS})` },
+    { value: `${SUBCLASS} == "link" && source.class in ["motorway", "trunk", "primary", "secondary", "tertiary"] ? {"highway": source.class + "_link"} : {}` },
+    { value: '{"name": source.names.primary}' },
+    { value: '{"surface": source.road_surface[size(source.road_surface) - 1].value != "unknown" ? source.road_surface[size(source.road_surface) - 1].value : ""}' },
+    { value: '{"maxspeed": !("when" in source.speed_limits[0]) && "max_speed" in source.speed_limits[0] ? string(source.speed_limits[0].max_speed.value) + (source.speed_limits[0].max_speed.unit == "mph" ? " mph" : "") : ""}' },
+    { value: '{"layer": string(source.level_rules[size(source.level_rules) - 1].value)}' },
+    { value: '{"width": string(source.width_rules[size(source.width_rules) - 1].value)}' },
+    { value: 'source.road_flags.exists(f, "is_bridge" in f.values) ? {"bridge": "yes"} : {}' },
+    { value: 'source.road_flags.exists(f, "is_tunnel" in f.values) ? {"tunnel": "yes"} : {}' },
+    { value: 'source.road_flags.exists(f, "is_covered" in f.values) ? {"covered": "yes"} : {}' },
+    { value: 'source.road_flags.exists(f, "is_indoor" in f.values) ? {"indoor": "yes"} : {}' }
+  ],
+  'overture-places': [
+    { value: 'lookup(tables.overture_place_category, source.basic_category)' },
+    { value: '{"name": source.names.primary}' },
+    { value: '{"brand": source.brand.names.primary}' },
+    { value: '{"brand:wikidata": source.brand.wikidata}' },
+    { value: '{"phone": source.phones.filter(p, p != "").join(";")}' },
+    { value: '{"website": source.websites.filter(w, w != "").join(";")}' },
+    { value: '{"email": source.emails[0]}' },
+    { value: '{"addr:postcode": source.addresses[0].postcode}' },
+    { value: '{"addr:city": source.addresses[0].locality}' }
+  ]
+};
 
 /** The theme of the Overture release that each dataset's data comes from */
 const THEMES: Record<DatasetID, string> = {
@@ -51,6 +112,7 @@ export class OvertureService extends VectorTileService {
 
     this._pmtilesUrls = new Map<string, string>();
     this._releaseID = '';
+
   }
 
 
@@ -125,14 +187,17 @@ export class OvertureService extends VectorTileService {
    * @return  The datasets this service provides
    */
   public getAvailableDatasets(): RapidDataset[] {
-    // TODO:  spatialID is a problem here.
-    // We are leveraging the VectorTileService, which has spatialID and cache per zoom.
-    // This won't break anything obvious, but could cause issues for code that looks up a
-    // dataset's features by its spatialID (autoconnect on accept did, until it was retired).
+    // Every feature's `id` is its GERS ID (but only in the archives' z14 tiles). With an ID field,
+    // `VectorTileService` loads only the archive's top zoom, into one cache named by the dataset.
+    // They're matched against OpenStreetMap unless the user turns it off: Overture has much of what
+    // OSM has (some of it from OSM), and what's mapped already isn't offered.
 
     const places = new RapidDataset(this.context, {
       id: 'overture-places',
       serviceID: 'overture',
+      idField: 'id',
+      conflated: true,
+      conflation: conflationSettings({ rules: matchRulesFor('things') }),   // (they have no house number or street)
       categories: ['overture', 'places'],
       color: '#00ffff',   // pure cyan
       dataUsed: ['overture', 'Overture Places'],
@@ -140,12 +205,17 @@ export class OvertureService extends VectorTileService {
       itemUrl: 'https://docs.overturemaps.org/guides/places/',
       licenseUrl: 'https://docs.overturemaps.org/attribution/',
       labelStringID: 'rapid_menu.overture.places.label',
-      descriptionStringID: 'rapid_menu.overture.places.description'
+      descriptionStringID: 'rapid_menu.overture.places.description',
+      // Places that Overture isn't sure of, or that have closed, aren't offered (the user can change it)
+      clean: cleanSettings({ leaveOut: ['double(source.confidence) < 0.7', 'source.operating_status == "permanently_closed"'] })
     });
 
     const buildings = new RapidDataset(this.context, {
       id: 'overture-buildings',
       serviceID: 'overture',
+      idField: 'id',
+      conflated: true,
+      conflation: conflationSettings({ rules: matchRulesFor('buildings') }),
       categories: ['overture', 'buildings'],
       color: '#00ffff',  // pure cyan
       dataUsed: ['overture', 'Overture Buildings'],
@@ -159,6 +229,9 @@ export class OvertureService extends VectorTileService {
     const tomtomRoads = new RapidDataset(this.context, {
       id: 'overture-tomtom-roads',
       serviceID: 'overture',
+      idField: 'id',
+      conflated: true,
+      conflation: conflationSettings({ rules: [...matchRulesFor('roads'), ...matchRulesFor('footways')] }),   // (they come with sidewalks and paths)
       categories: ['overture', 'tomtom', 'roads', 'featured'],
       color: '#00ffff',  // pure cyan
       dataUsed: ['overture', 'TomTom'],
@@ -166,28 +239,42 @@ export class OvertureService extends VectorTileService {
       itemUrl: 'https://docs.overturemaps.org/guides/transportation/',
       licenseUrl: 'https://docs.overturemaps.org/attribution/',
       labelStringID: 'rapid_menu.overture.tomtom_roads.label',
-      descriptionStringID: 'rapid_menu.overture.tomtom_roads.description'
+      descriptionStringID: 'rapid_menu.overture.tomtom_roads.description',
+      // A segment that's a sidewalk, then a crossing, then a sidewalk again is three ways in OSM
+      clean: cleanSettings({ cutByStretch: true })
     });
 
     return [places, buildings, tomtomRoads];
   }
 
 
-//  /**
-//   * Called by `RapidSystem` to get the data dictionary for a given dataset.
-//   * For overture, todo.
-//   * @param  datasetID - the datasetID get the dictionary for
-//   * @return The data dictionary for the given dataset
-//   */
-//  public getDataDictionaryAsync(datasetID: DatasetID): Promise<RapidDataDictionary> {
-//    const context = this.context;
-//
-//    const dictionary = new RapidDataDictionary(context);
-//    dictionary.transforms = [
-//      { order: 0, function: 'copy', source: '*', target: '*' }   // just copy everything
-//    ];
-//    return Promise.resolve(dictionary);
-//  }
+  /**
+   * Called by `RapidSystem` to get the data dictionary for a given dataset: Overture's fields are
+   * nested, so each dataset has its own mapping (see `MAPPINGS`).
+   * @param  datasetID - the datasetID get the dictionary for
+   * @return The data dictionary for the given dataset
+   */
+  public getDataDictionaryAsync(datasetID: DatasetID): Promise<RapidDataDictionary> {
+    const context = this.context;
+
+    const rows = MAPPINGS[datasetID];
+    if (!rows) return Promise.reject(new Error(`Unknown datasetID "${datasetID}"`));
+
+    const dictionary = new RapidDataDictionary(context);
+    dictionary.transforms = rows.map((row, i) => ({ order: i, ...row }));
+    return Promise.resolve(dictionary);
+  }
+
+
+  /**
+   * The layers of a source's tiles to leave out: TomTom Roads leaves out the `connector` layer, the
+   * points at every junction, which hold nothing useful (60% of its features in Seattle).
+   * @param  source - the vector tile source
+   * @return the layers' IDs
+   */
+  protected override _skipLayers(source: VTSource): string[] {
+    return source.datasetID === 'overture-tomtom-roads' ? ['connector'] : [];
+  }
 
 
   /**
@@ -196,37 +283,18 @@ export class OvertureService extends VectorTileService {
    */
   public loadTiles(datasetID: DatasetID): void {
     const context = this.context;
+    const rapid = context.systems.rapid;   // optional
+
     const zoom = context.viewport.transform.zoom;
-
-    if (datasetID === 'overture-places') {
-      const url = this._pmtilesUrls.get('places');
-      if (url) super.loadTiles(url, datasetID);
-
-    } else if (datasetID === 'overture-buildings') {
-      if (zoom < MINZOOM) return;
-      const url = this._pmtilesUrls.get('buildings');
-      if (url) super.loadTiles(url, datasetID);
-
-    } else if (datasetID === 'overture-tomtom-roads') {
-      if (zoom < MINZOOM) return;
-      const url = this._pmtilesUrls.get('transportation');
-      if (url) super.loadTiles(url, datasetID);
-    }
-  }
-
-
-  /**
-   * Whether a spatial cache holds a dataset's data (one of its vector tiles' caches, see
-   * `VectorTileService.holdsData`).
-   * @param datasetID - The dataset
-   * @param spatialID - The cache's spatial ID
-   * @return `true` if the cache is one of the dataset's
-   */
-  public override holdsData(datasetID: DatasetID, spatialID: SpatialID): boolean {
     const theme = THEMES[datasetID];
     const url = theme && this._pmtilesUrls.get(theme);
-    return !!url && super.holdsData(url, spatialID);
+    if (!url) return;
+    if (datasetID !== 'overture-places' && zoom < MINZOOM) return;   // buildings and roads
+
+    const ds = rapid?.datasets.get(datasetID);
+    super.loadTiles(url, datasetID, { idField: ds?.idField ?? 'id', leaveOut: ds?.clean.leaveOut, cutByStretch: ds?.clean.cutByStretch });
   }
+
 
 
   /**

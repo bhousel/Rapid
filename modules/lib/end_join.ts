@@ -1,4 +1,5 @@
-import { vecAngle, vecDot, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
+import { geomLineDistances, geomPositionAlong } from '../geo/geom.ts';
+import { geomPathLength, vecAngle, vecDot, vecEqual, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
 
 import type { Graph } from './Graph.ts';
 import type { OsmNode } from '../data/OsmNode.ts';
@@ -21,8 +22,7 @@ import type { Vec2 } from '@rapid-sdk/math';
 // So this works on coordinates and a graph, and its caller says what the line is: where its end is,
 // which way it's heading, and which ways it may join (`EndJoinQuery`). The rules that both go by
 // are here too, so that the two can't disagree: how far an end reaches (`END_JOIN_METERS`), which
-// ways it may join (`mayJoinEnd`), what's too short to have a direction (`STUB_METERS`), and
-// what's at an end (`END_AT_METERS`).
+// ways it may join (`mayJoinEnd`), and what's at an end (`END_AT_METERS`).
 // Coordinates are world coordinates throughout.
 //
 
@@ -32,8 +32,6 @@ export const END_JOIN_METERS = 3;
 export const JOIN_SNAP_METERS = 1;
 /** This close to an end of a line or a way is at it, in meters. */
 export const END_AT_METERS = 0.1;
-/** A line shorter than this has no direction worth comparing, in meters: it's judged by distance alone. */
-export const STUB_METERS = 1;
 
 
 /** The kinds of line that an end joins: a line that's walked on joins lines that are walked on, and a road joins roads. */
@@ -53,6 +51,23 @@ export interface JoinPoint {
 }
 
 
+/** What `trimToJoins` needs to know about a run (see `LineRun` in `ConflationSystem.ts`, which has these). */
+export interface TrimProps {
+  /** What the start of the run joins, if anything */
+  startJoin?: JoinPoint;
+  /** What the end of the run joins, if anything */
+  endJoin?: JoinPoint;
+  /** Which of the run's points the cut at its start is at, where it isn't the first one */
+  startCut?: number;
+  /** Which of the run's points the cut at its end is at, where it isn't the last one */
+  endCut?: number;
+  /** How far it is from the cut at the start to the run's first sample, in world units */
+  startTrim?: number;
+  /** How far it is from the run's last sample to the cut at the end, in world units */
+  endTrim?: number;
+}
+
+
 /**
  * What `findEndJoin` needs to know about the end of a line, and about what's around it.
  */
@@ -67,8 +82,6 @@ export interface EndJoinQuery {
   local: number[];
   /** A way within this many degrees of `local` heads the same way as the line */
   maxAngle: number;
-  /** Whether the line is too short to have a direction worth comparing */
-  isStub: boolean;
   /** Meters per world unit at this latitude */
   metersPerWorld: number;
   /** The way segments in a box around the end, as far as an end reaches */
@@ -307,7 +320,7 @@ export function joinPointOnWay(
  * are within reach of the path all the same. Joined there, each piece of it would be tied to the
  * path at both ends.
  * So an end doesn't join a way that runs along the line there: beside the end, within reach, and
- * heading the same way. (A line too short to have a direction is judged by distance only.)
+ * heading the same way.
  * A way that the line ends at the end of, or goes on from, doesn't run along it. Nor does a way
  * whose own end is within snapping distance of the line's end: that's where the two meet, also
  * when the line goes a step past that end, beside the way's first meter.
@@ -315,7 +328,7 @@ export function joinPointOnWay(
  * @return The IDs of the ways that run along the line at its end
  */
 export function waysAlongEnd(query: EndJoinQuery): Set<EntityID> {
-  const { graph, coord, local, maxAngle, isStub, metersPerWorld, segments, reachOf, ignoreNodeIDs } = query;
+  const { graph, coord, local, maxAngle, metersPerWorld, segments, reachOf, ignoreNodeIDs } = query;
   const coordOf = (nodeID: EntityID) => nodeCoord(graph, nodeID, ignoreNodeIDs);
 
   const along = new Set<EntityID>();
@@ -334,15 +347,10 @@ export function waysAlongEnd(query: EndJoinQuery): Set<EntityID> {
     if (wayCoords && isPastEndOfWay(wayCoords, coord, true, metersPerWorld)) continue;   // the line ends at the way's end, or goes on from it
     if (wayCoords && [wayCoords[0], wayCoords.at(-1)!].some(end => vecLength(coord, end) * metersPerWorld <= JOIN_SNAP_METERS)) continue;   // the two meet there
 
-    if (isStub) {
-      const around = (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
-      if (around <= reach) along.add(wayID);
-    } else {
-      const segmentAngle = vecAngle(a, b);
-      const angle = Math.min(...local.map(dir => headingDiff(dir, segmentAngle)));
-      const beside = Math.min(...local.map(dir => distanceBeside(coord, dir, a, b))) * metersPerWorld;
-      if (beside <= reach && angle <= maxAngle) along.add(wayID);
-    }
+    const segmentAngle = vecAngle(a, b);
+    const angle = Math.min(...local.map(dir => headingDiff(dir, segmentAngle)));
+    const beside = Math.min(...local.map(dir => distanceBeside(coord, dir, a, b))) * metersPerWorld;
+    if (beside <= reach && angle <= maxAngle) along.add(wayID);
   }
   return along;
 }
@@ -420,4 +428,113 @@ export function findEndJoin(query: EndJoinQuery): JoinPoint | undefined {
   if (bestNode.isMeeting || !across) return bestNode.join;
   if (bestNode.cost - joinCost(coord, outward, across.coord, metersPerWorld) <= JOIN_SNAP_METERS) return bestNode.join;
   return bestMeeting?.join ?? across;
+}
+
+
+/**
+ * Finds where to trim a line so it ends near `point`: walking back from the line's end, the first place
+ * where the line stops getting closer to `point`. That's not always the point on the line nearest to
+ * it: a run that leaves a node and comes back to it passes the node twice, and its end must be trimmed
+ * on its way back, not on its way out.
+ * @param coords - The line, in world coordinates
+ * @param point - The point to trim near
+ * @return The index of the end of the segment to trim in, and the point to trim at
+ */
+function trimPoint(coords: Vec2[], point: Vec2): { index: number; point: Vec2 } | undefined {
+  for (let i = coords.length - 1; i > 0; i--) {
+    const closest = vecProject(point, [coords[i - 1], coords[i]]);
+    if (!closest) continue;   // a segment with no length
+    // Still getting closer at the segment's start, so the trim is further back.
+    if (i > 1 && vecEqual(closest.point, coords[i - 1], 1e-12)) continue;
+    return { index: i, point: closest.point };
+  }
+  return undefined;
+}
+
+
+/**
+ * Returns how far along a line `trimPoint` would trim it.
+ * @param coords - The line, in world coordinates
+ * @param point - The point to trim near
+ * @return The distance from the line's start to the trim, in world units (the line's length if it can't be trimmed)
+ */
+export function trimDistance(coords: Vec2[], point: Vec2): number {
+  const trim = trimPoint(coords, point);
+  if (!trim) return geomPathLength(coords);
+  return geomPathLength([...coords.slice(0, trim.index), trim.point]);
+}
+
+
+/**
+ * Trims a line so it ends at `point`, projected onto its last stretch (see `trimPoint`).
+ * Leaves the line as it is if trimming would leave nothing of it.
+ * @param coords - The line, in world coordinates
+ * @param point - The point to trim at
+ * @return The trimmed line, in world coordinates
+ */
+function trimEnd(coords: Vec2[], point: Vec2): Vec2[] {
+  const trim = trimPoint(coords, point);
+  if (!trim) return coords;
+  const trimmed = coords.slice(0, trim.index);   // the points before the trimmed segment's end
+  if (!vecEqual(trimmed.at(-1)!, trim.point, 1e-9)) {
+    trimmed.push(trim.point);
+  }
+  return (trimmed.length >= 2 && geomPathLength(trimmed) > 0) ? trimmed : coords;
+}
+
+
+/**
+ * Trims a line so it starts at `point`, projected onto its first stretch (see `trimPoint`).
+ * Leaves the line as it is if trimming would leave nothing of it.
+ * @param coords - The line, in world coordinates
+ * @param point - The point to trim at
+ * @return The trimmed line, in world coordinates
+ */
+function trimStart(coords: Vec2[], point: Vec2): Vec2[] {
+  const reversed = [...coords].reverse();
+  const trimmed = trimEnd(reversed, point);
+  return trimmed === reversed ? coords : trimmed.reverse();
+}
+
+
+/**
+ * Returns the part of a run that's added when it's accepted. The run's end node is moved to what it
+ * joins, so what the line does past there is left out: without this, it would go past the join, and
+ * hook back to it (e.g. around a corner). Each end is trimmed to the place where the line stops getting
+ * closer to its join. After that, the points before the run's first sample there are left out too: the
+ * cut can be on one side of a bend and the join on the other, and going around it would leave a zigzag.
+ * The line goes from the join to where that sample is, and on from there. (Where there are no
+ * such points, it goes from the join to its next point, as it is.)
+ * @param coords - The run, in world coordinates
+ * @param joins - The run's joins, and where its cuts and its samples are
+ * @return The part to add, in world coordinates
+ */
+export function trimToJoins(coords: Vec2[], joins: TrimProps): Vec2[] {
+  const run = coords.slice(joins.startCut ?? 0, (joins.endCut ?? coords.length - 1) + 1);
+  const toEnd = joins.endJoin ? trimEnd(run, joins.endJoin.coord) : run;
+  const kept = joins.startJoin ? trimStart(toEnd, joins.startJoin.coord) : toEnd;
+
+  // How far along what's kept the first and the last sample are, where that end joins something
+  const dist = geomLineDistances(kept);
+  const length = dist.at(-1)!;
+  const startTrimmed = geomPathLength(toEnd) - length;
+  const endTrimmed = geomPathLength(run) - geomPathLength(toEnd);
+  const from = joins.startJoin ? Math.max(0, (joins.startTrim ?? 0) - startTrimmed) : 0;
+  const to = joins.endJoin ? Math.min(length, length - (joins.endTrim ?? 0) + endTrimmed) : length;
+  const epsilon = 1e-6 * length;
+  if (to - from < -epsilon) return kept;   // the trims meet: a short run, all of it near a cut
+
+  const inner = kept.slice(1, -1);
+  const isBefore = (i: number) => dist[i + 1] < from - epsilon;
+  const isAfter = (i: number) => dist[i + 1] > to + epsilon;
+  const result = inner.filter((_, i) => !isBefore(i) && !isAfter(i));
+  const add = (d: number, where: 'start' | 'end'): void => {
+    const point = geomPositionAlong(kept, dist, d).coord;
+    const next = (where === 'start') ? result[0] : result.at(-1);
+    if ([next, kept[0], kept.at(-1)].some(other => other && vecEqual(point, other, epsilon))) return;   // (there's a point of the line right there)
+    if (where === 'start') result.unshift(point); else result.push(point);
+  };
+  if (inner.some((_, i) => isBefore(i))) add(from, 'start');
+  if (inner.some((_, i) => isAfter(i))) add(to, 'end');
+  return [kept[0], ...result, kept.at(-1)!];
 }

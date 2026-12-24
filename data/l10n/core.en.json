@@ -986,7 +986,7 @@
               "matched": "Matched existing OSM data",
               "unmatched": "Did not match (the data is new)",
               "absorbed": "Did not match (too short to count as new)",
-              "unknown": "Untested (OSM data isn't loaded)"
+              "unknown": "Untested (no tags to match, or not all of its OSM data is loaded)"
             },
             "details": {
               "title": "Other details",
@@ -1577,7 +1577,9 @@
         "annotation": "Added a Rapid feature.",
         "tooltip": "Add this feature to the map to begin editing.",
         "disabled": "To help improve OSM data quality, we only allow {n} AI features to be added in each mapping session. Please try to fix issues on your edits so far. You will be able to add more AI features after saving.",
-        "disabled_flash": "To help improve OSM data quality, we only allow {n} AI Features to be added in each mapping session."
+        "disabled_flash": "To help improve OSM data quality, we only allow {n} AI Features to be added in each mapping session.",
+        "incomplete": "This feature isn't all loaded yet. It can be added once the rest of it is.",
+        "incomplete_flash": "This feature isn't all loaded yet. Rapid is loading the rest of it; try again in a moment."
       },
       "option_ignore": {
         "label": "Ignore This Feature",
@@ -1614,6 +1616,22 @@
           "label": "TomTom Roads",
           "description": "Road network data sourced from TomTom, available through the Overture Maps Foundation."
         }
+      },
+      "nad_plus": {
+        "label": "NAD+ Addresses",
+        "description": "Address points in the United States from the National Address Database and some local governments, tidied for OpenStreetMap by watmildon."
+      },
+      "nhd_streams": {
+        "label": "NHD Streams and Canals",
+        "description": "Rivers, streams, canals and pipelines in the United States, from the U.S. Geological Survey's National Hydrography Dataset. It's no longer updated, and its accuracy varies, so check each one against imagery."
+      },
+      "nhd_waterbodies": {
+        "label": "NHD Lakes and Wetlands",
+        "description": "Lakes, ponds, reservoirs, wetlands and wide rivers in the United States, from the U.S. Geological Survey's National Hydrography Dataset. It's no longer updated, and its accuracy varies, so check each one against imagery."
+      },
+      "tiger_roads": {
+        "label": "TIGER Roads",
+        "description": "Roads and trails in the United States, from the U.S. Census Bureau. Good for finding missing roads and names, but check their shapes against imagery."
       }
     },
     "rapid_poweruser": {
@@ -1670,7 +1688,8 @@
         "places": "places",
         "preview": "preview",
         "roads": "roads",
-        "trees": "trees"
+        "trees": "trees",
+        "water": "water"
       }
     },
     "rapid_add_dataset": {
@@ -1698,13 +1717,28 @@
         "insufficient": "Insufficient storage: {requested} requested, {available} available."
       },
       "url": {
-        "instructions": "Or, enter a URL to any of the above file types.",
+        "instructions": "Or, enter a URL to any of the above file types, or to an Esri FeatureServer or MapServer.",
         "tokens": "Supported replacement tokens:",
         "xyz": "`{zoom}` or `{z}`, `{x}`, `{y}` for Z/X/Y tile scheme",
         "example_file": "https://example.com/custom.gpx",
         "example_xyz": "https://example.com/{z}/{x}/{y}.mvt?access_token=123",
         "example_pmtiles": "https://example.com/buildings.pmtiles",
         "placeholder": "Enter a url"
+      },
+      "layers": {
+        "instructions": "Choose the layers to add. They will be added as one dataset.",
+        "loading": "Asking the server for its layers…",
+        "point": "Points",
+        "line": "Lines",
+        "area": "Areas",
+        "zoomed_out": "{geometry}, for zoomed-out maps",
+        "error": {
+          "login": "This server needs a login. Rapid can only use public servers.",
+          "no_geojson": "This server can't provide GeoJSON, which Rapid needs.",
+          "no_layers": "This server has no layers that Rapid can use.",
+          "server": "The server answered with an error: {message}",
+          "unreachable": "Rapid couldn't reach this server. It may be down, or it may not allow requests from web pages."
+        }
       },
       "progress": {
         "read": "Reading the data…",
@@ -1724,17 +1758,22 @@
       "source": {
         "heading": "Source",
         "about": "Where this dataset comes from, what it is called, and how it looks in the list of datasets.",
-        "locked": "These details can not be changed because this dataset is provided by {name}. You can still choose its color.",
+        "locked": "These details can not be changed because this dataset is managed by {name}. You can still choose its color.",
         "summary": {
           "file": "From a file",
-          "url": "From a URL"
+          "url": "From a URL",
+          "server": "From an Esri server"
         },
+        "vectortile": "Vector tiles",
         "fields": {
           "serviceid": {
             "label": "Service ID"
           },
           "sourceurl": {
             "label": "Source URL"
+          },
+          "sourcelayers": {
+            "label": "Source Layers"
           },
           "sourcefileid": {
             "label": "Source File ID"
@@ -1773,24 +1812,164 @@
           "accept": "Accept"
         }
       },
-      "rules": {
-        "add_rule": "Add Rule",
-        "restore_defaults": "Restore Defaults",
-        "conditions": {
-          "placeholder": "any tags",
-          "title": "The tags a feature must have for this rule, such as: highway=footway,path & foot!=no & !tunnel"
+      "formula": {
+        "heading": "Formula Editor",
+        "value": "Formula",
+        "environment": "Environment",
+        "fields": "Click a name to add it to the Formula.",
+        "result": "Test Result",
+        "close": "Close",
+        "count": {
+          "true": {
+            "one": "Returns true for {hits} of {total} feature.",
+            "other": "Returns true for {hits} of {total} features."
+          },
+          "tags": {
+            "one": "Gives tags to {hits} of {total} feature.",
+            "other": "Gives tags to {hits} of {total} features."
+          },
+          "match": {
+            "one": "Holds for {hits} of {total} feature, with this candidate.",
+            "other": "Holds for {hits} of {total} features, with this candidate."
+          },
+          "applies": {
+            "one": "Can apply to {hits} of {total} feature.",
+            "other": "Can apply to {hits} of {total} features."
+          },
+          "failed": {
+            "one": "It fails for {n}.",
+            "other": "It fails for {n}."
+          }
+        },
+        "resize": "Drag to give the formula or the help more room",
+        "table_values": {
+          "one": "{…} {n} value",
+          "other": "{…} {n} values"
+        },
+        "help": {
+          "heading": "Formula Help",
+          "intro": "Choose a topic to learn more about it.",
+          "signatures": "Signatures",
+          "examples": "Examples",
+          "insert": "Insert into formula",
+          "insert_title": "Put it in the formula, where the cursor is",
+          "credit": "Formulas are written in CEL, the Common Expression Language. The docs of its functions here are from [cel.dev]({source}), licensed under [CC BY 4.0]({license}).",
+          "extensions": "Functions marked with an asterisk \"*\" are Rapid extensions to CEL.",
+          "groups": {
+            "basics": "Basics",
+            "matching": "Matching",
+            "math": "Math",
+            "operators": "Operators",
+            "text": "Text",
+            "lists": "Lists and Maps",
+            "conversions": "Conversions",
+            "dates": "Dates and Times"
+          }
+        },
+        "functions": {
+          "formula_clean": {
+            "title": "Formula",
+            "description": "An exclude rule of the Clean step says whether to exclude a feature: a formula that gives `true` or `false`. The feature is excluded only when the formula gives `true`. If it fails for a feature, or gives anything else, the feature is kept.",
+            "signatures": "`condition -> bool`",
+            "examples": "`double(source.confidence) < 0.7`\n`source.operating_status == \"permanently_closed\"`"
+          },
+          "formula_transform": {
+            "title": "Formula",
+            "description": "A rule's formula gives its tags, as a map from each tag's key, in quotes, to its value. A value can be a field, text in quotes, or a calculation. With `? :`, it gives tags only to the features where a condition is true (`{}` gives no tags). Rules apply in order, so a later rule's tag replaces an earlier one's. A tag given `null` or `\"\"` is skipped, and taken away if an earlier rule gave it. If a formula fails for a feature (a function can't take a field that the feature doesn't have), the rule gives that feature no tags, and takes none away: `has()` guards a field that some features don't have. The formula `source` by itself copies every field.",
+            "signatures": "`{\"key\": value, ...} -> map`\n`condition ? {\"key\": value, ...} : {} -> map`",
+            "examples": "`{\"surface\": source.SURFACE}`\n`{\"highway\": \"footway\", \"footway\": \"sidewalk\"}`\n`{\"width\": string(round(double(source.width_ft) * 0.3048, 1))}`\n`{\"width\": has(source.Width) ? dyn(round(double(source.Width))) : null}`\n`source.road_type == \"3\" ? {\"highway\": \"footway\", \"footway\": \"sidewalk\"} : {}`\n`{\"COST\": null}`"
+          },
+          "formula_match": {
+            "title": "Formula",
+            "description": "A matching rule's formula says whether the two features can be the same thing: a formula that gives `true` or `false`. With no formula, any tags will do.",
+            "signatures": "`condition -> bool`",
+            "examples": "`tags.highway == \"footway\" && candidate.foot != \"no\"`\n`candidate.highway in lists.path_highway_values`"
+          },
+          "source": {
+            "title": "`source`",
+            "description": "The feature's source fields, as its data has them (before the Transform step). A field the feature doesn't have is `null`. A field with characters other than letters, digits and `_` in its name is written in brackets. A field that holds JSON text is read as JSON.",
+            "signatures": "`source.FIELD`\n`source[\"FIELD\"]`",
+            "examples": "`source.SURFACE`\n`source[\"addr:street\"]`\n`source.subclass_rules[0].value`"
+          },
+          "tags": {
+            "title": "`tags`",
+            "description": "The source feature's tags, after the Transform step. A tag the feature doesn't have is `null`.",
+            "signatures": "`tags.KEY`\n`tags[\"KEY\"]`",
+            "examples": "`tags.highway == \"footway\"`\n`tags[\"addr:street\"]`"
+          },
+          "candidate": {
+            "title": "`candidate`",
+            "description": "The tags of the match candidate: the feature already on the map that the source is compared with. A tag the feature doesn't have is `null`.",
+            "signatures": "`candidate.KEY`\n`candidate[\"KEY\"]`",
+            "examples": "`candidate.foot != \"no\"`"
+          },
+          "lists": {
+            "title": "`lists`",
+            "description": "Lists of values that the schema system loads, from the variables of Rapid's rulesets (`osm_rulesets.json5`), such as the `highway` values of paths and footways. Rapid's validators use the same lists. They're the same for every feature, and every formula can read them. Environment shows each list, with its values.",
+            "signatures": "`lists.NAME`\n`value in lists.NAME`",
+            "examples": "`candidate.highway in lists.path_highway_values`\n`!(tags.building in lists.private_building_values)`"
+          },
+          "tables": {
+            "title": "`tables`",
+            "description": "The lookup tables, by their names: each gives a group of tags for each value of a field. The Transform step makes them and changes them, and they're shared: every dataset's formulas can read them, in every step. `lookup()` gives a table's tags for a value. Environment shows each table, with its values and their tags.",
+            "signatures": "`tables.NAME`\n`lookup(tables.NAME, value) -> map`",
+            "examples": "`lookup(tables.road_types, source.road_type)`\n`source.road_type in tables.road_types`"
+          },
+          "has": {
+            "title": "`has()`",
+            "description": "Whether a field (or a tag) has a value: it's there, and isn't `null`. A function can't take `null`, so `has()` guards a field that some features don't have, and the rule still gives its other tags. (Both sides of `? :` must give the same type, unless one is `dyn()`.)",
+            "signatures": "`has(source.FIELD) -> bool`",
+            "examples": "`has(source.Width)`\n`{\"width\": has(source.Width) ? dyn(round(double(source.Width))) : null}`"
+          },
+          "lookup": {
+            "title": "`lookup()`",
+            "description": "Gives the tags that a lookup table lists for a value. The table is one of `tables`. A value is found by its text, so the number `3` finds the value `\"3\"`. With a third value, it gives that for a value the table doesn't list (otherwise, no tags).",
+            "signatures": "`lookup(table, value) -> map`\n`lookup(table, value, otherwise) -> map`",
+            "examples": "`lookup(tables.road_types, source.road_type)`\n`lookup(tables.road_types, source.road_type, {\"highway\": \"road\"})`"
+          },
+          "same": {
+            "title": "`same()`",
+            "description": "Whether both features have the tag, with the same value. A list of values (`9;11;13`) counts if one of them is the same. (`tags.highway == candidate.highway` would also be true when neither has a `highway`.)",
+            "signatures": "`same(value, value) -> bool`",
+            "examples": "`same(tags.highway, candidate.highway)`"
+          },
+          "sameKind": {
+            "title": "`sameKind()`",
+            "description": "Whether both are the same kind of thing, such as a footway or a cafe, as the presets say. A sidewalk and a crossing are both footways; a path is not.",
+            "signatures": "`sameKind(tags, candidate) -> bool`",
+            "examples": "`sameKind(tags, candidate)`"
+          },
+          "round": {
+            "title": "`round()`",
+            "description": "Rounds a number to the nearest whole number, or to a number of decimal places. It can't take text, or `null`: `double()` makes a number of text, and `has()` guards a field that some features don't have.",
+            "signatures": "`round(double) -> double`\n`round(double, places) -> double`",
+            "examples": "`round(2.5) // 3.0`\n`round(double(source.width_ft) * 0.3048, 1)`\n`has(source.Width) ? dyn(round(double(source.Width))) : null`"
+          }
         }
+      },
+      "rules": {
+        "order": "#",
+        "edit_formula": "Edit formula",
+        "see_formula": "See formula",
+        "move_up": "Move this rule up",
+        "move_down": "Move this rule down"
       },
       "clean": {
         "heading": "Clean",
-        "about": "Fix issues with the data before anything else sees it. Changing these settings loads the data again. What you have already accepted or ignored is kept.",
-        "locked": "This step is not available because this dataset is provided by {name}. Rapid only cleans data that it loads from a file or a URL.",
+        "about": "This step fixes issues with the data before anything else sees it. Changing these settings loads the data again. What you have already accepted or ignored is kept.",
+        "unavailable": "This step is not available for this dataset, because {name} prepares its data before Rapid loads it.",
         "summary": {
           "unavailable": "Not available",
           "off": "Off",
           "merge": "Merges points",
-          "leave_out": "Drops small ones",
-          "both": "Merges, drops"
+          "excludes_small": "Excludes small ones",
+          "excludes": "Excludes some",
+          "splits": "Splits lines",
+          "both": "Merges, excludes"
+        },
+        "geometry": {
+          "heading": "Geometry Cleanups",
+          "tiles": "This dataset comes in tiles, which cut its shapes at the tiles' edges, so its shapes aren't cleaned."
         },
         "fields": {
           "merge": {
@@ -1805,83 +1984,202 @@
             "label": "Exclude areas smaller than",
             "help": "Leave it empty or 0 to keep every area."
           }
+        },
+        "exclude": {
+          "heading": "Exclude Rules",
+          "about": "If the conditions on a rule are met, the source data is excluded. Rules are run in order, and testing stops if any rule returns true.",
+          "none": "There are no exclude rules.",
+          "placeholder": "for example: source.status == \"proposed\"",
+          "add": "Add a new exclude rule",
+          "remove_all": "Remove all exclude rules",
+          "count": "{n} of {total}",
+          "fields": {
+            "count": {
+              "label": "Excludes"
+            }
+          },
+          "rule": {
+            "heading": "Exclude Rule {order}",
+            "heading_new": "A New Exclude Rule",
+            "excluded": "Excluded: the rule is true for this feature.",
+            "kept": "Kept: the rule is false for this feature.",
+            "fails": "Kept: the rule fails for this feature ({error}).",
+            "not_boolean": "Kept: the formula gives something other than true or false."
+          }
+        },
+        "split": {
+          "heading": "Line Splitting",
+          "about": "Some datasets provide line data with attributes that change along the line. This is sometimes called \"linear referencing\" or \"geometry scoping\".",
+          "label": "Split lines where their values change along them",
+          "locked": "This can not be changed because this dataset is managed by {name}.",
+          "found": "The loaded data has values for stretches of a line in {fields}."
         }
       },
       "transform": {
         "heading": "Transform",
-        "about": "Convert the attributes of this data into OpenStreetMap tags. The steps after this one use the target tags, not the source attributes. These will be the tags that the feature gets when you add it to the map.",
-        "locked": "This step is locked because this dataset is provided by {name}.",
-        "is_missing": "There is no transform for this dataset. Rapid can still show the data, but you will not be able to accept it.",
-        "add_transform": "To get started, you can:",
-        "default_transform": "Copy every attribute as-is (for source data that already uses OpenStreetMap tags).",
-        "detect_transform": "Detect the attributes present in the data, and make a row for each.",
-        "is_default": "This transform copies every attribute as-is. This is the default setting for source data that already uses OpenStreetMap's tags.",
-        "add_more": "Add More",
-        "remove_all": "Remove All",
+        "about": "This step converts the attributes of this data into OpenStreetMap tags. These will be the tags that the feature gets when you add it to the map. The steps after this one can use both: the tags, and the source fields they came from.",
+        "intro": "Hover over any source field, transform rule, or tag preview to see how they connect.",
+        "locked": "These rules can not be changed because this dataset is managed by {name}.",
+        "is_missing": "There are no rules for this dataset. Rapid can still show the data, but you will not be able to accept it.",
+        "is_default": "These rules copy every field as it is. This is the default setting for source data that already uses OpenStreetMap's tags.",
+        "add_more": "Add a new transform rule",
+        "add_copy_all": "Add a \"copy everything\" rule",
+        "remove_all": "Remove all rules",
         "summary": {
           "none": "Not set up",
           "default": "Copies everything",
           "rows": {
-            "one": "{n} row",
-            "other": "{n} rows"
+            "one": "{n} rule",
+            "other": "{n} rules"
           }
+        },
+        "sources": {
+          "heading": "Source Fields",
+          "sample": "{n} of {total}",
+          "sample_some": "{n} of the first {total}",
+          "previous": "The feature before",
+          "next": "The feature after",
+          "header": {
+            "name": "Field",
+            "count": "Has Value",
+            "distinct": "Distinct Values",
+            "used": "Rules"
+          },
+          "no_data": "No data is loaded yet.",
+          "loading": "Loading data…",
+          "failed": "The data couldn't be loaded.",
+          "load": "Load some data",
+          "group": {
+            "one": "{…} {n} field",
+            "other": "{…} {n} fields"
+          },
+          "list": {
+            "one": "[…] {n} item",
+            "other": "[…] {n} items"
+          }
+        },
+        "rules": {
+          "heading": "Transform Rules",
+          "about": "Each rule returns tags generated from source data. Rules are run in order, and later rules can override earlier rules."
+        },
+        "preview": {
+          "heading": "Tag Preview",
+          "no_data": "No data is loaded yet.",
+          "nothing": "(no tags)",
+          "problem": "Rule {order}: {error}"
         },
         "fields": {
           "order": {
-            "label": "Order"
+            "label": "#"
           },
-          "isid": {
-            "label": "ID?"
+          "sources": {
+            "label": "Source Fields",
+            "every": "Every field",
+            "none": "(none)"
           },
-          "source": {
-            "label": "Source Attribute"
+          "value": {
+            "label": "Formula",
+            "placeholder": "for example:  { \"surface\": source.SURFACE }"
           },
-          "function": {
-            "label": "Function",
-            "ignore": "Ignore",
-            "copy": "Copy",
-            "constant": "Constant"
-          },
-          "target": {
-            "label": "Target Tag"
-          },
-          "params": {
-            "label": "Parameters"
+          "tags": {
+            "label": "Generated Tags",
+            "unknown": "(depends on the data)"
           }
         },
-        "help": {
-          "copy": {
-            "term": "copy",
-            "help": "Copies the tag value from the source. The target tag can have a different name than the source."
+        "result": {
+          "nothing": "(no tag)",
+          "missing": "(no tag: this feature has no {field})",
+          "skipped": "{key} skipped"
+        },
+        "rule": {
+          "heading": "Rule {order}",
+          "heading_new": "A New Rule"
+        },
+        "tables": {
+          "list_heading": "Lookup Tables",
+          "list_about": "A lookup table gives a group of tags for each value of a field. A rule uses one like this: lookup(tables.road_types, source.road_type). Tables are shared: every dataset's rules can use them.",
+          "list": {
+            "columns": {
+              "name": "Name",
+              "edit": "Edit",
+              "values": "Values",
+              "used": "Used By"
+            },
+            "missing": "(no table yet)",
+            "edit": "Edit this table",
+            "view": "See this table",
+            "delete": "Delete this table",
+            "delete_used": "Other datasets use this table, so it can't be deleted here: {names}."
           },
-          "constant": {
-            "term": "constant",
-            "help": "Assigns a constant tag to every feature. Enter the tag value in the Parameters field."
-          },
-          "ignore": {
-            "term": "ignore",
-            "help": "Leaves the attribute out."
-          },
-          "order": {
-            "term": "Order",
-            "help": "Rows are applied in order. A later row can override a tag that an earlier one set."
-          },
-          "isid": {
-            "term": "ID?",
-            "help": "Marks this attribute as a unique identifier (for example OBJECTID or GUID). Only one attribute can be the identifier. Rapid uses this identifier to remember which data is accepted or ignored."
+          "add_table": "Add a new lookup table",
+          "add_table_for": "Add a lookup table for",
+          "pick_field": "(choose a field)",
+          "no_fields": "(no fields to choose)",
+          "this_dataset": "this dataset",
+          "heading": "Lookup Table: {id}",
+          "name": "Name",
+          "name_invalid": "A table's name has only letters, digits and _, and doesn't start with a digit.",
+          "name_taken": "Another table has this name.",
+          "done": "Done",
+          "about": "The tags that each value gives, and how many of the loaded features have it. Write them as a map, like { \"highway\": \"footway\", \"footway\": \"sidewalk\" }.",
+          "no_table": "There is no table by this name yet. Add a value to make one.",
+          "also_used": "Other datasets use this table too, and a change to it changes them: {names}.",
+          "value": "Value",
+          "tags": "Tags",
+          "count": "Features",
+          "value_placeholder": "A value",
+          "tags_placeholder": "{ \"key\": \"value\" }",
+          "add_value": "Add a new value",
+          "add_missing": {
+            "one": "Add {n} value that is missing",
+            "other": "Add {n} values that are missing"
           }
         }
       },
       "match": {
         "heading": "Match",
-        "about": "Compare the incoming data against what is already on the map, to tell what is new from what is already mapped. Lines will be tested along their length and cut into new or already mapped sections.",
+        "about": "This step compares data against what is already on the map, to tell what is new from what is already mapped. Lines will be tested along their length and cut into new or already mapped sections.",
+        "intro": "Hover over any tag, match rule, or part of the preview to see how they connect.",
         "conflated": {
           "label": "Enable matching (conflation)",
           "help": "When enabled, data from this dataset will be matched against data already on the base map."
         },
-        "rules_heading": "Rules",
-        "rules_instruction": "If the conditions on a row are met, the source and target are considered the same feature. Rule testing stops after any one rule matches.",
+        "rules_heading": "Match Rules",
+        "rules_instruction": "If the conditions on a rule are met, the source and its match candidate are considered the same feature. Rules are run in order, and testing stops if any rule returns true.",
         "no_rules": "There are no match rules, so nothing will be matched (all incoming data will be considered new).",
+        "none_apply": {
+          "one": "These rules can't apply to the {total} loaded feature, so nothing will be matched.",
+          "other": "These rules can't apply to any of the {total} loaded features, so nothing will be matched."
+        },
+        "none_have": "The rules read {keys}, but none of the features have it. You can set it in the Transform step.",
+        "sources": {
+          "heading": "Source Data"
+        },
+        "preview": {
+          "heading": "Match Preview",
+          "off": "Matching is off, so this feature counts as new.",
+          "no_rules": "There are no match rules, so this feature counts as new.",
+          "no_rule": "No rule applies to this feature, so it counts as new without being compared to the map.",
+          "unknown": "Rapid hasn't loaded the map data around this feature, so it can't be compared yet.",
+          "matched": "Already mapped: this feature matches what is on the map.",
+          "partial": "Partly mapped: {percent}% of this feature matches what is on the map.",
+          "unmatched": "New: this feature doesn't match anything on the map.",
+          "rule": "Rule {order}",
+          "applies": "Applies",
+          "not_applies": "Doesn't apply",
+          "geometry": "This rule is for {expected} features, and this feature's geometry is {actual}.",
+          "invalid": "This rule's formula can't be read.",
+          "matches": "Matches"
+        },
+        "add_rule": "Add a new match rule",
+        "add_example": {
+          "addresses": "Add a match rule to match addresses",
+          "footways": "Add a match rule to match footways",
+          "roads": "Add a match rule to match roads",
+          "buildings": "Add a match rule to match buildings"
+        },
+        "restore_defaults": "Restore this dataset's own match rules",
+        "remove_all": "Remove all match rules",
         "summary": {
           "off": "Off",
           "none": "No rules",
@@ -1894,15 +2192,11 @@
           "source": {
             "label": "Source"
           },
-          "target": {
-            "label": "Target"
+          "candidate": {
+            "label": "Candidate"
           },
-          "samekeys": {
-            "label": "Same Tags",
-            "placeholder": "e.g. highway"
-          },
-          "samepreset": {
-            "label": "Same Kind"
+          "formula": {
+            "label": "Formula"
           },
           "samedist": {
             "label": "Same Distance (m)"
@@ -1912,25 +2206,13 @@
           },
           "minoverlap": {
             "label": "Overlap (%)"
+          },
+          "applies": {
+            "label": "Applies To",
+            "count": "{n} of {total}"
           }
         },
         "help": {
-          "sides": {
-            "term": "Source, Target",
-            "help": "Which features the row is about: points, lines or areas."
-          },
-          "conditions": {
-            "term": "any tags",
-            "help": "Under each, the tags that the feature must have. Leave it empty for any. Write them like highway=footway,path & foot!=no & !tunnel (one of several values, not a value, no such tag)."
-          },
-          "samekeys": {
-            "term": "Same Tags",
-            "help": "Tags that must have the same value on both. With highway, a footway only matches a footway. A list of values (9;11;13) counts if one of them is the same."
-          },
-          "samepreset": {
-            "term": "Same Kind",
-            "help": "Both are the same kind of thing, such as a footway or a cafe. A sidewalk and a crossing are both footways; a path is not."
-          },
           "samedist": {
             "term": "Same Distance",
             "help": "How far apart the two features may be, in meters. For a line, it is how far to the side."
@@ -1942,16 +2224,30 @@
           "minoverlap": {
             "term": "Overlap",
             "help": "For areas, how much of their surface must overlap, in percent."
+          },
+          "applies": {
+            "term": "Applies To",
+            "help": "How many of the loaded features have the fields and tags that the rule needs. The rest can't match anything with this rule."
           }
+        },
+        "rule": {
+          "heading": "Rule {order}",
+          "placeholder": "for example, same(tags.highway, candidate.highway) && sameKind(tags, candidate)",
+          "candidate_help": "Enter test tags here…",
+          "holds": "The rule says they can be the same thing.",
+          "fails": "The rule says they are not the same thing.",
+          "nothing": "Enter test tags to test this rule.",
+          "applies": "This rule can apply to this feature. Enter test tags for the candidate to see whether they match.",
+          "not_applies": "This rule can't apply to this feature, whatever the candidate is."
         }
       },
       "filter": {
         "heading": "Filter",
-        "about": "Choose which features of this dataset are shown on the map.",
+        "about": "This step controls which features of this dataset are shown on the map.",
         "not_matching": "Match is turned off, so nothing is known to be mapped already and every feature is shown.",
         "showmatched": {
           "label": "Show features that are already mapped",
-          "help": "Rapid normally shows only what is new. Turn this on to also see the features, and the stretches of lines, that Match found on the map already. It is a good way to check the Match rules."
+          "help": "By default, Rapid only shows new data. Enable this to also see features matched to existing data."
         },
         "summary": {
           "new_only": "New only",
@@ -1960,15 +2256,15 @@
       },
       "accept": {
         "heading": "Accept",
-        "about": "What happens when you add a feature to the map. New lines can be connected to existing lines, so that they form a complete network.",
+        "about": "This step controls what happens when you accept a feature. New lines can be connected to existing lines, so that they form a complete network.",
         "no_transform": "This dataset has no Transform yet, so its features can not be accepted.",
         "joinends": {
           "label": "Connect the ends of a new line",
-          "help": "An end of the new line that stops within 3 meters of a line of its own kind is moved onto it: a path joins paths (a sidewalk, a crossing, a cycleway, steps), and a road joins roads. It joins a line that it arrives at, not one that it runs beside, and it uses a point that is already there before it makes a new one."
+          "help": "Apply the \"Almost Junction\" validator, to join compatible lines at their ends."
         },
         "joincrossings": {
           "label": "Connect a new line where it crosses another line",
-          "help": "The two lines get a shared point where they cross, and a crossing where a path crosses a street. This is the fix that the Crossing Ways issue offers, so a bridge or a tunnel is left alone."
+          "help": "Apply the \"Crossing Ways\" validator, to join compatible lines where they cross."
         },
         "summary": {
           "no_transform": "Needs a transform",
@@ -1976,16 +2272,6 @@
           "both": "Ends, crossings",
           "ends": "Ends only",
           "crossings": "Crossings only"
-        },
-        "help": {
-          "continues": {
-            "term": "Always",
-            "help": "Where a new stretch carries on from a line that is already mapped, it is joined to that line, whatever is chosen here. That needs Match: these two switches don't."
-          },
-          "short_of_a_road": {
-            "term": "Never",
-            "help": "An end that stops short of a road, such as a sidewalk at a driveway, is left where it is. The Almost Junction issue offers to connect it, or to mark it as an end."
-          }
         }
       }
     },

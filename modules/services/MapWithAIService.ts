@@ -1,4 +1,5 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
+import { conflationSettings, matchRulesFor } from '../core/ConflationSystem.ts';
 import { Graph, RapidDataset, RapidDataDictionary } from '../lib/index.ts';
 import { Tiler } from '@rapid-sdk/math';
 import { OsmNode, OsmWay } from '../data/index.ts';
@@ -139,6 +140,7 @@ export class MapWithAIService extends AbstractSystem {
       id: 'fbRoads',
       serviceID: 'mapwithai',
       spatialID: 'fbRoads',
+      conflation: conflationSettings({ rules: matchRulesFor('roads') }),
       categories: ['meta', 'roads', 'featured'],
       color: '#da26d3',  // rapid magenta
       dataUsed: ['mapwithai', 'Facebook Roads'],
@@ -153,6 +155,7 @@ export class MapWithAIService extends AbstractSystem {
       id: 'msBuildings',
       serviceID: 'mapwithai',
       spatialID: 'msBuildings',
+      conflation: conflationSettings({ rules: matchRulesFor('buildings') }),
       categories: ['microsoft', 'buildings', 'featured'],
       color: '#da26d3',  // rapid magenta
       dataUsed: ['mapwithai', 'Microsoft Buildings'],
@@ -191,7 +194,7 @@ export class MapWithAIService extends AbstractSystem {
 
     const dictionary = new RapidDataDictionary(context);
     dictionary.transforms = [
-      { order: 0, function: 'copy', source: '*', target: '*' }   // just copy everything
+      { order: 0, value: 'source' }   // just copy everything
     ];
     return Promise.resolve(dictionary);
   }

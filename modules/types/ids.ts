@@ -98,6 +98,8 @@ export type StyleID = string;
 export type StyleSelectorID = string;
 /** System ID (e.g. 'editor', 'gfx', 'map') */
 export type SystemID = string;
+/** Table ID - identifier for a lookup table of a data mapping (e.g. 'road_types') */
+export type TableID = string;
 /** Tile ID - identifier for a map tile (e.g. 'x,y,z', '8647,8192,14' */
 export type TileID = string;
 /** Texture ID - identifier for a texture (e.g. 'boldPin', 'viewfield') */
@@ -157,6 +159,7 @@ declare global {
   type StyleID = string;
   type StyleSelectorID = string;
   type SystemID = string;
+  type TableID = string;
   type TileID = string;
   type TextureID = string;
   type ValidatorID = string;

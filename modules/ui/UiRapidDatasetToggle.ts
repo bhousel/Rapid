@@ -24,11 +24,11 @@ import type { RapidDataset } from '../lib/RapidDataset.ts';
  * - `done`:  Fires when the user is finished and they are closing this Modal
  *
  * @example
- * <div class='modal rapid-modal modal-dataset-toggle'>
+ * <div class='modal rapid-modal scroll-middle modal-dataset-toggle'>
  *   <button class='close'/>
  *   <div class='content'>
  *     <div class='modal-section rapid-toggle-all'/>       // "Toggle All Rapid Features"
- *     <div class='modal-section rapid-dataset-rows'>
+ *     <div class='modal-section modal-scroll rapid-dataset-rows'>   // (only the list scrolls)
  *         …                                                //   …list of datasets…
  *     </div>
  *     <div class='modal-section row-search-catalog'/>     // "Search Dataset Catalog"
@@ -84,7 +84,7 @@ export class UiRapidDatasetToggle extends EventEmitter {
 
     this.Modal = new UiModal(context).show();
     this.Modal.$modal!
-      .attr('class', 'modal rapid-modal modal-dataset-toggle');
+      .attr('class', 'modal rapid-modal scroll-middle modal-dataset-toggle');
 
     // Handle the various ways of closing the modal ('X' button, Esc, OK Button, etc.)
     this.Modal.once('close', this._done);
@@ -201,7 +201,7 @@ export class UiRapidDatasetToggle extends EventEmitter {
     // enter
     const $$datasets: D3EnterSelection = $datasets.enter()
       .append('div')
-      .attr('class', 'modal-section rapid-dataset-rows');
+      .attr('class', 'modal-section modal-scroll rapid-dataset-rows');
 
     // update
     $datasets = $datasets.merge($$datasets);

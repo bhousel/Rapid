@@ -10,7 +10,7 @@
       "type": "string"
     },
     "serviceID": {
-      "description": "The service that provides this dataset's data (e.g. 'mapwithai', 'esri', 'overture'). Omit it for a dataset that Rapid loads from its sourceUrl.",
+      "description": "The service that provides this dataset's data (e.g. 'mapwithai', 'esri', 'overture', 'vectortile'). Omit it for a dataset that Rapid loads from its sourceUrl.",
       "type": "string"
     },
     "spatialID": {
@@ -61,8 +61,27 @@
       "maxItems": 2
     },
     "sourceUrl": {
-      "description": "URL for the data (currently .geojson, .json, .gpx, or .kml).",
+      "description": "URL for the data: a file (currently .geojson, .json, .gpx, or .kml), or with serviceID 'esri', a public ArcGIS server (.../FeatureServer or .../MapServer), or with serviceID 'vectortile', a .pmtiles archive of vector tiles.",
       "type": "string"
+    },
+    "sourceLayers": {
+      "description": "Which of the server's layers the data comes from, for a sourceUrl that has several. Omit it for all of them.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "The layer's number on the server.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "What the server calls the layer, to show to the user.",
+            "type": "string"
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      }
     },
     "sourceFileID": {
       "description": "ID of a file stored in the browser's database. Only meaningful in the browser that stored the file.",
@@ -101,7 +120,7 @@
       "$ref": "#/definitions/conflation"
     },
     "clean": {
-      "description": "How the features are cleaned as they're loaded, before they're transformed. Only data that Rapid loads itself, from a file or a URL.",
+      "description": "How the features are cleaned as they're loaded, before they're transformed. Data from vector tiles only has features left out and lines cut, and MapWithAI's isn't cleaned.",
       "$ref": "#/definitions/clean"
     },
     "idField": {
@@ -136,6 +155,16 @@
           "type": "number",
           "minimum": 0,
           "default": 0.04
+        },
+        "leaveOut": {
+          "description": "Conditions on a feature's source fields, in CEL (see design/transform.md): source holds the fields, and a feature for which any is true is left out, like 'double(source.confidence) < 0.7'.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "cutByStretch": {
+          "description": "Whether a line is cut where the values of its fields for stretches of it change (lists of { value, between: [start, end] }, like Overture's subclass_rules). Left out: false.",
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false
@@ -148,7 +177,7 @@
           "type": "boolean"
         },
         "rules": {
-          "description": "Rules for when a source feature is the same as an OpenStreetMap feature. Any one rule is enough.",
+          "description": "Rules for when a source feature is the same as an OpenStreetMap feature. Any one rule is enough. Left out: none, so nothing matches.",
           "type": "array",
           "items": { "$ref": "#/definitions/conflationRule" }
         },
@@ -171,20 +200,28 @@
       "type": "object",
       "properties": {
         "source": {
-          "description": "Which source features this rule tests.",
+          "description": "The geometry of the source features this rule tests.",
+          "$ref": "#/definitions/conflationSide"
+        },
+        "candidate": {
+          "description": "The geometry of the match candidates, the OpenStreetMap features this rule compares them with.",
           "$ref": "#/definitions/conflationSide"
         },
         "target": {
-          "description": "Which OpenStreetMap features this rule compares them with.",
+          "description": "Deprecated (Rapid 3.0.0-pre.5), read as 'candidate'.",
           "$ref": "#/definitions/conflationSide"
         },
+        "formula": {
+          "description": "The rule's formula, in CEL (see design/conflation-system.md): whether the two features can be the same thing. tags is the source's tags (after the data mapping), source its source fields, and candidate the match candidate's tags. It gives true or false, like 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)'. same(a, b): both values are there and the same (a list `9;11;13` agrees with any of its items). sameKind(tags, candidate): the presets their tags match are the same kind. A tag or field a feature doesn't have is null; the schema's lists are in lists, like 'candidate.highway in lists.path_highway_values'. Without one, any tags.",
+          "type": "string"
+        },
         "sameKeys": {
-          "description": "Tag keys whose values must be the same on both features. A value that is a list (`9;11;13`) agrees with any of its items.",
+          "description": "Deprecated (Rapid 3.0.0-pre.5), read as same() in 'formula': tag keys whose values must be the same on both features.",
           "type": "array",
           "items": { "type": "string" }
         },
         "samePreset": {
-          "description": "Whether both features must be the same kind of thing: the presets that their tags match are the same, or forms of the same preset. The source's tags are the ones it gets from the data mapping.",
+          "description": "Deprecated (Rapid 3.0.0-pre.5), read as sameKind() in 'formula': whether both features must be the same kind of thing.",
           "type": "boolean"
         },
         "sameDist": {
@@ -199,13 +236,13 @@
           "maximum": 180
         },
         "minOverlap": {
-          "description": "Least overlap for areas: the share (0-1) of the source's area that the targets cover together.",
+          "description": "Least overlap for areas: the share (0-1) of the source's area that the candidates cover together.",
           "type": "number",
           "minimum": 0,
           "maximum": 1
         }
       },
-      "required": ["source", "target", "sameDist"],
+      "required": ["source", "candidate", "sameDist"],
       "additionalProperties": false
     },
 
@@ -218,7 +255,7 @@
           "enum": ["point", "line", "area"]
         },
         "props": {
-          "description": "Property conditions on this side. All must match.",
+          "description": "Deprecated (Rapid 3.0.0-pre.5), read as part of the rule's 'formula': property conditions on this side. All must match.",
           "type": "array",
           "items": { "$ref": "matcher.schema.json" }
         }
@@ -231,9 +268,13 @@
       "type": "object",
       "properties": {
         "transforms": {
-          "description": "The source attributes, and what happens to each when a feature is accepted. Applied in order.",
+          "description": "The rows that give a feature its tags from its source attributes. Applied in order: a later row can override a tag that an earlier one set.",
           "type": "array",
           "items": { "$ref": "#/definitions/transform" }
+        },
+        "idField": {
+          "description": "The source attribute that identifies features, as the mapping's source named it. Only for a dataset without an idField of its own.",
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -243,32 +284,36 @@
       "type": "object",
       "properties": {
         "order": {
-          "description": "The order to apply this transform.",
+          "description": "The order to apply this row.",
           "type": "number"
         },
+        "value": {
+          "description": "The row's formula, in CEL (see design/transform.md): it gives a map of tags, like {\"surface\": source.SURFACE}, where source holds the feature's fields. The formula 'source' copies every field. A tag it gives null or \"\" is taken away, if an earlier row gave it.",
+          "type": "string"
+        },
+        "target": {
+          "description": "Deprecated (Rapid 3.0.0-pre.5): of a 'copy' or 'constant' row, the tag it gives.",
+          "type": "string"
+        },
         "function": {
-          "description": "'ignore' drops the source attribute, 'copy' copies its value to the target tag, 'constant' sets the target tag to a fixed value (params).",
+          "description": "Deprecated (Rapid 3.0.0-pre.5), read as a formula: 'copy' copies the source attribute to the target tag, 'constant' sets the target tag to params, 'ignore' makes no row.",
           "type": "string",
           "enum": ["ignore", "copy", "constant"]
         },
         "source": {
-          "description": "The source attribute name.",
-          "type": "string"
-        },
-        "target": {
-          "description": "The target tag key.",
+          "description": "Deprecated: the source attribute of a 'copy' or 'ignore' row ('*' for every attribute).",
           "type": "string"
         },
         "params": {
-          "description": "Parameters for the function (e.g. the value for 'constant').",
+          "description": "Deprecated: the value of a 'constant' row.",
           "type": "string"
         },
         "isID": {
-          "description": "Whether this source attribute identifies the feature. The dataset's idField takes its place: a definition without an idField takes this attribute as its idField.",
+          "description": "Deprecated: whether this source attribute identifies the feature. The dataset's idField takes its place: a definition without an idField takes this attribute as its idField.",
           "type": "boolean"
         }
       },
-      "required": ["order", "function"],
+      "required": ["order"],
       "additionalProperties": false
     }
   }

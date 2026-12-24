@@ -23,6 +23,9 @@ const CORS = {
   'Access-Control-Allow-Headers': '*'
 };
 
+// Without this, a browser may go on using its copy of a file after a new build, even after a reload.
+const NO_CACHE = { 'Cache-Control': 'no-cache' };
+
 
 //
 // Note: we don't use this for Rapid currently, but leave it in anyway
@@ -112,9 +115,9 @@ const server = Bun.serve({
         );
         if (/(html|javascript)/.test(file.type)) {
           const content: string = await file.text();
-          return new Response(replaceCDNPath(content), { headers: { 'content-type': file.type, ...CORS }});
+          return new Response(replaceCDNPath(content), { headers: { 'content-type': file.type, ...NO_CACHE, ...CORS }});
         } else {
-          return new Response(file, { headers: { 'content-type': file.type, ...CORS } });
+          return new Response(file, { headers: { 'content-type': file.type, ...NO_CACHE, ...CORS } });
         }
       } else {
         console.log(styleText('redBright', `404:  Not Found → '${filepath}'`));

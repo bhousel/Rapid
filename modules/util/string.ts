@@ -202,3 +202,28 @@ export function utilStableStringify(value: unknown): string {
   });
 }
 
+
+/**
+ * Turns HTML into plain text on one line, for text from elsewhere that may have markup in it.
+ * It isn't a sanitizer: show the result as text, never as HTML.
+ * @param html - The HTML (or text without any). It may be escaped, as ArcGIS servers' sometimes is.
+ * @returns The text
+ */
+export function utilHtmlToText(html: string): string {
+  const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ' };
+  const decode = (s: string): string => s
+    .replace(/&#(x[\da-f]+|\d+);/gi, (match, n) => {
+      const code = /^x/i.test(n) ? parseInt(n.slice(1), 16) : Number(n);
+      return (code > 0 && code <= 0x10ffff) ? String.fromCodePoint(code) : match;
+    })
+    .replace(/&(amp|lt|gt|quot|apos|nbsp);/gi, (match, name) => entities[name.toLowerCase()]);
+
+  // (Only what looks like a tag is one: "speed < 30" isn't.)
+  const strip = (s: string): string => s
+    .replace(/<(script|style)\b.*?<\/\1\s*>/gis, ' ')
+    .replace(/<\/?(?:br|p|div|li|ul|ol|tr|td|h[1-6])\b[^>]*>/gi, ' ')
+    .replace(/<\/?[a-z][^>]*>/gi, '');
+
+  const isEscaped = !/<\/?[a-z][^>]*>/i.test(html) && /&lt;\/?[a-z]/i.test(html);
+  return decode(strip(isEscaped ? decode(html) : html)).replace(/\s+/g, ' ').trim();
+}

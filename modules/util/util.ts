@@ -45,6 +45,33 @@ export function geojsonFeatures(geojson: Nullable<GeoJSONInput>): GeoJSON.Featur
 
 
 /**
+ * Splits a multi-part feature into features of one part each (a MultiPolygon into Polygons).
+ * A feature that has one part already comes back as the only one in the array.
+ * @param feature - A GeoJSON Feature
+ * @returns Array of single-part GeoJSON Features (none if it has no geometry, or a GeometryCollection)
+ */
+export function geojsonSingleFeatures(feature: GeoJSON.Feature): GeoJSON.Feature[] {
+  const geometry = feature?.geometry;
+  if (!geometry || geometry.type === 'GeometryCollection') return [];
+
+  const type = geometry.type;
+  const coords = geometry.coordinates;
+
+  // Treat single types as multi types to keep the code simple
+  const parts = /^Multi/.test(type) ? coords : [coords];
+
+  return parts.map(part => ({
+    type: 'Feature',
+    geometry: {
+      type: type.replace('Multi', ''),
+      coordinates: part
+    },
+    properties: { ...feature.properties }   // shallow copy
+  } as GeoJSON.Feature));
+}
+
+
+/**
  * Calculates the bounding extent of a GeoJSON Feature or FeatureCollection.
  * @param geojson - A GeoJSON Feature or FeatureCollection
  * @returns The bounding Extent

@@ -1,9 +1,16 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
+import { cleanConditions, cleanCutByStretch, cleanLeavesOut, cleanPieceID, cleanSettings, cleanSettingsEqual, geoCleanFeature } from '../geo/clean.ts';
+import { conflationSettings, matchRulesFor } from '../core/ConflationSystem.ts';
 import { Extent, Tiler } from '@rapid-sdk/math';
 import { GeoJSONData } from '../data/index.ts';
-import { RapidDataDictionary, RapidDataset } from '../lib/index.ts';
+import { detectIDField, ID_FIELD_NAMES, ID_SAMPLE_SIZE } from '../lib/RapidDataset.ts';
+import { Expression, RapidDataDictionary, RapidDataset } from '../lib/index.ts';
+import { geojsonSingleFeatures } from '../util/util.ts';
+import { utilHtmlToText } from '../util/string.ts';
 import { utilQsString } from '@rapid-sdk/util';
 
+import type { CleanSettings } from '../geo/clean.ts';
+import type { ConflationRule } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
 import type { Tile, Vec2 } from '@rapid-sdk/math';
@@ -17,6 +24,93 @@ const APIROOT = 'https://openstreetmap.maps.arcgis.com/sharing/rest/content';
 const HOMEROOT = 'https://openstreetmap.maps.arcgis.com/home';
 /** Zoom level used by the tiler for fetching Esri data tiles */
 const TILEZOOM = 14;
+/**
+ * A layer that stops drawing at a scale smaller than this (1:18,056 is about zoom 15, where Rapid
+ * starts loading data) is a server's simplified copy, for zoomed-out maps.
+ */
+const EDITING_SCALE = 18056;
+/** How long to wait before asking again for the layers of a server that failed, in milliseconds */
+const LAYERS_RETRY_MS = 30_000;
+/**
+ * How long to wait for a server to say where a dataset is, and for a sample of its features, in
+ * milliseconds. A server can take much too long over a whole country: TIGERweb gave no extent for the
+ * US local roads in 60 s, where a county's buildings took 0.3 s (Dec 2026). Rapid can do without either.
+ */
+const EXTENT_TIMEOUT_MS = 3_000;
+const SAMPLE_TIMEOUT_MS = 10_000;
+/** How long to wait for a server to describe itself, in milliseconds */
+const ABOUT_TIMEOUT_MS = 3_000;
+/** How many features `loadSampleAsync` loads, from all of a dataset's layers together */
+const SAMPLE_SIZE = 500;
+/** A description that's longer than this is cut (some servers give a page of text) */
+const MAX_DESCRIPTION = 500;
+
+
+/** What went wrong with a server that the user gave (see `EsriServerError`) */
+export type EsriServerErrorCode = 'login' | 'no_geojson' | 'no_layers' | 'server' | 'unreachable';
+
+/**
+ * Why a server that the user gave can't be used:
+ * - `login`: it needs a login, or a token
+ * - `no_geojson`: it's too old to give GeoJSON
+ * - `no_layers`: it has no layers with features that can be queried
+ * - `server`: it answered with an error of its own (the message says which)
+ * - `unreachable`: no usable answer. It's down, or it doesn't let web pages from other sites ask.
+ */
+export class EsriServerError extends Error {
+  /** What went wrong */
+  public code: EsriServerErrorCode;
+
+  /**
+   * @param code - What went wrong
+   * @param message - The server's own message, if it gave one
+   */
+  public constructor(code: EsriServerErrorCode, message: string = code) {
+    super(message);
+    this.name = 'EsriServerError';
+    this.code = code;
+  }
+}
+
+/** A layer that the user can choose from a server (see `EsriService.getServerInfoAsync`) */
+export interface EsriServerLayer {
+  /** The layer's number on the server */
+  id: number;
+  /** What the server calls it */
+  name: string;
+  /** What its features are */
+  geometry: 'point' | 'line' | 'area';
+  /** `true` if the server only draws it on zoomed-out maps: often a simplified copy of another layer */
+  isZoomedOut: boolean;
+}
+
+/** What a server says it has (see `EsriService.getServerInfoAsync`) */
+export interface EsriServerInfo {
+  /** The service's name, from its URL */
+  name: string;
+  /** The layers that Rapid can load */
+  layers: EsriServerLayer[];
+}
+
+/** What a new dataset needs to know about the layers chosen for it (see `EsriService.getDatasetDetailsAsync`) */
+export interface EsriDatasetDetails {
+  /** The field that identifies their features, if there is one */
+  idField: string | undefined;
+  /** Where their features are, if there's any telling */
+  extent: Extent | undefined;
+  /** What their features are, if they're all the same */
+  geometry: EsriServerLayer['geometry'] | undefined;
+  /** What the server says about them, as plain text (may be empty) */
+  description: string;
+}
+
+/** The kinds of features a layer can have, by Esri's name for them */
+const LAYER_GEOMETRIES: Record<string, EsriServerLayer['geometry']> = {
+  esriGeometryPoint: 'point',
+  esriGeometryMultipoint: 'point',
+  esriGeometryPolyline: 'line',
+  esriGeometryPolygon: 'area'
+};
 
 
 /**
@@ -25,6 +119,8 @@ const TILEZOOM = 14;
 interface EsriDataCache {
   /** Set of object IDs already parsed, to avoid duplicates across tiles */
   seenIDs: Set<string>;
+  /** Local IDs given so far, for a dataset with an ID field of its own (its values may repeat) */
+  usedKeys: Set<string>;
   /** Next page of data to load for a given tile */
   nextPage: Map<TileID, number>;
 }
@@ -58,8 +154,20 @@ interface EsriDataset {
   lastv: number | null;
   /** Layer schema info loaded from the feature server */
   layers: EsriLayer[] | null;
+  /** Which of the server's layers to load, or null for all of them */
+  layerIDs: Set<number> | null;
+  /** The field that identifies features, or null for the layer's `objectIdField` */
+  idField: string | null;
+  /** How its features are cleaned: a copy of the settings that the loaded data was cleaned with (see `_syncClean`) */
+  clean: CleanSettings;
+  /** The features that the exclude rules excluded, without their shapes (see `excludedFeatures`) */
+  excluded: GeoJSONData[];
+  /** `true` if `registerDataset` added it, rather than the ArcGIS group */
+  isRegistered: boolean;
   /** Inflight promise for loading layer schema info */
   _layersPromise: Promise<void> | null;
+  /** If loading the layer schema info failed, when to try again (a `Date.now()` time) */
+  _layersRetryAt: number;
 }
 
 /**
@@ -74,13 +182,40 @@ interface EsriLayer {
   maxRecordCount: number;
   /** Name of the field that holds a display value */
   displayField: string;
-  /** Name of the field holds the object identifier */
+  /** Name of the field holds the object identifier (a MapServer's layers don't say: see `_loadDatasetLayersAsync`) */
   objectIdField: string;
+  /** The layer's name */
+  name?: string;
+  /** What the layer is, maybe as HTML */
+  description?: string;
+  /** What its features are, e.g. `esriGeometryPolyline` (a group of layers has none) */
+  geometryType?: string;
+  /** What can be asked of it, e.g. `Map,Query,Data` */
+  capabilities?: string;
+  /** The formats it can answer in, e.g. `JSON, geoJSON, PBF` */
+  supportedQueryFormats?: string;
+  /** The largest scale it's drawn at, as the denominator (0 for no limit) */
+  maxScale?: number;
+  /** Where its features are, in some spatial reference. (It can be far too big, if a feature was once misplaced.) */
+  extent?: EsriExtent;
+  /** More about what can be asked of it */
+  advancedQueryCapabilities?: { supportsPagination?: boolean };
 // TODO: remove - RapidDataDictionary replaces this!
 //  /** Our internal mapping from Esri field names to OSM tag keys */
 //  _tagmap: Record<string, string>;
   /** Our internal cache of state for this layer */
   _cache: EsriDataCache;
+}
+
+/**
+ * An extent, as an ArcGIS server gives it.
+ */
+interface EsriExtent {
+  xmin: number;
+  ymin: number;
+  xmax: number;
+  ymax: number;
+  spatialReference?: { wkid?: number, latestWkid?: number };
 }
 
 /**
@@ -100,11 +235,17 @@ interface EsriField {
 
 /**
  * `EsriService` connects to Esri's ArcGIS API to fetch data about Esri-hosted datasets.
+ * It also loads the user's own datasets, from any public ArcGIS server (`registerDataset`).
  *
  * @see https://openstreetmap.maps.arcgis.com/home/index.html
  * @see https://developers.arcgis.com/rest/
  */
 export class EsriService extends AbstractSystem {
+
+  /** The Clean step can exclude features of this service's datasets by rules (see `UiRapidDatasetClean`) */
+  public readonly canLeaveOut: boolean;
+  /** The Clean step can merge points, and exclude small lines and areas */
+  public readonly canCleanShapes: boolean;
 
   /** Tiler instance configured for the Esri tile zoom level */
   protected _tiler: Tiler;
@@ -120,6 +261,8 @@ export class EsriService extends AbstractSystem {
   public constructor(context: Context) {
     super(context);
     this.id = 'esri';
+    this.canLeaveOut = true;
+    this.canCleanShapes = true;
     this.requiredDependencies = new Set<SystemID>(['network', 'spatial']);
     this.optionalDependencies = new Set<SystemID>(['gfx', 'locations']);
 
@@ -158,20 +301,11 @@ export class EsriService extends AbstractSystem {
    */
   public resetAsync(): Promise<void> {
     const network = this.context.systems.network!;
-    const spatial = this.context.systems.spatial!;
 
     network.clearMatching(id => id.startsWith('esri-'));
 
     for (const ds of this._datasets.values()) {
-      spatial.clearCache(ds.spatialID);
-      ds.lastv = null;
-
-      // clear layer caches
-      for (const layer of ds.layers || []) {
-        const cache = layer._cache;
-        cache.seenIDs.clear();
-        cache.nextPage.clear();
-      }
+      this._clearData(ds);
     }
 
     return Promise.resolve();
@@ -186,12 +320,20 @@ export class EsriService extends AbstractSystem {
     // Convert the internal `EsriDataset` objects into `RapidDataset`s for the catalog.
     // We expect them to be all loaded now because `_loadDatasetsAsync` is called by `initAsync`
     //  and `getAvailableDatasets` is called by RapidSystem's `startAsync`.
-    return [...this._datasets.values()].map(ds => {
+    return [...this._datasets.values()].filter(ds => !ds.isRegistered).map(ds => {
       // gather categories
       const categories = new Set<string>(['esri']);
       for (const c of ds.groupCategories) {
         categories.add(c.toLowerCase().replace('/categories/', ''));
       }
+
+      // The rules that match a dataset against OpenStreetMap, by what it has
+      // (`conflated` is off until the user turns it on)
+      const rules: ConflationRule[] = [];
+      for (const id of ['addresses', 'footways', 'roads', 'buildings'] as const) {
+        if (categories.has(id)) rules.push(...matchRulesFor(id));
+      }
+      if (categories.has('trees')) rules.push(...matchRulesFor('things'));
 
       // Default these to the gold color.  Historically, the first 2 datasets in the menu
       // were Facebook Roads and Microsoft Buildings, and gold happened to be the 3rd color.
@@ -201,6 +343,7 @@ export class EsriService extends AbstractSystem {
         serviceID: 'esri',
         spatialID: ds.spatialID,
         categories: [...categories],
+        conflation: conflationSettings({ rules: rules }),
         color: '#ffd600',  // gold
         dataUsed: ['esri', this.getDataUsed(ds.title)],
         label: ds.title,
@@ -217,6 +360,180 @@ export class EsriService extends AbstractSystem {
 
       return dataset;
     });
+  }
+
+
+  /**
+   * Reads the URL of an ArcGIS server that the user gave: `…/FeatureServer` or `…/MapServer`, maybe
+   * with a layer's number after it, or more of a query. What comes after the layer is dropped.
+   * @param url - The URL to read
+   * @return The server's URL and the layer's number (`null` if it has none), or `null` if it isn't such a URL
+   */
+  public parseServerUrl(url: string): { url: string, layerID: number | null } | null {
+    const match = url.trim().match(/^(https?:\/\/[^?#]+?\/(?:FeatureServer|MapServer))(?:\/(\d+))?(?=[/?#]|$)/i);
+    if (!match) return null;
+    return { url: match[1], layerID: match[2] === undefined ? null : Number(match[2]) };
+  }
+
+
+  /**
+   * Asks a server that the user gave which layers it has.
+   * @param url - The server's URL (see `parseServerUrl`)
+   * @return Promise resolved with the layers that Rapid can load, or rejected with an `EsriServerError`
+   */
+  public getServerInfoAsync(url: string): Promise<EsriServerInfo> {
+    return this._fetchServerAsync(this._layersURL(url))
+      .then(json => {
+        const withFeatures = ((json.layers ?? []) as EsriLayer[]).filter(layer => {
+          return LAYER_GEOMETRIES[layer.geometryType ?? ''] && /query/i.test(layer.capabilities ?? 'Query');
+        });
+        if (!withFeatures.length) throw new EsriServerError('no_layers');
+
+        const usable = withFeatures.filter(layer => /geojson/i.test(layer.supportedQueryFormats ?? ''));
+        if (!usable.length) throw new EsriServerError('no_geojson');
+
+        return {
+          name: decodeURIComponent(url.split('/').at(-2) ?? ''),
+          layers: usable.map(layer => ({
+            id: layer.id,
+            name: layer.name || String(layer.id),
+            geometry: LAYER_GEOMETRIES[layer.geometryType!],
+            isZoomedOut: (layer.maxScale ?? 0) > EDITING_SCALE
+          }))
+        };
+      });
+  }
+
+
+  /**
+   * Finds out what a new dataset needs to know about the layers that the user chose: which field
+   * identifies their features, where they are, what they are, and what the server says about them.
+   *
+   * The ID field is one of the usual names (see `detectIDField`), if every layer has it and a sample
+   * of their features each have a value of their own. Otherwise it's the server's own row number
+   * (`objectIdField`). The row number comes last, because a server may number the rows again when the
+   * data is published again, and what the user accepted or ignored is remembered by the ID.
+   * @param url - The server's URL (see `parseServerUrl`)
+   * @param layerIDs - The chosen layers
+   * @return Promise resolved with the details, or rejected with an `EsriServerError`
+   */
+  public getDatasetDetailsAsync(url: string, layerIDs: number[]): Promise<EsriDatasetDetails> {
+    return this._fetchServerAsync(this._layersURL(url))
+      .then(json => {
+        const allLayers = (json.layers ?? []) as EsriLayer[];
+        const layers = allLayers.filter(layer => layerIDs.includes(layer.id));
+        if (!layers.length) throw new EsriServerError('no_layers');
+
+        const geometries = new Set(layers.map(layer => LAYER_GEOMETRIES[layer.geometryType ?? '']));
+        const geometry = (geometries.size === 1) ? [...geometries][0] : undefined;
+        // One layer of several has a description of its own. Otherwise the server's says more.
+        const ownText = (layers.length === 1 && allLayers.length > 1) ? layers[0].description : undefined;
+
+        return Promise.all([
+          this._detectIDFieldAsync(url, layers),
+          Promise.all(layers.map(layer => this._layerExtentAsync(url, layer))),
+          this._descriptionAsync(url, ownText),
+          geometry
+        ]);
+      })
+      .then(([idField, extents, description, geometry]) => {
+        let extent: Extent | undefined;
+        if (extents.every(e => e !== undefined)) {   // (part of it would be misleading)
+          extent = new Extent();
+          for (const e of extents) extent.extendSelf(e);
+        }
+        return { idField, extent, geometry, description };
+      });
+  }
+
+
+  /**
+   * Adds a dataset that isn't one of the ArcGIS group's: one of the user's own, or an asset file's,
+   * from the server at its `sourceUrl`. `RapidSystem` calls this for each Esri dataset on the menu.
+   * Nothing happens if the service has it already.
+   * @param dataset - The dataset
+   */
+  public registerDataset(dataset: RapidDataset): void {
+    const parsed = this.parseServerUrl(dataset.sourceUrl);
+    const existing = this._datasets.get(dataset.id);
+    if (!parsed || (existing && !existing.isRegistered)) return;
+
+    const layerIDs = dataset.sourceLayers.map(layer => layer.id);
+    if (!layerIDs.length && parsed.layerID !== null) layerIDs.push(parsed.layerID);
+
+    if (existing) {
+      const isSame = existing.url === parsed.url && [...existing.layerIDs ?? []].join() === layerIDs.join();
+      if (isSame) return;
+      this.removeDataset(dataset.id);
+    }
+
+    this._datasets.set(dataset.id, {
+      id: dataset.id,
+      spatialID: dataset.spatialID,
+      title: dataset.getLabel(),
+      snippet: '',
+      thumbnail: '',
+      url: parsed.url,
+      name: '',
+      extent: null,
+      groupCategories: [],
+      licenseInfo: '',
+      lastv: null,
+      layers: null,
+      layerIDs: layerIDs.length ? new Set<number>(layerIDs) : null,
+      idField: dataset.idField ?? null,
+      clean: cleanSettings(dataset.clean),
+      excluded: [],
+      isRegistered: true,
+      _layersPromise: null,
+      _layersRetryAt: 0
+    });
+  }
+
+
+  /**
+   * Forgets a dataset that `registerDataset` added, and the data loaded for it.
+   * @param datasetID - The dataset to forget (nothing happens if it's one of the ArcGIS group's)
+   */
+  public removeDataset(datasetID: DatasetID): void {
+    const network = this.context.systems.network!;
+    const spatial = this.context.systems.spatial!;
+
+    const ds = this._datasets.get(datasetID);
+    if (!ds?.isRegistered) return;
+
+    this._datasets.delete(datasetID);
+    network.clearMatching(id => id.startsWith(`esri-${datasetID}-`));
+    spatial.clearCache(ds.spatialID);
+  }
+
+
+  /**
+   * Loads some of a dataset's features, wherever they are, so that its settings can be tried on them.
+   * The other data is loaded by tiles, near where the map is. That's no help while the map is
+   * somewhere else, and it can be hard to say where the data is: TIGER's extent reaches around the
+   * world, since it has roads in Guam and the Aleutians. When a tile has one of these features too,
+   * it's skipped.
+   * @param datasetID - The dataset to load features for
+   * @return Promise resolved with how many features were loaded (each part of one counts), or rejected
+   *   if the server fails
+   */
+  public loadSampleAsync(datasetID: DatasetID): Promise<number> {
+    const ds = this._datasets.get(datasetID);
+    if (!ds) return Promise.reject(new Error(`Unknown datasetID "${datasetID}"`));
+
+    return this._loadDatasetLayersAsync(ds)
+      .then(() => {
+        const layers = ds.layers!;
+        const count = Math.ceil(SAMPLE_SIZE / layers.length);
+        const params = { f: 'geojson', outFields: '*', outSR: 4326 };
+        return Promise.all(layers.map(layer => this._firstRowsAsync(ds.url, layer, params, count)));
+      })
+      .then(samples => {
+        if (!this._isCurrent(ds)) return 0;   // removed while this was loading
+        this._syncClean(ds);
+        return samples.reduce((sum, geojson, i) => sum + this._gotTile(ds, ds.layers![i], geojson), 0);
+      });
   }
 
 
@@ -253,13 +570,15 @@ export class EsriService extends AbstractSystem {
 
             // Assumption: an `objectIdField` will always be present
             // when we are talking to an ArcGIS featureserver.
+            if (layer.objectIdField === f.name) {
+              dictionary.idField ??= f.name;
+            }
 
+            // An editable field is copied to the tag its alias names. (A field that no row reads is left out.)
+            if (!f.editable) continue;
             const transform: RapidDataTransform = {
               order: counter++,
-              function: f.editable ? 'copy' : 'ignore',
-              source: f.name,
-              target: f.editable ? f.alias : undefined,
-              isID: (layer.objectIdField === f.name)
+              value: RapidDataDictionary.tagExpression(f.alias, Expression.fieldReference(f.name))
             };
             dictionary.transforms.push(transform);
           }
@@ -286,6 +605,18 @@ export class EsriService extends AbstractSystem {
 
 
   /**
+   * Returns the features of a dataset that its exclude rules excluded as they loaded, with their
+   * properties but not their shapes. The Clean step tries its rules on them too (see
+   * `RapidDataset.excludedFeatures`).
+   * @param datasetID - The dataset
+   * @return The features, in the order they were loaded
+   */
+  public excludedFeatures(datasetID: DatasetID): GeoJSONData[] {
+    return this._datasets.get(datasetID)?.excluded ?? [];
+  }
+
+
+  /**
    * This returns the string to use for the changeset `data_used` tag.
    * For Rapid#1309 we need to change the "data used" string from
    * 'Google Buildings for <Country>' to 'Google Open Buildings'.
@@ -304,6 +635,7 @@ export class EsriService extends AbstractSystem {
 
   /**
    * Schedule any data requests needed to cover the current map view.
+   * If the user has changed how the dataset is cleaned, its data is loaded again.
    * @param datasetID - datasetID to load tiles for
    * @throws Will throw if the datasetID is not found
    */
@@ -317,6 +649,7 @@ export class EsriService extends AbstractSystem {
 
     // If we haven't loaded this dataset's schema information, do that first, then retry.
     if (!Array.isArray(ds.layers)) {
+      if (Date.now() < ds._layersRetryAt) return;   // it failed a moment ago (this is called on every frame)
       this._loadDatasetLayersAsync(ds)
         .then(() => {
           if (Array.isArray(ds.layers)) {
@@ -333,6 +666,8 @@ export class EsriService extends AbstractSystem {
     const context = this.context;
     const network = context.systems.network!;
     const viewport = context.viewport;
+
+    this._syncClean(ds);
 
     if (ds.lastv === viewport.v) return;  // exit early if the view is unchanged
     ds.lastv = viewport.v;
@@ -392,12 +727,16 @@ export class EsriService extends AbstractSystem {
     network.fetch<any>(url, { requestID })
       .then(geojson => {
         if (!geojson) throw new Error('no geojson');
+        if (geojson.error) {   // (an ArcGIS server's errors come with a status of 200)
+          throw new Error(`${ds.id}: ${geojson.error.message} (${geojson.error.code})`);
+        }
+        if (!this._isCurrent(ds)) return;   // removed while this was loading
 
         this._gotTile(ds, layer, geojson);
 
         // Recursively fetch more pages of data, if needed (assumption: it's a small number)
-        const hasMorePages = geojson.properties?.exceededTransferLimit;
-        if (hasMorePages) {
+        const hasMorePages = geojson.properties?.exceededTransferLimit ?? geojson.exceededTransferLimit;
+        if (hasMorePages && this._hasPages(layer)) {
           cache.nextPage.set(tile.id, page + 1);
           this._loadTileNextPage(ds, layer, tile);
         } else {  // all pages loaded
@@ -416,71 +755,101 @@ export class EsriService extends AbstractSystem {
    * @param ds - the dataset we fetched
    * @param layer - the layer within the dataset we fetched
    * @param geojson - a GeoJSON.FeatureCollection containing the data for this tile
+   * @return How many features were new
    */
-  protected _gotTile(ds: EsriDataset, layer: EsriLayer, geojson: GeoJSON.FeatureCollection): void {
-    const spatial = this.context.systems.spatial!;
+  protected _gotTile(ds: EsriDataset, layer: EsriLayer, geojson: GeoJSON.FeatureCollection): number {
+    const context = this.context;
+    const rapid = context.systems.rapid;   // (not in every test)
+    const spatial = context.systems.spatial!;
 
+    const leaveOut = cleanConditions(ds.clean.leaveOut, rapid?.environment);
     const results: GeoJSONData[] = [];
     for (const feature of geojson.features ?? []) {
-      const d = this._parseFeature(ds, layer, feature);
-      if (d) {
-        results.push(d);
-      }
+      results.push(...this._parseFeature(ds, layer, feature, leaveOut));
     }
 
     if (results.length) {
       spatial.addData(ds.spatialID, results);
     }
+    return results.length;
   }
 
 
   /**
    * Parse a single GeoJSON feature.
    * The data stays GeoJSON, and accepting it converts it to OSM, like a file dataset's data.
-   * Its local ID is `${layer}-${objectid}`, since object IDs are only unique within a layer.
+   * Its local ID is `${layer}-${key}`, since IDs are only unique within a layer. The key is the value
+   * of the dataset's ID field if it has one, or else the object ID. A feature with several parts is
+   * split, as a file's is, and each part adds its number to the ID (`${layer}-${key}:${part}`).
+   * It's cleaned as a file's is too, after it has its ID, so that changing how doesn't change the ID.
+   * One that the exclude rules exclude is kept in `ds.excluded`.
    * @param ds - the dataset we fetched
    * @param layer - the layer within the dataset we fetched
    * @param feature - the GeoJSON feature that we fetched
-   * @return The data for that feature, or `null` if we skipped it
+   * @param leaveOut - the dataset's exclude rules, parsed
+   * @return The data for that feature, one for each of its parts (none if we skipped it)
    */
-  protected _parseFeature(ds: EsriDataset, layer: EsriLayer, feature: GeoJSON.Feature): GeoJSONData | null {
+  protected _parseFeature(ds: EsriDataset, layer: EsriLayer, feature: GeoJSON.Feature, leaveOut: Expression[]): GeoJSONData[] {
     const context = this.context;
-    const geom = feature.geometry;
     const properties = feature.properties ?? {};
-    if (!geom) return null;
 
-    // NOTE:  No Multitypes for now (maybe not needed)
-    if (!['Point', 'LineString', 'Polygon'].includes(geom.type)) return null;
+    const parts = geojsonSingleFeatures(feature);
+    if (!parts.length) return [];
 
     // Try to pick a stable identifier for the feature
-    const objectID = properties[layer.objectIdField] ?? properties.OBJECTID ?? properties.FID ?? properties.id;
-    if (objectID === null || objectID === undefined) return null;
+    // (`feature.id` is the object ID too, outside of `properties`. It's needed when the server lists its field
+    // as `OBJECTID`, but sends the property as `objectid`: then none of the names before it are found.)
+    const objectID = properties[layer.objectIdField] ?? properties.OBJECTID ?? properties.FID ?? properties.id ?? feature.id;
+    if (objectID === null || objectID === undefined) return [];
     const objectIDString = String(objectID);
 
     // Skip if we've seen this feature already on another tile
     const cache = layer._cache;
-    if (cache.seenIDs.has(objectIDString)) return null;
+    if (cache.seenIDs.has(objectIDString)) return [];
     cache.seenIDs.add(objectIDString);
 
-    return new GeoJSONData(context, {
-      id: `${layer.id}-${objectIDString}`.replace(/[:,]/g, '_'),   // see `featureKey` in `RapidDataset`
-      spatialID: ds.spatialID,
-      serviceID: 'esri',
-      datasetID: ds.id,
-      geojson: {
-        type: 'Feature',
-        geometry: geom,
-        properties: parseTags(properties)
+    let key = objectIDString;
+    if (ds.idField) {
+      const idVal = properties[ds.idField];
+      if (idVal !== null && idVal !== undefined && idVal !== '') key = String(idVal);
+      if (cache.usedKeys.has(key)) key = `${key}.${objectIDString}`;   // (the value repeats: keep both features)
+      cache.usedKeys.add(key);
+    }
+    const localID = `${layer.id}-${key}`.replace(/[:,]/g, '_');   // see `featureKey` in `RapidDataset`
+
+    const isExcluded = leaveOut.length > 0 && cleanLeavesOut(leaveOut, parseTags(properties));
+    const results: GeoJSONData[] = [];
+    for (const [i, part] of parts.entries()) {
+      const partID = parts.length > 1 ? `${localID}:${i}` : localID;
+      const whole: GeoJSON.Feature = { type: 'Feature', geometry: part.geometry, properties: parseTags(properties) };
+      const pieces = ds.clean.cutByStretch ? cleanCutByStretch(whole) : [{ feature: whole, range: [0, 1] as Vec2 }];
+
+      for (const piece of pieces) {
+        const cleaned = geoCleanFeature(piece.feature, ds.clean);
+        if (!cleaned) continue;   // too small
+
+        const data = new GeoJSONData(context, {
+          id: cleanPieceID(partID, piece.range),
+          spatialID: ds.spatialID,
+          serviceID: 'esri',
+          datasetID: ds.id,
+          geojson: isExcluded ? { type: 'Feature', geometry: null, properties: cleaned.properties } : cleaned
+        }, true);   // (adopts the feature: nothing else holds the response)
+
+        (isExcluded ? ds.excluded : results).push(data);
       }
-    }, true);   // (adopts the feature: nothing else holds the response)
+    }
+    return results;
 
 
     /**
-     * Copy the properties, and add the `source` tag.
+     * Copy the properties, and add the `source` tag (not for a dataset of the user's own: it would
+     * replace a `source` field of theirs, and their data mapping says which tags to give).
      * @param properties - The feature's properties
      */
     function parseTags(properties: GeoJSON.GeoJsonProperties): Record<string, unknown> {
       const tags = structuredClone(properties ?? {});  // copy all
+      if (ds.isRegistered) return tags;
 
 // TODO: remove - RapidDataDictionary replaces this!
 //      const tags: Record<string, string> = {};
@@ -558,7 +927,13 @@ export class EsriService extends AbstractSystem {
     ds.spatialID = ds.id;   // also the spatial ID of its data (see `design/data-ids.md`)
     ds.lastv = null;
     ds.layers = null;   // the schema info will live here
+    ds.layerIDs = null;
+    ds.idField = null;
+    ds.clean = cleanSettings();
+    ds.excluded = [];
+    ds.isRegistered = false;
     ds._layersPromise = null;
+    ds._layersRetryAt = 0;
 
     // Experiment: cleanup the `licenseInfo` field by removing styles. (not used currently)
     // We had considered showing these to the user, but they could instead click "more info"
@@ -593,14 +968,20 @@ export class EsriService extends AbstractSystem {
       const network = this.context.systems.network!;
       ds._layersPromise = network.fetch<any>(this._layersURL(ds.url))
         .then(json => {
-          if (!json.layers || !json.layers.length) {
-            throw new Error(`Missing layer info for datasetID: ${ds.id}`);
+          const allLayers = (json.layers ?? []) as EsriLayer[];
+          const layers = ds.layerIDs ? allLayers.filter(layer => ds.layerIDs!.has(layer.id)) : allLayers;
+          if (!layers.length) {
+            const reason = json.error ? ` (${json.error.message})` : '';
+            throw new Error(`Missing layer info for datasetID: ${ds.id}${reason}`);
           }
 
-          ds.layers = json.layers;
+          ds.layers = layers;
 
           // For each layer, setup:
-          for (const layer of json.layers as EsriLayer[]) {
+          for (const layer of layers) {
+            // A MapServer's layers don't name their `objectIdField`, but one of the fields is it.
+            layer.objectIdField ||= this._objectIDField(layer) ?? '';
+
 // TODO: remove - RapidDataDictionary replaces this!
 //            // `_tagmap`: mapping of Esri field -> OSM Tag.
 //            const tagmap: Record<string, string> = {};
@@ -613,15 +994,231 @@ export class EsriService extends AbstractSystem {
             // `_cache`: cache of seen data and loaded pages
             layer._cache = {
               seenIDs: new Set<string>(),
+              usedKeys: new Set<string>(),
               nextPage: new Map<TileID, number>()
             };
           }
+        })
+        .catch(err => {
+          ds._layersRetryAt = Date.now() + LAYERS_RETRY_MS;
+          throw err;
         })
         .finally(() => {
           ds._layersPromise = null;
         });
 
       return ds._layersPromise;
+    }
+  }
+
+
+  /**
+   * Forgets the data that was loaded for a dataset (not its requests).
+   * @param ds - The dataset
+   */
+  protected _clearData(ds: EsriDataset): void {
+    const spatial = this.context.systems.spatial!;
+
+    spatial.clearCache(ds.spatialID);
+    ds.lastv = null;
+    ds.excluded = [];
+
+    // clear layer caches
+    for (const layer of ds.layers || []) {
+      const cache = layer._cache;
+      cache.seenIDs.clear();
+      cache.usedKeys.clear();
+      cache.nextPage.clear();
+    }
+  }
+
+
+  /**
+   * Takes how a dataset is cleaned from its settings (`RapidDataset.clean`). If that has changed, the
+   * data that's loaded was cleaned otherwise, so it's forgotten, to be loaded again.
+   * @param ds - The dataset
+   */
+  protected _syncClean(ds: EsriDataset): void {
+    const context = this.context;
+    const network = context.systems.network!;
+    const rapid = context.systems.rapid;   // (not in every test)
+
+    const clean = rapid?.catalog.get(ds.id)?.clean;   // (a dataset that's being added isn't there yet)
+    if (!clean || cleanSettingsEqual(clean, ds.clean)) return;
+
+    ds.clean = cleanSettings(clean);
+    network.clearMatching(id => id.startsWith(`esri-${ds.id}-`));
+    this._clearData(ds);
+  }
+
+
+  /**
+   * Whether the service still has a dataset, for a request that was sent for it.
+   * @param ds - The dataset the request was for
+   * @return `false` if it was removed, or replaced
+   */
+  protected _isCurrent(ds: EsriDataset): boolean {
+    return this._datasets.get(ds.id) === ds;
+  }
+
+
+  /**
+   * Whether a layer's features can be asked for a page at a time.
+   * @param layer - The layer
+   * @return `false` only if the layer says it can't (an old server's)
+   */
+  protected _hasPages(layer: EsriLayer): boolean {
+    return layer.advancedQueryCapabilities?.supportsPagination !== false;
+  }
+
+
+  /**
+   * Returns the field that holds a layer's object IDs, its row numbers.
+   * @param layer - The layer
+   * @return The field's name, or `undefined` if there isn't one
+   */
+  protected _objectIDField(layer: EsriLayer): string | undefined {
+    return layer.objectIdField || layer.fields?.find(f => f.type === 'esriFieldTypeOID')?.name;
+  }
+
+
+  /**
+   * Asks a server that the user gave for something, and says what's wrong if it can't be used.
+   * @param url - The URL to fetch
+   * @param timeout - Optional, how long to wait, in milliseconds
+   * @return Promise resolved with the JSON it answered, or rejected with an `EsriServerError`
+   */
+  protected _fetchServerAsync(url: string, timeout?: number): Promise<any> {
+    const network = this.context.systems.network!;
+
+    return network.fetch<any>(url, (timeout === undefined) ? undefined : { timeout })
+      .catch((err: any) => {
+        if (err?.status === 401 || err?.status === 403) throw new EsriServerError('login', err.message);
+        if (err?.status) throw new EsriServerError('server', err.message);
+        throw new EsriServerError('unreachable', err?.message);   // (offline, blocked by CORS, or timed out)
+      })
+      .then(json => {
+        const error = json?.error;   // (an ArcGIS server's errors come with a status of 200)
+        if (error) {
+          const isLogin = [401, 403, 498, 499].includes(error.code);
+          throw new EsriServerError(isLogin ? 'login' : 'server', error.message);
+        }
+        if (typeof json !== 'object' || json === null) throw new EsriServerError('no_layers');   // (a web page)
+        return json;
+      });
+  }
+
+
+  /**
+   * Picks the field that identifies the features of a new dataset (see `getDatasetDetailsAsync`).
+   * @param url - The server's URL
+   * @param layers - The chosen layers
+   * @return Promise resolved with the field's name, or `undefined` if the layers don't share one
+   */
+  protected _detectIDFieldAsync(url: string, layers: EsriLayer[]): Promise<string | undefined> {
+    const rowFields = new Set(layers.map(layer => this._objectIDField(layer)));
+    const rowField = (rowFields.size === 1) ? [...rowFields][0] : undefined;
+
+    const candidates = (layers[0].fields ?? [])
+      .map(f => f.name)
+      .filter(name => ID_FIELD_NAMES.includes(name.toLowerCase()) && !rowFields.has(name))
+      .filter(name => layers.every(layer => layer.fields?.some(f => f.name === name)));
+    if (!candidates.length) return Promise.resolve(rowField);
+
+    const count = Math.ceil(ID_SAMPLE_SIZE / layers.length);
+    const params = { f: 'json', outFields: candidates.join(), returnGeometry: false };
+    return Promise.all(layers.map(layer => this._firstRowsAsync(url, layer, params, count)))
+      .then(answers => {
+        const samples = answers.map(json => {
+          return ((json.features ?? []) as { attributes: Record<string, unknown> }[]).slice(0, count).map(f => f.attributes);
+        });
+        const features = samples.flat().map(properties => ({ type: 'Feature', geometry: null, properties } as unknown as GeoJSON.Feature));
+        return (samples.every(sample => sample.length) && detectIDField(features)) || rowField;
+      })
+      .catch(() => rowField);
+  }
+
+
+  /**
+   * Gets the first of a layer's features.
+   * It asks for the rows with the lowest numbers, which a server finds quickly. "The first 1,000 of
+   * them all" took TIGERweb 36 s for the US local roads, and by row number 0.3 s (Dec 2026). The rows
+   * may not be numbered from 1 though, so if there are none, it does ask for that.
+   * @param url - The server's URL
+   * @param layer - The layer
+   * @param params - What to get of each feature, and in which format
+   * @param count - How many features to get, at most (`features` may have more, from an old server)
+   * @return Promise resolved with what the server answered
+   */
+  protected _firstRowsAsync(url: string, layer: EsriLayer, params: Record<string, unknown>, count: number): Promise<any> {
+    const rowField = this._objectIDField(layer);
+    const ask = (where: string): Promise<any> => {
+      const query = { ...params, where: where, ...(this._hasPages(layer) ? { resultRecordCount: count } : {}) };
+      return this._fetchServerAsync(`${url}/${layer.id}/query?` + utilQsString(query, false), SAMPLE_TIMEOUT_MS);
+    };
+
+    if (!rowField) return ask('1=1');
+    return ask(`${rowField}<=${count}`)
+      .then(json => json.features?.length ? json : ask('1=1'));
+  }
+
+
+  /**
+   * Finds out what a server says about itself.
+   * @param url - The server's URL
+   * @param text - A description that's better than the server's, if there is one
+   * @return Promise resolved with the description as plain text (empty if there isn't one)
+   */
+  protected _descriptionAsync(url: string, text?: string): Promise<string> {
+    const shorten = (html: string | undefined): string => {
+      const result = utilHtmlToText(html ?? '');
+      return (result.length > MAX_DESCRIPTION) ? result.slice(0, MAX_DESCRIPTION - 1).trimEnd() + '…' : result;
+    };
+
+    const own = shorten(text);
+    if (own) return Promise.resolve(own);
+
+    // `serviceDescription` is often the shorter one, and without HTML
+    return this._fetchServerAsync(`${url}?f=json`, ABOUT_TIMEOUT_MS)
+      .then(json => shorten(json.serviceDescription) || shorten(json.description))
+      .catch(() => '');
+  }
+
+
+  /**
+   * Finds out where a layer's features are. The server works it out, if it can do that quickly.
+   * Otherwise it's the extent that the layer says it has, if that's in degrees or Web Mercator.
+   * @param url - The server's URL
+   * @param layer - The layer
+   * @return Promise resolved with the extent, or `undefined` if there's no telling
+   */
+  protected _layerExtentAsync(url: string, layer: EsriLayer): Promise<Extent | undefined> {
+    const params = { f: 'json', where: '1=1', returnExtentOnly: true, outSR: 4326 };
+    return this._fetchServerAsync(`${url}/${layer.id}/query?` + utilQsString(params, false), EXTENT_TIMEOUT_MS)
+      .then(json => toExtent(json.extent) ?? toExtent(layer.extent))
+      .catch(() => toExtent(layer.extent));
+
+
+    /**
+     * @param e - The extent that the server gave
+     * @return The extent in degrees, or `undefined` if it's empty, or in a spatial reference that Rapid doesn't know
+     */
+    function toExtent(e: EsriExtent | undefined): Extent | undefined {
+      if (!e || ![e.xmin, e.ymin, e.xmax, e.ymax].every(Number.isFinite)) return undefined;
+
+      const wkid = e.spatialReference?.latestWkid ?? e.spatialReference?.wkid;
+      if (wkid === 4326 || wkid === 4269) {   // WGS84, NAD83 (they're within a few meters)
+        return new Extent([e.xmin, e.ymin], [e.xmax, e.ymax]);
+      }
+      if (wkid === 3857 || wkid === 102100) {
+        const R = 6378137;
+        const toLoc = (x: number, y: number): Vec2 => [
+          (x / R) * (180 / Math.PI),
+          (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) * (180 / Math.PI)
+        ];
+        return new Extent(toLoc(e.xmin, e.ymin), toLoc(e.xmax, e.ymax));
+      }
+      return undefined;
     }
   }
 
@@ -673,8 +1270,8 @@ export class EsriService extends AbstractSystem {
       outSR: 4326,
       geometryType: 'esriGeometryEnvelope',
       geometry: extent.toParam(),
-      resultOffset: resultOffset,
-      resultRecordCount: maxRecordCount
+      inSR: 4326,   // (a hosted FeatureServer assumes this, but a MapServer finds nothing without it)
+      ...(this._hasPages(layer) ? { resultOffset: resultOffset, resultRecordCount: maxRecordCount } : {})
     };
     return `${ds.url}/${layer.id}/query?` + utilQsString(params, false);
   }

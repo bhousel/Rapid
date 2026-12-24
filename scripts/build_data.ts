@@ -106,6 +106,7 @@ async function buildData() {
 
   // Create target folders if necessary
   await $`mkdir -p ./data/l10n`;
+  await $`mkdir -p ./dist/data/cel`;
   await $`mkdir -p ./dist/data/l10n`;
   await $`mkdir -p ./dist/data/schema`;
 
@@ -127,10 +128,15 @@ async function buildData() {
     'fas-circle-check',
     'fas-code-compare',
     'fas-database',
+    'fas-arrow-down',
     'fas-arrow-rotate-left',
     'fas-arrow-rotate-right',
+    'fas-arrow-up',
     'fas-backward-step',
     'fas-broom',
+    'fas-caret-right',
+    'fas-chevron-left',
+    'fas-chevron-right',
     'fas-eye',
     'fas-eye-slash',
     'fas-filter',
@@ -140,9 +146,11 @@ async function buildData() {
     'fas-lock',
     'fas-minus',
     'fas-palette',
+    'fas-pen',
     'fas-question',
     'fas-right-left',
     'fas-star',
+    'fas-table-list',
     'fas-th-list',
     'fas-trash-can',
     'fas-triangle-exclamation',

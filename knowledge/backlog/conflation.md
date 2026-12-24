@@ -11,6 +11,8 @@ Rapid datasets, the Dataset Settings screen, matching against OSM, and joining w
 - Counts for the whole dataset were turned down for the settings screen (Bryan, Dec 3): they change
   with what OSM data is loaded. Counts in view, in a panel beside the map, don't have that problem
   as much, but check with Bryan before adding them.
+- **For a someday redesign of the UI** (Bryan, Dec 23), with more widgets that the user can do things with.
+  The info cards are an early version of that. The Match step's preview covers part of it until then.
 
 ## Stable IDs for external data: follow-ups
 Done (Oct 22): `${datasetID}:${isID value ?? content hash}:${partIndex}` for features, `${dataID}@${start}-${end}`
@@ -25,18 +27,15 @@ for pieces of lines, and acted ranges. See "Feature IDs" in `design/rapid-system
 - Service datasets (Esri, Overture, MapWithAI) bring their own IDs; check that they're stable too.
 
 ## Custom datasets backed by a service
-People have asked to point Rapid at their own data on a server, not just a file: a `sourceUrl` to an
-Esri FeatureServer (`serviceID: 'esri'`, and `EsriService` walks the server's layers and loads tiles), or
-to another OSM-like API (`serviceID: 'osm'`, to conflate it against the main OSM API, or an
-OpenStreetMap ↔ OpenHistoricalMap bridge).
-- The model already allows it: `custom` says who owns the definition (the user can edit or delete
-  it), `serviceID` says who loads the data (a service, or Rapid itself from the file). They're independent.
-- Done: `_loadDatasetSettings` doesn't call `setupCustomDatasetAsync()` for a custom dataset that has a
-  `serviceID`. `setupCustomDatasetAsync()` and `PixiLayerRapid` test `serviceID`, not `custom`.
-- Still assumes custom means no service: `_datasetsChanged` skips custom datasets when fetching a data
-  dictionary from the service (a custom Esri dataset may want the service's dictionary as a start);
-  the services find datasets by `datasetID` in their own catalogs, so they'd need to take a `sourceUrl`;
-  `UiRapidAddDataset` only makes file and URL datasets.
+The user can add layers of any public ArcGIS server (Dec 22: "The user's own ArcGIS server" in
+`design/rapid-system.md`). Left, if people ask:
+- **Servers that need a login**: where would a token be kept? Not unencrypted.
+- **Changing the layers later**: IDs start with the layer's number, so adding one wouldn't change the others'.
+- **A data mapping to start from**: an ArcGIS layer lists its fields and the values they can have.
+- **Better thumbnails** (low priority): a new dataset gets one of Rapid's four pictures, by whether it has
+  points, lines or areas. The pictures are of points, roads and buildings, so a river gets the roads.
+- **Another OSM-like API** (`serviceID: 'osm'`), to conflate it against the main OSM API, or an
+  OpenStreetMap ↔ OpenHistoricalMap bridge.
 
 ## Conflation: what JOSM users will ask for
 From reading JOSM's Conflation plugin (see "Prior art" in `design/conflation-system.md`). Roughly in
@@ -59,13 +58,13 @@ Picked and done on Dec 5: see `completed.md`. Left, in the order suggested:
 - **The join logic that's still in `ConflationSystem`** (Dec 5, Bryan thinking it over). The validators
   own joining on accept (the Accept step's `joinEnds` and `joinCrossings`), but two pieces are left,
   both reading the rules in `lib/end_join.ts` since Dec 5:
-  - *Joins at a cut* (`cutJoinAt`, the trims, "two joins can't use up the run"). Only the matcher
+  - *Joins at a cut* (`cutJoinAt`, "two joins can't use up the run"). Only the matcher
     knows which way matched next to a cut: the run's end there is beside that way and parallel to
     it, which is what `waysAlongEnd` makes the validator skip (the shared-path case). But it also
-    picks a junction on that way within 3 m over a new node, a small copy of `findEndJoin`'s choice.
+    picks an end or a junction of that way in reach over a new node, a small copy of `findEndJoin`'s choice.
     Accept applies cut joins whatever `joinEnds` says. Open: should they follow `joinEnds`? Should
     the junction preference move to the accept action (the conflation reporting only the way and
-    the point straight across), and what does that do to the trims, which are drawn?
+    the point straight across)? (The trims moved there on Dec 23.)
   - *The short-line check* (`endJoinAt`, `segmentBetween`). A short line that matched nothing is
     already mapped if both its ends would join one node (a hub of connectors where OSM has one
     junction, or a segment of a few centimeters) or the two nodes of one segment. It predicts joins
@@ -74,7 +73,23 @@ Picked and done on Dec 5: see `completed.md`. Left, in the order suggested:
     segment of a target that a rule allows; measure with the replay), or ask the accept itself on a
     scratch graph (the accept preview, below).
 - **With the accept preview:** the change grid as `lib/ChangeGrid.ts`, and `_conflateLine` split into
-  its phases (sample and triage, cuts and ranges, runs with their joins and trims).
+  its phases (sample and triage, cuts and ranges, runs with their joins).
+
+## Conflation: matching between frames, what's left (Dec 18)
+
+`resultSoon()` keeps matching out of the frames ("A frame doesn't wait for matching" in
+`design/conflation-system.md`). Not done, none of it measured:
+- **What's in view first.** Results are computed in the order a pass asks: dataset by dataset,
+  points and areas before lines, the padding around the view along with the view.
+- **Every tile of OSM data that's merged asks the Rapid layer for a pass** (`_merged` emits
+  `conflationchange`), with matching on or not. With no result cached and none waiting, nothing
+  could have changed, and the emit could be left out.
+- **Hide a feature until its first result,** in place of drawing it. It would show less that goes
+  away again, and make fewer Pixi features where most of a dataset is mapped (Overture's roads:
+  99% in Seattle). Against it: slow matching then looks like nothing to add.
+- **A share of the tick that grows on a slow machine.** A slice gets 4 ms when the tick is used up,
+  which is most ticks at a quarter of the M4's speed. It didn't matter in Seattle (the OSM data
+  along the roads arrives last), and may where the data is already loaded.
 
 ## Conflation: preview what an accept will do
 Deferred by Bryan (Dec 2 2026): other "bring your own data" features come first. Since the
@@ -129,10 +144,8 @@ not worth much time: Bryan expects Meta to shut the roads service down at some p
     until the user has loaded every tile around it (Bryan).
   - Ideas, unmeasured: store acted ranges as coordinates or lengths from a node of the way, not
     fractions; or match each piece as the server sends it, without reassembling.
-- **The default rule is wrong for roads.** It wants the same `highway`, and ML roads are all
-  `highway=residential` (around Albany, beside OSM `service` roads). A road dataset needs "any road
-  matches any road" (`highway` in the road lists on both sides, no `sameKeys`, no `samePreset`),
-  supplied by the service as its datasets' default `conflation` settings.
+- **The rules are ready** (Dec 21): `fbRoads` comes with the roads rule (any road matches any road, 10 m), and
+  `msBuildings` with the buildings rule. They have no effect until these are matched.
 - **How much it would hide is unknown.** With `conflate_with_osm: false` the API still seems to
   leave out roads it considers mapped: around Albany it returned 7 roads, none on top of an OSM
   road, though one of 646 m runs about 6.5 m from an OSM service road all along. Judge it in a less
