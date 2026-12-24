@@ -7,7 +7,7 @@ sequence. To adjust once the ticket in Azure DevOps can be read.
 
 ## Active: vector tiles and Overture (`vt_and_overture_fixes`)
 Started Dec 9, for conflation: Overture data that can be matched and accepted. It grew into the
-data mapping's redesign, which Overture needed. Pushed, not merged; no pull request yet.
+data mapping's redesign, which Overture needed. In PR #21 (opened Dec 24), not merged.
 - **Vector tiles** ([`design/vector-tiles.md`](../design/vector-tiles.md), steps 1 to 6 and 8, Dec 10–11):
   pieces that tile edges cut are merged, Overture's features are assembled and named by GERS ID, a
   feature knows when it's complete (conflation waits, and loads the tiles it's missing), and tiles

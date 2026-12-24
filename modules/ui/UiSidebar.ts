@@ -300,6 +300,13 @@ export class UiSidebar {
     const context = this.context;
     const editor = context.systems.editor!;
     const graph = editor.staging.graph;
+    const modeID = context.mode?.id;
+
+    // Exception: don't replace what's selected, or the upload form.
+    // The throttle can run a hover after the mode has changed, so check the mode now, not only when
+    // the hover was asked for. (Entering save mode also un-hovers whatever is under the pointer.)
+    if (modeID === 'select' || modeID === 'save') return;
+
     let datum: any = target;
     const datasetID = (datum?.props?.datasetID || '') as DatasetID;
 
