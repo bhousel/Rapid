@@ -119,7 +119,7 @@ export class UiSectionDataLayers extends AbstractUiSection {
 
     const allLayerIDs = [
       'osm', 'osm-notes', 'rapid', 'maproulette', 'keepright', 'osmose', 'geoscribble',
-      'custom-data', 'mapillary', 'streetside', 'kartaview', 'panoramax'
+      'custom-data', 'mapillary', 'streetside', 'kartaview', 'panoramax', 'fotoshi'
     ];
 
     const anyLayerEnabled = allLayerIDs.some(layerID => this._isEnabled(layerID));
