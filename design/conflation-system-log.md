@@ -996,3 +996,36 @@ piece in view, each accepted on a graph of its own. *Turns* are the ways' corner
 - *Always* put a new corner in roads that had none: 85° on Pecan Ln, whose join is 19 m to the side.
 - *What was built* changes 21, 39 and 7 ends. None is further from the data than before. The corners that are left
   are where the join is well to the side of the line (11 m on Williams Dr, 19 m on Burton Dr).
+
+## 20. No rule of its own for the joins of lines under 1 m (Dec 24)
+
+An end doesn't join a way that runs along the line. For a line under 1 m the angle wasn't checked, so any way
+in reach counted as running along it, also one straight ahead. Of 318 ODOT lines under 1 m in four views of
+Albany, 18 come out differently without that rule: 7 join something that they didn't, 8 are already mapped,
+and 3 join at another place (one of them, `8524_1`, no longer moves the end of an OSM sidewalk by 1.4 m). Of
+79,222 highways in OSM data from about 20 places, 5 are under 1 m with a loose end, and none has a warning
+with or without the rule.
+
+On its own that made something else worse. When a line's first bit was accepted before the next piece of it,
+the bit now reached past the start of that piece, to the sidewalk that it joined. In 4 of 7 such places the piece
+joined the bit's far end, and lay on top of it. Bryan saw why: the piece's end is on the bit, so its sample
+should have matched, and the piece should have been cut there. The sample didn't match, because the bit
+ended before the 1 m where `TOUCH_METERS` looks. Two changes: look halfway to the way's end if it's nearer than
+that, and don't let a match under 1 m take in a longer leftover.
+
+The accept chains, with the same lines (walk / shuffled):
+
+| | Whole, before | Whole, after | Pairs sharing a node, before | After | Issues, before | After |
+|---|---|---|---|---|---|---|
+| Albany, west (210 lines) | 198 / 203 | 200 / 205 | 126 of 129 / 134 of 136 | 128 of 131 / 136 of 138 | 48 / 51 | 46 / 49 |
+| Albany, round (348) | 311 / 305 | 312 / 306 | 233 of 240 / 216 of 224 | 236 of 243 / 217 of 225 | 51 / 54 | 51 / 53 |
+| Albany (350) | 333 / 331 | 333 / 331 | 271 of 277 / 269 of 277 | the same | 82 / 81 | 82 / 81 |
+| Winona (68) and Spencer (45) | 68 / 68, 43 / 42 | the same | the same | the same | 30, 14 | the same |
+
+- *Nothing gone, doubled or looped* in any of them.
+- *Before anything is accepted*, no line of the 577 in Winona and Spencer comes out differently. Of the 3,450
+  in the four Albany views, 30 do: 8 are already mapped (above), 10 match at an end sample that didn't, with the
+  same result, and 12 short ones (0.5 to 3.4 m) that were hidden are offered. Those 12 are the second change: less
+  than 1 m of them is mapped, and the rest goes on past the end of an OSM sidewalk.
+- *One of the 12* (`8023_1`) was accepted with its first node twice: its only new sample is its first point, and
+  the trim added a point there. Fixed in `trimToJoins`.

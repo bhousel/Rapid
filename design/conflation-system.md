@@ -212,6 +212,8 @@ get loaded even when nothing else is merging.
   Montgomery County trails, none needs that many (the longest crosses 49 tiles, 99% cross 16 or fewer).
   Some of TIGER's highways do: it has each one once per name, and in Winona the lines named "US Hwy 51" (32 km,
   79 tiles) and "US Hwy 82" (38 km, 91 tiles) stay gray, on top of shorter ones that match.
+  The limit stays at 50 for now (Bryan, Dec 2026): few lines need more, and one that does would load
+  a lot of OSM data that the user isn't looking at.
 - Before the wanted list, these tiles went into `NetworkSystem`'s queue with the view's, so they held
   up the view (it loaded in 2.4–3.2 s at z15 instead of 1.1–2.4 s), and `loadTileAtLoc` dropped
   requests once more than 50 were queued, an old guard from iD (iD#6417). The list replaces both.
@@ -435,9 +437,8 @@ Both are on by default: accepting a line shouldn't leave a warning that a join c
   `findEndJoin` (`lib/end_join.ts`). `ConflationSystem` asks the same function one thing: whether a
   short line is a node or a segment that's already there (see ["When a short line adds
   nothing"](#when-a-short-line-adds-nothing)). Both read the rules below from `lib/end_join.ts`, so
-  they can't disagree: the reach (`END_JOIN_METERS`), which ways an end may join (`mayJoinEnd`),
-  what's too short to have a direction (`STUB_METERS`) and what's at an end (`END_AT_METERS`). The
-  validator goes by them with `sameKind`:
+  they can't disagree: the reach (`END_JOIN_METERS`), which ways an end may join (`mayJoinEnd`)
+  and what's at an end (`END_AT_METERS`). The validator goes by them with `sameKind`:
   - *An end joins a line of its own kind, within 3 m* (`endJoinKind`, `END_JOIN_METERS`, and
     `sameKind` in the validator). A line that's walked on joins lines that are walked on (`highway`
     in `var(path_highway_values)`: a sidewalk joins a path, a cycleway, steps), and a road joins
@@ -594,8 +595,8 @@ coordinates are good to about 1 cm. Network datasets like OSW split lines into a
 curb ramp and crossing node, so lines of 20 cm to 1 m are common (5% of ODOT's sidewalks). They aren't
 thrown away, since some are real, like a connector to a curb ramp. If a dataset's `minLineMeters` is set
 to 0, its lines of a few centimeters are matched by headings that mean nothing. See section 18 of the log
-for what changed. (The search for what a line's end joins still has a rule for lines under 1 m,
-`STUB_METERS` in `lib/end_join.ts`.)
+for what changed. The search for what a line's end joins goes by the heading of a short line too, since
+Dec 24 (section 20).
 
 **A sample looks across the segment it's on, and where the line is bendy the angle counts for
 less** (Dec 1 2026). The line's direction at a sample is the direction of the segment the sample is
@@ -646,6 +647,10 @@ than `sameDist`, that was enough: the rest was a leftover beside a match, so all
 mapped. In Winona, a 16 m road between a street and a loop disappeared when the loop was accepted. So
 where an end of a line is on a way (within 10 cm), the way counts there only if it also counts 1 m
 further in (`TOUCH_METERS`). A line that runs along the loop still matches it.
+- A way that ends before that 1 m counts if it counts halfway to where it ends (Bryan, Dec 24 2026). It's
+  an accepted line's first bit, joined a little past where the bit ended, and the next piece begins
+  on top of it (ODOT `3272_1` and `12127_1`). The piece is cut at the way's end, and joins there. Without this
+  its end joined the bit's other end, and a second way lay on top of the bit.
 
 Since samples look across the line (above, Dec 1 2026), most of what's past a way's end isn't found
 in the first place. The rule stays for what still is: a line that meets the end of a way at a slant
@@ -773,7 +778,9 @@ already-mapped feature.
 
 **Short runs are absorbed.** A run that isn't matched, is shorter than the sample spacing, and sits next to a
 matched run is treated as matched. These are almost always misalignment at the ends of a match,
-such as a new sidewalk that overshoots the OSM one by a meter or two.
+such as a new sidewalk that overshoots the OSM one by a meter or two. But a matched run at an end of the
+line that's under 1 m (`MIN_ABSORB_METERS`) doesn't take in a longer one (Dec 24 2026): there the match is the
+small part, and 0.4 m of it hid 3.7 m of new sidewalk (`12127_1`).
 
 **A gap between two matched runs must be twice that long to be new** (Bryan, Dec 22 2026;
 `MIN_GAP_FACTOR`), so a line isn't cut in the middle for a short stretch. Two reasons:
@@ -1245,8 +1252,7 @@ What may be joined:
   dataset has lines drawn along shared paths that OSM has as `highway=cycleway` with
   `foot=designated`. No rule says such a sidewalk is the cycleway, so it's new, and every piece of
   it has both ends within reach of the cycleway. So an end doesn't join a way that's beside it,
-  within reach, and heading the same way (within 30°; a piece under 1 m has no direction, and is
-  judged by distance only). A way that the line arrives at across its direction, or goes on from
+  within reach, and heading the same way (within 30°, however short the line is). A way that the line arrives at across its direction, or goes on from
   the end of, is joined: including a way whose own end is within 1 m of the line's end, which is
   where the two meet. It holds for a way of the same kind too: the sidewalk across the verge isn't
   something to join.
@@ -1612,10 +1618,11 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
 - **Triage uses limits per sample, not thresholds on a score** (decided during Step 3, see [Scoring](#scoring)).
 - **Minimum run length.** A run that isn't matched, is shorter than the sample spacing, and sits next
   to a matched run is treated as matched. Measured between its boundaries since Nov 30 2026. Between
-  two matched runs, the limit is twice the sample spacing (Dec 22 2026).
-- **No minimum line length in matching, and no test of their own for short lines** (Dec 23 2026). What's
-  too short to be real is for the Clean step to leave out. (Before that a line under 1 m skipped the angle
-  test, and until Nov 30 2026 any line under `sameDist` did.)
+  two matched runs, the limit is twice the sample spacing (Dec 22 2026). Not beside a match under 1 m
+  that's the shorter of the two (Dec 24 2026).
+- **No minimum line length in matching, and no test of their own for short lines** (Dec 23 2026), nor in
+  joining (Dec 24). What's too short to be real is for the Clean step to leave out. (Before that a line
+  under 1 m skipped the angle test, and until Nov 30 2026 any line under `sameDist` did when it was matched.)
 - **A way doesn't reach past its own end** (Nov 30 2026): `sameDist` is to the side. See above.
 - **A sample looks straight across the segment it's on, with twice the angle where the line is
   bendy** (Dec 1 2026, measured on the Albany data; before that a direction averaged over 3 m, with

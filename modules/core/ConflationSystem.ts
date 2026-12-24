@@ -3,7 +3,7 @@ import { GeoJSONData } from '../data/GeoJSONData.ts';
 import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong, geomSamplesAlong } from '../geo/geom.ts';
 import { geomAreaOverlap, geomEdgeDistance } from '../geo/overlap.ts';
 import { geomPathLength, geomPointInPolygon, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
-import { distanceBeside, END_AT_METERS, END_JOIN_METERS, endJoinKind, findEndJoin, headingDiff, isPastEndOfWay, joinPointOnWay, JOIN_SNAP_METERS, mayJoinEnd, openWayCoords, STUB_METERS, trimDistance } from '../lib/end_join.ts';
+import { distanceBeside, END_AT_METERS, END_JOIN_METERS, endJoinKind, findEndJoin, headingDiff, isPastEndOfWay, joinPointOnWay, JOIN_SNAP_METERS, mayJoinEnd, openWayCoords, trimDistance } from '../lib/end_join.ts';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
 import { Expression, NO_LISTS } from '../lib/Expression.ts';
 import { OsmEntity } from '../data/OsmEntity.ts';
@@ -54,6 +54,8 @@ const MIN_SAMPLE_METERS = 1;
  * long. In a shorter one, no place is farther than `sameDist` from where the line matched.
  */
 const MIN_GAP_FACTOR = 2;
+/** A stretch that matched, at an end of the line and shorter than this (meters), doesn't make a longer stretch beside it already mapped too. */
+const MIN_ABSORB_METERS = 1;
 /** Where the status changes along a line, the boundary between runs is found to within this distance (meters). */
 const BOUNDARY_METERS = 0.1;
 /**
@@ -70,7 +72,7 @@ const MAX_CELLS = 256;
 const MAX_CHANGES = 2000;
 /** A result looks this much further than its rules do (meters), for whatever is right at the limit. */
 const REACH_MARGIN_METERS = 1;
-/** Where an end of a line is on a way, the way must be beside the line this far in too, in meters, or the end only touches it. */
+/** Where an end of a line is on a way, the way must be beside the line this far in too, in meters, or up to its own end if that's nearer, or the end only touches it. */
 const TOUCH_METERS = 1;
 /** How often (ms) an `unknown` result asks again for the OSM tiles it's missing, while it's being drawn (see `_loadMissing`). */
 const ASK_AGAIN_MS = 1000;
@@ -2218,6 +2220,20 @@ export class ConflationSystem extends AbstractSystem {
       return !!coords && isPastEndOfWay(coords, coord, atLineEnd, metersPerWorld);
     };
 
+    // Where a way ends beside the first (or last) stretch of the line: how far in from that end of the
+    // line, in world units, for the ends of the way that are less than `reach` in. (Not one that's at
+    // the end of the line itself.)
+    const wayEndsWithin = (wayID: EntityID, atStart: boolean, reach: number): number[] => {
+      const coords = openWayCoordsOf(wayID);
+      if (!coords) return [];
+      return [coords[0], coords.at(-1)!].map(coord => {
+        const closest = vecProject(coord, source);
+        if (!closest) return Infinity;
+        const along = dist[closest.index - 1] + vecLength(source[closest.index - 1], closest.point);
+        return atStart ? along : dist.at(-1)! - along;
+      }).filter(far => far * metersPerWorld > END_AT_METERS && far < reach);
+    };
+
     // How far a point is from a way, in any direction, in meters.
     const distanceToWay = (wayID: EntityID, coord: Vec2): number => {
       const way = graph.hasEntity(wayID) as OsmWay | undefined;
@@ -2300,8 +2316,8 @@ export class ConflationSystem extends AbstractSystem {
     // vertex): what's drawn there, not an average over a stretch of the line.
     // An end of the line that's on a way may only touch it there: where the line meets a loop, or a
     // road that turns, the way goes on to both sides, and is "beside" the end. So the way counts at the
-    // end only if it counts a little further along the line too (`TOUCH_METERS`). `isInside` is for
-    // asking about that place.
+    // end only if it counts a little further along the line too (`TOUCH_METERS`), or on the way to its
+    // own end, if it ends before that. `isInside` is for asking about that place.
     const hitsAt = (pos: LinePosition, isInside = false): Map<EntityID, SampleHit> => {
       const coord = pos.coord;
       const d = distOf(pos);
@@ -2351,8 +2367,9 @@ export class ConflationSystem extends AbstractSystem {
           }
           if (isOn) {
             const inward = Math.min(geoMetersToWorld(TOUCH_METERS, lat), dist.at(-1)! / 2);
-            inside ??= hitsAt(geomPositionAlong(source, dist, (d <= endEpsilon) ? inward : dist.at(-1)! - inward), true);
-            if (!inside.has(entityID)) continue;
+            const hitsInside = (far: number) => hitsAt(geomPositionAlong(source, dist, (d <= endEpsilon) ? far : dist.at(-1)! - far), true);
+            inside ??= hitsInside(inward);
+            if (!inside.has(entityID) && !wayEndsWithin(wayID, d <= endEpsilon, inward).some(far => hitsInside(far / 2).has(entityID))) continue;
           }
         }
 
@@ -2440,7 +2457,6 @@ export class ConflationSystem extends AbstractSystem {
         local: localAt(endPos),
         // (the test that says where a candidate is the same, in `hitsAt`: looser where the line is bendy)
         maxAngle: (bendAt(distOf(endPos)) > sameAngle) ? Math.min(90, BENDY_ANGLE_FACTOR * sameAngle) : sameAngle,
-        isStub: sourceMeters < STUB_METERS,
         metersPerWorld: metersPerWorld,
         segments: editor.segmentsInBox(box, graph),
         reachOf: reachOf,
@@ -3081,6 +3097,7 @@ export class ConflationSystem extends AbstractSystem {
    * Groups consecutive samples with the same status into ranges.
    * A stretch shorter than `minLength` that isn't already mapped, next to an already-mapped one,
    * is treated as already mapped. These are usually misalignment noise at the ends of a match.
+   * (Not where the one that's already mapped is the noise: under `MIN_ABSORB_METERS`, and the shorter of the two.)
    * So is a gap, with an already-mapped stretch on both sides of it, that's shorter than
    * `MIN_GAP_FACTOR` times that: the line isn't cut for it.
    * @param sampleMatches - Triage for each sample
@@ -3119,6 +3136,10 @@ export class ConflationSystem extends AbstractSystem {
       if (!isMatchedBefore && !isMatchedAfter) continue;
 
       const isGap = isMatchedBefore && isMatchedAfter;
+      if (!isGap) {
+        const matchedLength = lengthOf(ranges[isMatchedBefore ? r - 1 : r + 1]);
+        if (matchedLength < MIN_ABSORB_METERS && matchedLength < lengthOf(range)) continue;
+      }
       if (lengthOf(range) < (isGap ? MIN_GAP_FACTOR * minLength : minLength)) {
         for (let i = range.start; i <= range.end; i++) absorbed.add(i);
       }

@@ -22,8 +22,7 @@ import type { Vec2 } from '@rapid-sdk/math';
 // So this works on coordinates and a graph, and its caller says what the line is: where its end is,
 // which way it's heading, and which ways it may join (`EndJoinQuery`). The rules that both go by
 // are here too, so that the two can't disagree: how far an end reaches (`END_JOIN_METERS`), which
-// ways it may join (`mayJoinEnd`), what's too short to have a direction (`STUB_METERS`), and
-// what's at an end (`END_AT_METERS`).
+// ways it may join (`mayJoinEnd`), and what's at an end (`END_AT_METERS`).
 // Coordinates are world coordinates throughout.
 //
 
@@ -33,8 +32,6 @@ export const END_JOIN_METERS = 3;
 export const JOIN_SNAP_METERS = 1;
 /** This close to an end of a line or a way is at it, in meters. */
 export const END_AT_METERS = 0.1;
-/** A line shorter than this has no direction worth comparing, in meters: it's judged by distance alone. */
-export const STUB_METERS = 1;
 
 
 /** The kinds of line that an end joins: a line that's walked on joins lines that are walked on, and a road joins roads. */
@@ -85,8 +82,6 @@ export interface EndJoinQuery {
   local: number[];
   /** A way within this many degrees of `local` heads the same way as the line */
   maxAngle: number;
-  /** Whether the line is too short to have a direction worth comparing */
-  isStub: boolean;
   /** Meters per world unit at this latitude */
   metersPerWorld: number;
   /** The way segments in a box around the end, as far as an end reaches */
@@ -325,7 +320,7 @@ export function joinPointOnWay(
  * are within reach of the path all the same. Joined there, each piece of it would be tied to the
  * path at both ends.
  * So an end doesn't join a way that runs along the line there: beside the end, within reach, and
- * heading the same way. (A line too short to have a direction is judged by distance only.)
+ * heading the same way.
  * A way that the line ends at the end of, or goes on from, doesn't run along it. Nor does a way
  * whose own end is within snapping distance of the line's end: that's where the two meet, also
  * when the line goes a step past that end, beside the way's first meter.
@@ -333,7 +328,7 @@ export function joinPointOnWay(
  * @return The IDs of the ways that run along the line at its end
  */
 export function waysAlongEnd(query: EndJoinQuery): Set<EntityID> {
-  const { graph, coord, local, maxAngle, isStub, metersPerWorld, segments, reachOf, ignoreNodeIDs } = query;
+  const { graph, coord, local, maxAngle, metersPerWorld, segments, reachOf, ignoreNodeIDs } = query;
   const coordOf = (nodeID: EntityID) => nodeCoord(graph, nodeID, ignoreNodeIDs);
 
   const along = new Set<EntityID>();
@@ -352,15 +347,10 @@ export function waysAlongEnd(query: EndJoinQuery): Set<EntityID> {
     if (wayCoords && isPastEndOfWay(wayCoords, coord, true, metersPerWorld)) continue;   // the line ends at the way's end, or goes on from it
     if (wayCoords && [wayCoords[0], wayCoords.at(-1)!].some(end => vecLength(coord, end) * metersPerWorld <= JOIN_SNAP_METERS)) continue;   // the two meet there
 
-    if (isStub) {
-      const around = (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
-      if (around <= reach) along.add(wayID);
-    } else {
-      const segmentAngle = vecAngle(a, b);
-      const angle = Math.min(...local.map(dir => headingDiff(dir, segmentAngle)));
-      const beside = Math.min(...local.map(dir => distanceBeside(coord, dir, a, b))) * metersPerWorld;
-      if (beside <= reach && angle <= maxAngle) along.add(wayID);
-    }
+    const segmentAngle = vecAngle(a, b);
+    const angle = Math.min(...local.map(dir => headingDiff(dir, segmentAngle)));
+    const beside = Math.min(...local.map(dir => distanceBeside(coord, dir, a, b))) * metersPerWorld;
+    if (beside <= reach && angle <= maxAngle) along.add(wayID);
   }
   return along;
 }
@@ -541,7 +531,7 @@ export function trimToJoins(coords: Vec2[], joins: TrimProps): Vec2[] {
   const add = (d: number, where: 'start' | 'end'): void => {
     const point = geomPositionAlong(kept, dist, d).coord;
     const next = (where === 'start') ? result[0] : result.at(-1);
-    if (next && vecEqual(point, next, epsilon)) return;   // (there's a point of the line right there)
+    if ([next, kept[0], kept.at(-1)].some(other => other && vecEqual(point, other, epsilon))) return;   // (there's a point of the line right there)
     if (where === 'start') result.unshift(point); else result.push(point);
   };
   if (inner.some((_, i) => isBefore(i))) add(from, 'start');

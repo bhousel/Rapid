@@ -6,7 +6,7 @@ import {
 import { actionAddMidpoint } from '../actions/add_midpoint.ts';
 import { actionChangeTags } from '../actions/change_tags.ts';
 import { actionMergeNodes } from '../actions/merge_nodes.ts';
-import { END_JOIN_METERS, findEndJoin, mayJoinEnd, STUB_METERS } from '../lib/end_join.ts';
+import { END_JOIN_METERS, findEndJoin, mayJoinEnd } from '../lib/end_join.ts';
 import { geoHasSelfIntersections, geoMetersToWorld } from '../geo/geom.ts';
 import { ValidationIssue } from '../lib/ValidationIssue.ts';
 import { ValidationFix } from '../lib/ValidationFix.ts';
@@ -466,19 +466,12 @@ export function validateAlmostJunction(context: Context, options: Partial<Almost
         return segment.wayID === way.id && (ownEndIDs.has(segment.edge[0]) || ownEndIDs.has(segment.edge[1]));
       };
 
-      let wayMeters = 0;
-      const nodes = graph.childNodes(way);
-      for (let i = 1; i < nodes.length && wayMeters < STUB_METERS; i++) {
-        wayMeters += geoSphericalDistance(nodes[i - 1].loc!, nodes[i].loc!);
-      }
-
       const query: EndJoinQuery = {
         graph: graph,
         coord: tip,
         outward: vecAngle(mid, tip),
         local: [vecAngle(mid, tip)],
         maxAngle: ALONG_ANGLE_DEGREES,
-        isStub: wayMeters < STUB_METERS,
         metersPerWorld: 1 / geoMetersToWorld(1, lat),
         segments: editor.waySegments(queryExtent, graph).filter(segment => !isOwnEnd(segment)),
         reachOf: reachOf,

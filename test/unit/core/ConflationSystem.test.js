@@ -1027,6 +1027,25 @@ describe('ConflationSystem', () => {
       assert.strictEqual(along.status, 'matched');
     });
 
+    it('a line whose end is on a short way that ends just after it is cut there', () => {
+      // Like ODOT sidewalks `3272_1` and `12127_1` in Albany. Way 2 is the first bit of a branch, accepted,
+      // and joined to the sidewalk (way 1) a little past where the bit ended. The next piece of
+      // the branch begins where it ended, 0.4 m before the sidewalk.
+      enable([lineRule({ candidate: { geometry: 'line' }, sameDist: 4 })]);
+      osmWay(1, [[0, -20], [0, 0], [0, 20]], SIDEWALK);
+      editor.merge([
+        new Rapid.OsmNode(context, { id: 'n2-0', loc: loc(1, 0) }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['n2-0', 'n1-1'], tags: SIDEWALK })
+      ]);
+      for (const [id, length] of [['long', 12], ['short', 3.5]]) {   // 3.5 m: shorter than a sample spacing
+        const result = conflation.getResult(ds, feature(id, [[0.4, 0], [-length, 0]], SIDEWALK));
+        assert.strictEqual(result.samples[0].status, 'matched', id);
+        const runs = result.runs.filter(run => run.status === 'unmatched');
+        assert.lengthOf(runs, 1, id);
+        assert.strictEqual(runs[0].startJoin?.nodeID, 'n1-1', id);   // the sidewalk, not the other end of way 2
+      }
+    });
+
     it('a partial line has the share of its samples that are already mapped', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [60, 0]], SIDEWALK);
@@ -1869,6 +1888,20 @@ describe('ConflationSystem', () => {
       assert.isBelow(meters(joinLoc(join), loc(0, 0)), 0.01);
     });
 
+    it('a line under a meter long joins the way it stops short of, and leaves the way as it is', () => {
+      // The first bit of a sidewalk that branches off one in OSM, like ODOT sidewalk `3272_1` in Albany
+      enable([lineRule()]);
+      osmWay(1, [[-20, 0], [20, 0]], SIDEWALK);
+      const a = feature('a', [[2, 0.4], [2, 1]], SIDEWALK);
+      const result = withEndJoins(a);
+      assert.strictEqual(result.status, 'unmatched');
+      const join = result.runs[0].startJoin;
+      assert.strictEqual(join?.wayID, 'w1');
+      assert.isUndefined(join?.nodeID);
+      assert.isBelow(meters(joinLoc(join), loc(2, 0)), 0.01);   // straight across, onto the way
+      assert.isUndefined(result.runs[0].endJoin);               // its other end stays where it is
+    });
+
     it('a line end doesn\'t prefer a node in just one way, which isn\'t a junction', () => {
       enable([lineRule()]);
       osmWay(1, [[-20, 0], [0, 0], [20, 0]], SIDEWALK);   // a vertex at (0, 0), in this way only
@@ -2363,11 +2396,11 @@ describe('ConflationSystem', () => {
         assert.isUndefined(result.runs?.[0]?.endJoin);
       });
 
-      it('is not joined by a piece too short to have a direction, anywhere in reach of it', () => {
+      it('is not joined by a piece under a meter long that runs along it', () => {
         enable([sameHighway()]);
         osmWay(1, [[-50, 0], [0, 0], [50, 0], [100, 0], [150, 0]], CYCLEWAY);
 
-        const result = withEndJoins(feature('a', [[25, 1], [25.4, 1.3]], SIDEWALK));   // half a meter long
+        const result = withEndJoins(feature('a', [[25, 1], [25.5, 1.1]], SIDEWALK));   // half a meter long, at 11°
         assert.strictEqual(result.status, 'unmatched');
         assert.isUndefined(result.runs?.[0]?.startJoin);
         assert.isUndefined(result.runs?.[0]?.endJoin);
