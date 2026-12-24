@@ -341,8 +341,7 @@ export interface SampleMatch {
   /**
    * The directions of the line that this sample was tested across, in radians: a candidate is looked for
    * to each side, perpendicular to each. Usually one, the direction of the segment that the sample is
-   * on. Both segments' where it's on a vertex. None for a stub (a line too short to have a
-   * direction), which is tested all around. The debug layer draws these.
+   * on. Both segments' where it's on a vertex. The debug layer draws these.
    */
   headings: number[];
   /**
@@ -458,10 +457,10 @@ export interface ConflationResult {
    */
   queryRadius?: number;
   /**
-   * Lines: where this system looked around for something to join, and found it: the cuts that join an
-   * end or a junction of the way that matched there, not the point straight across (see `cutJoinAt`),
-   * and the two ends of a short line that's already mapped because of what's in reach of them. The
-   * debug layer draws a circle at each.
+   * Lines: where this system looked around for something to join: the cuts that looked for an end or a
+   * junction of the way that matched there, whether or not they found one (one that has a node straight
+   * across doesn't look, see `cutJoinAt`), and the two ends of a short line that's already mapped
+   * because of what's in reach of them. The debug layer draws a circle at each.
    * (What the end of a new line joins is looked for when the line is accepted, not here.)
    */
   joinSearches?: JoinSearch[];
@@ -2101,10 +2100,6 @@ export class ConflationSystem extends AbstractSystem {
     const distOf = (pos: { index: number; t: number }) => dist[pos.index] + pos.t * (dist[pos.index + 1] - dist[pos.index]);
     const endEpsilon = geoMetersToWorld(END_AT_METERS, lat);   // this close to an end of the line is at it
 
-    // Whether the line is a stub for a rule: too short to have a direction (see `hitsAt`), shorter than
-    // `STUB_METERS`, or than the rule's `sameDist` if that's smaller still.
-    const isStubFor = (rule: ConflationRule): boolean => sourceMeters < Math.min(rule.sameDist, STUB_METERS);
-
     // The directions of the line's own segments at a position: the one it's on, or both where it's on
     // a vertex (within the precision that boundaries are found to).
     // A segment no longer than that precision says nothing about the line's direction, so it counts
@@ -2153,7 +2148,7 @@ export class ConflationSystem extends AbstractSystem {
           status: 'unknown',
           entityIDs: [],
           wayIDs: [],
-          headings: reaching.every(isStubFor) ? [] : localAt(sample),
+          headings: localAt(sample),
           acted: (acted.length > 0 && !runs.some(run => at >= run.range[0] && at <= run.range[1])) || undefined
         };
       });
@@ -2351,31 +2346,20 @@ export class ConflationSystem extends AbstractSystem {
 
         const segmentAngle = vecAngle(a, b);
         const angle = Math.min(...local.map(dir => headingDiff(dir, segmentAngle)));
-        const beside = Math.min(...local.map(dir => distanceBeside(coord, dir, a, b))) * metersPerWorld;
-        let around: number | undefined;        // in any direction, worked out if a rule needs it
+        const distance = Math.min(...local.map(dir => distanceBeside(coord, dir, a, b))) * metersPerWorld;
 
         for (let r = 0; r < active.length; r++) {
           const rule = active[r];
           if (!ruleAllows(r, feature)) continue;
 
-          // A stub (a source line under `STUB_METERS`) has no direction worth comparing, so it is
-          // judged by distance only, in any direction. Many datasets are split into short edges at
-          // every junction. A longer short line keeps the angle test: a 2 m connector that meets a
-          // sidewalk at a right angle isn't that sidewalk.
           // Where the line is bendy, the one segment a position is on says less about which way the
           // line is going: at a corner, in a curve drawn with a few long segments, or on a segment of
           // a few centimeters that points somewhere else. A candidate that follows the same bend can't
           // be within `sameAngle` of it. So the limit is wider there, and the distance, across the
           // line, is what's left to tell them apart.
-          const isStub = isStubFor(rule);
           const sameAngle = rule.sameAngle ?? DEFAULT_MAX_ANGLE;
           const maxAngle = (bend > sameAngle) ? Math.min(90, BENDY_ANGLE_FACTOR * sameAngle) : sameAngle;
-          let distance = beside;
-          if (isStub) {
-            around ??= (vecProject(coord, [a, b])?.distance ?? Infinity) * metersPerWorld;
-            distance = around;
-          }
-          if (distance > rule.sameDist || (!isStub && angle > maxAngle)) continue;
+          if (distance > rule.sameDist || angle > maxAngle) continue;
 
           const prev = best.get(entityID);
           if (!prev || distance < prev.distance) {
@@ -2396,7 +2380,7 @@ export class ConflationSystem extends AbstractSystem {
         status: status,
         entityIDs: hits.map(h => h.entityID),
         wayIDs: hits.map(h => h.wayID),
-        headings: reaching.every(isStubFor) ? [] : localAt(pos)
+        headings: localAt(pos)
       };
     };
 
@@ -2455,7 +2439,6 @@ export class ConflationSystem extends AbstractSystem {
     // How far a cut looks for an existing node to join: as far as matching tolerates, or as an end of
     // the line reaches, if that's further.
     const endMeters = Math.max(END_JOIN_METERS, spacing);
-    const searchedFrom = new Map<JoinPoint, Vec2>();   // the joins found by looking around, and the place each was looked for from
 
     // Finds the nearest node of a way for one end of a run to join, within `endMeters` of it: a junction,
     // or an end of the way. A junction is a node that another way the run could join shares: not where
@@ -2464,6 +2447,8 @@ export class ConflationSystem extends AbstractSystem {
     const joinNodeNear = (wayID: EntityID | undefined, coord: Vec2, otherEnd: Vec2): JoinPoint | undefined => {
       const way = wayID && graph.hasEntity(wayID) as OsmWay | undefined;
       if (!way || reachOf(wayID) < 0) return undefined;
+
+      joinSearches.push({ coord: coord, radius: geoMetersToWorld(endMeters, lat) });
 
       let best: JoinPoint | undefined;
       let bestMeters = endMeters;
@@ -2482,7 +2467,6 @@ export class ConflationSystem extends AbstractSystem {
         bestMeters = meters;
         best = { wayID: wayID, coord: nodeCoord, nodeID: nodeID };
       }
-      if (best) searchedFrom.set(best, coord);
       return best;
     };
 
@@ -2752,11 +2736,6 @@ export class ConflationSystem extends AbstractSystem {
               delete run.endJoin;
             }
           }
-        }
-
-        for (const join of [run.startJoin, run.endJoin]) {
-          const coord = join && searchedFrom.get(join);
-          if (coord) joinSearches.push({ coord: coord, radius: geoMetersToWorld(endMeters, lat) });
         }
 
         // The run is all of its stretch of the line, up to the cuts. What's past its joins is left out when

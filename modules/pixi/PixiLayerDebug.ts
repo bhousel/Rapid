@@ -95,8 +95,7 @@ type MarkerKind = ConflationStatus | 'join' | 'cut';
  *   drawn on the point itself, so its own marker shows. Points in one place (an address's units)
  *   share one ring.
  * - a line: across each sample along it, a line as far as it looks for OSM features to each side.
- *   The sample is where it crosses the line: there's no dot there. A line too short to have a
- *   heading looks all around: a circle.
+ *   The sample is where it crosses the line: there's no dot there.
  * - an area, matched as a whole: a square inside it, and beside the square how much of it OSM's
  *   areas cover, together (the result's `covered`), written as a percentage (none when it's 0)
  *
@@ -110,10 +109,10 @@ type MarkerKind = ConflationStatus | 'join' | 'cut';
  * - a larger blue dot where each run would join an existing OSM way
  * - a magenta square at each cut, where the line is cut in two: the match changes there, or a
  *   stretch that the user accepted or ignored was cut out
- * - a blue circle at a cut that joins an end or a junction it found nearby, not the point straight
- *   across, as far as it looked (and at the two ends of a short line that's already mapped because of
- *   what's in reach of them). What the end of a new line joins isn't shown: it's found when the
- *   line is accepted.
+ * - a blue circle at a cut that looked around for an end or a junction to join, as far as it looked,
+ *   whether or not it found one. A cut with a node straight across joins that, and doesn't look.
+ *   (Also at the two ends of a short line that's already mapped because of what's in reach of them.)
+ *   What the end of a new line joins isn't shown: it's found when the line is accepted.
  * - a line from a point to each OSM feature that it matched, to the place on the feature that its
  *   distance is measured to (none when that's the point itself: on it, or inside an area). (An
  *   area drew one too, to a small blue dot inside each OSM area it nearly matched, fainter the less
@@ -239,20 +238,13 @@ export class PixiLayerDebug extends AbstractPixiLayer {
 
           const color = sample.absorbed ? ABSORBED_COLOR : STATUS_COLORS[result.noRule ? 'unknown' : sample.status];
           if (r) {
-            // Where the sample looks for OSM features: to each side, across the line..
+            // Where the sample looks for OSM features: to each side, across the line.
             sample.headings.forEach((heading, j) => {
               this._renderShape(`${prefix}-across${i}-${j}`, {
                 texture: SQUARE_TEXTURE, coord: sample.coord, width: 2 * r, height: SHAPE_WIDTH * pixel,
                 rotation: heading + Math.PI / 2, color: color, alpha: SHAPE_OPACITY
               }, seenShapes);
             });
-            // ..or all around, for a line too short to have a heading.
-            if (!sample.headings.length) {
-              this._renderShape(`${prefix}-around${i}`, {
-                texture: CIRCLE_TEXTURE, coord: sample.coord, width: 2 * r, height: 2 * r,
-                rotation: 0, color: color, alpha: CIRCLE_ALPHA
-              }, seenShapes);
-            }
           }
           // (No dot at the sample itself: its lines cross there, and a dot covered the line.)
         });
@@ -388,8 +380,8 @@ export class PixiLayerDebug extends AbstractPixiLayer {
   /**
    * Draws one of the shapes that show where conflation looks: the line across a sample (a target
    * counts if it crosses that line within `sameDist` of the sample, and the line reaches the largest
-   * `sameDist` of the rules, the result's `queryRadius`, to each side), the circle around a stub's
-   * sample, or the circle around a place that looked for something to join (see `JoinSearch`).
+   * `sameDist` of the rules, the result's `queryRadius`, to each side), or the circle around a place
+   * that looked for something to join (see `JoinSearch`).
    * A shape keeps its sprite while it's in view. What changes about it (a line's width in world
    * units, at each zoom) is set on that sprite.
    * @param shapeID - Unique id for the shape

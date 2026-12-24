@@ -579,23 +579,21 @@ itself. See the log.)
 
 - "The line" at a sample is the segment it's on (see "A sample looks across the segment it's on",
   below). On a vertex it looks across both segments.
-- A stub has no heading to look across, so it still looks all around.
 - A candidate at an angle to the line is a little further off this way than its nearest point is
   (by 1 / cos of the angle: 15% at 30°).
 - More short tails are offered: a line that runs on a few meters past the end of what's mapped
   was sometimes hidden only because a circle still reached back to it (`10636_1`, 3.3 m).
 - It costs the same: the work is the index query around each sample, which both need.
 
-**Except for stubs.** A source line under 1 m long (`STUB_METERS`, or a rule's `sameDist` if that's
-smaller) is judged by distance only for that rule (and its other conditions, like `sameKeys`, still
-apply), and that distance is to the candidate's nearest point, in any direction. Its heading is
-unreliable: a 1 cm line has a meaningless one. It used to be any line under
-`sameDist` (3 m), but a 2 m connector has a heading, and judged by distance alone it vanished as soon
-as the sidewalk it meets at a right angle was accepted. Network datasets like OSW split lines into an edge at every
-junction, curb ramp and crossing node, so stubs are common: in the agency sidewalk data we tested,
-about 9% of the lines are under 1 m and 2% under 10 cm. Stubs are never thrown away by length, since
-some short edges are real (a curb-ramp connector carrying tactile-paving information); one with
-nothing allowed nearby still comes out New.
+**Very short lines get the same test** (Dec 23 2026). Until then a source line under 1 m was judged by
+distance only, in any direction, because a 1 cm line has a meaningless heading. The Clean step now leaves
+out lines under 20 cm (`minLineMeters`), and a line longer than that has a heading worth comparing: ODOT's
+coordinates are good to about 1 cm. Network datasets like OSW split lines into an edge at every junction,
+curb ramp and crossing node, so lines of 20 cm to 1 m are common (5% of ODOT's sidewalks). They aren't
+thrown away, since some are real, like a connector to a curb ramp. If a dataset's `minLineMeters` is set
+to 0, its lines of a few centimeters are matched by headings that mean nothing. See section 18 of the log
+for what changed. (The search for what a line's end joins still has a rule for lines under 1 m,
+`STUB_METERS` in `lib/end_join.ts`.)
 
 **A sample looks across the segment it's on, and where the line is bendy the angle counts for
 less** (Dec 1 2026). The line's direction at a sample is the direction of the segment the sample is
@@ -1459,14 +1457,15 @@ debug layer now shows how conflation sees each enabled dataset that has conflati
   looks for OSM features to each side (the largest `sameDist`, the result's `queryRadius`, so with
   one rule it's exactly the test). Its
   direction comes from `SampleMatch.headings`: straight across the segment the sample is on, across
-  both segments for a sample on a vertex, and a circle for a stub, which looks all around. There's no
+  both segments for a sample on a vertex. There's no
   dot at the sample itself (Dec 3 2026): the sample is where its line crosses the source line, and a dot
   there covered the line;
-- a translucent blue circle at each end of a line that looked for something to join
-  (`ConflationResult.joinSearches`), as far as it looked, and a larger blue dot at every join it found.
-  A cut has the circle too, where it found an end or a junction to join and so doesn't join straight
-  across. Each circle has its own radius (`JoinSearch`), since a cut looks further than an end (until
-  Dec 23 2026 all of them were 3 m);
+- a translucent blue circle at each cut that looked around for an end or a junction to join
+  (`ConflationResult.joinSearches`), as far as it looked, whether or not it found one (until Dec 23 2026,
+  only if it did). A cut with no circle didn't need to look: there's a node straight across. The two ends
+  of a short line that's already mapped because of what they found have one too. Each circle has its own
+  radius (`JoinSearch`), since a cut looks further than an end;
+- a larger blue dot at every join;
 - a magenta square at every cut, where the line is divided into runs (a change of status, or a
   stretch the user acted on; never at the line's own ends).
 
@@ -1560,8 +1559,7 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
   joins nothing where it was cut; a line acted on in full has no runs; slivers are dropped.
   `RapidSystem.actedRanges` and the feature ids from `RapidDataset` have their own tests.
 - Real-data cases, rebuilt synthetically: a run whose join snapped to a node behind a corner is
-  trimmed to that node when it's accepted; a 1 cm stub at a junction is already mapped (distance only), and
-  a stub with nothing nearby is still new.
+  trimmed to that node when it's accepted; a line of 0.5 m is matched by its heading, like any other.
 - **Accepting lines one after another, in a real browser: `bun run accept-chain`**
   (`scripts/accept_chain.ts`, Dec 1 2026). It takes the lines that are entirely new around a place,
   accepts them as the inspector does, in two orders (walking the network, and shuffled), and counts
@@ -1600,9 +1598,9 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
 - **Minimum run length.** A run that isn't matched, is shorter than the sample spacing, and sits next
   to a matched run is treated as matched. Measured between its boundaries since Nov 30 2026. Between
   two matched runs, the limit is twice the sample spacing (Dec 22 2026).
-- **No minimum line length; stubs are judged by distance only.** Short source lines are kept (some
-  are real, like curb-ramp connectors), but a line under 1 m skips the angle test (Nov 30 2026: it
-  was any line under `sameDist`).
+- **No minimum line length in matching, and no test of their own for short lines** (Dec 23 2026). What's
+  too short to be real is for the Clean step to leave out. (Before that a line under 1 m skipped the angle
+  test, and until Nov 30 2026 any line under `sameDist` did.)
 - **A way doesn't reach past its own end** (Nov 30 2026): `sameDist` is to the side. See above.
 - **A sample looks straight across the segment it's on, with twice the angle where the line is
   bendy** (Dec 1 2026, measured on the Albany data; before that a direction averaged over 3 m, with
@@ -1687,10 +1685,6 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
   features would be `matched` without anything to join to.
 - **Data mapping: require or warn?** Should conflation refuse to run without a data mapping, or run
   and show a warning in the settings UI?
-- **Stubs next to a matching line.** Stubs are judged by distance only, so one within `sameDist` of an
-  allowed candidate counts as already mapped. Since Nov 30 2026 that's only lines under 1 m (a 2 m
-  curb-ramp connector off the side of a sidewalk has a heading, and is new). Left: the ones under a
-  meter, which could be told apart by tags with `sameKeys` or `target.props`.
 - **Accepting line after line: what's left.** Of the 349 lines of the accept chain, 3 of a meter or
   more arrive eaten or gone on the walk, and 10 shuffled; none leaves a hole (the lines around each
   are connected). Two causes are left (the analysis is in the log, Dec 1):

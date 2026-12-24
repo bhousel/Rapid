@@ -953,3 +953,26 @@ piece in view was accepted, each on a graph of its own, with the build before an
 | Winona | 94 | 49 | 10, by up to 8.0 m | 0 |
 | Spencer | 95 | 63 | 7, by up to 7.2 m | 0 |
 | ODOT | 538 | 25 | 11, by up to 4.0 m | 0 |
+
+## 18. No test of their own for lines under 1 m (Dec 23)
+
+A source line under 1 m was matched by distance only, all around, since Oct 19: the ODOT data has lines of
+a centimeter, whose heading means nothing. The Clean step has left out lines under 20 cm since Dec 3, so the
+rule was only about lines of 20 cm to 1 m (860 of ODOT's 16,451 sidewalks), which do have a heading.
+
+Without it, on ODOT's sidewalks and crossings in four parts of Albany (sidewalks only in one of them):
+
+| | Lines |
+|---|---|
+| In view | 3,384 |
+| Under 1 m | 315 |
+| The same result | 287 |
+| Already mapped before, new now | 23 |
+| Already mapped before, partly now | 5 |
+
+- *About half of the 28* touch a new line that goes on from them: they're the first bit of a new sidewalk
+  that branches off a mapped one (`3272_1`, `4376_1`), and the branch now begins where the data does.
+- *Most of the others* are scraps between mapped lines (`17192_1`, `11968_1`), now offered as new. There
+  were about 1,780 new lines in those views.
+- *The accept chain* (350 lines): 333 / 332 whole (333 / 331 before), nothing gone and no gaps in either;
+  pairs that share a node 268 of 274 / 267 of 275 (271 of 277 / 269 of 277 before).

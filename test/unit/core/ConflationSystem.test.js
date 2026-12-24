@@ -920,17 +920,18 @@ describe('ConflationSystem', () => {
       assert.deepEqual(connector.runs.map(r => r.status), ['unmatched']);
     });
 
-    it('a stub, under a meter long, is judged by distance only, since its heading means nothing', () => {
+    it('a line under a meter long is matched like any other, by its heading too', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
 
-      // A 1 cm stub, perpendicular to the OSM sidewalk, at a junction 0.3 m from it.
-      const stub = conflation.getResult(ds, feature('s', [[50, 0.3], [50, 0.31]], SIDEWALK));
-      assert.strictEqual(stub.status, 'matched');
-      assert.isUndefined(stub.runs[0].startJoin);
+      // 0.5 m long, 0.3 m from the OSM sidewalk: beside it, or at a right angle to it.
+      const beside = conflation.getResult(ds, feature('b', [[50, 0.3], [50.5, 0.3]], SIDEWALK));
+      assert.strictEqual(beside.status, 'matched');
+      const across = conflation.getResult(ds, feature('c', [[50, 0.3], [50, 0.8]], SIDEWALK));
+      assert.strictEqual(across.status, 'unmatched');
 
-      // Stubs aren't thrown away: one with nothing nearby is still new.
-      const far = conflation.getResult(ds, feature('f', [[50, 20], [50, 20.01]], SIDEWALK));
+      // It isn't thrown away: with nothing nearby, it's new.
+      const far = conflation.getResult(ds, feature('f', [[50, 20], [50.5, 20]], SIDEWALK));
       assert.strictEqual(far.status, 'unmatched');
     });
 
@@ -1846,9 +1847,9 @@ describe('ConflationSystem', () => {
       assert.lengthOf(hooked.samples.at(-1).headings, 1);
       assert.closeTo(Math.abs(Math.sin(hooked.samples.at(-1).headings[0])), 0, 1e-6);   // east or west, like the line
 
-      // A stub has no heading, so it looks all around.
-      const stub = withEndJoins(feature('s', [[50, 0.3], [50, 0.31]], SIDEWALK));
-      assert.isTrue(stub.samples.every(sample => sample.headings.length === 0));
+      // So does a line under a meter long.
+      const tiny = withEndJoins(feature('t', [[30, 0.3], [30.5, 0.3]], SIDEWALK));
+      assert.isTrue(tiny.samples.every(sample => sample.headings.length === 1));
     });
 
     it('a line end joins a junction of OSM ways in reach, even where another way is closer', () => {
@@ -2079,6 +2080,16 @@ describe('ConflationSystem', () => {
           const cut = Rapid.sdk.projWorldToWgs84(result.joinSearches[0].coord);
           assert.isBelow(meters(cut, result.runs[0].coords.at(-1)), 0.01, 'looked for from the cut');
           assert.closeTo(result.joinSearches[0].radius, result.queryRadius, 1e-9);
+        });
+
+        it('a cut that looks around and finds nothing says so too, and joins straight across', () => {
+          enableRoads();
+          osmWay(1, [[0, 0], [300, 0]], ROAD);   // it goes on for 185 m past the cut
+          const result = withEndJoins(feature('a', [[0, 8], [100, 8], [200, 108]], ROAD));
+          assert.deepEqual(result.runs.map(r => r.status), ['matched', 'unmatched']);
+          assert.isDefined(result.runs[1].startJoin);
+          assert.isUndefined(result.runs[1].startJoin.nodeID);
+          assert.lengthOf(result.joinSearches, 1);
         });
 
         it('a run reaches to the cut, and what\'s past its join is left out when it\'s accepted', () => {

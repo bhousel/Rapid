@@ -252,8 +252,8 @@ Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`)
   crossings, 23 of 1,283 lines.
 - **Leaving out tiny features is on by default** (Bryan, Dec 3 2026: in a demo that day, ODOT's
   sidewalk segments of a few centimeters kept coming up). Lines under 20 cm and areas under 400 cm²
-  are flaws in the data, not things to map. The limits stay low, for the same reason that conflation
-  keeps stubs (see "Except for stubs" in `conflation-system.md`): some short edges are real, like a
+  are flaws in the data, not things to map. The limits stay low (see "Very short
+  lines get the same test" in `conflation-system.md`): some short edges are real, like a
   connector to a curb ramp that carries the ramp's tags. In the ODOT sidewalks 581 of 16,451 lines
   are under 20 cm (394 under 10 cm, 1,441 under 1 m); in the crossings, 4 of 1,283. The numbers may
   change.
