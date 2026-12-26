@@ -1,4 +1,6 @@
-import { Extent, projWgs84ToWorld, vecSubtract } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { projWgs84ToWorld } from '../geo/proj.ts';
+import { vecSubtract } from '../geo/vector.ts';
 
 import { actionCopyEntities } from '../actions/copy_entities.ts';
 import { actionMove } from '../actions/move.ts';

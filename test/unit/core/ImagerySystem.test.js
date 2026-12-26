@@ -27,10 +27,10 @@ describe('ImagerySystem', () => {
 
   function setViewport(loc2, z2) {
     const center = context.viewport.center();
-    const world = Rapid.sdk.projWgs84ToWorld(loc2);
+    const world = Rapid.projWgs84ToWorld(loc2);
     const k2 = 2 ** z2;
-    const x2 = -((world[0] - Rapid.sdk.WORLD_HALF) * k2 / Rapid.sdk.WORLD_SCALE) + center[0];
-    const y2 = -((world[1] - Rapid.sdk.WORLD_HALF) * k2 / Rapid.sdk.WORLD_SCALE) + center[1];
+    const x2 = -((world[0] - Rapid.WORLD_HALF) * k2 / Rapid.WORLD_SCALE) + center[0];
+    const y2 = -((world[1] - Rapid.WORLD_HALF) * k2 / Rapid.WORLD_SCALE) + center[1];
 
     context.viewport.transform.props = { x: x2, y: y2, z: z2 };
   }
@@ -790,7 +790,7 @@ describe('ImagerySystem', () => {
         return hashChange(urlParams);
       }
       const overlayIDs = () => _imagery.overlayLayerSources().map(source => source.id);
-      const offsetMeters = () => Rapid.sdk.geoOffsetToMeters(_imagery.offset).map(n => +n.toFixed(2));
+      const offsetMeters = () => Rapid.geoOffsetToMeters(_imagery.offset).map(n => +n.toFixed(2));
 
       beforeAll(() => {
         origProps = structuredClone(context.viewport.transform.props);

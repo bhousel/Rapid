@@ -1,6 +1,6 @@
 import { actionDeleteNode } from './delete_node.ts';
 import { actionDeleteWay } from './delete_way.ts';
-import { utilArrayUniq } from '@rapid-sdk/util';
+import { utilArrayUniq } from '../util/array.ts';
 
 import type { Action } from './types.ts';
 import type { EntityType } from '../data/types.ts';

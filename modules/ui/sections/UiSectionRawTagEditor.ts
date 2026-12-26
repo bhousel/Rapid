@@ -1,12 +1,13 @@
 import { select } from 'd3-selection';
-import { utilArrayDifference, utilArrayIdentical, utilTagDiff } from '@rapid-sdk/util';
+import { utilArrayDifference, utilArrayIdentical } from '../../util/array.ts';
+import { utilTagDiff } from '../../util/osm.ts';
 import { uiIcon } from '../icon.ts';
 import { UiCombobox } from '../UiCombobox.ts';
 import { AbstractUiSection } from './AbstractUiSection.ts';
 import { UiTagReference } from '../UiTagReference.ts';
 import { utilGetSetValue, utilNoAuto } from '../../util/index.ts';
 
-import type { TagDiff } from '@rapid-sdk/util';
+import type { TagDiff } from '../../util/types.ts';
 import type { Category } from '../../lib/Category.ts';
 import type { Context } from '../../Context.ts';
 import type { OsmTags } from '../../data/types.ts';

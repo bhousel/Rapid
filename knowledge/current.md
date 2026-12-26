@@ -88,7 +88,7 @@ what's left is under "Weak hardware: what's left" and "Pixi rendering follow-ups
 
 ## Dependencies, still to do (from the Nov checkups)
 - **`bunfig.toml`'s `minimumReleaseAgeExcludes`**: country-coder, location-conflation and
-  name-suggestion-index are past the 3-day window and can come off the list; check `@rapid-sdk` too.
+  name-suggestion-index are past the 3-day window and can come off the list.
 - **Road fields that are `directionalCombo`** in tagging schema 6.19 (`sidewalk`, `cycleway`,
   parking) are dropped, on purpose (`decisions/tooling.md`, "id-tagging-schema at the minimum").
 - **Hold:** cldr 49 (drops 109 locales' native names in `languages.json`).

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   DEG2RAD, HALF_PI, WORLD_HALF, WORLD_SCALE, WORLD_SIZE,
   Extent, Transform, Viewport
-} from '../src/index.ts';
+} from '../../../modules/geo/index.ts';
 
 
 describe('math/viewport', () => {

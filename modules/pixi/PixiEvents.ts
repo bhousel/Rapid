@@ -1,12 +1,12 @@
 import * as PIXI from 'pixi.js';
 import { EventEmitter } from 'tseep/lib/ee-safe';
-import { vecRotate } from '@rapid-sdk/math';
 import { utilDetect } from '../util/detect.ts';
+import { vecRotate } from '../geo/vector.ts';
 
 import type { AbstractPixiFeature } from './AbstractPixiFeature.ts';
 import type { Context } from '../Context.ts';
 import type { GraphicsSystem } from '../core/GraphicsSystem.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /** Supported gesture types that we will watch for */

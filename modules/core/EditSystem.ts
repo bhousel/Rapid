@@ -1,12 +1,14 @@
 import { AbstractSystem } from './AbstractSystem.ts';
 import { Difference, Edit, Graph, SessionDifference } from '../lib/index.ts';
 import { easeLinear } from 'd3-ease';
-import { Extent, geoScaleToZoom, projWgs84ToWorld } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { geoScaleToZoom } from '../geo/geo.ts';
 import { isStableDataID } from '../data/dataID.ts';
 import { OsmEntity, createOsmEntity } from '../data/index.ts';
+import { projWgs84ToWorld } from '../geo/proj.ts';
 import { select } from 'd3-selection';
 import { UiLoading } from '../ui/UiLoading.ts';
-import { utilObjectOmit } from '@rapid-sdk/util';
+import { utilObjectOmit } from '../util/object.ts';
 
 import type { Context } from '../Context.ts';
 import type { Action } from '../actions/types.ts';
@@ -16,7 +18,7 @@ import type { EditProps, EditSources, LegacyEditSelection } from '../lib/Edit.ts
 import type { OsmEntityProps, OsmNode, OsmTags, OsmWay, Segment } from '../data/types.ts';
 import type { ParsedElement } from '../data/parsers/types.ts';
 import type { SpatialItem } from './SpatialSystem.ts';
-import type { Tile, TransformProps, Vec2 } from '@rapid-sdk/math';
+import type { Tile, TransformProps, Vec2 } from '../geo/types.ts';
 
 
 /** How often (ms) the active tab refreshes its session's liveness heartbeat while open. */

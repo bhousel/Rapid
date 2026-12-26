@@ -5,8 +5,8 @@ import { utilFetchResponse } from '../util/fetch_response.ts';
 import { VectorTileService } from './VectorTileService.ts';
 
 import type { Context } from '../Context.ts';
+import type { Extent } from '../geo/Extent.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
-import type { Extent } from '@rapid-sdk/math';
 import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
 import type { VTSource } from './VectorTileService.ts';
 

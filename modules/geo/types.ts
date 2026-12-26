@@ -1,5 +1,5 @@
 /**
- * 💭 Common type signatures for the math package
+ * 💭 Common type signatures for the geo math
  * @module
  */
 

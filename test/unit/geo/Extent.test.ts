@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { Extent, type Vec2 } from '../src/index.ts';
+import { Extent, type Vec2 } from '../../../modules/geo/index.ts';
 
 
 describe('math/extent', () => {

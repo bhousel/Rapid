@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import * as util from '../src/index.ts';
+import * as util from '../../../modules/util/index.ts';
 
 
 describe('utilCleanTags', () => {

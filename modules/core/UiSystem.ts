@@ -2,7 +2,7 @@ import { AbstractSystem } from './AbstractSystem.ts';
 import { FetchTimeoutError } from '../util/fetch_response.ts';
 import { select } from 'd3-selection';
 import { utilDetect } from '../util/detect.ts';
-import { vecAdd } from '@rapid-sdk/math';
+import { vecAdd } from '../geo/vector.ts';
 import {
   UiApiStatus, UiDefs, UiEditMenu, UiFlash, UiFullscreen, UiIntro,
   UiLoading, UiMapFooter, UiMapToolbar, UiMapRouletteMenu, UiOvermap,
@@ -18,7 +18,7 @@ import type { UiMinimap } from '../ui/UiMinimap.ts';
 import type { UiModal } from '../ui/UiModal.ts';
 import type { UiPhotoViewer } from '../ui/UiPhotoViewer.ts';
 import type { UiSpector } from '../ui/UiSpector.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /** The data properties of a DOMRect (without methods like toJSON) */

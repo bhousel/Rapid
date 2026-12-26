@@ -6,7 +6,10 @@ import { PixiFeatureLine } from './PixiFeatureLine.ts';
 import { PixiFeaturePoint } from './PixiFeaturePoint.ts';
 import { PixiFeaturePolygon } from './PixiFeaturePolygon.ts';
 import { extentMinus, featureOrder } from './helpers.ts';
-import { Extent, projWorldToWgs84, vecAngle, vecLength, vecInterp, WORLD_ZOOM } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { vecAngle, vecLength, vecInterp } from '../geo/vector.ts';
+import { WORLD_ZOOM } from '../geo/constants.ts';
 import { type OneOrMore, utilIterable } from '../util/iterable.ts';
 
 import type { AbstractPixiFeature } from './AbstractPixiFeature.ts';
@@ -19,7 +22,8 @@ import type { PixiLayerMapUI } from './PixiLayerMapUI.ts';
 import type { PixiScene } from './PixiScene.ts';
 import type { Preset } from '../lib/Preset.ts';
 import type { RenderFrame } from './RenderFrame.ts';
-import type { Vec2, Viewport } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
+import type { Viewport } from '../geo/Viewport.ts';
 
 
 /** Minimum zoom level where OSM data is rendered */

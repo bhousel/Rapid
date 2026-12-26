@@ -1,6 +1,7 @@
 import { osmJoinWays } from '../lib/multipolygon.ts';
 import { OsmWay } from '../data/OsmWay.ts';
-import { utilArrayGroupBy, utilObjectOmit } from '@rapid-sdk/util';
+import { utilArrayGroupBy } from '../util/array.ts';
+import { utilObjectOmit } from '../util/object.ts';
 
 import type { Action } from './types.ts';
 import type { Graph } from '../lib/Graph.ts';

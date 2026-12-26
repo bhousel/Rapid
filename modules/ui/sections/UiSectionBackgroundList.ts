@@ -1,6 +1,7 @@
 import { select } from 'd3-selection';
 import { easeCubicInOut } from 'd3-ease';
-import { geoSphericalDistance, numWrap } from '@rapid-sdk/math';
+import { geoSphericalDistance } from '../../geo/geo.ts';
+import { numWrap } from '../../geo/number.ts';
 
 import { AbstractUiSection } from './AbstractUiSection.ts';
 import { ImagerySource } from '../../lib/ImagerySource.ts';
@@ -12,7 +13,7 @@ import { utilCmd } from '../../util/cmd.ts';
 import type { Context } from '../../Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { ImagerySourceCustom } from '../../lib/ImagerySource.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../../geo/types.ts';
 
 
 /**

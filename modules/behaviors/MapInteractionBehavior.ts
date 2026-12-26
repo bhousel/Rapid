@@ -1,5 +1,7 @@
 import { AbstractBehavior } from './AbstractBehavior.ts';
-import { DEG2RAD, numClamp, vecLength, vecSubtract } from '@rapid-sdk/math';
+import { DEG2RAD } from '../geo/constants.ts';
+import { numClamp } from '../geo/number.ts';
+import { vecLength, vecSubtract } from '../geo/vector.ts';
 import { OsmNode } from '../data/OsmNode.ts';
 import { osmEntityID } from '../data/dataID.ts';
 
@@ -7,7 +9,7 @@ import type { Context } from '../Context.ts';
 import type { EventData } from './AbstractBehavior.ts';
 import type { FederatedPointerEvent } from 'pixi.js';
 import type { NormalizedWheelEvent } from '../pixi/PixiEvents.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 const NEAR_TOLERANCE = 1;

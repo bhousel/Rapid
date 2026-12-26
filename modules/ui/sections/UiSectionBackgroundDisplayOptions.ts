@@ -1,5 +1,5 @@
-import { numClamp } from '@rapid-sdk/math';
 import { AbstractUiSection } from './AbstractUiSection.ts';
+import { numClamp } from '../../geo/number.ts';
 import { uiIcon } from '../icon.ts';
 
 import type { Context } from '../../Context.ts';

@@ -1,12 +1,13 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { MarkerData } from '../data/MarkerData.ts';
+import { Tiler } from '../geo/Tiler.ts';
 import { utilEscapeHTML } from '../util/sanitize.ts';
-import { Tiler } from '@rapid-sdk/math';
-import { utilQsString } from '@rapid-sdk/util';
+import { utilQsString } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
+import type { Extent } from '../geo/Extent.ts';
 import type { MarkerProps } from '../data/MarkerData.ts';
-import type { Extent, Tile } from '@rapid-sdk/math';
+import type { Tile } from '../geo/types.ts';
 
 
 /** Properties for KeepRight issue markers */

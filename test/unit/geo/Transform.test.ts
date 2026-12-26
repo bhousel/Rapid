@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { ANGLE_EPSILON, HALF_PI, TAU, Transform } from '../src/index.ts';
+import { ANGLE_EPSILON, HALF_PI, TAU, Transform } from '../../../modules/geo/index.ts';
 
 
 describe('math/Transform', () => {

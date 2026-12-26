@@ -2,14 +2,15 @@ import * as PIXI from 'pixi.js';
 import { AbstractPixiFeature } from './AbstractPixiFeature.ts';
 import { PointBatchMesh } from './lib/PointBatchMesh.ts';
 import { glowColor } from './helpers.ts';
-import { WORLD_ZOOM } from '@rapid-sdk/math';
+import { WORLD_ZOOM } from '../geo/constants.ts';
 
 import type { AbstractPixiLayer } from './AbstractPixiLayer.ts';
 import type { BatchMeshItem } from './lib/BatchMesh.ts';
 import type { LayerBatches } from './lib/LayerBatches.ts';
 import type { PixiFeatureProps } from './AbstractPixiFeature.ts';
 import type { PointBatchMeshItem, PointBatchMeshQuad } from './lib/PointBatchMesh.ts';
-import type { Vec2, Viewport } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
+import type { Viewport } from '../geo/Viewport.ts';
 
 // How many points make the circle of a halo
 const HALO_CIRCLE_POINTS = 20;

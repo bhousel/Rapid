@@ -1,6 +1,7 @@
 import { AbstractData, AbstractDataProps } from './AbstractData.ts';
 import { Geometry } from '../lib/Geometry.ts';
-import { utilArrayUnion, utilUnicodeCharsTruncated } from '@rapid-sdk/util';
+import { utilArrayUnion } from '../util/array.ts';
+import { utilUnicodeCharsTruncated } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
 import type { GeoJSONObject } from '../lib/types.ts';

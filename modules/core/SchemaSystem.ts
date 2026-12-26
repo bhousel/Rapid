@@ -1,7 +1,7 @@
 import { AbstractSystem } from './AbstractSystem.ts';
 import { Category, Field, Preset, Ruleset, Variable } from '../lib/index.ts';
 import MiniSearch from 'minisearch';
-import { utilArrayUniq } from '@rapid-sdk/util';
+import { utilArrayUniq } from '../util/array.ts';
 import { utilCDNPath, utilDependencyVersion } from '../util/dependencies.ts';
 import { utilIterable } from '../util/iterable.ts';
 import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
@@ -16,7 +16,7 @@ import type { OsmEntity, OsmNode, OsmTags, TagKeyValueLookup } from '../data/typ
 import type { PresetProps } from '../lib/Preset.ts';
 import type { RulesetProps } from '../lib/Ruleset.ts';
 import type { VariableProps, VariableValue } from '../lib/Variable.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 const VERBOSE = true;        // warn about 'id-tagging-schema' features we don't support currently

@@ -24,7 +24,8 @@ import { PixiLayerGeoScribble } from './PixiLayerGeoScribble.ts';
 import { BatchShaders } from './lib/BatchShaders.ts';
 import { LabelSpace } from './lib/LabelSpace.ts';
 import { featureOrder } from './helpers.ts';
-import { Extent, WORLD_ZOOM } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { WORLD_ZOOM } from '../geo/constants.ts';
 import { utilIterable, type OneOrMore } from '../util/iterable.ts';
 
 import type { AbstractMode } from '../modes/AbstractMode.ts';
@@ -34,7 +35,8 @@ import type { Context } from '../Context.ts';
 import type { GraphicsSystem } from '../core/GraphicsSystem.ts';
 import type { RenderFrame } from './RenderFrame.ts';
 import type { SpatialChange } from '../core/SpatialSystem.ts';
-import type { Vec2, Viewport } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
+import type { Viewport } from '../geo/Viewport.ts';
 
 /** Returned by `getClasses()` for data that has no classes */
 const EMPTY_CLASSES: ReadonlySet<ClassID> = new Set<ClassID>();

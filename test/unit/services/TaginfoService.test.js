@@ -6,7 +6,7 @@ import * as Rapid from '../../../modules/headless.js';
 
 
 function parseQueryString(url) {
-  return Rapid.sdk.utilStringQs(url.substring(url.indexOf('?')));
+  return Rapid.utilStringQs(url.substring(url.indexOf('?')));
 }
 
 

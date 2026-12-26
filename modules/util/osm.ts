@@ -1,6 +1,7 @@
 import { utilArrayUnion } from './array.ts';
 
-import type { Nullable, OsmEntityLike, OsmGraphLike, OsmTags, TagDiff } from './types.ts';
+import type { OsmEntityLike, OsmGraphLike, TagDiff } from './types.ts';
+import type { OsmTags } from '../data/types.ts';
 
 
 /**

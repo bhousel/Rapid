@@ -1,12 +1,13 @@
 import { AbstractMode } from './AbstractMode.ts';
 import { actionRotate } from '../actions/rotate.ts';
-import { DEG2RAD, vecAdd, vecScale, vecSubtract } from '@rapid-sdk/math';
+import { DEG2RAD } from '../geo/constants.ts';
 import { osmEntityID } from '../data/dataID.ts';
+import { vecAdd, vecScale, vecSubtract } from '../geo/vector.ts';
 
 import type { Context } from '../Context.ts';
 import type { EditLabel } from '../lib/Edit.ts';
 import type { OsmNode } from '../data/types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /** Options for entering `RotateMode` */

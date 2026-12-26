@@ -1,9 +1,9 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
-import { Extent } from '@rapid-sdk/math';
-import { utilQsString } from '@rapid-sdk/util';
+import { Extent } from '../geo/Extent.ts';
+import { utilQsString } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 /** Errback-style callback for Nominatim results */
 type NominatimCallback = (err: Error | null, result?: any) => void;

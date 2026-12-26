@@ -4,6 +4,10 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## December 2026
 
+- **`@rapid-sdk` is back in this repo** (Dec 26) — `math` in `modules/geo` and `util` in `modules/util`,
+  with their tests and their history since 2019. Rapid was their only known user, and a separate repo
+  cost a release for each change. `Rapid.sdk` is gone: its names are on `Rapid` (`Rapid.Extent`). It came with
+  a fix that Rapid didn't have yet: `geomLineIntersection` missed a segment that starts on the other one.
 - **Fotoshi** (PR #16 by cbeddow, merged Dec 26) — a layer of photographed places, with a photo viewer
   and reading text from a photo. It writes no tags, and does nothing until the layer is turned on.
   Merged as it was: its place markers, styling and code will likely change if its places move to the

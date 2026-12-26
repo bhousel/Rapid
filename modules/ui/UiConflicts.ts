@@ -1,6 +1,7 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { select } from 'd3-selection';
-import { Extent, numWrap } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { numWrap } from '../geo/number.ts';
 import { JXON } from '../util/jxon.ts';
 import { OsmChangeset } from '../data/OsmChangeset.ts';
 import { uiIcon } from './icon.ts';

@@ -1,5 +1,5 @@
-import { geoSphericalDistance } from '@rapid-sdk/math';
-import { utilTagText } from '@rapid-sdk/util';
+import { geoSphericalDistance } from '../geo/geo.ts';
+import { utilTagText } from '../util/osm.ts';
 import deepEqual from 'fast-deep-equal';
 
 import { actionAddVertex } from '../actions/add_vertex.ts';

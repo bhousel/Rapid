@@ -1,9 +1,10 @@
-import { geomPolygonContainsPolygon } from '@rapid-sdk/math';
+import { geomPolygonContainsPolygon } from '../geo/geom.ts';
 
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 import { OsmRelation } from '../data/OsmRelation.ts';
 import { osmJoinWays } from '../lib/multipolygon.ts';
-import { utilArrayGroupBy, utilArrayIntersection, utilObjectOmit } from '@rapid-sdk/util';
+import { utilArrayGroupBy, utilArrayIntersection } from '../util/array.ts';
+import { utilObjectOmit } from '../util/object.ts';
 
 import type { Action } from './types.ts';
 import type { Graph } from '../lib/Graph.ts';

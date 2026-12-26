@@ -1,14 +1,14 @@
 import { actionDeleteRelation } from './delete_relation.ts';
 import { actionDeleteWay } from './delete_way.ts';
-import { geomPathIntersections } from '@rapid-sdk/math';
+import { geomPathIntersections } from '../geo/geom.ts';
 import { Graph } from '../lib/Graph.ts';
 import { osmJoinWays } from '../lib/multipolygon.ts';
-import { utilArrayGroupBy, utilArrayIdentical, utilArrayIntersection } from '@rapid-sdk/util';
+import { utilArrayGroupBy, utilArrayIdentical, utilArrayIntersection } from '../util/array.ts';
 
 import type { Action } from './types.ts';
 import type { EntityType, OsmNode, OsmRelation, OsmTags, OsmWay } from '../data/types.ts';
 import type { JoinedWaysResult } from '../lib/multipolygon.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /**

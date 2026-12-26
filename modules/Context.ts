@@ -1,7 +1,7 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { select } from 'd3-selection';
-import { Viewport } from '@rapid-sdk/math';
-import { utilUnicodeCharsTruncated } from '@rapid-sdk/util';
+import { utilUnicodeCharsTruncated } from './util/string.ts';
+import { Viewport } from './geo/Viewport.ts';
 
 import { behaviors } from './behaviors/index.ts';
 import { Graph } from './lib/Graph.ts';
@@ -16,7 +16,7 @@ import type { D3Selection } from 'd3-selection';
 import type { Modes } from './modes/types.ts';
 import type { Services } from './services/types.ts';
 import type { Systems } from './core/types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from './geo/types.ts';
 import { utilIterable, type OneOrMore } from './util/iterable.ts';
 
 const MINZOOM = 15;

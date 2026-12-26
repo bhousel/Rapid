@@ -6,7 +6,7 @@ import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { PixiScene } from './PixiScene.ts';
 import type { RenderFrame } from './RenderFrame.ts';
 import type { StyleProps } from '../lib/Style.ts';
-import type { Viewport } from '@rapid-sdk/math';
+import type { Viewport } from '../geo/Viewport.ts';
 
 const MINZOOM = 4;
 

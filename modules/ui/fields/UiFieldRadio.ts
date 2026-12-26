@@ -1,5 +1,5 @@
 import { select, selection } from 'd3-selection';
-import { utilArrayUnion } from '@rapid-sdk/util';
+import { utilArrayUnion } from '../../util/array.ts';
 import { AbstractUiField } from './AbstractUiField.ts';
 import { createUiField } from './index.ts';
 

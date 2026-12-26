@@ -3,7 +3,7 @@ import { UiModal } from './UiModal.ts';
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { SessionRecord } from '../core/EditSystem.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /**

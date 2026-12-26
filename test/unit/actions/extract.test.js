@@ -269,7 +269,7 @@ describe('actionExtract', () => {
     const extractedNodeID = action.getExtractedNodeID();
     const extractedNode = result.hasEntity(extractedNodeID);
     assert.instanceOf(extractedNode, Rapid.OsmNode);
-    assert.isTrue(Rapid.sdk.vecEqual(extractedNode.loc, [0, 0], 1e-6));
+    assert.isTrue(Rapid.vecEqual(extractedNode.loc, [0, 0], 1e-6));
   });
 
 });

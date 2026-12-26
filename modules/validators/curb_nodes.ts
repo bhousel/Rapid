@@ -1,5 +1,5 @@
 import { actionAddMidpoint, actionChangeTags, actionSplit} from '../actions/index.ts';
-import { geoLatToMeters, geoLonToMeters, geoMetersToLat, geoMetersToLon, geoSphericalDistance } from '@rapid-sdk/math';
+import { geoLatToMeters, geoLonToMeters, geoMetersToLat, geoMetersToLon, geoSphericalDistance } from '../geo/geo.ts';
 import { OsmNode } from '../data/OsmNode.ts';
 import { ValidationIssue } from '../lib/ValidationIssue.ts';
 import { ValidationFix } from '../lib/ValidationFix.ts';

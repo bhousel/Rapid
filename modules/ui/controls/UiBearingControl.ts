@@ -1,5 +1,5 @@
 import { selection } from 'd3-selection';
-import { vecRotate } from '@rapid-sdk/math';
+import { vecRotate } from '../../geo/vector.ts';
 
 import { uiIcon } from '../icon.ts';
 import { UiTooltip } from '../UiTooltip.ts';

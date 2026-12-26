@@ -1,5 +1,5 @@
 import { select } from 'd3-selection';
-import { utilArrayIdentical } from '@rapid-sdk/util';
+import { utilArrayIdentical } from '../../util/array.ts';
 import { uiIcon } from '../icon.ts';
 import { AbstractUiSection } from './AbstractUiSection.ts';
 import { utilHighlightEntities } from '../../util/util.ts';

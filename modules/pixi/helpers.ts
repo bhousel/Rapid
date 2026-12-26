@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
+import { Extent } from '../geo/Extent.ts';
 import { geomStrokeMesh } from '../geo/index.ts';
-import { Extent } from '@rapid-sdk/math';
 import { GlowFilter } from 'pixi-filters';
 import { LineMesh } from './lib/LineMesh.ts';
 

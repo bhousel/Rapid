@@ -1,7 +1,7 @@
-import {
-  Extent, geoMetersToLat, geoMetersToLon, geoSphericalDistance, geoSphericalClosestPoint,
-  projWorldToWgs84, vecAngle, vecEqual, vecLength, vecProject
-} from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { geoMetersToLat, geoMetersToLon, geoSphericalDistance, geoSphericalClosestPoint } from '../geo/geo.ts';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { vecAngle, vecEqual, vecLength, vecProject } from '../geo/vector.ts';
 
 import { actionAddMidpoint } from '../actions/add_midpoint.ts';
 import { actionChangeTags } from '../actions/change_tags.ts';
@@ -19,7 +19,7 @@ import type { EndJoinQuery } from '../lib/end_join.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmEntity, OsmNode, OsmWay } from '../data/types.ts';
 import type { ValidatorFunction, ValidatorResult } from './types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 interface ConnectionInfo {
   /** The way to extend */

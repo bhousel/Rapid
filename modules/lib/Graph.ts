@@ -5,7 +5,7 @@ import { vectorDiff, vectorEmpty, vectorForEach, vectorGet, vectorSet } from './
 
 import type { Context } from '../Context.ts';
 import type { DifferenceChange } from './Difference.ts';
-import type { Extent } from '@rapid-sdk/math';
+import type { Extent } from '../geo/Extent.ts';
 import type { GeometryPart } from './GeometryPart.ts';
 import type { Iterable, OneOrMore } from '../util/iterable.ts';
 import type { OsmEntity, OsmNode, OsmRelation, OsmWay } from '../data/types.ts';

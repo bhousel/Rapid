@@ -1,4 +1,4 @@
-import { utilArrayIdentical } from '@rapid-sdk/util';
+import { utilArrayIdentical } from '../util/array.ts';
 
 import { actionChangePreset } from '../actions/change_preset.ts';
 import { KeyOperationBehavior } from '../behaviors/KeyOperationBehavior.ts';

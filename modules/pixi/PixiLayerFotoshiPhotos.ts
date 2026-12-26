@@ -6,7 +6,8 @@ import { fotoshiPreset } from '../fotoshi/presets.ts';
 import { fotoshiSubjectIsSelected, fotoshiSubjectStyle } from './fotoshi_style.ts';
 import { MarkerData } from '../data/MarkerData.ts';
 
-import type { Extent, Viewport } from '@rapid-sdk/math';
+import type { Extent } from '../geo/Extent.ts';
+import type { Viewport } from '../geo/Viewport.ts';
 import type { MatchedStyle } from '../core/StyleSystem.ts';
 import type { PixiScene } from './PixiScene.ts';
 import type { RenderFrame } from './RenderFrame.ts';

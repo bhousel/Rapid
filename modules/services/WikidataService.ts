@@ -1,5 +1,5 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
-import { utilQsString } from '@rapid-sdk/util';
+import { utilQsString } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
 

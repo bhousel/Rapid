@@ -1,5 +1,6 @@
-import { utilHashcode, utilTagDiff } from '@rapid-sdk/util';
 import deepEqual from 'fast-deep-equal';
+import { utilHashcode } from '../util/string.ts';
+import { utilTagDiff } from '../util/osm.ts';
 
 import { actionChangePreset } from '../actions/change_preset.ts';
 import { actionChangeTags } from '../actions/change_tags.ts';
@@ -12,7 +13,7 @@ import type { D3Selection } from 'd3-selection';
 import type { EditLabel } from '../lib/Edit.ts';
 import type { NsiUpgradeResult } from '../services/NsiService.ts';
 import type { OsmEntity, OsmNode, OsmTags } from '../data/types.ts';
-import type { TagDiff } from '@rapid-sdk/util';
+import type { TagDiff } from '../util/types.ts';
 import type { ValidatorFunction, ValidatorResult } from './types.ts';
 
 

@@ -3,7 +3,7 @@ import { AbstractPixiFeature } from './AbstractPixiFeature.ts';
 
 import type { PixiFeatureProps } from './AbstractPixiFeature.ts';
 import type { PixiLayerLabels } from './PixiLayerLabels.ts';
-import type { Viewport } from '@rapid-sdk/math';
+import type { Viewport } from '../geo/Viewport.ts';
 
 
 /** Properties for a text label (placed on a point feature). */

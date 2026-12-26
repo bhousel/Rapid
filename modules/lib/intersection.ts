@@ -1,9 +1,11 @@
 import { actionDeleteRelation } from '../actions/delete_relation.ts';
 import { actionReverse } from '../actions/reverse.ts';
 import { actionSplit } from '../actions/split.ts';
+import { geoSphericalDistance } from '../geo/geo.ts';
 import { Graph } from './Graph.ts';
-import { RAD2DEG, geoSphericalDistance, vecAngle } from '@rapid-sdk/math';
-import { utilArrayDifference, utilArrayUniq } from '@rapid-sdk/util';
+import { RAD2DEG } from '../geo/constants.ts';
+import { utilArrayDifference, utilArrayUniq } from '../util/array.ts';
+import { vecAngle } from '../geo/vector.ts';
 
 import type { Context } from '../Context.ts';
 import type { OsmEntity, OsmNode, OsmRelation, OsmWay } from '../data/types.ts';

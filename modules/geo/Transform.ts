@@ -20,13 +20,13 @@ export class Transform {
   public y = 0;
   public z = 1;
   public r = 0;
-  private _v = 1;
+  protected _v = 1;
 
 
   /** Constructs a new Transform
    * @param other
    */
-  constructor(other?: Partial<TransformProps>) {
+  public constructor(other?: Partial<TransformProps>) {
     if (other) {
       this.props = other;
     }
@@ -35,50 +35,50 @@ export class Transform {
 
   /** version
    */
-  get v(): number {
+  public get v(): number {
     return this._v;
   }
-  set v(val: number) {
+  public set v(val: number) {
     this._v = val;
   }
 
 
   /** translation factor
    */
-  get translation(): Vec2 {
+  public get translation(): Vec2 {
     return [this.x, this.y];
   }
-  set translation(val: Vec2) {
+  public set translation(val: Vec2) {
     this.props = { x: val[0], y: val[1] };
   }
 
 
   /** zoom factor
    */
-  get zoom(): number {
+  public get zoom(): number {
     return this.z;
   }
-  set zoom(val: number) {
+  public set zoom(val: number) {
     this.props = { z: val };
   }
 
 
   /** rotation factor
    */
-  get rotation(): number {
+  public get rotation(): number {
     return this.r;
   }
-  set rotation(val: number) {
+  public set rotation(val: number) {
     this.props = { r: val };
   }
 
 
   /**
    */
-  get props(): Required<TransformProps> {
+  public get props(): Required<TransformProps> {
     return { x: this.x, y: this.y, z: this.z, r: this.r };
   }
-  set props(val: Partial<TransformProps>) {
+  public set props(val: Partial<TransformProps>) {
     let changed = false;
 
     if (val.x !== undefined && val.x !== null) {

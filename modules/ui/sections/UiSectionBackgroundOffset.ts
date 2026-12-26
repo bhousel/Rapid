@@ -1,11 +1,11 @@
 import { select } from 'd3-selection';
-import { geoMetersToOffset, geoOffsetToMeters } from '@rapid-sdk/math';
+import { geoMetersToOffset, geoOffsetToMeters } from '../../geo/geo.ts';
 import { AbstractUiSection } from './AbstractUiSection.ts';
 import { uiIcon } from '../icon.ts';
 
 import type { Context } from '../../Context.ts';
 import type { D3Selection } from 'd3-selection';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../../geo/types.ts';
 
 
 const DIRECTIONS: [string, Vec2][] = [

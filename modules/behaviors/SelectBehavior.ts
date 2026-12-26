@@ -3,14 +3,15 @@ import { MapInteractionBehavior } from './MapInteractionBehavior.ts';
 import { GeoJSONData, MarkerData, OsmEntity, OsmNode, OsmWay } from '../data/index.ts';
 import type { FotoshiPlaceProps } from '../services/FotoshiService.ts';
 import { actionAddMidpoint } from '../actions/add_midpoint.ts';
-import { projWorldToWgs84, vecLength, vecProject } from '@rapid-sdk/math';
+import { projWorldToWgs84 } from '../geo/proj.ts';
 import { utilDetect } from '../util/detect.ts';
+import { vecLength, vecProject } from '../geo/vector.ts';
 
 import type { Context } from '../Context.ts';
 import type { EventData } from './AbstractBehavior.ts';
 import type { FederatedPointerEvent } from 'pixi.js';
 import type { Midpoint } from '../actions/add_midpoint.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 const NEAR_TOLERANCE = 4;
 const FAR_TOLERANCE = 12;

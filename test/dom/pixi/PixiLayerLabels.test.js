@@ -375,7 +375,7 @@ describe('PixiLayerLabels', () => {
 
   // Labels are placed over several frames: each frame takes what it has time for from the queue.
   describe('_placeQueued', () => {
-    const viewBox = new Rapid.sdk.Extent([0, 0], [100, 100]);
+    const viewBox = new Rapid.Extent([0, 0], [100, 100]);
 
     // 30 points in view and 30 outside it, all ready for a label, queued with the outside ones first
     function queuePoints() {
@@ -387,7 +387,7 @@ describe('PixiLayerLabels', () => {
           point.label = 'Cafe';
           point.visible = true;
           point.dirty = false;
-          point.geometry = { world: { extent: new Rapid.sdk.Extent(at, at) } };
+          point.geometry = { world: { extent: new Rapid.Extent(at, at) } };
           point.container.position = { y: i };
           layer.scene.features.set(point.id, point);
           layer._queue.add(point.id);

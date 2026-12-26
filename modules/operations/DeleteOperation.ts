@@ -1,16 +1,17 @@
-import { geoSphericalDistance } from '@rapid-sdk/math';
-import { utilGetAllNodes } from '@rapid-sdk/util';
+import { geoSphericalDistance } from '../geo/geo.ts';
+import { utilGetAllNodes } from '../util/osm.ts';
 
 import { actionDeleteMultiple } from '../actions/delete_multiple.ts';
 import { KeyOperationBehavior } from '../behaviors/KeyOperationBehavior.ts';
 import { AbstractOperation } from './AbstractOperation.ts';
 import { utilCmd, utilTotalExtent } from '../util/index.ts';
 
-import type { Extent, Vec2 } from '@rapid-sdk/math';
 import type { Action } from '../actions/types.ts';
 import type { Context } from '../Context.ts';
 import type { EditLabel } from '../lib/Edit.ts';
+import type { Extent } from '../geo/Extent.ts';
 import type { OsmEntity, OsmNode, OsmWay } from '../data/types.ts';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /**

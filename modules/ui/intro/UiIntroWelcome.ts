@@ -1,5 +1,5 @@
-import { Extent } from '@rapid-sdk/math';
 import { AbstractIntroChapter } from './AbstractIntroChapter.ts';
+import { Extent } from '../../geo/Extent.ts';
 import { helpHtml } from './helper.ts';
 
 import type { Context } from '../../Context.ts';

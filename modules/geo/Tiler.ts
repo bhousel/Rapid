@@ -16,10 +16,10 @@ import type * as GeoJSON from 'geojson';
 
 
 export class Tiler {
-  private _tileSize = 256;
-  private _zoomRange: Vec2 = [MIN_Z, MAX_Z];
-  private _margin = 0;
-  private _skipNullIsland = false;
+  protected _tileSize = 256;
+  protected _zoomRange: Vec2 = [MIN_Z, MAX_Z];
+  protected _margin = 0;
+  protected _skipNullIsland = false;
 
   /** Constructs a new Tiler
    * @remarks By default, the tiler uses a 256px tilesize, a zoomRange of 0-24,
@@ -28,7 +28,7 @@ export class Tiler {
    * @example
    * const t = new Tiler();
    */
-  constructor() {}
+  public constructor() {}
 
 
   /** Returns a TileResult object which contains details about all the tiles covering the given viewport
@@ -98,7 +98,7 @@ export class Tiler {
    * const result = t2.getTiles(v2);
    * ```
    */
-  getTiles(viewport: Viewport): TileResult {
+  public getTiles(viewport: Viewport): TileResult {
 
     // The map may be rotated, but the tiles will need to align to north-up,
     // so the region we are tiling is the [E, F, G, H] one.
@@ -258,7 +258,7 @@ export class Tiler {
    * const result = t.getTiles(v);
    * const gj = t.getGeoJSON(result);    // returns a GeoJSON FeatureCollection
    */
-  getGeoJSON(tileResult: TileResult): GeoJSON.FeatureCollection {
+  public getGeoJSON(tileResult: TileResult): GeoJSON.FeatureCollection {
     const features = tileResult.tiles.map((tile) => {
       return {
         type: 'Feature',
@@ -288,9 +288,9 @@ export class Tiler {
    * const t = new Tiler().tileSize(512);   // sets tile size
    * t.tileSize();   // gets tile size - returns 512
    */
-  tileSize(): number;
-  tileSize(val: number): this;
-  tileSize(val?: number): number | this {
+  public tileSize(): number;
+  public tileSize(val: number): this;
+  public tileSize(val?: number): number | this {
     if (val === undefined) return this._tileSize;
     this._tileSize = val;
     return this;
@@ -306,9 +306,9 @@ export class Tiler {
    * const t = new Tiler().zoomRange(10, 20);   // sets min/max zoom range
    * t.zoomRange();   // gets min/max zoom range - returns [10, 20]
    */
-  zoomRange(): Vec2;
-  zoomRange(min: number, max?: number): this;
-  zoomRange(min?: number, max?: number): Vec2 | this {
+  public zoomRange(): Vec2;
+  public zoomRange(min: number, max?: number): this;
+  public zoomRange(min?: number, max?: number): Vec2 | this {
     if (min === undefined) return this._zoomRange;
     if (max === undefined) max = min;
     this._zoomRange = [
@@ -327,9 +327,9 @@ export class Tiler {
    * const t = new Tiler().margin(1);   // sets tile margin
    * t.margin();   // gets tile margin - returns 1
    */
-  margin(): number;
-  margin(val: number): this;
-  margin(val?: number): number | this {
+  public margin(): number;
+  public margin(val: number): this;
+  public margin(val?: number): number | this {
     if (val === undefined) return this._margin;
     this._margin = +val;
     return this;
@@ -346,9 +346,9 @@ export class Tiler {
    * const t = new Tiler().skipNullIsland(true);   // sets skipNullIsland value
    * t.skipNullIsland();   // gets skipNullIsland value - returns true
    */
-  skipNullIsland(): boolean;
-  skipNullIsland(val: boolean): this;
-  skipNullIsland(val?: boolean): boolean | this {
+  public skipNullIsland(): boolean;
+  public skipNullIsland(val: boolean): this;
+  public skipNullIsland(val?: boolean): boolean | this {
     if (val === undefined) return this._skipNullIsland;
     this._skipNullIsland = val;
     return this;
@@ -380,7 +380,7 @@ export class Tiler {
    * Tiler.isNearNullIsland(127, 127, 8);  // returns true
    * ```
    */
-  static isNearNullIsland(x: number, y: number, z: number): boolean {
+  public static isNearNullIsland(x: number, y: number, z: number): boolean {
     if (z >= 7) {
       const center = 2 ** (z - 1);
       const width = 2 ** (z - 6);

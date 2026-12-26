@@ -1,6 +1,6 @@
 import type { Context } from '../Context.ts';
 import type { Graph } from './Graph.ts';
-import type { TransformProps, Vec4 } from '@rapid-sdk/math';
+import type { TransformProps, Vec4 } from '../geo/types.ts';
 
 
 /** Parameters for an edit's label, e.g. `{ n: 3 }` for "Moved {n} features". */

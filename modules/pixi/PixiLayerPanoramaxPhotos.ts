@@ -4,12 +4,13 @@ import { PixiFeatureLine } from './PixiFeatureLine.ts';
 import { PixiFeaturePoint } from './PixiFeaturePoint.ts';
 import { scaleLinear, type ScaleLinear } from 'd3-scale';
 
+import type { Extent } from '../geo/Extent.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { MatchedStyle } from '../core/StyleSystem.ts';
 import type { PanoramaxImage } from '../services/PanoramaxService.ts';
 import type { PixiScene } from './PixiScene.ts';
 import type { RenderFrame } from './RenderFrame.ts';
-import type { Extent, Viewport } from '@rapid-sdk/math';
+import type { Viewport } from '../geo/Viewport.ts';
 
 
 const MINZOOM = 12;

@@ -3,7 +3,7 @@ import { cleanSettings } from '../geo/clean.ts';
 import { conflationSettings, parsePieceID } from './ConflationSystem.ts';
 import { gpx } from '@tmcw/togeojson';
 import { Expression, NO_LISTS } from '../lib/Expression.ts';
-import { Extent } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
 import { osmEntityID, splitDataID } from '../data/dataID.ts';
 import { RapidDataset, RapidDataDictionary, RapidLookupTable, TreeStore } from '../lib/index.ts';
 import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
@@ -18,7 +18,7 @@ import type { OneOrMore } from '../util/iterable.ts';
 import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
 import type { RapidLookupTableProps } from '../lib/RapidLookupTable.ts';
 import type { RapidDatasetProps } from '../lib/RapidDataset.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /**

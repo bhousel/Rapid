@@ -51,16 +51,16 @@ let _mockDocument: MockDocument | undefined;
 
 /* c8 ignore start */
 class MockDocument {
-  private _cookies = new Map<string, string | undefined>();
+  protected _cookies = new Map<string, string | undefined>();
 
-  get cookie(): string {
+  public get cookie(): string {
     const items: string[] = [];
     for (const [k, v] of this._cookies) {
       items.push(v !== undefined ? `${k}=${v}` : k);
     }
     return items.join(';');
   }
-  set cookie(s: string) {
+  public set cookie(s: string) {
     const items = s.split(';');
     for (const item of items) {
       const [k = '', v] = item.split('=');

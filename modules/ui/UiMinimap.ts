@@ -1,12 +1,16 @@
 import * as PIXI from 'pixi.js';
 import { selection } from 'd3-selection';
 import { zoom, zoomIdentity } from 'd3-zoom';
-import { HALF_PI, Viewport, WORLD_HALF, WORLD_ZOOM, geoScaleToZoom, geoZoomToScale, numClamp, vecAdd, vecInterp, vecSubtract } from '@rapid-sdk/math';
+import { geoScaleToZoom, geoZoomToScale } from '../geo/geo.ts';
+import { HALF_PI, WORLD_HALF, WORLD_ZOOM } from '../geo/constants.ts';
+import { numClamp } from '../geo/number.ts';
+import { vecAdd, vecInterp, vecSubtract } from '../geo/vector.ts';
+import { Viewport } from '../geo/Viewport.ts';
 import { PixiLayerBackgroundTiles } from '../pixi/PixiLayerBackgroundTiles.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 const MIN_Z = 0.5;
 const MAX_Z = 24;

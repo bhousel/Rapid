@@ -1,11 +1,12 @@
-import { Extent, geoSphericalDistance } from '@rapid-sdk/math';
 import { AbstractIntroChapter } from './AbstractIntroChapter.ts';
 import { delayAsync, eventCancel, helpHtml, icon } from './helper.ts';
+import { Extent } from '../../geo/Extent.ts';
+import { geoSphericalDistance } from '../../geo/geo.ts';
 
 import type { Context } from '../../Context.ts';
 import type { IntroStep } from './AbstractIntroChapter.ts';
 import type { UiCurtain } from './UiCurtain.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../../geo/types.ts';
 
 
 /**

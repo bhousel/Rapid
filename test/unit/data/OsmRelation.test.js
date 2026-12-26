@@ -173,7 +173,7 @@ describe('OsmRelation', () => {
       const b = new Rapid.OsmNode(context, { loc: [5, 10] });
       const r = new Rapid.OsmRelation(context, { members: [{ id: a.id }, { id: b.id }] });
       const graph = new Rapid.Graph(context, [a, b, r]);
-      assert.deepEqual(graph.extent(r), new Rapid.sdk.Extent([0, 0], [5, 10]));
+      assert.deepEqual(graph.extent(r), new Rapid.Extent([0, 0], [5, 10]));
     });
 
     it('returns the known extent of incomplete relations', () => {
@@ -181,7 +181,7 @@ describe('OsmRelation', () => {
       const b = new Rapid.OsmNode(context, { loc: [5, 10] });
       const r = new Rapid.OsmRelation(context, { members: [{ id: a.id }, { id: b.id }] });
       const graph = new Rapid.Graph(context, [a, r]);
-      assert.deepEqual(graph.extent(r), new Rapid.sdk.Extent([0, 0], [0, 0]));
+      assert.deepEqual(graph.extent(r), new Rapid.Extent([0, 0], [0, 0]));
     });
 
     it('does not error on self-referencing relations', () => {

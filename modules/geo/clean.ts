@@ -1,10 +1,10 @@
 // Cleaning a dataset's features as they're loaded: what the Clean step of the data flow does.
 // See "Clean" in `design/dataset-flow.md`.
 import { Expression } from '../lib/Expression.ts';
-import { geoLatToMeters, geoLonToMeters, geoSphericalDistance } from '@rapid-sdk/math';
+import { geoLatToMeters, geoLonToMeters, geoSphericalDistance } from './geo.ts';
 
 import type { ExpressionEnvironment } from '../lib/Expression.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from './types.ts';
 
 
 /**

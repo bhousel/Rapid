@@ -3,8 +3,10 @@ import { actionAddEntity } from '../actions/add_entity.ts';
 import { actionAddMidpoint } from '../actions/add_midpoint.ts';
 import { actionAddVertex } from '../actions/add_vertex.ts';
 import { actionMoveNode } from '../actions/move_node.ts';
-import { projWorldToWgs84, vecEqual, vecLength, vecProject, vecRotate, vecSubtract, WORLD_ZOOM } from '@rapid-sdk/math';
 import { OsmNode, OsmWay } from '../data/index.ts';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { vecEqual, vecLength, vecProject, vecRotate, vecSubtract } from '../geo/vector.ts';
+import { WORLD_ZOOM } from '../geo/constants.ts';
 
 import type { Action } from '../actions/types.ts';
 import type { Context } from '../Context.ts';
@@ -13,7 +15,7 @@ import type { EventData } from '../behaviors/AbstractBehavior.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { Midpoint } from '../actions/add_midpoint.ts';
 import type { OsmTags } from '../data/types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 const DEBUG = false;
 

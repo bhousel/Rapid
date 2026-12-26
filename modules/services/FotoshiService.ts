@@ -1,13 +1,14 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { MarkerData } from '../data/MarkerData.ts';
-import { Tiler } from '@rapid-sdk/math';
+import { Tiler } from '../geo/Tiler.ts';
 import { UiFotoshiViewer } from '../ui/UiFotoshiViewer.ts';
 import { decodeFotoshiCoverage, fotoshiCoverageURL } from '../fotoshi/editor_tiles.ts';
 import type { FotoshiCoverageReference } from '../fotoshi/editor_tiles.ts';
 
 import type { Context } from '../Context.ts';
-import type { Extent, Vec2 } from '@rapid-sdk/math';
+import type { Extent } from '../geo/Extent.ts';
 import type { MarkerProps } from '../data/MarkerData.ts';
+import type { Vec2 } from '../geo/types.ts';
 
 export interface FotoshiSourceImage {
   oid: PhotoID;

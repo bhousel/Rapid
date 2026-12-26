@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import * as math from '../src/index.ts';
-import type { Vec2 } from '../src/index.ts';
+import * as math from '../../../modules/geo/index.ts';
+import type { Vec2 } from '../../../modules/geo/index.ts';
 
 
 describe('math/geo', () => {

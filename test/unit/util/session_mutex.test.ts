@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import * as util from '../src/index.ts';
-import type { SessionMutex } from '../src/index.ts';
+import * as util from '../../../modules/util/index.ts';
+import type { SessionMutex } from '../../../modules/util/index.ts';
 
 
 describe('utilSessionMutex', () => {

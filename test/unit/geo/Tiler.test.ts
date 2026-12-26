@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { Extent, Tiler, QUARTER_PI, Viewport, WORLD_SIZE } from '../src/index.ts';
-import type { Tile, Vec3 } from '../src/index.ts';
+import { Extent, Tiler, QUARTER_PI, Viewport, WORLD_SIZE } from '../../../modules/geo/index.ts';
+import type { Tile, Vec3 } from '../../../modules/geo/index.ts';
 
 
 describe('math/tiler', () => {

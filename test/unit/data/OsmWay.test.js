@@ -30,7 +30,7 @@ describe('OsmWay', () => {
       const a = new Rapid.OsmWay(context, { id: 'w1' });
       assert.throws(() => a.geoms, /graph\.geometry/);
       assert.throws(() => a.extent(), /graph\.geometry/);
-      assert.throws(() => a.intersects(new Rapid.sdk.Extent([0, 0], [1, 1])), /graph\.geometry/);
+      assert.throws(() => a.intersects(new Rapid.Extent([0, 0], [1, 1])), /graph\.geometry/);
     });
 
     it('generates an empty tags object, if unset', () => {
@@ -219,7 +219,7 @@ describe('OsmWay', () => {
       const way = new Rapid.OsmWay(context, { nodes: [node1.id, node2.id] });
       const graph = new Rapid.Graph(context, [node1, node2, way]);
       const extent = graph.extent(way);
-      assert.isOk(extent.equals(new Rapid.sdk.Extent([0, 0], [5, 10])));
+      assert.isOk(extent.equals(new Rapid.Extent([0, 0], [5, 10])));
     });
   });
 
@@ -228,7 +228,7 @@ describe('OsmWay', () => {
       const node = new Rapid.OsmNode(context, {loc: [0, 0]});
       const way = new Rapid.OsmWay(context, {nodes: [node.id]});
       const graph = new Rapid.Graph(context, [node, way]);
-      const result = graph.extent(way).intersects(new Rapid.sdk.Extent([-5, -5], [5, 5]));
+      const result = graph.extent(way).intersects(new Rapid.Extent([-5, -5], [5, 5]));
       assert.isTrue(result);
     });
 
@@ -236,7 +236,7 @@ describe('OsmWay', () => {
       const node = new Rapid.OsmNode(context, {loc: [6, 6]});
       const way = new Rapid.OsmWay(context, {nodes: [node.id]});
       const graph = new Rapid.Graph(context, [node, way]);
-      const result = graph.extent(way).intersects(new Rapid.sdk.Extent([-5, -5], [5, 5]));
+      const result = graph.extent(way).intersects(new Rapid.Extent([-5, -5], [5, 5]));
       assert.isFalse(result);
     });
   });
@@ -983,11 +983,11 @@ describe('OsmWay', () => {
 
       const segment0 = result[0];
       assert.deepInclude(segment0, { id: 'w1-0', wayID: 'w1', index: 0, edge: ['a', 'b'] });
-      assert.deepEqual(segment0.extent(graph), new Rapid.sdk.Extent([0.0000, -0.0002], [0.0002, 0.0000]));
+      assert.deepEqual(segment0.extent(graph), new Rapid.Extent([0.0000, -0.0002], [0.0002, 0.0000]));
 
       const segment1 = result[1];
       assert.deepInclude(segment1, { id: 'w1-1', wayID: 'w1', index: 1, edge: ['b', 'c'] });
-      assert.deepEqual(segment1.extent(graph), new Rapid.sdk.Extent([-0.0002, -0.0002], [0.0002, -0.0002]));
+      assert.deepEqual(segment1.extent(graph), new Rapid.Extent([-0.0002, -0.0002], [0.0002, -0.0002]));
     });
   });
 

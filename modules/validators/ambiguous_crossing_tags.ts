@@ -1,5 +1,5 @@
 import { select } from 'd3-selection';
-import { utilTagDiff } from '@rapid-sdk/util';
+import { utilTagDiff } from '../util/osm.ts';
 
 import { actionChangePreset, actionChangeTags, actionSyncCrossingTags } from '../actions/index.ts';
 import { Difference } from '../lib/Difference.ts';
@@ -11,7 +11,7 @@ import type { Action } from '../actions/types.ts';
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { OsmEntity, OsmTags, OsmWay } from '../data/types.ts';
-import type { TagDiff } from '@rapid-sdk/util';
+import type { TagDiff } from '../util/types.ts';
 import type { ValidatorFunction, ValidatorResult } from './types.ts';
 
 /**

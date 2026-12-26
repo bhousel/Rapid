@@ -1,8 +1,12 @@
 import { AbstractSystem } from './AbstractSystem.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
-import { geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPositionAlong, geomSamplesAlong } from '../geo/geom.ts';
+import {
+  geoMetersToWorld, geomHeadingAlong, geomLineDistances, geomPathLength, geomPointInPolygon,
+  geomPositionAlong, geomSamplesAlong
+} from '../geo/geom.ts';
 import { geomAreaOverlap, geomEdgeDistance } from '../geo/overlap.ts';
-import { geomPathLength, geomPointInPolygon, projWorldToWgs84, vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '@rapid-sdk/math';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '../geo/vector.ts';
 import { distanceBeside, END_AT_METERS, END_JOIN_METERS, endJoinKind, findEndJoin, headingDiff, isPastEndOfWay, joinPointOnWay, JOIN_SNAP_METERS, mayJoinEnd, openWayCoords, trimDistance } from '../lib/end_join.ts';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
 import { Expression, NO_LISTS } from '../lib/Expression.ts';
@@ -26,7 +30,7 @@ import type { Preset } from '../lib/Preset.ts';
 import type { PropMatcherProps } from '../lib/PropMatcher.ts';
 import type { RapidDataset } from '../lib/RapidDataset.ts';
 import type { SpatialChange } from './SpatialSystem.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 import type { VectorTileService } from '../services/VectorTileService.ts';
 
 

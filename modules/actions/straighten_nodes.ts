@@ -1,9 +1,11 @@
-import { geomGetSmallestSurroundingRectangle, projWorldToWgs84, vecAdd, vecInterp, vecProject, vecSubtract } from '@rapid-sdk/math';
+import { geomGetSmallestSurroundingRectangle } from '../geo/geom.ts';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { vecAdd, vecInterp, vecProject, vecSubtract } from '../geo/vector.ts';
 
 import type { Action } from './types.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmNode } from '../data/OsmNode.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /**

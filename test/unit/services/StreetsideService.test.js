@@ -130,7 +130,7 @@ describe('StreetsideService', () => {
     // (Tile-load tracking moved from the SpatialSystem to NetworkSystem.completed.)
     function tileLoaded(loc) {
       const network = context.systems.network;
-      const viewport = new Rapid.sdk.Viewport(TRANSFORMS[loc.join(',')], [64, 64]);
+      const viewport = new Rapid.Viewport(TRANSFORMS[loc.join(',')], [64, 64]);
       const tiles = _streetside._tiler.getTiles(viewport).tiles;
       return tiles.length > 0 && tiles.every(tile => network.isCompleted(`streetside-tile-${tile.id}`));
     }
@@ -142,7 +142,7 @@ describe('StreetsideService', () => {
       // We will replace the tiler to make testing a little easier.
       // The default StreetsideService tiler is zoomed into 16.5 and fetches margin tiles.
       // This tiler mimics what the Mapillary and Kartaview do.
-      _streetside._tiler = new Rapid.sdk.Tiler().zoomRange(14).skipNullIsland(true);
+      _streetside._tiler = new Rapid.Tiler().zoomRange(14).skipNullIsland(true);
 
       return _streetside.initAsync();
         //.then(() => _streetside.startAsync());

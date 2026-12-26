@@ -5,7 +5,7 @@ import * as Rapid from '../../../modules/headless.js';
 
 // Build a generic SpatialItem with a small world-coordinate extent
 function createItem(id, locWgs84, contents, half = 0.001) {
-  const [x, y] = Rapid.sdk.projWgs84ToWorld(locWgs84);
+  const [x, y] = Rapid.projWgs84ToWorld(locWgs84);
   return { id, minX: x - half, minY: y - half, maxX: x + half, maxY: y + half, contents: contents ?? { id } };
 }
 
@@ -16,7 +16,7 @@ function rawItem(id, coord, contents, half = 1e-7) {
 
 // Build a world-coordinate search box around a [lon,lat]
 function worldBox(locWgs84, half = 0.01) {
-  const [x, y] = Rapid.sdk.projWgs84ToWorld(locWgs84);
+  const [x, y] = Rapid.projWgs84ToWorld(locWgs84);
   return { minX: x - half, minY: y - half, maxX: x + half, maxY: y + half };
 }
 
@@ -97,23 +97,23 @@ describe('SpatialSystem', () => {
     // Helper to create mock data
     function createMockData(dataID, locWgs84, extentSize = 0.001) {
       const data = new Rapid.AbstractData(context, { id: dataID });
-      const [x, y] = Rapid.sdk.projWgs84ToWorld(locWgs84);
-      const extent = new Rapid.sdk.Extent([x - extentSize, y - extentSize], [x + extentSize, y + extentSize]);
+      const [x, y] = Rapid.projWgs84ToWorld(locWgs84);
+      const extent = new Rapid.Extent([x - extentSize, y - extentSize], [x + extentSize, y + extentSize]);
       data.geoms.world = { extent };
       return data;
     }
 
     // Helper to create mock tile
     function createMockTile(_tileID, locWgs84) {
-      const tiler = new Rapid.sdk.Tiler();
+      const tiler = new Rapid.Tiler();
       // Create a tile at the given location by using a small viewport.
       // The SDK's worldToScreen formula is: screen = (world - WORLD_HALF) * scale + [tx, ty]
       // With z=WORLD_ZOOM=16, scale=1. For screen [0,0] to map to [wx, wy]:
       //   tx = -(wx - WORLD_HALF), ty = -(wy - WORLD_HALF)
-      const [wx, wy] = Rapid.sdk.projWgs84ToWorld(locWgs84);
-      const tx = -(wx - Rapid.sdk.WORLD_HALF);
-      const ty = -(wy - Rapid.sdk.WORLD_HALF);
-      const v = new Rapid.sdk.Viewport({ x: tx, y: ty, z: 16 }, [256, 256]);
+      const [wx, wy] = Rapid.projWgs84ToWorld(locWgs84);
+      const tx = -(wx - Rapid.WORLD_HALF);
+      const ty = -(wy - Rapid.WORLD_HALF);
+      const v = new Rapid.Viewport({ x: tx, y: ty, z: 16 }, [256, 256]);
       const tiles = tiler.getTiles(v).tiles;
       return tiles.length > 0 ? tiles[0] : null;
     }
@@ -602,7 +602,7 @@ describe('SpatialSystem', () => {
         const box = data.geoms.world.extent;    // where the item is, in world coordinates
 
         assert.lengthOf(_spatial.getVisibleItems(spatialID, box), 1);
-        const elsewhere = new Rapid.sdk.Extent([box.min[0] - 2000, box.min[1]], [box.min[0] - 1000, box.max[1]]);
+        const elsewhere = new Rapid.Extent([box.min[0] - 2000, box.min[1]], [box.min[0] - 1000, box.max[1]]);
         assert.lengthOf(_spatial.getVisibleItems(spatialID, elsewhere), 0);
       });
     });

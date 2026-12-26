@@ -29,7 +29,7 @@ export class Extent {
    * const e3 = new Extent([0, 0], [5, 5]);  // construct as a point with given min and max
    * const e4 = new Extent(e3);              // copy an Extent to a new Extent
    */
-  constructor(other?: Extent | Vec2, max?: Vec2) {
+  public constructor(other?: Extent | Vec2, max?: Vec2) {
     let min;
     if (other instanceof Extent) {
       min = other.min;
@@ -59,7 +59,7 @@ export class Extent {
    * a.equals(b);   // returns true
    * a.equals(c);   // returns false
    */
-  equals(other: Extent): boolean {
+  public equals(other: Extent): boolean {
     return (
       this.min[0] === other.min[0] &&
       this.min[1] === other.min[1] &&
@@ -73,7 +73,7 @@ export class Extent {
    * @example
    * new Extent([0, 0], [5, 10]).area();  // returns 50
    */
-  area(): number {
+  public area(): number {
     return Math.abs((this.max[0] - this.min[0]) * (this.max[1] - this.min[1]));
   }
 
@@ -82,7 +82,7 @@ export class Extent {
    * @example
    * new Extent([0, 0], [5, 10]).center();  // returns [2.5, 5]
    */
-  center(): Vec2 {
+  public center(): Vec2 {
     return [(this.min[0] + this.max[0]) / 2, (this.min[1] + this.max[1]) / 2];
   }
 
@@ -91,7 +91,7 @@ export class Extent {
    * @example
    * new Extent([0, 0], [5, 10]).center();  // returns [5, 10]
    */
-  dimensions(): Vec2 {
+  public dimensions(): Vec2 {
     return [(this.max[0] - this.min[0]), (this.max[1] - this.min[1])];
   }
 
@@ -100,7 +100,7 @@ export class Extent {
    * @example
    * new Extent([0, 0], [5, 10]).rectangle();  // returns [0, 0, 5, 10]
    */
-  rectangle(): Vec4 {
+  public rectangle(): Vec4 {
     return [this.min[0], this.min[1], this.max[0], this.max[1]];
   }
 
@@ -109,7 +109,7 @@ export class Extent {
    * @example
    * new Extent([0, 0], [5, 10]).toParam();  // returns '0,0,5,10'
    */
-  toParam(): string {
+  public toParam(): string {
     return this.rectangle().join(',');
   }
 
@@ -118,7 +118,7 @@ export class Extent {
    * @example
    * new Extent([0, 0], [5, 10]).bbox();  // returns { minX: 0, minY: 0, maxX: 5, maxY: 10 };
    */
-  bbox(): BBox {
+  public bbox(): BBox {
     return { minX: this.min[0], minY: this.min[1], maxX: this.max[0], maxY: this.max[1] };
   }
 
@@ -127,7 +127,7 @@ export class Extent {
    * @example
    * new Extent([0, 0], [5, 10]).polygon();  // returns [[0, 0], [5, 0], [5, 10], [0, 10], [0, 0]]
    */
-  polygon(): Quad {
+  public polygon(): Quad {
     return [
       [this.min[0], this.min[1]],
       [this.max[0], this.min[1]],
@@ -146,7 +146,7 @@ export class Extent {
    * a.contains(b);   // returns true
    * b.contains(a);   // returns false
    */
-  contains(other: Extent): boolean {
+  public contains(other: Extent): boolean {
     return (
       other.min[0] >= this.min[0] &&
       other.min[1] >= this.min[1] &&
@@ -164,7 +164,7 @@ export class Extent {
    * a.intersects(b);   // returns true
    * b.intersects(a);   // returns true
    */
-  intersects(other: Extent): boolean {
+  public intersects(other: Extent): boolean {
     return (
       other.min[0] <= this.max[0] &&
       other.min[1] <= this.max[1] &&
@@ -182,7 +182,7 @@ export class Extent {
    * a.intersection(b);   // returns new Extent { min: [ 1, 1 ], max: [ 5, 5 ] }
    * b.intersection(a);   // returns new Extent { min: [ 1, 1 ], max: [ 5, 5 ] }
    */
-  intersection(other: Extent): Extent {
+  public intersection(other: Extent): Extent {
     if (!this.intersects(other)) return new Extent();
     return new Extent(
       [Math.max(other.min[0], this.min[0]), Math.max(other.min[1], this.min[1])],
@@ -199,7 +199,7 @@ export class Extent {
    * a.percentContainedIn(b);   // returns 0.25
    * b.percentContainedIn(a);   // returns 0.5
    */
-  percentContainedIn(other: Extent): number {
+  public percentContainedIn(other: Extent): number {
     const a1 = this.intersection(other).area();
     const a2 = this.area();
 
@@ -220,7 +220,7 @@ export class Extent {
    * const b = new Extent([4, -1], [5, 10]);
    * const c = a.extend(b);   // returns new Extent { min: [ 0, -1 ], max: [ 5, 10 ] }
    */
-  extend(other: Extent | Vec2): Extent {
+  public extend(other: Extent | Vec2): Extent {
     if (other instanceof Extent) {
       return new Extent(
         [Math.min(other.min[0], this.min[0]), Math.min(other.min[1], this.min[1])],
@@ -244,7 +244,7 @@ export class Extent {
    * const b = new Extent([4, -1], [5, 10]);
    * const c = a.extendSelf(b);   // a is extended, { min: [ 0, -1 ], max: [ 5, 10 ] }, b unchanged
    */
-  extendSelf(other: Extent | Vec2): Extent {
+  public extendSelf(other: Extent | Vec2): Extent {
     if (other instanceof Extent) {
       this.min[0] = Math.min(other.min[0], this.min[0]);
       this.min[1] = Math.min(other.min[1], this.min[1]);
@@ -264,7 +264,7 @@ export class Extent {
    * @param meters
    * @returns new Extent containing this padded by given meters
    */
-  padByMeters(meters: number): Extent {
+  public padByMeters(meters: number): Extent {
     const dLat = geoMetersToLat(meters);
     const dLon = geoMetersToLon(meters, this.center()[1]);
     return new Extent(

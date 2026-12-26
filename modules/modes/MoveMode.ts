@@ -1,13 +1,14 @@
 import { AbstractMode } from './AbstractMode.ts';
 import { actionMove } from '../actions/move.ts';
 import { osmEntityID } from '../data/dataID.ts';
-import { projWgs84ToWorld, vecSubtract } from '@rapid-sdk/math';
+import { projWgs84ToWorld } from '../geo/proj.ts';
+import { vecSubtract } from '../geo/vector.ts';
 
 import type { Context } from '../Context.ts';
 import type { EditLabel } from '../lib/Edit.ts';
 import type { MoveCache } from '../actions/move.ts';
 import type { OsmNode } from '../data/types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /** Options for entering `MoveMode` */

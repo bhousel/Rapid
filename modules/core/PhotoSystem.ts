@@ -1,5 +1,5 @@
 import { AbstractSystem } from './AbstractSystem.ts';
-import { Extent } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
 import { makeDataID } from '../data/dataID.ts';
 import { utilDate, utilDateString } from '../util/date.ts';
 import { utilExtractValues } from '../util/string.ts';

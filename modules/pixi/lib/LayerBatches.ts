@@ -5,7 +5,8 @@ import { PointBatchMesh } from './PointBatchMesh.ts';
 import type * as PIXI from 'pixi.js';
 import type { BatchMesh } from './BatchMesh.ts';
 import type { BatchShaders } from './BatchShaders.ts';
-import type { Vec2, Viewport } from '@rapid-sdk/math';
+import type { Vec2 } from '../../geo/types.ts';
+import type { Viewport } from '../../geo/Viewport.ts';
 
 
 /**

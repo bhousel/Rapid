@@ -47,7 +47,7 @@ only: `updateBase` (a forced rebase) still replaces what's there.
 
 - **No buffers, and no coverage boxes** (coverage boxes were removed Dec 5 2026) — an exact buffer (the Minkowski sum with a disk) was never needed. Coverage boxes were the first answer: a chain of boxes along a line, one grown box for an area. Conflation used only the positions along a line, and made its own query box at each; an area or a point makes one query box. A line is sampled with `geomSamplesAlong` (evenly spaced, both ends) when it's matched, and each sample is triaged on its own, so partial matching still falls out. Areas are compared by real polygon overlap (`geomAreaOverlap`). The radius is a rule's `sameDist`, read at matching time, so nothing is cached on `GeometryPart`.
 - **`geomSamplesAlong` is for conflation, not rope labels** — see `lessons/runtime.md`.
-- **Two-phase querying with a caller-supplied predicate** — RBush indexes bboxes only, so queries prefilter by box and refine with a predicate the caller gives; "match" semantics live in a `Conflation` module, not in `SpatialSystem`. The precise tests already exist in `@rapid-sdk/math` (point in polygon, polygon overlap, line intersection), so no `jsts`. New helpers start in `modules/geo` and can move to the SDK.
+- **Two-phase querying with a caller-supplied predicate** — RBush indexes bboxes only, so queries prefilter by box and refine with a predicate the caller gives; "match" semantics live in a `Conflation` module, not in `SpatialSystem`. The precise tests already exist in `modules/geo` (point in polygon, polygon overlap, line intersection), so no `jsts`.
 - **Lazy `GeometryPart` derived products (Step 3a)** — `update()` keeps only the cheap core eager (projected coords, extent, origin, outer); `hull`/`centroid`/`poi`/`area`/`winding`/`surround`/`flat` are computed on first access, as getters on classes with a field per product since Nov 19 (a closure per product cost 2.3 KB a part). Most features of a large dataset are never rendered or conflated.
 
 ## actionMove: frame-of-reference in `replaceMovedVertex`
@@ -159,3 +159,10 @@ Fixes where Bryan picked the behavior, which someone might undo by accident.
   step only when nothing OSM is selected, or the Mapillary viewer has focus.
 - **Empty new relations aren't deleted when leaving select mode.** `missing_tag` flags them instead
   (see "Render relations" in `backlog/rendering.md`).
+
+## Surrounding rectangles: the dominant axis, not the longest side (from `@rapid-sdk`)
+`geomGetDominantSurroundingRectangle` gives each edge a vote for its angle, weighted by its length.
+Scoring by the longest side was rejected: on a convex hull it follows a diagonal rather than the shape's
+real orientation. Test changes with a stepped footprint, where the smallest rectangle is a diagonal one.
+Turning the points, taking their extent and turning it back must use the same pivot both ways: a wrong
+one still gives the right angle and size, so only the position shows the mistake.

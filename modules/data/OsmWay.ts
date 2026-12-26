@@ -1,15 +1,16 @@
-import { Extent, vecCross } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
 import { Geometry } from '../lib/Geometry.ts';
 import { GeometryPart } from '../lib/GeometryPart.ts';
 import { OsmEntity, OsmEntityProps } from './OsmEntity.ts';
 import { osmLanes } from '../lib/lanes.ts';
-import { utilArrayUniq } from '@rapid-sdk/util';
+import { utilArrayUniq } from '../util/array.ts';
+import { vecCross } from '../geo/vector.ts';
 
 import type { Context } from '../Context.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmNode, OsmTags, TagKeyValueLookup } from './types.ts';
 import type { GeoJSONObject } from '../lib/types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /**

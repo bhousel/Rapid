@@ -303,8 +303,8 @@ describe('ValidationSystem', () => {
       try {
         // (More than a slice holds: at least 64 entities each)
         const nodes = Array.from({ length: 150 }, (_, i) => ({ type: 'node', id: `n${5000 + i}`, visible: true, version: '1', tags: { amenity: 'bench' }, loc: [30 + i * 0.00001, 30] }));
-        const [min, max] = [Rapid.sdk.projWgs84ToWorld([29.99, 29.99]), Rapid.sdk.projWgs84ToWorld([30.01, 30.01])];
-        const tile = { id: 'tile-30', worldExtent: new Rapid.sdk.Extent([min[0], max[1]], [max[0], min[1]]) };
+        const [min, max] = [Rapid.projWgs84ToWorld([29.99, 29.99]), Rapid.projWgs84ToWorld([30.01, 30.01])];
+        const tile = { id: 'tile-30', worldExtent: new Rapid.Extent([min[0], max[1]], [max[0], min[1]]) };
 
         // The tile arrives in slices, and its data is validated after the last one
         const mergeMsEach = editor._mergeMsEach;
@@ -534,7 +534,7 @@ describe('ValidationSystem', () => {
       return settings.initAsync()
         .then(() => settings.set('validator.squareDegrees', '12'))
         .then(() => validator.initAsync())
-        .then(() => context.systems.editor.mergeAsync([], { id: 'everywhere', worldExtent: new Rapid.sdk.Extent([-1e9, -1e9], [1e9, 1e9]) }))
+        .then(() => context.systems.editor.mergeAsync([], { id: 'everywhere', worldExtent: new Rapid.Extent([-1e9, -1e9], [1e9, 1e9]) }))
         .then(() => {
           assert.strictEqual(numIssues(), 1);   // made with the setting, once the settings were there
 

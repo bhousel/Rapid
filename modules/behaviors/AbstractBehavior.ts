@@ -1,12 +1,12 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
-import { vecRotate } from '@rapid-sdk/math';
+import { vecRotate } from '../geo/vector.ts';
 
 import type { Context } from '../Context.ts';
 import type { AbstractData } from '../data/AbstractData.ts';
 import type { AbstractPixiFeature, FeatureContainer } from '../pixi/AbstractPixiFeature.ts';
 import type { AbstractPixiLayer } from '../pixi/AbstractPixiLayer.ts';
 import type { CoordData } from '../pixi/PixiEvents.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /** Target information extracted from Pixi events */

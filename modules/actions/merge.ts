@@ -1,4 +1,4 @@
-import { utilArrayGroupBy, utilArrayUniq } from '@rapid-sdk/util';
+import { utilArrayGroupBy, utilArrayUniq } from '../util/array.ts';
 
 import type { Action } from './types.ts';
 import type { EntityType } from '../data/types.ts';

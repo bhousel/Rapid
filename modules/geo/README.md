@@ -4,16 +4,28 @@ Geometry utilities for working with coordinates, shapes, and spatial calculation
 
 ## Overview
 
-This module provides a few low-level geometric functions used by Rapid for line layout, coverage, and shape analysis. Most general-purpose vector and geometry math (angles, distances, intersections, extents, projections) lives in [`@rapid-sdk/math`](https://github.com/rapideditor/rapid-sdk/tree/main/packages/math).
+This module holds Rapid's geometry and geography math: vectors, angles, distances, intersections, extents, projections, the viewport and its tiles, and the functions for line layout, matching and shape analysis built on them.
 
-Note: The code here should probably be moved into either `/util` or into [`@rapid-sdk/math`](https://github.com/rapideditor/rapid-sdk/tree/main/packages/math).
+Much of it was the separate `@rapid-sdk/math` package from 2019 to 2026 (split out of iD, and moved back here in December 2026). `git log --follow` on a file shows its history from there.
+
+This code is hot: it runs in the render and edit loops. Write it to do no more work than needed (no extra allocations, copies or guards in loops), and measure a change to a hot loop. Workers import these files too, so import the file you need rather than `index.ts`, and don't import the rest of Rapid from here (types are fine). `clean.ts` is the exception: it needs `lib/Expression.ts`.
 
 
 ## Key Files
 
 | File | Description |
 |------|-------------|
-| `geom.ts` | Line layout, samples along a line, and self-intersection tests |
+| `types.ts` | Shared types: `Vec2`, `Vec3`, `Quad`, `BBox`, `Tile`, `TransformProps` and others |
+| `constants.ts` | `TAU`, `DEG2RAD`, `WORLD_SIZE`, `WORLD_ZOOM` and others |
+| `number.ts` | Clamping and wrapping numbers |
+| `vector.ts` | `vec*`: vector math in the plane, including the closest point on a path (`vecProject`) |
+| `geo.ts` | `geo*`: distances and offsets on the earth, in meters |
+| `proj.ts` | `proj*`: conversions between WGS84, world and screen coordinates |
+| `geom.ts` | `geom*`: intersections, polygon tests and surrounding rectangles; line layout, samples along a line, and self-intersection tests |
+| `Extent.ts` | A bounding box, immutable |
+| `Transform.ts` | Translation, zoom and rotation |
+| `Viewport.ts` | The visible map: a `Transform` and the dimensions, with conversions to and from the screen |
+| `Tiler.ts` | Which tiles cover a viewport |
 | `ortho.ts` | Orthogonalization utilities (squaring corners) |
 | `overlap.ts` | How much two areas overlap, and how far apart their edges are (for matching a dataset's buildings against OSM's, by [Clipper2](https://github.com/countertype/clipper2-ts)) |
 | `clean.ts` | Cleaning a dataset's features as they're loaded (the Clean step of [`design/dataset-flow.md`](../../design/dataset-flow.md)): merging points that are too close together, leaving out lines and areas that are too small |

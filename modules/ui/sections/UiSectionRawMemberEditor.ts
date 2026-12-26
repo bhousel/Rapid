@@ -1,7 +1,7 @@
 import { drag } from 'd3-drag';
 import { select } from 'd3-selection';
-import { vecLength, vecSubtract } from '@rapid-sdk/math';
-import { utilUniqueString } from '@rapid-sdk/util';
+import { vecLength, vecSubtract } from '../../geo/vector.ts';
+import { utilUniqueString } from '../../util/string.ts';
 import { actionChangeMember } from '../../actions/change_member.ts';
 import { actionDeleteMember } from '../../actions/delete_member.ts';
 import { actionMoveMember } from '../../actions/move_member.ts';

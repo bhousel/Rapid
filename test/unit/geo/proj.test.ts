@@ -2,9 +2,9 @@ import { describe, expect, it } from 'bun:test';
 import {
   HALF_PI, WORLD_HALF, WORLD_SCALE, WORLD_SIZE,
   projScreenToWorld, projWgs84ToWorld, projWorldToScreen, projWorldToWgs84
-} from '../src/index.ts';
+} from '../../../modules/geo/index.ts';
 
-import type { TransformProps, Vec2 } from '../src/index.ts';
+import type { TransformProps, Vec2 } from '../../../modules/geo/index.ts';
 
 
 describe('math/proj', () => {

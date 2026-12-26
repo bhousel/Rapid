@@ -1,14 +1,14 @@
-import {
-  geomPathIntersections, geomPathLength, projWorldToWgs84, RAD2DEG,
-  vecAdd, vecAngle, vecEqual, vecInterp, vecProject, vecSubtract
-} from '@rapid-sdk/math';
+import { geomPathIntersections, geomPathLength } from '../geo/geom.ts';
 import { OsmNode } from '../data/OsmNode.ts';
-import { utilArrayIntersection } from '@rapid-sdk/util';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { RAD2DEG } from '../geo/constants.ts';
+import { utilArrayIntersection } from '../util/array.ts';
+import { vecAdd, vecAngle, vecEqual, vecInterp, vecProject, vecSubtract } from '../geo/vector.ts';
 
 import type { Action } from './types.ts';
+import type { Closest, Vec2 } from '../geo/types.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmRelation, OsmWay } from '../data/types.ts';
-import type { Closest, Vec2 } from '@rapid-sdk/math';
 
 
 /** Data Structure for an intersection entry in the move cache */

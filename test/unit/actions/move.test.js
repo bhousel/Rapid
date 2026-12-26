@@ -10,8 +10,8 @@ function closeTo(a, b, epsilon = 1e-6) {
 
 // Returns the expected WGS84 loc after moving `loc` by world-space `delta`.
 function moveLoc(loc, delta) {
-  const w = Rapid.sdk.projWgs84ToWorld(loc);
-  return Rapid.sdk.projWorldToWgs84([w[0] + delta[0], w[1] + delta[1]]);
+  const w = Rapid.projWgs84ToWorld(loc);
+  return Rapid.projWorldToWgs84([w[0] + delta[0], w[1] + delta[1]]);
 }
 
 

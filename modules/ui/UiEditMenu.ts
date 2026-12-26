@@ -1,6 +1,6 @@
 import { select } from 'd3-selection';
 import { EventEmitter } from 'tseep/lib/ee-safe';
-import { vecAdd } from '@rapid-sdk/math';
+import { vecAdd } from '../geo/vector.ts';
 import { UiTooltip } from './UiTooltip.ts';
 import { uiIcon } from './icon.ts';
 import { utilHighlightEntities } from '../util/index.ts';
@@ -8,7 +8,7 @@ import { utilHighlightEntities } from '../util/index.ts';
 import type { AbstractOperation } from '../operations/AbstractOperation.ts';
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 const VIEW_TOP_MARGIN = 85;     // viewport top margin

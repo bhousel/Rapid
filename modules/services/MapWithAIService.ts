@@ -1,13 +1,14 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { conflationSettings, matchRulesFor } from '../core/ConflationSystem.ts';
 import { Graph, RapidDataset, RapidDataDictionary } from '../lib/index.ts';
-import { Tiler } from '@rapid-sdk/math';
 import { OsmNode, OsmWay } from '../data/index.ts';
+import { Tiler } from '../geo/Tiler.ts';
 
 import type { Context } from '../Context.ts';
-import type { Extent, Tile } from '@rapid-sdk/math';
+import type { Extent } from '../geo/Extent.ts';
 import type { OsmEntity } from '../data/OsmEntity.ts';
 import type { ParserResult, ParsedWay } from '../data/parsers/types.ts';
+import type { Tile } from '../geo/types.ts';
 
 
 /** Base URL for the MapWithAI vector tile API endpoint */

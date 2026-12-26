@@ -1,4 +1,3 @@
-import * as sdk from '@rapid-sdk/math';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it, mock } from 'bun:test';
 import { assert } from 'chai';
 import fetchMock from 'fetch-mock';
@@ -485,7 +484,7 @@ describe('EsriService', () => {
         const ds = _esri._datasets.get('user-roads');
         await _esri._loadDatasetLayersAsync(ds);
 
-        const tile = { id: '0,0,0', wgs84Extent: new sdk.Extent([0, 0], [1, 1]) };
+        const tile = { id: '0,0,0', wgs84Extent: new Rapid.Extent([0, 0], [1, 1]) };
         const [paged, unpaged] = ds.layers.map(layer => new URL(_esri._tileURL(ds, layer, tile)).searchParams);
         assert.strictEqual(paged.get('inSR'), '4326');
         assert.strictEqual(paged.get('resultRecordCount'), '1000');

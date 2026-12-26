@@ -362,7 +362,7 @@ If a cast seems necessary, consider whether the root cause is:
   ```
 
 ### Coordinate Types
-- Use `Vec2` from `@rapid-sdk/math` instead of `[number, number]` for coordinate pairs
+- Use `Vec2` from `modules/geo/types.ts` instead of `[number, number]` for coordinate pairs
 - This provides better semantic meaning and matches the math library's conventions
 
 ### Shared Types
@@ -495,8 +495,9 @@ behaviors.available.set('drag', DragBehavior);
 Example:
 ```typescript
 import { actionAddMidpoint } from '../actions/add_midpoint.ts';
-import { geomRotate, geomViewportNudge, vecAdd } from '@rapid-sdk/math';
-import { utilArrayGroupBy, utilArrayUniq } from '@rapid-sdk/util';
+import { geomRotate } from '../geo/geom.ts';
+import { utilArrayGroupBy, utilArrayUniq } from '../util/array.ts';
+import { vecAdd } from '../geo/vector.ts';
 
 import type { Action } from '../actions/types.ts';
 import type { Graph } from '../core/Graph.ts';

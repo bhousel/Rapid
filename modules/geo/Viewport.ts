@@ -54,9 +54,9 @@ import type { Quad, TransformProps, Vec2 } from './types.ts';
  * ```
  */
 export class Viewport {
-  private _transform = new Transform();
-  private _dimensions: Vec2 = [0, 0];
-  private _v = 1;
+  protected _transform = new Transform();
+  protected _dimensions: Vec2 = [0, 0];
+  protected _v = 1;
 
 
   /** Constructs a new Viewport
@@ -67,7 +67,7 @@ export class Viewport {
    * const view1 = new Viewport();
    * const view2 = new Viewport({ x: 20, y: 30, z: 2 });
    */
-  constructor(transform?: Partial<TransformProps>, dimensions?: Vec2) {
+  public constructor(transform?: Partial<TransformProps>, dimensions?: Vec2) {
     if (transform) this.transform = transform;
     if (dimensions) this.dimensions = dimensions;
   }
@@ -75,10 +75,10 @@ export class Viewport {
 
   /** version
    */
-  get v(): number {
+  public get v(): number {
     return this._v + this._transform.v;
   }
-  set v(val: number) {
+  public set v(val: number) {
     this._v = val - this._transform.v;
   }
 
@@ -93,7 +93,7 @@ export class Viewport {
    * v.project([180, -85.0511287798]);   // returns [256, 256]
    * v.project([-180, 85.0511287798]);   // returns [-256, -256]
    */
-  project(loc: Vec2, includeRotation?: boolean): Vec2 {
+  public project(loc: Vec2, includeRotation?: boolean): Vec2 {
     return this.worldToScreen(this.wgs84ToWorld(loc), includeRotation);
   }
 
@@ -107,7 +107,7 @@ export class Viewport {
    * v.unproject([256, 256]);     // returns [180, -85.0511287798]
    * v.unproject([-256, -256]);   // returns [-180, 85.0511287798]
    */
-  unproject(point: Vec2, includeRotation?: boolean): Vec2 {
+  public unproject(point: Vec2, includeRotation?: boolean): Vec2 {
     return this.worldToWgs84(this.screenToWorld(point, includeRotation));
   }
 
@@ -116,7 +116,7 @@ export class Viewport {
    * @param    loc - The WGS84 coordinate Lon/Lat [λ,φ]
    * @returns  The world coordinate [x,y]
    */
-  wgs84ToWorld(loc: Vec2): Vec2 {
+  public wgs84ToWorld(loc: Vec2): Vec2 {
     return projWgs84ToWorld(loc);
   }
 
@@ -125,7 +125,7 @@ export class Viewport {
    * @param    world - The world coordinate [x,y]
    * @returns  The WGS84 coordinate Lon/Lat [λ,φ]
    */
-  worldToWgs84(world: Vec2): Vec2 {
+  public worldToWgs84(world: Vec2): Vec2 {
     return projWorldToWgs84(world);
   }
 
@@ -134,7 +134,7 @@ export class Viewport {
    * @param    includeRotation - if true, consider rotation when working with the screen coordinate
    * @returns  The screen coordinate [x,y]
    */
-  worldToScreen(world: Vec2, includeRotation?: boolean): Vec2 {
+  public worldToScreen(world: Vec2, includeRotation?: boolean): Vec2 {
     return projWorldToScreen(world, this._transform.props, this.center(), includeRotation);
   }
 
@@ -143,7 +143,7 @@ export class Viewport {
    * @param    includeRotation - if true, consider rotation when working with the screen coordinate
    * @returns  The world coordinate [x,y]
    */
-  screenToWorld(screen: Vec2, includeRotation?: boolean): Vec2 {
+  public screenToWorld(screen: Vec2, includeRotation?: boolean): Vec2 {
     return projScreenToWorld(screen, this._transform.props, this.center(), includeRotation);
   }
 
@@ -158,10 +158,10 @@ export class Viewport {
    * v.transform = t;    // sets transform `x`,`y`,`z`,`r` from given Object
    * v.transform;        // gets transform
    */
-  set transform(val: Partial<TransformProps>) {
+  public set transform(val: Partial<TransformProps>) {
     this._transform.props = val;
   }
-  get transform(): Transform {
+  public get transform(): Transform {
     return this._transform;
   }
 
@@ -175,14 +175,14 @@ export class Viewport {
    * v.dimensions = [800, 600];  // sets dimensions
    * v.dimensions;               // gets dimensions, returns [800, 600]
    */
-  set dimensions(val: Vec2) {
+  public set dimensions(val: Vec2) {
     const [w, h] = vecCeil([+val[0], +val[1]]);
     if (!isNaN(w) && isFinite(w) && !isNaN(h) && isFinite(h) && (this._dimensions[0] !== w || this._dimensions[1] !== h)) {
       this._dimensions = [w, h];
       this.v++;
     }
   }
-  get dimensions(): Vec2 {
+  public get dimensions(): Vec2 {
     return this._dimensions;
   }
 
@@ -194,7 +194,7 @@ export class Viewport {
    * v.dimensions = [800, 600];
    * v.center();   // returns [400, 300]
    */
-  center(): Vec2 {
+  public center(): Vec2 {
     return vecScale(this._dimensions, 0.5);
   }
 
@@ -207,7 +207,7 @@ export class Viewport {
    * v.transform = { x: 400, y: 300 };
    * v.centerLoc();   // returns [0, 0]  ("Null Island")
    */
-  centerLoc(): Vec2 {
+  public centerLoc(): Vec2 {
     return this.unproject(this.center());
   }
 
@@ -234,7 +234,7 @@ export class Viewport {
    *                           ''G  |
    *  ```
    */
-  visiblePolygon(): Quad {
+  public visiblePolygon(): Quad {
     const [w, h] = this._dimensions;
     const wrapped = numWrap(this._transform.r, 0, TAU);  // just in case, wrap to 0..2π
     const r = (wrapped < ANGLE_EPSILON || (TAU - wrapped) < ANGLE_EPSILON) ? 0 : wrapped;
@@ -288,7 +288,7 @@ export class Viewport {
 
   /** Gets the visible dimensions
    */
-  visibleDimensions(): Vec2 {
+  public visibleDimensions(): Vec2 {
     const [w, h] = this._dimensions;
     const wrapped = numWrap(this._transform.r, 0, TAU);
     const r = (wrapped < ANGLE_EPSILON || (TAU - wrapped) < ANGLE_EPSILON) ? 0 : wrapped;
@@ -311,7 +311,7 @@ export class Viewport {
 
   /** Gets the visible Extent (in WGS84 coordinates)
    */
-  visibleExtent(): Extent {
+  public visibleExtent(): Extent {
     const polygon = this.visiblePolygon();
     const min = this.unproject(polygon[1], true);  // bottom-left
     const max = this.unproject(polygon[3], true);  // top-right
@@ -320,7 +320,7 @@ export class Viewport {
 
   /** Gets the visible Extent (in world coordinates)
    */
-  visibleWorldExtent(): Extent {
+  public visibleWorldExtent(): Extent {
     const polygon = this.visiblePolygon();
     const min = this.screenToWorld(polygon[0], true);  // top-left
     const max = this.screenToWorld(polygon[2], true);  // bottom-right

@@ -1,10 +1,11 @@
 import { AbstractPixiLayer } from './AbstractPixiLayer.ts';
 import { PixiFeaturePoint } from './PixiFeaturePoint.ts';
 
+import type { Extent } from '../geo/Extent.ts';
 import type { MatchedStyle } from '../core/StyleSystem.ts';
 import type { PixiScene } from './PixiScene.ts';
 import type { RenderFrame } from './RenderFrame.ts';
-import type { Extent, Viewport } from '@rapid-sdk/math';
+import type { Viewport } from '../geo/Viewport.ts';
 
 const MINZOOM = 12;
 

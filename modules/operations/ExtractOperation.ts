@@ -1,11 +1,11 @@
-import { utilArrayUniq } from '@rapid-sdk/util';
+import { utilArrayUniq } from '../util/array.ts';
 
 import { actionExtract } from '../actions/extract.ts';
 import { KeyOperationBehavior } from '../behaviors/KeyOperationBehavior.ts';
 import { AbstractOperation } from './AbstractOperation.ts';
 import { utilTotalExtent } from '../util/util.ts';
 
-import type { Extent } from '@rapid-sdk/math';
+import type { Extent } from '../geo/Extent.ts';
 import type { ExtractAction } from '../actions/extract.ts';
 import type { Context } from '../Context.ts';
 import type { EditLabel } from '../lib/Edit.ts';

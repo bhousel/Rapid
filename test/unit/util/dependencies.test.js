@@ -17,8 +17,9 @@ describe('utilDependencyVersion', () => {
   });
 
   it('keeps a prerelease suffix', () => {
-    const expected = dependencies['@rapid-sdk/math'].replace(/^[\^~]/, '');
-    assert.strictEqual(Rapid.utilDependencyVersion('@rapid-sdk/math'), expected);
+    const expected = dependencies['clipper2-ts'].replace(/^[\^~]/, '');
+    assert.strictEqual(Rapid.utilDependencyVersion('clipper2-ts'), expected);
+    assert.match(expected, /-/);
   });
 
   it('returns undefined for a specifier that is not a plain version', () => {

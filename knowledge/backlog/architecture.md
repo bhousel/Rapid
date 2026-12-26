@@ -13,27 +13,19 @@ Systems, startup, workers, the upload flow, and what a validator is. Items plann
 - Longer term: index generic features (`{ kind, tags, coords }`) rather than OSM ways, so conflation (and
   maybe validation) can work against non-OSM targets. See `design/conflation-system.md`.
 
-## Move `@rapid-sdk` back into this repo
-Decided Dec 8 2026: after pre.5 and after the Fotoshi PR (#16), which merged Dec 26. `math` goes into `modules/geo`, `util` into `modules/util`. `@rapid-sdk/math` and `@rapid-sdk/util` were split out of iD
-years ago to rewrite them in TypeScript as modular code. Rapid is now modular TypeScript, and the
-packages have no known downstream users, so keeping them in another repo only costs a release step
-for each change. Rapid can publish a bundle that other projects could pick parts from.
-Notes for when it happens:
-- Bring the history along with `git filter-repo` (`brew install git-filter-repo`; Apple's git has no
-  `git subtree`): rewrite a clone so the files always lived at their new paths, then
-  `git merge --allow-unrelated-histories`. Land it as a merge commit: a squash or rebase drops the
-  history. Bring the tests too.
-- Names collide: the SDK's `geom.ts`, `iterable.ts` and `string.ts` meet Rapid's files of the same
-  names. Rename them during the rewrite, then merge their contents in a later commit.
-- SDK `main` is 8 commits past `v1.0.0-pre.5`, which Rapid uses. They're mostly types, but `5934b8a`
-  changes `geomLineIntersection` (null when segments share a start point), which `crossing_ways`
-  and conflation use: run `accept-chain` before and after.
-- Keep the folder free of imports from the rest of Rapid, so workers can import it cheaply and it
-  stays easy to split out again.
-- About 200 files import `@rapid-sdk/*`; tests reach it as `Rapid.sdk`. A path alias would avoid
-  touching them all at once.
-- Some code here already overlaps it (`modules/geo/geom.ts` has `geomPointInPolygonTester` next to
-  the SDK's `geomPointInPolygon`): merge those once both live here.
+## The math and utils from `@rapid-sdk`: what's left
+Moved into `modules/geo` and `modules/util` in Dec 2026. Left to do:
+- **Retire the old repo**: say in its README where the code went, deprecate the two npm packages, close
+  its Dependabot PRs, and archive it.
+- **Nothing in Rapid uses these**: `utilAesEncrypt`, `utilArrayFlatten`, `utilEntityAndDeepMemberIDs`,
+  `utilSessionMutex`, `geomEdgeEqual`, `geomToLocal`, `vecRound`, `vecTrunc`. Remove them, or keep for
+  embedding apps.
+- `geomPointInPolygonTester` and `geomPointInPolygon` are both in `geom.ts` now, and make the same test
+  of each edge: share it.
+- `Tiler`'s `tileSize`, `zoomRange`, `margin` and `skipNullIsland` are d3-style getter/setter methods.
+  Options in the constructor and native accessors, as `Transform` and `Viewport` have, would be simpler.
+- **Benchmarks** for the hot functions (`vecDot`, `vecProject`, `geoSphericalClosestPoint`): the forms
+  that take numbers instead of vectors were added to save allocations, and the gain was never measured.
 
 ## Startup: what's still slow (Dec 4 2026)
 **On the Surface Pro 4**, at Albany with no Rapid datasets: the build from before the day's startup

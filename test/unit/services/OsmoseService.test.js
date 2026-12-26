@@ -136,7 +136,7 @@ describe('OsmoseService', () => {
     // (Tile-load tracking moved from the SpatialSystem to NetworkSystem.completed.)
     function tileLoaded(loc) {
       const network = context.systems.network;
-      const viewport = new Rapid.sdk.Viewport(TRANSFORMS[loc.join(',')], [64, 64]);
+      const viewport = new Rapid.Viewport(TRANSFORMS[loc.join(',')], [64, 64]);
       const tiles = _osmose._tiler.getTiles(viewport).tiles;
       return tiles.length > 0 && tiles.every(tile => network.isCompleted(`osmose-tile-${tile.id}`));
     }

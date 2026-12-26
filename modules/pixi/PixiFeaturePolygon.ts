@@ -5,7 +5,8 @@ import { LineHitArea } from './lib/LineHitArea.ts';
 import { LineMesh } from './lib/LineMesh.ts';
 import { glowColor, ringsContain, setGlowFilter, triangulate } from './helpers.ts';
 import { geomAreaBand, geomStrokeContains, geomStrokeMesh, geomStrokeOutline } from '../geo/index.ts';
-import { WORLD_ZOOM, vecEqual } from '@rapid-sdk/math';
+import { vecEqual } from '../geo/vector.ts';
+import { WORLD_ZOOM } from '../geo/constants.ts';
 
 import type { AbstractPixiLayer } from './AbstractPixiLayer.ts';
 import type { BatchMeshItem } from './lib/BatchMesh.ts';
@@ -14,7 +15,7 @@ import type { FillBatchMesh, FillBatchMeshItem } from './lib/FillBatchMesh.ts';
 import type { GeometryPart } from '../lib/GeometryPart.ts';
 import type { LayerBatches } from './lib/LayerBatches.ts';
 import type { LineBatchMeshItem } from './lib/LineBatchMesh.ts';
-import type { Viewport } from '@rapid-sdk/math';
+import type { Viewport } from '../geo/Viewport.ts';
 
 const PARTIALFILLWIDTH = 32;
 const INRADIUS_PRECISION = 1;   // a polygon's `inradius` may be this much short of the truth (see `GeometryPart`)

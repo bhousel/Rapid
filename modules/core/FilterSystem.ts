@@ -1,5 +1,5 @@
 import { AbstractSystem } from './AbstractSystem.ts';
-import { utilArrayUnion } from '@rapid-sdk/util';
+import { utilArrayUnion } from '../util/array.ts';
 import { utilExtractValues } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';

@@ -371,11 +371,11 @@ describe('EditSystem', () => {
         assert.isAbove(slices, 2);
 
         const worldBoxOf = (extent) => {
-          const [ax, ay] = Rapid.sdk.projWgs84ToWorld(extent.min);
-          const [bx, by] = Rapid.sdk.projWgs84ToWorld(extent.max);
+          const [ax, ay] = Rapid.projWgs84ToWorld(extent.min);
+          const [bx, by] = Rapid.projWgs84ToWorld(extent.max);
           return { minX: Math.min(ax, bx), minY: Math.min(ay, by), maxX: Math.max(ax, bx), maxY: Math.max(ay, by) };
         };
-        const everywhere = worldBoxOf(new Rapid.sdk.Extent([-1, -1], [1, 1]));
+        const everywhere = worldBoxOf(new Rapid.Extent([-1, -1], [1, 1]));
 
         const check = () => {
           const base = _editor.base.graph;
@@ -400,7 +400,7 @@ describe('EditSystem', () => {
             assert.lengthOf(segments, 200);
             for (const segment of segments) {
               const [a, b] = segment.edge.map(nodeID => graph.entity(nodeID).loc);
-              assert.deepEqual(segment.extent(graph).bbox(), new Rapid.sdk.Extent(a).extend(b).bbox());
+              assert.deepEqual(segment.extent(graph).bbox(), new Rapid.Extent(a).extend(b).bbox());
             }
           }
         };
@@ -431,11 +431,11 @@ describe('EditSystem', () => {
 
       // The tile that the test data is on: lon 0 to 0.02, around lat 0, in world coordinates.
       function tile(id = 'tile-a', minLon = -0.001, maxLon = 0.021) {
-        const min = Rapid.sdk.projWgs84ToWorld([minLon, 0.01]);    // (y grows southwards)
-        const max = Rapid.sdk.projWgs84ToWorld([maxLon, -0.01]);
-        return { id: id, worldExtent: new Rapid.sdk.Extent(min, max) };
+        const min = Rapid.projWgs84ToWorld([minLon, 0.01]);    // (y grows southwards)
+        const max = Rapid.projWgs84ToWorld([maxLon, -0.01]);
+        return { id: id, worldExtent: new Rapid.Extent(min, max) };
       }
-      const world = (lon, lat = 0) => Rapid.sdk.projWgs84ToWorld([lon, lat]);
+      const world = (lon, lat = 0) => Rapid.projWgs84ToWorld([lon, lat]);
 
       it('the data of a tile is merged there once every slice of it is, not before', async () => {
         const here = [world(0.0001), world(0.02)];
@@ -599,7 +599,7 @@ describe('EditSystem', () => {
 
       it('indexes way segments and finds them by extent', () => {
         mergeCrossingWays();
-        const extent = new Rapid.sdk.Extent([-0.5, -0.5], [0.5, 0.5]);
+        const extent = new Rapid.Extent([-0.5, -0.5], [0.5, 0.5]);
         const segments = _editor.waySegments(extent, _editor.base.graph);
         const wayIDs = new Set(segments.map(s => s.wayID));
         assert.isTrue(wayIDs.has('w1'));
@@ -615,7 +615,7 @@ describe('EditSystem', () => {
         _editor.merge([n1, n2, n3, w1, w2]);
 
         const spatial = context.systems.spatial;
-        const world = id => Rapid.sdk.projWgs84ToWorld(_editor.base.graph.entity(id).loc);
+        const world = id => Rapid.projWgs84ToWorld(_editor.base.graph.entity(id).loc);
         const boxOf = (a, b) => ({
           minX: Math.min(world(a)[0], world(b)[0]), minY: Math.min(world(a)[1], world(b)[1]),
           maxX: Math.max(world(a)[0], world(b)[0]), maxY: Math.max(world(a)[1], world(b)[1])
@@ -632,14 +632,14 @@ describe('EditSystem', () => {
 
       it('returns no segments outside the queried extent', () => {
         mergeCrossingWays();
-        const extent = new Rapid.sdk.Extent([10, 10], [11, 11]);  // far away
+        const extent = new Rapid.Extent([10, 10], [11, 11]);  // far away
         const segments = _editor.waySegments(extent, _editor.base.graph);
         assert.isEmpty(segments);
       });
 
       it('removes a way\'s segments from the stable cache when the way is deleted', () => {
         mergeCrossingWays();
-        const extent = new Rapid.sdk.Extent([-0.5, -0.5], [0.5, 0.5]);
+        const extent = new Rapid.Extent([-0.5, -0.5], [0.5, 0.5]);
         assert.isNotEmpty(_editor.waySegments(extent, _editor.base.graph));
 
         _editor.perform(Rapid.actionDeleteWay('w1'));
@@ -667,7 +667,7 @@ describe('EditSystem', () => {
         _editor.perform(Rapid.actionReverse('w1'));
         _editor.commit({ stringID: 'reversed w1' });
 
-        const extent = new Rapid.sdk.Extent([-0.5, -0.5], [0.5, 0.5]);
+        const extent = new Rapid.Extent([-0.5, -0.5], [0.5, 0.5]);
         const segments = _editor.waySegments(extent, older);
         for (const segment of segments) {
           const way = older.entity(segment.wayID);   // throws if `older` doesn't have it
@@ -696,7 +696,7 @@ describe('EditSystem', () => {
         _editor.perform(Rapid.actionAddEntity(p4), Rapid.actionAddVertex('w5', 'p-4', 2));
         _editor.commit({ stringID: 'added p-4' });
 
-        const extent = new Rapid.sdk.Extent([-0.5, -0.5], [0.5, 0.5]);
+        const extent = new Rapid.Extent([-0.5, -0.5], [0.5, 0.5]);
         const segments = _editor.waySegments(extent, older)
           .filter(s => s.wayID === 'w5')
           .map(s => ({ index: s.index, edge: s.edge }))
@@ -709,7 +709,7 @@ describe('EditSystem', () => {
 
       it('returns the segments of the graph inside an action, not from before it (finding 2)', () => {
         mergeCrossingWays();
-        const extent = new Rapid.sdk.Extent([0.4, -0.1], [0.6, 0.1]);
+        const extent = new Rapid.Extent([0.4, -0.1], [0.6, 0.1]);
         let segments;
         // Split w2 at a new node, then look for segments, inside one action
         _editor.perform(graph => {
@@ -731,10 +731,10 @@ describe('EditSystem', () => {
         const w1 = new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'] });
         _editor.merge([n1, n2, w1]);
       }
-      const boxAt = (loc) => new Rapid.sdk.Extent(loc).padByMeters(10);
+      const boxAt = (loc) => new Rapid.Extent(loc).padByMeters(10);
       const worldBoxOf = (extent) => {
-        const [ax, ay] = Rapid.sdk.projWgs84ToWorld(extent.min);
-        const [bx, by] = Rapid.sdk.projWgs84ToWorld(extent.max);
+        const [ax, ay] = Rapid.projWgs84ToWorld(extent.min);
+        const [bx, by] = Rapid.projWgs84ToWorld(extent.max);
         return { minX: Math.min(ax, bx), minY: Math.min(ay, by), maxX: Math.max(ax, bx), maxY: Math.max(ay, by) };
       };
       const idsAt = (loc, graph) => _editor.entitiesInBox(worldBoxOf(boxAt(loc)), graph).map(e => e.id).sort();

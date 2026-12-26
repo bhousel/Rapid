@@ -1,4 +1,4 @@
-import { Extent } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
 import { Geometry } from '../lib/Geometry.ts';
 import { makeDataID } from './dataID.ts';
 

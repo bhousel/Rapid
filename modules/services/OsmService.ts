@@ -4,8 +4,13 @@ import { OsmEntity, MarkerData } from '../data/index.ts';
 import { osmAuth } from 'osm-auth';
 import { osmServiceListeners } from './OsmService.worker.ts';
 import { unpackElements } from '../data/parsers/packElements.ts';
-import { Extent, numClamp, projWgs84ToWorld, projWorldToWgs84, Tiler, WORLD_SIZE } from '@rapid-sdk/math';
-import { utilArrayChunk, utilArrayUniq, utilQsString } from '@rapid-sdk/util';
+import { Extent } from '../geo/Extent.ts';
+import { numClamp } from '../geo/number.ts';
+import { projWgs84ToWorld, projWorldToWgs84 } from '../geo/proj.ts';
+import { Tiler } from '../geo/Tiler.ts';
+import { WORLD_SIZE } from '../geo/constants.ts';
+import { utilArrayChunk, utilArrayUniq } from '../util/array.ts';
+import { utilQsString } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
 import type { EntityType } from '../data/types.ts';
@@ -13,7 +18,7 @@ import type { FetchEnvelope } from '../util/fetch_response.ts';
 import type { MarkerProps } from '../data/MarkerData.ts';
 import type { OsmChangeset, OsmChanges } from '../data/OsmChangeset.ts';
 import type { ParserDataType, ParserOptions, ParserResult, ParsedApi, ParsedChangeset, ParsedData, ParsedPolicy } from '../data/parsers/types.ts';
-import type { Tile, Vec2, Vec3 } from '@rapid-sdk/math';
+import type { Tile, Vec2, Vec3 } from '../geo/types.ts';
 
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import * as math from '../src/index.ts';
+import * as math from '../../../modules/geo/index.ts';
 
 
 describe('math/number', () => {

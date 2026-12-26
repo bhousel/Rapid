@@ -1,10 +1,11 @@
-import { utilArrayGroupBy } from '@rapid-sdk/util';
+import { utilArrayGroupBy } from '../util/array.ts';
 
 import { KeyOperationBehavior } from '../behaviors/KeyOperationBehavior.ts';
 import { AbstractOperation } from './AbstractOperation.ts';
 import { utilCmd, utilTotalExtent } from '../util/index.ts';
 
-import type { Extent, Vec2 } from '@rapid-sdk/math';
+import type { Extent } from '../geo/Extent.ts';
+import type { Vec2 } from '../geo/types.ts';
 import type { Context } from '../Context.ts';
 import type { EditLabel } from '../lib/Edit.ts';
 import type { OsmEntity, OsmRelation, OsmWay } from '../data/types.ts';

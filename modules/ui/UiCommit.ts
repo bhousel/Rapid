@@ -1,6 +1,7 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { select, selection } from 'd3-selection';
-import { utilArrayGroupBy, utilUniqueString } from '@rapid-sdk/util';
+import { utilArrayGroupBy } from '../util/array.ts';
+import { utilUniqueString } from '../util/string.ts';
 import deepEqual from 'fast-deep-equal';
 
 import { OsmChangeset } from '../data/OsmChangeset.ts';

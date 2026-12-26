@@ -132,7 +132,7 @@ describe('KartaviewService', () => {
     // Kartaview request ids are paginated (`kartaview-tile-<id>,<page>`); page 1 is always first.
     function tileLoaded(loc) {
       const network = context.systems.network;
-      const viewport = new Rapid.sdk.Viewport(TRANSFORMS[loc.join(',')], [64, 64]);
+      const viewport = new Rapid.Viewport(TRANSFORMS[loc.join(',')], [64, 64]);
       const tiles = _kartaview._tiler.getTiles(viewport).tiles;
       return tiles.length > 0 && tiles.every(tile => network.isCompleted(`kartaview-tile-${tile.id},1`));
     }

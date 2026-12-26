@@ -1,8 +1,8 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
 import { MarkerData } from '../data/MarkerData.ts';
-import { Tiler } from '@rapid-sdk/math';
 import { select } from 'd3-selection';
+import { Tiler } from '../geo/Tiler.ts';
 import { uiIcon } from '../ui/icon.ts';
 import { utilLoadPannellumAsync } from '../util/pannellum.ts';
 import { utilSetTransform } from '../util/index.ts';
@@ -10,10 +10,11 @@ import { zoom, zoomIdentity } from 'd3-zoom';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
-import type { Extent, Tile, Vec2 } from '@rapid-sdk/math';
+import type { Extent } from '../geo/Extent.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { MarkerProps } from '../data/MarkerData.ts';
 import type { MVTFeatureResult } from '../core/NetworkSystem.worker.ts';
+import type { Tile, Vec2 } from '../geo/types.ts';
 import type { ZoomBehavior, ZoomTransform } from 'd3-zoom';
 
 

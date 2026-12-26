@@ -1,12 +1,16 @@
 import { actionDeleteNode } from './delete_node.ts';
-import { DEG2RAD, projWorldToWgs84, vecAdd, vecEqual, vecInterp, vecLength, vecNormalize, vecProject, vecScale, vecSubtract } from '@rapid-sdk/math';
+import { DEG2RAD } from '../geo/constants.ts';
 import { geoOrthoCalcScore, geoOrthoCanOrthogonalize, geoOrthoNormalizedDotProduct } from '../geo/ortho.ts';
 import { Graph } from '../lib/Graph.ts';
 import { OsmNode } from '../data/OsmNode.ts';
 import { OsmWay } from '../data/OsmWay.ts';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import {
+  vecAdd, vecEqual, vecInterp, vecLength, vecNormalize, vecProject, vecScale, vecSubtract
+} from '../geo/vector.ts';
 
 import type { Action } from './types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /** Point with ID and coordinate for orthogonalization */

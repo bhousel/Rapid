@@ -1,12 +1,16 @@
 import * as PIXI from 'pixi.js';
 import { AbstractPixiLayer } from './AbstractPixiLayer.ts';
 import { drawRings } from './helpers.ts';
+import { geoMetersToLon } from '../geo/geo.ts';
 import { LineBatchMesh } from './lib/LineBatchMesh.ts';
-import { geoMetersToLon, projWgs84ToWorld, vecSubtract, WORLD_ZOOM } from '@rapid-sdk/math';
+import { projWgs84ToWorld } from '../geo/proj.ts';
+import { vecSubtract } from '../geo/vector.ts';
+import { WORLD_ZOOM } from '../geo/constants.ts';
 
 import type { PixiScene } from './PixiScene.ts';
 import type { RenderFrame } from './RenderFrame.ts';
-import type { Viewport, Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
+import type { Viewport } from '../geo/Viewport.ts';
 
 
 const LASSO_DASH = [6, 3];

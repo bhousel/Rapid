@@ -1,4 +1,4 @@
-import { utilTagDiff } from '@rapid-sdk/util';
+import { utilTagDiff } from '../util/osm.ts';
 
 import { actionChangeTags } from '../actions/change_tags.ts';
 import { ValidationIssue } from '../lib/ValidationIssue.ts';
@@ -8,7 +8,7 @@ import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmEntity, OsmTags } from '../data/types.ts';
-import type { TagDiff } from '@rapid-sdk/util';
+import type { TagDiff } from '../util/types.ts';
 import type { ValidatorFunction, ValidatorResult } from './types.ts';
 
 

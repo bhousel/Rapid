@@ -7,8 +7,8 @@ import * as Rapid from '../../../modules/headless.js';
 const ORIGIN = [10, 40];
 function loc(x, y) {
   return [
-    ORIGIN[0] + Rapid.sdk.geoMetersToLon(x, ORIGIN[1]),
-    ORIGIN[1] + Rapid.sdk.geoMetersToLat(y)
+    ORIGIN[0] + Rapid.geoMetersToLon(x, ORIGIN[1]),
+    ORIGIN[1] + Rapid.geoMetersToLat(y)
   ];
 }
 
@@ -161,7 +161,7 @@ describe('cleanCutByStretch', () => {
     { value: 'sidewalk', between: [0.929, 1] }
   ]);
   const line = properties => ({ type: 'Feature', properties: properties, geometry: { type: 'LineString', coordinates: coords } });
-  const x = point => Rapid.sdk.geoLonToMeters(point[0] - ORIGIN[0], ORIGIN[1]);
+  const x = point => Rapid.geoLonToMeters(point[0] - ORIGIN[0], ORIGIN[1]);
 
   it('cuts a line where the stretches of a field start and end', () => {
     const pieces = Rapid.cleanCutByStretch(line({ class: 'footway', subclass_rules: RULES }));

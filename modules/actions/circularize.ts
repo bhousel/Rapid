@@ -1,11 +1,13 @@
-import { DEG2RAD, TAU, projWorldToWgs84, vecAdd, vecAngle, vecInterp, vecLength, vecLengthSquare, vecSubtract } from '@rapid-sdk/math';
+import { DEG2RAD, TAU } from '../geo/constants.ts';
 import { OsmNode } from '../data/OsmNode.ts';
-import { utilArrayUniq } from '@rapid-sdk/util';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { utilArrayUniq } from '../util/array.ts';
+import { vecAdd, vecAngle, vecInterp, vecLength, vecLengthSquare, vecSubtract } from '../geo/vector.ts';
 
 import type { Action } from './types.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmWay } from '../data/OsmWay.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /**

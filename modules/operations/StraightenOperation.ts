@@ -1,4 +1,5 @@
-import { utilArrayDifference, utilGetAllNodes } from '@rapid-sdk/util';
+import { utilArrayDifference } from '../util/array.ts';
+import { utilGetAllNodes } from '../util/osm.ts';
 
 import { actionStraightenNodes } from '../actions/straighten_nodes.ts';
 import { actionStraightenWay } from '../actions/straighten_way.ts';
@@ -6,11 +7,12 @@ import { KeyOperationBehavior } from '../behaviors/KeyOperationBehavior.ts';
 import { AbstractOperation } from './AbstractOperation.ts';
 import { utilTotalExtent } from '../util/util.ts';
 
-import type { Extent, Vec2 } from '@rapid-sdk/math';
 import type { Action } from '../actions/types.ts';
 import type { Context } from '../Context.ts';
 import type { EditLabel } from '../lib/Edit.ts';
+import type { Extent } from '../geo/Extent.ts';
 import type { OsmEntity, OsmNode, OsmWay } from '../data/types.ts';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /**

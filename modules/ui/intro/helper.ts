@@ -1,8 +1,8 @@
-import { vecNormalizedDot } from '@rapid-sdk/math';
 import { utilCmd } from '../../util/cmd.ts';
+import { vecNormalizedDot } from '../../geo/vector.ts';
 
 import type { Context } from '../../Context.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../../geo/types.ts';
 
 /**
  * Insert an icon

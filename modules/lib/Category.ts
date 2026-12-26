@@ -1,5 +1,5 @@
-import { utilSafeString } from '@rapid-sdk/util';
 import { utilGatherTokens } from '../util/string.ts';
+import { utilSafeString } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
 import type { Preset } from './Preset.ts';

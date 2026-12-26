@@ -5,7 +5,7 @@ import { actionMergeRemoteChanges } from '../actions/merge_remote_changes.ts';
 import { createOsmEntity } from '../data/index.ts';
 import deepEqual from 'fast-deep-equal';
 import { Graph } from '../lib/Graph.ts';
-import { utilArrayUnion } from '@rapid-sdk/util';
+import { utilArrayUnion } from '../util/array.ts';
 
 import type { Action } from '../actions/types.ts';
 import type { Context } from '../Context.ts';

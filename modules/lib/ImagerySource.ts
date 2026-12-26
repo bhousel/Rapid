@@ -1,10 +1,12 @@
+import { DEG2RAD, RAD2DEG, TAU } from '../geo/constants.ts';
 import { geoArea, geoMercatorRaw } from 'd3-geo';
-import { DEG2RAD, RAD2DEG, TAU, geoSphericalDistance } from '@rapid-sdk/math';
-import { utilAesDecrypt, utilQsString, utilStringQs, utilSafeString } from '@rapid-sdk/util';
+import { geoSphericalDistance } from '../geo/geo.ts';
+import { utilAesDecrypt } from '../util/aes.ts';
 import { utilDateString } from '../util/date.ts';
+import { utilQsString, utilStringQs, utilSafeString } from '../util/string.ts';
 
-import type { Vec2, Vec3 } from '@rapid-sdk/math';
 import type { Context } from '../Context.ts';
+import type { Vec2, Vec3 } from '../geo/types.ts';
 
 
 /** Supported Imagery Types */

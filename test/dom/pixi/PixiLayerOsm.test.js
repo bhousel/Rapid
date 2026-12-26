@@ -83,7 +83,7 @@ describe('PixiLayerOsm', () => {
 
   function midpointProps(id, loc, wayID = 'w1', edge = ['n1', 'n2']) {
     return { type: 'midpoint', serviceID: 'osm', isNew: true, id: id, wayID: wayID, edge: edge,
-      dist: Infinity, rotation: 0, coord: Rapid.sdk.projWgs84ToWorld(loc), loc: loc };
+      dist: Infinity, rotation: 0, coord: Rapid.projWgs84ToWorld(loc), loc: loc };
   }
 
   // Pixi's hit test asks every feature in the scene. The layer asks the editor's spatial index
@@ -246,7 +246,7 @@ describe('PixiLayerOsm', () => {
 
   it('reuses the midpoints it drew last frame and forgets the ones it no longer draws', () => {
     const context = new Rapid.MockContext();
-    const viewport = new Rapid.sdk.Viewport();
+    const viewport = new Rapid.Viewport();
     const a = midpointProps('a', [0, 0]);
     const b = midpointProps('b', [0.001, 0]);
     const c = midpointProps('c', [0.002, 0]);
@@ -282,7 +282,7 @@ describe('PixiLayerOsm', () => {
 
   it('makes a new midpoint when its segment now belongs to another way (after a merge or split)', () => {
     const context = new Rapid.MockContext();
-    const viewport = new Rapid.sdk.Viewport();
+    const viewport = new Rapid.Viewport();
     const before = midpointProps('a', [0, 0], 'w1');
     const after = midpointProps('a', [0, 0], 'w2');   // same segment, same key
     const layer = makeLayer(context, [[before], [after]]);
@@ -300,7 +300,7 @@ describe('PixiLayerOsm', () => {
 
   it('makes a new midpoint when its segment has other nodes', () => {
     const context = new Rapid.MockContext();
-    const viewport = new Rapid.sdk.Viewport();
+    const viewport = new Rapid.Viewport();
     const layer = makeLayer(context, [
       [midpointProps('a', [0, 0], 'w1', ['n1', 'n2'])],
       [midpointProps('a', [0, 0], 'w1', ['n1', 'n3'])]
@@ -313,7 +313,7 @@ describe('PixiLayerOsm', () => {
 
   it('links a midpoint to its way again after the way\'s redraw replaced its links', () => {
     const context = new Rapid.MockContext();
-    const viewport = new Rapid.sdk.Viewport();
+    const viewport = new Rapid.Viewport();
     const a = midpointProps('a', [0, 0]);
     const layer = makeLayer(context, [[a], [a]]);
 
@@ -342,11 +342,11 @@ describe('PixiLayerOsm', () => {
     });
 
     // A polygon's geometry, as far as `_polygonTileContainer` looks: its extent in world coordinates
-    const part = (min, max) => ({ world: { extent: new Rapid.sdk.Extent(min, max) } });
+    const part = (min, max) => ({ world: { extent: new Rapid.Extent(min, max) } });
 
     // Polygons are drawn in two batches: every fill (`FillBatchMesh`), then every outline (`LineBatchMesh`).
     describe('polygon batches', () => {
-      const polygonAt = (min, max) => ({ world: { extent: new Rapid.sdk.Extent(min, max), origin: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2] } });
+      const polygonAt = (min, max) => ({ world: { extent: new Rapid.Extent(min, max), origin: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2] } });
       const fillsFor = part => layer.batches.fillBatch(layer.polygonContainer, part.world.origin);      // what the layer asks for
       const outlinesFor = part => layer.batches.outlineBatch(layer.polygonContainer, part.world.origin);
 
@@ -484,7 +484,7 @@ describe('PixiLayerOsm', () => {
       layer.pointContainer = scene.worldContainer(new PIXI.Container(), 'points');
     });
 
-    const part = (min, max) => ({ world: { extent: new Rapid.sdk.Extent(min, max) } });
+    const part = (min, max) => ({ world: { extent: new Rapid.Extent(min, max) } });
     const pointAt = (x, y) => part([x, y], [x, y]);
     const lineBatchFor = (parent, isCasing, line) => layer.batches.lineBatch(parent, isCasing, line.world.origin);    // what the layer asks for
     const pointBatchFor = point => layer.batches.pointBatch(layer.pointContainer, point.world.origin);
@@ -518,7 +518,7 @@ describe('PixiLayerOsm', () => {
     // The casings and strokes of lines are drawn in batches (`LineBatchMesh`): for each level, one
     // for every casing and one for every stroke.
     describe('line batches', () => {
-      const lineAt = (min, max) => ({ world: { extent: new Rapid.sdk.Extent(min, max), origin: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2] } });
+      const lineAt = (min, max) => ({ world: { extent: new Rapid.Extent(min, max), origin: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2] } });
       const stroke = Rapid.geomStrokeMesh([0, 0, 10, 0]);
       const style = { width: 3, minWidth: 2, color: 0xffffff, alpha: 1 };
 
@@ -657,7 +657,7 @@ describe('PixiLayerOsm', () => {
     // themselves (one with a picture from another texture) are in the containers of their tiles,
     // over the batch.
     describe('point batch', () => {
-      const placed = (x, y) => ({ world: { extent: new Rapid.sdk.Extent([x, y], [x, y]), origin: [x, y] } });
+      const placed = (x, y) => ({ world: { extent: new Rapid.Extent([x, y], [x, y]), origin: [x, y] } });
 
       // A stand-in for a point's feature, with what `_placePoint` and `_drawFeature` use
       function pointFeature(x, y, drawsItself = false) {
@@ -828,7 +828,7 @@ describe('PixiLayerOsm', () => {
 
       beforeEach(() => {
         frame = new RenderFrame(1, 17.2);
-        frame.viewBox = new Rapid.sdk.Extent([0, 0], [200, 200]);
+        frame.viewBox = new Rapid.Extent([0, 0], [200, 200]);
         frame.deadline = Infinity;
         layer._tileFloor = 16;
       });
@@ -944,15 +944,15 @@ describe('PixiLayerOsm', () => {
   describe('features that wait to be made', () => {
     let layer, entities, made;
 
-    const VIEW = new Rapid.sdk.Extent([0, 0], [50, 50]);
-    const IN_VIEW = new Rapid.sdk.Extent([10, 10], [11, 11]);
-    const OUTSIDE = new Rapid.sdk.Extent([80, 10], [81, 11]);
+    const VIEW = new Rapid.Extent([0, 0], [50, 50]);
+    const IN_VIEW = new Rapid.Extent([10, 10], [11, 11]);
+    const OUTSIDE = new Rapid.Extent([80, 10], [81, 11]);
 
     // A frame whose view is `VIEW` (the left half of its cull box), with or without time left.
     // (Out of time, a frame lets work go on for a moment: here, for 64 features.)
     function makeFrame(hasTime, props = {}) {
       const frame = new RenderFrame(1, 17);
-      frame.cullBox = new Rapid.sdk.Extent([0, 0], [100, 100]);
+      frame.cullBox = new Rapid.Extent([0, 0], [100, 100]);
       frame.viewBox = VIEW;
       frame.deadline = hasTime ? Infinity : -Infinity;
       if (!hasTime) {
@@ -1104,7 +1104,7 @@ describe('PixiLayerOsm', () => {
         assert.strictEqual(lookups, 30);
         assert.strictEqual(layer.numWaitingInView, 0);
 
-        const moved = makeFrame(false, { time: 4000, viewBox: new Rapid.sdk.Extent([60, 0], [100, 50]) });
+        const moved = makeFrame(false, { time: 4000, viewBox: new Rapid.Extent([60, 0], [100, 50]) });
         layer.continueWaiting(moved, {});
         assert.isAtLeast(lookups, 60);   // looked at again (and once more each as they're made)
         assert.isAbove(made.filter(id => id.startsWith('far')).length, 0);
@@ -1140,7 +1140,7 @@ describe('PixiLayerOsm', () => {
       it('takes an entity first once the view has moved over it', () => {
         addWaiting(0, 30);
         const frame = makeFrame(true);
-        frame.viewBox = new Rapid.sdk.Extent([60, 0], [100, 50]);   // the view moved over them
+        frame.viewBox = new Rapid.Extent([60, 0], [100, 50]);   // the view moved over them
         frame.time = 1000;
         layer.continueWaiting(frame, {});   // not asked to go on to the ones outside
         assert.strictEqual(made.length, 30);
@@ -1175,9 +1175,9 @@ describe('PixiLayerOsm', () => {
     let layer, frame, entities, classes, hidden, interesting, calls, selected, tile;
 
     const viewport = { transform: { zoom: 17 } };
-    const BOX = new Rapid.sdk.Extent([0, 0], [100, 100]);
-    const INSIDE = new Rapid.sdk.Extent([10, 10], [11, 11]);
-    const OUTSIDE = new Rapid.sdk.Extent([500, 10], [501, 11]);
+    const BOX = new Rapid.Extent([0, 0], [100, 100]);
+    const INSIDE = new Rapid.Extent([10, 10], [11, 11]);
+    const OUTSIDE = new Rapid.Extent([500, 10], [501, 11]);
 
     function addEntity(id, geometry, extent = INSIDE) {
       entities.set(id, { id: id, extent: extent, geometry: () => geometry });
@@ -1257,7 +1257,7 @@ describe('PixiLayerOsm', () => {
 
       // Two ways and their nodes. `w1` was hovered at the last pass, so its vertices are on top.
       // (The ways are big enough on screen for their vertices to be shown.)
-      const WAY = new Rapid.sdk.Extent([10, 10], [60, 60]);
+      const WAY = new Rapid.Extent([10, 10], [60, 60]);
       addEntity('w1', 'line', WAY);
       addEntity('w2', 'line', WAY);
       for (const nodeID of ['n1', 'n2', 'n3']) {
@@ -1573,25 +1573,25 @@ describe('PixiLayerOsm', () => {
     // When the view leaves the cull box, the frame has a new one. The layer follows it there
     // without a pass: what's in both boxes stays as it is.
     describe('a cull box that moved', () => {
-      const NEW_BOX = new Rapid.sdk.Extent([60, 0], [160, 100]);    // 60 to the east
-      const BOTH = new Rapid.sdk.Extent([70, 10], [71, 11]);
-      const LEFT_BEHIND = new Rapid.sdk.Extent([20, 10], [21, 11]);
-      const MOVED_OVER = new Rapid.sdk.Extent([130, 10], [131, 11]);
+      const NEW_BOX = new Rapid.Extent([60, 0], [160, 100]);    // 60 to the east
+      const BOTH = new Rapid.Extent([70, 10], [71, 11]);
+      const LEFT_BEHIND = new Rapid.Extent([20, 10], [21, 11]);
+      const MOVED_OVER = new Rapid.Extent([130, 10], [131, 11]);
 
       beforeEach(() => {
         // The spatial index: what touches a box
         layer.context.systems.editor.entitiesInBox = bbox => {
-          const box = new Rapid.sdk.Extent([bbox.minX, bbox.minY], [bbox.maxX, bbox.maxY]);
+          const box = new Rapid.Extent([bbox.minX, bbox.minY], [bbox.maxX, bbox.maxY]);
           return [...entities.values()].filter(entity => entity.extent.intersects(box));
         };
         frame.cullBox = NEW_BOX;
-        frame.viewBox = new Rapid.sdk.Extent([110, 0], [160, 100]);
+        frame.viewBox = new Rapid.Extent([110, 0], [160, 100]);
       });
 
       it('hides what the box left behind, and leaves alone what is in both boxes', () => {
         addEntity('n20', 'point', LEFT_BEHIND);
         addEntity('n70', 'point', BOTH);
-        addEntity('w50', 'line', new Rapid.sdk.Extent([20, 10], [70, 11]));   // reaches into the new box
+        addEntity('w50', 'line', new Rapid.Extent([20, 10], [70, 11]));   // reaches into the new box
         const gone = addFeature('n20');
         const stays = addFeature('n70');
         const reaches = addFeature('w50');
@@ -1605,10 +1605,10 @@ describe('PixiLayerOsm', () => {
       });
 
       it('remembers what the box moved over as having arrived, what is in view first', () => {
-        addEntity('n140', 'point', new Rapid.sdk.Extent([105, 10], [106, 11]));   // new, not in view yet
+        addEntity('n140', 'point', new Rapid.Extent([105, 10], [106, 11]));   // new, not in view yet
         addEntity('n130', 'point', MOVED_OVER);                                   // new, and in view
         addEntity('n70', 'point', BOTH);                                          // was there already
-        addEntity('w90', 'line', new Rapid.sdk.Extent([90, 10], [130, 11]));      // reached into the old box
+        addEntity('w90', 'line', new Rapid.Extent([90, 10], [130, 11]));      // reached into the old box
 
         layer._moveBox(frame, BOX);
         assert.deepEqual([...layer._arrivedIDs], ['n130', 'n140']);
@@ -1733,7 +1733,7 @@ describe('PixiLayerOsm', () => {
           assert.strictEqual(listed, 0);
 
           const next = new RenderFrame(2, 18.2);
-          next.cullBox = new Rapid.sdk.Extent([65, 5], [150, 95]);
+          next.cullBox = new Rapid.Extent([65, 5], [150, 95]);
           next.viewBox = next.cullBox;
           next.requested = false;
           next.deadline = -Infinity;
@@ -1778,7 +1778,7 @@ describe('PixiLayerOsm', () => {
 
   it('has labels keep clear of the midpoints of a selected way, and not of a hovered one', () => {
     const context = new Rapid.MockContext();
-    const viewport = new Rapid.sdk.Viewport();
+    const viewport = new Rapid.Viewport();
     const a = midpointProps('a', [0, 0]);
     const layer = makeLayer(context, [[a], [a], [a]]);
     const feature = layer.features.get('osm-midpoint-a');

@@ -1,10 +1,10 @@
 import { actionConnect } from './connect.ts';
-import { vecAdd, vecEqual, vecScale } from '@rapid-sdk/math';
+import { vecAdd, vecEqual, vecScale } from '../geo/vector.ts';
 
 import type { Action } from './types.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmNode } from '../data/OsmNode.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /**

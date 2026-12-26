@@ -1,6 +1,6 @@
 import { geomStrokeContains, geomStrokeOutline } from '../../geo/index.ts';
 
-import type { Extent } from '@rapid-sdk/math';
+import type { Extent } from '../../geo/Extent.ts';
 import type { StrokeOptions, StrokeOutline } from '../../geo/stroke.ts';
 
 

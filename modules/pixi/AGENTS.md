@@ -399,9 +399,9 @@ Use `!` for systems that definitely exist when the code runs. Only use `?.` for 
 
 ## Viewport Type
 
-Import `Viewport` from `@rapid-sdk/math`, not from `pixi-viewport`:
+Import `Viewport` from `modules/geo/Viewport.ts`, not from `pixi-viewport`:
 ```typescript
-import type { Viewport } from '@rapid-sdk/math';
+import type { Viewport } from '../geo/Viewport.ts';
 ```
 
 ## Style Objects

@@ -7,7 +7,7 @@ import * as sample from './OsmWikibaseService.sample.js';
 
 
 function parseQueryString(url) {
-  return Rapid.sdk.utilStringQs(url.substring(url.indexOf('?')));
+  return Rapid.utilStringQs(url.substring(url.indexOf('?')));
 }
 
 

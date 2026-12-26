@@ -132,7 +132,7 @@ describe('MapRouletteService', () => {
     // (Tile-load tracking moved from the SpatialSystem to NetworkSystem.completed.)
     function tileLoaded(loc) {
       const network = context.systems.network;
-      const viewport = new Rapid.sdk.Viewport(TRANSFORMS[loc.join(',')], [64, 64]);
+      const viewport = new Rapid.Viewport(TRANSFORMS[loc.join(',')], [64, 64]);
       const tiles = _maproulette._tiler.getTiles(viewport).tiles;
       return tiles.length > 0 && tiles.every(tile => network.isCompleted(`maproulette-tile-${tile.id}`));
     }
@@ -254,21 +254,21 @@ describe('MapRouletteService', () => {
 
           const m1 = result[0];
           assert.instanceOf(m1, Rapid.MarkerData);
-          assert.isTrue(Rapid.sdk.vecEqual(m1.loc, [10.0001, 0], 1e-6));
+          assert.isTrue(Rapid.vecEqual(m1.loc, [10.0001, 0], 1e-6));
           assert.deepInclude(m1.props, {
             id: '1', serviceID: 'maproulette', parentId: '100', parentName: 'Unconnected Crosswalks'
           });
 
           const m2 = result[1];
           assert.instanceOf(m2, Rapid.MarkerData);
-          assert.isTrue(Rapid.sdk.vecEqual(m2.loc, [10.0002, 0], 1e-6));
+          assert.isTrue(Rapid.vecEqual(m2.loc, [10.0002, 0], 1e-6));
           assert.deepInclude(m2.props, {
             id: '2', serviceID: 'maproulette', parentId: '100', parentName: 'Unconnected Crosswalks'
           });
 
           const m3 = result[2];
           assert.instanceOf(m3, Rapid.MarkerData);
-          assert.isTrue(Rapid.sdk.vecEqual(m3.loc, [10.0003, 0], 1e-6));
+          assert.isTrue(Rapid.vecEqual(m3.loc, [10.0003, 0], 1e-6));
           assert.deepInclude(m3.props, {
             id: '3', serviceID: 'maproulette', parentId: '100', parentName: 'Unconnected Crosswalks'
           });
@@ -279,7 +279,7 @@ describe('MapRouletteService', () => {
         it('returns a task given its ID', () => {
           const task = _maproulette.getTask('1');
           assert.instanceOf(task, Rapid.MarkerData);
-          assert.isTrue(Rapid.sdk.vecEqual(task.loc, [10.0001, 0], 1e-6));
+          assert.isTrue(Rapid.vecEqual(task.loc, [10.0001, 0], 1e-6));
           assert.deepInclude(task.props, {
             id: '1', serviceID: 'maproulette', parentId: '100', parentName: 'Unconnected Crosswalks'
           });

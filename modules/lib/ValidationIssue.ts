@@ -1,4 +1,4 @@
-import { Extent } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
 import { utilTotalExtent } from '../util/util.ts';
 import { ValidationFix } from './ValidationFix.ts';
 
@@ -6,8 +6,8 @@ import type { Action } from '../actions/types.ts';
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { EditLabel } from './Edit.ts';
-import type { Vec2 } from '@rapid-sdk/math';
 import type { Graph } from './Graph.ts';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /** Severity level for validation issues */

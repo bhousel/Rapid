@@ -12,6 +12,8 @@ Keyboard shortcut handling used to live here as `keybinding`; it is now the `Key
 
 | File | Description |
 |------|-------------|
+| `aes.ts` | Mask and unmask values with AES (e.g. an imagery template's key) |
+| `array.ts` | `utilArrayChunk`, `utilArrayGroupBy`, `utilArrayIntersection`, `utilArrayUniq` and others |
 | `cmd.ts` | Convert MacOS-style key combos for the current platform (⌘ on Mac, ⌃ elsewhere) |
 | `date.ts` | Date formatting and parsing utilities |
 | `deep_merge.ts` | Recursive object merge (used by the style system in place of `lodash.merge`) |
@@ -23,10 +25,14 @@ Keyboard shortcut handling used to live here as `keybinding`; it is now the `Key
 | `iterable.ts` | Utilities for working with iterables |
 | `jsonp_request.ts` | JSONP request helper for cross-origin APIs |
 | `jxon.ts` | XML ↔ JSON conversion (JXON format) |
+| `object.ts` | `utilObjectOmit` |
+| `osm.ts` | OSM tag helpers (`utilCleanTags`, `utilTagDiff`, `utilTagText`), and the nodes or members of an entity |
 | `pannellum.ts` | Loads the Pannellum panorama viewer once, for Streetside and Panoramax (`utilLoadPannellumAsync`) |
 | `sanitize.ts` | Escape text and sanitize untrusted HTML |
-| `string.ts` | String manipulation utilities |
+| `session_mutex.ts` | A lock shared by the browser's tabs, kept in a cookie |
+| `string.ts` | String utilities, query strings (`utilQsString`, `utilStringQs`), edit distance, hashes and sorting |
 | `transfer.ts` | `TRANSFER`, for a worker listener's result to name the buffers to transfer instead of copying |
+| `types.ts` | Shared types (`TagDiff`, `SessionMutex`) |
 | `url.ts` | Accept only URLs with safe protocols |
 | `util.ts` | Miscellaneous utilities |
 | `index.ts` | Barrel export file |
@@ -46,10 +52,3 @@ import { utilDetect } from './util/detect.ts';
 const detected = utilDetect();
 if (detected.os === 'mac') { /* ... */ }
 ```
-
-## Related
-
-For array/object/string utilities, see the `@rapid-sdk/util` package which provides:
-- `utilArrayChunk`, `utilArrayUniq`, etc.
-- `utilObjectOmit`
-- `utilQsString`, `utilStringQs`, `utilSortString`, etc.

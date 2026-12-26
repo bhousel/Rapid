@@ -1,18 +1,21 @@
 import { select, selection } from 'd3-selection';
-import { Extent, projWgs84ToWorld, geoSphericalDistance, vecProject } from '@rapid-sdk/math';
-import { utilArrayUniqBy } from '@rapid-sdk/util';
+import { Extent } from '../../geo/Extent.ts';
+import { geoSphericalDistance } from '../../geo/geo.ts';
+import { projWgs84ToWorld } from '../../geo/proj.ts';
+import { vecProject } from '../../geo/vector.ts';
+import { utilArrayUniqBy } from '../../util/array.ts';
 import { iso1A2Code } from '@rapideditor/country-coder';
 import { UiCombobox } from '../UiCombobox.ts';
 import { AbstractUiField } from './AbstractUiField.ts';
 import { utilGetSetValue, utilNoAuto } from '../../util/index.ts';
 
-import type { Vec2 } from '@rapid-sdk/math';
 import type { Context } from '../../Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { Field } from '../../lib/index.ts';
 import type { OsmEntity } from '../../data/index.ts';
 import type { TagChange, Tags } from './types.ts';
 import type { UiFieldOptions } from './AbstractUiField.ts';
+import type { Vec2 } from '../../geo/types.ts';
 
 
 interface AddressFormat {

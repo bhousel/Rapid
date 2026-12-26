@@ -1,6 +1,9 @@
 import * as PIXI from 'pixi.js';
 import { AbstractPixiLayer } from './AbstractPixiLayer.ts';
-import { HALF_PI, TAU, numWrap, vecAdd, vecAngle, vecScale, vecSubtract, geomRotate } from '@rapid-sdk/math';
+import { geomRotate } from '../geo/geom.ts';
+import { HALF_PI, TAU } from '../geo/constants.ts';
+import { numWrap } from '../geo/number.ts';
+import { vecAdd, vecAngle, vecScale, vecSubtract } from '../geo/vector.ts';
 import { PixiFeatureLabel } from './PixiFeatureLabel.ts';
 import { getDebugBBox } from './helpers.ts';
 import { geomLineSegments, geomStrokeOutline } from '../geo/index.ts';
@@ -14,7 +17,8 @@ import type { PixiFeaturePoint } from './PixiFeaturePoint.ts';
 import type { PixiFeaturePolygon } from './PixiFeaturePolygon.ts';
 import type { PixiScene } from './PixiScene.ts';
 import type { RenderFrame } from './RenderFrame.ts';
-import type { Vec2, Viewport } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
+import type { Viewport } from '../geo/Viewport.ts';
 
 
 const MINZOOM = 12;

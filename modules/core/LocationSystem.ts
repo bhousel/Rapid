@@ -4,8 +4,9 @@ import LocationConflation from '@rapideditor/location-conflation';
 import whichPolygon from 'which-polygon';
 
 import type { Context } from '../Context.ts';
-import type { Extent, Vec2, Vec4 } from '@rapid-sdk/math';
+import type { Extent } from '../geo/Extent.ts';
 import type { HasLocationSet, HasLocationSetID } from '@rapideditor/location-conflation';
+import type { Vec2, Vec4 } from '../geo/types.ts';
 
 
 /**

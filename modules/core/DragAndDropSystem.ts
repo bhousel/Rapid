@@ -2,7 +2,7 @@ import { AbstractSystem } from './AbstractSystem.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 // ---------------------------------------------------------------------------

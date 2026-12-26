@@ -172,10 +172,10 @@ describe('actionOrthogonalize', () => {
           new Rapid.OsmWay(context, { id: '-', nodes: ['a', 'b', 'c', 'd', 'a'] })
         ]);
         const graph = new Rapid.Graph(base);
-        const initialWidth = Rapid.sdk.geoSphericalDistance(graph.entity('a').loc, graph.entity('b').loc);
+        const initialWidth = Rapid.geoSphericalDistance(graph.entity('a').loc, graph.entity('b').loc);
         const result = Rapid.actionOrthogonalize('-')(graph);
         assert.instanceOf(result, Rapid.Graph);
-        const finalWidth = Rapid.sdk.geoSphericalDistance(result.entity('a').loc, result.entity('b').loc);
+        const finalWidth = Rapid.geoSphericalDistance(result.entity('a').loc, result.entity('b').loc);
         assert.isOk(finalWidth / initialWidth >= 0.90 && finalWidth / initialWidth <= 1.10);
       }
     });

@@ -1,5 +1,5 @@
+import { Extent } from '../../geo/Extent.ts';
 import { selection } from 'd3-selection';
-import { Extent } from '@rapid-sdk/math';
 
 import { AbstractUiCard } from './AbstractUiCard.ts';
 import { uiIcon } from '../icon.ts';

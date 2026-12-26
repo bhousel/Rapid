@@ -19,7 +19,7 @@ describe('PasteOperation', () => {
       super(context);
       this.id = 'map';
     }
-    mouseWorld() { return Rapid.sdk.projWgs84ToWorld([0.0005, 0]); }
+    mouseWorld() { return Rapid.projWgs84ToWorld([0.0005, 0]); }
   }
 
   context.systems = {
