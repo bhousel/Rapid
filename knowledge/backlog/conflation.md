@@ -37,6 +37,22 @@ The user can add layers of any public ArcGIS server (Dec 22: "The user's own Arc
 - **Another OSM-like API** (`serviceID: 'osm'`), to conflate it against the main OSM API, or an
   OpenStreetMap ↔ OpenHistoricalMap bridge.
 
+## Fotoshi's places as a dataset (an idea, not scheduled)
+Fotoshi (PR #16) is closer to a places dataset with photos as evidence than to a photo layer. Its
+places could be offered in the catalog and reviewed with accept and ignore, like other data:
+- `FotoshiService.getAvailableDatasets()` would list them, `PixiLayerRapid` would draw them, and
+  matching would hide what's mapped. `PixiLayerFotoshiPhotos` then wouldn't draw over OSM features.
+  Selecting a place would open its photos, to check it before accepting.
+- The z14 tiles (`tiles.fotoshi.com/coverage_points`) say where each place came from
+  (`editor_source`: `osm`, `overture` or `fotoshi`). Offer only `fotoshi`: the first are mapped, and
+  Overture Places is already a dataset. Around Angra do Heroísmo (Dec 26): 133, 22 and 52.
+- `tags` is one string (`{tunnel=yes, highway=*}`), so it needs parsing, and values like `*` dropping.
+- **Ask first:** the license of the place data (asked on PR #16). The photos are CC-BY.
+- The `fotoshi` branch has another version of the layer, not merged: a viewer like KartaView's, plain
+  photo markers, strings through Transifex, and `source=fotoshi` on changesets.
+- Photos can be far from their place (34 of 106 by more than 20 m there), and selecting a photo
+  centers the map on the camera. Select the place, and move the map only if it's off screen.
+
 ## Conflation: what JOSM users will ask for
 From reading JOSM's Conflation plugin (see "Prior art" in `design/conflation-system.md`). Roughly in
 the order people are likely to ask:

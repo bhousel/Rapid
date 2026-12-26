@@ -4,6 +4,10 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## December 2026
 
+- **Fotoshi** (PR #16 by cbeddow, merged Dec 26) — a layer of photographed places, with a photo viewer
+  and reading text from a photo. It writes no tags, and does nothing until the layer is turned on.
+  Merged as it was: its place markers, styling and code will likely change if its places move to the
+  dataset catalog (`backlog/conflation.md`). Its design doc is `design/fotoshi-integration.md`.
 - **pre.5** (Dec 7) — the version is 3.0.0-pre.5, for TDEI's staging. A new e2e test accepts one
   piece and ignores another, reloads, restores the session, and checks both stay acted on (it found
   two things: restoring logged an `AbortError` from the validation queue that the reset cancelled,

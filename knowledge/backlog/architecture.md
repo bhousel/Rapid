@@ -14,8 +14,7 @@ Systems, startup, workers, the upload flow, and what a validator is. Items plann
   maybe validation) can work against non-OSM targets. See `design/conflation-system.md`.
 
 ## Move `@rapid-sdk` back into this repo
-Decided Dec 8 2026: after pre.5 and after the Fotoshi PR (#16) merges, so it doesn't conflict with
-it. `math` goes into `modules/geo`, `util` into `modules/util`. `@rapid-sdk/math` and `@rapid-sdk/util` were split out of iD
+Decided Dec 8 2026: after pre.5 and after the Fotoshi PR (#16), which merged Dec 26. `math` goes into `modules/geo`, `util` into `modules/util`. `@rapid-sdk/math` and `@rapid-sdk/util` were split out of iD
 years ago to rewrite them in TypeScript as modular code. Rapid is now modular TypeScript, and the
 packages have no known downstream users, so keeping them in another repo only costs a release step
 for each change. Rapid can publish a bundle that other projects could pick parts from.
