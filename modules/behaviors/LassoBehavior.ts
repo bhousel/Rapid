@@ -1,12 +1,14 @@
 import { AbstractBehavior } from './AbstractBehavior.ts';
-import { Extent, geomPointInPolygon, vecLength } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { geomPointInPolygon } from '../geo/geom.ts';
+import { vecLength } from '../geo/vector.ts';
 
 import type { Context } from '../Context.ts';
 import type { EventData } from './AbstractBehavior.ts';
 import type { FederatedPointerEvent } from 'pixi.js';
 import type { OsmNode } from '../data/types.ts';
 import type { PixiLayerMapUI } from '../pixi/PixiLayerMapUI.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 const MOVE_TOLERANCE = 2;
 

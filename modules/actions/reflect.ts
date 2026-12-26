@@ -1,10 +1,12 @@
-import { geomGetDominantSurroundingRectangle, geomReflect, projWorldToWgs84, vecAdd, vecInterp, vecSubtract } from '@rapid-sdk/math';
-import { utilGetAllNodes } from '@rapid-sdk/util';
+import { geomGetDominantSurroundingRectangle, geomReflect } from '../geo/geom.ts';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { utilGetAllNodes } from '../util/osm.ts';
+import { vecAdd, vecInterp, vecSubtract } from '../geo/vector.ts';
 
 import type { Action } from './types.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmNode } from '../data/OsmNode.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /** Interface for reflect action with useLongAxis setter/getter */

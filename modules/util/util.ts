@@ -1,10 +1,10 @@
-import { Extent } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
 
 import type { D3Selection } from 'd3-selection';
 import type { Context } from '../Context.ts';
 import type { OsmEntity, OsmRelation } from '../data/types.ts';
 import type { Graph } from '../lib/Graph.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /** GeoJSON input - either a Feature or FeatureCollection */

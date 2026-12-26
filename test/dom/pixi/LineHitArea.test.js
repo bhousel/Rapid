@@ -4,7 +4,7 @@ import { LineHitArea } from '../../../modules/pixi/lib/LineHitArea.ts';
 describe('LineHitArea', () => {
   // A line from [0,0] to [100,0] to [100,50], hit within 5 of it
   const flat = [0, 0, 100, 0, 100, 50];
-  const extent = new Rapid.sdk.Extent([0, 0], [100, 50]);
+  const extent = new Rapid.Extent([0, 0], [100, 50]);
 
   it('says whether a point is within the distance of the line', () => {
     const hitArea = new LineHitArea(flat, 5, extent);
@@ -39,14 +39,14 @@ describe('LineHitArea', () => {
     assert.isTrue(hitArea.contains(50, 8));
     assert.isTrue(hitArea.contains(-8, 0), 'the box grows with the distance');
 
-    hitArea.set([0, 200, 100, 200], 5, new Rapid.sdk.Extent([0, 200], [100, 200]));
+    hitArea.set([0, 200, 100, 200], 5, new Rapid.Extent([0, 200], [100, 200]));
     assert.isFalse(hitArea.contains(50, 0));
     assert.isTrue(hitArea.contains(50, 203));
   });
 
   it('counts the segment that closes a ring', () => {
     const ring = [0, 0, 100, 0, 100, 100, 0, 100];
-    const box = new Rapid.sdk.Extent([0, 0], [100, 100]);
+    const box = new Rapid.Extent([0, 0], [100, 100]);
     assert.isFalse(new LineHitArea(ring, 5, box).contains(2, 50), 'open');
 
     const hitArea = new LineHitArea(ring, 5, box, true);
@@ -66,7 +66,7 @@ describe('LineHitArea', () => {
 
   it('gives a closed line a ring outside it and a ring inside it', () => {
     const ring = [0, 0, 100, 0, 100, 100, 0, 100, 0, 0];
-    const outline = new LineHitArea(ring, 5, new Rapid.sdk.Extent([0, 0], [100, 100]), true).outline({ join: 'round' });
+    const outline = new LineHitArea(ring, 5, new Rapid.Extent([0, 0], [100, 100]), true).outline({ join: 'round' });
     const xs = ring => Array.from(ring).filter((_, i) => i % 2 === 0);
     assert.closeTo(Math.min(...xs(outline.outer)), -5, 1e-9);
     assert.closeTo(Math.max(...xs(outline.outer)), 105, 1e-9);

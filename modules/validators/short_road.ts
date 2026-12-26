@@ -1,4 +1,5 @@
-import { Extent, geoSphericalDistance } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { geoSphericalDistance } from '../geo/geo.ts';
 
 import { actionDeleteWay } from '../actions/delete_way.ts';
 import { ValidationIssue } from '../lib/ValidationIssue.ts';

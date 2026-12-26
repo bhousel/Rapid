@@ -1,11 +1,11 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { featureKey } from '../data/dataID.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
-import { Tiler } from '@rapid-sdk/math';
-import { utilQsString } from '@rapid-sdk/util';
+import { Tiler } from '../geo/Tiler.ts';
+import { utilQsString } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
-import type { Extent } from '@rapid-sdk/math';
+import type { Extent } from '../geo/Extent.ts';
 
 
 /** Zoom level used for tiling GeoScribble data requests */

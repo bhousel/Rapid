@@ -1,8 +1,9 @@
 import { AbstractBehavior } from './AbstractBehavior.ts';
-import { numClamp, vecScale } from '@rapid-sdk/math';
+import { numClamp } from '../geo/number.ts';
+import { vecScale } from '../geo/vector.ts';
 
 import type { FederatedPointerEvent } from 'pixi.js';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 import type { Context } from '../Context.ts';
 
 // in milliseconds  (no need to do more than once per frame, 16.7ms = 60fps)

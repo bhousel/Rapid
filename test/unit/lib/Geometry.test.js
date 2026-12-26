@@ -62,14 +62,14 @@ describe('Geometry', () => {
       // orig
       assert.isObject(clone.orig);
       assert.notStrictEqual(clone.orig, geoms.orig);
-      assert.instanceOf(clone.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(clone.orig.extent, Rapid.Extent);
       assert.notStrictEqual(clone.orig.extent, geoms.orig.extent);
       assert.isOk(clone.orig.extent.equals(geoms.orig.extent));
 
       // world
       assert.isObject(clone.world);
       assert.notStrictEqual(clone.world, geoms.world);
-      assert.instanceOf(clone.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(clone.world.extent, Rapid.Extent);
       assert.notStrictEqual(clone.world.extent, geoms.world.extent);
       assert.isOk(clone.world.extent.equals(geoms.world.extent));
     });
@@ -93,9 +93,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 1);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('accepts a Point from a Geometry', () => {
@@ -104,9 +104,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 1);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('accepts a MultiPoint from a Feature', () => {
@@ -115,9 +115,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 2);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('accepts a MultiPoint from a Geometry', () => {
@@ -126,9 +126,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 2);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('accepts a LineString from a Feature', () => {
@@ -137,9 +137,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 1);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('accepts a LineString from a Geometry', () => {
@@ -148,9 +148,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 1);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('accepts a MultiLineString from a Feature', () => {
@@ -159,9 +159,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 2);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('accepts a MultiLineString from a Geometry', () => {
@@ -170,9 +170,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 2);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('accepts a Polygon from a Feature', () => {
@@ -181,9 +181,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 1);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('accepts a Polygon from a Geometry', () => {
@@ -192,9 +192,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 1);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('accepts a MultiPolygon from a Feature', () => {
@@ -203,9 +203,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 2);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('accepts a MultiPolygon from a Geometry', () => {
@@ -214,9 +214,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 2);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('accepts multiple items from a FeatureCollection', () => {
@@ -225,9 +225,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 3);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('accepts multiple items from a Feature GeometryCollection', () => {
@@ -236,9 +236,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 3);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('accepts multiple items from a Geometry GeometryCollection', () => {
@@ -247,9 +247,9 @@ describe('Geometry', () => {
       assert.isArray(geoms.parts);
       assert.lengthOf(geoms.parts, 3);
       assert.isObject(geoms.orig);
-      assert.instanceOf(geoms.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.orig.extent, Rapid.Extent);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('resets when passed other things', () => {

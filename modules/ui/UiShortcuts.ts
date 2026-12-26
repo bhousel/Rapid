@@ -1,6 +1,6 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { select } from 'd3-selection';
-import { utilArrayUniq } from '@rapid-sdk/util';
+import { utilArrayUniq } from '../util/array.ts';
 
 import { uiIcon } from './icon.ts';
 import { UiModal } from './UiModal.ts';

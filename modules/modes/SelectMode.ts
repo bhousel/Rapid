@@ -2,7 +2,8 @@ import * as Operations from '../operations/index.ts';
 import { AbstractMode } from './AbstractMode.ts';
 // import { actionDeleteRelation } from '../actions/delete_relation.ts';
 import { actionMove, actionRotate } from '../actions/index.ts';
-import { DEG2RAD, Extent, vecAdd, vecRotate, vecScale } from '@rapid-sdk/math';
+import { DEG2RAD } from '../geo/constants.ts';
+import { Extent } from '../geo/Extent.ts';
 import { GeoJSONData, MarkerData, OsmEntity } from '../data/index.ts';
 import { isStableDataID, osmEntityID, splitDataID } from '../data/dataID.ts';
 import { UiDataEditor } from '../ui/UiDataEditor.ts';
@@ -11,8 +12,9 @@ import { UiKeepRightEditor } from '../ui/UiKeepRightEditor.ts';
 import { UiMapRouletteEditor } from '../ui/UiMapRouletteEditor.ts';
 import { UiNoteEditor } from '../ui/UiNoteEditor.ts';
 import { UiOsmoseEditor } from '../ui/UiOsmoseEditor.ts';
-import { utilArrayIdentical } from '@rapid-sdk/util';
+import { utilArrayIdentical } from '../util/array.ts';
 import { utilCmd } from '../util/index.ts';
+import { vecAdd, vecRotate, vecScale } from '../geo/vector.ts';
 
 import type { AbstractData } from '../data/AbstractData.ts';
 import type { AbstractOperation } from '../operations/AbstractOperation.ts';
@@ -21,7 +23,7 @@ import type { Context } from '../Context.ts';
 import type { EventData } from '../behaviors/AbstractBehavior.ts';
 import type { KeyBindingScope } from '../core/KeyboardSystem.ts';
 import type { OsmNode, OsmWay } from '../data/types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 const DEBUG = false;
 

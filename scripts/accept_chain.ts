@@ -155,7 +155,6 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
   if (!conflation) return { error: 'This build has no ConflationSystem.' };
   if (editor.index > 0) return { error: 'The tab has edits. Save or undo them first: the test makes edits of its own and undoes them.' };
 
-  const sdk = Rapid.sdk;
   const SNAP = 1e-9;        // two line ends this close (world units) are the same point
   const NEAR_METERS = 12;   // two ways connected within this distance along the network are "near"
 
@@ -191,7 +190,7 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
   }
 
   // 1. The lines that are entirely new, nearest the middle of the view first.
-  const center = sdk.projWgs84ToWorld(context.viewport.centerLoc());
+  const center = Rapid.projWgs84ToWorld(context.viewport.centerLoc());
   const datasets = [...rapid.datasets.values()].filter((ds: any) => rapid.enabledDatasetIDs.has(ds.id) && conflation.isEnabled(ds));
   if (!datasets.length) return { error: 'No dataset in this tab is turned on with conflation on.' };
 
@@ -217,9 +216,9 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
         name: `${ds.id}:${datum.id}`,
         meters: Rapid.geomLineDistances(coords).at(-1) * metersPerWorld,
         ends: [coords[0], coords.at(-1)],
-        isClosed: sdk.vecEqual(coords[0], coords.at(-1), SNAP),
+        isClosed: Rapid.vecEqual(coords[0], coords.at(-1), SNAP),
         metersPerWorld: metersPerWorld,
-        fromCenter: sdk.vecLength(part.world.extent.center(), center),
+        fromCenter: Rapid.vecLength(part.world.extent.center(), center),
         wayIDs: [],
         joins: ''
       });
@@ -236,7 +235,7 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
     leftOut = args.lineNames.filter(name => !byName.has(name));
   }
   if (!lines.length) return { error: 'None of those lines is loaded and entirely new in this tab.' };
-  const touches = (a: Line, b: Line) => a.ends.some(p => b.ends.some(q => sdk.vecEqual(p, q, SNAP)));
+  const touches = (a: Line, b: Line) => a.ends.some(p => b.ends.some(q => Rapid.vecEqual(p, q, SNAP)));
 
   // 2. The two orders.
   const orderOf = (order: Order): Line[] => {
@@ -369,14 +368,14 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
 
       // Lines that touch end to end in the source data: are their ways connected there?
       const graph = editor.staging.graph;
-      const worldOf = (nodeID: string) => sdk.projWgs84ToWorld(graph.entity(nodeID).loc);
+      const worldOf = (nodeID: string) => Rapid.projWgs84ToWorld(graph.entity(nodeID).loc);
 
       const nearestNode = (line: Line, point: number[]): string => {
         let best = '';
         let bestDistance = Infinity;
         for (const wayID of line.wayIDs) {
           for (const nodeID of graph.entity(wayID).nodes) {
-            const distance = sdk.vecLength(worldOf(nodeID), point);
+            const distance = Rapid.vecLength(worldOf(nodeID), point);
             if (distance < bestDistance) {
               bestDistance = distance;
               best = nodeID;
@@ -398,7 +397,7 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
             const i = way.nodes.indexOf(nodeID);
             for (const nextID of [way.nodes[i - 1], way.nodes[i + 1]]) {
               if (!nextID) continue;
-              const meters = reached.get(nodeID)! + sdk.vecLength(worldOf(nodeID), worldOf(nextID)) * metersPerWorld;
+              const meters = reached.get(nodeID)! + Rapid.vecLength(worldOf(nodeID), worldOf(nextID)) * metersPerWorld;
               if (meters <= maxMeters && meters < (reached.get(nextID) ?? Infinity)) {
                 reached.set(nextID, meters);
                 queue.push(nextID);
@@ -415,11 +414,11 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
           const a = accepted[i];
           const b = accepted[j];
           for (const point of a.ends) {
-            if (!b.ends.some(q => sdk.vecEqual(point, q, SNAP))) continue;
+            if (!b.ends.some(q => Rapid.vecEqual(point, q, SNAP))) continue;
             out.pairs++;
             const nodeA = nearestNode(a, point);
             const nodeB = nearestNode(b, point);
-            const between = `${(sdk.vecLength(worldOf(nodeA), worldOf(nodeB)) * a.metersPerWorld).toFixed(2)} m between ${nodeA} and ${nodeB}`;
+            const between = `${(Rapid.vecLength(worldOf(nodeA), worldOf(nodeB)) * a.metersPerWorld).toFixed(2)} m between ${nodeA} and ${nodeB}`;
             if (nodeA === nodeB) {
               out.sameNode++;
             } else if (isConnected(nodeA, nodeB, NEAR_METERS, a.metersPerWorld)) {
@@ -434,7 +433,7 @@ async function acceptChain(args: { loc: [number, number] | null, zoom: number, n
       // A line that left no way, with accepted lines at both its ends: are those connected anyway?
       for (const line of sequence) {
         if (line.wayIDs.length) continue;
-        const sides = line.ends.map(point => accepted.filter(other => other.ends.some(q => sdk.vecEqual(point, q, SNAP))));
+        const sides = line.ends.map(point => accepted.filter(other => other.ends.some(q => Rapid.vecEqual(point, q, SNAP))));
         if (!sides[0].length || !sides[1].length) continue;
 
         const maxMeters = line.meters * 1.5 + 6;

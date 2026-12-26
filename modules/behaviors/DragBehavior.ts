@@ -1,7 +1,7 @@
 import { AbstractBehavior } from './AbstractBehavior.ts';
 import { select } from 'd3-selection';
 import { utilDetect } from '../util/detect.ts';
-import { vecLength } from '@rapid-sdk/math';
+import { vecLength } from '../geo/vector.ts';
 
 import type { Context } from '../Context.ts';
 import type { FederatedPointerEvent } from 'pixi.js';

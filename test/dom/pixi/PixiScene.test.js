@@ -967,7 +967,7 @@ describe('PixiScene', () => {
 
     // A 1000×800 view at the given zoom, with the given world coordinate at its top left
     function viewportAt(zoom, [x, y]) {
-      const viewport = new Rapid.sdk.Viewport({ x: 0, y: 0, z: zoom }, [1000, 800]);
+      const viewport = new Rapid.Viewport({ x: 0, y: 0, z: zoom }, [1000, 800]);
       const [x0, y0] = viewport.worldToScreen([x, y]);
       viewport.transform.translation = [-x0, -y0];
       return viewport;

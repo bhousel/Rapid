@@ -1,7 +1,7 @@
-import { utilArrayIdentical, utilArrayUnion } from '@rapid-sdk/util';
 import { AbstractUiSection } from './AbstractUiSection.ts';
 import { createUiField } from '../fields/index.ts';
 import { UiFormFields } from '../UiFormFields.ts';
+import { utilArrayIdentical, utilArrayUnion } from '../../util/array.ts';
 
 import type { Context } from '../../Context.ts';
 import type { D3Selection } from 'd3-selection';

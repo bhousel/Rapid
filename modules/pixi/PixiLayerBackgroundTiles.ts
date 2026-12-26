@@ -2,12 +2,15 @@ import * as PIXI from 'pixi.js';
 import { AbstractPixiLayer } from './AbstractPixiLayer.ts';
 import { AdjustmentFilter, ConvolutionFilter } from 'pixi-filters';
 import { interpolateNumber } from 'd3-interpolate';
-import { Tiler, vecScale, WORLD_ZOOM } from '@rapid-sdk/math';
+import { Tiler } from '../geo/Tiler.ts';
+import { vecScale } from '../geo/vector.ts';
+import { WORLD_ZOOM } from '../geo/constants.ts';
 
 import type { ImagerySource } from '../lib/ImagerySource.ts';
 import type { PixiScene } from './PixiScene.ts';
 import type { RenderFrame } from './RenderFrame.ts';
-import type { Tile, Viewport } from '@rapid-sdk/math';
+import type { Tile } from '../geo/types.ts';
+import type { Viewport } from '../geo/Viewport.ts';
 
 
 /** Filter settings for background imagery */
@@ -18,7 +21,7 @@ interface FilterSettings {
   sharpness: number;
 }
 
-/** Tile object with sprite, image, and debug info (extends Tile from @rapid-sdk/math) */
+/** Tile object with sprite, image, and debug info (extends `Tile` from `geo/types.ts`) */
 interface CachedTile extends Tile {
   url: string;
   sprite: PIXI.Sprite | null;

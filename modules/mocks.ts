@@ -1,11 +1,11 @@
 import { select } from 'd3-selection';
-import { Viewport } from '@rapid-sdk/math';
+import { Viewport } from './geo/Viewport.ts';
 import { AbstractSystem } from './core/AbstractSystem.ts';
 
-import type { TransformProps, Vec2 } from '@rapid-sdk/math';
 import type { Context } from './Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { Systems } from './core/types.ts';
+import type { TransformProps, Vec2 } from './geo/types.ts';
 
 
 // This file contains minimal mocks useful for testing.

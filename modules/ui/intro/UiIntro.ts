@@ -1,4 +1,4 @@
-import { utilArrayDifference, utilArrayUniq } from '@rapid-sdk/util';
+import { utilArrayDifference, utilArrayUniq } from '../../util/array.ts';
 import { createOsmEntity } from '../../data/index.ts';
 import { localize } from './helper.ts';
 import { uiIcon } from '../icon.ts';

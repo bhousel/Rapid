@@ -1,5 +1,6 @@
 import { select } from 'd3-selection';
-import { utilArrayGroupBy, utilArrayIntersection, utilUniqueString } from '@rapid-sdk/util';
+import { utilArrayGroupBy, utilArrayIntersection } from '../../util/array.ts';
+import { utilUniqueString } from '../../util/string.ts';
 import { actionAddEntity } from '../../actions/add_entity.ts';
 import { actionAddMember } from '../../actions/add_member.ts';
 import { actionChangeMember } from '../../actions/change_member.ts';

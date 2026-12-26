@@ -545,7 +545,7 @@ describe('OsmService', () => {
 
         await Bun.sleep(15);  // after all fetches have settled
         assert.lengthOf(mapCalls(), 1 + 4 + 4, 'the tile, its children, and one child\'s children');
-        assert.isTrue(_osm.isDataLoaded(Rapid.sdk.projWorldToWgs84(_osm._makeTile(4 * x, 4 * y, z + 2).worldExtent.center())));
+        assert.isTrue(_osm.isDataLoaded(Rapid.projWorldToWgs84(_osm._makeTile(4 * x, 4 * y, z + 2).worldExtent.center())));
       });
 
       it('puts the children on the wanted list, in place of a wanted tile', async () => {

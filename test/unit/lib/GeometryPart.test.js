@@ -56,21 +56,21 @@ describe('GeometryPart', () => {
       // orig
       assert.isObject(clone.orig);
       assert.notStrictEqual(clone.orig, part.orig);
-      assert.instanceOf(clone.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(clone.orig.extent, Rapid.Extent);
       assert.notStrictEqual(clone.orig.extent, part.orig.extent);
       assert.isOk(clone.orig.extent.equals(part.orig.extent));
 
       // world
       assert.isObject(clone.world);
       assert.notStrictEqual(clone.world, part.world);
-      assert.instanceOf(clone.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(clone.world.extent, Rapid.Extent);
       assert.notStrictEqual(clone.world.extent, part.world.extent);
       assert.isOk(clone.world.extent.equals(part.world.extent));
 
       // local
       assert.isObject(clone.local);
       assert.notStrictEqual(clone.local, part.local);
-      assert.instanceOf(clone.local.extent, Rapid.sdk.Extent);
+      assert.instanceOf(clone.local.extent, Rapid.Extent);
       assert.notStrictEqual(clone.local.extent, part.local.extent);
       assert.isOk(clone.local.extent.equals(part.local.extent));
     });
@@ -93,9 +93,9 @@ describe('GeometryPart', () => {
       part.setData(sample.point.geometry);
       assert.strictEqual(part.type, 'Point');
       assert.isObject(part.orig);
-      assert.instanceOf(part.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(part.orig.extent, Rapid.Extent);
       assert.isObject(part.world);
-      assert.instanceOf(part.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(part.world.extent, Rapid.Extent);
     });
 
     it('accepts a LineString from a Geometry', () => {
@@ -103,9 +103,9 @@ describe('GeometryPart', () => {
       part.setData(sample.linestring.geometry);
       assert.strictEqual(part.type, 'LineString');
       assert.isObject(part.orig);
-      assert.instanceOf(part.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(part.orig.extent, Rapid.Extent);
       assert.isObject(part.world);
-      assert.instanceOf(part.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(part.world.extent, Rapid.Extent);
     });
 
     it('accepts a Polygon from a Geometry', () => {
@@ -113,9 +113,9 @@ describe('GeometryPart', () => {
       part.setData(sample.polygon.geometry);
       assert.strictEqual(part.type, 'Polygon');
       assert.isObject(part.orig);
-      assert.instanceOf(part.orig.extent, Rapid.sdk.Extent);
+      assert.instanceOf(part.orig.extent, Rapid.Extent);
       assert.isObject(part.world);
-      assert.instanceOf(part.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(part.world.extent, Rapid.Extent);
     });
 
     it('clones the original geojson geometry', () => {
@@ -191,13 +191,13 @@ describe('GeometryPart', () => {
 
       assert.isObject(part.orig);
       assert.deepEqual(part.orig.coords, [0, 0]);
-      assert.deepEqual(part.orig.extent, new Rapid.sdk.Extent([0, 0], [0, 0]));
+      assert.deepEqual(part.orig.extent, new Rapid.Extent([0, 0], [0, 0]));
 
       // World coords are z16 (WORLD_ZOOM=16): [0,0] lon/lat maps to [WORLD_HALF, WORLD_HALF]
-      const WORLD_HALF = Rapid.sdk.WORLD_HALF;
+      const WORLD_HALF = Rapid.WORLD_HALF;
       assert.isObject(part.world);
       assert.deepEqual(part.world.coords, [WORLD_HALF, WORLD_HALF]);
-      assert.deepEqual(part.world.extent, new Rapid.sdk.Extent([WORLD_HALF, WORLD_HALF], [WORLD_HALF, WORLD_HALF]));
+      assert.deepEqual(part.world.extent, new Rapid.Extent([WORLD_HALF, WORLD_HALF], [WORLD_HALF, WORLD_HALF]));
       assert.deepEqual(part.world.centroid, [WORLD_HALF, WORLD_HALF]);
       assert.deepEqual(part.world.poi, [WORLD_HALF, WORLD_HALF]);
     });
@@ -241,7 +241,7 @@ describe('GeometryPart', () => {
       // For a point, local coords should be [0, 0] since origin is the point itself
       assert.isObject(part.local);
       assert.deepEqual(part.local.coords, [0, 0]);
-      assert.deepEqual(part.local.extent, new Rapid.sdk.Extent([0, 0], [0, 0]));
+      assert.deepEqual(part.local.extent, new Rapid.Extent([0, 0], [0, 0]));
       assert.deepEqual(part.local.centroid, [0, 0]);
       assert.deepEqual(part.local.poi, [0, 0]);
     });
@@ -303,7 +303,7 @@ describe('GeometryPart', () => {
       assert.isNull(part._local);
 
       // the extent of the outer ring's projected coordinates
-      const projected = building.coordinates[0].map(loc => Rapid.sdk.projWgs84ToWorld(loc));
+      const projected = building.coordinates[0].map(loc => Rapid.projWgs84ToWorld(loc));
       const xs = projected.map(p => p[0]);
       const ys = projected.map(p => p[1]);
       assert.deepEqual(part.worldExtent.min, [Math.min(...xs), Math.min(...ys)]);

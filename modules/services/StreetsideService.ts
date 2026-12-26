@@ -1,19 +1,22 @@
 import { select } from 'd3-selection';
 import { AbstractSystem } from '../core/AbstractSystem.ts';
-import {
-  DEG2RAD, Extent, Tiler, geoMetersToLat, geoMetersToLon,
-  geomRotate, geomPointInPolygon, projWgs84ToWorld, vecLength
-} from '@rapid-sdk/math';
+import { DEG2RAD } from '../geo/constants.ts';
+import { Extent } from '../geo/Extent.ts';
+import { geoMetersToLat, geoMetersToLon } from '../geo/geo.ts';
+import { geomRotate, geomPointInPolygon } from '../geo/geom.ts';
+import { projWgs84ToWorld } from '../geo/proj.ts';
+import { Tiler } from '../geo/Tiler.ts';
+import { vecLength } from '../geo/vector.ts';
 import { MarkerData, GeoJSONData } from '../data/index.ts';
 import { uiIcon } from '../ui/icon.ts';
-import { utilQsString } from '@rapid-sdk/util';
+import { utilQsString } from '../util/string.ts';
 import { utilLoadPannellumAsync } from '../util/pannellum.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { MarkerProps } from '../data/MarkerData.ts';
-import type { Quad, Tile, Vec2 } from '@rapid-sdk/math';
+import type { Quad, Tile, Vec2 } from '../geo/types.ts';
 
 const BUBBLE_API = 'https://t.ssl.ak.tiles.virtualearth.net/tiles/cmd/StreetSideBubbleMetaData?';
 const IMAGE_API = 'https://ecn.t0.tiles.virtualearth.net/tiles/';

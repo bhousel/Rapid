@@ -15,8 +15,8 @@ describe('actionRotate', () => {
     const nodeB = new Rapid.OsmNode(context, { id: 'b', loc: [1, 0] });
     const base = new Rapid.Graph(context, [nodeA, nodeB]);
     const graph = new Rapid.Graph(base);
-    const pivot = Rapid.sdk.projWgs84ToWorld([0, 0]);
-    const start = Rapid.sdk.projWgs84ToWorld(nodeB.loc);
+    const pivot = Rapid.projWgs84ToWorld([0, 0]);
+    const start = Rapid.projWgs84ToWorld(nodeB.loc);
     const dx = start[0] - pivot[0];
     const angle = Math.PI / 2;  // 90 degrees in radians
 
@@ -27,7 +27,7 @@ describe('actionRotate', () => {
     const resultB = result.hasEntity('b');
     assert.instanceOf(resultA, Rapid.OsmNode);
     assert.instanceOf(resultB, Rapid.OsmNode);
-    const resultBWorld = Rapid.sdk.projWgs84ToWorld(resultB.loc);
+    const resultBWorld = Rapid.projWgs84ToWorld(resultB.loc);
 
     assert.isTrue(closeTo(resultA.loc[0], 0));
     assert.isTrue(closeTo(resultA.loc[1], 0));

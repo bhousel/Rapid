@@ -290,7 +290,7 @@ on color alone, with frames at regular intervals). Choices someone might undo:
 
 ## World coordinates and their numerics
 
-- **SDK-native z16 world coordinates are the one world space** (`@rapid-sdk/math`, `WORLD_ZOOM = 16`,
+- **z16 world coordinates are the one world space** (`modules/geo/constants.ts`, `WORLD_ZOOM = 16`,
   `0..16,777,216`); the temporary `worldScaled` bridge is gone.
 - **Safe for affine transforms, not for shoelace-style metrics.** d3-polygon's centroid and area
   cross-multiply ~1e7 coordinates; the cancellation put a centroid far outside its hull. So

@@ -67,7 +67,7 @@ describe('Map3dSystem', () => {
     let _map3d;
 
     beforeEach(() => {
-      context.viewport = new Rapid.sdk.Viewport(undefined, [100, 100]);
+      context.viewport = new Rapid.Viewport(undefined, [100, 100]);
       _map3d = new Rapid.Map3dSystem(context);
       return _map3d.initAsync();
     });

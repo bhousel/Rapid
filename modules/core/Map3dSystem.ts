@@ -1,13 +1,16 @@
 import { AbstractSystem } from './AbstractSystem.ts';
 import { Color } from 'pixi.js';
-import { RAD2DEG, numWrap, geomPolygonContainsPolygon, vecEqual } from '@rapid-sdk/math';
+import { geomPolygonContainsPolygon } from '../geo/geom.ts';
+import { numWrap } from '../geo/number.ts';
+import { RAD2DEG } from '../geo/constants.ts';
 import { select } from 'd3-selection';
 import { utilCDNPath } from '../util/dependencies.ts';
 import { utilCmd } from '../util/cmd.ts';
+import { vecEqual } from '../geo/vector.ts';
 
-import type { Vec2 } from '@rapid-sdk/math';
 import type { Context } from '../Context.ts';
 import type { OsmEntity } from '../data/OsmEntity.ts';
+import type { Vec2 } from '../geo/types.ts';
 import type {
   Map as MapLibreMap,
   GeoJSONSource,

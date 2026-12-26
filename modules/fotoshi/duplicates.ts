@@ -1,5 +1,7 @@
-import { Extent, geoSphericalDistance, projWgs84ToWorld } from '@rapid-sdk/math';
-import { utilEditDistance } from '@rapid-sdk/util';
+import { Extent } from '../geo/Extent.ts';
+import { geoSphericalDistance } from '../geo/geo.ts';
+import { projWgs84ToWorld } from '../geo/proj.ts';
+import { utilEditDistance } from '../util/string.ts';
 import type { EditSystem } from '../core/EditSystem.ts';
 import type { FotoshiSourcePlace } from '../services/FotoshiService.ts';
 import type { OsmEntity } from '../data/OsmEntity.ts';

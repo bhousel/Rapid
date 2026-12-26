@@ -1,8 +1,9 @@
 import { selection } from 'd3-selection';
 import { geoArea, geoLength, geoCentroid } from 'd3-geo';
 import geojsonRewind from '@mapbox/geojson-rewind';
-import { Extent, geoSphericalDistance } from '@rapid-sdk/math';
-import { utilGetAllNodes } from '@rapid-sdk/util';
+import { Extent } from '../../geo/Extent.ts';
+import { geoSphericalDistance } from '../../geo/geo.ts';
+import { utilGetAllNodes } from '../../util/osm.ts';
 
 import { AbstractUiCard } from './AbstractUiCard.ts';
 import { MarkerData } from '../../data/MarkerData.ts';
@@ -16,7 +17,7 @@ import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { Graph } from '../../lib/Graph.ts';
 import type { OsmNode } from '../../data/OsmNode.ts';
 import type { OsmWay } from '../../data/OsmWay.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../../geo/types.ts';
 
 
 // using WGS84 authalic radius (6371007.1809 m)

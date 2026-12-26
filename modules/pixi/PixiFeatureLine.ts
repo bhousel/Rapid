@@ -5,7 +5,7 @@ import { LineHitArea } from './lib/LineHitArea.ts';
 import { LineMesh } from './lib/LineMesh.ts';
 import { glowColor, setGlowFilter } from './helpers.ts';
 import { geomLineSegments, geomStrokeMesh } from '../geo/index.ts';
-import { WORLD_ZOOM } from '@rapid-sdk/math';
+import { WORLD_ZOOM } from '../geo/constants.ts';
 
 import type { AbstractPixiLayer } from './AbstractPixiLayer.ts';
 import type { BatchMeshItem } from './lib/BatchMesh.ts';
@@ -14,7 +14,8 @@ import type { LayerBatches } from './lib/LayerBatches.ts';
 import type { LineBatchMeshGlow, LineBatchMeshItem, LineBatchMeshMarkers, LineBatchMeshStyle, LineMarkerKind } from './lib/LineBatchMesh.ts';
 import type { LineStyleProps } from '../lib/Style.ts';
 import type { StrokeMesh, StrokeOptions } from '../geo/stroke.ts';
-import type { Viewport, Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
+import type { Viewport } from '../geo/Viewport.ts';
 
 
 // How a select halo goes around the line's ends and corners: as the hit area does

@@ -1,6 +1,7 @@
 import { select, selection } from 'd3-selection';
 import { drag } from 'd3-drag';
-import { utilArrayUniq, utilUnicodeCharsCount } from '@rapid-sdk/util';
+import { utilArrayUniq } from '../../util/array.ts';
+import { utilUnicodeCharsCount } from '../../util/string.ts';
 import { iso1A2Code } from '@rapideditor/country-coder';
 
 import { AbstractUiField } from './AbstractUiField.ts';

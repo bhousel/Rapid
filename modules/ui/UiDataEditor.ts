@@ -2,7 +2,7 @@ import { selection } from 'd3-selection';
 import { uiIcon } from './icon.ts';
 import { UiDataHeader } from './UiDataHeader.ts';
 import { UiSectionRawTagEditor } from './sections/UiSectionRawTagEditor.ts';
-import { utilObjectOmit } from '@rapid-sdk/util';
+import { utilObjectOmit } from '../util/object.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';

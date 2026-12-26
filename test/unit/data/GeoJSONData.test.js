@@ -41,7 +41,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 1);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('constructs a Point from a Geometry', () => {
@@ -50,7 +50,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 1);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('constructs a MultiPoint from a Feature', () => {
@@ -59,7 +59,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 2);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('constructs a MultiPoint from a Geometry', () => {
@@ -68,7 +68,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 2);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('constructs a LineString from a Feature', () => {
@@ -77,7 +77,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 1);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('constructs a LineString from a Geometry', () => {
@@ -86,7 +86,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 1);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('constructs a MultiLineString from a Feature', () => {
@@ -95,7 +95,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 2);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('constructs a MultiLineString from a Geometry', () => {
@@ -104,7 +104,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 2);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('constructs a Polygon from a Feature', () => {
@@ -113,7 +113,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 1);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('constructs a Polygon from a Geometry', () => {
@@ -122,7 +122,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 1);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('constructs a MultiPolygon from a Feature', () => {
@@ -131,7 +131,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 2);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('constructs a MultiPolygon from a Geometry', () => {
@@ -140,7 +140,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 2);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('constructs multiple items from a FeatureCollection', () => {
@@ -149,7 +149,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 3);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('constructs multiple items from a Feature GeometryCollection', () => {
@@ -158,7 +158,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 3);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
 
     it('constructs multiple items from a Geometry GeometryCollection', () => {
@@ -167,7 +167,7 @@ describe('GeoJSONData', () => {
       const geoms = data.geoms;
       assert.lengthOf(geoms.parts, 3);
       assert.isObject(geoms.world);
-      assert.instanceOf(geoms.world.extent, Rapid.sdk.Extent);
+      assert.instanceOf(geoms.world.extent, Rapid.Extent);
     });
   });
 
@@ -248,68 +248,68 @@ describe('GeoJSONData', () => {
     it('returns a Point extent', () => {
       const data = new Rapid.GeoJSONData(context, { geojson: sample.point });
       const extent = data.extent();
-      assert.deepEqual(extent, new Rapid.sdk.Extent([0, 0], [0, 0]));
+      assert.deepEqual(extent, new Rapid.Extent([0, 0], [0, 0]));
     });
 
     it('returns a MultiPoint extent', () => {
       const data = new Rapid.GeoJSONData(context, { geojson: sample.multipoint });
       const extent = data.extent();
-      assert.deepEqual(extent, new Rapid.sdk.Extent([0, 0], [1, 1]));
+      assert.deepEqual(extent, new Rapid.Extent([0, 0], [1, 1]));
     });
 
     it('returns a LineString extent', () => {
       const data = new Rapid.GeoJSONData(context, { geojson: sample.linestring });
       const extent = data.extent();
-      assert.deepEqual(extent, new Rapid.sdk.Extent([-1, 0], [1, 0]));
+      assert.deepEqual(extent, new Rapid.Extent([-1, 0], [1, 0]));
     });
 
     it('returns a MultiLinestring extent', () => {
       const data = new Rapid.GeoJSONData(context, { geojson: sample.multilinestring });
       const extent = data.extent();
-      assert.deepEqual(extent, new Rapid.sdk.Extent([-1, 0], [1, 2]));
+      assert.deepEqual(extent, new Rapid.Extent([-1, 0], [1, 2]));
     });
 
     it('returns a Polygon extent', () => {
       const data = new Rapid.GeoJSONData(context, { geojson: sample.polygon });
       const extent = data.extent();
-      assert.deepEqual(extent, new Rapid.sdk.Extent([-5, -5], [5, -1]));
+      assert.deepEqual(extent, new Rapid.Extent([-5, -5], [5, -1]));
     });
 
     it('returns a MultiPolygon extent', () => {
       const data = new Rapid.GeoJSONData(context, { geojson: sample.multipolygon });
       const extent = data.extent();
-      assert.deepEqual(extent, new Rapid.sdk.Extent([-5, -5], [5, 5]));
+      assert.deepEqual(extent, new Rapid.Extent([-5, -5], [5, 5]));
     });
 
     it('returns a FeatureCollection extent', () => {
       const data = new Rapid.GeoJSONData(context, { geojson: sample.featurecollection });
       const extent = data.extent();
-      assert.deepEqual(extent, new Rapid.sdk.Extent([-5, -5], [5, 0]));
+      assert.deepEqual(extent, new Rapid.Extent([-5, -5], [5, 0]));
     });
 
     it('returns a GeometryCollection extent', () => {
       const data = new Rapid.GeoJSONData(context, { geojson: sample.geometrycollection });
       const extent = data.extent();
-      assert.deepEqual(extent, new Rapid.sdk.Extent([-5, -5], [5, 0]));
+      assert.deepEqual(extent, new Rapid.Extent([-5, -5], [5, 0]));
     });
   });
 
   describe('intersects', () => {
     it('returns true for a Point within the given extent', () => {
       const data = new Rapid.GeoJSONData(context, { geojson: sample.point });
-      const extent = new Rapid.sdk.Extent([-5, -5], [5, 5]);
+      const extent = new Rapid.Extent([-5, -5], [5, 5]);
       assert.isTrue(data.intersects(extent));
     });
 
     it('returns false for a Point outside the given extent', () => {
       const data = new Rapid.GeoJSONData(context, { geojson: sample.point });
-      const extent = new Rapid.sdk.Extent([-5, -5], [-1, -1]);
+      const extent = new Rapid.Extent([-5, -5], [-1, -1]);
       assert.isFalse(data.intersects(extent));
     });
 
     it('returns false for empty GeoJSONData', () => {
       const data = new Rapid.GeoJSONData(context, {});
-      const extent = new Rapid.sdk.Extent([-5, -5], [5, 5]);
+      const extent = new Rapid.Extent([-5, -5], [5, 5]);
       assert.isFalse(data.intersects(extent));
     });
   });

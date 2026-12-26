@@ -1,11 +1,13 @@
-import { utilArrayUniq, utilGetAllNodes } from '@rapid-sdk/util';
+import { utilArrayUniq } from '../util/array.ts';
+import { utilGetAllNodes } from '../util/osm.ts';
 
 import { actionDisconnect } from '../actions/disconnect.ts';
 import { KeyOperationBehavior } from '../behaviors/KeyOperationBehavior.ts';
 import { AbstractOperation } from './AbstractOperation.ts';
 import { utilTotalExtent } from '../util/util.ts';
 
-import type { Extent, Vec2 } from '@rapid-sdk/math';
+import type { Extent } from '../geo/Extent.ts';
+import type { Vec2 } from '../geo/types.ts';
 import type { DisconnectAction } from '../actions/disconnect.ts';
 import type { Context } from '../Context.ts';
 import type { EditLabel } from '../lib/Edit.ts';

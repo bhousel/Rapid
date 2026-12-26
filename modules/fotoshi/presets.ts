@@ -1,7 +1,7 @@
 import type { SchemaSystem } from '../core/SchemaSystem.ts';
 import type { OsmTags } from '../data/types.ts';
 import type { Preset } from '../lib/Preset.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 /** Match the same provider category across point, line and area workflows. */
 export function fotoshiPreset(schema: SchemaSystem | undefined, tags: OsmTags, loc: Vec2): Preset | null {

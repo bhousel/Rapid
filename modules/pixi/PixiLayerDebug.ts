@@ -4,7 +4,9 @@ import { GeometryPart } from '../lib/GeometryPart.ts';
 import { geomStrokeMesh } from '../geo/stroke.ts';
 import { LineMesh } from './lib/LineMesh.ts';
 import { PixiFeaturePoint } from './PixiFeaturePoint.ts';
-import { projWorldToWgs84, vecAdd, vecAngle, vecInterp, vecLength, vecRotate, vecScale, WORLD_ZOOM } from '@rapid-sdk/math';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { vecAdd, vecAngle, vecInterp, vecLength, vecRotate, vecScale } from '../geo/vector.ts';
+import { WORLD_ZOOM } from '../geo/constants.ts';
 
 import type { AbstractData } from '../data/AbstractData.ts';
 import type { AbstractPixiFeature } from './AbstractPixiFeature.ts';
@@ -12,7 +14,8 @@ import type { ConflationResult, ConflationStatus } from '../core/ConflationSyste
 import type { PixiScene } from './PixiScene.ts';
 import type { RenderFrame } from './RenderFrame.ts';
 import type { StyleProps } from '../lib/Style.ts';
-import type { Vec2, Viewport } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
+import type { Viewport } from '../geo/Viewport.ts';
 
 
 /** The opacity for the debug shapes */

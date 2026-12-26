@@ -192,7 +192,7 @@ describe('ImagerySource', () => {
         template: 'SRS={proj}&imageSR={wkid}&bboxSR={wkid}&FORMAT=image/jpeg&WIDTH={width}&HEIGHT={height}&BBOX={bbox}'
       });
 
-      const result = Rapid.sdk.utilStringQs(source.url([0,1,2]));
+      const result = Rapid.utilStringQs(source.url([0,1,2]));
       const expected = {
         SRS:     'EPSG:3857',
         imageSR: '3857',
@@ -219,7 +219,7 @@ describe('ImagerySource', () => {
         template: 'SRS={proj}&imageSR={wkid}&bboxSR={wkid}&FORMAT=image/jpeg&WIDTH={width}&HEIGHT={height}&BBOX={bbox}'
       });
 
-      const result = Rapid.sdk.utilStringQs(source.url([0,1,2]));
+      const result = Rapid.utilStringQs(source.url([0,1,2]));
       const expected = {
         SRS:     'EPSG:4326',
         imageSR: '4326',
@@ -246,7 +246,7 @@ describe('ImagerySource', () => {
         template: 'VERSION=1.3&SRS={proj}&imageSR={wkid}&bboxSR={wkid}&FORMAT=image/jpeg&WIDTH={width}&HEIGHT={height}&BBOX={bbox}'
       });
 
-      const result = Rapid.sdk.utilStringQs(source.url([0,1,2]));
+      const result = Rapid.utilStringQs(source.url([0,1,2]));
       const bbox = result.BBOX.split(',');
       assert.closeTo(+bbox[0], -20037508.34, 1e-6);
       assert.closeTo(+bbox[1], 0, 1e-6);
@@ -262,7 +262,7 @@ describe('ImagerySource', () => {
         template: 'VERSION=1.3&SRS={proj}&imageSR={wkid}&bboxSR={wkid}&FORMAT=image/jpeg&WIDTH={width}&HEIGHT={height}&BBOX={bbox}'
       });
 
-      const result = Rapid.sdk.utilStringQs(source.url([0,1,2]));
+      const result = Rapid.utilStringQs(source.url([0,1,2]));
       const bbox = result.BBOX.split(',');
       assert.closeTo(+bbox[0], 0, 1e-6);
       assert.closeTo(+bbox[1], -180, 1e-6);
@@ -278,7 +278,7 @@ describe('ImagerySource', () => {
         template: 'SRS={proj}&BBOX={w},{s},{n},{e}'
       });
 
-      const result = Rapid.sdk.utilStringQs(source.url([0,1,2]));
+      const result = Rapid.utilStringQs(source.url([0,1,2]));
       const bbox = result.BBOX.split(',');
       assert.closeTo(+bbox[0], -180, 1e-6);
       assert.closeTo(+bbox[1], 0, 1e-6);
@@ -293,7 +293,7 @@ describe('ImagerySource', () => {
         projection: 'EPSG:4326',
         template: 'SRS={proj}&FOO={bar}&BBOX={bbox}'
       });
-      const result = Rapid.sdk.utilStringQs(source.url([0,1,2]));
+      const result = Rapid.utilStringQs(source.url([0,1,2]));
       const expected = {
         SRS: 'EPSG:4326',
         FOO: '{bar}'

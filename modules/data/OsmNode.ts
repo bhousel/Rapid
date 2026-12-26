@@ -1,11 +1,14 @@
-import { Extent, projWgs84ToWorld, RAD2DEG, vecAngle } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
 import { OsmEntity, OsmEntityProps } from './OsmEntity.ts';
-import { utilArrayUniq } from '@rapid-sdk/util';
+import { projWgs84ToWorld } from '../geo/proj.ts';
+import { RAD2DEG } from '../geo/constants.ts';
+import { utilArrayUniq } from '../util/array.ts';
+import { vecAngle } from '../geo/vector.ts';
 
 import type { Context } from '../Context.ts';
 import type { GeoJSONObject } from '../lib/types.ts';
 import type { Graph } from '../lib/Graph.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /**

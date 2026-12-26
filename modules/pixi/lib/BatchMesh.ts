@@ -1,7 +1,7 @@
 import * as PIXI from 'pixi.js';
-import { WORLD_ZOOM } from '@rapid-sdk/math';
+import { WORLD_ZOOM } from '../../geo/constants.ts';
 
-import type { Viewport } from '@rapid-sdk/math';
+import type { Viewport } from '../../geo/Viewport.ts';
 
 
 /**

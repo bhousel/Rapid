@@ -1,11 +1,14 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
+import { Extent } from '../geo/Extent.ts';
+import { geoSphericalDistance } from '../geo/geo.ts';
 import { MarkerData } from '../data/MarkerData.ts';
-import { Extent, geoSphericalDistance, projWgs84ToWorld, Tiler } from '@rapid-sdk/math';
+import { projWgs84ToWorld } from '../geo/proj.ts';
+import { Tiler } from '../geo/Tiler.ts';
 import { utilExtractValues } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
 import type { MarkerProps } from '../data/MarkerData.ts';
-import type { Tile, Vec2 } from '@rapid-sdk/math';
+import type { Tile, Vec2 } from '../geo/types.ts';
 
 
 /** Properties specific to MapRoulette task markers */

@@ -1,6 +1,8 @@
 import diacritics from 'diacritics';
-import { utilArrayUniq, utilObjectOmit, utilSafeString } from '@rapid-sdk/util';
+import { utilArrayUniq } from '../util/array.ts';
 import { utilGatherTokens } from '../util/string.ts';
+import { utilObjectOmit } from '../util/object.ts';
+import { utilSafeString } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
 import type { Field } from './Field.ts';

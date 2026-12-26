@@ -1,12 +1,13 @@
 import { geoMetersToWorld } from '../geo/geom.ts';
 import { OsmWay } from '../data/OsmWay.ts';
-import { projWgs84ToWorld, vecProject } from '@rapid-sdk/math';
-import { utilArrayIntersection } from '@rapid-sdk/util';
+import { projWgs84ToWorld } from '../geo/proj.ts';
+import { utilArrayIntersection } from '../util/array.ts';
+import { vecProject } from '../geo/vector.ts';
 
 import type { Action } from './types.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmNode } from '../data/OsmNode.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /** Midpoint data passed to actionAddMidpoint */

@@ -1,4 +1,4 @@
-import { Extent } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
 
 import { actionReverse } from '../actions/reverse.ts';
 import { ValidationIssue } from '../lib/ValidationIssue.ts';

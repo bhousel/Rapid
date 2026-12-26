@@ -2,8 +2,8 @@ import * as Validators from '../validators/index.ts';
 import { AbstractSystem } from './AbstractSystem.ts';
 import { actionAutofix } from '../actions/autofix.ts';
 import { Difference } from '../lib/Difference.ts';
-import { Extent } from '@rapid-sdk/math';
-import { utilArrayChunk, utilArrayGroupBy } from '@rapid-sdk/util';
+import { Extent } from '../geo/Extent.ts';
+import { utilArrayChunk, utilArrayGroupBy } from '../util/array.ts';
 import { utilExtractValues } from '../util/string.ts';
 import { ValidationCache } from '../lib/ValidationCache.ts';
 
@@ -16,7 +16,7 @@ import type { Graph } from '../lib/Graph.ts';
 import type { SessionDifference } from '../lib/SessionDifference.ts';
 import type { ValidationIssue, ValidationSeverity } from '../lib/ValidationIssue.ts';
 import type { ValidatorFactory, ValidatorFunction, ValidatorResult } from '../validators/types.ts';
-import type { Tile } from '@rapid-sdk/math';
+import type { Tile } from '../geo/types.ts';
 
 /** Wait 5 sec before revalidating provisional entities */
 const RETRY = 5000;

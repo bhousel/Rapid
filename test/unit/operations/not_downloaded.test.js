@@ -19,9 +19,9 @@ describe('operations are disabled where the OSM data is not merged yet', () => {
 
   // A tile around the test data (lon 0 to 0.003, lat 0 to 0.001), in world coordinates
   function tile() {
-    const min = Rapid.sdk.projWgs84ToWorld([-0.001, 0.002]);   // (y grows southwards)
-    const max = Rapid.sdk.projWgs84ToWorld([0.004, -0.001]);
-    return { id: 'tile-a', worldExtent: new Rapid.sdk.Extent(min, max) };
+    const min = Rapid.projWgs84ToWorld([-0.001, 0.002]);   // (y grows southwards)
+    const max = Rapid.projWgs84ToWorld([0.004, -0.001]);
+    return { id: 'tile-a', worldExtent: new Rapid.Extent(min, max) };
   }
 
   beforeEach(async () => {

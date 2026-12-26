@@ -1,8 +1,9 @@
 import { actionAddMember } from './add_member.ts';
-import { geoSphericalDistance, numWrap } from '@rapid-sdk/math';
+import { geoSphericalDistance } from '../geo/geo.ts';
+import { numWrap } from '../geo/number.ts';
 import { OsmRelation } from '../data/OsmRelation.ts';
 import { OsmWay } from '../data/OsmWay.ts';
-import { utilArrayIntersection, utilArrayUniq } from '@rapid-sdk/util';
+import { utilArrayIntersection, utilArrayUniq } from '../util/array.ts';
 
 import type { Action } from './types.ts';
 import type { Graph } from '../lib/Graph.ts';

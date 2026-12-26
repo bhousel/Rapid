@@ -1,16 +1,17 @@
 import { cleanConditions, cleanLeavesOut } from '../geo/clean.ts';
 import { decodeMVT } from '../core/NetworkSystem.worker.ts';
 import { Expression } from '../lib/Expression.ts';
-import { Extent, projWorldToWgs84, WORLD_SIZE } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
 import { fetchEnvelope, utilFetchResponse } from '../util/fetch_response.ts';
 import { PMTiles } from 'pmtiles';
-import { utilHash53 } from '../util/string.ts';
-import { utilHashcode } from '@rapid-sdk/util';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { utilHash53, utilHashcode } from '../util/string.ts';
+import { WORLD_SIZE } from '../geo/constants.ts';
 
 import type { ExpressionTables } from '../lib/Expression.ts';
 import type { FetchEnvelope } from '../util/fetch_response.ts';
 import type { MVTFeatureResult } from '../core/NetworkSystem.worker.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /** What the worker needs to know about a source to prepare its features (see `prepareVTFeatures`) */

@@ -1,5 +1,7 @@
 import { actionMergeNodes } from '../actions/merge_nodes.ts';
-import { Extent, projWgs84ToWorld, geoSphericalDistance } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { geoSphericalDistance } from '../geo/geo.ts';
+import { projWgs84ToWorld } from '../geo/proj.ts';
 import { ValidationIssue } from '../lib/ValidationIssue.ts';
 import { ValidationFix } from '../lib/ValidationFix.ts';
 
@@ -8,7 +10,7 @@ import type { D3Selection } from 'd3-selection';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmEntity, OsmNode, OsmWay } from '../data/types.ts';
 import type { ValidatorFunction, ValidatorResult } from './types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 type WayType = 'boundary' | 'indoor' | 'building' | 'path' | 'other';

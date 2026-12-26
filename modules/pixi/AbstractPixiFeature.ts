@@ -17,7 +17,7 @@ import type { OneOrMore } from '../util/iterable.ts';
 import type { PixiLayerMapUI } from './PixiLayerMapUI.ts';
 import type { PixiScene } from './PixiScene.ts';
 import type { SingularGeometryType } from '../lib/types.ts';
-import type { Viewport } from '@rapid-sdk/math';
+import type { Viewport } from '../geo/Viewport.ts';
 
 
 /** A PIXI.Container with an optional reference back to the feature */

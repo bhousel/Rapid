@@ -188,7 +188,7 @@ describe('LocationSystem', () => {
     describe('getBlocks', () => {
       it('returns blocked regions when extent overlaps a blocked area', () => {
         // Extent covering part of Ukraine (around Kyiv)
-        const extent = new Rapid.sdk.Extent([29, 49], [32, 52]);
+        const extent = new Rapid.Extent([29, 49], [32, 52]);
         const blocks = _locations.getBlocks(extent);
         assert.isArray(blocks);
         assert.isAtLeast(blocks.length, 1);
@@ -199,7 +199,7 @@ describe('LocationSystem', () => {
 
       it('returns empty array when extent does not overlap blocked areas', () => {
         // Extent covering New Jersey, USA
-        const extent = new Rapid.sdk.Extent([-75, 40], [-74, 41]);
+        const extent = new Rapid.Extent([-75, 40], [-74, 41]);
         const results = _locations.getBlocks(extent);
         assert.deepEqual(results, []);
       });

@@ -1,19 +1,19 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { cleanConditions, cleanCutByStretch, cleanLeavesOut, cleanPieceID, cleanSettings, cleanSettingsEqual, geoCleanFeature } from '../geo/clean.ts';
 import { conflationSettings, matchRulesFor } from '../core/ConflationSystem.ts';
-import { Extent, Tiler } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { Tiler } from '../geo/Tiler.ts';
 import { GeoJSONData } from '../data/index.ts';
 import { detectIDField, ID_FIELD_NAMES, ID_SAMPLE_SIZE } from '../lib/RapidDataset.ts';
 import { Expression, RapidDataDictionary, RapidDataset } from '../lib/index.ts';
 import { geojsonSingleFeatures } from '../util/util.ts';
-import { utilHtmlToText } from '../util/string.ts';
-import { utilQsString } from '@rapid-sdk/util';
+import { utilHtmlToText, utilQsString } from '../util/string.ts';
 
 import type { CleanSettings } from '../geo/clean.ts';
 import type { ConflationRule } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
-import type { Tile, Vec2 } from '@rapid-sdk/math';
+import type { Tile, Vec2 } from '../geo/types.ts';
 
 
 /** ArcGIS group ID for the OpenStreetMap community datasets */

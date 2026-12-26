@@ -3,8 +3,8 @@ import { actionRevert } from './revert.ts';
 import { createOsmEntity } from '../data/index.ts';
 import deepEqual from 'fast-deep-equal';
 import { diff3Merge, MergeRegion } from 'node-diff3';
-import { utilArrayUnion, utilArrayUniq } from '@rapid-sdk/util';
-import { vecEqual } from '@rapid-sdk/math';
+import { utilArrayUnion, utilArrayUniq } from '../util/array.ts';
+import { vecEqual } from '../geo/vector.ts';
 
 import type { Action } from './types.ts';
 import type { Graph } from '../lib/Graph.ts';

@@ -99,7 +99,7 @@ describe('AbstractPixiLayer', () => {
       layer = makeLayer();
       layer.id = 'osm';
       nextFrameID = 1;
-      box = new Rapid.sdk.Extent([0, 0], [100, 100]);
+      box = new Rapid.Extent([0, 0], [100, 100]);
     });
 
     it('does a pass the first time, then keeps its features while only the view moves inside the box', () => {
@@ -112,7 +112,7 @@ describe('AbstractPixiLayer', () => {
 
     it('does a pass when the frame has another cull box', () => {
       runFrame(makeFrame());
-      box = new Rapid.sdk.Extent([50, 0], [150, 100]);
+      box = new Rapid.Extent([50, 0], [150, 100]);
       const frame = makeFrame();
       assert.isFalse(runFrame(frame));
       assert.isFalse(layer.keptFeatures(frame));
@@ -168,7 +168,7 @@ describe('AbstractPixiLayer', () => {
       runFrame(makeFrame(), [a, b]);
 
       layer.dirtyFeatures('a');
-      const otherBox = new Rapid.sdk.Extent([50, 50], [150, 150]);
+      const otherBox = new Rapid.Extent([50, 50], [150, 150]);
       assert.isTrue(runFrame(makeFrame({ held: true }), [a]));                       // marked dirty
       assert.isTrue(runFrame(makeFrame({ held: true, cullBox: otherBox }), [a]));    // (GraphicsSystem keeps the box, but still)
       assert.isTrue(b.visible);   // nothing was culled
@@ -242,7 +242,7 @@ describe('AbstractPixiLayer', () => {
         Object.assign(feature, {
           dirty: true,
           onlyTransformDirty: false,
-          geometry: { world: { extent: new Rapid.sdk.Extent([x, 0], [x + 1, 1]) } },
+          geometry: { world: { extent: new Rapid.Extent([x, 0], [x + 1, 1]) } },
           update: () => {
             feature.dirty = false;
             drawn.push(id);
@@ -254,7 +254,7 @@ describe('AbstractPixiLayer', () => {
       // A frame whose view is the left half of the cull box, with or without time left
       function makeTimedFrame(hasTime, props = {}) {
         const frame = makeFrame(props);
-        frame.viewBox = new Rapid.sdk.Extent([0, 0], [50, 50]);
+        frame.viewBox = new Rapid.Extent([0, 0], [50, 50]);
         frame.deadline = hasTime ? Infinity : -Infinity;
         return frame;
       }
@@ -358,7 +358,7 @@ describe('AbstractPixiLayer', () => {
         runPass(makeTimedFrame(false, { contentChanged: true }), [far, near]);
 
         const frame = makeTimedFrame(true);
-        frame.viewBox = new Rapid.sdk.Extent([60, 0], [100, 50]);   // the view moved to the right half
+        frame.viewBox = new Rapid.Extent([60, 0], [100, 50]);   // the view moved to the right half
         frame.deadline = -Infinity;
         layer.continueWaiting(frame, viewport);
         assert.include(drawn, 'far');
@@ -382,7 +382,7 @@ describe('AbstractPixiLayer', () => {
         assert.isFalse(layer._sortWaiting(makeTimedFrame(false, { time: 1000 })));
         assert.deepEqual(walked, []);
 
-        const right = new Rapid.sdk.Extent([60, 0], [100, 50]);
+        const right = new Rapid.Extent([60, 0], [100, 50]);
         const movedFrame = (props) => Object.assign(makeTimedFrame(false, props), { viewBox: right });
         assert.isTrue(layer._sortWaiting(movedFrame({ time: 1000 })));
         assert.deepEqual(walked, ['far']);
@@ -529,7 +529,7 @@ describe('AbstractPixiLayer', () => {
     function makeFeature(id, extent, { drawsItself = false, hit = true } = {}) {
       const feature = {
         id: id, dirty: true, visible: true, allowInteraction: true, hitReach: 0,
-        geometry: { world: { extent: new Rapid.sdk.Extent(extent.slice(0, 2), extent.slice(2)) } },
+        geometry: { world: { extent: new Rapid.Extent(extent.slice(0, 2), extent.slice(2)) } },
         container: new PIXI.Container(), placed: [], asked: 0,
         placeInBatches: (batches, parent) => feature.placed.push([batches, parent]),
         update: () => { feature.dirty = false; },
@@ -556,7 +556,7 @@ describe('AbstractPixiLayer', () => {
     beforeEach(() => {
       const context = new Rapid.MockContext();
       context.viewport.transform = { x: 0, y: 0, z: 16 };    // a pixel is a world unit
-      frame = { id: 1, viewBox: new Rapid.sdk.Extent([-1e6, -1e6], [1e6, 1e6]), urgent: false, drawDebt: 0, hasTime: () => true, mayGoOn: () => true };
+      frame = { id: 1, viewBox: new Rapid.Extent([-1e6, -1e6], [1e6, 1e6]), urgent: false, drawDebt: 0, hasTime: () => true, mayGoOn: () => true };
       spatial = new PIXI.Container();
       child = new PIXI.Container();
       spatial.addChild(child);
@@ -642,7 +642,7 @@ describe('AbstractPixiLayer', () => {
       const feature = makeFeature('a', [0, 0, 10, 10]);
       layer.updateFeature(feature, frame, {}, child);
 
-      feature.geometry = { world: { extent: new Rapid.sdk.Extent([100, 100], [110, 110]) } };
+      feature.geometry = { world: { extent: new Rapid.Extent([100, 100], [110, 110]) } };
       feature.dirty = true;
       layer.updateFeature(feature, frame, {}, child);
       assert.isNull(layer.hitTest({ x: 0, y: 0 }, { x: 5, y: 5 }));
@@ -681,7 +681,7 @@ describe('AbstractPixiLayer', () => {
 
     it('puts off drawing a feature outside the view, and draws it later in its container\'s batches', () => {
       const feature = makeFeature('far', [5000, 5000, 5010, 5010]);
-      frame.viewBox = new Rapid.sdk.Extent([0, 0], [100, 100]);
+      frame.viewBox = new Rapid.Extent([0, 0], [100, 100]);
       layer.retainFeature(feature, frame);
       layer.cull(frame);    // (a pass ends: what waits belongs to it)
       layer.updateFeature(feature, frame, {}, child);
@@ -710,7 +710,7 @@ describe('AbstractPixiLayer', () => {
   // it gathers only the parts the new box covers, and hides what the box left behind when a frame
   // has time (see "The cull box" in `design/graphics-system.md`).
   describe('following the cull box', () => {
-    const Extent = Rapid.sdk.Extent;
+    const Extent = Rapid.Extent;
     let layer;
 
     const frameAt = (id, cullBox, changed = false) => ({

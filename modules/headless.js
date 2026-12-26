@@ -46,9 +46,3 @@ export const d3 = {
   polygonCentroid: D3.polygonCentroid,
   timerFlush: D3.timerFlush
 };
-
-// Reexport the sdk as a single `sdk` namespace.
-// (This works because we know there are no name conflicts)
-import * as SDKMATH from '@rapid-sdk/math';
-import * as SDKUTIL from '@rapid-sdk/util';
-export const sdk = { ...SDKMATH, ...SDKUTIL };

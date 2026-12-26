@@ -1,4 +1,4 @@
-import { utilArrayGroupBy } from '@rapid-sdk/util';
+import { utilArrayGroupBy } from '../util/array.ts';
 
 import { KeyOperationBehavior } from '../behaviors/KeyOperationBehavior.ts';
 import { AbstractOperation } from './AbstractOperation.ts';

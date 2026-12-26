@@ -2,7 +2,8 @@ import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { select } from 'd3-selection';
 import { PbfReader } from 'pbf';
 import { MarkerData, GeoJSONData } from '../data/index.ts';
-import { Tiler, geoSphericalDistance } from '@rapid-sdk/math';
+import { geoSphericalDistance } from '../geo/geo.ts';
+import { Tiler } from '../geo/Tiler.ts';
 import { VectorTile } from '@mapbox/vector-tile';
 import { utilCDNPath } from '../util/dependencies.ts';
 
@@ -16,7 +17,8 @@ import type {
   OutlineTag, OutlineTagOptions, PolygonGeometry, SequenceComponent, TagComponent, Viewer,
   ViewerBearingEvent, ViewerImageEvent, ViewerOptions, ViewerStateEvent
 } from 'mapillary-js';
-import type { Extent, Tile, Vec2 } from '@rapid-sdk/math';
+import type { Extent } from '../geo/Extent.ts';
+import type { Tile, Vec2 } from '../geo/types.ts';
 
 
 /** Mapillary API access token */

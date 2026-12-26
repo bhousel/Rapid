@@ -3,13 +3,15 @@ import { actionAddEntity } from '../actions/add_entity.ts';
 import { actionChangeTags } from '../actions/change_tags.ts';
 import { actionAddMidpoint } from '../actions/add_midpoint.ts';
 import { OsmNode } from '../data/OsmNode.ts';
-import { projWorldToWgs84, vecProject, WORLD_ZOOM } from '@rapid-sdk/math';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { vecProject } from '../geo/vector.ts';
+import { WORLD_ZOOM } from '../geo/constants.ts';
 
 import type { Context } from '../Context.ts';
 import type { EventData } from '../behaviors/AbstractBehavior.ts';
 import type { Midpoint } from '../actions/add_midpoint.ts';
 import type { OsmTags, OsmWay } from '../data/types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 const DEBUG = false;
 

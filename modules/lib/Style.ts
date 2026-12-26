@@ -1,9 +1,9 @@
 import { utilDeepMerge } from '../util/deep_merge.ts';
 import { isVarRef, resolveVarRef } from './Variable.ts';
 
-import type { Vec2 } from '@rapid-sdk/math';
 import type { Context } from '../Context.ts';
 import type { Variable } from './Variable.ts';
+import type { Vec2 } from '../geo/types.ts';
 
 /**
  * A `Style` describes *what a feature should look like*.

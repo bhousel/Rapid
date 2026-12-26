@@ -1,7 +1,8 @@
 import * as PIXI from 'pixi.js';
 import RBush from 'rbush';
 import { LayerBatches } from './lib/LayerBatches.ts';
-import { Extent, WORLD_ZOOM } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { WORLD_ZOOM } from '../geo/constants.ts';
 import { extentMinus, featureOrder } from './helpers.ts';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
 import { type OneOrMore, utilIterable } from '../util/iterable.ts';
@@ -11,7 +12,7 @@ import type { AbstractPixiFeature } from './AbstractPixiFeature.ts';
 import type { BBox } from 'rbush';
 import type { Context } from '../Context.ts';
 import type { SpatialChange } from '../core/SpatialSystem.ts';
-import type { Viewport } from '@rapid-sdk/math';
+import type { Viewport } from '../geo/Viewport.ts';
 import type { GraphicsSystem } from '../core/GraphicsSystem.ts';
 import type { LayerWork, RenderFrame } from './RenderFrame.ts';
 import type { PixiScene } from './PixiScene.ts';

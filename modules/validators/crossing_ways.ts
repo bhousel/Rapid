@@ -1,7 +1,8 @@
-import {
-  Extent, geoSphericalClosestPoint, geoSphericalDistance, geomLineIntersection,
-  projWgs84ToWorld, projWorldToWgs84, vecAngle, vecLength, vecProject
-} from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { geomLineIntersection } from '../geo/geom.ts';
+import { geoSphericalClosestPoint, geoSphericalDistance } from '../geo/geo.ts';
+import { projWgs84ToWorld, projWorldToWgs84 } from '../geo/proj.ts';
+import { vecAngle, vecLength, vecProject } from '../geo/vector.ts';
 
 import { actionAddMidpoint, actionChangeTags, actionMergeNodes, actionSplit, actionSyncCrossingTags } from '../actions/index.ts';
 import { Graph } from '../lib/Graph.ts';
@@ -16,7 +17,7 @@ import type { EditLabel } from '../lib/Edit.ts';
 import type { Midpoint } from '../actions/add_midpoint.ts';
 import type { OsmEntity, OsmRelation, OsmTags, OsmWay } from '../data/types.ts';
 import type { ValidatorFunction, ValidatorResult } from './types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 interface WayInfo {

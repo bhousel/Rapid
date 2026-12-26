@@ -1,12 +1,13 @@
 import { actionDeleteNode } from './delete_node.ts';
 import { osmJoinWays } from '../lib/multipolygon.ts';
-import { projWorldToWgs84, vecAdd, vecInterp, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { vecAdd, vecInterp, vecLength, vecProject, vecSubtract } from '../geo/vector.ts';
 
 import type { Action } from './types.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmNode } from '../data/OsmNode.ts';
 import type { OsmWay } from '../data/OsmWay.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /**

@@ -3,15 +3,17 @@ import { actionAddMidpoint } from '../actions/add_midpoint.ts';
 import { actionConnect } from '../actions/connect.ts';
 import { actionMoveNode } from '../actions/move_node.ts';
 import { OsmNode } from '../data/OsmNode.ts';
-import { projWorldToWgs84, vecAdd, vecProject, vecRotate, vecSubtract, WORLD_ZOOM } from '@rapid-sdk/math';
-import { utilArrayIntersection } from '@rapid-sdk/util';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { utilArrayIntersection } from '../util/array.ts';
+import { vecAdd, vecProject, vecRotate, vecSubtract } from '../geo/vector.ts';
+import { WORLD_ZOOM } from '../geo/constants.ts';
 
 import type { Context } from '../Context.ts';
 import type { EditLabel } from '../lib/Edit.ts';
 import type { EventData } from '../behaviors/AbstractBehavior.ts';
 import type { Midpoint } from '../actions/add_midpoint.ts';
 import type { OsmEntity, OsmWay } from '../data/types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /** Options for entering `DragNodeMode` */

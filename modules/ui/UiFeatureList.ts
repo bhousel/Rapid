@@ -1,5 +1,6 @@
 import { selection, select } from 'd3-selection';
-import { Extent, geoSphericalDistance } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { geoSphericalDistance } from '../geo/geo.ts';
 import * as sexagesimal from '@mapbox/sexagesimal';
 import { Graph } from '../lib/Graph.ts';
 import { createOsmEntity } from '../data/index.ts';

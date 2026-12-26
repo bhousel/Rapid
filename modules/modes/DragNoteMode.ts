@@ -1,10 +1,11 @@
 import { AbstractMode } from './AbstractMode.ts';
-import { projWorldToWgs84, vecAdd, vecRotate, vecSubtract } from '@rapid-sdk/math';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { vecAdd, vecRotate, vecSubtract } from '../geo/vector.ts';
 
 import type { Context } from '../Context.ts';
 import type { EventData } from '../behaviors/AbstractBehavior.ts';
 import type { MarkerData } from '../data/MarkerData.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /** Options for entering `DragNoteMode` */

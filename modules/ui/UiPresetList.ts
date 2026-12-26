@@ -12,7 +12,7 @@ import { utilNoAuto, utilTotalExtent } from '../util/index.ts';
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { Graph } from '../lib/Graph.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 const MAXSEARCH = 50;   // how many search results to show
 

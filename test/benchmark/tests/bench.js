@@ -68,7 +68,7 @@ function setup(dataBlob) {
   //This dataBlob variable should be the json blob exported in bench.html from a <script src='canned_osm_data.js'> declaration
   renderData = jsonToOSM(dataBlob.data);
   graphEntities = instantiateEntities(dataBlob.entities);
-  viewport = new Rapid.sdk.Viewport({ x: dataBlob.projection._x, y: dataBlob.projection._y, k: dataBlob.projection._k });
+  viewport = new Rapid.Viewport({ x: dataBlob.projection._x, y: dataBlob.projection._y, k: dataBlob.projection._k });
   zoom = dataBlob.zoom;
   const graph = editor.staging.graph;
   graph.rebase(graphEntities);

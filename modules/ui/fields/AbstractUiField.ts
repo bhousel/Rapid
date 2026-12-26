@@ -1,8 +1,8 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { select } from 'd3-selection';
-import { utilUniqueString } from '@rapid-sdk/util';
 import { uiIcon } from '../icon.ts';
 import { UiTooltip } from '../UiTooltip.ts';
+import { utilUniqueString } from '../../util/string.ts';
 // import { uiFieldHelp } from './field_help.ts';
 import { UiTagReference } from '../UiTagReference.ts';
 import { utilTotalExtent } from '../../util/index.ts';
@@ -10,7 +10,7 @@ import { LANGUAGE_SUFFIX_REGEX } from './types.ts';
 
 import type { Context } from '../../Context.ts';
 import type { D3Selection } from 'd3-selection';
-import type { Extent } from '@rapid-sdk/math';
+import type { Extent } from '../../geo/Extent.ts';
 import type { Field } from '../../lib/index.ts';
 import type { Tags } from './types.ts';
 

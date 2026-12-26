@@ -1,5 +1,5 @@
-import { projWorldToWgs84 } from '@rapid-sdk/math';
 import { OsmNode } from '../data/OsmNode.ts';
+import { projWorldToWgs84 } from '../geo/proj.ts';
 
 import type { Action } from './types.ts';
 import type { EntityType, OsmRelation, OsmTags, OsmWay } from '../data/types.ts';

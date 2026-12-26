@@ -544,7 +544,7 @@ direction is that of the segment it's on (both segments', on a vertex): see "A s
 the segment it's on" below.
 The query has two phases: a quick bounding-box search over the RBush index (`SpatialSystem`), then
 a precise test in `ConflationSystem` (a plain filter), using `vec*` and `geom*` helpers from
-`@rapid-sdk/math`. Each segment's distance and angle are computed once, then checked against every
+`modules/geo`. Each segment's distance and angle are computed once, then checked against every
 rule whose condition about the source alone the feature passes, and the candidate's geometry and the
 rest of the rule's condition are checked per rule (cached per candidate feature).
 

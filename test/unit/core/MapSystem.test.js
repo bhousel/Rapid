@@ -75,7 +75,7 @@ describe('MapSystem', () => {
     let _map;
 
     beforeEach(() => {
-      context.viewport = new Rapid.sdk.Viewport(undefined, [100, 100]);
+      context.viewport = new Rapid.Viewport(undefined, [100, 100]);
       _map = context.systems.map;
       return _map.initAsync().then(() => _map.startAsync());
     });
@@ -149,27 +149,27 @@ describe('MapSystem', () => {
         let extent;
 
         // get
-        extent = new Rapid.sdk.Extent(_map.extent());
+        extent = new Rapid.Extent(_map.extent());
         assert.closeTo(extent.min[0], -17.5, 0.1);
         assert.closeTo(extent.min[1], -17.3, 0.1);
         assert.closeTo(extent.max[0], 17.5, 0.1);
         assert.closeTo(extent.max[1], 17.3, 0.1);
 
         // set
-        _map.extent( new Rapid.sdk.Extent([10, 1], [30, 1]) );
+        _map.extent( new Rapid.Extent([10, 1], [30, 1]) );
 
         // get
-        extent = new Rapid.sdk.Extent(_map.extent());
+        extent = new Rapid.Extent(_map.extent());
         assert.closeTo(extent.min[0], 10, 0.1);
         assert.closeTo(extent.min[1], -9, 0.1);
         assert.closeTo(extent.max[0], 30, 0.1);
         assert.closeTo(extent.max[1], 11, 0.1);
 
         // set
-        _map.extent( new Rapid.sdk.Extent([-1, -40], [1, -20]) );
+        _map.extent( new Rapid.Extent([-1, -40], [1, -20]) );
 
         // get
-        extent = new Rapid.sdk.Extent(_map.extent());
+        extent = new Rapid.Extent(_map.extent());
         assert.closeTo(extent.min[0], -11.6, 0.1);
         assert.closeTo(extent.min[1], -39.5, 0.1);
         assert.closeTo(extent.max[0], 11.6, 0.1);
@@ -181,8 +181,8 @@ describe('MapSystem', () => {
     // Showing a change on undo/redo.  The map is 1000×800 at z17, centered on [0, 0].
     describe('showing changes', () => {
       const D = 360 / (256 * 2 ** 17);   // degrees per pixel at z17 (near the equator)
-      const box = (x, y, halfPx) => new Rapid.sdk.Extent([(x - halfPx) * D, (y - halfPx) * D], [(x + halfPx) * D, (y + halfPx) * D]);
-      const point = (x, y) => new Rapid.sdk.Extent([x * D, y * D]);
+      const box = (x, y, halfPx) => new Rapid.Extent([(x - halfPx) * D, (y - halfPx) * D], [(x + halfPx) * D, (y + halfPx) * D]);
+      const point = (x, y) => new Rapid.Extent([x * D, y * D]);
 
       beforeEach(() => {
         context.viewport.dimensions = [1000, 800];
@@ -259,7 +259,7 @@ describe('MapSystem', () => {
         });
 
         it('does not zoom out past z16 for a big change', () => {
-          const t = _map.viewForExtent(new Rapid.sdk.Extent([4, 4], [6, 6]));
+          const t = _map.viewForExtent(new Rapid.Extent([4, 4], [6, 6]));
           assert.closeTo(t.z, 16, 1e-6);
         });
 

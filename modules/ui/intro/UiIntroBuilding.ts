@@ -1,7 +1,7 @@
-import { Extent } from '@rapid-sdk/math';
 import { AbstractIntroChapter } from './AbstractIntroChapter.ts';
 import { actionChangePreset } from '../../actions/change_preset.ts';
 import { delayAsync, eventCancel, helpHtml, isMostlySquare } from './helper.ts';
+import { Extent } from '../../geo/Extent.ts';
 
 import type { Context } from '../../Context.ts';
 import type { IntroStep } from './AbstractIntroChapter.ts';

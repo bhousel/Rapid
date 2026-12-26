@@ -2,15 +2,19 @@ import * as Polyclip from 'polyclip-ts';
 import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { cleanCutByStretch, cleanPieceID } from '../geo/clean.ts';
 import { Expression } from '../lib/Expression.ts';
-import { Extent, Tiler, projWgs84ToWorld, projWorldToWgs84, vecEqual, WORLD_SIZE } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
-import { utilHashcode } from '@rapid-sdk/util';
+import { projWgs84ToWorld, projWorldToWgs84 } from '../geo/proj.ts';
+import { Tiler } from '../geo/Tiler.ts';
+import { utilHashcode } from '../util/string.ts';
+import { vecEqual } from '../geo/vector.ts';
 import { vectorTileServiceListeners } from './VectorTileService.worker.ts';
+import { WORLD_SIZE } from '../geo/constants.ts';
 
 import type { Context } from '../Context.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { RapidDataset } from '../lib/RapidDataset.ts';
-import type { Tile, Vec2 } from '@rapid-sdk/math';
+import type { Tile, Vec2 } from '../geo/types.ts';
 import type { VTPreparedFeature, VTPrepareOptions } from './VectorTileService.worker.ts';
 
 

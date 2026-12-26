@@ -283,7 +283,7 @@ describe('validateAlmostJunction', () => {
       assert.deepEqual(validate(), [], 'no tile is merged');
 
       const editor = context.systems.editor;
-      await editor.mergeAsync([], { id: 'tile', worldExtent: new Rapid.sdk.Extent([-1e9, -1e9], [1e9, 1e9]) });
+      await editor.mergeAsync([], { id: 'tile', worldExtent: new Rapid.Extent([-1e9, -1e9], [1e9, 1e9]) });
       assert.lengthOf(validate(), 1);
     } finally {
       context.services = services;

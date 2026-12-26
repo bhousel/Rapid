@@ -124,7 +124,7 @@ describe('MapWithAIService', () => {
       // We will replace the tiler to make testing a little easier.
       // The default MapWithAI tiler is zoomed into 16.
       // This tiler mimics what the other tests do
-      _mapwithai._tiler = new Rapid.sdk.Tiler().zoomRange(14);
+      _mapwithai._tiler = new Rapid.Tiler().zoomRange(14);
 
       return _mapwithai.initAsync().then(() => _mapwithai.startAsync());
     });

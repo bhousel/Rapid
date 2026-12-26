@@ -12,7 +12,7 @@ describe('actionCircularize', () => {
     const local = graph.geometry(way).parts[0].local;
     const points = local.coords;
     const centroid = local.centroid;
-    const radius = Rapid.sdk.vecLength(centroid, points[0]);
+    const radius = Rapid.vecLength(centroid, points[0]);
     const ideal = Math.PI * radius * radius;
     const pctDiff = (ideal - local.area) / ideal;
     return (pctDiff < 0.02);   // within 2% of circular area..
@@ -29,13 +29,13 @@ describe('actionCircularize', () => {
     let vector2 = [point2[0] - center[0], point2[1] - center[1]];
     let distance;
 
-    distance = Rapid.sdk.vecLength(vector1, [0, 0]);
+    distance = Rapid.vecLength(vector1, [0, 0]);
     vector1 = [vector1[0] / distance, vector1[1] / distance];
 
-    distance = Rapid.sdk.vecLength(vector2, [0, 0]);
+    distance = Rapid.vecLength(vector2, [0, 0]);
     vector2 = [vector2[0] / distance, vector2[1] / distance];
 
-    return Math.acos(vector1[0] * vector2[0] + vector1[1] * vector2[1]) * Rapid.sdk.RAD2DEG;
+    return Math.acos(vector1[0] * vector2[0] + vector1[1] * vector2[1]) * Rapid.RAD2DEG;
   }
 
 
@@ -105,7 +105,7 @@ describe('actionCircularize', () => {
     const result = Rapid.actionCircularize('-')(graph);
     assert.instanceOf(result, Rapid.Graph);
     assert.isTrue(isCircular('-', result));
-    const dist = Rapid.sdk.vecLength(result.entity('d').loc, [2, -2]);
+    const dist = Rapid.vecLength(result.entity('d').loc, [2, -2]);
     assert.closeTo(dist, 0, 1e-3, 'd did not move much');
   });
 

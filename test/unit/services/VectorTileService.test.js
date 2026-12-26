@@ -612,9 +612,9 @@ describe('VectorTileService', () => {
       // The notch must survive - it should be a C, not a filled rectangle.
       const poly = merged[0].props.geojson.geometry.coordinates[0];  // outer ring
       const midLon = B.wgs84Extent.center()[0];
-      assert.isTrue(Rapid.sdk.geomPointInPolygon([midLon, s0 + h * 0.775], poly), 'top arm is filled');
-      assert.isTrue(Rapid.sdk.geomPointInPolygon([midLon, s0 + h * 0.225], poly), 'bottom arm is filled');
-      assert.isFalse(Rapid.sdk.geomPointInPolygon([midLon, s0 + h * 0.5], poly), 'the notch stays hollow');
+      assert.isTrue(Rapid.geomPointInPolygon([midLon, s0 + h * 0.775], poly), 'top arm is filled');
+      assert.isTrue(Rapid.geomPointInPolygon([midLon, s0 + h * 0.225], poly), 'bottom arm is filled');
+      assert.isFalse(Rapid.geomPointInPolygon([midLon, s0 + h * 0.5], poly), 'the notch stays hollow');
     });
 
     it('merges heavily-overlapping buffer copies of a crossing feature', () => {

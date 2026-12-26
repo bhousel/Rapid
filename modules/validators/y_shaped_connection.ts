@@ -1,4 +1,6 @@
-import { RAD2DEG, geoSphericalDistance, vecAngle } from '@rapid-sdk/math';
+import { geoSphericalDistance } from '../geo/geo.ts';
+import { RAD2DEG } from '../geo/constants.ts';
+import { vecAngle } from '../geo/vector.ts';
 import { actionDeleteNode } from '../actions/delete_node.ts';
 import { ValidationIssue } from '../lib/ValidationIssue.ts';
 import { ValidationFix } from '../lib/ValidationFix.ts';

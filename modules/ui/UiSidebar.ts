@@ -1,6 +1,7 @@
 import { selection } from 'd3-selection';
 import { interpolateNumber } from 'd3-interpolate';
-import { Extent, vecLength } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { vecLength } from '../geo/vector.ts';
 
 import { GeoJSONData, MarkerData, OsmEntity, OsmNode } from '../data/index.ts';
 import { UiDataEditor } from './UiDataEditor.ts';
@@ -19,7 +20,7 @@ import { UiTooltip } from './UiTooltip.ts';
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { EventData } from '../behaviors/AbstractBehavior.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 const NEAR_TOLERANCE = 4;

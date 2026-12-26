@@ -8,13 +8,16 @@ import { PixiEvents } from '../pixi/PixiEvents.ts';
 import { PixiScene } from '../pixi/PixiScene.ts';
 import { PixiTextures } from '../pixi/PixiTextures.ts';
 import { RenderFrame } from '../pixi/RenderFrame.ts';
-import { TAU, WORLD_HALF, WORLD_ZOOM, Viewport, numWrap, vecEqual, vecLength, vecRotate, vecScale, vecSubtract } from '@rapid-sdk/math';
+import { numWrap } from '../geo/number.ts';
+import { TAU, WORLD_HALF, WORLD_ZOOM } from '../geo/constants.ts';
+import { vecEqual, vecLength, vecRotate, vecScale, vecSubtract } from '../geo/vector.ts';
+import { Viewport } from '../geo/Viewport.ts';
 import { utilExtractValues } from '../util/string.ts';
 import { utilSetTransform } from '../util/util.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
-import type { TransformProps, Vec2 } from '@rapid-sdk/math';
+import type { TransformProps, Vec2 } from '../geo/types.ts';
 
 
 /**
@@ -1071,7 +1074,7 @@ export class GraphicsSystem extends AbstractSystem {
 
     // The `origin` container renders its children directly in world coordinates
     // (Mercator pre-scaled to z=WORLD_ZOOM, range 0..WORLD_SIZE).
-    // Match the same math used by `projWorldToScreen` in @rapid-sdk/math:
+    // Match the same math used by `projWorldToScreen` in `geo/proj.ts`:
     //   screen = (worldXY - WORLD_HALF) * scale + transform.translation
     // We use the pixi viewport transform (not the map transform) here because the
     // `offset` already accounts for the pan delta between them. That way,

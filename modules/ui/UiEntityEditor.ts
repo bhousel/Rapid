@@ -1,6 +1,7 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { selection } from 'd3-selection';
-import { utilArrayIdentical, utilCleanTags } from '@rapid-sdk/util';
+import { utilArrayIdentical } from '../util/array.ts';
+import { utilCleanTags } from '../util/osm.ts';
 import deepEqual from 'fast-deep-equal';
 import { actionChangeTags, actionSyncCrossingTags } from '../actions/index.ts';
 import { uiIcon } from './icon.ts';

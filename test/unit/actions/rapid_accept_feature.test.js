@@ -414,7 +414,7 @@ describe('actionRapidAcceptFeature, joining what it adds', () => {
 
     it('joins the ends first: an end that was put on a way doesn\'t cross it', () => {
       // The line starts on the road, and its start joins the road.
-      const coord = Rapid.sdk.projWgs84ToWorld([0, 0]);
+      const coord = Rapid.projWgs84ToWorld([0, 0]);
       const piece = lineOf([[0, 0], [0.0003, 0]], footway, { startJoin: { wayID: 'w1', coord: coord, edge: ['n1', 'n2'] } });
       const { graph, way } = acceptLine(piece);
 
@@ -431,7 +431,7 @@ describe('actionRapidAcceptFeature, joining what it adds', () => {
         new Rapid.OsmNode(context, { id: 'n6', loc: [-0.000003, 0] }),
         new Rapid.OsmWay(context, { id: 'w3', nodes: ['n5', 'n6'], tags: footway })
       ]);
-      const coord = Rapid.sdk.projWgs84ToWorld([-0.000003, 0]);
+      const coord = Rapid.projWgs84ToWorld([-0.000003, 0]);
       const piece = lineOf([[-0.000003, 0], [0.0003, 0]], footway, { startJoin: { wayID: 'w3', coord: coord, nodeID: 'n6' } });
       const { graph, way } = acceptLine(piece);
 

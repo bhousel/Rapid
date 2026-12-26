@@ -364,6 +364,24 @@ describe('actionJoin', () => {
       assert.strictEqual(disabled, 'paths_intersect');
     });
 
+    // Near longitude 0, the calculated intersection is a rounding error away from the shared node
+    it('returns falsy where the shared node\'s calculated location is rounded', () => {
+      const locs = [[[0.001971, 51.4791181], [-0.0004637, 51.4790605], [-0.001712, 51.4803474]],
+        [[0.0008698, 51.4801737], [-0.0004021, 51.4801475], [-0.0010506, 51.4791725]]];
+      for (const [a, b, c] of locs) {
+        const graph = new Rapid.Graph(new Rapid.Graph(context, [
+          new Rapid.OsmNode(context, {id: 'a', loc: a}),
+          new Rapid.OsmNode(context, {id: 'b', loc: b}),
+          new Rapid.OsmNode(context, {id: 'c', loc: c}),
+          new Rapid.OsmWay(context, {id: 'ab', nodes: ['a', 'b']}),
+          new Rapid.OsmWay(context, {id: 'bc', nodes: ['b', 'c']}),
+          new Rapid.OsmWay(context, {id: 'cb', nodes: ['c', 'b']})
+        ]));
+        assert.isNotOk(Rapid.actionJoin(['ab', 'bc']).disabled(graph));   // end to start
+        assert.isNotOk(Rapid.actionJoin(['ab', 'cb']).disabled(graph));   // end to end
+      }
+    });
+
     it('returns \'conflicting_tags\' for two entities that have conflicting tags', () => {
       const base = new Rapid.Graph(context, [
         new Rapid.OsmNode(context, {id: 'a', loc: [0,0]}),

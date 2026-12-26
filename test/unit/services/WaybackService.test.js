@@ -122,9 +122,9 @@ describe('WaybackService', () => {
 
       // Get a single tile at this location. (Use a viewport that's just 1 pixel)
       // tileID = '8647,8192,14'   [x,y,z]
-      const tiler = new Rapid.sdk.Tiler();
+      const tiler = new Rapid.Tiler();
       const t = context.viewport.transform.props;
-      const v = new Rapid.sdk.Viewport({ x: t.x, y: t.y, z: t.z }, [1, 1]);
+      const v = new Rapid.Viewport({ x: t.x, y: t.y, z: t.z }, [1, 1]);
       _tile = tiler.getTiles(v).tiles[0];
 
       _wayback = new Rapid.WaybackService(context);

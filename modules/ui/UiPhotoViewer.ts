@@ -1,6 +1,6 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
+import { numClamp } from '../geo/number.ts';
 import { selection, select } from 'd3-selection';
-import { numClamp } from '@rapid-sdk/math';
 import { uiIcon } from './icon.ts';
 
 import type { Context } from '../Context.ts';

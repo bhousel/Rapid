@@ -216,7 +216,7 @@ describe('OsmEntity', () => {
   describe('intersects', () => {
     it('doesn\'t intersect anything', () => {
       const a = new Rapid.OsmEntity(context);
-      const extent = new Rapid.sdk.Extent([-180, -90], [180, 90]);
+      const extent = new Rapid.Extent([-180, -90], [180, 90]);
       assert.isFalse(a.intersects(extent));
     });
   });

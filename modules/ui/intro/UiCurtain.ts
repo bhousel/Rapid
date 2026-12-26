@@ -1,11 +1,13 @@
-import { Extent, numClamp, vecAdd, vecLength } from '@rapid-sdk/math';
+import { Extent } from '../../geo/Extent.ts';
+import { numClamp } from '../../geo/number.ts';
+import { vecAdd, vecLength } from '../../geo/vector.ts';
 import { easeLinear } from 'd3-ease';
 import { selection, select } from 'd3-selection';
 import * as Polyclip from 'polyclip-ts';
 
 import type { Context } from '../../Context.ts';
 import type { D3Selection } from 'd3-selection';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../../geo/types.ts';
 
 
 /**

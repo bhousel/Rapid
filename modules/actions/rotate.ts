@@ -1,10 +1,11 @@
-import { geomRotate, projWorldToWgs84 } from '@rapid-sdk/math';
-import { utilGetAllNodes } from '@rapid-sdk/util';
+import { geomRotate } from '../geo/geom.ts';
+import { projWorldToWgs84 } from '../geo/proj.ts';
+import { utilGetAllNodes } from '../util/osm.ts';
 
 import type { Action } from './types.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmNode } from '../data/OsmNode.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 /**
  * Rotates the given EntityIDs around a pivot point.

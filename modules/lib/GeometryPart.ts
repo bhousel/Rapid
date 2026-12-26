@@ -1,10 +1,13 @@
-import { Extent, geomGetDominantSurroundingRectangle, geomToOrigin, projWgs84ToWorld, vecAdd, vecInterp } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
+import { geomGetDominantSurroundingRectangle, geomToOrigin } from '../geo/geom.ts';
 import { polygonCentroid, polygonHull } from 'd3-polygon';
 import polylabel from '@mapbox/polylabel';
+import { projWgs84ToWorld } from '../geo/proj.ts';
+import { vecAdd, vecInterp } from '../geo/vector.ts';
 
 import type { Context } from '../Context.ts';
-import type { SurroundingRectangle, Vec2 } from '@rapid-sdk/math';
 import type { SingularGeometry, SingularGeometryType } from './types.ts';
+import type { SurroundingRectangle, Vec2 } from '../geo/types.ts';
 
 
 /**

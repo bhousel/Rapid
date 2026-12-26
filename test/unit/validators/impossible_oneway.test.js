@@ -33,7 +33,7 @@ describe('validateImpossibleOneway', () => {
   beforeEach(async () => {
     await context.systems.editor.resetAsync();
     // The validator only looks where the map's data is merged (`EditSystem.isDataMergedAt`): everywhere, here
-    await context.systems.editor.mergeAsync([], { id: 'everywhere', worldExtent: new Rapid.sdk.Extent([-1e9, -1e9], [1e9, 1e9]) });
+    await context.systems.editor.mergeAsync([], { id: 'everywhere', worldExtent: new Rapid.Extent([-1e9, -1e9], [1e9, 1e9]) });
     entered = [];
   });
 

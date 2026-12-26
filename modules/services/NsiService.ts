@@ -4,7 +4,7 @@ import { utilCDNPath, utilDependencyVersion } from '../util/dependencies.ts';
 
 import type { Context } from '../Context.ts';
 import type { PresetProps } from '../lib/Preset.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 import type {
   DissolvedMap,

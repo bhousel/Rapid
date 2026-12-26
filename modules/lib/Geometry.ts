@@ -1,4 +1,4 @@
-import { Extent } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
 import { GeometryPart } from './GeometryPart.ts';
 
 import type { Context } from '../Context.ts';

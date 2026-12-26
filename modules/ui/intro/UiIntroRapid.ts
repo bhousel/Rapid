@@ -1,4 +1,4 @@
-import { Extent } from '@rapid-sdk/math';
+import { Extent } from '../../geo/Extent.ts';
 import { select } from 'd3-selection';
 import { AbstractIntroChapter } from './AbstractIntroChapter.ts';
 import { delayAsync, eventCancel, helpHtml, icon } from './helper.ts';

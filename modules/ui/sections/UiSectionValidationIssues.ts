@@ -1,5 +1,5 @@
 import { select } from 'd3-selection';
-import { geoSphericalDistance } from '@rapid-sdk/math';
+import { geoSphericalDistance } from '../../geo/geo.ts';
 import { uiIcon } from '../icon.ts';
 import { AbstractUiSection } from './AbstractUiSection.ts';
 import { utilHighlightEntities } from '../../util/util.ts';

@@ -1,12 +1,12 @@
-import { geomLineDistances, geomPositionAlong } from '../geo/geom.ts';
-import { geomPathLength, vecAngle, vecDot, vecEqual, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
+import { geomLineDistances, geomPathLength, geomPositionAlong } from '../geo/geom.ts';
+import { vecAngle, vecDot, vecEqual, vecLength, vecProject, vecSubtract } from '../geo/vector.ts';
 
 import type { Graph } from './Graph.ts';
 import type { OsmNode } from '../data/OsmNode.ts';
 import type { OsmWay } from '../data/OsmWay.ts';
 import type { Ruleset } from './Ruleset.ts';
 import type { Segment } from '../data/types.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 //
 // What the end of a line joins: the node or the way that it stops at.

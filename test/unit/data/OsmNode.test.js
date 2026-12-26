@@ -68,9 +68,9 @@ describe('OsmNode', () => {
       const a = new Rapid.OsmNode(context, { loc: [1, 2] });
       assert.deepEqual(a.extent().min, [1, 2]);
       assert.deepEqual(a.extent().max, [1, 2]);
-      assert.isTrue(a.intersects(new Rapid.sdk.Extent([0, 0], [5, 5])));
-      assert.isFalse(a.intersects(new Rapid.sdk.Extent([3, 3], [5, 5])));
-      assert.deepEqual(a.worldCoord(), Rapid.sdk.projWgs84ToWorld([1, 2]));
+      assert.isTrue(a.intersects(new Rapid.Extent([0, 0], [5, 5])));
+      assert.isFalse(a.intersects(new Rapid.Extent([3, 3], [5, 5])));
+      assert.deepEqual(a.worldCoord(), Rapid.projWgs84ToWorld([1, 2]));
       assert.isNotOk(a._geoms);
 
       assert.deepEqual(a.worldCoord(), a.geoms.parts[0].world.coords);    // the same answers as the geometry's
@@ -81,7 +81,7 @@ describe('OsmNode', () => {
       const a = new Rapid.OsmNode(context);
       assert.isUndefined(a.extent());
       assert.isUndefined(a.worldCoord());
-      assert.isFalse(a.intersects(new Rapid.sdk.Extent([0, 0], [5, 5])));
+      assert.isFalse(a.intersects(new Rapid.Extent([0, 0], [5, 5])));
     });
 
     it('constructs an OsmNode from another OsmNode', () => {
@@ -188,7 +188,7 @@ describe('OsmNode', () => {
     it('returns a point extent', () => {
       const node = new Rapid.OsmNode(context, { loc: [5, 10] });
       const extent = node.extent();
-      assert.deepEqual(extent, new Rapid.sdk.Extent([5, 10], [5, 10]));
+      assert.deepEqual(extent, new Rapid.Extent([5, 10], [5, 10]));
     });
   });
 
@@ -196,13 +196,13 @@ describe('OsmNode', () => {
   describe('intersects', () => {
     it('returns true for a node within the given extent', () => {
       const node = new Rapid.OsmNode(context, { loc: [0, 0] });
-      const extent = new Rapid.sdk.Extent([-5, -5], [5, 5]);
+      const extent = new Rapid.Extent([-5, -5], [5, 5]);
       assert.strictEqual(node.intersects(extent), true);
     });
 
     it('returns false for a node outside the given extent', () => {
       const node = new Rapid.OsmNode(context, { loc: [6, 6] });
-      const extent = new Rapid.sdk.Extent([-5, -5], [5, 5]);
+      const extent = new Rapid.Extent([-5, -5], [5, 5]);
       assert.strictEqual(node.intersects(extent), false);
     });
   });

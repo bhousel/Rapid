@@ -1,6 +1,6 @@
 import type { OsmTags } from '../types.ts';
 import type { PackedElements } from './packElements.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../../geo/types.ts';
 
 
 /** Supported types that can be parsed from OSM data */

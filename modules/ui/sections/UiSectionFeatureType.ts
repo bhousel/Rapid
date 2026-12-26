@@ -1,4 +1,4 @@
-import { utilArrayIdentical } from '@rapid-sdk/util';
+import { utilArrayIdentical } from '../../util/array.ts';
 import { AbstractUiSection } from './AbstractUiSection.ts';
 import { UiTooltip } from '../UiTooltip.ts';
 import { UiPresetIcon } from '../UiPresetIcon.ts';

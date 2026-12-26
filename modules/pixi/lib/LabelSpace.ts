@@ -1,10 +1,11 @@
 import * as PIXI from 'pixi.js';
 import { AvoidGrid } from './AvoidGrid.ts';
-import { WORLD_HALF } from '@rapid-sdk/math';
+import { WORLD_HALF } from '../../geo/constants.ts';
 
 import type { AbstractPixiFeature } from '../AbstractPixiFeature.ts';
 import type { CellRect } from './AvoidGrid.ts';
-import type { Vec2, Viewport } from '@rapid-sdk/math';
+import type { Vec2 } from '../../geo/types.ts';
+import type { Viewport } from '../../geo/Viewport.ts';
 
 
 /**

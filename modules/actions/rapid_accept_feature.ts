@@ -1,12 +1,15 @@
 import { actionAddMidpoint } from './add_midpoint.ts';
 import { actionAutofix } from './autofix.ts';
+import { Extent } from '../geo/Extent.ts';
 import { GeoJSONData, OsmEntity, OsmNode, OsmRelation, OsmWay } from '../data/index.ts';
+import { geoMetersToLat, geoMetersToLon } from '../geo/geo.ts';
 import { geoMetersToWorld } from '../geo/geom.ts';
 import { Graph } from '../lib/Graph.ts';
-import { Extent, geoMetersToLat, geoMetersToLon, projWgs84ToWorld, projWorldToWgs84, vecAdd, vecLength, vecProject, vecSubtract } from '@rapid-sdk/math';
+import { projWgs84ToWorld, projWorldToWgs84 } from '../geo/proj.ts';
 import { trimToJoins } from '../lib/end_join.ts';
 import { validateAlmostJunction } from '../validators/almost_junction.ts';
 import { validateCrossingWays } from '../validators/crossing_ways.ts';
+import { vecAdd, vecLength, vecProject, vecSubtract } from '../geo/vector.ts';
 
 import type { Action } from './types.ts';
 import type { AlmostJunctionOptions } from '../validators/almost_junction.ts';
@@ -16,7 +19,7 @@ import type { EntityType, OsmRelationMember, OsmTags } from '../data/types.ts';
 import type { JoinPoint } from '../lib/end_join.ts';
 import type { RapidDataDictionary } from '../lib/index.ts';
 import type { ValidationIssue } from '../lib/ValidationIssue.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 /** How close a join's location must be to a segment of the target way to be inserted there, in meters */
 const ON_EDGE_METERS = 0.5;

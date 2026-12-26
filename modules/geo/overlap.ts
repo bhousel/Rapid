@@ -1,8 +1,8 @@
 import { FillRule, areaPaths, intersect, union } from 'clipper2-ts';
-import { vecProject } from '@rapid-sdk/math';
+import { vecProject } from './vector.ts';
 
 import type { Paths64 } from 'clipper2-ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from './types.ts';
 
 //
 // How much two areas overlap, for matching a dataset's areas (buildings) against OSM's.

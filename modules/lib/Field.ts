@@ -1,4 +1,4 @@
-import { utilSafeString } from '@rapid-sdk/util';
+import { utilSafeString } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
 import type { LocationSet } from '@rapideditor/location-conflation';

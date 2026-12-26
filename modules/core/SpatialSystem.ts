@@ -1,16 +1,19 @@
 import { AbstractData } from '../data/AbstractData.ts';
 import { AbstractSystem } from './AbstractSystem.ts';
 import { OsmNode } from '../data/OsmNode.ts';
-import { projWgs84ToWorld, projWorldToWgs84, vecAdd, vecEqual, vecScale, WORLD_SCALE } from '@rapid-sdk/math';
+import { projWgs84ToWorld, projWorldToWgs84 } from '../geo/proj.ts';
 import RBush from 'rbush';
 import { splitDataID } from '../data/dataID.ts';
 import { type OneOrMore, utilIterable } from '../util/iterable.ts';
+import { vecAdd, vecEqual, vecScale } from '../geo/vector.ts';
+import { WORLD_SCALE } from '../geo/constants.ts';
 
 import type { BBox } from 'rbush';
 import type { Context } from '../Context.ts';
+import type { Extent } from '../geo/Extent.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmEntity } from '../data/OsmEntity.ts';
-import type { Extent, Tile, Vec2 } from '@rapid-sdk/math';
+import type { Tile, Vec2 } from '../geo/types.ts';
 
 
 /**

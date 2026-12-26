@@ -1,5 +1,5 @@
+import { geoLonToMeters, geoMetersToLon } from '../geo/geo.ts';
 import { selection } from 'd3-selection';
-import { geoLonToMeters, geoMetersToLon } from '@rapid-sdk/math';
 
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';

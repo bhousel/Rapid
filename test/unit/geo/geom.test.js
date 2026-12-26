@@ -128,7 +128,7 @@ describe('geoHasSelfIntersections', () => {
 describe('geoMetersToWorld', () => {
   it('converts meters to world units at the equator', () => {
     // At the equator, the world (WORLD_SIZE units) spans the equatorial circumference.
-    const expected = Rapid.sdk.WORLD_SIZE / (2 * Math.PI * 6378137);
+    const expected = Rapid.WORLD_SIZE / (2 * Math.PI * 6378137);
     assert.ok(Math.abs(Rapid.geoMetersToWorld(1, 0) - expected) < 1e-9);
   });
 
@@ -263,7 +263,7 @@ describe('geomLineSegments', () => {
     const segments = Rapid.geomLineSegments([[0, 0], [12, 0]], 3);
     const coords = segments[0].coords;
     for (let i = 1; i < coords.length; i++) {
-      assert.ok(Math.abs(Rapid.sdk.vecLength(coords[i - 1], coords[i]) - 3) < EPSILON);
+      assert.ok(Math.abs(Rapid.vecLength(coords[i - 1], coords[i]) - 3) < EPSILON);
     }
   });
 
@@ -291,7 +291,7 @@ describe('geomLineSegments', () => {
     assert.equal(segments.length, 2);
     assert.deepEqual(segments[0].coords, [[2, 0], [4, 0]]);
     // first position on the vertical segment is 1 unit past the corner [5,0]
-    Rapid.sdk.vecEqual(segments[1].coords[0], [5, 1], EPSILON);
+    Rapid.vecEqual(segments[1].coords[0], [5, 1], EPSILON);
   });
 
   it('offsets positions perpendicular and rotates the angle for sided lines', () => {
@@ -373,7 +373,7 @@ describe('geomPointInPolygonTester', () => {
       const points = [...ring, [NaN, 5], [5, NaN], [-1, -1], [11, 11]];
       for (let i = 0; i < 300; i++) points.push([coord(), grid ? coord() : random() * 12 - 1]);
       for (const point of points) {
-        assert.equal(isInside(point), Rapid.sdk.geomPointInPolygon(point, ring), `seed ${seed}: ${point}`);
+        assert.equal(isInside(point), Rapid.geomPointInPolygon(point, ring), `seed ${seed}: ${point}`);
       }
     }
   });
@@ -388,7 +388,7 @@ describe('geomPointInPolygonTester', () => {
     const elapsed = performance.now() - start;
     assert.ok(elapsed < 200, `took ${elapsed} ms`);
     for (const point of [[0.5, 50], [1.5, 50], [2.5, 50], [3.5, 50], [-1, 50], [5000.5, 99], [5000.5, 101]]) {
-      assert.equal(isInside(point), Rapid.sdk.geomPointInPolygon(point, comb), `${point}`);
+      assert.equal(isInside(point), Rapid.geomPointInPolygon(point, comb), `${point}`);
     }
   });
 

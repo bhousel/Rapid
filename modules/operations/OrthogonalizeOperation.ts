@@ -1,11 +1,12 @@
-import { utilGetAllNodes } from '@rapid-sdk/util';
+import { utilGetAllNodes } from '../util/osm.ts';
 
 import { actionOrthogonalize } from '../actions/orthogonalize.ts';
 import { KeyOperationBehavior } from '../behaviors/KeyOperationBehavior.ts';
 import { AbstractOperation } from './AbstractOperation.ts';
 import { utilTotalExtent } from '../util/util.ts';
 
-import type { Extent, Vec2 } from '@rapid-sdk/math';
+import type { Extent } from '../geo/Extent.ts';
+import type { Vec2 } from '../geo/types.ts';
 import type { Action } from '../actions/types.ts';
 import type { Context } from '../Context.ts';
 import type { EditLabel } from '../lib/Edit.ts';

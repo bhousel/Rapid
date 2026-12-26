@@ -1,6 +1,6 @@
 import { AbstractBehavior } from './AbstractBehavior.ts';
 import { utilDetect } from '../util/detect.ts';
-import { vecLength } from '@rapid-sdk/math';
+import { vecLength } from '../geo/vector.ts';
 
 import type { FederatedPointerEvent } from 'pixi.js';
 import type { EventData } from './AbstractBehavior.ts';

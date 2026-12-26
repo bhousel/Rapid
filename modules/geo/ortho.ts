@@ -1,6 +1,7 @@
-import { DEG2RAD, RAD2DEG, vecEqual, vecNormalizedDot } from '@rapid-sdk/math';
+import { DEG2RAD, RAD2DEG } from './constants.ts';
+import { vecEqual, vecNormalizedDot } from './vector.ts';
 
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from './types.ts';
 
 
 /** Point with coordinate for orthogonalization */

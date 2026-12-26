@@ -1,17 +1,20 @@
 import { AbstractSystem } from './AbstractSystem.ts';
-import {
-  DEG2RAD, RAD2DEG, TAU, Extent, numClamp, numWrap, projWgs84ToWorld,
-  vecLength, vecRotate, vecSubtract, Viewport, WORLD_HALF, WORLD_SCALE } from '@rapid-sdk/math';
+import { DEG2RAD, RAD2DEG, TAU, WORLD_HALF, WORLD_SCALE } from '../geo/constants.ts';
+import { Extent } from '../geo/Extent.ts';
 import { makeDataID, osmEntityID, splitDataID } from '../data/dataID.ts';
+import { numClamp, numWrap } from '../geo/number.ts';
+import { projWgs84ToWorld } from '../geo/proj.ts';
 import { selection } from 'd3-selection';
-import { utilArrayIdentical, utilArrayUniq } from '@rapid-sdk/util';
+import { utilArrayIdentical, utilArrayUniq } from '../util/array.ts';
 import { utilTotalExtent } from '../util/util.ts';
+import { vecLength, vecRotate, vecSubtract } from '../geo/vector.ts';
+import { Viewport } from '../geo/Viewport.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { Edit } from '../lib/Edit.ts';
 import type { OsmEntity } from '../data/OsmEntity.ts';
-import type { TransformProps, Vec2 } from '@rapid-sdk/math';
+import type { TransformProps, Vec2 } from '../geo/types.ts';
 
 type AreaFillMode = 'wireframe' | 'partial' | 'full';
 

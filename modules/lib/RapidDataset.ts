@@ -1,7 +1,7 @@
 import { cleanConditions, cleanCutByStretch, cleanLeavesOut, cleanPieceID, cleanSettings, geoCleanFeature } from '../geo/clean.ts';
 import { conflationSettings } from '../core/ConflationSystem.ts';
 import { DOMParser } from '@xmldom/xmldom';
-import { Extent } from '@rapid-sdk/math';
+import { Extent } from '../geo/Extent.ts';
 import { featureKey } from '../data/dataID.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
 import { geojsonFeatures, geojsonSingleFeatures } from '../util/util.ts';
@@ -18,7 +18,7 @@ import type { Document as XmlDocument } from '@xmldom/xmldom';
 import type { FileRecord } from '../core/DatabaseSystem.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { GeoJSONStreamNextResult, GeoJSONStreamOpenResult } from './RapidDataset.worker.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 const RAPID_MAGENTA = '#da26d3';
 

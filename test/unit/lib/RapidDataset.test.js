@@ -485,8 +485,8 @@ describe('RapidDataset', () => {
       { type: 'Feature', properties: { OBJECTID: 1 }, geometry: { type: 'Point', coordinates: [-75.28, 40.24] } },
       { type: 'Feature', properties: { OBJECTID: 2 }, geometry: { type: 'Point', coordinates: [-75.27, 40.25] } }
     ]};
-    const lansdale = new Rapid.sdk.Extent([-75.3, 40.2], [-75.2, 40.3]);
-    const albany = new Rapid.sdk.Extent([-123.2, 44.6], [-123.0, 44.7]);
+    const lansdale = new Rapid.Extent([-75.3, 40.2], [-75.2, 40.3]);
+    const albany = new Rapid.Extent([-123.2, 44.6], [-123.0, 44.7]);
 
     // A dataset whose file is in a stand-in `DatabaseSystem`
     function makeDataset(id, props = {}) {

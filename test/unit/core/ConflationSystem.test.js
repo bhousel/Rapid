@@ -10,21 +10,21 @@ const ORIGIN = [10, 40];
 
 function loc(x, y) {
   return [
-    ORIGIN[0] + Rapid.sdk.geoMetersToLon(x, ORIGIN[1]),
-    ORIGIN[1] + Rapid.sdk.geoMetersToLat(y)
+    ORIGIN[0] + Rapid.geoMetersToLon(x, ORIGIN[1]),
+    ORIGIN[1] + Rapid.geoMetersToLat(y)
   ];
 }
 
 // Distance between two WGS84 locs, in meters (fine for the short distances used here).
 function meters(a, b) {
-  const dx = Rapid.sdk.geoLonToMeters(b[0] - a[0], ORIGIN[1]);
-  const dy = Rapid.sdk.geoLatToMeters(b[1] - a[1]);
+  const dx = Rapid.geoLonToMeters(b[0] - a[0], ORIGIN[1]);
+  const dy = Rapid.geoLatToMeters(b[1] - a[1]);
   return Math.hypot(dx, dy);
 }
 
 // Where a join is, as a WGS84 loc (joins are kept in world coordinates).
 function joinLoc(join) {
-  return Rapid.sdk.projWorldToWgs84(join.coord);
+  return Rapid.projWorldToWgs84(join.coord);
 }
 
 const SIDEWALK = { highway: 'footway', footway: 'sidewalk' };
@@ -181,13 +181,13 @@ describe('ConflationSystem', () => {
         const node = graph.entity(nodeID);
         const others = graph.parentWays(node).filter(other => other.id !== way.id);
         if (!others.length) return undefined;
-        const join = { wayID: others[0].id, wayIDs: others.map(other => other.id), coord: Rapid.sdk.projWgs84ToWorld(node.loc) };
+        const join = { wayID: others[0].id, wayIDs: others.map(other => other.id), coord: Rapid.projWgs84ToWorld(node.loc) };
 
         // Was a node of that way there already? (A merge keeps the ID of a node with a version,
         // and these tests' nodes have none, so the node is told by where it is.)
         for (const other of others) {
           const before = stable.hasEntity(other.id);
-          const was = before?.nodes.find(id => Rapid.sdk.vecEqual(stable.entity(id).loc, node.loc, 1e-9));
+          const was = before?.nodes.find(id => Rapid.vecEqual(stable.entity(id).loc, node.loc, 1e-9));
           if (was) {
             join.nodeID = was;
             join.wayID = other.id;
@@ -215,10 +215,10 @@ describe('ConflationSystem', () => {
       isDataLoaded: () => false,   // (what the validators ask, when a line is accepted)
       maxWantedTiles: 50,
       getTileAtLoc: wgs84 => {
-        const [x, y] = [100, 100].map((size, i) => Math.floor((i ? Rapid.sdk.geoLatToMeters(wgs84[1] - ORIGIN[1]) : Rapid.sdk.geoLonToMeters(wgs84[0] - ORIGIN[0], ORIGIN[1])) / size));
+        const [x, y] = [100, 100].map((size, i) => Math.floor((i ? Rapid.geoLatToMeters(wgs84[1] - ORIGIN[1]) : Rapid.geoLonToMeters(wgs84[0] - ORIGIN[0], ORIGIN[1])) / size));
         const min = loc(100 * x, 100 * y);
         const max = loc(100 * (x + 1), 100 * (y + 1));
-        return { id: `${x},${y}`, wgs84Extent: new Rapid.sdk.Extent(min, max) };
+        return { id: `${x},${y}`, wgs84Extent: new Rapid.Extent(min, max) };
       }
     };
   }
@@ -226,10 +226,10 @@ describe('ConflationSystem', () => {
   // Says that a tile of OSM data covering some [x, y] positions has been downloaded and merged.
   let tileCount = 0;
   function tileMerged(points) {
-    const coords = points.map(p => Rapid.sdk.projWgs84ToWorld(loc(...p)));
+    const coords = points.map(p => Rapid.projWgs84ToWorld(loc(...p)));
     const min = [Math.min(...coords.map(c => c[0])), Math.min(...coords.map(c => c[1]))];
     const max = [Math.max(...coords.map(c => c[0])), Math.max(...coords.map(c => c[1]))];
-    return editor.mergeAsync([], { id: `tile-${tileCount++}`, worldExtent: new Rapid.sdk.Extent(min, max) });
+    return editor.mergeAsync([], { id: `tile-${tileCount++}`, worldExtent: new Rapid.Extent(min, max) });
   }
 
 
@@ -1089,7 +1089,7 @@ describe('ConflationSystem', () => {
       assert.closeTo(best.overlap, (19 * 19) / (20 * 20), 0.001);
       assert.strictEqual(best.distance, 0);
       assert.strictEqual(result.covered, best.overlap);
-      assert.isBelow(meters(Rapid.sdk.projWorldToWgs84(best.coord), loc(10, 10)), 1);   // inside the OSM building, for the debug layer
+      assert.isBelow(meters(Rapid.projWorldToWgs84(best.coord), loc(10, 10)), 1);   // inside the OSM building, for the debug layer
     });
 
     it('a building that isn\'t complete (from vector tiles, some not loaded) is unknown until it is', () => {
@@ -1285,7 +1285,7 @@ describe('ConflationSystem', () => {
 
       // For the debug layer: where the tree is, and how far the point looked (the largest sameDist of the
       // rules that apply: 3 m. A tree has no address, so the address rules' 50 m don't count.)
-      assert.closeTo(meters(Rapid.sdk.projWorldToWgs84(near.candidates[0].coord), loc(0, 0)), 0, 0.01);
+      assert.closeTo(meters(Rapid.projWorldToWgs84(near.candidates[0].coord), loc(0, 0)), 0, 0.01);
       assert.closeTo(near.queryRadius / Rapid.geoMetersToWorld(1, ORIGIN[1]), 3, 0.05);
 
       const far = conflation.getResult(ds, point('b', [5, 0], TREE));
@@ -1303,7 +1303,7 @@ describe('ConflationSystem', () => {
       assert.strictEqual(inside.status, 'matched');
       assert.strictEqual(inside.candidates[0].entityID, 'w1');
       assert.strictEqual(inside.candidates[0].distance, 0);
-      assert.closeTo(meters(Rapid.sdk.projWorldToWgs84(inside.candidates[0].coord), loc(50, 50)), 0, 0.01);   // inside: the point itself
+      assert.closeTo(meters(Rapid.projWorldToWgs84(inside.candidates[0].coord), loc(50, 50)), 0, 0.01);   // inside: the point itself
 
       assert.strictEqual(conflation.getResult(ds, point('b', [101, 50], SCHOOL)).status, 'unmatched');
       assert.strictEqual(conflation.getResult(ds, point('c', [50, 50], TREE)).status, 'unmatched');
@@ -1374,7 +1374,7 @@ describe('ConflationSystem', () => {
       const result = conflation.getResult(ds, point('a', [50, 2], TREE));
       assert.strictEqual(result.status, 'matched');
       assert.closeTo(result.candidates[0].distance, 2, 0.01);
-      assert.closeTo(meters(Rapid.sdk.projWorldToWgs84(result.candidates[0].coord), loc(50, 0)), 0, 0.05);   // straight across, on the line
+      assert.closeTo(meters(Rapid.projWorldToWgs84(result.candidates[0].coord), loc(50, 0)), 0, 0.05);   // straight across, on the line
     });
 
     it('is unknown until OSM data is loaded all around it, as far as the rules look', () => {
@@ -1535,7 +1535,7 @@ describe('ConflationSystem', () => {
       const x = feature('x', [[50, -2.5], [50, -1], [50, 21], [50, 22.5]], CROSSING);
 
       const way = accept(x);
-      const ys = editor.stable.graph.childNodes(way).map(node => Rapid.sdk.geoLatToMeters(node.loc[1] - ORIGIN[1]));
+      const ys = editor.stable.graph.childNodes(way).map(node => Rapid.geoLatToMeters(node.loc[1] - ORIGIN[1]));
       assert.lengthOf(ys, 2, 'no vertices past the sidewalks');
       assert.isBelow(Math.abs(ys[0]), 0.01);
       assert.isBelow(Math.abs(ys[1] - 20), 0.01);
@@ -1563,7 +1563,7 @@ describe('ConflationSystem', () => {
       osmWay(1, [[0, 0], [30, 0], [30, 30]], SIDEWALK);
       const a = feature('a', [[0, 1], [29, 1], [29, 30]], SIDEWALK);
       const result = withEndJoins(a);
-      const fromCorner = b => meters(Rapid.sdk.projWorldToWgs84(b.coord), loc(29, 1));
+      const fromCorner = b => meters(Rapid.projWorldToWgs84(b.coord), loc(29, 1));
       const corner = result.samples.reduce((best, b) => (fromCorner(b) < fromCorner(best) ? b : best));
       assert.isBelow(fromCorner(corner), 0.5, 'a sample at the corner');
       assert.strictEqual(corner.status, 'matched');
@@ -1718,7 +1718,7 @@ describe('ConflationSystem', () => {
       const geojson = { type: 'Feature', properties: SIDEWALK, geometry: { type: 'LineString', coordinates: [loc(50, 0.3), loc(50, 20)] } };
       const run = new Rapid.GeoJSONData(context, {
         id: 'a@0-1', spatialID: 'test.pieces', datasetID: 'test', sourceID: 'test:a', geojson: geojson,
-        startJoin: { wayID: 'w1', coord: Rapid.sdk.projWgs84ToWorld(loc(50, 0.3)), edge: ['n1-0', 'n1-3'] }
+        startJoin: { wayID: 'w1', coord: Rapid.projWgs84ToWorld(loc(50, 0.3)), edge: ['n1-0', 'n1-3'] }
       });
 
       const way = accept(run);
@@ -1858,7 +1858,7 @@ describe('ConflationSystem', () => {
       // though the sidewalk's first node is straight across. (What the line's own start joins isn't looked
       // for until it's accepted.)
       assert.lengthOf(straight.joinSearches, 1);
-      assert.isBelow(meters(Rapid.sdk.projWorldToWgs84(straight.joinSearches[0].coord), loc(0, 1)), 0.2);
+      assert.isBelow(meters(Rapid.projWorldToWgs84(straight.joinSearches[0].coord), loc(0, 1)), 0.2);
 
       // At a sharp turn, the sample at the corner looks across both legs too.
       const bent = withEndJoins(feature('b', [[60, 21], [89, 21], [89, 50]], SIDEWALK));
@@ -2058,7 +2058,7 @@ describe('ConflationSystem', () => {
 
         // The cut looked around for it, and the debug layer draws that, once.
         assert.lengthOf(result.joinSearches, 1);
-        assert.isBelow(meters(Rapid.sdk.projWorldToWgs84(result.joinSearches[0].coord), cut), 0.3);
+        assert.isBelow(meters(Rapid.projWorldToWgs84(result.joinSearches[0].coord), cut), 0.3);
       });
 
       it('accepting that run leaves out the already-mapped start, and goes straight to the junction', () => {
@@ -2114,7 +2114,7 @@ describe('ConflationSystem', () => {
           assert.strictEqual(result.runs[1].startJoin.nodeID, w1.last());
 
           assert.lengthOf(result.joinSearches, 1);
-          const cut = Rapid.sdk.projWorldToWgs84(result.joinSearches[0].coord);
+          const cut = Rapid.projWorldToWgs84(result.joinSearches[0].coord);
           assert.isBelow(meters(cut, result.runs[0].coords.at(-1)), 0.01, 'looked for from the cut');
           assert.closeTo(result.joinSearches[0].radius, result.queryRadius, 1e-9);
         });
@@ -2153,7 +2153,7 @@ describe('ConflationSystem', () => {
           const graph = editor.stable.graph;
           const firstNew = result.samples.find(sample => sample.status === 'unmatched');
           const next = graph.entity(way.nodes[1]).loc;
-          assert.isBelow(meters(next, Rapid.sdk.projWorldToWgs84(firstNew.coord)), 0.01);
+          assert.isBelow(meters(next, Rapid.projWorldToWgs84(firstNew.coord)), 0.01);
           assert.lengthOf(way.nodes, 3);
           assert.isBelow(meters(graph.entity(way.last()).loc, loc(160, 108)), 0.01);
         });
@@ -2176,7 +2176,7 @@ describe('ConflationSystem', () => {
           const firstNew = result.samples.find(sample => sample.status === 'unmatched');
           assert.lengthOf(locs, 3);
           assert.strictEqual(way.first(), w1.last());
-          assert.isBelow(meters(locs[1], Rapid.sdk.projWorldToWgs84(firstNew.coord)), 0.01);
+          assert.isBelow(meters(locs[1], Rapid.projWorldToWgs84(firstNew.coord)), 0.01);
           assert.isBelow(meters(locs[2], loc(170, -47)), 0.01);
         });
 
@@ -2238,7 +2238,7 @@ describe('ConflationSystem', () => {
           const result = withEndJoins(feature('a', [[0, 15], [150, 60]], ROAD));
           assert.deepEqual(result.runs.map(r => [r.status, ...r.range]), [['unmatched', 0, 1]]);
           assert.lengthOf(result.joinSearches, 1);
-          assert.isBelow(meters(Rapid.sdk.projWorldToWgs84(result.joinSearches[0].coord), loc(0, 15)), 0.01);
+          assert.isBelow(meters(Rapid.projWorldToWgs84(result.joinSearches[0].coord), loc(0, 15)), 0.01);
         });
       });
     });
@@ -2692,7 +2692,7 @@ describe('ConflationSystem', () => {
       withOsmService();
 
       const samples = conflation.getResult(ds, a).samples;
-      const x = sample => meters(Rapid.sdk.projWorldToWgs84(sample.coord), loc(0, 1.5));
+      const x = sample => meters(Rapid.projWorldToWgs84(sample.coord), loc(0, 1.5));
       assert.isTrue(samples.filter(s => x(s) < 59.9).every(s => s.acted));
       assert.isTrue(samples.filter(s => x(s) > 60.1).every(s => !s.acted));
     });
@@ -3025,7 +3025,7 @@ describe('ConflationSystem', () => {
     it('a change across the edge of a cell of the change grid still reaches a line within sameDist', () => {
       // Changes are noted on a grid of cells 16 world units across. Find where one row of cells
       // ends and the next begins, and put the line 0.5 m on one side and the way 1 m on the other.
-      const rowOf = (y) => Math.floor(Rapid.sdk.projWgs84ToWorld(loc(20, y))[1] / 16);
+      const rowOf = (y) => Math.floor(Rapid.projWgs84ToWorld(loc(20, y))[1] / 16);
       let edge = 0;
       while (rowOf(edge) === rowOf(edge + 0.1)) edge += 0.1;
       edge += 0.05;
@@ -3132,7 +3132,7 @@ describe('ConflationSystem', () => {
             const way = graph.entity(pick(live));
             const node = graph.entity(pick(way.nodes));
             const [lon, lat] = node.loc;
-            const to = [lon + Rapid.sdk.geoMetersToLon(between(-6, 6), lat), lat + Rapid.sdk.geoMetersToLat(between(-6, 6))];
+            const to = [lon + Rapid.geoMetersToLon(between(-6, 6), lat), lat + Rapid.geoMetersToLat(between(-6, 6))];
             editor.perform(Rapid.actionMoveNode(node.id, to));
             editor.commit({ stringID: 'moved' });
           } else if (op === 'tags' && live.length) {
@@ -3691,7 +3691,7 @@ describe('ConflationSystem', () => {
 
       const after = conflation.getResult(ds, a);
       for (const sample of after.samples) {
-        const x = meters(loc(0, 0), Rapid.sdk.projWorldToWgs84(sample.coord));
+        const x = meters(loc(0, 0), Rapid.projWorldToWgs84(sample.coord));
         // (the sample at 50 m is where the run that's left ends, so it stays)
         assert.strictEqual(!!sample.acted, x > 50.01, `sample at ${x.toFixed(1)} m`);
       }

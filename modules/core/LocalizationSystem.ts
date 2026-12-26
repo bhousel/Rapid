@@ -1,6 +1,6 @@
 import { AbstractSystem } from './AbstractSystem.ts';
+import { numClamp, numWrap } from '../geo/number.ts';
 import { TreeStore } from '../lib/TreeStore.ts';
-import { numClamp, numWrap } from '@rapid-sdk/math';
 import { utilDate } from '../util/date.ts';
 import { utilDetect } from '../util/detect.ts';
 import { utilExtractValues } from '../util/string.ts';
@@ -9,7 +9,7 @@ import type { D3Selection } from 'd3-selection';
 import type { Context } from '../Context.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmEntity, OsmTags } from '../data/index.ts';
-import type { Vec2 } from '@rapid-sdk/math';
+import type { Vec2 } from '../geo/types.ts';
 
 
 /** Convenience type for string identifiers for transifex resources */
