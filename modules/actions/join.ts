@@ -3,7 +3,8 @@ import { actionDeleteWay } from './delete_way.ts';
 import { geomPathIntersections } from '../geo/geom.ts';
 import { Graph } from '../lib/Graph.ts';
 import { osmJoinWays } from '../lib/multipolygon.ts';
-import { utilArrayGroupBy, utilArrayIdentical, utilArrayIntersection } from '../util/array.ts';
+import { utilArrayGroupBy, utilArrayIdentical } from '../util/array.ts';
+import { vecEqual } from '../geo/vector.ts';
 
 import type { Action } from './types.ts';
 import type { EntityType, OsmNode, OsmRelation, OsmTags, OsmWay } from '../data/types.ts';
@@ -246,11 +247,11 @@ export function actionJoin(ids: EntityID[], options: JoinOptions = {}): JoinActi
 
         // Check if intersections are just nodes lying on top of
         // each other/the line, as opposed to crossing it
-        const common = utilArrayIntersection(
-          joined.nodes.map((n: OsmNode) => n.loc!.toString()),
-          intersections.map((n: Vec2) => n.toString())
-        );
-        if (common.length !== intersections.length) {
+        // (An intersection is calculated, so it can be a rounding error away from the node)
+        const hits = new Set(intersections.map((hit: Vec2) => {
+          return joined.nodes.findIndex((n: OsmNode) => vecEqual(n.loc!, hit, 1e-8));
+        }));
+        if (hits.has(-1) || hits.size !== intersections.length) {
           return 'paths_intersect';
         }
       }
