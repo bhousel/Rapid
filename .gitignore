@@ -54,6 +54,7 @@ SCRATCHPAD.md
 npm-debug.log*
 
 # Runtime temp files
+.wrangler/
 *.tmp
 *.temp
 .tx/tmp/

@@ -1,5 +1,17 @@
 # Current Work
 
+## Fotoshi preview branch
+Native photo-provider work for [Fotoshi integration #14](https://github.com/bhousel/Rapid/issues/14).
+The [integration design](../design/fotoshi-integration.md) compares Mapillary's iD/Rapid boundaries,
+records the feature inventory and the native host adapters. The viewer now reuses
+the hosted iD presentation for photos, OCR, and review-only suggestions.
+The hosted preview is available for integration review before merge or release.
+The editor uses the stable Fotoshi-owned gateway at `editors.fotoshi.com`;
+gateway source and tests live in the Fotoshi API repository, not this branch.
+Read/OCR quotas and credentials remain server-side. The viewer bridge is type
+checked and translations use one normal namespace. Lifecycle tests cover Escape,
+independent map selection, and relocalization while preserving OCR text.
+
 ## Panoramax
 Panoramax is a photo layer (`design/panoramax.md`, PR #20, merged Dec 9): sequences and
 photos from its catalog's vector tiles, a viewer for flat and 360° photos, stepping along a
