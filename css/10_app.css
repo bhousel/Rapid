@@ -4925,6 +4925,11 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
   overflow: auto;
   backdrop-filter: blur(2px);
 }
+/* Another modal is open above this one, and its blur covers everything below it.
+   Blurs add up, and are slow to draw without a good GPU, so only the top one stays. */
+.shaded.covered {
+  backdrop-filter: none;
+}
 .shaded:before {
   content: '';
   background: rgba(0,0,0,0.5);

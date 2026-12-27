@@ -52,4 +52,44 @@ describe('UiModal', () => {
       });
   });
 
+
+  describe('stacked modals', () => {
+    beforeEach(() => {
+      context.systems.ui = new Rapid.UiSystem(context);
+    });
+
+    afterEach(() => {
+      delete context.systems.ui;
+    });
+
+    // Only the top modal blurs what's behind it (see `.shaded.covered` in the css)
+    const covered = () => $container.selectAll('.shaded').nodes().map(node => node.classList.contains('covered'));
+
+    it('covers the modals below, once the top one has faded in', () => {
+      new Rapid.UiModal(context).show();
+      new Rapid.UiModal(context).show();
+      new Rapid.UiModal(context).show();
+      assert.deepEqual(covered(), [false, false, false]);
+
+      return delay(325)
+        .then(() => {
+          d3.timerFlush();
+          assert.deepEqual(covered(), [true, true, false]);
+        });
+    });
+
+    it('uncovers the next modal as soon as the top one starts to close', () => {
+      new Rapid.UiModal(context).show();
+      new Rapid.UiModal(context).show();
+      const top = new Rapid.UiModal(context).show();
+
+      return delay(325)
+        .then(() => {
+          d3.timerFlush();
+          top.close();
+          assert.deepEqual(covered(), [true, false, false]);
+        });
+    });
+  });
+
 });

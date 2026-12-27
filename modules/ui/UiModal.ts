@@ -113,7 +113,8 @@ export class UiModal extends EventEmitter {
 
     $shaded
       .transition()
-      .style('opacity', 1);
+      .style('opacity', 1)
+      .on('end', () => ui?.coverModalsBelow(this));
 
     ui?.pushModal(this);
 

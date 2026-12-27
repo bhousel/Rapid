@@ -15,10 +15,9 @@ Tests to add, flaky tests, and test cleanup. Items planned but not yet started.
   say it's a Mac, so `utilCmd()` binds `⌃Z` where Playwright's `ControlOrMeta` presses `⌘` on a Mac
   (`draw.test.js` does it right). Left over: `UiPresetList`'s own undo handler, which the binding's
   `inEmptyFields` now covers, could go.
-- **CI speed matters now:** the e2e job took 11 to 19 minutes in late December (it was 95 s with
-  the first tests), against 2.3 minutes on the M4. Turning off the modals' blur should help (see
-  `lessons/testing.md`); measure again. The job also builds Rapid again after `build.yml` did (not measured
-  apart). Caching Playwright's Chromium would save only 10–15 s, and Playwright advises against it.
+- **CI speed:** the e2e job takes about 8 minutes (Dec 26), against 2 on the M4. It took 11 to 19 until the
+  tests turned off the modals' blur (`lessons/testing.md`). It builds Rapid again after `build.yml` did (not
+  measured apart). Caching Playwright's Chromium would save only 10–15 s, and Playwright advises against it.
 
 ## Flaky tests
 - `rapid.test.js` › `remembers the pieces that were accepted and ignored, after a reload` (e2e). Once, run 24 times

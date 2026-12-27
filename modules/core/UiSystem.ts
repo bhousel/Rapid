@@ -147,11 +147,30 @@ export class UiSystem extends AbstractSystem {
 
   /**
    * Unregisters a modal from the stack.
+   * The modal that's now on top blurs what's behind it again, under the one that fades away.
    * @param modal - the modal being closed
    */
   public popModal(modal: UiModal): void {
     const i = this._modals.indexOf(modal);
     if (i !== -1) this._modals.splice(i, 1);
+
+    const top = this._modals[this._modals.length - 1];
+    top?.$shaded?.classed('covered', false);
+  }
+
+
+  /**
+   * Turns off the blur of the modals below the top one, whose own blur covers them.
+   * Call this when a modal has faded in: any sooner, and what's behind it would look sharp for a moment.
+   * @param modal - the modal that has faded in
+   */
+  public coverModalsBelow(modal: UiModal): void {
+    const top = this._modals[this._modals.length - 1];
+    if (modal !== top) return;   // another one is fading in above it, or it's closing
+
+    for (const other of this._modals) {
+      other.$shaded?.classed('covered', other !== top);
+    }
   }
 
 

@@ -114,6 +114,12 @@ sends Esc/Backspace to the top modal only. That's what lets modals nest (the Rap
 dataset modal) without the old hacks that patched the parent's `close` and rebuilt its keybindings. On a
 system because it's runtime state, and a CLI build without `ui` has no modals.
 
+**Only the top modal blurs what's behind it** (Dec 2026). Each backdrop and each modal had a `backdrop-filter`,
+so the Formula Editor over Dataset Settings drew six. Without a GPU (CI, some old laptops) that took seconds
+of CPU time for each screen. One blur looks the same. The ones below lose theirs (`.shaded.covered`) only when the
+top modal has faded in, or the map would look sharp for a moment. A blur on the bottom modal only was rejected: the
+modals behind the top one stay sharp.
+
 ## HTML sanitizing and the CSP (Jul 2026)
 
 - **Use explicit strict sanitization only at known trust boundaries.** External QA content, notes, remote metadata, Markdown, and reusable HTML widgets pass through Rapid's detached-document allowlist. The sanitizer rejects foreign namespaces and unsafe URL schemes, hardens new-window links, and reparses until serialization is stable. It fails closed to escaped text when DOM parsing is unavailable.
