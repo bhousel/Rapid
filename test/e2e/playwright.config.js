@@ -13,6 +13,10 @@ export default defineConfig({
   globalSetup: './recording.js',  // when recording, merges what each test recorded (see `README.md`)
   timeout: 60_000,              // per test: Rapid loads several MB of assets from the CDN at startup
 
+  // How long an `expect` waits for its condition (it stops as soon as it's met). Playwright's 5 seconds
+  // is too short in CI: after a reload, matching a dataset waits its turn behind the rest of startup.
+  expect: { timeout: 15_000 },
+
   forbidOnly: CI,               // a `test.only` left in by accident fails in CI
   retries: CI ? 1 : 0,
   workers: CI ? 1 : undefined,

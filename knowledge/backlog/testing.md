@@ -16,18 +16,14 @@ Tests to add, flaky tests, and test cleanup. Items planned but not yet started.
   (`draw.test.js` does it right). Left over: `UiPresetList`'s own undo handler, which the binding's
   `inEmptyFields` now covers, could go.
 - **CI speed matters now:** the e2e job took 11 to 19 minutes in late December (it was 95 s with
-  the first tests), against 2.3 minutes on the M4. It also builds Rapid again after `build.yml` did (not measured apart). Caching Playwright's Chromium would save only 10–15 s, and Playwright advises
-  against it.
+  the first tests), against 2.3 minutes on the M4. Turning off the modals' blur should help (see
+  `lessons/testing.md`); measure again. The job also builds Rapid again after `build.yml` did (not measured
+  apart). Caching Playwright's Chromium would save only 10–15 s, and Playwright advises against it.
 
 ## Flaky tests
-- **Two e2e tests that reload the page fail in CI** (`rapid.test.js`): `remembers the pieces that were
-  accepted and ignored, after a reload`, and `adds layers of an ArcGIS server as a dataset, and loads them
-  again after a reload`. Both failed at least once in each of the five failed runs from Dec 24 to 26, and
-  usually one or both failed their retry too. They pass on the M4. Some hit the 60 s test timeout, so slow
-  CI is the likely cause, but it isn't proven.
-- `rapid.test.js` › `remembers the pieces that were accepted and ignored, after a reload` (e2e). Run 24 times
-  at once, the lines are sometimes still whole 5 s after the reload (3 and 6 of 24, on two builds). Once,
-  its last check found that loading `roads.geojson` had been aborted. Neither is explained.
+- `rapid.test.js` › `remembers the pieces that were accepted and ignored, after a reload` (e2e). Once, run 24 times
+  at once, its last check found that loading `roads.geojson` had been aborted. Not explained. (Its lines
+  still being whole after the reload was only slowness: they always got there.)
 - `EditSystem` › `toBackup returns the structured object that toJSON stringifies`: builds two backups
   and expects them to be identical, so it fails when the clock ticks between the two calls.
 - `DatabaseSystem` blob tests fail when that file runs alone (Blob through the in-memory clone),

@@ -33,11 +33,19 @@ export const TEST_MAP = 'map=18.00/41.94950/-85.63230';
 /**
  * Rapid's `test`, which every e2e test file imports instead of Playwright's.
  * It adds:
+ * - no blur behind the modals, which is very slow to draw without a GPU
  * - network handling: live, recorded or aborted, by host (see above)
  * - `consoleErrors`: what the page logged with `console.error`, plus uncaught exceptions
  */
 export const test = base.extend({
   context: async ({ context }, use, testInfo) => {
+    // Rapid's modals blur what's behind them. Without a GPU, every repaint of an open modal costs
+    // seconds of CPU time, and the queue outlives the test: in CI, the next page or test timed out.
+    await context.addInitScript(() => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync('*, ::before, ::after { backdrop-filter: none !important; }');
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    });
     // Routes run in the opposite order of how they were added, so the recording goes last.
     // (While recording, the recording passes its requests on to this route, so let them through.)
     await context.route('**/*', route => {

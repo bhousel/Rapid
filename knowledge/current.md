@@ -23,8 +23,6 @@ Merged Dec 24 (PR #21; summary in `completed.md`). Designs: [`design/vector-tile
 pre.5 is to go there next. After pre.5 (Dec 7): the data mapping, tuning the conflation rules, and
 more kinds of source data. Photo providers (Panoramax, Fotoshi) are for pre.6. Follow-ups from the
 release check are in `backlog/follow-ups.md`.
-**The e2e job has been red in most runs since Dec 24**, from two tests that reload the page
-("Flaky tests" in `backlog/testing.md`). Check that a failure is one of those before blaming a change.
 
 ## Conflation (`ConflationSystem`)
 Top priority. Design: [`design/conflation-system.md`](../design/conflation-system.md), with
