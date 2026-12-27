@@ -28,6 +28,8 @@ export interface FilterEditorOptions extends FormulaEditorOptions {
   filterID: FilterID | null;
   /** What the user calls it */
   name: string;
+  /** What it's for, in the user's words */
+  description: string;
   /** The features in the view: the count at the bottom of Test Result tries the formula on them all */
   features: FilterTestFeature[];
   /** The feature that the test starts on, if it's one of them. Otherwise, it's the first that the filter matches */
@@ -39,11 +41,11 @@ export interface FilterEditorOptions extends FormulaEditorOptions {
  * `UiRapidFilterEditor` is the formula editor (see `UiRapidFormulaEditor`) of a filter of the user's
  * own (see `FilterSystem` and `design/filter-system.md` section 7). On the left, in Environment, are
  * the `tags` and `geometry` of a feature in the view (a click puts one in the formula); on the
- * right, the filter's name, its formula, and whether the feature belongs to the filter, part by
- * part. The filter can be deleted here too. See `UiSectionMapFilters`.
+ * right, the filter's name and description, its formula, and whether the feature belongs to the
+ * filter, part by part. The filter can be deleted here too. See `UiSectionMapFilters`.
  *
  * Events available:
- * - `save`:    Fires when the user presses OK, with the filter's `id` (none if it's new), `name` and `formula`
+ * - `save`:    Fires when the user presses OK, with the filter's `id` (none if it's new), `name`, `description` and `formula`
  * - `delete`:  Fires when the user deletes the filter, with its ID
  */
 export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOptions> {
@@ -54,6 +56,8 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
   protected _filterID: FilterID | null;
   /** The filter's name, as it's typed */
   protected _name: string;
+  /** The filter's description, as it's typed */
+  protected _description: string;
   /** The features to step through: those in the view that have tags */
   protected _samples: FilterTestFeature[];
   /** Which of them the test is on */
@@ -70,6 +74,7 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
     this.AreYouSureModal = null;
     this._filterID = null;
     this._name = '';
+    this._description = '';
     this._samples = [];
     this._sampleIndex = 0;
   }
@@ -88,12 +93,13 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
 
 
   /**
-   * Starts over: the filter's name, and the feature that the test is on.
+   * Starts over: the filter's name and description, and the feature that the test is on.
    */
   protected _willShow(): void {
     const options = this._options!;
     this._filterID = options.filterID;
     this._name = options.name;
+    this._description = options.description;
     this._samples = options.features.filter(feature => Object.keys(feature.tags).length);
 
     let index = this._samples.findIndex(feature => feature.id === options.sampleID);
@@ -106,7 +112,7 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
 
 
   /**
-   * Renders the filter's name over its formula, and a button to delete it.
+   * Renders the filter's name and description over its formula, and a button to delete it.
    * @param $content - The modal's content
    */
   protected _renderMore($content: D3Selection): void {
@@ -115,23 +121,33 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
 
     const prefix = 'filters.custom';  // prefix for text strings
 
-    /* Name */
+    /* Name and Description */
     const $editor: D3Selection = $content.select('.rule-editor');
-    if ($editor.select('.filter-name').empty()) {
-      const $$name: D3EnterSelection = $editor
-        .insert('label', '.rule-expression-label')
-        .attr('class', 'filter-name');
+    if ($editor.select('.filter-fields').empty()) {
+      const $$fields: D3EnterSelection = $editor
+        .insert('div', '.rule-expression-label')
+        .attr('class', 'filter-fields');
 
-      $$name
-        .append('span')
-        .attr('class', 'rule-label');
+      for (const field of ['name', 'description']) {
+        const $$field: D3EnterSelection = $$fields
+          .append('label')
+          .attr('class', `filter-field filter-${field}`);
 
-      $$name
-        .append('input')
-        .attr('class', 'field-input filter-name-input')
-        .attr('type', 'text')
-        .call(utilNoAuto)
+        $$field
+          .append('span')
+          .attr('class', 'rule-label');
+
+        $$field
+          .append('input')
+          .attr('class', `field-input filter-${field}-input`)
+          .attr('type', 'text')
+          .call(utilNoAuto);
+      }
+
+      $$fields.select('.filter-name-input')
         .on('input', (e: Event) => { this._name = (e.currentTarget as HTMLInputElement).value; });
+      $$fields.select('.filter-description-input')
+        .on('input', (e: Event) => { this._description = (e.currentTarget as HTMLInputElement).value; });
     }
 
     $editor.select('.filter-name .rule-label')
@@ -139,6 +155,11 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
     $editor.select('.filter-name-input')
       .attr('placeholder', l10n.t(`${prefix}.name_placeholder`))
       .property('value', this._name);
+    $editor.select('.filter-description .rule-label')
+      .text(l10n.t(`${prefix}.description`));
+    $editor.select('.filter-description-input')
+      .attr('placeholder', l10n.t(`${prefix}.description_placeholder`))
+      .property('value', this._description);
 
     /* Delete (a new filter has nothing to delete) */
     const $buttons: D3Selection = $content.select('.modal-section.buttons');
@@ -403,7 +424,12 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
    * @param value - The formula
    */
   protected _save(value: string): void {
-    this.emit('save', { id: this._filterID ?? undefined, name: this._name.trim(), formula: value.trim() });
+    this.emit('save', {
+      id: this._filterID ?? undefined,
+      name: this._name.trim(),
+      description: this._description.trim(),
+      formula: value.trim()
+    });
   }
 
 

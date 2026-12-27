@@ -48,6 +48,8 @@ export interface CustomFilterProps {
   id: FilterID;
   /** What the user calls it */
   name: string;
+  /** What it's for, in the user's words: its tooltip in the list of filters */
+  description: string;
   /** Its formula, in CEL: which features belong to it (see `FilterFormula`) */
   formula: string;
   /** `true` = shown, `false` = hidden */
@@ -97,6 +99,8 @@ class CustomFilter extends Filter {
   public id: FilterID;
   /** What the user calls it */
   public name: string;
+  /** What it's for, in the user's words */
+  public description: string;
   /** Its formula, parsed */
   public formula: FilterFormula;
   /** When it was made (ms since epoch) */
@@ -110,6 +114,7 @@ class CustomFilter extends Filter {
     super((tags, geometry) => this.formula.matches({ tags: { ...tags }, geometry: geometry! }));
     this.id = props.id;
     this.name = props.name;
+    this.description = props.description;
     this.formula = new FilterFormula(props.formula, environment);
     this.createdAt = props.createdAt;
     this.enabled = props.enabled;
@@ -124,6 +129,7 @@ class CustomFilter extends Filter {
     return {
       id: this.id,
       name: this.name,
+      description: this.description,
       formula: this.formula.expression.text,
       enabled: this.enabled,
       createdAt: this.createdAt
@@ -349,7 +355,7 @@ export class FilterSystem extends AbstractSystem {
    * Saves one of the user's own filters: a new one, or changes to the one with its ID. It's written
    * to the `DatabaseSystem` `filters` store (if available).
    * @param props - The filter's properties. One that's left out stays as it was (or gets a default,
-   *   for a new filter: a new ID, no name, no formula, and enabled).
+   *   for a new filter: a new ID, no name, description or formula, and enabled).
    * @return Promise resolved with the filter's ID when the filter has been written
    * @throws Error if the ID is that of one of Rapid's filters
    */
@@ -364,6 +370,7 @@ export class FilterSystem extends AbstractSystem {
     const after: CustomFilterProps = {
       id: filterID,
       name: props.name ?? before?.name ?? '',
+      description: props.description ?? before?.description ?? '',
       formula: props.formula ?? before?.formula ?? '',
       enabled: props.enabled ?? before?.enabled ?? true,
       createdAt: props.createdAt ?? before?.createdAt ?? Date.now()

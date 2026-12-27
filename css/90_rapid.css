@@ -3159,18 +3159,20 @@ img.dataset-thumbnail.inverted {
   display: none;
 }
 
-/* The editor of a filter: its name, over its formula (which gets a little less room for it) */
-.modal-filter-rule .filter-name {
-  display: flex;
+/* The editor of a filter: its name and description, over its formula (which gets a little less room for them) */
+.modal-filter-rule .filter-fields {
+  display: grid;
+  grid-template-columns: auto 1fr;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
 }
-.modal-filter-rule .filter-name .rule-label {
-  flex: 0 0 auto;
+.modal-filter-rule .filter-field {
+  display: contents;   /* (the labels are one column, and the inputs the other) */
+}
+.modal-filter-rule .filter-field .rule-label {
   margin: 0;
 }
-.modal.rapid-modal.modal-filter-rule input.filter-name-input {
-  flex: 1 1 auto;
+.modal.rapid-modal.modal-filter-rule .filter-field input.field-input {
   width: auto;
   min-width: 0;
   margin: 0;

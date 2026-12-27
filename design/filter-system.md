@@ -288,8 +288,9 @@ The rule is a flag of each filter (`Filter.hidesAll`), so the 16 could switch to
   with an f(x) button that opens it, and an "Add a filter" link under them. A new filter is on, so
   nothing changes on the map until it's turned off.
 - **They're written in the Formula Editor** (`UiRapidFilterEditor`, a subclass of
-  `UiRapidFormulaEditor`), which has the filter's name too, and a button to delete it, which asks first.
-  A filter with no name is called by its formula. OK needs a formula that can be parsed.
+  `UiRapidFormulaEditor`), which has the filter's name and description too, and a button to delete it, which
+  asks first. A filter with no name is called by its formula, and the description is its tooltip in the
+  list (or the formula, with none). OK needs a formula that can be parsed.
 - **Environment shows the `tags` and `geometry` of a feature in the view,** and its buttons step through
   the features that have tags. It starts on the selected feature, else on the first that the filter
   matches. A click on a tag puts it in the formula, and the tags that the formula reads are marked.

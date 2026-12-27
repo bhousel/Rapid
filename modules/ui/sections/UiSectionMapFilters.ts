@@ -1,6 +1,7 @@
 import { AbstractUiSection } from './AbstractUiSection.ts';
 import { UiRapidFilterEditor } from '../UiRapidFilterEditor.ts';
 import { UiTooltip } from '../UiTooltip.ts';
+import { utilEscapeHTML } from '../../util/index.ts';
 
 import type { Context } from '../../Context.ts';
 import type { CustomFilterProps } from '../../core/FilterSystem.ts';
@@ -131,8 +132,11 @@ export class UiSectionMapFilters extends AbstractUiSection {
     const $$items = $items.enter()
       .append('li')
       .call(new UiTooltip(context)
-        .heading((d: string) => filters.getCustomFilter(d)?.formula ?? '')   // (a heading is text, a title is html)
-        .title((d: string) => filters.getCustomFilter(d) ? '' : l10n.t(`filters.${d}.tooltip`))
+        .title((d: string) => {
+          const filter = filters.getCustomFilter(d);
+          if (!filter) return l10n.t(`filters.${d}.tooltip`);
+          return utilEscapeHTML(filter.description || filter.formula);   // (a title is html, and the user wrote this)
+        })
         .placement('top')
         .attach
       );
@@ -199,6 +203,7 @@ export class UiSectionMapFilters extends AbstractUiSection {
       lockedNote: null,
       filterID: filter?.id ?? null,
       name: filter?.name ?? '',
+      description: filter?.description ?? '',
       features: this._featuresInView(),
       sampleID: (selectedIDs.length === 1) ? selectedIDs[0] : null
     });

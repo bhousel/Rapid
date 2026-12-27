@@ -1266,7 +1266,7 @@ describe('FilterSystem', () => {
     });
 
     it('keeps the filters, and whether each is on, for the next start', async () => {
-      const treesID = await filters.saveCustomFilterAsync({ name: 'Trees', formula: TREES.formula, createdAt: 2 });
+      const treesID = await filters.saveCustomFilterAsync({ name: 'Trees', description: 'Every tree', formula: TREES.formula, createdAt: 2 });
       await filters.saveCustomFilterAsync({ id: 'custom-first', name: 'First', formula: 'true', createdAt: 1 });
       assert.match(treesID, /^custom-/);
       filters.disable(treesID);
@@ -1277,14 +1277,16 @@ describe('FilterSystem', () => {
       assert.isTrue(next.isEnabled('custom-first'));
       assert.isFalse(next.isEnabled(treesID));
       assert.isTrue(next.hidden.has(treesID));
-      assert.deepEqual(next.getCustomFilter(treesID), { id: treesID, name: 'Trees', formula: TREES.formula, enabled: false, createdAt: 2 });
+      assert.deepEqual(next.getCustomFilter(treesID), {
+        id: treesID, name: 'Trees', description: 'Every tree', formula: TREES.formula, enabled: false, createdAt: 2
+      });
       assert.strictEqual(next.displayName(treesID), 'Trees');
     });
 
     it('keeps its other properties when one is saved', async () => {
-      await filters.saveCustomFilterAsync({ ...TREES, enabled: false, createdAt: 5 });
+      await filters.saveCustomFilterAsync({ ...TREES, description: 'Mine', enabled: false, createdAt: 5 });
       await filters.saveCustomFilterAsync({ id: 'custom-trees', name: 'Every tree' });
-      assert.deepEqual(filters.getCustomFilter('custom-trees'), { ...TREES, name: 'Every tree', enabled: false, createdAt: 5 });
+      assert.deepEqual(filters.getCustomFilter('custom-trees'), { ...TREES, name: 'Every tree', description: 'Mine', enabled: false, createdAt: 5 });
     });
 
     it('is called by its formula if it has no name', async () => {

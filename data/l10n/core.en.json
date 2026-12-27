@@ -1265,6 +1265,8 @@
         "new": "New Filter",
         "name": "Name",
         "name_placeholder": "The formula",
+        "description": "Description",
+        "description_placeholder": "Shown in the filter's tooltip",
         "placeholder": "What the filter matches, like: tags.natural == \"tree\"",
         "result": {
           "matches": "This feature matches. It's hidden while the filter is off.",

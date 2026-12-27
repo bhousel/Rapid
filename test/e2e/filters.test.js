@@ -83,6 +83,7 @@ test('a user writes a filter in the Formula Editor, changes it, and deletes it',
   await $formula.pressSequentially('tags.building != null');
   await expect($editor.locator('.rule-count')).toHaveText(/^Matches \d+ of \d+ features in view\.$/);
   await $editor.locator('.filter-name-input').fill('My buildings');
+  await $editor.getByLabel('Description').fill('Whatever has a building tag');
   await $editor.locator('.ok-button').click();
   await expect($editor).toHaveCount(0);
 

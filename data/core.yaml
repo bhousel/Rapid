@@ -1015,6 +1015,8 @@ en:
       new: New Filter
       name: Name
       name_placeholder: The formula    # what the filter is called if it's given no name
+      description: Description
+      description_placeholder: Shown in the filter's tooltip
       placeholder: 'What the filter matches, like: tags.natural == "tree"'
       result:    # Test Result: whether the feature on the left belongs to the filter
         matches: "This feature matches. It's hidden while the filter is off."

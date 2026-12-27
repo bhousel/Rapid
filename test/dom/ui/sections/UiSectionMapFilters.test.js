@@ -72,11 +72,14 @@ describe('UiSectionMapFilters', () => {
     type('.rule-expression', ' tags.natural == "tree" ');
     assert.isFalse(editor().select('.ok-button').property('disabled'));
     type('.filter-name-input', ' Trees ');
+    type('.filter-description-input', ' Every tree ');
     click(editor().select('.ok-button'));
 
     assert.isFalse(section.FilterEditor.isShown);
     assert.lengthOf(customIDs(), 1);
-    assert.deepInclude(filters.getCustomFilter(customIDs()[0]), { name: 'Trees', formula: 'tags.natural == "tree"', enabled: true });
+    assert.deepInclude(filters.getCustomFilter(customIDs()[0]), {
+      name: 'Trees', description: 'Every tree', formula: 'tags.natural == "tree"', enabled: true
+    });
   });
 
   it('calls a filter with no name by its formula', () => {
@@ -84,6 +87,20 @@ describe('UiSectionMapFilters', () => {
     type('.rule-expression', 'geometry == "point"');
     click(editor().select('.ok-button'));
     assert.strictEqual($container.select('li:last-child .feature-list-name').text(), 'geometry == "point"');
+  });
+
+  it('has the description as its tooltip, or the formula with no description', async () => {
+    const filterID = await filters.saveCustomFilterAsync({ name: 'Trees', description: 'My <b>big</b> trees', formula: 'tags.height > "3" && true' });
+    const tooltip = () => {
+      const item = $container.select('li:last-child').node();
+      item.dispatchEvent(new MouseEvent('pointerenter'));
+      const text = $container.select('li:last-child .tooltip-text').text();
+      item.dispatchEvent(new Event('pointerleave'));
+      return text;
+    };
+    assert.strictEqual(tooltip(), 'My <b>big</b> trees');
+    await filters.saveCustomFilterAsync({ id: filterID, description: '' });
+    assert.strictEqual(tooltip(), 'tags.height > "3" && true');
   });
 
   it('leaves the filters as they are on Cancel', () => {
