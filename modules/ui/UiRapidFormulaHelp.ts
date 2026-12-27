@@ -9,8 +9,8 @@ import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 
 
-/** A step of a dataset's flow whose formulas the Formula Editor writes */
-export type FormulaStep = 'clean' | 'transform' | 'match';
+/** What the Formula Editor writes formulas for: a step of a dataset's flow, or a filter of the user's own (`filter`) */
+export type FormulaStep = 'clean' | 'transform' | 'match' | 'filter';
 
 /** An item of the list, as `data/formula_help.json5` has it */
 export interface FormulaHelpItem {

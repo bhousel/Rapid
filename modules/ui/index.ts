@@ -77,6 +77,7 @@ export { UiRapidDatasetSource } from './UiRapidDatasetSource.ts';
 export { UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 export { UiRapidDatasetToggle } from './UiRapidDatasetToggle.ts';
 export { UiRapidDatasetTransform } from './UiRapidDatasetTransform.ts';
+export { UiRapidFilterEditor } from './UiRapidFilterEditor.ts';
 export { UiRapidFirstEditDialog } from './UiRapidFirstEditDialog.ts';
 export { UiRapidFormulaEditor } from './UiRapidFormulaEditor.ts';
 export { UiRapidFormulaHelp } from './UiRapidFormulaHelp.ts';

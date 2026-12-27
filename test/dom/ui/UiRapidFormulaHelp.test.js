@@ -85,7 +85,7 @@ describe('UiRapidFormulaHelp', () => {
     });
 
     it('lists only functions that a formula can call', () => {
-      const environment = Rapid.Expression.environment({ lookup: () => ({}), sameKind: () => true });
+      const environment = Rapid.Expression.environment({ lookup: () => ({}), sameKind: () => true, pastFuture: () => false });
       const names = new Set();
       for (const fn of environment.getDefinitions().functions) {
         names.add(fn.receiverType === 'CelNamespace' ? `cel.${fn.name}` : fn.name);
@@ -115,6 +115,13 @@ describe('UiRapidFormulaHelp', () => {
 
       await render('match');
       assert.includeMembers(itemNames(), ['tags', 'candidate', 'same()*', 'sameKind()*', 'lists', 'tables', 'lookup()*'], 'every step\'s formulas can read the lists and the tables');
+
+      await render('filter');   // (a filter of the user's own, from the Map Data pane)
+      const filterNames = itemNames();
+      assert.includeMembers(filterNames, ['Formula', 'tags', 'geometry', 'lists', 'pastFuture()*', 'has()*', 'contains()']);
+      for (const name of ['source', 'candidate', 'tables', 'lookup()*', 'same()*']) {
+        assert.notInclude(filterNames, name);
+      }
     });
 
     it('starts with the step\'s formula, and shows what a chosen item does', async () => {

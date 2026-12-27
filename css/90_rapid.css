@@ -3159,6 +3159,35 @@ img.dataset-thumbnail.inverted {
   display: none;
 }
 
+/* The editor of a filter: its name, over its formula (which gets a little less room for it) */
+.modal-filter-rule .filter-name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.modal-filter-rule .filter-name .rule-label {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.modal.rapid-modal.modal-filter-rule input.filter-name-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+}
+.modal.rapid-modal.modal-filter-rule .rule-editor textarea.rule-expression {
+  min-height: 90px;
+}
+.modal-formula-editor .rule-name-head.plain .tree-toggle {
+  visibility: hidden;   /* (there's nothing to open) */
+}
+.modal-formula-editor .rule-name-head.plain .rule-name-summary {
+  cursor: default;
+}
+.modal.modal-filter-rule .delete-button.action {
+  margin-inline-start: 100px;
+}
+
 /* set the delete button apart from neighbor buttons */
 .modal.modal-dataset-settings .delete-button.action {
   margin-left: 150px;

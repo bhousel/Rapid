@@ -12,15 +12,12 @@ Merged Dec 24 (PR #21; summary in `completed.md`). Designs: [`design/vector-tile
 - **Open:** review the place category table (a first pass by Claude), access and oneway, street
   addresses, a limit on `matches()`. Roads load the OSM data along each whole road, and places
   rarely match ("What completing features costs" in `vector-tiles.md`).
-- **Next, on `cel_filters`** (branched from PR #21's branch before Dec 18's work, so it needs a rebase,
-  and its note in `backlog/editing.md` still calls the `conjuncts()` bug open): filters written as
-  formulas, so users can write their own. Evaluated and measured, not built (section 7 of
-  `design/filter-system.md`, on that branch).
 
 ## Active: custom filters, written as formulas (`cel_filters`)
 Users write their own Map Features filters in the Formula Editor. Design, what's decided, and the four
-steps: [`design/filter-system.md`](../design/filter-system.md) section 7. Steps 1 and 2 are built (Dec 27:
-`Expression`, then `FilterSystem` and its `filters` store). Next is step 3, the UI.
+steps: [`design/filter-system.md`](../design/filter-system.md) section 7. Steps 1 to 3 are built (Dec 27:
+`Expression`, `FilterSystem` and its `filters` store, then the UI). Step 4, the 16 as formulas, is
+optional. Not measured in a dense city since it was built.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers. The version is 3.0.0-pre.5

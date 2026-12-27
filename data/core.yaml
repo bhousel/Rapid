@@ -1006,6 +1006,24 @@ en:
   filters:
     title: Filters
     active: "Some features are filtered:"
+    custom:    # a filter that the user writes, as a formula, in the Formula Editor
+      add: Add a filter
+      new: New Filter
+      name: Name
+      name_placeholder: The formula    # what the filter is called if it's given no name
+      placeholder: 'What the filter matches, like: tags.natural == "tree"'
+      result:    # Test Result: whether the feature on the left belongs to the filter
+        matches: "This feature matches. It's hidden while the filter is off."
+        not_matches: This feature doesn't match.
+        not_boolean: "The formula has to give true or false, so this feature doesn't match."
+        fails: "The formula fails for this feature, so it doesn't match: {error}"
+      no_tags: No features with tags in view.
+      delete:
+        label: Delete Filter
+        heading: Are you sure?
+        instructions: 'The filter "{name}" will be deleted.'
+        ok: Yes, delete it
+        cancel: No, keep it
     hidden_preset:
       manual: "{features} are filtered. Enable them in the Map Data pane."
     points:
@@ -1495,6 +1513,9 @@ en:
         applies:    # a Match rule, before any candidate's tags are typed in on the left
           one: "Can apply to {hits} of {total} feature."
           other: "Can apply to {hits} of {total} features."
+        filter:    # a filter that the user writes, tried on the features in the map view
+          one: "Matches {hits} of {total} feature in view."
+          other: "Matches {hits} of {total} features in view."
         failed:
           one: "It fails for {n}."
           other: "It fails for {n}."
@@ -1551,6 +1572,14 @@ en:
           examples: |-
             `tags.highway == "footway" && candidate.foot != "no"`
             `candidate.highway in lists.path_highway_values`
+        formula_filter:
+          title: Formula
+          description: "A filter's formula says which features belong to it: a formula that gives `true` or `false`. While the filter is off, every feature it matches is hidden, whichever other filters are on. If it fails for a feature, or gives anything else, the feature doesn't match. Vertices (the points along a line or an area) aren't tested: they're hidden with their lines and areas."
+          signatures: "`condition -> bool`"
+          examples: |-
+            `tags.natural == "tree"`
+            `geometry == "point" && tags.amenity in ["bench", "waste_basket"]`
+            `tags.highway in lists.path_highway_values && tags.surface == null`
         source:
           title: "`source`"
           description: "The feature's source fields, as its data has them (before the Transform step). A field the feature doesn't have is `null`. A field with characters other than letters, digits and `_` in its name is written in brackets. A field that holds JSON text is read as JSON."
@@ -1570,6 +1599,28 @@ en:
           examples: |-
             `tags.highway == "footway"`
             `tags["addr:street"]`
+        tags_filter:
+          title: "`tags`"
+          description: "The feature's tags. A tag the feature doesn't have is `null`."
+          signatures: |-
+            `tags.KEY`
+            `tags["KEY"]`
+          examples: |-
+            `tags.highway == "footway"`
+            `tags["addr:street"] != null`
+            `tags.exists(key, key.startsWith("addr:"))`
+        geometry:
+          title: "`geometry`"
+          description: "The feature's geometry, as text: `\"point\"`, `\"line\"` or `\"area\"`. (A boundary relation is `\"relation\"`, and a multipolygon is `\"area\"`.)"
+          signatures: "`geometry -> string`"
+          examples: |-
+            `geometry == "area"`
+            `geometry in ["line", "area"]`
+        pastFuture:
+          title: "`pastFuture()`"
+          description: "Whether the tags say that the feature is gone or not there yet, such as `demolished:building=yes` or `highway=construction`: what the Past/Future Features filter matches."
+          signatures: "`pastFuture(tags) -> bool`"
+          examples: "`tags.building != null && !pastFuture(tags)`"
         candidate:
           title: "`candidate`"
           description: "The tags of the match candidate: the feature already on the map that the source is compared with. A tag the feature doesn't have is `null`."

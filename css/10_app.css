@@ -3187,6 +3187,30 @@ button.bearing .tooltip-keys svg.icon {
   border: 0;
 }
 
+/* a filter of the user's own: its f(x) opens its formula, and a long name gets cut off */
+.map-data-pane .layer-list button.filter-fx {
+  flex: 0 0 auto;
+  padding: 0 10px;
+  font-family: serif;
+  font-style: italic;
+  font-weight: bold;
+}
+.layer-feature-list label {
+  min-width: 0;
+}
+.layer-feature-list label input {
+  flex: 0 0 auto;
+}
+.layer-feature-list .feature-list-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.section-footer a.add-filter {
+  margin-inline-end: auto;
+}
+
 .map-data-pane .vectortile-container .vectortile-header {
   padding-bottom: 5px;
 }

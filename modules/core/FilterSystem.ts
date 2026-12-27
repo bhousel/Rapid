@@ -319,7 +319,8 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * Returns what to call a filter: the user's name for one of their own, else its localized name.
+   * Returns what to call a filter: the user's name for one of their own (or its formula, if they
+   * gave it no name), else its localized name.
    * @param filterID - FilterID to name
    * @return The filter's name
    */
@@ -328,7 +329,7 @@ export class FilterSystem extends AbstractSystem {
     const l10n = context.systems.l10n;   // optional
 
     const filter = this._filters.get(filterID);
-    if (filter instanceof CustomFilter) return filter.name;
+    if (filter instanceof CustomFilter) return filter.name || filter.formula.expression.text;
     return l10n?.t(`filters.${filterID}.description`) ?? filterID;
   }
 
@@ -627,6 +628,22 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
+   * Returns `true` if an entity is one that the filters are tried on.
+   * @param entity - The Entity to test
+   * @param geometry - geometry of the Entity ('point', 'line', 'vertex', 'area', 'relation')
+   * @return `false` if it matches no filter, whatever its tags
+   */
+  public canMatch(entity: OsmEntity, geometry: GeometryType): boolean {
+    // vertexes are hidden based on whatever filters their parent ways have matched
+    if (geometry === 'vertex') return false;
+    // most relations don't have a geometry worth checking
+    // (note that multipolygons are considered 'area' geometry not 'relation')
+    if (geometry === 'relation' && entity.tags.type !== 'boundary') return false;
+    return true;
+  }
+
+
+  /**
    * Matches a single entity against the filters
    * @param entity - The Entity to test
    * @param graph - Graph
@@ -634,11 +651,8 @@ export class FilterSystem extends AbstractSystem {
    * @return A Set containing the matched filterIDs
    */
   public getMatches(entity: OsmEntity, graph: Graph, geometry: GeometryType): Set<FilterID> {
-    // skip - vertexes are hidden based on whatever filters their parent ways have matched
-    if (geometry === 'vertex') return new Set();
-    // skip - most relations don't have a geometry worth checking
-    // (note that multipolygons are considered 'area' geometry not 'relation')
-    if (geometry === 'relation' && entity.tags.type !== 'boundary') return new Set();
+    // skip - these match nothing
+    if (!this.canMatch(entity, geometry)) return new Set();
 
     const cached = this._cached(entity);
     if (cached.matches) {    // done already
@@ -774,9 +788,8 @@ export class FilterSystem extends AbstractSystem {
     if (!entity.version) return null;
     if (this._forceVisible.has(entity.id)) return null;
 
-    // skip - these match nothing (see `getMatches`)
-    if (geometry === 'vertex') return null;
-    if (geometry === 'relation' && entity.tags.type !== 'boundary') return null;
+    // skip - these match nothing
+    if (!this.canMatch(entity, geometry)) return null;
 
     // The answer follows from what the entity matched and which filters are hidden, so it's kept
     // with the matches until either changes. (Vertices ask this of each parent way, on every pass.)

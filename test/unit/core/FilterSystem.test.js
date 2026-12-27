@@ -1287,6 +1287,22 @@ describe('FilterSystem', () => {
       assert.deepEqual(filters.getCustomFilter('custom-trees'), { ...TREES, name: 'Every tree', enabled: false, createdAt: 5 });
     });
 
+    it('is called by its formula if it has no name', async () => {
+      const filterID = await filters.saveCustomFilterAsync({ name: '', formula: TREES.formula });
+      assert.strictEqual(filters.displayName(filterID), TREES.formula);
+      assert.strictEqual(filters.getCustomFilter(filterID).name, '');
+    });
+
+    it('is tried on what any filter is: not a vertex, nor a relation that isn\'t a boundary', () => {
+      const node = new Rapid.OsmNode(context, { id: 'n1', loc: [0, 0], tags: { highway: 'crossing' } });
+      const route = new Rapid.OsmRelation(context, { id: 'r1', tags: { type: 'route' } });
+      const boundary = new Rapid.OsmRelation(context, { id: 'r2', tags: { type: 'boundary' } });
+      assert.isTrue(filters.canMatch(node, 'point'));
+      assert.isFalse(filters.canMatch(node, 'vertex'));
+      assert.isFalse(filters.canMatch(route, 'relation'));
+      assert.isTrue(filters.canMatch(boundary, 'relation'));
+    });
+
     it('can\'t take the place of a built-in filter', async () => {
       let error;
       await filters.saveCustomFilterAsync({ id: 'water', formula: 'true' }).catch(err => { error = err; });

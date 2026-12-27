@@ -1,17 +1,23 @@
 import { AbstractUiSection } from './AbstractUiSection.ts';
+import { UiRapidFilterEditor } from '../UiRapidFilterEditor.ts';
 import { UiTooltip } from '../UiTooltip.ts';
 
 import type { Context } from '../../Context.ts';
+import type { CustomFilterProps } from '../../core/FilterSystem.ts';
 import type { D3Selection } from 'd3-selection';
+import type { FilterTestFeature } from '../UiRapidFilterEditor.ts';
 
 
 /**
- * `UiSectionMapFeatures` renders the list of filtering checkboxes.
+ * `UiSectionMapFeatures` renders the list of filtering checkboxes: Rapid's filters, then the user's
+ *  own, each with an f(x) button that opens its formula in the Formula Editor.
  *  It should really be renamed to have something to do with "filters".
  *  It lives on the Map Data panel, but should probably be on it's own panel.
  */
 export class UiSectionMapFeatures extends AbstractUiSection {
   public rerender: () => void;
+  /** Where the user writes a filter of their own */
+  public FilterEditor: UiRapidFilterEditor;
 
 
   /**
@@ -25,6 +31,10 @@ export class UiSectionMapFeatures extends AbstractUiSection {
     // Ensure methods used as callbacks always have `this` bound correctly.
     this._drawListItems = this._drawListItems.bind(this);
     this.rerender = () => this.renderInner();
+
+    this.FilterEditor = new UiRapidFilterEditor(context);
+    this.FilterEditor.on('save', (props: Partial<CustomFilterProps>) => { filters.saveCustomFilterAsync(props); });
+    this.FilterEditor.on('delete', (filterID: FilterID) => { filters.deleteCustomFilterAsync(filterID); });
 
     filters.on('filterchange', this.rerender);
   }
@@ -66,6 +76,15 @@ export class UiSectionMapFeatures extends AbstractUiSection {
 
     $$footer
       .append('a')
+      .attr('class', 'feature-list-link add-filter')
+      .attr('href', '#')
+      .on('click', (e: PointerEvent) => {
+        e.preventDefault();
+        this._editFilter(null);
+      });
+
+    $$footer
+      .append('a')
       .attr('class', 'feature-list-link disable-all')
       .attr('href', '#')
       .on('click', (e: PointerEvent) => {
@@ -87,6 +106,8 @@ export class UiSectionMapFeatures extends AbstractUiSection {
       .merge($$container);
 
     // Set localized link text on the update selection so it re-localizes on language change.
+    $container.select('.feature-list-link.add-filter')
+      .text(l10n.t('filters.custom.add'));
     $container.select('.feature-list-link.disable-all')
       .text(l10n.t('issues.disable_all'));
     $container.select('.feature-list-link.enable-all')
@@ -94,6 +115,8 @@ export class UiSectionMapFeatures extends AbstractUiSection {
 
     $container.selectAll('.layer-feature-list')
       .call(this._drawListItems);
+
+    this.FilterEditor.render();   // (if it's open, in case the language changed)
   }
 
 
@@ -138,6 +161,16 @@ export class UiSectionMapFeatures extends AbstractUiSection {
       .append('span')
       .attr('class', 'feature-list-name');
 
+    $$items
+      .filter((d: string) => !!filters.getCustomFilter(d))
+      .append('button')
+      .attr('class', 'filter-fx')
+      .text('f(x)')
+      .on('click', (e: PointerEvent, d: string) => {
+        e.preventDefault();
+        this._editFilter(d);
+      });
+
     // Update
     $items = $items
       .merge($$items);
@@ -150,5 +183,55 @@ export class UiSectionMapFeatures extends AbstractUiSection {
     $items
       .select('.feature-list-name')
       .text((d: string) => filters.displayName(d));
+
+    $items
+      .select('.filter-fx')
+      .attr('aria-label', l10n.t('rapid_dataset_settings.rules.edit_formula'))
+      .attr('title', l10n.t('rapid_dataset_settings.rules.edit_formula'));
+  }
+
+
+  /**
+   * Opens the Formula Editor for one of the user's own filters, to test on the features in the view.
+   * @param filterID - The filter, or `null` for a new one
+   */
+  protected _editFilter(filterID: FilterID | null): void {
+    const context = this.context;
+    const filters = context.systems.filters!;
+    const l10n = context.systems.l10n!;
+
+    const filter = filterID ? filters.getCustomFilter(filterID) : null;
+    const selectedIDs = context.selectedIDs();
+
+    this.FilterEditor.show({
+      subtitle: filter ? filters.displayName(filter.id) : l10n.t('filters.custom.new'),
+      value: filter?.formula ?? '',
+      isLocked: false,
+      lockedNote: null,
+      filterID: filter?.id ?? null,
+      name: filter?.name ?? '',
+      features: this._featuresInView(),
+      sampleID: (selectedIDs.length === 1) ? selectedIDs[0] : null
+    });
+  }
+
+
+  /**
+   * Returns the OSM features in the map view that a filter can match, hidden or not.
+   * @return What a filter's formula reads of each
+   */
+  protected _featuresInView(): FilterTestFeature[] {
+    const context = this.context;
+    const editor = context.systems.editor!;
+    const filters = context.systems.filters!;
+    const graph = editor.staging.graph;
+
+    const results: FilterTestFeature[] = [];
+    for (const entity of editor.intersects(graph)) {
+      const geometry = entity.geometry(graph) as GeometryType;
+      if (!filters.canMatch(entity, geometry)) continue;
+      results.push({ id: entity.id, tags: entity.tags, geometry: geometry });
+    }
+    return results;
   }
 }

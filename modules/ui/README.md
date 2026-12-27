@@ -110,6 +110,7 @@ The data, note, QA and detection editors are composed from smaller `…Header`, 
 | `UiRapidLookupTableEditor.ts` | Where a lookup table's values and their tags are changed; keeps the changes to tables until they're saved |
 | `UiRapidDatasetMatch.ts` | Match step: the switch for matching against OSM, one of the features, the rules for "the same thing", and what they make of it |
 | `UiRapidMatchRuleEditor.ts` | Where the condition of one rule of the Match step is written, and tested on a feature of the dataset's and one on the map |
+| `UiRapidFilterEditor.ts` | Where a filter of the user's own is written, and tested on the features in the view (opened from the Map Data pane) |
 | `UiRapidDatasetFilter.ts` | Filter step: which features are shown |
 | `UiRapidDatasetAccept.ts` | Accept step: whether a new line connects at its ends, and where it crosses another |
 | `UiRapidRulesTable.ts` | A table of rules with a source and a target geometry, and a condition behind an f(x) button, for the Match step |

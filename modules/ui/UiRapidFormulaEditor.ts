@@ -52,9 +52,10 @@ export interface FormulaTestResult {
 export interface FormulaCounter {
   /**
    * What a hit is: `true` for a condition that's true, `tags` for a rule that gives tags, `match`
-   * for a match rule that holds, `applies` for a match rule that could, before there's a candidate
+   * for a match rule that holds, `applies` for a match rule that could, before there's a candidate,
+   * `filter` for a feature that belongs to a filter
    */
-  kind: 'true' | 'tags' | 'match' | 'applies';
+  kind: 'true' | 'tags' | 'match' | 'applies' | 'filter';
   /** How many features there are to try it on */
   total: number;
   /** Tries it on the feature at an index: `hit`, `miss`, or `failed` (an error, like a function given a field of the wrong type) */
@@ -94,15 +95,17 @@ interface GroupRow {
 
 
 /**
- * `UiRapidFormulaEditor` is where a formula is written, on top of the Dataset Settings screen: a
- * rule of the Transform step, a condition of the Clean step, or a rule of the Match step. It has two
+ * `UiRapidFormulaEditor` is where a formula is written: on top of the Dataset Settings screen, a
+ * rule of the Transform step, a condition of the Clean step, or a rule of the Match step; or, from
+ * the Map Data pane, a filter of the user's own. It has two
  * parts, one over the other. In the top part, left to right, as the data goes: what the formula is
  * tested on (Environment: each name it can use, which opens to show what it holds), then the
  * formula, and what it gives them. In the bottom part, Formula Help: what a formula can use (see
  * `UiRapidFormulaHelp`).
  *
  * Its subclasses say what the names are, how a formula is read, and what it gives them (see
- * `UiRapidTransformRuleEditor` and `UiRapidMatchRuleEditor`): everything else is the same in each.
+ * `UiRapidTransformRuleEditor`, `UiRapidMatchRuleEditor` and `UiRapidFilterEditor`): everything
+ * else is the same in each.
  *
  * Events available:
  * - `save`:  Fires when the user presses OK, with the formula
@@ -442,7 +445,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       .on('click', () => {
         const value = this._value;
         this.close();
-        this.emit('save', value);
+        this._save(value);
       });
 
     $$buttons
@@ -458,6 +461,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     $buttons.select('.cancel-button')
       .text(isLocked ? l10n.t(`${prefix}.close`) : l10n.t('text.cancel'));
 
+    this._renderMore($content);
     this._renderResult();
   }
 
@@ -482,6 +486,11 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       .text(expr?.error ?? '');
 
     this._updateInputs(isValid ? expr : null);
+
+    const canSave = this._canSave(isValid ? expr : null);
+    $content.select('.ok-button')
+      .classed('secondary disabled', !canSave)
+      .property('disabled', !canSave);
 
     const result = isValid ? this._test(expr) : null;
     const status = result?.status;
@@ -715,8 +724,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     const openNames = this._openNames;
     const names: RapidName[] = [
       ...this._variables(),
-      { name: 'lists', render: ($body: D3Selection) => this._renderGroups($body, 'lists') },
-      { name: 'tables', render: ($body: D3Selection) => this._renderGroups($body, 'tables') }
+      ...this._groups().map(which => ({ name: which, render: ($body: D3Selection) => this._renderGroups($body, which) }))
     ];
 
     rapidRenderNames(this.context, $parent, names, {
@@ -737,7 +745,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
   /**
    * Renders what `lists` or `tables` holds, in Environment, as the formula's environment has them
    * (see `Expression.listsIn` and `Expression.tablesIn`): the schema's lists of values, or the
-   * lookup tables, which every formula can read. Each starts closed, with how many items it has,
+   * lookup tables. Each starts closed, with how many items it has,
    * and opens to show them, one to a line: a list's items, or a table's tags for each value. A
    * click on a name puts it in the formula (`lists.path_highway_values`, `tables.road_types`).
    * @param $parent - Parent D3Selection that this content should render itself into
@@ -906,6 +914,42 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
 
 
   /**
+   * Renders what a subclass has besides the formula, once the rest of the editor is rendered.
+   * @param _$content - The modal's content
+   */
+  protected _renderMore(_$content: D3Selection): void {
+    // (nothing more, unless a subclass has it)
+  }
+
+
+  /**
+   * Returns `true` if the formula, as it's written, can be saved: any can, unless a subclass says no.
+   * @param  _expr - The formula, parsed, or `null` while it's empty or can't be read
+   * @return `true` if OK can be pressed
+   */
+  protected _canSave(_expr: Expression | null): boolean {
+    return true;
+  }
+
+
+  /**
+   * Hands the formula over, when the user presses OK (the editor is closed by then).
+   * @param value - The formula
+   */
+  protected _save(value: string): void {
+    this.emit('save', value);
+  }
+
+
+  /**
+   * @return What comes after the variables in Environment: the schema's lists, and the lookup tables
+   */
+  protected _groups(): Array<'lists' | 'tables'> {
+    return ['lists', 'tables'];
+  }
+
+
+  /**
    * Renders which feature the formula is tested on, beside the heading of Environment, with
    * buttons to step through the features.
    * @param $parent - Parent D3Selection that this content should render itself into
@@ -914,7 +958,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
 
   /**
    * @return The names that the formula can use, as Environment lists them, each with what it holds
-   *   (`lists` and `tables` come after them, in every editor)
+   *   (`lists` and `tables` come after them, see `_groups`)
    */
   protected abstract _variables(): RapidName[];
 
