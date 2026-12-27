@@ -5,7 +5,7 @@ is, with measurements. The quick fixes in section 4 are done (Nov 19). Section 6
 decides the level of detail, is a direction and a list of open questions: nothing is designed or
 built. That work comes after the `pixi-8.23` branch lands. Section 7 (Dec 18) evaluates writing
 the filters as CEL formulas, so that users can write their own. Its design was decided Dec 26, and
-the first of its steps (what `Expression` needs) is built.
+the first two of its steps are built: `FilterSystem` has custom filters, and there's no UI for them yet.
 
 `FilterSystem` (`modules/core/FilterSystem.ts`) decides which OSM features are hidden from the map.
 The user sees it in two places: the **Map Features** list in the Map Data pane
@@ -23,7 +23,8 @@ notice in the footer (`UiFilterStatus`).
   nothing else did.
 - **Hidden filter:** one the user turned off. `boundaries` is hidden by default.
 - **Hidden entity:** one that matched at least one filter, where *every* filter it matched is
-  hidden. The answer to "is it hidden" is the first of those filters, or `null`.
+  hidden. The answer to "is it hidden" is the first of those filters, or `null`. (A custom filter
+  that's hidden hides everything it matched: section 7.)
 - **Pass:** one run of a map layer over its data (`design/graphics-system.md`). The OSM layer asks
   about every entity in its cull box on each pass.
 
@@ -87,6 +88,8 @@ entity. What makes a record stale, and what clears it:
   entity that arrives in a `merge`.
 - **The hidden filters changed.** `_hiddenVersion` counts those changes, and a `hidden` answer is
   only used for the version it was worked out for. The matches stay.
+- **What the filters match by changed:** a custom filter's formula, or the schema's rulesets and lists
+  (`schemachange`, since Dec 27). It starts a new cache.
 - **`resetAsync()`** starts a new cache.
 
 Vertices have no remembered answer: each asks its parent ways, whose answers are remembered.
@@ -96,8 +99,6 @@ Forced-visible entities are checked before the cache, so nothing needs clearing 
 
 - **The cache isn't per graph.** `parents` is whatever the first graph asked about returned. Every
   caller passes the staging graph today.
-- **Nothing clears the matches when the schema's rulesets change** (`schemachange`). `MapSystem`
-  marks the layers dirty, but an entity keeps the matches it had.
 - **The counts are a side effect of `filterScene()`.** Each call starts them again from zero, so
   they describe the OSM layer's last pass: its cull box (the view plus 256 px), as of the last
   frame that did a pass. A second caller of `filterScene()` would replace them. Each hidden entity
@@ -218,8 +219,8 @@ Nothing here is designed. Questions to answer first:
 
 ## 7. Filters as formulas (CEL)
 
-**Status:** evaluated and measured Dec 18. Decided Dec 26 ("Decided", below), and step 1 of "A way to
-build it" is built: `Expression` can do what a filter needs. `FilterSystem` doesn't use it yet.
+**Status:** evaluated and measured Dec 18, decided Dec 26 ("Decided", below). Steps 1 and 2 of "A way to
+build it" are built (Dec 27): custom filters work, from the console. The UI to write one is next.
 
 Bryan's idea (Dec 18): write the filters in CEL, the language of the Transform and Match formulas
 (`Expression`, `design/transform.md`). Then a user can write a filter of their own in the Formula
@@ -264,6 +265,24 @@ matches" is one rule for every filter, and easy to say. What it would change:
 - `boundaries` is off by default. Its ruleset leaves out roads, rivers, coastlines and the like, but
   not `leisure`, so a park that's also `boundary=protected_area` (it matches `landuse` and
   `boundaries`) would be hidden for everyone until the ruleset leaves it out too.
+
+The rule is a flag of each filter (`Filter.hidesAll`), so the 16 could switch to it one by one.
+
+### Built so far
+
+- **`FilterFormula`** (`modules/lib/FilterFormula.ts`) is a filter's formula, parsed, with the gate.
+- **`FilterSystem` keeps the custom filters after the 16,** in the order they were made:
+  `saveCustomFilterAsync()` makes or changes one, `deleteCustomFilterAsync()` deletes it,
+  `getCustomFilter()` gives its properties, and `displayName()` is what the UI calls any filter.
+  Turning one on or off, and the counts, are as for the others.
+- **The 16 match as they did.** A feature is matched against them first, with `others` and the rule
+  for plain members, and then against the custom filters. So a plain member also takes the custom
+  filters that its relation matched.
+- **They're in the `DatabaseSystem` `filters` store** (schema v5), with whether each is on. The
+  setting and `disable_features=` in a link are about the 16 only: a link leaves the custom filters
+  as they are.
+- **There are no lookup tables in a filter's formula:** one that names a table matches nothing. (The
+  Formula Editor lists `tables` for every formula, so step 3 has to leave it out, or add them.)
 
 ### What a formula looks like
 
@@ -435,9 +454,9 @@ The results are the same as without the gate, for every feature measured.
 
 1. **`Expression`** (done Dec 26): `geometry`, `pastFuture(tags)`, `conjuncts()` fixed, and no key
    that a feature doesn't have found by `tags.exists(…)`.
-2. **`FilterSystem`:** filters that are a formula, beside the 16; the gate; the rule for a custom
-   filter that's off; forgetting the matches when a formula changes; counts for them in
-   `getStats()`.
+2. **`FilterSystem`** (done Dec 27): filters that are a formula, beside the 16; the gate; the rule for
+   a custom filter that's off; forgetting the matches when a formula or the schema changes; counts for
+   them in `getStats()`; and the store they're kept in.
 3. **The UI:** the custom filters in the Map Features list, each with an f(x) that opens the
    Formula Editor (a third subclass of `UiRapidFormulaEditor`: `tags` and `geometry` of a feature
    in the view, stepping through them as Match steps through samples). The editor already counts
@@ -449,8 +468,10 @@ The results are the same as without the gate, for every feature measured.
 
 ## 8. Tests
 
-`test/unit/core/FilterSystem.test.js` covers the matchers, the rules in section 1, the cache and
-the settings. Entities made in tests all have `v` 0, so with the old cache two tests that used the
+`test/unit/core/FilterSystem.test.js` covers the matchers, the rules in section 1, the cache, the
+settings and the custom filters. `test/unit/lib/FilterFormula.test.js` checks that the gate gives what
+the whole formula does, and `test/e2e/filters.test.js` that a custom filter hides features on the map
+and survives a reload. Entities made in tests all have `v` 0, so with the old cache two tests that used the
 same entity ID shared a record: "hides … member ways on a hidden multipolygon relation" passed
 only when the matching tests ran before it. It now tags the relation, the way multipolygons are
 tagged, and passes on its own.

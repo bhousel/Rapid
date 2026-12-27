@@ -109,7 +109,7 @@ export class UiSectionMapFeatures extends AbstractUiSection {
     const showsFeature = (d: string): boolean => filters.isEnabled(d);
 
     let $items: D3Selection = $selection.selectAll('li')
-      .data(filters.keys);
+      .data(filters.keys, (d: string) => d);
 
     // Exit
     $items.exit()
@@ -119,7 +119,8 @@ export class UiSectionMapFeatures extends AbstractUiSection {
     const $$items = $items.enter()
       .append('li')
       .call(new UiTooltip(context)
-        .title((d: string) => l10n.t(`filters.${d}.tooltip`))
+        .heading((d: string) => filters.getCustomFilter(d)?.formula ?? '')   // (a heading is text, a title is html)
+        .title((d: string) => filters.getCustomFilter(d) ? '' : l10n.t(`filters.${d}.tooltip`))
         .placement('top')
         .attach
       );
@@ -135,7 +136,7 @@ export class UiSectionMapFeatures extends AbstractUiSection {
 
     $$label
       .append('span')
-      .text((d: string) => l10n.t(`filters.${d}.description`));
+      .attr('class', 'feature-list-name');
 
     // Update
     $items = $items
@@ -145,5 +146,9 @@ export class UiSectionMapFeatures extends AbstractUiSection {
       .classed('active', showsFeature)
       .selectAll('input')
       .property('checked', showsFeature);
+
+    $items
+      .select('.feature-list-name')
+      .text((d: string) => filters.displayName(d));
   }
 }

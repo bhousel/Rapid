@@ -1,9 +1,13 @@
 import { AbstractSystem } from './AbstractSystem.ts';
+import { Expression, NO_LISTS } from '../lib/Expression.ts';
+import { FilterFormula } from '../lib/FilterFormula.ts';
 import { utilArrayUnion } from '../util/array.ts';
 import { utilExtractValues } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
 import type { Difference } from '../lib/Difference.ts';
+import type { ExpressionEnvironment } from '../lib/Expression.ts';
+import type { FilterFormulaValues } from '../lib/FilterFormula.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmEntity, OsmRelation, OsmTags, OsmWay } from '../data/index.ts';
 
@@ -38,6 +42,26 @@ interface PresetLike {
   setTags: (tags: OsmTags, geometry: GeometryType) => OsmTags;
 }
 
+/** A filter that the user wrote, in plain JSON types */
+export interface CustomFilterProps {
+  /** The filter's ID, `custom-…` */
+  id: FilterID;
+  /** What the user calls it */
+  name: string;
+  /** Its formula, in CEL: which features belong to it (see `FilterFormula`) */
+  formula: string;
+  /** `true` = shown, `false` = hidden */
+  enabled: boolean;
+  /** When it was made (ms since epoch): the filters are listed in this order */
+  createdAt: number;
+}
+
+/** A filter that the user wrote, in the `DatabaseSystem` `filters` store */
+export interface FilterRecord extends CustomFilterProps {
+  /** When the record was last written (ms since epoch) */
+  updatedAt: number;
+}
+
 /**
  * A filter with a match function, enabled state, and count.
  */
@@ -48,6 +72,11 @@ class Filter {
   public enabled: boolean;
   /** Number of objects currently filtered */
   public count: number;
+  /**
+   * What hiding this filter hides: `true` = everything it matched, `false` = only what matched no
+   * filter that's shown. (The user's own filters are `true`, see `design/filter-system.md` section 7.)
+   */
+  public hidesAll: boolean;
 
   /**
    * @param  fn  The match function for this Filter
@@ -56,6 +85,49 @@ class Filter {
     this.match = fn;
     this.enabled = true;
     this.count = 0;
+    this.hidesAll = false;
+  }
+}
+
+/**
+ * A filter that the user wrote: it matches what its formula gives `true` for.
+ */
+class CustomFilter extends Filter {
+  /** The filter's ID */
+  public id: FilterID;
+  /** What the user calls it */
+  public name: string;
+  /** Its formula, parsed */
+  public formula: FilterFormula;
+  /** When it was made (ms since epoch) */
+  public createdAt: number;
+
+  /**
+   * @param props - The filter's properties
+   * @param environment - The environment to parse its formula in
+   */
+  public constructor(props: CustomFilterProps, environment: ExpressionEnvironment) {
+    super((tags, geometry) => this.formula.matches({ tags: { ...tags }, geometry: geometry! }));
+    this.id = props.id;
+    this.name = props.name;
+    this.formula = new FilterFormula(props.formula, environment);
+    this.createdAt = props.createdAt;
+    this.enabled = props.enabled;
+    this.hidesAll = true;
+  }
+
+  /**
+   * Returns the filter's properties, in plain JSON types.
+   * @return The filter's properties
+   */
+  public toJSON(): CustomFilterProps {
+    return {
+      id: this.id,
+      name: this.name,
+      formula: this.formula.expression.text,
+      enabled: this.enabled,
+      createdAt: this.createdAt
+    };
   }
 }
 
@@ -66,12 +138,15 @@ class Filter {
  * The code in here is relatively "hot", as it gets run against every entity.
  * See `design/filter-system.md` for how it works, what it costs, and where it's heading.
  *
+ * Beside its own filters are the ones that the user wrote, as formulas. They're kept in the
+ * `DatabaseSystem` `filters` store, in this browser only, with whether each is enabled.
+ *
  * Events available:
- * - `filterchange`   Fires whenever user changes the enabled/disabled filters
+ * - `filterchange`   Fires whenever user changes the enabled/disabled filters, or a filter of their own
  */
 export class FilterSystem extends AbstractSystem {
 
-  /** Map of filterID to Filter */
+  /** Map of filterID to Filter: Rapid's own, then the user's (each a `CustomFilter`) */
   protected _filters: Map<FilterID, Filter>;
   /** Set of filterIDs to hide */
   protected _hidden: Set<FilterID>;
@@ -86,6 +161,8 @@ export class FilterSystem extends AbstractSystem {
   protected _hiddenVersion: number;
   /** The saved disabled filters, as this system last read or saved them (to tell a sync from its own save) */
   protected _knownSaved: string;
+  /** The environment that the user's formulas are parsed in, and the schema's lists it was made with */
+  protected _environment: { lists: Record<string, string[]>, environment: ExpressionEnvironment } | null;
 
 
   /**
@@ -95,7 +172,7 @@ export class FilterSystem extends AbstractSystem {
     super(context);
     this.id = 'filters';
     this.requiredDependencies = new Set<SystemID>(['editor']);
-    this.optionalDependencies = new Set<SystemID>(['gfx', 'settings', 'urlhash']);
+    this.optionalDependencies = new Set<SystemID>(['database', 'gfx', 'l10n', 'schema', 'settings', 'urlhash']);
 
     this._filters = new Map<FilterID, Filter>();
     this._hidden = new Set<FilterID>();
@@ -103,12 +180,14 @@ export class FilterSystem extends AbstractSystem {
     this._cache = new WeakMap<OsmEntity, EntityCache>();
     this._hiddenVersion = 0;
     this._knownSaved = '';
+    this._environment = null;
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     this._hashChanged = this._hashChanged.bind(this);
     this._filterChanged = this._filterChanged.bind(this);
     this._settingsChanged = this._settingsChanged.bind(this);
     this._merged = this._merged.bind(this);
+    this._schemaChanged = this._schemaChanged.bind(this);
     this._stagingChanged = this._stagingChanged.bind(this);
 
     // hardcode the filters for now
@@ -139,7 +218,9 @@ export class FilterSystem extends AbstractSystem {
     if (this._initPromise) return this._initPromise;
 
     const context = this.context;
+    const database = context.systems.database;
     const editor = context.systems.editor!;
+    const schema = context.systems.schema;
     const settings = context.systems.settings;
     const urlhash = context.systems.urlhash;
 
@@ -148,7 +229,7 @@ export class FilterSystem extends AbstractSystem {
 
     return this._initPromise = super.initAsync()
       .then(() => {
-        const prerequisites = [ settings?.initAsync(), urlhash?.initAsync() ];
+        const prerequisites = [ database?.initAsync(), settings?.initAsync(), urlhash?.initAsync() ];
         return Promise.all(prerequisites.filter(Boolean));
       })
       .then(() => {
@@ -158,6 +239,8 @@ export class FilterSystem extends AbstractSystem {
         // and when it's edited: forget it then.
         editor.on('merge', this._merged);
         editor.on('stagingchange', this._stagingChanged);
+        schema?.on('schemachange', this._schemaChanged);
+        return this._readCustomFiltersAsync();
       });
   }
 
@@ -178,9 +261,8 @@ export class FilterSystem extends AbstractSystem {
     const urlHidden = urlhash?.initialHashParams.get('disable_features');
     const toHide = urlHidden !== undefined ? utilExtractValues(urlHidden).filter(Boolean) : this._readDisabledFilters();
     for (const filterID of toHide) {
-      this._hidden.add(filterID);
       const filter = this._filters.get(filterID);
-      if (filter) {
+      if (filter && !(filter instanceof CustomFilter)) {
         filter.enabled = false;
       }
     }
@@ -210,6 +292,112 @@ export class FilterSystem extends AbstractSystem {
    */
   public get keys(): string[] {
     return [...this._filters.keys()];
+  }
+
+
+  /**
+   * The environment that the user's formulas are parsed in: with the schema's lists, as `lists`, and
+   * `pastFuture()`. It's made again when the lists change. (There are no lookup tables: a formula
+   * that names one matches nothing.)
+   * @return The environment
+   * @readonly
+   */
+  public get environment(): ExpressionEnvironment {
+    const context = this.context;
+    const schema = context.systems.schema;   // optional
+
+    const lists = schema?.lists ?? NO_LISTS;
+    if (this._environment?.lists !== lists) {
+      const environment = Expression.environment({
+        lists: lists,
+        pastFuture: tags => this._isPastFuture(tags as OsmTags)
+      });
+      this._environment = { lists: lists, environment: environment };
+    }
+    return this._environment.environment;
+  }
+
+
+  /**
+   * Returns what to call a filter: the user's name for one of their own, else its localized name.
+   * @param filterID - FilterID to name
+   * @return The filter's name
+   */
+  public displayName(filterID: FilterID): string {
+    const context = this.context;
+    const l10n = context.systems.l10n;   // optional
+
+    const filter = this._filters.get(filterID);
+    if (filter instanceof CustomFilter) return filter.name;
+    return l10n?.t(`filters.${filterID}.description`) ?? filterID;
+  }
+
+
+  /**
+   * Returns one of the user's own filters.
+   * @param filterID - FilterID to look up
+   * @return The filter's properties, or `null` if it isn't one of the user's
+   */
+  public getCustomFilter(filterID: FilterID): CustomFilterProps | null {
+    const filter = this._filters.get(filterID);
+    return (filter instanceof CustomFilter) ? filter.toJSON() : null;
+  }
+
+
+  /**
+   * Saves one of the user's own filters: a new one, or changes to the one with its ID. It's written
+   * to the `DatabaseSystem` `filters` store (if available).
+   * @param props - The filter's properties. One that's left out stays as it was (or gets a default,
+   *   for a new filter: a new ID, no name, no formula, and enabled).
+   * @return Promise resolved with the filter's ID when the filter has been written
+   * @throws Error if the ID is that of one of Rapid's filters
+   */
+  public async saveCustomFilterAsync(props: Partial<CustomFilterProps>): Promise<FilterID> {
+    const filterID = props.id ?? `custom-${crypto.randomUUID()}`;
+    const existing = this._filters.get(filterID);
+    if (existing && !(existing instanceof CustomFilter)) {
+      throw new Error(`FilterSystem: ${filterID} is not a custom filter`);
+    }
+
+    const before = existing?.toJSON();
+    const after: CustomFilterProps = {
+      id: filterID,
+      name: props.name ?? before?.name ?? '',
+      formula: props.formula ?? before?.formula ?? '',
+      enabled: props.enabled ?? before?.enabled ?? true,
+      createdAt: props.createdAt ?? before?.createdAt ?? Date.now()
+    };
+
+    this._filters.set(filterID, new CustomFilter(after, this.environment));   // (a filter that's there keeps its place)
+    if (after.formula !== before?.formula) {
+      this._forgetMatches();
+    }
+    this._filterChanged();
+    await this._writeCustomFilterAsync(filterID);
+    return filterID;
+  }
+
+
+  /**
+   * Deletes one of the user's own filters.
+   * @param filterID - FilterID to delete
+   * @return Promise resolved when the filter has been deleted from `DatabaseSystem`
+   */
+  public async deleteCustomFilterAsync(filterID: FilterID): Promise<void> {
+    const context = this.context;
+    const database = context.systems.database;
+
+    if (!(this._filters.get(filterID) instanceof CustomFilter)) return;
+
+    this._filters.delete(filterID);
+    this._forgetMatches();
+    this._filterChanged();
+
+    try {
+      await database?.delete('filters', filterID);
+    } catch (err) {
+      console.error(`Couldn't delete filter ${filterID}:  `, err);  // eslint-disable-line no-console
+    }
   }
 
 
@@ -416,6 +604,29 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
+   * Forgets what every entity matched: a filter's formula changed, or what the filters match by did.
+   */
+  protected _forgetMatches(): void {
+    this._cache = new WeakMap<OsmEntity, EntityCache>();
+  }
+
+
+  /**
+   * The schema changed (`SchemaSystem`'s `schemachange`), and with it the rulesets and lists that the
+   * filters match by. (`MapSystem` draws the map again.)
+   */
+  protected _schemaChanged(): void {
+    const environment = this.environment;
+    for (const filter of this._filters.values()) {
+      if (filter instanceof CustomFilter) {
+        filter.formula = new FilterFormula(filter.formula.expression.text, environment);
+      }
+    }
+    this._forgetMatches();
+  }
+
+
+  /**
    * Matches a single entity against the filters
    * @param entity - The Entity to test
    * @param graph - Graph
@@ -446,7 +657,16 @@ export class FilterSystem extends AbstractSystem {
     }
 
     let matches = new Set<FilterID>();
+    let values: FilterFormulaValues | null = null;   // for the user's filters, which come after Rapid's
     for (const [filterID, filter] of this._filters) {
+      if (filter instanceof CustomFilter) {
+        values ??= { tags: { ...entity.tags }, geometry: geometry };
+        if (filter.formula.matches(values)) {
+          matches.add(filterID);
+        }
+        continue;
+      }
+
       if (filterID === 'others') {     // 'others' matches last
         if (matches.size) continue;    // skip if we matched something better already
 
@@ -513,7 +733,21 @@ export class FilterSystem extends AbstractSystem {
     if (!preset.tags) return null;
 
     const tags = preset.setTags({}, geometry);
+
+    // The user's filters come first: one that's hidden hides it whatever else it matches, and one that's
+    // shown shows it. (They don't match vertices, see `getMatches`.)
+    let isShown = false;
+    if (geometry !== 'vertex') {
+      for (const [filterID, filter] of this._filters) {
+        if (!(filter instanceof CustomFilter) || !filter.match(tags, geometry)) continue;
+        if (this._hidden.has(filterID)) return filterID;
+        isShown = true;
+      }
+    }
+    if (isShown) return null;
+
     for (const [filterID, filter] of this._filters) {
+      if (filter instanceof CustomFilter) continue;
       if (filter.match(tags, geometry)) {
         if (this._hidden.has(filterID)) {
           return filterID;
@@ -528,7 +762,8 @@ export class FilterSystem extends AbstractSystem {
   /**
    * Checks whether a given Entity would be hidden by the current filtering rules.
    * Important note:  In OSM a feature can be several things, so there might be multiple matches.
-   * We only consider a feature hidden of _all_ of the matched rules are hidden.
+   * We only consider a feature hidden of _all_ of the matched rules are hidden,
+   *  or if any of them hides everything it matched (see `Filter.hidesAll`).
    * @param entity - The Entity to test
    * @param graph - Graph
    * @param geometry - geometry of the Entity ('point', 'line', 'vertex', 'area', 'relation')
@@ -551,13 +786,19 @@ export class FilterSystem extends AbstractSystem {
     }
 
     let hidden: FilterID | null = null;
+    let isShown = false;
     for (const filterID of this.getMatches(entity, graph, geometry)) {
       if (!this._hidden.has(filterID)) {
-        hidden = null;
+        isShown = true;
+      } else if (this._filters.get(filterID)?.hidesAll) {
+        hidden = filterID;
+        isShown = false;
         break;
+      } else {
+        hidden ??= filterID;   // keep the first one
       }
-      hidden ??= filterID;   // keep the first one
     }
+    if (isShown) hidden = null;
 
     cached.hidden = hidden;
     cached.hiddenVersion = this._hiddenVersion;
@@ -760,6 +1001,7 @@ export class FilterSystem extends AbstractSystem {
 
       let didChange = false;
       for (const [filterID, filter] of this._filters) {
+        if (filter instanceof CustomFilter) continue;   // (a link says nothing about the user's own filters)
         if (filter.enabled && toDisableIDs.has(filterID)) {
           filter.enabled = false;
           didChange = true;
@@ -804,6 +1046,7 @@ export class FilterSystem extends AbstractSystem {
     const toHide = new Set<FilterID>(this._readDisabledFilters());
     let didChange = false;
     for (const [filterID, filter] of this._filters) {
+      if (filter instanceof CustomFilter) continue;   // (kept in `DatabaseSystem`)
       const enabled = !toHide.has(filterID);
       if (filter.enabled !== enabled) {
         filter.enabled = enabled;
@@ -818,12 +1061,56 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
+   * Reads the user's own filters from the `DatabaseSystem` `filters` store.
+   * Without `DatabaseSystem` there are none to read. Errors are logged; the filters just won't appear.
+   * @return Promise resolved when the filters have been read
+   */
+  protected async _readCustomFiltersAsync(): Promise<void> {
+    const context = this.context;
+    const database = context.systems.database;
+    if (!database) return;
+
+    try {
+      const records = await database.getAll<FilterRecord>('filters');
+      records.sort((a, b) => a.createdAt - b.createdAt);
+      for (const record of records) {
+        this._filters.set(record.id, new CustomFilter(record, this.environment));
+      }
+    } catch (err) {
+      console.error(`Couldn't read the saved filters:  `, err);  // eslint-disable-line no-console
+    }
+  }
+
+
+  /**
+   * Writes one of the user's own filters to the `DatabaseSystem` `filters` store, if available.
+   * @param filterID - The filter to write
+   * @return Promise resolved when the filter has been written
+   */
+  protected async _writeCustomFilterAsync(filterID: FilterID): Promise<void> {
+    const context = this.context;
+    const database = context.systems.database;
+
+    const props = this.getCustomFilter(filterID);
+    if (!database || !props) return;
+
+    try {
+      const record: FilterRecord = { ...props, updatedAt: Date.now() };
+      await database.put('filters', record);
+    } catch (err) {
+      console.error(`Couldn't save filter ${filterID}:  `, err);  // eslint-disable-line no-console
+    }
+  }
+
+
+  /**
    * Called whenever the enabled/disabled filters change.
    * Used to push changes in state to the settings, then trigger a redraw, and emit a 'filterchange' event.
    * The filters aren't written to the url: a link's `disable_features` stays there only until the
    * filters no longer match it, and then it's dropped (see `API.md`).
    * @param changedIDs - The filters the user changed. Only these are saved to settings, so the
-   *   filters a link decided for this session don't replace the user's others.
+   *   filters a link decided for this session don't replace the user's others. (The user's own
+   *   filters are saved in `DatabaseSystem`, and a link says nothing about them.)
    */
   protected _filterChanged(changedIDs: FilterID[] = []): void {
     const context = this.context;
@@ -834,25 +1121,37 @@ export class FilterSystem extends AbstractSystem {
     // gather hidden
     this._hiddenVersion++;
     this._hidden = new Set<FilterID>();
+    const ownHidden = new Set<FilterID>();   // without the user's custom filters
     for (const [filterID, filter] of this._filters) {
       if (!filter.enabled) {
         this._hidden.add(filterID);
+        if (!(filter instanceof CustomFilter)) ownHidden.add(filterID);
       }
     }
 
     // drop the url's filters once they no longer match (filterIDs it names that don't exist are ignored)
     const urlHidden = urlhash?.getParam('disable_features');
     if (urlHidden !== undefined) {
-      const urlIDs = new Set<FilterID>(utilExtractValues(urlHidden).filter(filterID => this._filters.has(filterID)));
-      if (urlIDs.size !== this._hidden.size || [...urlIDs].some(filterID => !this._hidden.has(filterID))) {
+      const urlIDs = new Set<FilterID>(utilExtractValues(urlHidden).filter(filterID => this._filters.has(filterID) && !this.getCustomFilter(filterID)));
+      if (urlIDs.size !== ownHidden.size || [...urlIDs].some(filterID => !ownHidden.has(filterID))) {
         urlhash?.setParam('disable_features', null);
       }
     }
 
+    // save the user's custom filters
+    const ownIDs: FilterID[] = [];
+    for (const filterID of changedIDs) {
+      if (this._filters.get(filterID) instanceof CustomFilter) {
+        this._writeCustomFilterAsync(filterID);
+      } else {
+        ownIDs.push(filterID);
+      }
+    }
+
     // update settings
-    if (changedIDs.length) {
+    if (ownIDs.length) {
       const saved = new Set<FilterID>(this._readDisabledFilters());
-      for (const filterID of changedIDs) {
+      for (const filterID of ownIDs) {
         if (this._filters.get(filterID)?.enabled) {
           saved.delete(filterID);
         } else {

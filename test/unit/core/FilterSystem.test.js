@@ -1102,6 +1102,224 @@ describe('FilterSystem', () => {
   });
 
 
+  // Filters that the user wrote, as formulas (`design/filter-system.md` section 7).
+  describe('custom filters', () => {
+    const TREES = { id: 'custom-trees', name: 'Trees', formula: 'tags.natural == "tree"' };
+    let ctx, database, filters;
+
+    async function makeFilters() {
+      const result = new Rapid.FilterSystem(ctx);
+      await result.initAsync();
+      await result.startAsync();
+      return result;
+    }
+
+    function hiddenBy(tags, geometry = 'point') {
+      const props = { id: 'x', tags: tags, version: 1 };
+      if (geometry === 'point') {
+        const node = new Rapid.OsmNode(ctx, props);
+        return filters.isHidden(node, new Rapid.Graph(ctx, [node]), 'point');
+      } else {
+        const way = new Rapid.OsmWay(ctx, props);
+        return filters.isHidden(way, new Rapid.Graph(ctx, [way]), geometry);
+      }
+    }
+
+    beforeEach(async () => {
+      ctx = new Rapid.MockContext();
+      ctx.systems = {
+        database: new Rapid.DatabaseSystem(ctx),
+        editor:   new MockEditSystem(ctx),
+        schema:   context.systems.schema
+      };
+      database = ctx.systems.database;
+      await database.initAsync();
+      await database.clear('filters');
+      filters = await makeFilters();
+      filters.enableAll();
+    });
+
+    it('hides everything it matches when it\'s off, whatever else the feature matched', async () => {
+      await filters.saveCustomFilterAsync(TREES);
+      assert.isNull(hiddenBy({ natural: 'tree' }));
+
+      filters.disable('custom-trees');
+      assert.isTrue(filters.isEnabled('points'));
+      assert.strictEqual(hiddenBy({ natural: 'tree' }), 'custom-trees');
+      assert.isNull(hiddenBy({ amenity: 'bench' }));
+    });
+
+    it('shows what it matches when the filters that hide it are off', async () => {
+      await filters.saveCustomFilterAsync(TREES);
+      filters.disableAll();
+      filters.enable('custom-trees');
+      assert.isNull(hiddenBy({ natural: 'tree' }));
+      assert.strictEqual(hiddenBy({ amenity: 'bench' }), 'points');
+    });
+
+    it('hides what one filter hides, even if another custom filter shows it', async () => {
+      await filters.saveCustomFilterAsync(TREES);
+      await filters.saveCustomFilterAsync({ id: 'custom-named', name: 'Named', formula: 'tags.name != null', enabled: false });
+      assert.strictEqual(hiddenBy({ natural: 'tree', name: 'General Sherman' }), 'custom-named');
+    });
+
+    it('leaves the built-in filters\' rule as it was', async () => {
+      await filters.saveCustomFilterAsync(TREES);
+      filters.disable('buildings');
+      assert.isNull(hiddenBy({ building: 'yes', power: 'substation' }, 'area'), 'power is shown');
+      filters.disable('power');
+      assert.strictEqual(hiddenBy({ building: 'yes', power: 'substation' }, 'area'), 'buildings');
+      assert.isNull(hiddenBy({ barrier: 'fence' }, 'line'));
+      filters.disable('others');
+      assert.strictEqual(hiddenBy({ barrier: 'fence' }, 'line'), 'others');
+    });
+
+    it('reads the geometry, the schema\'s lists, and pastFuture()', async () => {
+      await filters.saveCustomFilterAsync({
+        id: 'custom-a', name: 'A', enabled: false,
+        formula: 'geometry == "line" && tags.highway in lists.path_highway_values && tags.surface == null'
+      });
+      assert.strictEqual(hiddenBy({ highway: 'footway' }, 'line'), 'custom-a');
+      assert.isNull(hiddenBy({ highway: 'footway' }, 'area'));
+      assert.isNull(hiddenBy({ highway: 'footway', surface: 'paved' }, 'line'));
+
+      await filters.saveCustomFilterAsync({ id: 'custom-a', formula: 'tags.construction == null && pastFuture(tags)' });
+      assert.strictEqual(hiddenBy({ 'disused:shop': 'yes' }), 'custom-a');
+      assert.isNull(hiddenBy({ shop: 'yes' }), 'a tag it names that isn\'t there isn\'t found');
+    });
+
+    it('matches nothing with a formula that can\'t be read, or that fails for the feature', async () => {
+      await filters.saveCustomFilterAsync({ id: 'custom-a', name: 'A', formula: 'tags.natural ==', enabled: false });
+      assert.isNull(hiddenBy({ natural: 'tree' }));
+      await filters.saveCustomFilterAsync({ id: 'custom-a', formula: 'double(tags.width) > 2.0' });
+      assert.isNull(hiddenBy({ natural: 'tree' }));
+      assert.isNull(hiddenBy({ width: '3 m' }));
+      assert.strictEqual(hiddenBy({ width: '3' }), 'custom-a');
+    });
+
+    it('forgets what was matched when a formula changes, or the filter is deleted', async () => {
+      await filters.saveCustomFilterAsync({ ...TREES, enabled: false });
+      const node = new Rapid.OsmNode(ctx, { id: 'n', tags: { natural: 'tree' }, version: 1 });
+      const graph = new Rapid.Graph(ctx, [node]);
+      assert.strictEqual(filters.isHidden(node, graph, 'point'), 'custom-trees');
+
+      await filters.saveCustomFilterAsync({ id: 'custom-trees', formula: 'tags.amenity == "bench"' });
+      assert.isNull(filters.isHidden(node, graph, 'point'));
+      await filters.saveCustomFilterAsync({ id: 'custom-trees', formula: TREES.formula });
+      assert.strictEqual(filters.isHidden(node, graph, 'point'), 'custom-trees');
+
+      await filters.deleteCustomFilterAsync('custom-trees');
+      assert.isNull(filters.isHidden(node, graph, 'point'));
+      assert.notInclude(filters.keys, 'custom-trees');
+      assert.isUndefined(await database.get('filters', 'custom-trees'));
+    });
+
+    it('matches again after the schema changes', async () => {
+      const schema = new Rapid.SchemaSystem(ctx);
+      schema.requestedAssetIDs = '';
+      ctx.systems.schema = schema;
+      await schema.initAsync();
+      filters = await makeFilters();
+      await filters.saveCustomFilterAsync({ id: 'custom-a', name: 'A', formula: 'tags.highway in lists.path_highway_values', enabled: false });
+
+      const way = new Rapid.OsmWay(ctx, { id: 'w', tags: { highway: 'footway' }, version: 1 });
+      const graph = new Rapid.Graph(ctx, [way]);
+      assert.isNull(filters.isHidden(way, graph, 'line'), 'no lists yet');
+      assert.notInclude([...filters.getMatches(way, graph, 'line')], 'paths');
+
+      schema.merge(osmRulesets);
+      assert.strictEqual(filters.isHidden(way, graph, 'line'), 'custom-a');
+      assert.include([...filters.getMatches(way, graph, 'line')], 'paths');
+    });
+
+    it('hides a way\'s vertices, and the plain members of a relation, with it', async () => {
+      await filters.saveCustomFilterAsync({ id: 'custom-wood', name: 'Wood', formula: 'tags.natural == "wood"', enabled: false });
+      const a = new Rapid.OsmNode(ctx, { id: 'a', loc: [0, 0], version: 1 });
+      const b = new Rapid.OsmNode(ctx, { id: 'b', loc: [1, 0], version: 1 });
+      const inner = new Rapid.OsmWay(ctx, { id: 'inner', nodes: ['a', 'b'], version: 1 });
+      const r = new Rapid.OsmRelation(ctx, {
+        id: 'r', version: 1, tags: { type: 'multipolygon', natural: 'wood' },
+        members: [{ id: 'inner', role: 'inner', type: 'way' }]
+      });
+      const graph = new Rapid.Graph(ctx, [a, b, inner, r]);
+      assert.strictEqual(filters.isHidden(inner, graph, 'line'), 'custom-wood');
+      assert.strictEqual(filters.isHidden(a, graph, 'vertex'), 'custom-wood');
+    });
+
+    it('says whether a preset would be hidden', async () => {
+      const preset = { tags: { natural: 'tree' }, setTags: () => ({ natural: 'tree' }) };
+      await filters.saveCustomFilterAsync({ ...TREES, enabled: false });
+      assert.strictEqual(filters.isHiddenPreset(preset, 'point'), 'custom-trees');
+      assert.isNull(filters.isHiddenPreset(preset, 'vertex'), 'a vertex follows its ways');
+
+      filters.enable('custom-trees');
+      filters.disable('points');
+      assert.isNull(filters.isHiddenPreset(preset, 'point'));
+    });
+
+    it('counts what it hides', async () => {
+      await filters.saveCustomFilterAsync({ ...TREES, enabled: false });
+      const nodes = ['a', 'b', 'c'].map((id, i) => new Rapid.OsmNode(ctx, { id: id, version: 1, tags: { natural: i ? 'tree' : 'rock' } }));
+      const shown = filters.filterScene(nodes, new Rapid.Graph(ctx, nodes));
+      assert.deepEqual(shown.map(node => node.id), ['a']);
+      assert.deepEqual(filters.getStats()['custom-trees'], { enabled: false, count: 2 });
+    });
+
+    it('keeps the filters, and whether each is on, for the next start', async () => {
+      const treesID = await filters.saveCustomFilterAsync({ name: 'Trees', formula: TREES.formula, createdAt: 2 });
+      await filters.saveCustomFilterAsync({ id: 'custom-first', name: 'First', formula: 'true', createdAt: 1 });
+      assert.match(treesID, /^custom-/);
+      filters.disable(treesID);
+      assert.isFalse((await database.get('filters', treesID)).enabled);
+
+      const next = await makeFilters();
+      assert.deepEqual(next.keys.slice(-3), ['others', 'custom-first', treesID]);
+      assert.isTrue(next.isEnabled('custom-first'));
+      assert.isFalse(next.isEnabled(treesID));
+      assert.isTrue(next.hidden.has(treesID));
+      assert.deepEqual(next.getCustomFilter(treesID), { id: treesID, name: 'Trees', formula: TREES.formula, enabled: false, createdAt: 2 });
+      assert.strictEqual(next.displayName(treesID), 'Trees');
+    });
+
+    it('keeps its other properties when one is saved', async () => {
+      await filters.saveCustomFilterAsync({ ...TREES, enabled: false, createdAt: 5 });
+      await filters.saveCustomFilterAsync({ id: 'custom-trees', name: 'Every tree' });
+      assert.deepEqual(filters.getCustomFilter('custom-trees'), { ...TREES, name: 'Every tree', enabled: false, createdAt: 5 });
+    });
+
+    it('can\'t take the place of a built-in filter', async () => {
+      let error;
+      await filters.saveCustomFilterAsync({ id: 'water', formula: 'true' }).catch(err => { error = err; });
+      assert.instanceOf(error, Error);
+      await filters.deleteCustomFilterAsync('water');
+      assert.include(filters.keys, 'water');
+      assert.isNull(filters.getCustomFilter('water'));
+    });
+
+    it('isn\'t saved in the settings, and a link says nothing about it', async () => {
+      const saved = [];
+      const params = new Map();
+      ctx.systems.settings = { get: () => undefined, set: (k, v) => saved.push(v) };
+      ctx.systems.urlhash = { getParam: k => params.get(k), setParam: (k, v) => (v === null ? params.delete(k) : params.set(k, v)) };
+      await filters.saveCustomFilterAsync(TREES);
+      params.set('disable_features', 'water');
+      filters._hashChanged(params, new Map());
+      assert.isFalse(filters.isEnabled('water'));
+
+      filters.disable('custom-trees');
+      assert.deepEqual(saved, []);
+      assert.isTrue(params.has('disable_features'), 'the link still says which built-in filters are off');
+
+      filters._hashChanged(new Map([['disable_features', 'water']]), new Map());
+      assert.isFalse(filters.isEnabled('custom-trees'));
+
+      filters.disable('rail');
+      assert.deepEqual(saved, ['boundaries,rail']);
+      assert.isFalse(params.has('disable_features'));
+    });
+  });
+
+
   // What's matched for an entity can change when data arrives (a relation gains members) and when
   // it's edited, so the cache forgets it then (`EditSystem`'s `merge` and `stagingchange`).
   describe('the cache, when data arrives or is edited', () => {

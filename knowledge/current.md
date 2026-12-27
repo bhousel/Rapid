@@ -19,8 +19,8 @@ Merged Dec 24 (PR #21; summary in `completed.md`). Designs: [`design/vector-tile
 
 ## Active: custom filters, written as formulas (`cel_filters`)
 Users write their own Map Features filters in the Formula Editor. Design, what's decided, and the four
-steps: [`design/filter-system.md`](../design/filter-system.md) section 7. Step 1 is built (Dec 26: what
-`Expression` needed). Next is step 2, `FilterSystem`.
+steps: [`design/filter-system.md`](../design/filter-system.md) section 7. Steps 1 and 2 are built (Dec 27:
+`Expression`, then `FilterSystem` and its `filters` store). Next is step 3, the UI.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers. The version is 3.0.0-pre.5
