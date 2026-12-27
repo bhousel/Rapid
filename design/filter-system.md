@@ -37,8 +37,9 @@ and the **"N hidden features"** notice in the footer (`UiFilterStatus`).
   in use.
 - **Only downloaded features can be hidden.** An entity without a `version` (the user just made it)
   is always shown.
-- **A vertex follows its ways.** A vertex matches nothing itself. It is hidden when every one of
-  its parent ways is hidden.
+- **A vertex follows its ways.** It matches none of the 16 filters itself, and is hidden when every
+  one of its parent ways is hidden. Only a custom filter can match a vertex, if it's tagged, and then
+  that decides (section 7, "Tagged vertices").
 - **A plain member follows its relation** (iD#2548, iD#2887). A way that matched nothing better
   than `others` takes the matches of its parent relation when it belongs to one multipolygon and
   nothing else, or only to boundary relations. That's how the untagged inner ring of a hidden wood
@@ -93,7 +94,8 @@ entity. What makes a record stale, and what clears it:
   (`schemachange`, since Dec 27). It starts a new cache.
 - **`resetAsync()`** starts a new cache.
 
-Vertices have no remembered answer: each asks its parent ways, whose answers are remembered.
+Vertices have no remembered answer: each asks its parent ways, whose answers are remembered. (What a
+tagged one matched of the custom filters is remembered, as for anything else.)
 Forced-visible entities are checked before the cache, so nothing needs clearing when they change.
 
 **Known gaps:**
@@ -249,9 +251,8 @@ Bryan, Dec 26:
 
 - **A custom filter that's off hides everything it matches,** whatever else the feature matched. One
   that's on counts as a match like any other, so with the rest off it shows what it matches.
-- **Formulas don't see vertices at first.** A vertex still follows its ways. Tagged vertices
-  (crossings, kerbs, bollards) are to be added later: they're the detail that pedestrian mapping is
-  about.
+- **Formulas see tagged vertices** (crossings, kerbs, bollards), the detail that pedestrian mapping is
+  about. Left out at first, and added Dec 27: "Tagged vertices", below.
 - **Custom filters are kept in a store of their own in `DatabaseSystem`,** as the lookup tables are,
   so in this browser only. Whether each is on is kept with it, not in the synced
   `filters.disabledFilters`.
@@ -299,6 +300,30 @@ The rule is a flag of each filter (`Filter.hidesAll`), so the 16 could switch to
   are tried on (`FilterSystem.canMatch()`), as they were when the editor opened. It tests a feature's
   own tags, so it doesn't count a plain member that takes its relation's matches.
 
+### Tagged vertices
+
+Decided and built Dec 27. A vertex with interesting tags (`OsmNode.vertexKind()` is `tagged`) is tried
+on the custom filters, with `geometry` as `"vertex"`. The first of these that applies decides:
+
+1. One that's forced visible (selected), or that the user just made, is shown.
+2. If a custom filter that's off matches it, it's hidden.
+3. If a custom filter that's on matches it, it's shown, even if its ways are hidden. With the rest off,
+   a filter for crossings shows the crossings alone, to declutter a place.
+4. Otherwise it follows its ways, as an untagged one always does.
+
+What follows from that:
+
+- **A hidden vertex shows while its line is selected, hovered or being drawn**
+  (`PixiLayerOsm._isHiddenVertex()`), as the untagged ones do. Otherwise the line would seem to have no
+  node there, and someone could add a second one. It still has to have a way that's shown
+  (`FilterSystem.isHiddenWithWays()`).
+- **Hiding a vertex doesn't stop anyone from editing its way:** `hasHiddenConnections()` still asks about
+  ways only. A vertex that's shown without its way can't be dragged.
+- **A formula that doesn't ask for the `geometry` matches vertices too:** `tags.surface == null` matches
+  a crossing. The 16 don't match vertices, so written as formulas they'd have to say so.
+- **In the editor,** tagged vertices are among the features to step through and to count, and in the
+  preset list a custom filter that's off marks a vertex preset as filtered.
+
 ### What a formula looks like
 
 A filter's formula reads two names, `tags` and `geometry`, and gives `true` for a feature that
@@ -331,7 +356,7 @@ tags.exists(k, k.startsWith("addr:"))
   it's slow: the 16 filters take 7 µs a feature that way, against 3. Rapid already adds functions
   to CEL from JS (`same()`, `lookup()`).
 - **Only the match function becomes a formula.** The rest of section 1 stays as it is: `others`
-  matches last, a vertex follows its ways, a plain member follows its relation, forced visible,
+  matches last, an untagged vertex follows its ways, a plain member follows its relation, forced visible,
   and the cache.
 
 For the measurements, the 16 formulas were written from today's rulesets by `PropMatcher.toCEL`,
@@ -439,7 +464,7 @@ The results are the same as without the gate, for every feature measured.
   crossings, kerbs or bollards that are nodes of a way: the detail that pedestrian mapping is
   about. Letting formulas ask about tagged vertices (`geometry == "vertex"`) is possible, since
   the layer already passes every tagged vertex, but the rule in section 1 would need an exception.
-  (Decided: later.)
+  (Built Dec 27: "Tagged vertices".)
 - **`Expression` read only maps, and `geometry` is a string.** Fixed Dec 26: it can read plain values
   too (`ExpressionOptions.plainValues`). Later ones could be the entity's `type`, `user`,
   `timestamp` and `version`, for "not touched since 2015" or "mine".
@@ -487,7 +512,8 @@ The results are the same as without the gate, for every feature measured.
 settings and the custom filters. `test/unit/lib/FilterFormula.test.js` checks that the gate gives what
 the whole formula does. `test/dom/ui/sections/UiSectionMapFilters.test.js` covers the list and the
 editor, and `test/e2e/filters.test.js` checks that a custom filter hides features on the map and
-survives a reload, and that a user can write one, change it and delete it. Entities made in tests all have `v` 0, so with the old cache two tests that used the
+survives a reload, that a user can write one, change it and delete it, and that a hidden vertex shows
+while its line is hovered. Entities made in tests all have `v` 0, so with the old cache two tests that used the
 same entity ID shared a record: "hides … member ways on a hidden multipolygon relation" passed
 only when the matching tests ran before it. It now tags the relation, the way multipolygons are
 tagged, and passes on its own.

@@ -641,8 +641,9 @@ export class FilterSystem extends AbstractSystem {
    * @return `false` if it matches no filter, whatever its tags
    */
   public canMatch(entity: OsmEntity, geometry: GeometryType): boolean {
-    // vertexes are hidden based on whatever filters their parent ways have matched
-    if (geometry === 'vertex') return false;
+    // only the user's own filters are tried on a vertex, and only if it has tags that say something
+    // (otherwise it's hidden based on whatever filters its parent ways have matched)
+    if (geometry === 'vertex') return entity.hasInterestingTags();
     // most relations don't have a geometry worth checking
     // (note that multipolygons are considered 'area' geometry not 'relation')
     if (geometry === 'relation' && entity.tags.type !== 'boundary') return false;
@@ -668,7 +669,9 @@ export class FilterSystem extends AbstractSystem {
 
     // If this entity has parents, make sure the parents are matched first.
     // see iD#2548, iD#2887
-    const parents = cached.parents || this.getParents(entity, graph, geometry);
+    // (A vertex matches by its own tags only.)
+    const isVertex = (geometry === 'vertex');
+    const parents = isVertex ? [] : (cached.parents || this.getParents(entity, graph, geometry));
     if (parents.length) {
       for (const parent of parents) {
         const pmatches = this._cache.get(parent)?.matches;
@@ -687,6 +690,7 @@ export class FilterSystem extends AbstractSystem {
         }
         continue;
       }
+      if (isVertex) continue;
 
       if (filterID === 'others') {     // 'others' matches last
         if (matches.size) continue;    // skip if we matched something better already
@@ -756,9 +760,9 @@ export class FilterSystem extends AbstractSystem {
     const tags = preset.setTags({}, geometry);
 
     // The user's filters come first: one that's hidden hides it whatever else it matches, and one that's
-    // shown shows it. (They don't match vertices, see `getMatches`.)
+    // shown shows it. (They aren't tried on a vertex with no tags, see `canMatch`.)
     let isShown = false;
-    if (geometry !== 'vertex') {
+    if (geometry !== 'vertex' || Object.keys(tags).length) {
       for (const [filterID, filter] of this._filters) {
         if (!(filter instanceof CustomFilter) || !filter.match(tags, geometry)) continue;
         if (this._hidden.has(filterID)) return filterID;
@@ -827,13 +831,38 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * Checks whether a given child entity would be hidden by the current filtering rules
-   * We only consider a child hidden of _all_ of the matched parent features are hidden.
+   * Checks whether a given vertex would be hidden by the current filtering rules.
+   * If it has tags, the user's own filters come first: one that's hidden hides it, and one that's
+   * shown shows it, even if its ways are hidden. Otherwise it's hidden with its ways.
    * @param entity - The Entity to test
    * @param graph - Graph
    * @return The first `filterID` which causes the Entity to be hidden, or `null`
    */
   public isHiddenVertex(entity: OsmEntity, graph: Graph): FilterID | null {
+    if (!this._hidden.size) return null;
+    if (!entity.version) return null;
+    if (this._forceVisible.has(entity.id)) return null;
+
+    let isShown = false;
+    for (const filterID of this.getMatches(entity, graph, 'vertex')) {
+      if (this._hidden.has(filterID)) return filterID;
+      isShown = true;
+    }
+    if (isShown) return null;
+
+    return this.isHiddenWithWays(entity, graph);
+  }
+
+
+  /**
+   * Checks whether a given vertex would be hidden because of the ways it's on, whatever its own tags.
+   * We only consider it hidden if _all_ of its parent ways are hidden.
+   * (The map asks this about the vertices of a line that's selected or hovered: it shows them all.)
+   * @param entity - The Entity to test
+   * @param graph - Graph
+   * @return The first `filterID` which causes the Entity to be hidden, or `null`
+   */
+  public isHiddenWithWays(entity: OsmEntity, graph: Graph): FilterID | null {
     if (!this._hidden.size) return null;
     if (!entity.version) return null;
     if (this._forceVisible.has(entity.id)) return null;

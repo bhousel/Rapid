@@ -930,7 +930,7 @@ export class PixiLayerOsm extends AbstractPixiLayer {
    * Adds the vertices related to what's selected, hovered or being drawn to the data of a pass.
    * These are drawn whatever kind of vertex they are, and the pass left out the ones that only
    * shape their way. Like everything else in a pass, they have to be in the frame's cull box,
-   * and not hidden.
+   * and not hidden (see `_isHiddenVertex`).
    * @param frame - The frame being rendered
    * @param data - The data of the pass, sorted by type
    * @param related - Collections of related OSM IDs
@@ -938,7 +938,6 @@ export class PixiLayerOsm extends AbstractPixiLayer {
   protected _addRelatedVertices(frame: RenderFrame, data: OsmData, related: RelatedIDs): void {
     const context = this.context;
     const editor = context.systems.editor!;
-    const filters = context.systems.filters!;
     const graph = editor.staging.graph;
 
     for (const relatedIDs of [related.descendantIDs, related.siblingIDs]) {
@@ -951,11 +950,32 @@ export class PixiLayerOsm extends AbstractPixiLayer {
         const node = entity as OsmNode;
         if (node.geometry(graph) !== 'vertex') continue;
         if (!graph.geometry(node).world?.extent?.intersects(frame.cullBox)) continue;
-        if (filters.isHidden(node, graph, 'vertex')) continue;
+        if (this._isHiddenVertex(node, related)) continue;
 
         data.vertices.set(entityID, node);
       }
     }
+  }
+
+
+  /**
+   * Whether the filters hide a vertex. One that a filter of the user's own hides, by its tags, is
+   * still shown while its line is selected, hovered or being drawn, as an untagged one is: without
+   * it, the line would seem to have no node there.
+   * @param node - The vertex
+   * @param related - Collections of related OSM IDs
+   * @return `true` if it's hidden
+   */
+  protected _isHiddenVertex(node: OsmNode, related: RelatedIDs): boolean {
+    const context = this.context;
+    const editor = context.systems.editor!;
+    const filters = context.systems.filters!;
+    const graph = editor.staging.graph;
+
+    if (!filters.isHidden(node, graph, 'vertex')) return false;
+
+    const isRelated = related.descendantIDs.has(node.id) || related.siblingIDs.has(node.id);
+    return !isRelated || !!filters.isHiddenWithWays(node, graph);
   }
 
 
@@ -1035,6 +1055,7 @@ export class PixiLayerOsm extends AbstractPixiLayer {
 
     // Sorts data as a pass does, leaving out what a pass wouldn't have gathered: what's outside
     // the cull box, or hidden. (Some of it isn't entities: midpoints, and other layers' data.)
+    // The hidden vertices are left out below: that depends on what's related.
     const sort = (dataIDs: Iterable<DataID>): OsmData => {
       const sorted: OsmData = {
         polygons: new Map<EntityID, OsmWay | OsmRelation>(),
@@ -1049,7 +1070,7 @@ export class PixiLayerOsm extends AbstractPixiLayer {
         const extent = graph.geometry(entity).world?.extent;
         if (!extent?.intersects(frame.cullBox)) continue;
         const geom = entity.geometry(graph) as GeometryType;
-        if (filters.isHidden(entity, graph, geom)) continue;
+        if (geom !== 'vertex' && filters.isHidden(entity, graph, geom)) continue;
 
         if (geom === 'point') {
           sorted.points.set(entity.id, entity as OsmNode);
@@ -1111,6 +1132,11 @@ export class PixiLayerOsm extends AbstractPixiLayer {
       }
     }
 
+    for (const [nodeID, node] of data.vertices) {
+      if (this._isHiddenVertex(node, related)) {
+        data.vertices.delete(nodeID);
+      }
+    }
     if (data.vertices.size)  this.renderVertices(frame, viewport, data, related);
 
     if (urgent) {

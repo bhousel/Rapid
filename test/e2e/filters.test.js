@@ -1,4 +1,4 @@
-import { expect, startRapid, test, TEST_MAP, waitForIdle, waitForOsmData } from './fixtures.js';
+import { expect, locToPage, startRapid, test, TEST_MAP, waitForIdle, waitForOsmData } from './fixtures.js';
 
 
 // The buildings that the OSM layer shows
@@ -110,6 +110,71 @@ test('a user writes a filter in the Formula Editor, changes it, and deletes it',
   await page.getByRole('button', { name: 'Yes, delete it' }).click();
   await expect($editor).toHaveCount(0);
   await expect($item).toHaveCount(0);
+  await waitForIdle(page);
+  expect(consoleErrors).toEqual([]);
+});
+
+
+test('a vertex that a custom filter hides is shown while its line is hovered, and a filter can show vertices alone', async ({ page, consoleErrors }) => {
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+  await waitForIdle(page);
+
+  // Tag a node along a road (as if it was downloaded that way), away from the road's ends
+  const road = await page.evaluate(async () => {
+    const editor = rapidContext.systems.editor;
+    const way = editor.intersects().find(entity => entity.type === 'way' && entity.tags.name === 'East Bennett Street');
+    const graph = editor.staging.graph;
+    const nodeID = way.nodes.slice(1, -1).find(id => graph.parentWays(graph.entity(id)).length === 1) ?? way.nodes[1];
+    const node = graph.entity(nodeID);
+    editor.perform(Rapid.actionChangeTags(nodeID, { ...node.tags, highway: 'crossing' }));
+    editor.commit({ annotation: 'test', selectedIDs: [] });
+    const [a, b] = way.nodes.slice(0, 2).map(id => graph.entity(id).loc);
+    return { id: way.id, nodeID: nodeID, loc: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+  });
+  await waitForIdle(page);
+
+  const isShown = id => page.evaluate(dataID => {
+    const layer = rapidContext.systems.gfx.scene.layers.get('osm');
+    return [...layer.features.values()].some(feature => feature.visible && feature.data?.id === dataID);
+  }, id);
+  const hovered = () => page.evaluate(() => [...rapidContext.systems.gfx.scene.getDataWithClass('hover')]);
+  expect(await isShown(road.nodeID)).toBe(true);
+
+  // Off, it hides the crossing, and not its road
+  await page.evaluate(() => rapidContext.systems.filters.saveCustomFilterAsync({
+    id: 'custom-crossings', formula: 'geometry == "vertex" && tags.highway == "crossing"', enabled: false
+  }));
+  await expect.poll(() => isShown(road.nodeID)).toBe(false);
+  expect(await isShown(road.id)).toBe(true);
+
+  // Hovering the road shows it, and it's hidden again after that, with or without a pass
+  const point = await locToPage(page, road.loc);
+  await page.mouse.move(point.x - 40, point.y - 40);
+  await page.mouse.move(point.x, point.y, { steps: 5 });
+  await expect.poll(hovered).toEqual([road.id]);
+  await expect.poll(() => isShown(road.nodeID)).toBe(true);
+  await page.evaluate(() => rapidContext.systems.gfx.immediateRedraw());
+  await waitForIdle(page);
+  expect(await isShown(road.nodeID)).toBe(true);
+  await page.mouse.move(point.x - 40, point.y - 40, { steps: 5 });
+  await expect.poll(hovered).not.toContain(road.id);
+  await expect.poll(() => isShown(road.nodeID)).toBe(false);
+
+  // So does selecting it
+  await page.evaluate(id => { rapidContext.enter('select', { selection: [id] }); }, road.id);
+  await expect.poll(() => isShown(road.nodeID)).toBe(true);
+  await page.evaluate(() => { rapidContext.enter('browse'); });
+  await expect.poll(() => isShown(road.nodeID)).toBe(false);
+
+  // On, with everything else off, it shows the crossing without its road
+  await page.evaluate(() => {
+    const filters = rapidContext.systems.filters;
+    filters.disableAll();
+    filters.enable('custom-crossings');
+  });
+  await expect.poll(() => isShown(road.id)).toBe(false);
+  await expect.poll(() => isShown(road.nodeID)).toBe(true);
   await waitForIdle(page);
   expect(consoleErrors).toEqual([]);
 });

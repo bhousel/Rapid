@@ -157,7 +157,10 @@ describe('UiSectionMapFilters', () => {
       assert.deepEqual(tagKeys(), ['natural', 'ref:id']);
       click(editor().select('.transform-sample-next'));
       assert.deepEqual(tagKeys(), ['highway']);
-      assert.strictEqual(editor().select('.rule-name-head.plain .rule-name-summary').text(), '"line"', 'not the crossing, a vertex');
+      assert.strictEqual(editor().select('.rule-name-head.plain .rule-name-summary').text(), '"vertex"', 'the crossing');
+      click(editor().select('.transform-sample-next'));
+      assert.deepEqual(tagKeys(), ['highway']);
+      assert.strictEqual(editor().select('.rule-name-head.plain .rule-name-summary').text(), '"line"');
       click(editor().select('.transform-sample-next'));
       assert.deepEqual(tagKeys(), ['amenity'], 'round to the first');
     });
@@ -195,7 +198,7 @@ describe('UiSectionMapFilters', () => {
       const counter = section.FilterEditor._counter(section.FilterEditor._parse('geometry == "point" && tags.amenity != null'));
       assert.strictEqual(counter.kind, 'filter');
       const results = Array.from({ length: counter.total }, (_, i) => counter.test(i));
-      assert.deepEqual(results, ['miss', 'hit', 'miss', 'miss'], 'untagged points count too, vertices don\'t');
+      assert.deepEqual(results, ['miss', 'hit', 'miss', 'miss', 'miss'], 'untagged points count too, untagged vertices don\'t');
     });
 
     it('says when the formula fails, or gives something other than true or false', () => {

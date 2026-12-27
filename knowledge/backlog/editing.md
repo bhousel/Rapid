@@ -59,9 +59,8 @@ Discussed Dec 8 2026. Two operations, Simplify first:
   forest (r9152605, traced tree by tree) shows how far the data can go.
 
 ## Custom filters, written as formulas
-- Active on `cel_filters` (`current.md`). For later: formulas that see tagged vertices (crossings, kerbs),
-  and whether the 16 filters should also hide everything they match (`design/filter-system.md` section 7,
-  "Decided").
+- Active on `cel_filters` (`current.md`). For later: whether the 16 filters should also hide everything
+  they match (`design/filter-system.md` section 7, "Decided").
 
 ## MapRoulette authentication
 - Rapid read the user's MapRoulette API key from the `maproulette_apikey_v2` OSM user preference.

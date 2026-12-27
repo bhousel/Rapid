@@ -1250,11 +1250,87 @@ describe('FilterSystem', () => {
       const preset = { tags: { natural: 'tree' }, setTags: () => ({ natural: 'tree' }) };
       await filters.saveCustomFilterAsync({ ...TREES, enabled: false });
       assert.strictEqual(filters.isHiddenPreset(preset, 'point'), 'custom-trees');
-      assert.isNull(filters.isHiddenPreset(preset, 'vertex'), 'a vertex follows its ways');
+      assert.strictEqual(filters.isHiddenPreset(preset, 'vertex'), 'custom-trees');
 
       filters.enable('custom-trees');
       filters.disable('points');
       assert.isNull(filters.isHiddenPreset(preset, 'point'));
+
+      const plainVertex = { tags: {}, setTags: () => ({}) };
+      await filters.saveCustomFilterAsync({ id: 'custom-all', formula: 'true', enabled: false });
+      assert.strictEqual(filters.isHiddenPreset(preset, 'vertex'), 'custom-all');
+      assert.isNull(filters.isHiddenPreset(plainVertex, 'vertex'), 'a vertex with no tags isn\'t tried');
+    });
+
+
+    describe('tagged vertices', () => {
+      const CROSSINGS = { id: 'custom-crossings', name: 'Crossings', formula: 'geometry == "vertex" && tags.highway == "crossing"' };
+      let crossing, plain, sourced, fresh, road, graph;
+
+      beforeEach(() => {
+        crossing = new Rapid.OsmNode(ctx, { id: 'crossing', loc: [0, 0], version: 1, tags: { highway: 'crossing' } });
+        plain = new Rapid.OsmNode(ctx, { id: 'plain', loc: [1, 0], version: 1 });
+        sourced = new Rapid.OsmNode(ctx, { id: 'sourced', loc: [2, 0], version: 1, tags: { source: 'survey' } });
+        fresh = new Rapid.OsmNode(ctx, { id: 'fresh', loc: [3, 0], tags: { highway: 'crossing' } });   // (no version)
+        road = new Rapid.OsmWay(ctx, {
+          id: 'road', nodes: ['crossing', 'plain', 'sourced', 'fresh'], version: 1, tags: { highway: 'residential' }
+        });
+        graph = new Rapid.Graph(ctx, [crossing, plain, sourced, fresh, road]);
+      });
+
+      const hidden = node => filters.isHidden(node, graph, 'vertex');
+
+      it('are hidden by a custom filter that\'s off, though their way is shown', async () => {
+        await filters.saveCustomFilterAsync(CROSSINGS);
+        assert.isNull(hidden(crossing));
+
+        filters.disable('custom-crossings');
+        assert.strictEqual(hidden(crossing), 'custom-crossings');
+        assert.isNull(hidden(plain));
+        assert.isNull(hidden(fresh), 'the user just made it');
+        assert.isNull(filters.isHidden(road, graph, 'line'));
+        assert.isNull(filters.isHiddenWithWays(crossing, graph), 'its way is shown');
+        assert.isFalse(filters.hasHiddenConnections(road, graph), 'the way can be edited');
+        assert.isFalse(filters.hasHiddenConnections(crossing, graph));
+
+        filters.forceVisible(['crossing']);
+        assert.isNull(hidden(crossing));
+      });
+
+      it('are shown by a custom filter that\'s on, though their way is hidden', async () => {
+        await filters.saveCustomFilterAsync(CROSSINGS);
+        filters.disableAll();
+        filters.enable('custom-crossings');
+        assert.isNull(hidden(crossing));
+        assert.strictEqual(hidden(plain), 'traffic_roads');
+        assert.strictEqual(filters.isHiddenWithWays(crossing, graph), 'traffic_roads');
+        assert.isTrue(filters.hasHiddenConnections(crossing, graph), 'it can\'t be dragged');
+
+        // ..unless another one that's off hides it
+        await filters.saveCustomFilterAsync({ id: 'custom-nodes', formula: 'geometry == "vertex"', enabled: false });
+        assert.strictEqual(hidden(crossing), 'custom-nodes');
+      });
+
+      it('follow their ways when no custom filter matches them', async () => {
+        await filters.saveCustomFilterAsync({ ...CROSSINGS, formula: 'tags.barrier == "kerb"', enabled: false });
+        assert.isNull(hidden(crossing));
+        filters.disable('traffic_roads');
+        assert.strictEqual(hidden(crossing), 'traffic_roads');
+      });
+
+      it('aren\'t matched by the built-in filters, and untagged ones aren\'t by any', async () => {
+        await filters.saveCustomFilterAsync({ id: 'custom-all', formula: 'true', enabled: false });
+        assert.deepEqual([...filters.getMatches(crossing, graph, 'vertex')], ['custom-all']);
+        assert.deepEqual([...filters.getMatches(plain, graph, 'vertex')], []);
+        assert.deepEqual([...filters.getMatches(sourced, graph, 'vertex')], [], 'nothing interesting');
+      });
+
+      it('are counted under the filter that hides them', async () => {
+        await filters.saveCustomFilterAsync({ ...CROSSINGS, enabled: false });
+        const shown = filters.filterScene([crossing, plain, sourced, fresh, road], graph);
+        assert.deepEqual(shown.map(entity => entity.id), ['plain', 'sourced', 'fresh', 'road']);
+        assert.strictEqual(filters.getStats()['custom-crossings'].count, 1);
+      });
     });
 
     it('counts what it hides', async () => {
@@ -1295,12 +1371,15 @@ describe('FilterSystem', () => {
       assert.strictEqual(filters.getCustomFilter(filterID).name, '');
     });
 
-    it('is tried on what any filter is: not a vertex, nor a relation that isn\'t a boundary', () => {
+    it('isn\'t tried on a vertex with no tags, nor a relation that isn\'t a boundary', () => {
       const node = new Rapid.OsmNode(context, { id: 'n1', loc: [0, 0], tags: { highway: 'crossing' } });
+      const plain = new Rapid.OsmNode(context, { id: 'n2', loc: [0, 0], tags: {} });
       const route = new Rapid.OsmRelation(context, { id: 'r1', tags: { type: 'route' } });
       const boundary = new Rapid.OsmRelation(context, { id: 'r2', tags: { type: 'boundary' } });
       assert.isTrue(filters.canMatch(node, 'point'));
-      assert.isFalse(filters.canMatch(node, 'vertex'));
+      assert.isTrue(filters.canMatch(node, 'vertex'));
+      assert.isTrue(filters.canMatch(plain, 'point'));
+      assert.isFalse(filters.canMatch(plain, 'vertex'));
       assert.isFalse(filters.canMatch(route, 'relation'));
       assert.isTrue(filters.canMatch(boundary, 'relation'));
     });

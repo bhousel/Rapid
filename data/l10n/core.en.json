@@ -1918,9 +1918,9 @@
           },
           "formula_filter": {
             "title": "Formula",
-            "description": "A filter's formula says which features belong to it: a formula that gives `true` or `false`. While the filter is off, every feature it matches is hidden, whichever other filters are on. If it fails for a feature, or gives anything else, the feature doesn't match. Vertices (the points along a line or an area) aren't tested: they're hidden with their lines and areas.",
+            "description": "A filter's formula says which features belong to it: a formula that gives `true` or `false`. While the filter is off, every feature it matches is hidden, whichever other filters are on. If it fails for a feature, or gives anything else, the feature doesn't match. Vertices (the points along a line or an area) are tested too, if they have tags. One that no filter matches is hidden with its lines and areas.",
             "signatures": "`condition -> bool`",
-            "examples": "`tags.natural == \"tree\"`\n`geometry == \"point\" && tags.amenity in [\"bench\", \"waste_basket\"]`\n`tags.highway in lists.path_highway_values && tags.surface == null`"
+            "examples": "`tags.natural == \"tree\"`\n`geometry == \"point\" && tags.amenity in [\"bench\", \"waste_basket\"]`\n`geometry == \"vertex\" && tags.highway == \"crossing\"`\n`tags.highway in lists.path_highway_values && tags.surface == null`"
           },
           "source": {
             "title": "`source`",
@@ -1942,9 +1942,9 @@
           },
           "geometry": {
             "title": "`geometry`",
-            "description": "The feature's geometry, as text: `\"point\"`, `\"line\"` or `\"area\"`. (A boundary relation is `\"relation\"`, and a multipolygon is `\"area\"`.)",
+            "description": "The feature's geometry, as text: `\"point\"`, `\"vertex\"` (a point along a line or an area), `\"line\"` or `\"area\"`. (A boundary relation is `\"relation\"`, and a multipolygon is `\"area\"`.)",
             "signatures": "`geometry -> string`",
-            "examples": "`geometry == \"area\"`\n`geometry in [\"line\", \"area\"]`"
+            "examples": "`geometry == \"area\"`\n`geometry in [\"point\", \"vertex\"]`"
           },
           "pastFuture": {
             "title": "`pastFuture()`",

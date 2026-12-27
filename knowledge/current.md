@@ -16,8 +16,9 @@ Merged Dec 24 (PR #21; summary in `completed.md`). Designs: [`design/vector-tile
 ## Active: custom filters, written as formulas (`cel_filters`)
 Users write their own map filters in the Formula Editor. Design, what's decided, and the four
 steps: [`design/filter-system.md`](../design/filter-system.md) section 7. Steps 1 to 3 are built (Dec 27:
-`Expression`, `FilterSystem` and its `filters` store, then the UI). Step 4, the 16 as formulas, is
-optional. Not measured in a dense city since it was built.
+`Expression`, `FilterSystem` and its `filters` store, then the UI), and formulas see tagged
+vertices. Next is step 4, the 16 as formulas (Bryan, Dec 27: they'll need to ask for the `geometry`, since a
+formula matches vertices too), and measuring in a dense city.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers. The version is 3.0.0-pre.5

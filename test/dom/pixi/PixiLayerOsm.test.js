@@ -1172,7 +1172,7 @@ describe('PixiLayerOsm', () => {
   // A hover or a selection changes the classes of a little data. The layer draws that data's
   // features again on a frame where it keeps the rest, in place of a pass over everything.
   describe('data whose classes changed', () => {
-    let layer, frame, entities, classes, hidden, interesting, calls, selected, tile;
+    let layer, frame, entities, classes, hidden, hiddenByTags, interesting, calls, selected, tile;
 
     const viewport = { transform: { zoom: 17 } };
     const BOX = new Rapid.Extent([0, 0], [100, 100]);
@@ -1211,7 +1211,8 @@ describe('PixiLayerOsm', () => {
       const context = new Rapid.MockContext();
       entities = new Map();
       classes = { hover: [], select: [], drawing: [] };
-      hidden = new Set();
+      hidden = new Set();         // with its ways, if it's a vertex
+      hiddenByTags = new Set();   // by a custom filter
       interesting = new Set();
       calls = [];
       selected = { label: 'selected' };
@@ -1223,7 +1224,10 @@ describe('PixiLayerOsm', () => {
         parentWays: () => []
       };
       context.systems.editor = { staging: { graph: graph }, on: () => {} };
-      context.systems.filters = { isHidden: entity => (hidden.has(entity.id) ? 'hidden' : null) };
+      context.systems.filters = {
+        isHidden: entity => ((hidden.has(entity.id) || hiddenByTags.has(entity.id)) ? 'hidden' : null),
+        isHiddenWithWays: entity => (hidden.has(entity.id) ? 'hidden' : null)
+      };
       context.mode = { id: 'browse' };
 
       const scene = {
@@ -1321,6 +1325,26 @@ describe('PixiLayerOsm', () => {
         assert.isFalse(feature.visible);
         assert.isFalse(feature.destroyed);   // a pass decides when to let go of these
       }
+    });
+
+    it('draws a vertex that a filter hides by its tags while it is related to what is hovered', () => {
+      interesting.add('n1');
+      hiddenByTags.add('n1');
+      const crossing = addFeature('n1', selected);
+      layer.classChanged('w1');
+
+      classes.hover = ['w1'];
+      layer.continueWaiting(frame, viewport);
+      assert.include(calls, 'vertices n1');
+      assert.isFalse(crossing.destroyed);
+
+      // The hover moves on
+      calls.length = 0;
+      classes.hover = [];
+      layer.classChanged('w1');
+      layer.continueWaiting(frame, viewport);
+      assert.notInclude(calls, 'vertices n1');
+      assert.isTrue(crossing.destroyed);
     });
 
     it('does nothing on a frame where no class changed', () => {
@@ -1527,7 +1551,14 @@ describe('PixiLayerOsm', () => {
         assert.includeMembers(calls, ['vertices n1 (not urgent)', 'vertices n2 (not urgent)']);
       });
 
-      it('..but not the ones a filter hides, or outside the cull box', () => {
+      it('..and the ones that a filter hides by their tags', () => {
+        classes.hover = ['w1'];
+        hiddenByTags.add('n1');
+        layer.render(frame, viewport);
+        assert.include(calls, 'vertices n1 (not urgent)');
+      });
+
+      it('..but not the ones a filter hides with their ways, or outside the cull box', () => {
         classes.hover = ['w1'];
         hidden.add('n1');
         addVertex('n2', 'shape', OUTSIDE);
