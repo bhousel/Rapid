@@ -15,8 +15,8 @@ export interface FilterFormulaValues {
 interface FormulaPart {
   /** The part, parsed by itself */
   expr: Expression;
-  /** Whether it holds for a feature that has none of the tags it names, by geometry, or `null` if it reads the tags as a whole */
-  untagged: Map<GeometryType, boolean> | null;
+  /** Whether it holds for a feature that has none of the tags it names, or `null` if it reads the tags as a whole */
+  untagged: boolean | null;
 }
 
 
@@ -28,14 +28,17 @@ interface FormulaPart {
  * Most features have none of the tags that a filter names, so each part of the formula that must hold
  * has a gate: for a feature with none of the tags that the part names, the part gives what it gives
  * for a feature with no tags at all, which is worked out once for each geometry. A part that reads
- * the tags as a whole (`pastFuture(tags)`, `tags.exists(…)`) is always evaluated.
+ * the tags as a whole (`pastFuture(tags)`, `tags.exists(…)`) is always evaluated, and one that doesn't
+ * read them (`geometry == "area"`) never again.
  */
 export class FilterFormula {
   /** The whole formula, parsed */
   public readonly expression: Expression;
 
   /** Its parts, which must all hold (none if it couldn't be parsed) */
-  protected _parts: FormulaPart[];
+  protected _exprs: Expression[];
+  /** The parts to check for a feature of each geometry, or `null` if it can't match one (see `_partsFor`) */
+  protected _parts: Map<GeometryType, FormulaPart[] | null>;
 
 
   /**
@@ -45,17 +48,15 @@ export class FilterFormula {
   public constructor(text: string, environment: ExpressionEnvironment) {
     const options: ExpressionOptions = { environment: environment, maps: ['tags'], plainValues: ['geometry'] };
     this.expression = new Expression(text, options);
-    this._parts = [];
+    this._exprs = [];
+    this._parts = new Map<GeometryType, FormulaPart[] | null>();
     if (this.expression.error) return;
 
     let exprs = this.expression.conjuncts().map(part => new Expression(part.text, options));
     if (exprs.some(expr => expr.error)) {
       exprs = [this.expression];
     }
-    this._parts = exprs.map(expr => ({
-      expr: expr,
-      untagged: expr.wholeMaps.has('tags') ? null : new Map<GeometryType, boolean>()
-    }));
+    this._exprs = exprs;
   }
 
 
@@ -76,21 +77,47 @@ export class FilterFormula {
    * @return `true` if the formula gives `true`
    */
   public matches(values: FilterFormulaValues): boolean {
-    if (!this._parts.length) return false;
+    let parts = this._parts.get(values.geometry);
+    if (parts === undefined) {
+      parts = this._partsFor(values.geometry);
+      this._parts.set(values.geometry, parts);
+    }
+    if (!parts) return false;
 
-    for (const part of this._parts) {
-      if (part.untagged && !part.expr.reads.tags.some(key => Object.hasOwn(values.tags, key))) {
-        let holds = part.untagged.get(values.geometry);
-        if (holds === undefined) {
-          holds = this._holds(part.expr, { tags: {}, geometry: values.geometry });
-          part.untagged.set(values.geometry, holds);
-        }
-        if (!holds) return false;
+    for (const part of parts) {
+      if (part.untagged !== null && !part.expr.reads.tags.some(key => Object.hasOwn(values.tags, key))) {
+        if (!part.untagged) return false;
       } else if (!this._holds(part.expr, values)) {
         return false;
       }
     }
     return true;
+  }
+
+
+  /**
+   * Works out the parts of the formula to check for a feature of a geometry. A part that doesn't read
+   * the tags is the same for every such feature: it's left out if it holds, and if it doesn't, none match.
+   * @param  geometry - The geometry
+   * @return The parts, in order, or `null` if the formula matches no feature of that geometry
+   */
+  protected _partsFor(geometry: GeometryType): FormulaPart[] | null {
+    if (!this._exprs.length) return null;
+
+    const parts: FormulaPart[] = [];
+    for (const expr of this._exprs) {
+      if (expr.wholeMaps.has('tags')) {
+        parts.push({ expr: expr, untagged: null });
+        continue;
+      }
+      const untagged = this._holds(expr, { tags: {}, geometry: geometry });
+      if (expr.reads.tags.length) {
+        parts.push({ expr: expr, untagged: untagged });
+      } else if (!untagged) {
+        return null;
+      }
+    }
+    return parts;
   }
 
 

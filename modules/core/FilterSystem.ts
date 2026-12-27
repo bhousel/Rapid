@@ -12,8 +12,13 @@ import type { Graph } from '../lib/Graph.ts';
 import type { OsmEntity, OsmRelation, OsmTags, OsmWay } from '../data/index.ts';
 
 
-/** Filter match function signature */
-type FilterMatchFn = (tags: OsmTags, geometry?: GeometryType) => boolean;
+// Rapid's own filters, in the order they're listed. What each matches is in the schema (the `filters`
+// in `osm_rulesets.json5`), and what it's called is in `core.yaml`.
+// 'others' comes last, so that `getMatches` can skip it if something else matched.
+const OWN_FILTER_IDS: FilterID[] = [
+  'points', 'traffic_roads', 'service_roads', 'paths', 'buildings', 'building_parts', 'indoor', 'landuse',
+  'boundaries', 'water', 'rail', 'pistes', 'aerialways', 'power', 'past_future', 'others'
+];
 
 /** Single filter stat */
 interface FilterStat {
@@ -65,11 +70,11 @@ export interface FilterRecord extends CustomFilterProps {
 }
 
 /**
- * A filter with a match function, enabled state, and count.
+ * A filter with a formula, enabled state, and count.
  */
 class Filter {
-  /** The match function that tests tags and geometry */
-  public match: FilterMatchFn;
+  /** What it matches: what its formula gives `true` for */
+  public formula: FilterFormula;
   /** true = shown, false = hidden */
   public enabled: boolean;
   /** Number of objects currently filtered */
@@ -81,10 +86,11 @@ class Filter {
   public hidesAll: boolean;
 
   /**
-   * @param  fn  The match function for this Filter
+   * @param formula - Its formula, in CEL (an empty one matches nothing)
+   * @param environment - The environment to parse its formula in
    */
-  public constructor(fn: FilterMatchFn) {
-    this.match = fn;
+  public constructor(formula: string, environment: ExpressionEnvironment) {
+    this.formula = new FilterFormula(formula, environment);
     this.enabled = true;
     this.count = 0;
     this.hidesAll = false;
@@ -92,7 +98,7 @@ class Filter {
 }
 
 /**
- * A filter that the user wrote: it matches what its formula gives `true` for.
+ * A filter that the user wrote.
  */
 class CustomFilter extends Filter {
   /** The filter's ID */
@@ -101,8 +107,6 @@ class CustomFilter extends Filter {
   public name: string;
   /** What it's for, in the user's words */
   public description: string;
-  /** Its formula, parsed */
-  public formula: FilterFormula;
   /** When it was made (ms since epoch) */
   public createdAt: number;
 
@@ -111,11 +115,10 @@ class CustomFilter extends Filter {
    * @param environment - The environment to parse its formula in
    */
   public constructor(props: CustomFilterProps, environment: ExpressionEnvironment) {
-    super((tags, geometry) => this.formula.matches({ tags: { ...tags }, geometry: geometry! }));
+    super(props.formula, environment);
     this.id = props.id;
     this.name = props.name;
     this.description = props.description;
-    this.formula = new FilterFormula(props.formula, environment);
     this.createdAt = props.createdAt;
     this.enabled = props.enabled;
     this.hidesAll = true;
@@ -140,12 +143,13 @@ class CustomFilter extends Filter {
 
 /**
  * `FilterSystem` maintains matching and filtering rules.
- * Each `Filter` is basically a filter function that returns true if an entity matches.
+ * Each `Filter` is basically a formula that gives true if an entity matches (see `FilterFormula`).
  * The code in here is relatively "hot", as it gets run against every entity.
  * See `design/filter-system.md` for how it works, what it costs, and where it's heading.
  *
- * Beside its own filters are the ones that the user wrote, as formulas. They're kept in the
- * `DatabaseSystem` `filters` store, in this browser only, with whether each is enabled.
+ * The formulas of its own filters come from the schema (`filters` in `osm_rulesets.json5`). Beside
+ * them are the filters that the user wrote. Those are kept in the `DatabaseSystem` `filters` store,
+ * in this browser only, with whether each is enabled.
  *
  * Events available:
  * - `filterchange`   Fires whenever user changes the enabled/disabled filters, or a filter of their own
@@ -167,7 +171,7 @@ export class FilterSystem extends AbstractSystem {
   protected _hiddenVersion: number;
   /** The saved disabled filters, as this system last read or saved them (to tell a sync from its own save) */
   protected _knownSaved: string;
-  /** The environment that the user's formulas are parsed in, and the schema's lists it was made with */
+  /** The environment that the formulas are parsed in, and the schema's lists it was made with */
   protected _environment: { lists: Record<string, string[]>, environment: ExpressionEnvironment } | null;
 
 
@@ -196,23 +200,9 @@ export class FilterSystem extends AbstractSystem {
     this._schemaChanged = this._schemaChanged.bind(this);
     this._stagingChanged = this._stagingChanged.bind(this);
 
-    // hardcode the filters for now
-    this._filters.set('points',          new Filter(this._isPoint.bind(this)));
-    this._filters.set('traffic_roads',   new Filter(this._isTrafficRoad.bind(this)));
-    this._filters.set('service_roads',   new Filter(this._isServiceRoad.bind(this)));
-    this._filters.set('paths',           new Filter(this._isPath.bind(this)));
-    this._filters.set('buildings',       new Filter(this._isBuilding.bind(this)));
-    this._filters.set('building_parts',  new Filter(this._isBuildingPart.bind(this)));
-    this._filters.set('indoor',          new Filter(this._isIndoor.bind(this)));
-    this._filters.set('landuse',         new Filter(this._isLanduse.bind(this)));
-    this._filters.set('boundaries',      new Filter(this._isBoundary.bind(this)));
-    this._filters.set('water',           new Filter(this._isWater.bind(this)));
-    this._filters.set('rail',            new Filter(this._isRail.bind(this)));
-    this._filters.set('pistes',          new Filter(this._isPiste.bind(this)));
-    this._filters.set('aerialways',      new Filter(this._isAerialway.bind(this)));
-    this._filters.set('power',           new Filter(this._isPower.bind(this)));
-    this._filters.set('past_future',     new Filter(this._isPastFuture.bind(this)));
-    this._filters.set('others',          new Filter(this._isOther.bind(this)));
+    for (const filterID of OWN_FILTER_IDS) {
+      this._filters.set(filterID, new Filter('', this.environment));   // (see `_readFormulas`)
+    }
   }
 
 
@@ -246,6 +236,7 @@ export class FilterSystem extends AbstractSystem {
         editor.on('merge', this._merged);
         editor.on('stagingchange', this._stagingChanged);
         schema?.on('schemachange', this._schemaChanged);
+        this._readFormulas();
         return this._readCustomFiltersAsync();
       });
   }
@@ -302,7 +293,7 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * The environment that the user's formulas are parsed in: with the schema's lists, as `lists`, and
+   * The environment that the formulas are parsed in: with the schema's lists, as `lists`, and
    * `pastFuture()`. It's made again when the lists change. (There are no lookup tables: a formula
    * that names one matches nothing.)
    * @return The environment
@@ -620,17 +611,33 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * The schema changed (`SchemaSystem`'s `schemachange`), and with it the rulesets and lists that the
+   * The schema changed (`SchemaSystem`'s `schemachange`), and with it the formulas and lists that the
    * filters match by. (`MapSystem` draws the map again.)
    */
   protected _schemaChanged(): void {
+    this._readFormulas();
+    this._forgetMatches();
+  }
+
+
+  /**
+   * Parses the filters' formulas again, with the schema's lists as they are now: Rapid's own filters
+   * get theirs from the schema (without one, they match nothing), and the user's keep theirs.
+   */
+  protected _readFormulas(): void {
+    const context = this.context;
+    const schema = context.systems.schema;   // optional
+
     const environment = this.environment;
-    for (const filter of this._filters.values()) {
-      if (filter instanceof CustomFilter) {
-        filter.formula = new FilterFormula(filter.formula.expression.text, environment);
+    const formulas = schema?.getScope('osm').filters;
+    for (const [filterID, filter] of this._filters) {
+      const isCustom = (filter instanceof CustomFilter);
+      const text = isCustom ? filter.formula.expression.text : (formulas?.get(filterID)?.formula ?? '');
+      filter.formula = new FilterFormula(text, environment);
+      if (!isCustom && text && filter.formula.error) {
+        console.error(`Couldn't read the formula of the filter ${filterID}:  ${filter.formula.error}`);  // eslint-disable-line no-console
       }
     }
-    this._forgetMatches();
   }
 
 
@@ -641,7 +648,7 @@ export class FilterSystem extends AbstractSystem {
    * @return `false` if it matches no filter, whatever its tags
    */
   public canMatch(entity: OsmEntity, geometry: GeometryType): boolean {
-    // only the user's own filters are tried on a vertex, and only if it has tags that say something
+    // a vertex is only tried if it has tags that say something, and only the user's own filters match one
     // (otherwise it's hidden based on whatever filters its parent ways have matched)
     if (geometry === 'vertex') return entity.hasInterestingTags();
     // most relations don't have a geometry worth checking
@@ -670,8 +677,7 @@ export class FilterSystem extends AbstractSystem {
     // If this entity has parents, make sure the parents are matched first.
     // see iD#2548, iD#2887
     // (A vertex matches by its own tags only.)
-    const isVertex = (geometry === 'vertex');
-    const parents = isVertex ? [] : (cached.parents || this.getParents(entity, graph, geometry));
+    const parents = (geometry === 'vertex') ? [] : (cached.parents || this.getParents(entity, graph, geometry));
     if (parents.length) {
       for (const parent of parents) {
         const pmatches = this._cache.get(parent)?.matches;
@@ -681,17 +687,8 @@ export class FilterSystem extends AbstractSystem {
     }
 
     let matches = new Set<FilterID>();
-    let values: FilterFormulaValues | null = null;   // for the user's filters, which come after Rapid's
+    const values: FilterFormulaValues = { tags: { ...entity.tags }, geometry: geometry };
     for (const [filterID, filter] of this._filters) {
-      if (filter instanceof CustomFilter) {
-        values ??= { tags: { ...entity.tags }, geometry: geometry };
-        if (filter.formula.matches(values)) {
-          matches.add(filterID);
-        }
-        continue;
-      }
-      if (isVertex) continue;
-
       if (filterID === 'others') {     // 'others' matches last
         if (matches.size) continue;    // skip if we matched something better already
 
@@ -712,7 +709,7 @@ export class FilterSystem extends AbstractSystem {
         }
       }
 
-      if (filter.match(entity.tags, geometry)) {
+      if (filter.formula.matches(values)) {
         matches.add(filterID);
       }
     }
@@ -758,13 +755,14 @@ export class FilterSystem extends AbstractSystem {
     if (!preset.tags) return null;
 
     const tags = preset.setTags({}, geometry);
+    const values: FilterFormulaValues = { tags: { ...tags }, geometry: geometry };
 
     // The user's filters come first: one that's hidden hides it whatever else it matches, and one that's
     // shown shows it. (They aren't tried on a vertex with no tags, see `canMatch`.)
     let isShown = false;
     if (geometry !== 'vertex' || Object.keys(tags).length) {
       for (const [filterID, filter] of this._filters) {
-        if (!(filter instanceof CustomFilter) || !filter.match(tags, geometry)) continue;
+        if (!(filter instanceof CustomFilter) || !filter.formula.matches(values)) continue;
         if (this._hidden.has(filterID)) return filterID;
         isShown = true;
       }
@@ -773,7 +771,7 @@ export class FilterSystem extends AbstractSystem {
 
     for (const [filterID, filter] of this._filters) {
       if (filter instanceof CustomFilter) continue;
-      if (filter.match(tags, geometry)) {
+      if (filter.formula.matches(values)) {
         if (this._hidden.has(filterID)) {
           return filterID;
         }
@@ -1216,150 +1214,6 @@ export class FilterSystem extends AbstractSystem {
   }
 
 
-  // matchers
-
-  /**
-   * Matches point features.
-   * @param tags - The feature's OSM tags
-   * @param geometry - The feature's resolved geometry type
-   * @return  `true` if the feature is a point
-   */
-  protected _isPoint(tags: OsmTags, geometry?: GeometryType): boolean {
-    return geometry === 'point';
-  }
-
-  /**
-   * Matches major vehicular roads (the 'major_vehicular' ruleset).
-   * @param tags - The feature's OSM tags
-   * @return  `true` if the feature is a traffic road
-   */
-  protected _isTrafficRoad(tags: OsmTags): boolean {
-    const schema = this.context.systems.schema;
-    return !!schema?.getScope('osm')?.rulesets.get('major_vehicular')?.match(tags);
-  }
-
-  /**
-   * Matches minor/service roads (the 'minor_vehicular' ruleset).
-   * @param tags - The feature's OSM tags
-   * @return  `true` if the feature is a service road
-   */
-  protected _isServiceRoad(tags: OsmTags): boolean {
-    const schema = this.context.systems.schema;
-    return !!schema?.getScope('osm')?.rulesets.get('minor_vehicular')?.match(tags);
-  }
-
-  /**
-   * Matches paths and footways (the 'path_highway' ruleset).
-   * @param tags - The feature's OSM tags
-   * @return  `true` if the feature is a path
-   */
-  protected _isPath(tags: OsmTags): boolean {
-    const schema = this.context.systems.schema;
-    return !!schema?.getScope('osm')?.rulesets.get('path_highway')?.match(tags);
-  }
-
-  /**
-   * Matches buildings (the 'filter_building' ruleset), excluding past/future lifecycle features.
-   * @param tags - The feature's OSM tags
-   * @return  `true` if the feature is a building
-   */
-  protected _isBuilding(tags: OsmTags): boolean {
-    const schema = this.context.systems.schema;
-    return !!schema?.getScope('osm')?.rulesets.get('filter_building')?.match(tags) && !this._isPastFuture(tags);
-  }
-
-  /**
-   * Matches building parts (the 'filter_building_part' ruleset).
-   * @param tags - The feature's OSM tags
-   * @return  `true` if the feature is a building part
-   */
-  protected _isBuildingPart(tags: OsmTags): boolean {
-    const schema = this.context.systems.schema;
-    return !!schema?.getScope('osm')?.rulesets.get('filter_building_part')?.match(tags);
-  }
-
-  /**
-   * Matches indoor features (the 'filter_indoor' ruleset).
-   * @param tags - The feature's OSM tags
-   * @return  `true` if the feature is an indoor feature
-   */
-  protected _isIndoor(tags: OsmTags): boolean {
-    const schema = this.context.systems.schema;
-    return !!schema?.getScope('osm')?.rulesets.get('filter_indoor')?.match(tags);
-  }
-
-  /**
-   * Matches landuse areas (the 'filter_landuse' ruleset), excluding past/future lifecycle features.
-   * @param tags - The feature's OSM tags
-   * @param geometry - The feature's resolved geometry type
-   * @return  `true` if the feature is a landuse area
-   */
-  protected _isLanduse(tags: OsmTags, geometry?: GeometryType): boolean {
-    if (geometry !== 'area') return false;
-    const schema = this.context.systems.schema;
-    return !!schema?.getScope('osm')?.rulesets.get('filter_landuse')?.match(tags) && !this._isPastFuture(tags);
-  }
-
-  /**
-   * Matches boundaries (the 'filter_boundary' ruleset).
-   * @param tags - The feature's OSM tags
-   * @return  `true` if the feature is a boundary
-   */
-  protected _isBoundary(tags: OsmTags): boolean {
-    const schema = this.context.systems.schema;
-    return !!schema?.getScope('osm')?.rulesets.get('filter_boundary')?.match(tags);
-  }
-
-  /**
-   * Matches water features (the 'filter_water' ruleset), excluding past/future lifecycle features.
-   * @param tags - The feature's OSM tags
-   * @return  `true` if the feature is a water feature
-   */
-  protected _isWater(tags: OsmTags): boolean {
-    const schema = this.context.systems.schema;
-    return !!schema?.getScope('osm')?.rulesets.get('filter_water')?.match(tags) && !this._isPastFuture(tags);
-  }
-
-  /**
-   * Matches railways (the 'filter_rail' ruleset), excluding past/future lifecycle features.
-   * @param tags - The feature's OSM tags
-   * @return  `true` if the feature is a railway
-   */
-  protected _isRail(tags: OsmTags): boolean {
-    const schema = this.context.systems.schema;
-    return !!schema?.getScope('osm')?.rulesets.get('filter_rail')?.match(tags) && !this._isPastFuture(tags);
-  }
-
-  /**
-   * Matches ski pistes (the 'filter_piste' ruleset).
-   * @param tags - The feature's OSM tags
-   * @return  `true` if the feature is a piste
-   */
-  protected _isPiste(tags: OsmTags): boolean {
-    const schema = this.context.systems.schema;
-    return !!schema?.getScope('osm')?.rulesets.get('filter_piste')?.match(tags);
-  }
-
-  /**
-   * Matches aerialways (the 'filter_aerialway' ruleset).
-   * @param tags - The feature's OSM tags
-   * @return  `true` if the feature is an aerialway
-   */
-  protected _isAerialway(tags: OsmTags): boolean {
-    const schema = this.context.systems.schema;
-    return !!schema?.getScope('osm')?.rulesets.get('filter_aerialway')?.match(tags);
-  }
-
-  /**
-   * Matches power infrastructure (the 'filter_power' ruleset), excluding past/future lifecycle features.
-   * @param tags - The feature's OSM tags
-   * @return  `true` if the feature is a power feature
-   */
-  protected _isPower(tags: OsmTags): boolean {
-    const schema = this.context.systems.schema;
-    return !!schema?.getScope('osm')?.rulesets.get('filter_power')?.match(tags) && !this._isPastFuture(tags);
-  }
-
   // contains a past/future tag, but not in active use as a road/path/cycleway/etc..
   /**
    * Matches features with a lifecycle (past/future) prefix that are not in active use.
@@ -1387,18 +1241,5 @@ export class FilterSystem extends AbstractSystem {
     }
 
     return false;
-  }
-
-  // Lines or areas that don't match another feature filter.
-  // IMPORTANT: The 'others' feature must be the last one defined,
-  // so that code in getMatches can skip this test if someting else was matched.
-  /**
-   * Matches lines or areas that didn't match any other feature filter.
-   * @param tags - The feature's OSM tags
-   * @param geometry - The feature's resolved geometry type
-   * @return  `true` if the feature is an uncategorized line or area
-   */
-  protected _isOther(tags: OsmTags, geometry?: GeometryType): boolean {
-    return (geometry === 'line' || geometry === 'area');
   }
 }

@@ -636,6 +636,24 @@ describe('SchemaSystem', () => {
           assert.instanceOf(paved, Rapid.Ruleset);
         });
       });
+
+
+      describe('merge filters', () => {
+        const filters = () => Object.fromEntries(_schema.getScope('osm').filters);
+        let count = 0;
+        const merge = (props) => _schema.merge({ assetID: `filter-data-${++count}`, scopes: [{ scope: 'osm', filters: props }] });
+
+        it('adds, replaces and deletes filters', () => {
+          merge({ water: { formula: 'a' }, rail: { formula: 'b' }, road_major: { formula: 'c' }, road_minor: { formula: 'd' } });
+          assert.deepEqual(filters(), { water: { formula: 'a' }, rail: { formula: 'b' }, road_major: { formula: 'c' }, road_minor: { formula: 'd' } });
+
+          merge({ water: { formula: 'e' }, rail: null, 'road_*': null });
+          assert.deepEqual(filters(), { water: { formula: 'e' } });
+
+          merge({ water: null });
+          assert.deepEqual(filters(), {});
+        });
+      });
     });   // merge
 
 

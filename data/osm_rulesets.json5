@@ -229,119 +229,6 @@
         ]
       },
 
-      // ### FILTERS
-      // Rulesets used by FilterSystem to classify entities for the map filter UI.
-      // Each filter corresponds to a toggle in the features panel.
-      // Some filters also apply a _isPastFuture() check in FilterSystem code.
-
-      // Aerialway filter: aerial ways excluding generic 'yes' and 'station' values
-      filter_aerialway: {
-        include: [
-          { key: "aerialway", op: "exists" }
-        ],
-        exclude: [
-          { key: "aerialway", op: "in", value: ["yes", "station"] }
-        ]
-      },
-
-      // Boundary filter: administrative boundaries, excluding features with
-      // more specific classifications (highways, waterways, railways, etc.)
-      filter_boundary: {
-        include: [
-          { key: "boundary", op: "exists" }
-        ],
-        exclude: [
-          { key: "highway", op: "in", value: "var(major_highway_values, minor_highway_values, path_highway_values)" },
-          { key: "waterway", op: "exists" },
-          { key: "railway", op: "exists" },
-          { key: "landuse", op: "exists" },
-          { key: "natural", op: "exists" },
-          { key: "building", op: "exists" },
-          { key: "power", op: "exists" }
-        ]
-      },
-
-      // Building filter: building with actual value (not 'no'), or parking structures
-      filter_building: {
-        include: [
-          { key: "building", value: "*" },
-          { key: "parking", op: "in", value: ["multi-storey", "sheds", "carports", "garage_boxes"] }
-        ]
-      },
-
-      // Building part filter
-      filter_building_part: {
-        include: [
-          { key: "building:part", op: "exists" }
-        ]
-      },
-
-      // Indoor filter
-      filter_indoor: {
-        include: [
-          { key: "indoor", op: "exists" }
-        ]
-      },
-
-      // Landuse features: areas with amenity, landuse, leisure, or natural tags.
-      // See also iD#11153, iD#11184
-      filter_landuse: {
-        include: [
-          { key: "amenity", op: "in", value: [
-            "bicycle_parking", "college", "grave_yard", "hospital", "marketplace",
-            "motorcycle_parking", "parking", "place_of_worship", "prison",
-            "school", "university"
-          ]},
-          { key: "landuse", op: "exists" },
-          { key: "leisure", op: "exists" },
-          { key: "natural", op: "exists" }
-        ],
-        exclude: [
-          { key: "building", op: "exists" },
-          { key: "building:part", op: "exists" },
-          { key: "indoor", op: "exists" },
-          { key: "waterway", op: "exists" },
-          { key: "natural", op: "in", value: ["water", "coastline", "bay"] },
-          { key: "landuse", op: "in", value: ["pond", "basin", "reservoir", "salt_pond"] },
-          { key: "aerialway", op: "exists" }
-        ]
-      },
-
-      // Piste/ski filter
-      filter_piste: {
-        include: [
-          { key: "piste:type", op: "exists" }
-        ]
-      },
-
-      // Rail filter: railways and railway land use, excluding connected highways
-      filter_rail: {
-        include: [
-          { key: "railway", op: "exists" },
-          { key: "landuse", value: "railway" }
-        ],
-        exclude: [
-          { key: "highway", op: "in", value: "var(major_highway_values, minor_highway_values, path_highway_values)" }
-        ]
-      },
-
-      // Power infrastructure filter
-      filter_power: {
-        include: [
-          { key: "power", op: "exists" }
-        ]
-      },
-
-      // Water features: waterways, natural water bodies, water-related land use
-      filter_water: {
-        include: [
-          { key: "waterway", op: "exists" },
-          { key: "natural", op: "in", value: ["water", "coastline", "bay"] },
-          { key: "landuse", op: "in", value: ["pond", "basin", "reservoir", "salt_pond"] }
-        ]
-      },
-
-
       // ### AREA KEY EXCEPTIONS
       // These rulesets are exceptions to the normal areaKeys lookups that SchemaSystem
       // derives from the Presets. SchemaSystem.areaKeys() computes a keeplist/discardlist
@@ -418,6 +305,126 @@
         ]
       }
 
+    },
+
+
+    // "filters" are what each filter in the Filters pane matches (see `FilterSystem`): a formula in CEL
+    // that gives `true` for a feature that belongs to the filter, from its `tags` and its `geometry`.
+    // It's written as in the Formula Editor, where users write their own:
+    // - A tag that the feature doesn't have is `null`. `tag=no` mostly means that there's no such thing,
+    //   so "has a value" is `!(tags.power in [null, "no"])`.
+    // - `lists` has the lists in "variables", above. `pastFuture(tags)` is true for what's gone or not
+    //   there yet (`disused:railway=rail`, `highway=construction`).
+    // - None of them match a vertex: it's hidden with its ways.
+    // - What reads only a few tags goes first, and `pastFuture(tags)`, which looks at them all, last.
+    //   (The parts between the outer `&&`s are checked in order, and most of them can be skipped for a
+    //   feature that has none of the tags they name: see `FilterFormula`.)
+    // The names and tooltips are in `core.yaml`, under `filters`.
+    filters: {
+      points: {
+        formula: 'geometry == "point"'
+      },
+
+      traffic_roads: {
+        formula: 'geometry != "vertex" && tags.highway in lists.major_highway_values'
+      },
+
+      service_roads: {
+        formula: 'geometry != "vertex" && tags.highway in lists.minor_highway_values'
+      },
+
+      paths: {
+        formula: 'geometry != "vertex" && tags.highway in lists.path_highway_values'
+      },
+
+      // Buildings, and parking structures
+      buildings: {
+        formula: 'geometry != "vertex" \
+          && (!(tags.building in [null, "", "no"]) \
+            || tags.parking in ["multi-storey", "sheds", "carports", "garage_boxes"]) \
+          && !pastFuture(tags)'
+      },
+
+      building_parts: {
+        formula: 'geometry != "vertex" && !(tags["building:part"] in [null, "no"])'
+      },
+
+      indoor: {
+        formula: 'geometry != "vertex" && !(tags.indoor in [null, "no"])'
+      },
+
+      // Areas with amenity, landuse, leisure, or natural tags. See also iD#11153, iD#11184
+      landuse: {
+        formula: 'geometry == "area" \
+          && (!(tags.landuse in [null, "no"]) \
+            || !(tags.leisure in [null, "no"]) \
+            || !(tags.natural in [null, "no"]) \
+            || tags.amenity in ["bicycle_parking", "college", "grave_yard", "hospital", "marketplace", \
+              "motorcycle_parking", "parking", "place_of_worship", "prison", "school", "university"]) \
+          && tags.building in [null, "no"] \
+          && tags["building:part"] in [null, "no"] \
+          && tags.indoor in [null, "no"] \
+          && tags.waterway in [null, "no"] \
+          && tags.aerialway in [null, "no"] \
+          && !(tags.natural in ["water", "coastline", "bay"]) \
+          && !(tags.landuse in ["pond", "basin", "reservoir", "salt_pond"]) \
+          && !pastFuture(tags)'
+      },
+
+      // Administrative boundaries, but not what's a more specific thing too (highways, waterways, railways, etc.)
+      boundaries: {
+        formula: 'geometry != "vertex" \
+          && !(tags.boundary in [null, "no"]) \
+          && !(tags.highway in lists.major_highway_values \
+            || tags.highway in lists.minor_highway_values \
+            || tags.highway in lists.path_highway_values) \
+          && tags.waterway in [null, "no"] \
+          && tags.railway in [null, "no"] \
+          && tags.landuse in [null, "no"] \
+          && tags.natural in [null, "no"] \
+          && tags.building in [null, "no"] \
+          && tags.power in [null, "no"]'
+      },
+
+      // Waterways, natural water bodies, water-related land use
+      water: {
+        formula: 'geometry != "vertex" \
+          && (!(tags.waterway in [null, "no"]) \
+            || tags.natural in ["water", "coastline", "bay"] \
+            || tags.landuse in ["pond", "basin", "reservoir", "salt_pond"]) \
+          && !pastFuture(tags)'
+      },
+
+      // Railways and railway land use, but not a road or path that's also a railway (tram tracks in a street)
+      rail: {
+        formula: 'geometry != "vertex" \
+          && (!(tags.railway in [null, "no"]) || tags.landuse == "railway") \
+          && !(tags.highway in lists.major_highway_values \
+            || tags.highway in lists.minor_highway_values \
+            || tags.highway in lists.path_highway_values) \
+          && !pastFuture(tags)'
+      },
+
+      pistes: {
+        formula: 'geometry != "vertex" && !(tags["piste:type"] in [null, "no"])'
+      },
+
+      aerialways: {
+        formula: 'geometry != "vertex" && !(tags.aerialway in [null, "no", "yes", "station"])'
+      },
+
+      power: {
+        formula: 'geometry != "vertex" && !(tags.power in [null, "no"]) && !pastFuture(tags)'
+      },
+
+      past_future: {
+        formula: 'geometry != "vertex" && pastFuture(tags)'
+      },
+
+      // `FilterSystem` only tries this one on what no filter above matched
+      others: {
+        formula: 'geometry in ["line", "area"]'
+      }
     }
   }]
 }

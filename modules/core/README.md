@@ -80,6 +80,22 @@ rulesets: {
 Matching logic: ANY include matches AND NO exclude matches.
 Consumers access rulesets via: `schema.getScope('osm')?.rulesets.get('surface_paved')?.match(tags)`
 
+### Filters (SchemaSystem)
+
+What each map filter matches is a formula in CEL about a feature's `tags` and `geometry`, which can
+read the variables, as `lists`:
+
+```json5
+// In osm_rulesets.json5
+filters: {
+  paths: {
+    formula: 'geometry != "vertex" && tags.highway in lists.path_highway_values'
+  }
+}
+```
+
+`FilterSystem` reads them from `schema.getScope('osm').filters`. See [`design/filter-system.md`](../../design/filter-system.md).
+
 ### Style Selectors (StyleSystem)
 
 **StyleSelectors** (`StyleSelector` class) map tag conditions to visual styles:

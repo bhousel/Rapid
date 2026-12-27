@@ -1,0 +1,16 @@
+{
+  "$id": "filter.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Filter",
+  "description": "What one of the filters in the Filters pane matches.",
+  "type": "object",
+  "properties": {
+    "formula": {
+      "description": "A formula in CEL that reads `tags` and `geometry`, and gives `true` for a feature that belongs to the filter.",
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": ["formula"],
+  "additionalProperties": false
+}

@@ -79,4 +79,25 @@ describe('FilterFormula', () => {
     }
     assert.strictEqual(count, 1);
   });
+
+  it('works out a part that reads no tags once for each geometry', () => {
+    const formula = make('geometry != "vertex" && pastFuture(tags)');
+    const evaluated = [];
+    const evaluate = Rapid.Expression.prototype.evaluate;
+    Rapid.Expression.prototype.evaluate = function(...args) { evaluated.push(this.text); return evaluate.apply(this, args); };
+    try {
+      for (let i = 0; i < 3; i++) {
+        assert.isFalse(formula.matches({ tags: { construction: 'yes' }, geometry: 'vertex' }));
+      }
+      assert.deepEqual(evaluated, ['geometry != "vertex"'], 'nothing else is needed for a vertex');
+
+      evaluated.length = 0;
+      for (let i = 0; i < 2; i++) {
+        assert.isTrue(formula.matches({ tags: { construction: 'yes' }, geometry: 'line' }));
+      }
+      assert.deepEqual(evaluated, ['geometry != "vertex"', 'pastFuture(tags)', 'pastFuture(tags)']);
+    } finally {
+      Rapid.Expression.prototype.evaluate = evaluate;
+    }
+  });
 });

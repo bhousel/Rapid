@@ -5,7 +5,7 @@ is, with measurements. The quick fixes in section 4 are done (Nov 19). Section 6
 decides the level of detail, is a direction and a list of open questions: nothing is designed or
 built. That work comes after the `pixi-8.23` branch lands. Section 7 (Dec 18) evaluates writing
 the filters as CEL formulas, so that users can write their own. Its design was decided Dec 26, and
-the first three of its steps are built (Dec 27): users write filters of their own in the Formula Editor.
+it's built (Dec 27): Rapid's own filters are formulas, and users write more in the Formula Editor.
 
 `FilterSystem` (`modules/core/FilterSystem.ts`) decides which OSM features are hidden from the map.
 The user sees it in two places: the list in the **Filters** pane
@@ -14,11 +14,11 @@ and the **"N hidden features"** notice in the footer (`UiFilterStatus`).
 
 ## Words used here
 
-- **Filter:** a named category of features with a function that says whether an entity belongs to
-  it, from the entity's tags and geometry type. There are 16, created in the constructor: `points`,
+- **Filter:** a named category of features with a formula that says whether an entity belongs to
+  it, from the entity's tags and geometry type. Rapid has 16 of its own: `points`,
   `traffic_roads`, `service_roads`, `paths`, `buildings`, `building_parts`, `indoor`, `landuse`,
   `boundaries`, `water`, `rail`, `pistes`, `aerialways`, `power`, `past_future`, `others`.
-- **Match:** an entity matches every filter whose function returns true for it, so it can match
+- **Match:** an entity matches every filter whose formula gives true for it, so it can match
   several (a building tagged as a power substation), one, or none. `others` matches a line or area only when
   nothing else did.
 - **Hidden filter:** one the user turned off. `boundaries` is hidden by default.
@@ -30,8 +30,8 @@ and the **"N hidden features"** notice in the footer (`UiFilterStatus`).
 
 ## 1. The rules
 
-- **Tags decide, through rulesets.** Most filters test the tags against a ruleset in
-  `data/osm_rulesets.json5` (`major_vehicular`, `filter_building`, `filter_water`, …). `points`
+- **Tags and geometry decide, through formulas.** What each filter matches is a formula in
+  `data/osm_rulesets.json5` (`filters`; section 7, "The 16"). `points`
   and `others` test the geometry type only. Several leave out features with a lifecycle prefix
   (`construction`, `disused:…`), which `past_future` matches unless the feature is a road or path
   in use.
@@ -222,8 +222,9 @@ Nothing here is designed. Questions to answer first:
 
 ## 7. Filters as formulas (CEL)
 
-**Status:** evaluated and measured Dec 18, decided Dec 26 ("Decided", below). Steps 1 to 3 of "A way to
-build it" are built (Dec 27). Step 4, the 16 as formulas, is optional.
+**Status:** evaluated and measured Dec 18, decided Dec 26 ("Decided", below), and built Dec 27: all four
+steps of "A way to build it". Where the text up to there says "today's matchers", it means the
+functions and rulesets that the 16 were before.
 
 Bryan's idea (Dec 18): write the filters in CEL, the language of the Transform and Match formulas
 (`Expression`, `design/transform.md`). Then a user can write a filter of their own in the Formula
@@ -300,6 +301,28 @@ The rule is a flag of each filter (`Filter.hidesAll`), so the 16 could switch to
   are tried on (`FilterSystem.canMatch()`), as they were when the editor opened. It tests a feature's
   own tags, so it doesn't count a plain member that takes its relation's matches.
 
+### The 16
+
+Built Dec 27. Rapid's own filters are formulas too, in `filters` in `data/osm_rulesets.json5`:
+
+- **`SchemaSystem` holds them** (`scope.filters`), as it does the rulesets, so an asset that's merged
+  later can replace a formula, or delete one with `null`. `FilterSystem` keeps the list of the 16 and their order,
+  and reads the formulas again when the schema changes. A filter without a formula, or with one that
+  can't be parsed (logged to the console), matches nothing.
+- **They match what they did.** Compared with the matchers they replaced, on 900,000 combinations of
+  tags and geometry made at random (with `no`, `""` and lifecycle values among them), and 91,061 from
+  54,881 features in Boston, DeKalb, Boise and Hazard: no differences.
+- **`tag=no` counts as not having the tag,** as it did in the rulesets, so they say
+  `!(tags.power in [null, "no"])` where a user would write `tags.power != null`.
+- **Each says which geometry it's about.** Most start with `geometry != "vertex"`, so a vertex matches
+  none of them. This changed one thing: in the preset list, a vertex preset is no longer
+  marked as filtered by one of the 16 (a power tower on a line, with Power off). The map never hid such a
+  vertex by its own tags.
+- **The `filter_*` rulesets are gone,** since nothing else used them. The road and path ones
+  (`major_vehicular`, …) stay for the styles, validators and conflation; the formulas read the same lists.
+- **Speed is about the same:** 98 ms against 91 to match those 91,061 against the 16 (Bun, M4, medians of
+  12 runs). Not measured in the browser yet.
+
 ### Tagged vertices
 
 Decided and built Dec 27. A vertex with interesting tags (`OsmNode.vertexKind()` is `tagged`) is tried
@@ -320,7 +343,7 @@ What follows from that:
 - **Hiding a vertex doesn't stop anyone from editing its way:** `hasHiddenConnections()` still asks about
   ways only. A vertex that's shown without its way can't be dragged.
 - **A formula that doesn't ask for the `geometry` matches vertices too:** `tags.surface == null` matches
-  a crossing. The 16 don't match vertices, so written as formulas they'd have to say so.
+  a crossing. The 16 say `geometry != "vertex"` for that reason.
 - **In the editor,** tagged vertices are among the features to step through and to count, and in the
   preset list a custom filter that's off marks a vertex preset as filtered.
 
@@ -330,12 +353,13 @@ A filter's formula reads two names, `tags` and `geometry`, and gives `true` for 
 belongs to the filter:
 
 ```
-paths       tags.highway in lists.path_highway_values
-buildings   (has(tags.building) && tags.building != "no"
+paths       geometry != "vertex" && tags.highway in lists.path_highway_values
+buildings   geometry != "vertex"
+            && (!(tags.building in [null, "", "no"])
               || tags.parking in ["multi-storey", "sheds", "carports", "garage_boxes"])
             && !pastFuture(tags)
 landuse     geometry == "area" && (…) && !pastFuture(tags)
-others      geometry == "line" || geometry == "area"
+others      geometry in ["line", "area"]
 ```
 
 The kind of filter a user might write (the ones measured below):
@@ -442,8 +466,9 @@ Most features have none of the tags that most filters ask about: a building has 
 - A formula is cut into the parts that must all hold (its top-level `&&`s, `Expression.conjuncts()`).
 - A part that reads tags only by name (`tags.highway`, `tags["building:part"]`) sees nothing of a
   feature but those keys and its geometry. For a feature that has none of the keys, it gives what
-  it gives for a feature with no tags at all. That answer is worked out once for each geometry,
-  when the formula is parsed.
+  it gives for a feature with no tags at all. That answer is worked out once for each geometry.
+- A part that reads no tags (`geometry != "vertex"`) is the same for every feature of a geometry. It's
+  left out where it holds, and where it doesn't, the formula matches nothing of that geometry.
 - So before a part is evaluated, the feature's tags are checked for the part's keys. If none is
   there, the answer is the one worked out already. A part that reads the tags as a whole
   (`pastFuture(tags)`, `tags.exists(…)`) is always evaluated.
@@ -501,14 +526,12 @@ The results are the same as without the gate, for every feature measured.
    Formula Editor (a third subclass of `UiRapidFormulaEditor`: `tags` and `geometry` of a feature
    in the view, stepping through them as Match steps through samples). The editor already counts
    the features a formula hits, and those it fails for (`FormulaCounter`).
-4. **Then the 16, if it's still wanted.** The custom filters don't need it: today's matchers and
-   formulas can sit side by side. Moving the 16 into data as formulas costs nothing with the gate,
-   and lets a user open one to see what it does, or copy it as a start for their own. `toCEL`
-   already writes them. The rulesets stay either way, since validators and others use them.
+4. **The 16** (done Dec 27, "The 16"): moved into data as formulas. Still to do, if it's wanted: let a
+   user open one to see what it does, or copy it as a start for their own.
 
 ## 8. Tests
 
-`test/unit/core/FilterSystem.test.js` covers the matchers, the rules in section 1, the cache, the
+`test/unit/core/FilterSystem.test.js` covers the formulas of the 16, the rules in section 1, the cache, the
 settings and the custom filters. `test/unit/lib/FilterFormula.test.js` checks that the gate gives what
 the whole formula does. `test/dom/ui/sections/UiSectionMapFilters.test.js` covers the list and the
 editor, and `test/e2e/filters.test.js` checks that a custom filter hides features on the map and

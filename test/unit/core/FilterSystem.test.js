@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, it, mock } from 'bun:test';
+import { beforeAll, beforeEach, describe, it, mock, spyOn } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
 import osmRulesets from '../../../data/osm_rulesets.json5';
@@ -341,6 +341,20 @@ describe('FilterSystem', () => {
           setTags: (tags) => ({ ...tags, natural: 'water', area: 'yes' })
         };
         assert.strictEqual(_filters.isHiddenPreset(preset, 'area'), 'water');
+      });
+
+      it('returns null for a vertex, which Rapid\'s own filters don\'t hide', () => {
+        _filters.enableAll();
+        _filters.disable('power');
+        const preset = {
+          tags: { power: 'tower' },
+          setTags: (tags) => ({ ...tags, power: 'tower' })
+        };
+        assert.isNull(_filters.isHiddenPreset(preset, 'vertex'));
+        assert.isNull(_filters.isHiddenPreset(preset, 'point'));   // (it's one of the points, which are shown)
+        _filters.disable('points');
+        assert.strictEqual(_filters.isHiddenPreset(preset, 'point'), 'points');
+        assert.isNull(_filters.isHiddenPreset(preset, 'vertex'));
       });
 
       it('returns null when preset matches an enabled filter', () => {
@@ -1103,6 +1117,94 @@ describe('FilterSystem', () => {
 
 
   // Filters that the user wrote, as formulas (`design/filter-system.md` section 7).
+  describe('the formulas in the schema', () => {
+    // A schema of its own, so that these can change it.
+    let ctx, filters, schema;
+
+    beforeEach(async () => {
+      ctx = new Rapid.MockContext();
+      schema = new Rapid.SchemaSystem(ctx);
+      ctx.systems = { editor: new MockEditSystem(ctx), schema: schema };
+      schema.requestedAssetIDs = '';
+      await schema.initAsync();
+      schema.merge(osmRulesets);
+      filters = new Rapid.FilterSystem(ctx);
+      await filters.initAsync();
+    });
+
+    // What a feature with these tags matches, by itself
+    const matched = (tags, geometry) => {
+      const node = new Rapid.OsmNode(ctx, { id: 'n1', tags: tags, version: 1 });
+      return [...filters.getMatches(node, new Rapid.Graph(ctx, [node]), geometry)];
+    };
+
+    it('has one for each filter, and they can all be read', () => {
+      assert.sameMembers([...schema.getScope('osm').filters.keys()], filters.keys);
+      for (const [filterID, filter] of filters._filters) {
+        assert.isNull(filter.formula.error, filterID);
+      }
+    });
+
+    it('match no vertex, whatever its tags', () => {
+      const TAGS = {
+        'aerialway': 'pylon', 'amenity': 'parking', 'boundary': 'marker', 'building': 'entrance', 'building:part': 'yes',
+        'disused:railway': 'signal', 'highway': 'residential', 'indoor': 'door', 'landuse': 'forest', 'leisure': 'park',
+        'natural': 'water', 'piste:type': 'downhill', 'power': 'tower', 'railway': 'switch', 'waterway': 'weir'
+      };
+      for (const [key, value] of Object.entries(TAGS)) {
+        for (const [filterID, filter] of filters._filters) {
+          assert.isFalse(filter.formula.matches({ tags: { [key]: value }, geometry: 'vertex' }), `${filterID} ${key}=${value}`);
+        }
+      }
+    });
+
+    it('take a value of "no" as if the tag weren\'t there', () => {
+      const KEYS = ['aerialway', 'boundary', 'building', 'building:part', 'indoor', 'landuse', 'leisure', 'natural', 'piste:type', 'power', 'railway', 'waterway'];
+      for (const key of KEYS) {
+        assert.deepEqual(matched({ [key]: 'no' }, 'area'), ['others'], key);
+      }
+      assert.deepEqual(matched({ building: 'no', landuse: 'forest' }, 'area'), ['landuse']);
+      assert.deepEqual(matched({ building: 'yes', landuse: 'forest' }, 'area'), ['buildings']);
+      assert.deepEqual(matched({ boundary: 'administrative', waterway: 'no' }, 'line'), ['boundaries']);
+      assert.deepEqual(matched({ boundary: 'administrative', waterway: 'river' }, 'line'), ['water']);
+    });
+
+    it('change with the schema, and forget what they matched', () => {
+      const node = new Rapid.OsmNode(ctx, { id: 'n1', tags: { power: 'line', highway: 'bridleway' }, version: 1 });
+      const graph = new Rapid.Graph(ctx, [node]);
+      assert.deepEqual([...filters.getMatches(node, graph, 'line')], ['paths', 'power']);
+
+      schema.merge({ assetID: 'test', scopes: [{
+        scope: 'osm',
+        variables: { path_highway_values: ['footway'] },
+        filters: { power: { formula: 'geometry == "line" && tags.power == "cable"' }, others: null }
+      }]});
+      assert.deepEqual([...filters.getMatches(node, graph, 'line')], [], 'a new list, a new formula, and one that\'s gone');
+      assert.include(filters.keys, 'others', 'it stays in the list');
+    });
+
+    it('match nothing if they can\'t be read, and the others still work', () => {
+      const spyError = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', filters: { water: { formula: 'tags.waterway ==' } } }] });
+        assert.lengthOf(spyError.mock.calls, 1);
+        assert.match(spyError.mock.calls[0][0], /water/);
+      } finally {
+        spyError.mockRestore();
+      }
+      assert.deepEqual(matched({ waterway: 'river' }, 'line'), ['others']);
+      assert.deepEqual(matched({ railway: 'rail' }, 'line'), ['rail']);
+    });
+
+    it('match nothing without a schema', async () => {
+      delete ctx.systems.schema;
+      filters = new Rapid.FilterSystem(ctx);
+      await filters.initAsync();
+      assert.deepEqual(matched({ waterway: 'river' }, 'line'), []);
+    });
+  });
+
+
   describe('custom filters', () => {
     const TREES = { id: 'custom-trees', name: 'Trees', formula: 'tags.natural == "tree"' };
     let ctx, database, filters;
