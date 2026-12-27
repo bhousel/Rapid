@@ -17,6 +17,11 @@ Merged Dec 24 (PR #21; summary in `completed.md`). Designs: [`design/vector-tile
   formulas, so users can write their own. Evaluated and measured, not built (section 7 of
   `design/filter-system.md`, on that branch).
 
+## Active: custom filters, written as formulas (`cel_filters`)
+Users write their own Map Features filters in the Formula Editor. Design, what's decided, and the four
+steps: [`design/filter-system.md`](../design/filter-system.md) section 7. Step 1 is built (Dec 26: what
+`Expression` needed). Next is step 2, `FilterSystem`.
+
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers. The version is 3.0.0-pre.5
 (Dec 7, `package.json` and `Context.ts`); no tag yet. pre.4 is on TDEI's dev and stage environments;

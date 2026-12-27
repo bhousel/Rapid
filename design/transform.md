@@ -451,7 +451,9 @@ read the source fields as well, which the help used to say it couldn't: `same(so
 
 A key of a map that a formula reads by name, and that the feature doesn't have, is `null` (on a
 copy of the values, shared by the formulas that read only by name). A formula that reads a map as
-a whole gets the values as they are, so `"x" in source` is false when there's no `x`.
+a whole gets the values as they are, so `"x" in source` is false when there's no `x`. If it also
+reads keys by name, their nulls aren't among the map's keys for `exists()` or `size()` (since Dec 26),
+but `"x" in source` does find an `x` that the formula names: `has(source.x)` is the way to ask.
 
 ## What real data needs
 

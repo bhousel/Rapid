@@ -4,7 +4,8 @@
 is, with measurements. The quick fixes in section 4 are done (Nov 19). Section 6, a filter that
 decides the level of detail, is a direction and a list of open questions: nothing is designed or
 built. That work comes after the `pixi-8.23` branch lands. Section 7 (Dec 18) evaluates writing
-the filters as CEL formulas, so that users can write their own: feasible, measured, not built.
+the filters as CEL formulas, so that users can write their own. Its design was decided Dec 26, and
+the first of its steps (what `Expression` needs) is built.
 
 `FilterSystem` (`modules/core/FilterSystem.ts`) decides which OSM features are hidden from the map.
 The user sees it in two places: the **Map Features** list in the Map Data pane
@@ -217,7 +218,8 @@ Nothing here is designed. Questions to answer first:
 
 ## 7. Filters as formulas (CEL)
 
-**Status:** an evaluation with measurements (Dec 18). Nothing is built.
+**Status:** evaluated and measured Dec 18. Decided Dec 26 ("Decided", below), and step 1 of "A way to
+build it" is built: `Expression` can do what a filter needs. `FilterSystem` doesn't use it yet.
 
 Bryan's idea (Dec 18): write the filters in CEL, the language of the Transform and Match formulas
 (`Expression`, `design/transform.md`). Then a user can write a filter of their own in the Formula
@@ -236,9 +238,32 @@ Editor. Custom filters have been wanted for a very long time.
 - One more formula, a user's, costs 0.2 to 0.7 µs for each feature: 6 to 20 ms for everything in
   that view of Seattle, once.
 
-What needs deciding is the design: how a custom filter hides (today's rule would make it nearly
-useless), what to do about vertices, and a few things `Expression` lacks. They're listed under
-"What's in the way".
+What stood in the way was the design: how a custom filter hides (today's rule would make it nearly
+useless), what to do about vertices, and where the filters are kept.
+
+### Decided
+
+Bryan, Dec 26:
+
+- **A custom filter that's off hides everything it matches,** whatever else the feature matched. One
+  that's on counts as a match like any other, so with the rest off it shows what it matches.
+- **Formulas don't see vertices at first.** A vertex still follows its ways. Tagged vertices
+  (crossings, kerbs, bollards) are to be added later: they're the detail that pedestrian mapping is
+  about.
+- **Custom filters are kept in a store of their own in `DatabaseSystem`,** as the lookup tables are,
+  so in this browser only. Whether each is on is kept with it, not in the synced
+  `filters.disabledFilters`.
+
+**An idea to consider, not decided: the 16 could hide this way too.** Today's rule ("hidden when every
+filter it matched is hidden") is confusing for a feature that matches several: turn off Buildings, and
+a building that's also a power substation stays, because Power is on. "Off hides everything it
+matches" is one rule for every filter, and easy to say. What it would change:
+
+- Turning off Points would hide every point, whichever custom filters are on. "Show only what this
+  filter matches" would no longer work by turning the rest off, and would need something of its own.
+- `boundaries` is off by default. Its ruleset leaves out roads, rivers, coastlines and the like, but
+  not `leisure`, so a park that's also `boundary=protected_area` (it matches `landuse` and
+  `boundaries`) would be hidden for everyone until the ruleset leaves it out too.
 
 ### What a formula looks like
 
@@ -246,7 +271,7 @@ A filter's formula reads two names, `tags` and `geometry`, and gives `true` for 
 belongs to the filter:
 
 ```
-paths       tags.highway in path_highway_values
+paths       tags.highway in lists.path_highway_values
 buildings   (has(tags.building) && tags.building != "no"
               || tags.parking in ["multi-storey", "sheds", "carports", "garage_boxes"])
             && !pastFuture(tags)
@@ -259,15 +284,15 @@ The kind of filter a user might write (the ones measured below):
 ```
 tags.natural == "tree"
 geometry == "point" && tags.amenity in ["bench", "waste_basket", "bicycle_parking"]
-(tags.highway in major_highway_values || tags.highway in minor_highway_values) && tags.surface == null
+(tags.highway in lists.major_highway_values || tags.highway in lists.minor_highway_values) && tags.surface == null
 tags.building != null && tags["building:levels"] != null && double(tags["building:levels"]) >= 10.0
 tags.name != null && tags.name.lowerAscii().matches("starbucks|dunkin")
 tags.exists(k, k.startsWith("addr:"))
 ```
 
-- **A tag the feature doesn't have is `null`**, and the schema's lists are constants of their
-  names, as in a Match formula.
-- **The lifecycle test is a function,** `pastFuture(tags)` here (the name isn't settled). It goes
+- **A tag the feature doesn't have is `null`**, and the schema's lists are in the map `lists`, as in
+  every formula.
+- **The lifecycle test is a function,** `pastFuture(tags)`. It goes
   through every key and value (`_isPastFuture`). CEL can say that with `tags.exists(k, …)`, but
   it's slow: the 16 filters take 7 µs a feature that way, against 3. Rapid already adds functions
   to CEL from JS (`same()`, `lookup()`).
@@ -375,24 +400,24 @@ The results are the same as without the gate, for every feature measured.
   trees are points, and all 139 buildings of 10 levels or more match `buildings`. Of the 72
   fences, 69 match only `others`, and those are the only ones of the three that it could hide.
   The rule does the right thing in the other direction: with everything else off, a custom
-  filter that's on shows only what it matches. A proposal: a custom filter that's off hides what
-  it matches, whatever else it matched, and one that's on counts as a match like any other. Bryan
-  to decide.
+  filter that's on shows only what it matches. (Decided: see "Decided".)
 - **Vertices match nothing.** A vertex follows its ways, so a formula can't hide or show
   crossings, kerbs or bollards that are nodes of a way: the detail that pedestrian mapping is
   about. Letting formulas ask about tagged vertices (`geometry == "vertex"`) is possible, since
   the layer already passes every tagged vertex, but the rule in section 1 would need an exception.
-- **`Expression` reads maps, and `geometry` is a string.** It takes `source`, `tags` and
-  `candidate`, and a name by itself is an error. It needs names for plain values. Later ones could
-  be the entity's `type`, `user`, `timestamp` and `version`, for "not touched since 2015" or
-  "mine".
-- **`Expression.evaluate()` keeps a copy of the tags** for each feature (above). A filter fills in
-  the nulls once for a feature, for all the formulas, and lets the copy go.
-- **`Expression.conjuncts()` cuts some parts wrong**, which the gate found: a
-  part that's `!(…)`, or whose own halves are in brackets (`(a) || (b)`), loses a bracket and
-  doesn't parse. In a Match rule that part never holds, so the rule matches nothing, while the
-  editor says the whole formula holds. (The rules that ship have no such part. A rule read from
-  an old `!in` condition does.)
+  (Decided: later.)
+- **`Expression` read only maps, and `geometry` is a string.** Fixed Dec 26: it can read plain values
+  too (`ExpressionOptions.plainValues`). Later ones could be the entity's `type`, `user`,
+  `timestamp` and `version`, for "not touched since 2015" or "mine".
+- **`Expression.evaluate()` keeps a copy of the tags** for each feature (above), for as long as the
+  tags it's given live. A filter gives it one copy of the feature's tags, for all the formulas, and
+  lets it go. That keeps nothing, and with the gate takes no longer than filling in the nulls by hand
+  (0.6 µs a feature for both, for 14 formulas on made-up tags, in Node).
+- **A `null` for a missing tag counted as a tag.** `tags["building:levels"] == null &&
+  tags.exists(k, k.startsWith("building:"))` was true for `building=yes`. Fixed Dec 26: `exists()`,
+  `size()` and `pastFuture()` don't see the nulls. (`"x" in tags` still does, in a formula that
+  also names `tags.x`: `has(tags.x)` is the way to ask.)
+- **`Expression.conjuncts()` cut some parts wrong**, which the gate found. Fixed Dec 18.
 - **A formula can fail for a feature** (`double("3 m")`). It then doesn't match. The editor should
   say how many features in the view it failed for.
 - **A changed formula forgets every match** (a new cache, and one pass at the "nothing remembered"
@@ -404,19 +429,19 @@ The results are the same as without the gate, for every feature measured.
 - **Where they're kept.** A setting over 255 characters doesn't sync (`design/settings-system.md`),
   and a formula can be longer. Lookup tables are kept in `DatabaseSystem`, in this browser only.
   `disable_features=` in a link names filters by ID, and a custom filter's ID means nothing in
-  another browser.
+  another browser. (Decided: a store in `DatabaseSystem`.)
 
 ### A way to build it
 
-1. **`Expression`:** names for plain values (`geometry`), evaluating without the kept copy, and
-   `conjuncts()` fixed. Small, and conflation gains from the last one.
+1. **`Expression`** (done Dec 26): `geometry`, `pastFuture(tags)`, `conjuncts()` fixed, and no key
+   that a feature doesn't have found by `tags.exists(…)`.
 2. **`FilterSystem`:** filters that are a formula, beside the 16; the gate; the rule for a custom
    filter that's off; forgetting the matches when a formula changes; counts for them in
    `getStats()`.
 3. **The UI:** the custom filters in the Map Features list, each with an f(x) that opens the
    Formula Editor (a third subclass of `UiRapidFormulaEditor`: `tags` and `geometry` of a feature
-   in the view, stepping through them as Match steps through samples, and "N of M features in
-   view" as the result).
+   in the view, stepping through them as Match steps through samples). The editor already counts
+   the features a formula hits, and those it fails for (`FormulaCounter`).
 4. **Then the 16, if it's still wanted.** The custom filters don't need it: today's matchers and
    formulas can sit side by side. Moving the 16 into data as formulas costs nothing with the gate,
    and lets a user open one to see what it does, or copy it as a start for their own. `toCEL`
