@@ -3,7 +3,6 @@ import { FilterFormula } from '../lib/FilterFormula.ts';
 import { rapidRenderSampleNav } from './UiRapidSourceFields.ts';
 import { rapidRenderTags } from './rapid_names.ts';
 import { uiIcon } from './icon.ts';
-import { UiModal } from './UiModal.ts';
 import { UiRapidFormulaEditor } from './UiRapidFormulaEditor.ts';
 import { utilNoAuto } from '../util/index.ts';
 
@@ -38,20 +37,17 @@ export interface FilterEditorOptions extends FormulaEditorOptions {
 
 
 /**
- * `UiRapidFilterEditor` is the formula editor (see `UiRapidFormulaEditor`) of a filter of the user's
- * own (see `FilterSystem` and `design/filter-system.md` section 7). On the left, in Environment, are
+ * `UiRapidFilterEditor` is the formula editor (see `UiRapidFormulaEditor`) of a map filter, one that
+ * comes with Rapid or the user's own (see `FilterSystem` and `design/filter-system.md` section 7). On the left, in Environment, are
  * the `tags` and `geometry` of a feature in the view (a click puts one in the formula); on the
  * right, the filter's name and description, its formula, and whether the feature belongs to the
  * filter, part by part. The filter can be deleted here too. See `UiSectionMapFilters`.
  *
  * Events available:
  * - `save`:    Fires when the user presses OK, with the filter's `id` (none if it's new), `name`, `description` and `formula`
- * - `delete`:  Fires when the user deletes the filter, with its ID
+ * - `delete`:  Fires when the user presses Delete, with the filter's ID. (The editor stays open: `UiSectionMapFilters` asks first)
  */
 export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOptions> {
-  /** The "Are you sure?" modal, while it's shown */
-  public AreYouSureModal: UiModal | null;
-
   /** The filter that's edited, or `null` for a new one */
   protected _filterID: FilterID | null;
   /** The filter's name, as it's typed */
@@ -71,24 +67,11 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
     super(context);
     this._modalClass = 'modal-filter-rule';
     this._openNames.add('tags');
-    this.AreYouSureModal = null;
     this._filterID = null;
     this._name = '';
     this._description = '';
     this._samples = [];
     this._sampleIndex = 0;
-  }
-
-
-  /**
-   * Opens the editor for a filter, unless it's open already.
-   * @param options - The filter, and what to test it on
-   */
-  public show(options: FilterEditorOptions): void {
-    if (this.isShown) return;
-    super.show(options);
-
-    this.Modal?.once('close', () => this.AreYouSureModal?.close());
   }
 
 
@@ -119,7 +102,7 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
     const context = this.context;
     const l10n = context.systems.l10n!;
 
-    const prefix = 'filters.custom';  // prefix for text strings
+    const prefix = 'filters.editor';  // prefix for text strings
 
     /* Name and Description */
     const $editor: D3Selection = $content.select('.rule-editor');
@@ -145,7 +128,10 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
       }
 
       $$fields.select('.filter-name-input')
-        .on('input', (e: Event) => { this._name = (e.currentTarget as HTMLInputElement).value; });
+        .on('input', (e: Event) => {
+          this._name = (e.currentTarget as HTMLInputElement).value;
+          this._renderOK(this._expression());
+        });
       $$fields.select('.filter-description-input')
         .on('input', (e: Event) => { this._description = (e.currentTarget as HTMLInputElement).value; });
     }
@@ -171,7 +157,7 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
       .append('button')
       .attr('class', 'button delete-button action danger')
       .call(uiIcon('#fas-trash-can'))
-      .on('click', () => this._clickedDelete());
+      .on('click', (e: PointerEvent, d: FilterID) => this.emit('delete', d));
 
     $$delete
       .append('div')
@@ -180,85 +166,7 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
     $delete = $delete.merge($$delete);
 
     $delete.select('.button-label')
-      .text(l10n.t(`${prefix}.delete.label`));
-
-    this._renderAreYouSure();
-  }
-
-
-  /**
-   * Asks whether to delete the filter: there's no way to get it back.
-   */
-  protected _clickedDelete(): void {
-    const context = this.context;
-    if (!this._filterID || this.AreYouSureModal?.isShown) return;
-
-    this.AreYouSureModal = new UiModal(context, true /*isBlocking*/ ).show();
-    this.AreYouSureModal.$modal!
-      .attr('class', 'modal rapid-modal');
-    this.AreYouSureModal.once('close', () => { this.AreYouSureModal = null; });
-
-    this._renderAreYouSure();
-    (this.AreYouSureModal.$content!.select('.cancel-button').node() as HTMLElement | null)?.focus();
-  }
-
-
-  /**
-   * Renders the "Are you sure?" modal, if it's shown.
-   */
-  protected _renderAreYouSure(): void {
-    const context = this.context;
-    const filters = context.systems.filters!;
-    const l10n = context.systems.l10n!;
-
-    const $content: D3Selection | null | undefined = this.AreYouSureModal?.$content;
-    const filterID = this._filterID;
-    if (!$content || !filterID) return;
-
-    const prefix = 'filters.custom.delete';  // prefix for text strings
-
-    if ($content.select('.modal-heading').empty()) {
-      $content
-        .append('div')
-        .attr('class', 'modal-section modal-heading')
-        .append('h1')
-        .attr('class', 'modal-heading-text');
-
-      $content
-        .append('div')
-        .attr('class', 'modal-section modal-text');
-
-      const $$buttons: D3EnterSelection = $content
-        .append('div')
-        .attr('class', 'modal-section buttons');
-
-      $$buttons
-        .append('button')
-        .attr('class', 'button ok-button action danger')
-        .call(uiIcon('#fas-trash-can'))
-        .on('click', () => {
-          this.close();   // (which closes this one too)
-          this.emit('delete', filterID);
-        })
-        .append('div')
-        .attr('class', 'button-label');
-
-      $$buttons
-        .append('button')
-        .attr('class', 'button cancel-button action')
-        .on('click', () => this.AreYouSureModal?.close())
-        .append('div')
-        .attr('class', 'button-label');
-    }
-
-    $content.select('.modal-heading-text')
-      .text(l10n.t(`${prefix}.heading`));
-    $content.select('.modal-text')
-      .text(l10n.t(`${prefix}.instructions`, { name: filters.displayName(filterID) }));
-    $content.select('.ok-button .button-label')
-      .text(l10n.t(`${prefix}.ok`));
-    $content.select('.cancel-button .button-label')
-      .text(l10n.t(`${prefix}.cancel`));
+      .text(l10n.t(`${prefix}.delete`));
   }
 
 
@@ -287,7 +195,7 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
     const sample = this._sample();
     return [{
       name: 'tags',
-      hint: sample ? undefined : l10n.t('filters.custom.no_tags'),
+      hint: sample ? undefined : l10n.t('filters.editor.no_tags'),
       render: ($parent: D3Selection) => {
         if (!sample) return;
         const onInsert = (key: string): void => this._insert(Expression.fieldReference(key, 'tags'));
@@ -362,7 +270,7 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
     const sample = this._sample();
     if (!sample) return null;
 
-    const prefix = 'filters.custom.result';  // prefix for text strings
+    const prefix = 'filters.editor.result';  // prefix for text strings
     // (a copy of the tags, so nothing is kept for the feature, see `Expression.evaluate`)
     const values = { tags: { ...sample.tags }, geometry: sample.geometry };
     const parts = expr.conjuncts().map(part => ({ text: part.text, holds: this._formula(part.text).matches(values) }));
@@ -410,12 +318,22 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
 
 
   /**
-   * Returns `true` if the filter can be saved: it needs a formula that can be read.
+   * @return The formula as it's written, parsed, or `null` while it's empty or can't be read
+   */
+  protected _expression(): Expression | null {
+    const value = this._value.trim();
+    const expr = value ? this._parse(value) : null;
+    return expr?.error ? null : expr;
+  }
+
+
+  /**
+   * Returns `true` if the filter can be saved: it needs a name, and a formula that can be read.
    * @param  expr - The formula, parsed, or `null` while it's empty or can't be read
    * @return `true` if OK can be pressed
    */
   protected _canSave(expr: Expression | null): boolean {
-    return !!expr;
+    return !!expr && !!this._name.trim();
   }
 
 
@@ -439,7 +357,7 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
   protected _placeholder(): string {
     const context = this.context;
     const l10n = context.systems.l10n!;
-    return l10n.t('filters.custom.placeholder');
+    return l10n.t('filters.editor.placeholder');
   }
 
 

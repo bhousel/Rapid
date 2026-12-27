@@ -1504,7 +1504,7 @@ export class PixiLayerOsm extends AbstractPixiLayer {
     const schema = context.systems.schema!;
     const styles = context.systems.styles!;
 
-    const showPoints = filters.isEnabled('points');
+    const showPoints = !filters.hidden.has('points');   // (it can be deleted, which hides nothing)
 
     // For deciding if an unlabeled polygon feature is interesting enough to show a virtual pin.
     // Note that labeled polygon features will always get a virtual pin.

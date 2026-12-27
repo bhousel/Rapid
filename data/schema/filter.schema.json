@@ -6,9 +6,11 @@
   "type": "object",
   "properties": {
     "formula": {
-      "description": "A formula in CEL that reads `tags` and `geometry`, and gives `true` for a feature that belongs to the filter.",
-      "type": "string",
-      "minLength": 1
+      "description": "A formula in CEL that reads `tags` and `geometry`, and gives `true` for a feature that belongs to the filter. A long one can be a list of its lines.",
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+      ]
     }
   },
   "required": ["formula"],

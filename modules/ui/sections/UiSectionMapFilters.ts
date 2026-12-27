@@ -1,23 +1,28 @@
 import { AbstractUiSection } from './AbstractUiSection.ts';
+import { UiAreYouSure } from '../UiAreYouSure.ts';
+import { uiIcon } from '../icon.ts';
 import { UiRapidFilterEditor } from '../UiRapidFilterEditor.ts';
 import { UiTooltip } from '../UiTooltip.ts';
 import { utilEscapeHTML } from '../../util/index.ts';
 
 import type { Context } from '../../Context.ts';
-import type { CustomFilterProps } from '../../core/FilterSystem.ts';
 import type { D3Selection } from 'd3-selection';
+import type { FilterProps } from '../../core/FilterSystem.ts';
 import type { FilterTestFeature } from '../UiRapidFilterEditor.ts';
 
 
 /**
- * `UiSectionMapFilters` renders the list of filtering checkboxes: Rapid's filters, then the user's
- *  own, each with an f(x) button that opens its formula in the Formula Editor.
+ * `UiSectionMapFilters` renders the list of filtering checkboxes: the filters that come with Rapid,
+ *  then the user's own, then "Everything Else". Each has an f(x) button that opens its formula in the
+ *  Formula Editor (except "Everything Else", which has none), and one that deletes it.
  *  It's all there is in the Filters pane, so it has no heading of its own to collapse it by.
  */
 export class UiSectionMapFilters extends AbstractUiSection {
   public rerender: () => void;
-  /** Where the user writes a filter of their own */
+  /** Where the user writes a filter */
   public FilterEditor: UiRapidFilterEditor;
+  /** Asks before a filter is deleted, or the defaults are restored */
+  public AreYouSure: UiAreYouSure;
 
 
   /**
@@ -33,8 +38,9 @@ export class UiSectionMapFilters extends AbstractUiSection {
     this.rerender = () => this.renderInner();
 
     this.FilterEditor = new UiRapidFilterEditor(context);
-    this.FilterEditor.on('save', (props: Partial<CustomFilterProps>) => { filters.saveCustomFilterAsync(props); });
-    this.FilterEditor.on('delete', (filterID: FilterID) => { filters.deleteCustomFilterAsync(filterID); });
+    this.FilterEditor.on('save', (props: Partial<FilterProps>) => { filters.saveFilterAsync(props); });
+    this.FilterEditor.on('delete', (filterID: FilterID) => this._askDelete(filterID));
+    this.AreYouSure = new UiAreYouSure(context);
 
     filters.on('filterchange', this.rerender);
   }
@@ -66,15 +72,6 @@ export class UiSectionMapFilters extends AbstractUiSection {
 
     $$footer
       .append('a')
-      .attr('class', 'feature-list-link add-filter')
-      .attr('href', '#')
-      .on('click', (e: PointerEvent) => {
-        e.preventDefault();
-        this._editFilter(null);
-      });
-
-    $$footer
-      .append('a')
       .attr('class', 'feature-list-link disable-all')
       .attr('href', '#')
       .on('click', (e: PointerEvent) => {
@@ -91,22 +88,43 @@ export class UiSectionMapFilters extends AbstractUiSection {
         filters.enableAll();
       });
 
+    $$footer
+      .append('a')
+      .attr('class', 'feature-list-link add-filter')
+      .attr('href', '#')
+      .on('click', (e: PointerEvent) => {
+        e.preventDefault();
+        this._editFilter(null);
+      });
+
+    $$footer
+      .append('a')
+      .attr('class', 'feature-list-link restore-defaults')
+      .attr('href', '#')
+      .on('click', (e: PointerEvent) => {
+        e.preventDefault();
+        this._askRestore();
+      });
+
     // Update
     $container = $container
       .merge($$container);
 
     // Set localized link text on the update selection so it re-localizes on language change.
-    $container.select('.feature-list-link.add-filter')
-      .text(l10n.t('filters.custom.add'));
     $container.select('.feature-list-link.disable-all')
       .text(l10n.t('issues.disable_all'));
     $container.select('.feature-list-link.enable-all')
       .text(l10n.t('issues.enable_all'));
+    $container.select('.feature-list-link.add-filter')
+      .text(l10n.t('filters.editor.add'));
+    $container.select('.feature-list-link.restore-defaults')
+      .text(l10n.t('filters.restore.label'));
 
     $container.selectAll('.layer-feature-list')
       .call(this._drawListItems);
 
-    this.FilterEditor.render();   // (if it's open, in case the language changed)
+    this.FilterEditor.render();   // (if they're open, in case the language changed)
+    this.AreYouSure.render();
   }
 
 
@@ -133,9 +151,8 @@ export class UiSectionMapFilters extends AbstractUiSection {
       .append('li')
       .call(new UiTooltip(context)
         .title((d: string) => {
-          const filter = filters.getCustomFilter(d);
-          if (!filter) return l10n.t(`filters.${d}.tooltip`);
-          return utilEscapeHTML(filter.description || filter.formula);   // (a title is html, and the user wrote this)
+          const filter = filters.getFilter(d);
+          return utilEscapeHTML(filter?.description || filter?.formula || '');   // (a title is html, and the user can write this)
         })
         .placement('top')
         .attach
@@ -155,13 +172,22 @@ export class UiSectionMapFilters extends AbstractUiSection {
       .attr('class', 'feature-list-name');
 
     $$items
-      .filter((d: string) => !!filters.getCustomFilter(d))
+      .filter((d: string) => filters.getFilter(d)?.formula !== null)
       .append('button')
       .attr('class', 'filter-fx')
       .text('f(x)')
       .on('click', (e: PointerEvent, d: string) => {
         e.preventDefault();
         this._editFilter(d);
+      });
+
+    $$items
+      .append('button')
+      .attr('class', 'filter-delete')
+      .call(uiIcon('#fas-xmark'))
+      .on('click', (e: PointerEvent, d: string) => {
+        e.preventDefault();
+        this._askDelete(d);
       });
 
     // Update
@@ -181,11 +207,65 @@ export class UiSectionMapFilters extends AbstractUiSection {
       .select('.filter-fx')
       .attr('aria-label', l10n.t('rapid_dataset_settings.rules.edit_formula'))
       .attr('title', l10n.t('rapid_dataset_settings.rules.edit_formula'));
+
+    $items
+      .select('.filter-delete')
+      .attr('aria-label', l10n.t('filters.editor.delete'))
+      .attr('title', l10n.t('filters.editor.delete'));
   }
 
 
   /**
-   * Opens the Formula Editor for one of the user's own filters, to test on the features in the view.
+   * Deletes a filter, if the user is sure. (If it's open in the Formula Editor, that closes.)
+   * @param filterID - The filter
+   */
+  protected _askDelete(filterID: FilterID): void {
+    const context = this.context;
+    const filters = context.systems.filters!;
+    const l10n = context.systems.l10n!;
+
+    const isBuiltin = filters.getFilter(filterID)?.isBuiltin;
+    const name = filters.displayName(filterID);
+
+    this.AreYouSure.show({
+      icon: '#fas-trash-can',
+      text: () => ({
+        heading: l10n.t('filters.delete.heading'),
+        instructions: l10n.t(`filters.delete.${isBuiltin ? 'instructions_builtin' : 'instructions'}`, { name: name }),
+        ok: l10n.t('filters.delete.ok'),
+        cancel: l10n.t('filters.delete.cancel')
+      }),
+      onOK: () => {
+        this.FilterEditor.close();
+        filters.deleteFilterAsync(filterID);
+      }
+    });
+  }
+
+
+  /**
+   * Puts the filters that come with Rapid back as they were at first, if the user is sure.
+   */
+  protected _askRestore(): void {
+    const context = this.context;
+    const filters = context.systems.filters!;
+    const l10n = context.systems.l10n!;
+
+    this.AreYouSure.show({
+      icon: '#fas-arrow-rotate-left',
+      text: () => ({
+        heading: l10n.t('filters.restore.heading'),
+        instructions: l10n.t('filters.restore.instructions'),
+        ok: l10n.t('filters.restore.ok'),
+        cancel: l10n.t('filters.restore.cancel')
+      }),
+      onOK: () => { filters.restoreDefaultsAsync(); }
+    });
+  }
+
+
+  /**
+   * Opens the Formula Editor for a filter, to test on the features in the view.
    * @param filterID - The filter, or `null` for a new one
    */
   protected _editFilter(filterID: FilterID | null): void {
@@ -193,11 +273,11 @@ export class UiSectionMapFilters extends AbstractUiSection {
     const filters = context.systems.filters!;
     const l10n = context.systems.l10n!;
 
-    const filter = filterID ? filters.getCustomFilter(filterID) : null;
+    const filter = filterID ? filters.getFilter(filterID) : null;
     const selectedIDs = context.selectedIDs();
 
     this.FilterEditor.show({
-      subtitle: filter ? filters.displayName(filter.id) : l10n.t('filters.custom.new'),
+      subtitle: filter ? filters.displayName(filter.id) : l10n.t('filters.editor.new'),
       value: filter?.formula ?? '',
       isLocked: false,
       lockedNote: null,

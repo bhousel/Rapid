@@ -97,7 +97,7 @@ interface GroupRow {
 /**
  * `UiRapidFormulaEditor` is where a formula is written: on top of the Dataset Settings screen, a
  * rule of the Transform step, a condition of the Clean step, or a rule of the Match step; or, from
- * the Filters pane, a filter of the user's own. It has two
+ * the Filters pane, a map filter. It has two
  * parts, one over the other. In the top part, left to right, as the data goes: what the formula is
  * tested on (Environment: each name it can use, which opens to show what it holds), then the
  * formula, and what it gives them. In the bottom part, Formula Help: what a formula can use (see
@@ -187,7 +187,13 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     });
 
     this.render();
-    (this.Modal.$content?.select('.rule-expression').node() as HTMLTextAreaElement | null)?.focus();
+
+    // Start at the end of the formula, or at the start of one with several lines, so what's over it stays in view
+    const input = this.Modal.$content?.select('.rule-expression').node() as HTMLTextAreaElement | null;
+    if (this._value.includes('\n')) {
+      input?.setSelectionRange(0, 0);
+    }
+    input?.focus({ preventScroll: true });
   }
 
 
@@ -467,6 +473,18 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
 
 
   /**
+   * Enables the OK button if what's written can be saved.
+   * @param expr - The formula, parsed, or `null` while it's empty or can't be read
+   */
+  protected _renderOK(expr: Expression | null): void {
+    const canSave = this._canSave(expr);
+    this.Modal?.$content?.select('.ok-button')
+      .classed('secondary disabled', !canSave)
+      .property('disabled', !canSave);
+  }
+
+
+  /**
    * Renders what the formula gives, as it's written: whether it can be read, and what it gives
    * what it's tested on.
    */
@@ -478,6 +496,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     const value = this._value.trim();
     const expr = value ? this._parse(value) : null;
     const isValid = !!expr && !expr.error;
+    this._renderOK(isValid ? expr : null);
 
     $content.select('.rule-expression')
       .classed('invalid', !!expr?.error);
@@ -486,11 +505,6 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
       .text(expr?.error ?? '');
 
     this._updateInputs(isValid ? expr : null);
-
-    const canSave = this._canSave(isValid ? expr : null);
-    $content.select('.ok-button')
-      .classed('secondary disabled', !canSave)
-      .property('disabled', !canSave);
 
     const result = isValid ? this._test(expr) : null;
     const status = result?.status;

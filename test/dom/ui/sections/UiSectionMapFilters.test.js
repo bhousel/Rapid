@@ -35,6 +35,7 @@ describe('UiSectionMapFilters', () => {
   });
 
   afterEach(() => {
+    section.AreYouSure.close();
     section.FilterEditor.close();
     $container.remove();
     context.$container = d3.select(null);
@@ -42,7 +43,9 @@ describe('UiSectionMapFilters', () => {
 
   const click = $selection => $selection.node().dispatchEvent(new Event('click'));
   const editor = () => section.FilterEditor.Modal?.$content;
-  const customIDs = () => filters.keys.filter(filterID => filters.getCustomFilter(filterID));
+  const customIDs = () => filters.keys.filter(filterID => !filters.getFilter(filterID).isBuiltin);
+  const t = (...args) => context.systems.l10n.t(...args);   // (no strings are loaded: it gives the key)
+  const item = filterID => $container.selectAll('.layer-feature-list li').filter(d => d === filterID);
 
   function type(selector, value) {
     const node = editor().select(selector).node();
@@ -51,17 +54,22 @@ describe('UiSectionMapFilters', () => {
   }
 
 
-  it('has an f(x) button for the user\'s own filters only', async () => {
+  it('has an f(x) button and a delete button for each filter, and "Everything Else" is last', async () => {
     assert.strictEqual($container.selectAll('.layer-feature-list li').size(), 16);
-    assert.isTrue($container.select('.filter-fx').empty());
+    assert.strictEqual($container.selectAll('.filter-fx').size(), 15);
+    assert.strictEqual($container.selectAll('.filter-delete').size(), 16);
 
-    await filters.saveCustomFilterAsync({ name: 'Trees', formula: 'tags.natural == "tree"' });
+    await filters.saveFilterAsync({ name: 'Trees', formula: 'tags.natural == "tree"' });
     assert.strictEqual($container.selectAll('.layer-feature-list li').size(), 17);
-    assert.strictEqual($container.selectAll('.filter-fx').size(), 1);
-    assert.strictEqual($container.select('li:last-child .feature-list-name').text(), 'Trees');
+    assert.strictEqual($container.selectAll('.filter-fx').size(), 16);
+    assert.strictEqual(item('trees').select('.feature-list-name').text(), 'Trees');
+    assert.strictEqual($container.select('li:last-child .feature-list-name').text(), t('filters.others.description'));
+    assert.isTrue($container.select('li:last-child .filter-fx').empty(), 'it has no formula');
+    const names = $container.selectAll('li').nodes().map(node => d3.select(node).datum());
+    assert.deepEqual(names, filters.keys, 'in the order of the filters');
   });
 
-  it('adds a filter, once it has a formula that can be read', () => {
+  it('adds a filter, once it has a name and a formula that can be read', () => {
     click($container.select('.add-filter'));
     assert.isTrue(section.FilterEditor.isShown);
     assert.isTrue(editor().select('.ok-button').property('disabled'), 'no formula');
@@ -70,37 +78,34 @@ describe('UiSectionMapFilters', () => {
     type('.rule-expression', 'tags.natural ==');
     assert.isTrue(editor().select('.ok-button').property('disabled'), 'not a formula yet');
     type('.rule-expression', ' tags.natural == "tree" ');
-    assert.isFalse(editor().select('.ok-button').property('disabled'));
+    assert.isTrue(editor().select('.ok-button').property('disabled'), 'no name');
+    type('.filter-name-input', '  ');
+    assert.isTrue(editor().select('.ok-button').property('disabled'), 'not a name');
     type('.filter-name-input', ' Trees ');
+    assert.isFalse(editor().select('.ok-button').property('disabled'));
     type('.filter-description-input', ' Every tree ');
     click(editor().select('.ok-button'));
 
     assert.isFalse(section.FilterEditor.isShown);
-    assert.lengthOf(customIDs(), 1);
-    assert.deepInclude(filters.getCustomFilter(customIDs()[0]), {
+    assert.deepEqual(customIDs(), ['trees']);
+    assert.deepInclude(filters.getFilter('trees'), {
       name: 'Trees', description: 'Every tree', formula: 'tags.natural == "tree"', enabled: true
     });
   });
 
-  it('calls a filter with no name by its formula', () => {
-    click($container.select('.add-filter'));
-    type('.rule-expression', 'geometry == "point"');
-    click(editor().select('.ok-button'));
-    assert.strictEqual($container.select('li:last-child .feature-list-name').text(), 'geometry == "point"');
-  });
-
   it('has the description as its tooltip, or the formula with no description', async () => {
-    const filterID = await filters.saveCustomFilterAsync({ name: 'Trees', description: 'My <b>big</b> trees', formula: 'tags.height > "3" && true' });
-    const tooltip = () => {
-      const item = $container.select('li:last-child').node();
-      item.dispatchEvent(new MouseEvent('pointerenter'));
-      const text = $container.select('li:last-child .tooltip-text').text();
-      item.dispatchEvent(new Event('pointerleave'));
+    await filters.saveFilterAsync({ name: 'Trees', description: 'My <b>big</b> trees', formula: 'tags.height > "3" && true' });
+    const tooltip = filterID => {
+      const node = item(filterID).node();
+      node.dispatchEvent(new MouseEvent('pointerenter'));
+      const text = item(filterID).select('.tooltip-text').text();
+      node.dispatchEvent(new Event('pointerleave'));
       return text;
     };
-    assert.strictEqual(tooltip(), 'My <b>big</b> trees');
-    await filters.saveCustomFilterAsync({ id: filterID, description: '' });
-    assert.strictEqual(tooltip(), 'tags.height > "3" && true');
+    assert.strictEqual(tooltip('trees'), 'My <b>big</b> trees');
+    await filters.saveFilterAsync({ id: 'trees', description: '' });
+    assert.strictEqual(tooltip('trees'), 'tags.height > "3" && true');
+    assert.strictEqual(tooltip('others'), t('filters.others.tooltip'));
   });
 
   it('leaves the filters as they are on Cancel', () => {
@@ -111,34 +116,77 @@ describe('UiSectionMapFilters', () => {
   });
 
   it('changes a filter, which stays on or off as it was', async () => {
-    const filterID = await filters.saveCustomFilterAsync({ name: 'Trees', formula: 'tags.natural == "tree"', enabled: false });
-    click($container.select('.filter-fx'));
+    const filterID = await filters.saveFilterAsync({ name: 'Trees', formula: 'tags.natural == "tree"', enabled: false });
+    click(item(filterID).select('.filter-fx'));
     assert.strictEqual(editor().select('.rule-expression').property('value'), 'tags.natural == "tree"');
     assert.strictEqual(editor().select('.filter-name-input').property('value'), 'Trees');
 
     type('.rule-expression', 'tags.amenity == "bench"');
     click(editor().select('.ok-button'));
     assert.deepEqual(customIDs(), [filterID]);
-    assert.deepInclude(filters.getCustomFilter(filterID), { name: 'Trees', formula: 'tags.amenity == "bench"', enabled: false });
+    assert.deepInclude(filters.getFilter(filterID), { name: 'Trees', formula: 'tags.amenity == "bench"', enabled: false });
   });
 
-  it('deletes a filter, after asking', async () => {
-    const filterID = await filters.saveCustomFilterAsync({ name: 'Trees', formula: 'tags.natural == "tree"' });
-    const areYouSure = () => section.FilterEditor.AreYouSureModal;
+  it('changes a filter that comes with Rapid', () => {
+    click(item('paths').select('.filter-fx'));
+    assert.strictEqual(editor().select('.filter-name-input').property('value'), t('filters.paths.description'));
+    assert.strictEqual(editor().select('.rule-expression').property('value'), filters.getFilter('paths').formula);
 
-    click($container.select('.filter-fx'));
+    type('.filter-name-input', '');
+    assert.isTrue(editor().select('.ok-button').property('disabled'), 'it needs a name too');
+    type('.filter-name-input', 'Sidewalks');
+    type('.rule-expression', 'tags.footway == "sidewalk"');
+    click(editor().select('.ok-button'));
+    assert.strictEqual(item('paths').select('.feature-list-name').text(), 'Sidewalks');
+    assert.deepInclude(filters.getFilter('paths'), { name: 'Sidewalks', formula: 'tags.footway == "sidewalk"', isBuiltin: true });
+    assert.deepEqual(customIDs(), []);
+  });
+
+  it('deletes a filter from the editor, after asking', async () => {
+    const filterID = await filters.saveFilterAsync({ name: 'Trees', formula: 'tags.natural == "tree"' });
+    const areYouSure = () => section.AreYouSure.Modal?.$content;
+
+    click(item(filterID).select('.filter-fx'));
     click(editor().select('.delete-button'));
-    click(areYouSure().$content.select('.cancel-button'));
-    assert.isNull(areYouSure());
+    click(areYouSure().select('.cancel-button'));
+    assert.isFalse(section.AreYouSure.isShown);
     assert.isTrue(section.FilterEditor.isShown, 'back to the editor');
     assert.deepEqual(customIDs(), [filterID]);
 
     click(editor().select('.delete-button'));
-    click(areYouSure().$content.select('.ok-button'));
-    assert.isNull(areYouSure());
+    click(areYouSure().select('.ok-button'));
+    assert.isFalse(section.AreYouSure.isShown);
     assert.isFalse(section.FilterEditor.isShown);
     assert.deepEqual(customIDs(), []);
-    assert.isTrue($container.select('.filter-fx').empty());
+    assert.isTrue(item(filterID).empty());
+  });
+
+  it('deletes any filter from the list, and restores the defaults, after asking', async () => {
+    await filters.saveFilterAsync({ name: 'Trees', formula: 'tags.natural == "tree"' });
+    const ask = () => section.AreYouSure.Modal.$content;
+
+    click(item('trees').select('.filter-delete'));
+    assert.strictEqual(ask().select('.modal-text').text(), t('filters.delete.instructions', { name: 'Trees' }));
+    click(ask().select('.cancel-button'));
+    assert.include(filters.keys, 'trees');
+
+    for (const filterID of ['water', 'others']) {
+      click(item(filterID).select('.filter-delete'));
+      assert.include(ask().select('.modal-text').text(), 'filters.delete.instructions_builtin');
+      click(ask().select('.ok-button'));
+      assert.notInclude(filters.keys, filterID);
+      assert.isTrue(item(filterID).empty());
+    }
+
+    click($container.select('.restore-defaults'));
+    click(ask().select('.cancel-button'));
+    assert.lengthOf(filters.keys, 15);
+    click($container.select('.restore-defaults'));
+    click(ask().select('.ok-button'));
+    assert.lengthOf(filters.keys, 17);
+    const names = $container.selectAll('li').nodes().map(node => d3.select(node).datum());
+    assert.deepEqual(names, filters.keys, 'each is back in its place');
+    assert.deepEqual(names.slice(-2), ['trees', 'others']);
   });
 
 
@@ -166,14 +214,14 @@ describe('UiSectionMapFilters', () => {
     });
 
     it('starts on the first that the filter matches, or the one that\'s selected', async () => {
-      await filters.saveCustomFilterAsync({ name: 'Trees', formula: 'tags.natural == "tree"' });
-      click($container.select('.filter-fx'));
+      await filters.saveFilterAsync({ name: 'Trees', formula: 'tags.natural == "tree"' });
+      click(item('trees').select('.filter-fx'));
       assert.deepEqual(tagKeys(), ['natural', 'ref:id']);
       assert.deepEqual(status(), ['holds']);
       click(editor().select('.cancel-button'));
 
       context.selectedIDs = () => ['w1'];
-      click($container.select('.filter-fx'));
+      click(item('trees').select('.filter-fx'));
       assert.deepEqual(tagKeys(), ['highway']);
       assert.deepEqual(status(), ['fails']);
     });
@@ -214,6 +262,7 @@ describe('UiSectionMapFilters', () => {
       entities = [];
       click($container.select('.add-filter'));
       type('.rule-expression', 'tags.natural == "tree"');
+      type('.filter-name-input', 'Trees');
       assert.deepEqual(status(), []);
       assert.isFalse(editor().select('.ok-button').property('disabled'));
     });

@@ -3192,13 +3192,17 @@ button.bearing .tooltip-keys svg.icon {
   border: 0;
 }
 
-/* a filter of the user's own: its f(x) opens its formula, and a long name gets cut off */
+/* a filter: its f(x) opens its formula, the x deletes it, and a long name gets cut off */
 .filters-pane .layer-list button.filter-fx {
   flex: 0 0 auto;
   padding: 0 10px;
   font-family: serif;
   font-style: italic;
   font-weight: bold;
+}
+.filters-pane .layer-list button.filter-delete {
+  flex: 0 0 auto;
+  padding: 0 8px;
 }
 .layer-feature-list label {
   min-width: 0;
@@ -3212,8 +3216,10 @@ button.bearing .tooltip-keys svg.icon {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.section-footer a.add-filter {
-  margin-inline-end: auto;
+.layer-feature-list-container .section-footer {
+  flex-direction: column;
+  align-items: flex-start;
+  height: auto;
 }
 
 .layers-pane .vectortile-container .vectortile-header {

@@ -14,10 +14,10 @@ Merged Dec 24 (PR #21; summary in `completed.md`). Designs: [`design/vector-tile
   rarely match ("What completing features costs" in `vector-tiles.md`).
 
 ## Active: custom filters, written as formulas (`cel_filters`)
-Users write their own map filters in the Formula Editor, and Rapid's own 16 are formulas too (`filters` in
-`data/osm_rulesets.json5`). Design and what's decided:
-[`design/filter-system.md`](../design/filter-system.md) section 7. All four steps are built (Dec 27).
-Next: measure in a dense city, in the browser. Maybe: let a user see or copy the formula of one of the 16.
+Every map filter is a formula that users can change or delete, and they can add their own, in the Formula Editor.
+"Restore defaults" brings Rapid's 16 back. A filter that's off hides everything it matches. Design and what's decided:
+[`design/filter-system.md`](../design/filter-system.md) section 7. It's all built (Dec 27).
+Next: measure in a dense city, in the browser. Maybe: a "show only this" action.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers. The version is 3.0.0-pre.5

@@ -650,6 +650,9 @@ describe('SchemaSystem', () => {
           merge({ water: { formula: 'e' }, rail: null, 'road_*': null });
           assert.deepEqual(filters(), { water: { formula: 'e' } });
 
+          merge({ water: { formula: ['e', '&& f'] } });
+          assert.deepEqual(filters(), { water: { formula: 'e\n&& f' } }, 'a long one is a list of its lines');
+
           merge({ water: null });
           assert.deepEqual(filters(), {});
         });

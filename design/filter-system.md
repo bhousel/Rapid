@@ -5,11 +5,12 @@ is, with measurements. The quick fixes in section 4 are done (Nov 19). Section 6
 decides the level of detail, is a direction and a list of open questions: nothing is designed or
 built. That work comes after the `pixi-8.23` branch lands. Section 7 (Dec 18) evaluates writing
 the filters as CEL formulas, so that users can write their own. Its design was decided Dec 26, and
-it's built (Dec 27): Rapid's own filters are formulas, and users write more in the Formula Editor.
+it's built (Dec 27): Rapid's own filters are formulas, and users can change or delete any filter, and
+write more, in the Formula Editor.
 
 `FilterSystem` (`modules/core/FilterSystem.ts`) decides which OSM features are hidden from the map.
 The user sees it in two places: the list in the **Filters** pane
-(`UiSectionMapFilters`), 16 checkboxes from "Points" to "Others" and then the user's own filters,
+(`UiSectionMapFilters`), a checkbox for each, from "Points" to "Everything Else",
 and the **"N hidden features"** notice in the footer (`UiFilterStatus`).
 
 ## Words used here
@@ -17,28 +18,30 @@ and the **"N hidden features"** notice in the footer (`UiFilterStatus`).
 - **Filter:** a named category of features with a formula that says whether an entity belongs to
   it, from the entity's tags and geometry type. Rapid has 16 of its own: `points`,
   `traffic_roads`, `service_roads`, `paths`, `buildings`, `building_parts`, `indoor`, `landuse`,
-  `boundaries`, `water`, `rail`, `pistes`, `aerialways`, `power`, `past_future`, `others`.
+  `boundaries`, `water`, `rail`, `pistes`, `aerialways`, `power`, `past_future`, and `others`
+  ("Everything Else", which has no formula). The user can change or delete them, and add their own.
 - **Match:** an entity matches every filter whose formula gives true for it, so it can match
-  several (a building tagged as a power substation), one, or none. `others` matches a line or area only when
+  several (a building tagged as a power substation), one, or none. `others` matches a feature only when
   nothing else did.
 - **Hidden filter:** one the user turned off. `boundaries` is hidden by default.
-- **Hidden entity:** one that matched at least one filter, where *every* filter it matched is
-  hidden. The answer to "is it hidden" is the first of those filters, or `null`. (A custom filter
-  that's hidden hides everything it matched: section 7.)
+- **Hidden entity:** one that matched a hidden filter, whatever else it matched. The answer to "is it
+  hidden" is the first of those filters, or `null`.
 - **Pass:** one run of a map layer over its data (`design/graphics-system.md`). The OSM layer asks
   about every entity in its cull box on each pass.
 
 ## 1. The rules
 
 - **Tags and geometry decide, through formulas.** What each filter matches is a formula in
-  `data/osm_rulesets.json5` (`filters`; section 7, "The 16"). `points`
-  and `others` test the geometry type only. Several leave out features with a lifecycle prefix
+  `data/osm_rulesets.json5` (`filters`; section 7, "The 16"), or the user's. `points`
+  tests the geometry type only, and `others` takes what no other filter matched. Several leave out features with a lifecycle prefix
   (`construction`, `disused:…`), which `past_future` matches unless the feature is a road or path
   in use.
+- **A filter that's off hides everything it matches,** whatever else that matches (since Dec 27; before,
+  a feature was hidden when *every* filter it matched was off).
 - **Only downloaded features can be hidden.** An entity without a `version` (the user just made it)
   is always shown.
-- **A vertex follows its ways.** It matches none of the 16 filters itself, and is hidden when every
-  one of its parent ways is hidden. Only a custom filter can match a vertex, if it's tagged, and then
+- **A vertex follows its ways.** It matches none of the 16 filters as they come, and is hidden when every
+  one of its parent ways is hidden. A filter that the user wrote can match a vertex, if it's tagged, and then
   that decides (section 7, "Tagged vertices").
 - **A plain member follows its relation** (iD#2548, iD#2887). A way that matched nothing better
   than `others` takes the matches of its parent relation when it belongs to one multipolygon and
@@ -67,7 +70,7 @@ Only OSM data is filtered. Rapid datasets, custom data and the other layers don'
 | `SelectMode`, `MoveMode`, `RotateMode`, `UiKeepRightDetails`, `UiOsmoseDetails` | `forceVisible()` | Entering and leaving |
 | `UiPresetList` | `isHiddenPreset()`: would a feature with this preset be hidden | Listing presets |
 | `UiSectionMapFilters` | `toggle()`, `enableAll()`, `disableAll()`, `isEnabled()` | The checkboxes |
-| `UiSectionMapFilters` | `saveCustomFilterAsync()`, `deleteCustomFilterAsync()`, and `canMatch()` for the features to test one on | Writing a custom filter |
+| `UiSectionMapFilters` | `saveFilterAsync()`, `deleteFilterAsync()`, `restoreDefaultsAsync()`, and `canMatch()` for the features to test one on | Changing the filters |
 
 A change to the hidden filters emits `filterchange` and requests a redraw. `MapSystem` marks the
 OSM layer dirty on that event.
@@ -258,41 +261,52 @@ Bryan, Dec 26:
   so in this browser only. Whether each is on is kept with it, not in the synced
   `filters.disabledFilters`.
 
-**An idea to consider, not decided: the 16 could hide this way too.** Today's rule ("hidden when every
-filter it matched is hidden") is confusing for a feature that matches several: turn off Buildings, and
-a building that's also a power substation stays, because Power is on. "Off hides everything it
-matches" is one rule for every filter, and easy to say. What it would change:
+Bryan, Dec 27, once the 16 were formulas:
 
-- Turning off Points would hide every point, whichever custom filters are on. "Show only what this
-  filter matches" would no longer work by turning the rest off, and would need something of its own.
-- `boundaries` is off by default. Its ruleset leaves out roads, rivers, coastlines and the like, but
-  not `leisure`, so a park that's also `boundary=protected_area` (it matches `landuse` and
-  `boundaries`) would be hidden for everyone until the ruleset leaves it out too.
+- **Every filter can be changed or deleted,** the ones that come with Rapid too. "Restore defaults" puts
+  those back as they were, and leaves the ones that the user added.
+- **They're all in the `DatabaseSystem` store,** which gets the ones that come with Rapid if they aren't there.
+- **A filter needs a name, and its ID is made from it.**
+- **"Everything Else" (`others`) is the only one without a formula:** what no other filter matches.
+- **Off hides everything it matches, for every filter.** The 16 had another rule (hidden when *every* filter
+  it matched is off), and in one list where they're all editable, nobody could tell why they'd differ.
 
-The rule is a flag of each filter (`Filter.hidesAll`), so the 16 could switch to it one by one.
+What that last one costs:
+
+- Turning off Points hides every point, whichever other filters are on. "Show only what this
+  filter matches" doesn't work by turning the rest off, unless it's vertices. It would need something of its own.
+- `boundaries` is off by default, so its formula leaves out whatever another filter matches. (Otherwise a
+  park that's a protected area would be hidden for everyone.) With that, nothing is hidden by default that
+  wasn't before: no differences for the 82,944 tagged features and geometries of four places. Of 240,000 random
+  ones, the only ones were boundaries with `parking=multi-storey`.
 
 ### Built so far
 
 - **`FilterFormula`** (`modules/lib/FilterFormula.ts`) is a filter's formula, parsed, with the gate.
-- **`FilterSystem` keeps the custom filters after the 16,** in the order they were made:
-  `saveCustomFilterAsync()` makes or changes one, `deleteCustomFilterAsync()` deletes it,
-  `getCustomFilter()` gives its properties, and `displayName()` is what the UI calls any filter.
-  Turning one on or off, and the counts, are as for the others.
-- **The 16 match as they did.** A feature is matched against them first, with `others` and the rule
-  for plain members, and then against the custom filters. So a plain member also takes the custom
-  filters that its relation matched.
-- **They're in the `DatabaseSystem` `filters` store** (schema v5), with whether each is on. The
-  setting and `disable_features=` in a link are about the 16 only: a link leaves the custom filters
-  as they are.
+- **`FilterSystem` treats them all alike.** `saveFilterAsync()` makes or changes one, `deleteFilterAsync()` deletes
+  it, `restoreDefaultsAsync()` puts the 16 back, `getFilter()` gives what the user sees of one, and `displayName()` is what
+  the UI calls it. They're listed in this order: the 16, the user's as they were added, and `others`.
+- **They're in the `DatabaseSystem` `filters` store** (schema v5). For one of the 16, the record says only what
+  the user changed: a `null` name, description or formula is Rapid's own. So a filter that isn't changed
+  gets a new version's formula, and the user's language. Saving what it was already is `null` again.
+- **A deleted one of the 16 leaves a record that says so** (`isDeleted`), or it would be added again at the next start.
+- **Whether one of the 16 is on stays in the setting** `filters.disabledFilters`, which syncs. For the user's
+  own it's in the record. `disable_features=` in a link is about the 16 only: a link leaves the user's own
+  filters as they are. "Restore defaults" turns them all on but `boundaries`.
+- **An ID is made from the name once** ("Big trees" is `big_trees`), and stays when the filter is renamed. It avoids
+  the user's others, and all of the 16, deleted or not. Two tabs that are open at once don't know each
+  other's new filters, so one of the same name replaces the other's.
+- **"Everything Else" is relative to every filter,** so a filter for fences takes them out of it. A plain member
+  that a user's filter matches doesn't take its relation's matches. With Points deleted, it has the points too.
 - **There are no lookup tables in a filter's formula:** one that names a table matches nothing. They
   turn a dataset's fields into tags, so the Formula Editor leaves `tables` and `lookup()` out here.
-- **The list in the Filters pane** (`UiSectionMapFilters`) has the custom filters after the 16, each
-  with an f(x) button that opens it, and an "Add a filter" link under them. A new filter is on, so
-  nothing changes on the map until it's turned off.
+- **The list in the Filters pane** (`UiSectionMapFilters`) has for each an f(x) button that opens it and an X that
+  deletes it, and links under them to add one and to restore the defaults. Deleting and restoring ask first
+  (`UiAreYouSure`). A new filter is on, so nothing changes on the map until it's turned off.
 - **They're written in the Formula Editor** (`UiRapidFilterEditor`, a subclass of
   `UiRapidFormulaEditor`), which has the filter's name and description too, and a button to delete it, which
-  asks first. A filter with no name is called by its formula, and the description is its tooltip in the
-  list (or the formula, with none). OK needs a formula that can be parsed.
+  asks first. The description is its tooltip in the
+  list (or the formula, with none). OK needs a name, and a formula that can be parsed.
 - **Environment shows the `tags` and `geometry` of a feature in the view,** and its buttons step through
   the features that have tags. It starts on the selected feature, else on the first that the filter
   matches. A click on a tag puts it in the formula, and the tags that the formula reads are marked.
@@ -312,6 +326,7 @@ Built Dec 27. Rapid's own filters are formulas too, in `filters` in `data/osm_ru
 - **They match what they did.** Compared with the matchers they replaced, on 900,000 combinations of
   tags and geometry made at random (with `no`, `""` and lifecycle values among them), and 91,061 from
   54,881 features in Boston, DeKalb, Boise and Hazard: no differences.
+- **The list of the 16 is in `FilterSystem`** (`BUILTIN_IDS`), with `others`, which has no formula in the data.
 - **`tag=no` counts as not having the tag,** as it did in the rulesets, so they say
   `!(tags.power in [null, "no"])` where a user would write `tags.power != null`.
 - **Each says which geometry it's about.** Most start with `geometry != "vertex"`, so a vertex matches
@@ -326,11 +341,11 @@ Built Dec 27. Rapid's own filters are formulas too, in `filters` in `data/osm_ru
 ### Tagged vertices
 
 Decided and built Dec 27. A vertex with interesting tags (`OsmNode.vertexKind()` is `tagged`) is tried
-on the custom filters, with `geometry` as `"vertex"`. The first of these that applies decides:
+on the filters, with `geometry` as `"vertex"`. The 16 match none as they come, so it's about the user's. The first of these that applies decides:
 
 1. One that's forced visible (selected), or that the user just made, is shown.
-2. If a custom filter that's off matches it, it's hidden.
-3. If a custom filter that's on matches it, it's shown, even if its ways are hidden. With the rest off,
+2. If a filter that's off matches it, it's hidden.
+3. If a filter that's on matches it, it's shown, even if its ways are hidden. With the rest off,
    a filter for crossings shows the crossings alone, to declutter a place.
 4. Otherwise it follows its ways, as an untagged one always does.
 
@@ -345,7 +360,7 @@ What follows from that:
 - **A formula that doesn't ask for the `geometry` matches vertices too:** `tags.surface == null` matches
   a crossing. The 16 say `geometry != "vertex"` for that reason.
 - **In the editor,** tagged vertices are among the features to step through and to count, and in the
-  preset list a custom filter that's off marks a vertex preset as filtered.
+  preset list a filter that's off marks a vertex preset as filtered.
 
 ### What a formula looks like
 
@@ -359,7 +374,6 @@ buildings   geometry != "vertex"
               || tags.parking in ["multi-storey", "sheds", "carports", "garage_boxes"])
             && !pastFuture(tags)
 landuse     geometry == "area" && (…) && !pastFuture(tags)
-others      geometry in ["line", "area"]
 ```
 
 The kind of filter a user might write (the ones measured below):
@@ -379,7 +393,7 @@ tags.exists(k, k.startsWith("addr:"))
   through every key and value (`_isPastFuture`). CEL can say that with `tags.exists(k, …)`, but
   it's slow: the 16 filters take 7 µs a feature that way, against 3. Rapid already adds functions
   to CEL from JS (`same()`, `lookup()`).
-- **Only the match function becomes a formula.** The rest of section 1 stays as it is: `others`
+- **Only the match function became a formula.** The rest of section 1 stayed as it was then: `others`
   matches last, an untagged vertex follows its ways, a plain member follows its relation, forced visible,
   and the cache.
 
@@ -483,7 +497,7 @@ The results are the same as without the gate, for every feature measured.
   so a custom filter that's turned off hides none of them by itself. At Seattle z16, all 2,183
   trees are points, and all 139 buildings of 10 levels or more match `buildings`. Of the 72
   fences, 69 match only `others`, and those are the only ones of the three that it could hide.
-  The rule does the right thing in the other direction: with everything else off, a custom
+  The rule did the right thing in the other direction: with everything else off, a custom
   filter that's on shows only what it matches. (Decided: see "Decided".)
 - **Vertices match nothing.** A vertex follows its ways, so a formula can't hide or show
   crossings, kerbs or bollards that are nodes of a way: the detail that pedestrian mapping is
@@ -526,17 +540,17 @@ The results are the same as without the gate, for every feature measured.
    Formula Editor (a third subclass of `UiRapidFormulaEditor`: `tags` and `geometry` of a feature
    in the view, stepping through them as Match steps through samples). The editor already counts
    the features a formula hits, and those it fails for (`FormulaCounter`).
-4. **The 16** (done Dec 27, "The 16"): moved into data as formulas. Still to do, if it's wanted: let a
-   user open one to see what it does, or copy it as a start for their own.
+4. **The 16** (done Dec 27, "The 16"): moved into data as formulas, and then made editable like the user's own
+   ("Decided").
 
 ## 8. Tests
 
-`test/unit/core/FilterSystem.test.js` covers the formulas of the 16, the rules in section 1, the cache, the
-settings and the custom filters. `test/unit/lib/FilterFormula.test.js` checks that the gate gives what
+`test/unit/core/FilterSystem.test.js` covers the formulas of the 16, changing, deleting and restoring them, the rules
+in section 1, the cache, the settings and the custom filters. `test/unit/lib/FilterFormula.test.js` checks that the gate gives what
 the whole formula does. `test/dom/ui/sections/UiSectionMapFilters.test.js` covers the list and the
 editor, and `test/e2e/filters.test.js` checks that a custom filter hides features on the map and
-survives a reload, that a user can write one, change it and delete it, and that a hidden vertex shows
-while its line is hovered. Entities made in tests all have `v` 0, so with the old cache two tests that used the
+survives a reload, that a user can write one, change it and delete it, that one of the 16 can be changed, deleted and restored, and that a
+hidden vertex shows while its line is hovered. Entities made in tests all have `v` 0, so with the old cache two tests that used the
 same entity ID shared a record: "hides … member ways on a hidden multipolygon relation" passed
 only when the matching tests ran before it. It now tags the relation, the way multipolygons are
 tagged, and passes on its own.

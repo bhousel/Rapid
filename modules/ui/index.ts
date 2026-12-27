@@ -14,6 +14,7 @@ export { UiChangesetEditor } from './UiChangesetEditor.ts';
 export { UiCombobox } from './UiCombobox.ts';
 export { UiCommit } from './UiCommit.ts';
 export { UiCommitWarnings } from './UiCommitWarnings.ts';
+export { UiAreYouSure } from './UiAreYouSure.ts';
 export { UiConfirm } from './UiConfirm.ts';
 export { UiConflicts } from './UiConflicts.ts';
 export { UiContributors } from './UiContributors.ts';

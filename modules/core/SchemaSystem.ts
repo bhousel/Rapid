@@ -76,6 +76,11 @@ export interface SchemaFilter {
   formula: string;
 }
 
+/** Input format for what a map filter matches: a long formula can be an array of its lines */
+export interface SchemaInputFilter {
+  formula: string | string[];
+}
+
 /**
  * Input format for a single scope of schema data.
  */
@@ -93,7 +98,7 @@ export interface SchemaInputScope {
   /** Object mapping RulesetID to Ruleset props (or null to delete) */
   rulesets?: Record<RulesetID, Partial<RulesetProps> | null>;
   /** Object mapping FilterID to what the filter matches (or null to delete) */
-  filters?: Record<FilterID, SchemaFilter | null>;
+  filters?: Record<FilterID, SchemaInputFilter | null>;
   /** Object mapping geometry type to array of default PresetIDs/CategoryIDs */
   defaults?: Record<GeometryType, string[]>;
   /** Array of deprecation rule objects, each represented as `{ old: { … }, replace: { … } }` */
@@ -794,7 +799,7 @@ gfx?.scene?.reset();  // throw it all away
       if (inputScope.filters) {
         for (const [filterID, props] of Object.entries(inputScope.filters)) {
           if (props) {   // add or replace
-            scope.filters.set(filterID, props);
+            scope.filters.set(filterID, { formula: [props.formula].flat().join('\n') });
           } else {   // remove
             utilWildcardDelete(scope.filters, filterID);
           }

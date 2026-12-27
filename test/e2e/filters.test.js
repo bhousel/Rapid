@@ -30,7 +30,7 @@ test('a custom filter hides what its formula matches, and is still there after a
   const before = await shownBuildings(page);
   expect(before).toBeGreaterThan(0);
 
-  await page.evaluate(() => rapidContext.systems.filters.saveCustomFilterAsync({
+  await page.evaluate(() => rapidContext.systems.filters.saveFilterAsync({
     id: 'custom-test', name: 'My <big> buildings', formula: 'geometry == "area" && tags.building != null', enabled: false
   }));
   await expect.poll(() => shownBuildings(page)).toBe(0);
@@ -45,8 +45,10 @@ test('a custom filter hides what its formula matches, and is still there after a
   expect(await page.evaluate(() => rapidContext.systems.database.status)).toBe('ok');
   expect(await shownBuildings(page)).toBe(0);
 
-  // It's in the list of filters with the others, by the name that the user gave it
+  // It's in the list of filters with the others, by the name that the user gave it, before "Everything Else"
   await openFilters(page);
+  await expect(page.locator('.layer-feature-list li .feature-list-name').nth(-2)).toHaveText('My <big> buildings');
+  await expect(page.locator('.layer-feature-list li .feature-list-name').last()).toHaveText('Everything Else');
   const $item = page.locator('.layer-feature-list li', { hasText: 'My <big> buildings' });
   await expect($item).toHaveCount(1);
   await expect($item.locator('input')).not.toBeChecked();
@@ -70,7 +72,7 @@ test('a user writes a filter in the Formula Editor, changes it, and deletes it',
   await openFilters(page);
   await page.locator('.feature-list-link.add-filter').click();
 
-  // A new filter needs a formula before it can be saved
+  // A new filter needs a formula and a name before it can be saved
   const $editor = page.locator('.modal-filter-rule');
   const $formula = $editor.locator('.rule-expression');
   await expect($formula).toBeFocused();
@@ -82,6 +84,7 @@ test('a user writes a filter in the Formula Editor, changes it, and deletes it',
   // As it's typed, it says how many of the features in the view it matches
   await $formula.pressSequentially('tags.building != null');
   await expect($editor.locator('.rule-count')).toHaveText(/^Matches \d+ of \d+ features in view\.$/);
+  await expect($editor.locator('.ok-button')).toBeDisabled();
   await $editor.locator('.filter-name-input').fill('My buildings');
   await $editor.getByLabel('Description').fill('Whatever has a building tag');
   await $editor.locator('.ok-button').click();
@@ -142,7 +145,7 @@ test('a vertex that a custom filter hides is shown while its line is hovered, an
   expect(await isShown(road.nodeID)).toBe(true);
 
   // Off, it hides the crossing, and not its road
-  await page.evaluate(() => rapidContext.systems.filters.saveCustomFilterAsync({
+  await page.evaluate(() => rapidContext.systems.filters.saveFilterAsync({
     id: 'custom-crossings', formula: 'geometry == "vertex" && tags.highway == "crossing"', enabled: false
   }));
   await expect.poll(() => isShown(road.nodeID)).toBe(false);
@@ -167,7 +170,7 @@ test('a vertex that a custom filter hides is shown while its line is hovered, an
   await page.evaluate(() => { rapidContext.enter('browse'); });
   await expect.poll(() => isShown(road.nodeID)).toBe(false);
 
-  // On, with everything else off, it shows the crossing without its road
+  // On, it shows the crossing without its road, with everything else off
   await page.evaluate(() => {
     const filters = rapidContext.systems.filters;
     filters.disableAll();
@@ -175,6 +178,56 @@ test('a vertex that a custom filter hides is shown while its line is hovered, an
   });
   await expect.poll(() => isShown(road.id)).toBe(false);
   await expect.poll(() => isShown(road.nodeID)).toBe(true);
+  await waitForIdle(page);
+  expect(consoleErrors).toEqual([]);
+});
+
+
+test('a filter that comes with Rapid can be changed and deleted, and "Restore defaults" brings it back', async ({ page, consoleErrors }) => {
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+  await waitForIdle(page);
+  const before = await shownBuildings(page);
+  expect(before).toBeGreaterThan(0);
+
+  await openFilters(page);
+  const $items = page.locator('.layer-feature-list li');
+  const $buildings = $items.filter({ hasText: /^Buildings/ });
+  await expect($items).toHaveCount(16);
+
+  // Off, it hides the buildings. With another formula, it doesn't match them anymore
+  await $buildings.locator('label').click();
+  await expect.poll(() => shownBuildings(page)).toBe(0);
+  await $buildings.locator('.filter-fx').click();
+  const $editor = page.locator('.modal-filter-rule');
+  await expect($editor.locator('.filter-name-input')).toHaveValue('Buildings');
+  await expect($editor.locator('.rule-result')).toHaveClass(/holds/);
+  await $editor.locator('.rule-expression').fill('tags.building == "no such building"');
+  await $editor.locator('.ok-button').click();
+  await expect.poll(() => shownBuildings(page)).toBe(before);
+
+  // Deleted, it's gone from the list
+  await $buildings.locator('.filter-delete').click();
+  await page.getByRole('button', { name: 'Yes, delete it' }).click();
+  await expect($items).toHaveCount(15);
+  await expect($buildings).toHaveCount(0);
+
+  // ..and after a reload too
+  await page.reload();
+  await page.waitForFunction(() => globalThis.rapidContext?.systems?.editor?.started, null, { timeout: 60_000 });
+  await waitForOsmData(page);
+  await waitForIdle(page);
+  await openFilters(page);
+  await expect($items).toHaveCount(15);
+
+  // It's back as it was at first: on, with its own formula
+  await page.locator('.feature-list-link.restore-defaults').click();
+  await page.getByRole('button', { name: 'Yes, restore them' }).click();
+  await expect($items).toHaveCount(16);
+  await expect($buildings.locator('input')).toBeChecked();
+  expect(await shownBuildings(page)).toBe(before);
+  await $buildings.locator('label').click();
+  await expect.poll(() => shownBuildings(page)).toBe(0);
   await waitForIdle(page);
   expect(consoleErrors).toEqual([]);
 });

@@ -17,7 +17,7 @@ const DATABASE_NAME = 'Rapid';
  * - v2: `files` store (arbitrary user files stored as native Blobs)
  * - v3: `datasets` store (custom datasets the user added, owned by `RapidSystem`)
  * - v4: `tables` store (lookup tables of the data mappings, owned by `RapidSystem`)
- * - v5: `filters` store (filters the user wrote, owned by `FilterSystem`)
+ * - v5: `filters` store (the map filters, owned by `FilterSystem`)
  */
 const CURRENT_DB_VERSION = 5;
 /**

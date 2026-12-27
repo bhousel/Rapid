@@ -60,6 +60,7 @@ The root components (sidebar, toolbar, footer, over-map container, etc.) are cre
 |------|-------------|
 | `UiCommit.ts` | Changeset upload sidebar |
 | `UiCommitWarnings.ts` | Validation warnings shown in the upload sidebar |
+| `UiAreYouSure.ts` | Asks before something that can't be undone |
 | `UiConfirm.ts` | Confirmation dialog |
 | `UiConflicts.ts` | Edit conflicts resolution |
 | `UiFlash.ts` | Transient messages that slide over the footer |

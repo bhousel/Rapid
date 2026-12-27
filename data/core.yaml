@@ -1010,11 +1010,11 @@ en:
     title: Filters
     description: Show or hide map features
     active: "Some features are filtered:"
-    custom:    # a filter that the user writes, as a formula, in the Formula Editor
-      add: Add a filter
+    editor:    # the Formula Editor, where the user writes a filter as a formula, or changes one
+      add: Add a new filter
       new: New Filter
       name: Name
-      name_placeholder: The formula    # what the filter is called if it's given no name
+      name_placeholder: What to call the filter (required)
       description: Description
       description_placeholder: Shown in the filter's tooltip
       placeholder: 'What the filter matches, like: tags.natural == "tree"'
@@ -1024,12 +1024,19 @@ en:
         not_boolean: "The formula has to give true or false, so this feature doesn't match."
         fails: "The formula fails for this feature, so it doesn't match: {error}"
       no_tags: No features with tags in view.
-      delete:
-        label: Delete Filter
-        heading: Are you sure?
-        instructions: 'The filter "{name}" will be deleted.'
-        ok: Yes, delete it
-        cancel: No, keep it
+      delete: Delete Filter
+    delete:
+      heading: Are you sure?
+      instructions: 'The filter "{name}" will be deleted.'
+      instructions_builtin: 'The filter "{name}" will be deleted. "Restore defaults" brings it back.'    # a filter that comes with Rapid
+      ok: Yes, delete it
+      cancel: No, keep it
+    restore:    # puts the filters that come with Rapid back as they were
+      label: Restore defaults
+      heading: Are you sure?
+      instructions: "The filters that come with Rapid will be as they were at first. The ones you deleted will be back, and your changes to them will be lost. The filters you added will stay."
+      ok: Yes, restore them
+      cancel: No, keep mine
     hidden_preset:
       manual: "{features} are filtered. Enable them in the Filters pane."
     points:
@@ -1078,8 +1085,8 @@ en:
       description: Past/Future Features
       tooltip: Proposed, Construction, Abandoned, Demolished, etc.
     others:
-      description: Other Features
-      tooltip: Everything Else
+      description: Everything Else
+      tooltip: Anything that isn't matched by another filter
 
   area_fill:
     wireframe:
