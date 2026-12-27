@@ -1,50 +1,18 @@
 # Current Work
 
 ## Panoramax
-Panoramax is a photo layer (`design/panoramax.md`, PR #20, merged Dec 9): sequences and
-photos from its catalog's vector tiles, a viewer for flat and 360° photos, stepping along a
-sequence. To adjust once the ticket in Azure DevOps can be read.
+Merged (PR #20, `design/panoramax.md`). To adjust once the ticket in Azure DevOps can be read.
 
-## Active: vector tiles and Overture (`vt_and_overture_fixes`)
-Started Dec 9, for conflation: Overture data that can be matched and accepted. It grew into the
-data mapping's redesign, which Overture needed. In PR #21 (opened Dec 24), not merged.
-- **Vector tiles** ([`design/vector-tiles.md`](../design/vector-tiles.md), steps 1 to 6 and 8, Dec 10–11):
-  pieces that tile edges cut are merged, Overture's features are assembled and named by GERS ID, a
-  feature knows when it's complete (conflation waits, and loads the tiles it's missing), and tiles
-  are fetched, decoded and prepared in a worker. Left: an ID field and a top zoom for a user's own
-  source (steps 7 and 9), and stitching lines for sources without stable IDs (the `it.failing` test).
-- **The data mapping** ([`design/transform.md`](../design/transform.md), Dec 10–12): rules are CEL
-  formulas (`Expression`, `@marcbachmann/cel-js`) over named maps (`source`, `tags`, `candidate`),
-  lookup tables that datasets share (`RapidLookupTable`, owned by `RapidSystem`), Match rules as one
-  formula, Clean rows that leave features out, and Overture's own mappings.
-- **The Formula Editor** (Dec 13–18): one editor for every formula (`UiRapidFormulaEditor`), with
-  Environment, a Test Result, and Formula Help made from cel.dev's docs (`data/formula_help.json5`).
-- **Dec 18:** `Expression.conjuncts()` keeps each part's brackets; a saved lookup table can be
-  renamed across the user's datasets, and one another dataset uses can't be deleted; Overture's
-  datasets are matched against OSM by default; and a frame no longer waits for matching
-  (`conflation.resultSoon()`, "A frame doesn't wait for matching" in `conflation-system.md`).
-- **Dec 19–21:** Test Result counts what a formula hits in every loaded feature; Line Splitting is
-  one switch for every field with values for stretches (not `sources`); the Clean step keeps the
-  features its saved rules excluded, without their shapes, so an exclude rule's count doesn't drop
-  to 0 when the screen is opened again; each card of rules says how its rules run; and a lookup
-  table's value is written as a JSON map, `{ "key": "value" }`, so it plainly gives several tags.
-  A new dataset has no Match rules: links add the ones for addresses, footways, roads
-  and buildings, and the services' datasets come with theirs (`matchRulesFor`).
-- **Dec 22:** the user can add layers of any public ArcGIS server as a dataset ("The user's own ArcGIS
-  server" in `design/rapid-system.md`). Tried with the Census Bureau's TIGER roads, for a demo.
-  The Rapid inspector shows a feature's `source` and `tags` as the Formula Editor's Environment does.
-- **Dec 22:** the catalog has datasets of Rapid's own: TIGER Roads, NHD (two) and NAD+ ("The datasets that
-  Rapid ships" in `design/rapid-system.md`). PMTiles archives can be datasets, from an asset file only.
-  More candidates are in `backlog/datasets.md`.
-- **Dec 23:** the Clean step works for data from ArcGIS servers, and `RapidDataset.managedBy` says which
-  datasets have locked parts ("What the user can change" in `design/rapid-system.md`).
-- **Dec 23:** joins for roads matched at 20 m, and a piece is trimmed to its joins when it's accepted, not
-  when it's matched; lines under 1 m are matched and joined like any other (sections 17 to 20 of
-  `design/conflation-system-log.md`).
+## Vector tiles, Overture and the data mapping: what's left
+Merged Dec 24 (PR #21; summary in `completed.md`). Designs: [`design/vector-tiles.md`](../design/vector-tiles.md),
+[`design/transform.md`](../design/transform.md) and [`design/rapid-system.md`](../design/rapid-system.md).
+- **Vector tiles:** an ID field and a top zoom for a user's own source (steps 7 and 9), and stitching
+  lines for sources without stable IDs (the `it.failing` test).
+- **More datasets for the catalog:** candidates are in `backlog/datasets.md`.
 - **Open:** review the place category table (a first pass by Claude), access and oneway, street
   addresses, a limit on `matches()`. Roads load the OSM data along each whole road, and places
   rarely match ("What completing features costs" in `vector-tiles.md`).
-- **Next, on `cel_filters`** (branched from this one before Dec 18's work, so it needs a rebase,
+- **Next, on `cel_filters`** (branched from PR #21's branch before Dec 18's work, so it needs a rebase,
   and its note in `backlog/editing.md` still calls the `conjuncts()` bug open): filters written as
   formulas, so users can write their own. Evaluated and measured, not built (section 7 of
   `design/filter-system.md`, on that branch).
@@ -55,6 +23,8 @@ data mapping's redesign, which Overture needed. In PR #21 (opened Dec 24), not m
 pre.5 is to go there next. After pre.5 (Dec 7): the data mapping, tuning the conflation rules, and
 more kinds of source data. Photo providers (Panoramax, Fotoshi) are for pre.6. Follow-ups from the
 release check are in `backlog/follow-ups.md`.
+**The e2e job has been red in most runs since Dec 24**, from two tests that reload the page
+("Flaky tests" in `backlog/testing.md`). Check that a failure is one of those before blaming a change.
 
 ## Conflation (`ConflationSystem`)
 Top priority. Design: [`design/conflation-system.md`](../design/conflation-system.md), with

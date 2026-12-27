@@ -5,8 +5,9 @@ Newest first, by month. Details live in git history and the design docs; these a
 ## December 2026
 
 - **`@rapid-sdk` is back in this repo** (Dec 26) — `math` in `modules/geo` and `util` in `modules/util`,
-  with their tests and their history since 2019. Rapid was their only known user, and a separate repo
-  cost a release for each change. `Rapid.sdk` is gone: its names are on `Rapid` (`Rapid.Extent`). It came with
+  with their tests and their history since 2019 (PR #22; why is in `decisions/architecture.md`). The old
+  repo is archived, and the `@rapid-sdk/*` and older `@id-sdk/*` packages are deprecated on npm: they still
+  install, but get no updates (rapideditor/rapid-sdk#321). `Rapid.sdk` is gone: its names are on `Rapid` (`Rapid.Extent`). It came with
   a fix that Rapid didn't have yet: `geomLineIntersection` missed a segment that starts on the other one.
   Joining ways no longer fails near longitude 0, where a calculated intersection is a rounding error
   away from the shared node.
@@ -14,6 +15,15 @@ Newest first, by month. Details live in git history and the design docs; these a
   and reading text from a photo. It writes no tags, and does nothing until the layer is turned on.
   Merged as it was: its place markers, styling and code will likely change if its places move to the
   dataset catalog (`backlog/conflation.md`). Its design doc is `design/fotoshi-integration.md`.
+- **Vector tiles, Overture and the data mapping** (PR #21, merged Dec 24) — Overture's data can be matched
+  and accepted: pieces cut by tile edges are merged, features are named by GERS ID and know when they're
+  complete, and tiles are prepared in a worker (`design/vector-tiles.md`). Data mapping, Match and Clean
+  rules are CEL formulas, with shared lookup tables and one Formula Editor (`design/transform.md`). Users
+  can add layers of any public ArcGIS server, and the catalog has datasets of Rapid's own: TIGER Roads,
+  NHD and NAD+ (`design/rapid-system.md`). Roads join at 20 m, and a piece is trimmed to its joins when
+  it's accepted (`design/conflation-system-log.md`, sections 17 to 20). A frame no longer waits for matching.
+- **Panoramax** (PR #20, merged Dec 9) — a photo layer from its catalog's vector tiles, with a viewer for
+  flat and 360° photos, and stepping along a sequence (`design/panoramax.md`).
 - **pre.5** (Dec 7) — the version is 3.0.0-pre.5, for TDEI's staging. A new e2e test accepts one
   piece and ignores another, reloads, restores the session, and checks both stay acted on (it found
   two things: restoring logged an `AbortError` from the validation queue that the reset cancelled,

@@ -145,3 +145,11 @@ system because it's runtime state, and a CLI build without `ui` has no modals.
   one point), but the almost-junction fix pulled 5 ends onto a street's centerline, left 13 more
   touching pairs with two nodes, and 13 lines of under a meter became spurs. What it took is in
   `design/conflation-system.md`, "Joining, what's next".
+
+## The math and utils live in this repo, not in packages (Dec 2026)
+They were `@rapid-sdk/math` and `@rapid-sdk/util`, a shared foundation for map editors, split out of iD in
+2019. It was a good idea that didn't catch on: few others used them, and each small change needed a release
+there and an upgrade here. So they're in `modules/geo` and `modules/util`, where a fix and the code that
+needs it land together.
+- **Moved with their history** (`git filter-repo`, then a merge), so `git log --follow` and `git blame` still work.
+- **The old packages stay on npm, deprecated.** They get no fixes: anyone who needs one copies the code (ISC).

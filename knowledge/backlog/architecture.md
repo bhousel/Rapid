@@ -14,9 +14,7 @@ Systems, startup, workers, the upload flow, and what a validator is. Items plann
   maybe validation) can work against non-OSM targets. See `design/conflation-system.md`.
 
 ## The math and utils from `@rapid-sdk`: what's left
-Moved into `modules/geo` and `modules/util` in Dec 2026. Left to do:
-- **Retire the old repo**: say in its README where the code went, deprecate the two npm packages, close
-  its Dependabot PRs, and archive it.
+Moved into `modules/geo` and `modules/util` in Dec 2026, and the old repo is retired. Cleanups left:
 - **Nothing in Rapid uses these**: `utilAesEncrypt`, `utilArrayFlatten`, `utilEntityAndDeepMemberIDs`,
   `utilSessionMutex`, `geomEdgeEqual`, `geomToLocal`, `vecRound`, `vecTrunc`. Remove them, or keep for
   embedding apps.
