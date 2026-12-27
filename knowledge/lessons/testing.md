@@ -94,3 +94,13 @@ Unit, DOM and e2e tests, and checking things live in a browser.
   runs a task when the test says so (`runSlice()`), and `spyOn(performance, 'now')` returning 5 ms
   more on each call, make "one result fits in a slice, the next waits" exact, with no real timing
   (`ConflationSystem.test.js`, "results that wait"). Restore the spy in `afterEach`.
+- **When an e2e test fails in CI before its first line, look at the test before it.** Tests timed out "while
+  setting up context", each right after a test whose teardown took exactly 5.0 s (Playwright's limit): all
+  one worker's tests share a browser, and the graphics process was still working through the last one's
+  paints. The cause was `backdrop-filter` on the modals, four full-size blurs with Dataset Settings open,
+  drawn on the CPU because CI has no GPU. A reload after that took 17 to 23 s, and 3 s with no blur. The tests
+  turn it off (`fixtures.js`). The HTML report has every test's step times, in the artifact of a failed run.
+- **To reproduce CI's slowness, run the e2e tests in a 2-CPU Linux container.** The M4 hides it, even with
+  one worker. Use Playwright's Docker image, `--workers=1`, and a proxy inside it from `127.0.0.1:8080` to the
+  dev server. Give the VM more than 2 GB of memory: with 2, Chromium was killed for memory ("Target crashed",
+  "frame was detached"), which looks like a flaky test and isn't. Check `dmesg` for "Killed process".

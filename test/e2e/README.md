@@ -41,6 +41,8 @@ test('draws the OSM data on the map', async ({ page }) => {
 
 Import `test` from [`fixtures.js`](fixtures.js), not from Playwright. It adds the network handling below,
 and `consoleErrors`: what the page logged with `console.error`, uncaught exceptions, and failed requests.
+It also turns off the blur behind Rapid's modals, which takes seconds to draw without a GPU, so
+screenshots of a modal look a little different from the real app.
 
 ## The network
 
