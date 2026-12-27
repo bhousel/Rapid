@@ -14,7 +14,7 @@ Merged Dec 24 (PR #21; summary in `completed.md`). Designs: [`design/vector-tile
   rarely match ("What completing features costs" in `vector-tiles.md`).
 
 ## Active: custom filters, written as formulas (`cel_filters`)
-Users write their own Map Features filters in the Formula Editor. Design, what's decided, and the four
+Users write their own map filters in the Formula Editor. Design, what's decided, and the four
 steps: [`design/filter-system.md`](../design/filter-system.md) section 7. Steps 1 to 3 are built (Dec 27:
 `Expression`, `FilterSystem` and its `filters` store, then the UI). Step 4, the 16 as formulas, is
 optional. Not measured in a dense city since it was built.

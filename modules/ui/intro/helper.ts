@@ -56,8 +56,9 @@ export function helpHtml(context: Context, stringID: string, replacements?: Reco
       note_icon: icon('#rapid-icon-note', 'inline add-note'),
       plus: icon('#rapid-icon-plus', 'inline'),
       minus: icon('#rapid-icon-minus', 'inline'),
-      layers_icon: icon('#rapid-icon-layers', 'inline'),
-      data_icon: icon('#rapid-icon-data', 'inline'),
+      // (translated help texts use these names, so they stay: the Background pane's icon, and the Layers pane's)
+      layers_icon: icon('#fas-images', 'inline'),
+      data_icon: icon('#fas-layer-group', 'inline'),
       inspect: icon('#rapid-icon-inspect', 'inline'),
       help_icon: icon('#rapid-icon-help', 'inline'),
       undo_icon: icon(isRTL ? '#rapid-icon-redo' : '#rapid-icon-undo', 'inline'),
@@ -145,7 +146,7 @@ export function helpHtml(context: Context, stringID: string, replacements?: Reco
       split: l10n.t('operations.split.title'),
       straighten: l10n.t('operations.straighten.title'),
 
-      map_data: l10n.t('map_data.title'),
+      map_data: l10n.t('layers.title'),   // the Layers pane, which was called "Map Data"
       osm_notes: l10n.t('map_data.layers.notes.title'),
       fields: l10n.t('text.field', { n: 100 }),   // force plural, i.e. "fields"
       tags: l10n.t('text.tag', { n: 100 }),   // force plural, i.e. "tags"

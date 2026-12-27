@@ -97,7 +97,7 @@ interface GroupRow {
 /**
  * `UiRapidFormulaEditor` is where a formula is written: on top of the Dataset Settings screen, a
  * rule of the Transform step, a condition of the Clean step, or a rule of the Match step; or, from
- * the Map Data pane, a filter of the user's own. It has two
+ * the Filters pane, a filter of the user's own. It has two
  * parts, one over the other. In the top part, left to right, as the data goes: what the formula is
  * tested on (Environment: each name it can use, which opens to show what it holds), then the
  * formula, and what it gives them. In the bottom part, Formula Help: what a formula can use (see

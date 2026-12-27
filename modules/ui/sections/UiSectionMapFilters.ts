@@ -9,12 +9,11 @@ import type { FilterTestFeature } from '../UiRapidFilterEditor.ts';
 
 
 /**
- * `UiSectionMapFeatures` renders the list of filtering checkboxes: Rapid's filters, then the user's
+ * `UiSectionMapFilters` renders the list of filtering checkboxes: Rapid's filters, then the user's
  *  own, each with an f(x) button that opens its formula in the Formula Editor.
- *  It should really be renamed to have something to do with "filters".
- *  It lives on the Map Data panel, but should probably be on it's own panel.
+ *  It's all there is in the Filters pane, so it has no heading of its own to collapse it by.
  */
-export class UiSectionMapFeatures extends AbstractUiSection {
+export class UiSectionMapFilters extends AbstractUiSection {
   public rerender: () => void;
   /** Where the user writes a filter of their own */
   public FilterEditor: UiRapidFilterEditor;
@@ -41,20 +40,10 @@ export class UiSectionMapFeatures extends AbstractUiSection {
 
 
   /**
-   * The section's heading label.
-   * @return Localized section title
+   * Renders the list of filters, and the links under it.
+   * @param $selection - A d3-selection to the HTMLElement this content renders into
    */
-  public override label(): string {
-    const l10n = this.context.systems.l10n!;
-    return l10n.t('filters.title');
-  }
-
-
-  /**
-   * Renders the feature filter list into the disclosure body.
-   * @param $selection - A d3-selection to the disclosure content, owned by the parent `UiDisclosure`
-   */
-  public renderDisclosureContent($selection: D3Selection): void {
+  public renderContent($selection: D3Selection): void {
     const context = this.context;
     const filters = context.systems.filters!;
     const l10n = context.systems.l10n!;

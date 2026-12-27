@@ -8,8 +8,8 @@ import type { D3Selection } from 'd3-selection';
 
 
 /**
- * `UiPane` is the base class for the map panes (Background, Map Data, Issues,
- * Preferences, Help) shown in slide-out drawers. Subclasses set `key`, `label`,
+ * `UiPane` is the base class for the map panes (Background, Layers, Filters,
+ * Issues, Preferences, Help) shown in slide-out drawers. Subclasses set `key`, `label`,
  * `description`, `iconName`, and `sections` in their constructor. A pane renders a
  * toggle button (into the map controls) and its content panel (into the map panes).
  */

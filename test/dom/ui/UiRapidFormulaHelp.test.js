@@ -116,7 +116,7 @@ describe('UiRapidFormulaHelp', () => {
       await render('match');
       assert.includeMembers(itemNames(), ['tags', 'candidate', 'same()*', 'sameKind()*', 'lists', 'tables', 'lookup()*'], 'every step\'s formulas can read the lists and the tables');
 
-      await render('filter');   // (a filter of the user's own, from the Map Data pane)
+      await render('filter');   // (a filter of the user's own, from the Filters pane)
       const filterNames = itemNames();
       assert.includeMembers(filterNames, ['Formula', 'tags', 'geometry', 'lists', 'pastFuture()*', 'has()*', 'contains()']);
       for (const name of ['source', 'candidate', 'tables', 'lookup()*', 'same()*']) {

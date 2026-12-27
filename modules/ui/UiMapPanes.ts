@@ -1,5 +1,5 @@
 import { selection, select } from 'd3-selection';
-import { UiPaneBackground, UiPaneHelp, UiPaneIssues, UiPaneMapData, UiPanePreferences } from './panes/index.ts';
+import { UiPaneBackground, UiPaneFilters, UiPaneHelp, UiPaneIssues, UiPaneLayers, UiPanePreferences } from './panes/index.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
@@ -8,14 +8,15 @@ import type { UiPane } from './UiPane.ts';
 
 /**
  * `UiMapPanes` wraps map panes section for drawers like:
- *  Background, Map Data, Issues, Preferences, Help
+ *  Background, Layers, Filters, Issues, Preferences, Help
  */
 export class UiMapPanes {
   public context: Context;
 
   // Child components
   public Background: UiPaneBackground;
-  public MapData: UiPaneMapData;
+  public Layers: UiPaneLayers;
+  public Filters: UiPaneFilters;
   public Issues: UiPaneIssues;
   public Preferences: UiPanePreferences;
   public Help: UiPaneHelp;
@@ -33,14 +34,16 @@ export class UiMapPanes {
 
     // Create child components
     this.Background = new UiPaneBackground(context);
-    this.MapData = new UiPaneMapData(context);
+    this.Layers = new UiPaneLayers(context);
+    this.Filters = new UiPaneFilters(context);
     this.Issues = new UiPaneIssues(context);
     this.Preferences = new UiPanePreferences(context);
     this.Help = new UiPaneHelp(context);
 
     this.panes = [
       this.Background,
-      this.MapData,
+      this.Layers,
+      this.Filters,
       this.Issues,
       this.Preferences,
       this.Help

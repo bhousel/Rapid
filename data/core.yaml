@@ -910,9 +910,12 @@ en:
     fix_misalignment: Imagery Offset
     offset: "Drag anywhere in the gray area below to adjust the imagery offset, or enter the offset values in meters."
 
+  layers:    # the Layers pane
+    title: Layers
+    description: Map Layers
+
   map_data:
     title: Map Data
-    description: Map Data
     data_layers: Data Layers
     layers:
       osm:
@@ -1005,6 +1008,7 @@ en:
 
   filters:
     title: Filters
+    description: Show or hide map features
     active: "Some features are filtered:"
     custom:    # a filter that the user writes, as a formula, in the Formula Editor
       add: Add a filter
@@ -1025,7 +1029,7 @@ en:
         ok: Yes, delete it
         cancel: No, keep it
     hidden_preset:
-      manual: "{features} are filtered. Enable them in the Map Data pane."
+      manual: "{features} are filtered. Enable them in the Filters pane."
     points:
       description: Points
       tooltip: Points of Interest
@@ -3601,9 +3605,12 @@ en:
       background_next:
         label: Switch to next background in list
         key: '.'   # <this key> to switch to the previous background in the list
-      toggle_map_data:
-        label: Toggle map data pane
-        key: F     # <this key> to toggle the Map Data pane
+      toggle_layers:
+        label: Toggle layers pane
+        key: L     # <this key> to toggle the Layers pane
+      toggle_filters:
+        label: Toggle filters pane
+        key: F     # <this key> to toggle the Filters pane
       toggle_issues:
         label: Toggle validation issues pane
         key: I     # <this key> to toggle the Issues pane

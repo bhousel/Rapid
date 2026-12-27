@@ -1022,7 +1022,7 @@ into every layer's `render()`, `cull()` and `retainFeature()`. It's the frame's 
 contexts aren't public API and can change in any Pixi release. `test/e2e/rendering.test.js` fails
 when their shape changes.
 
-**The rendering card** (`UiRenderingCard`, ⌘⇧F, or "Show Rendering Panel" in the Map Data pane)
+**The rendering card** (`UiRenderingCard`, ⌘⇧F, or "Show Rendering Panel" in the Layers pane)
 shows them live: a chart of the last 120 frames (DRAW stacked on APP, a line at the budget), the
 phases against the budget, the GPU time with detailed stats, features shown, the slowest layers,
 Pixi's instructions, and the scheduler's queue.

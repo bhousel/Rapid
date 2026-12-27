@@ -588,8 +588,8 @@ export class MapInteractionBehavior extends AbstractBehavior {
 
 
   /**
-   * Checks if any of the specified panes within the '.map-panes' container are open.
-   * @return  True if any of the specified panes are open, otherwise false.
+   * Checks if any of the map panes are open (on a mobile device).
+   * @return  True if any of the map panes are open, otherwise false.
    */
   protected _isPaneOpen(): boolean {
     // Check if the user is on a mobile device
@@ -598,7 +598,7 @@ export class MapInteractionBehavior extends AbstractBehavior {
       return false;
     }
     const isOpen = this.context.container().select('.map-panes')
-    .selectAll('.issues-pane.shown, .map-data-pane.shown, .preferences-pane.shown, .background-pane.shown, .help-pane.shown').size() > 0;
+    .selectAll('.map-pane.shown').size() > 0;
 
     return isOpen;
   }

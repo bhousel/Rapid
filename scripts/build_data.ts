@@ -144,6 +144,8 @@ async function buildData() {
     'fas-forward-step',
     'fas-gear',
     'fas-i-cursor',
+    'fas-images',
+    'fas-layer-group',
     'fas-lock',
     'fas-minus',
     'fas-palette',

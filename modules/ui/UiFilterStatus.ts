@@ -124,7 +124,7 @@ export class UiFilterStatus {
 
 
   /**
-   * When clicking on a status chip, toggle the Map Data pane.
+   * When clicking on a status chip, toggle the Filters pane.
    * @param [e] - the triggering event, if any
    */
   public click(e?: Event): void {
@@ -135,7 +135,7 @@ export class UiFilterStatus {
 
     this.Tooltip.hide();
 
-    ui?.Overmap.MapPanes.MapData.togglePane();
+    ui?.Overmap.MapPanes.Filters.togglePane();
   }
 
 }

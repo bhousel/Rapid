@@ -326,8 +326,12 @@
               "text": "shortcuts.command.background_next.label"
             },
             {
-              "shortcuts": ["shortcuts.command.toggle_map_data.key"],
-              "text": "shortcuts.command.toggle_map_data.label"
+              "shortcuts": ["shortcuts.command.toggle_layers.key"],
+              "text": "shortcuts.command.toggle_layers.label"
+            },
+            {
+              "shortcuts": ["shortcuts.command.toggle_filters.key"],
+              "text": "shortcuts.command.toggle_filters.label"
             },
             {
               "shortcuts": ["shortcuts.command.toggle_issues.key"],

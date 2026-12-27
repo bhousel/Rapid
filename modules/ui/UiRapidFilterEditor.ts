@@ -40,7 +40,7 @@ export interface FilterEditorOptions extends FormulaEditorOptions {
  * own (see `FilterSystem` and `design/filter-system.md` section 7). On the left, in Environment, are
  * the `tags` and `geometry` of a feature in the view (a click puts one in the formula); on the
  * right, the filter's name, its formula, and whether the feature belongs to the filter, part by
- * part. The filter can be deleted here too. See `UiSectionMapFeatures`.
+ * part. The filter can be deleted here too. See `UiSectionMapFilters`.
  *
  * Events available:
  * - `save`:    Fires when the user presses OK, with the filter's `id` (none if it's new), `name` and `formula`

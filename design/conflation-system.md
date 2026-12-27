@@ -1529,7 +1529,7 @@ gets its shapes when its result is computed. That includes the points and areas 
 shows what's already mapped, which the Rapid layer doesn't ask about.
 
 The layer is on while the `conflation` debug flag is (`context.setDebug('conflation')`). The
-Debugging card (`UiDebuggingCard`, ⌘⇧D, or "Show Debugging Panel" in the Map Data pane) turns on one
+Debugging card (`UiDebuggingCard`, ⌘⇧D, or "Show Debugging Panel" in the Layers pane) turns on one
 debug view at a time, conflation or label placement, and shows a legend for it. The conflation
 legend is in three parts (Bryan, Dec 3 2026): **Match tests**, the shape of the test each kind of
 feature gets (a point's ring, a line's lines across it, an area's square and percentage); **Match results**,

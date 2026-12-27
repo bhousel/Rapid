@@ -13,11 +13,11 @@ function shownBuildings(page) {
 }
 
 
-// Opens the Map Data pane, and waits until it has slid in (a click on a pane that's still off the side scrolls the app)
-async function openMapData(page) {
-  await page.evaluate(() => rapidContext.systems.ui.Overmap.MapPanes.MapData.togglePane());
+// Opens the Filters pane, and waits until it has slid in (a click on a pane that's still off the side scrolls the app)
+async function openFilters(page) {
+  await page.evaluate(() => rapidContext.systems.ui.Overmap.MapPanes.Filters.togglePane());
   await page.waitForFunction(() => {
-    const pane = document.querySelector('.map-data-pane');
+    const pane = document.querySelector('.filters-pane');
     return pane?.getBoundingClientRect().right <= globalThis.innerWidth && !pane.getAnimations().length;
   });
 }
@@ -46,7 +46,7 @@ test('a custom filter hides what its formula matches, and is still there after a
   expect(await shownBuildings(page)).toBe(0);
 
   // It's in the list of filters with the others, by the name that the user gave it
-  await openMapData(page);
+  await openFilters(page);
   const $item = page.locator('.layer-feature-list li', { hasText: 'My <big> buildings' });
   await expect($item).toHaveCount(1);
   await expect($item.locator('input')).not.toBeChecked();
@@ -67,7 +67,7 @@ test('a user writes a filter in the Formula Editor, changes it, and deletes it',
   const before = await shownBuildings(page);
   expect(before).toBeGreaterThan(0);
 
-  await openMapData(page);
+  await openFilters(page);
   await page.locator('.feature-list-link.add-filter').click();
 
   // A new filter needs a formula before it can be saved

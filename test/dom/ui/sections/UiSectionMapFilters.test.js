@@ -1,4 +1,4 @@
-describe('UiSectionMapFeatures', () => {
+describe('UiSectionMapFilters', () => {
   const context = new Rapid.MockContext();
   let $container, filters, entities, section;
 
@@ -30,10 +30,8 @@ describe('UiSectionMapFeatures', () => {
     await filters.initAsync();
 
     context.$container = $container = d3.select('body').append('div');
-    section = new Rapid.UiSectionMapFeatures(context);
-    section.renderDisclosureContent($container.append('div').attr('class', 'body'));
-    filters.off('filterchange', section.rerender);   // (there's no disclosure around it here)
-    filters.on('filterchange', () => section.renderDisclosureContent($container.select('.body')));
+    section = new Rapid.UiSectionMapFilters(context);
+    section.render($container);
   });
 
   afterEach(() => {

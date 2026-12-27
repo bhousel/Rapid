@@ -1137,9 +1137,12 @@
       "fix_misalignment": "Imagery Offset",
       "offset": "Drag anywhere in the gray area below to adjust the imagery offset, or enter the offset values in meters."
     },
+    "layers": {
+      "title": "Layers",
+      "description": "Map Layers"
+    },
     "map_data": {
       "title": "Map Data",
-      "description": "Map Data",
       "data_layers": "Data Layers",
       "layers": {
         "osm": {
@@ -1255,6 +1258,7 @@
     },
     "filters": {
       "title": "Filters",
+      "description": "Show or hide map features",
       "active": "Some features are filtered:",
       "custom": {
         "add": "Add a filter",
@@ -1278,7 +1282,7 @@
         }
       },
       "hidden_preset": {
-        "manual": "{features} are filtered. Enable them in the Map Data pane."
+        "manual": "{features} are filtered. Enable them in the Filters pane."
       },
       "points": {
         "description": "Points",
@@ -4293,8 +4297,12 @@
           "label": "Switch to next background in list",
           "key": "."
         },
-        "toggle_map_data": {
-          "label": "Toggle map data pane",
+        "toggle_layers": {
+          "label": "Toggle layers pane",
+          "key": "L"
+        },
+        "toggle_filters": {
+          "label": "Toggle filters pane",
           "key": "F"
         },
         "toggle_issues": {

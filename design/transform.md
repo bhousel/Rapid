@@ -116,7 +116,7 @@ left to right as the data goes:
 
   Every formula is written in the same editor, `UiRapidFormulaEditor`: the Transform step's rules
   and the Clean step's conditions (`UiRapidTransformRuleEditor`), and the Match step's rules
-  (`UiRapidMatchRuleEditor`). So is a filter of the user's own, from the Map Data pane
+  (`UiRapidMatchRuleEditor`). So is a filter of the user's own, from the Filters pane
   (`UiRapidFilterEditor`, Dec 27, `design/filter-system.md` section 7). It has the heading, an f(x) like the rules' buttons with "Formula
   Editor" and which formula it is, then two parts, one over the other (since Dec 15): on top, 60%
   of the room, Environment on the left, and on the right the formula and what it gives (Environment

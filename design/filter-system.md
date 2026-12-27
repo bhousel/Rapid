@@ -8,8 +8,8 @@ the filters as CEL formulas, so that users can write their own. Its design was d
 the first three of its steps are built (Dec 27): users write filters of their own in the Formula Editor.
 
 `FilterSystem` (`modules/core/FilterSystem.ts`) decides which OSM features are hidden from the map.
-The user sees it in two places: the **Map Features** list in the Map Data pane
-(`UiSectionMapFeatures`), 16 checkboxes from "Points" to "Others" and then the user's own filters,
+The user sees it in two places: the list in the **Filters** pane
+(`UiSectionMapFilters`), 16 checkboxes from "Points" to "Others" and then the user's own filters,
 and the **"N hidden features"** notice in the footer (`UiFilterStatus`).
 
 ## Words used here
@@ -65,8 +65,8 @@ Only OSM data is filtered. Rapid datasets, custom data and the other layers don'
 | `LassoBehavior` | `isHidden()` | For each node in the lasso |
 | `SelectMode`, `MoveMode`, `RotateMode`, `UiKeepRightDetails`, `UiOsmoseDetails` | `forceVisible()` | Entering and leaving |
 | `UiPresetList` | `isHiddenPreset()`: would a feature with this preset be hidden | Listing presets |
-| `UiSectionMapFeatures` | `toggle()`, `enableAll()`, `disableAll()`, `isEnabled()` | The checkboxes |
-| `UiSectionMapFeatures` | `saveCustomFilterAsync()`, `deleteCustomFilterAsync()`, and `canMatch()` for the features to test one on | Writing a custom filter |
+| `UiSectionMapFilters` | `toggle()`, `enableAll()`, `disableAll()`, `isEnabled()` | The checkboxes |
+| `UiSectionMapFilters` | `saveCustomFilterAsync()`, `deleteCustomFilterAsync()`, and `canMatch()` for the features to test one on | Writing a custom filter |
 
 A change to the hidden filters emits `filterchange` and requests a redraw. `MapSystem` marks the
 OSM layer dirty on that event.
@@ -284,7 +284,7 @@ The rule is a flag of each filter (`Filter.hidesAll`), so the 16 could switch to
   as they are.
 - **There are no lookup tables in a filter's formula:** one that names a table matches nothing. They
   turn a dataset's fields into tags, so the Formula Editor leaves `tables` and `lookup()` out here.
-- **The list in the Map Data pane** (`UiSectionMapFeatures`) has the custom filters after the 16, each
+- **The list in the Filters pane** (`UiSectionMapFilters`) has the custom filters after the 16, each
   with an f(x) button that opens it, and an "Add a filter" link under them. A new filter is on, so
   nothing changes on the map until it's turned off.
 - **They're written in the Formula Editor** (`UiRapidFilterEditor`, a subclass of
@@ -471,7 +471,7 @@ The results are the same as without the gate, for every feature measured.
 2. **`FilterSystem`** (done Dec 27): filters that are a formula, beside the 16; the gate; the rule for
    a custom filter that's off; forgetting the matches when a formula or the schema changes; counts for
    them in `getStats()`; and the store they're kept in.
-3. **The UI** (done Dec 27, "Built so far"): the custom filters in the Map Features list, each with an f(x) that opens the
+3. **The UI** (done Dec 27, "Built so far"): the custom filters in the list of filters, each with an f(x) that opens the
    Formula Editor (a third subclass of `UiRapidFormulaEditor`: `tags` and `geometry` of a feature
    in the view, stepping through them as Match steps through samples). The editor already counts
    the features a formula hits, and those it fails for (`FormulaCounter`).
@@ -484,7 +484,7 @@ The results are the same as without the gate, for every feature measured.
 
 `test/unit/core/FilterSystem.test.js` covers the matchers, the rules in section 1, the cache, the
 settings and the custom filters. `test/unit/lib/FilterFormula.test.js` checks that the gate gives what
-the whole formula does. `test/dom/ui/sections/UiSectionMapFeatures.test.js` covers the list and the
+the whole formula does. `test/dom/ui/sections/UiSectionMapFilters.test.js` covers the list and the
 editor, and `test/e2e/filters.test.js` checks that a custom filter hides features on the map and
 survives a reload, and that a user can write one, change it and delete it. Entities made in tests all have `v` 0, so with the old cache two tests that used the
 same entity ID shared a record: "hides … member ways on a hidden multipolygon relation" passed
