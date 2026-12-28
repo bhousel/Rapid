@@ -65,6 +65,7 @@ Only OSM data is filtered. Rapid datasets, custom data and the other layers don'
 | Caller | Asks | When |
 |---|---|---|
 | `PixiLayerOsm.render()` | `filterScene(entities, graph)`: the entities that aren't hidden. It also counts the hidden ones per filter. | Every pass, for everything in the cull box |
+| `PixiLayerOsm`, without a pass | `filterEntity()` and `leaveScene()`: the same for one entity, keeping the counts | For what changed, arrived, or left the cull box |
 | `UiFilterStatus` | `getStats()`: those counts | When it renders |
 | `DragNodeMode`, `ContinueOperation`, `Context.hasHiddenConnections()` | `hasHiddenConnections()` | Before an edit |
 | `LassoBehavior` | `isHidden()` | For each node in the lasso |
@@ -103,15 +104,20 @@ Vertices have no remembered answer: each asks its parent ways, whose answers are
 tagged one matched of the custom filters is remembered, as for anything else.)
 Forced-visible entities are checked before the cache, so nothing needs clearing when they change.
 
+**The counts** (for the footer) come from remembering what hides each hidden entity in the scene.
+Each is counted once: under the range that hides it, or else the first hidden filter it matched.
+Vertices without interesting tags aren't counted. `filterScene()` starts them again on a pass. Most
+changes are drawn without a pass (an edit, a deselected feature, a pan, data that arrives), so the
+layer asks `filterEntity()` about each entity it draws again, and calls `leaveScene()` for the ones
+that were deleted or left the cull box. (Until Dec 28, only a pass counted, and a point that an
+edit hid wasn't in the footer.)
+
 **Known gaps:**
 
 - **The cache isn't per graph.** `parents` is whatever the first graph asked about returned. Every
   caller passes the staging graph today.
-- **The counts are a side effect of `filterScene()`.** Each call starts them again from zero, so
-  they describe the OSM layer's last pass: its cull box (the view plus 256 px), as of the last
-  frame that did a pass. A second caller of `filterScene()` would replace them. Each hidden entity
-  is counted once, under the first hidden filter it matched; vertices without interesting tags
-  aren't counted.
+- **The counts are for one scene.** They describe the OSM layer's cull box (the view plus 256 px),
+  and a second caller of `filterScene()` would replace them.
 - **The count per filter isn't the same on every load.** With `traffic_roads` and `paths` both
   hidden, three loads of one view at Staten Island hid the same entities and gave two different
   sets of counts. Probably a tagged vertex shared by a hidden road and a hidden path: it's counted
@@ -168,7 +174,6 @@ the pass 100 → 72 ms.)
   what they were. The filter step went from 9.2 to 2.6 ms here, and from 48 to 15 in Užice.
 - **Remember a vertex's answer too.** It depends on its parents' answers and on the forced-visible
   set, so it needs a version number that both of those bump.
-- **Count the hidden features apart from the pass**, when `UiFilterStatus` needs them.
 - **Build `entity.key` once.** Other hot loops that use it pay the same cost.
 
 ## 5. What's wrong with it as a design
@@ -670,7 +675,7 @@ in section 1, the cache, the settings, the custom filters and the ranges of leve
 the whole formula does. `test/dom/ui/sections/UiSectionFilters.test.js` covers the list and the
 editor, `UiSectionLayerFilters.test.js` and `UiSectionDateFilters.test.js` the ranges, and `test/e2e/filters.test.js` checks that a custom filter hides features on the map and
 survives a reload, that a user can write one, change it and delete it, that one of the 16 can be changed, deleted and restored, that a
-hidden vertex shows while its line is hovered, that a new point starts on the level that's shown, and that a range of dates hides what didn't exist then. Entities made in tests all have `v` 0, so with the old cache two tests that used the
+hidden vertex shows while its line is hovered, that a new point starts on the level that's shown, that the footer counts a point that an edit hides, and that a range of dates hides what didn't exist then. Entities made in tests all have `v` 0, so with the old cache two tests that used the
 same entity ID shared a record: "hides … member ways on a hidden multipolygon relation" passed
 only when the matching tests ran before it. It now tags the relation, the way multipolygons are
 tagged, and passes on its own.

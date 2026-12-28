@@ -1056,6 +1056,7 @@ export class PixiLayerOsm extends AbstractPixiLayer {
     // Sorts data as a pass does, leaving out what a pass wouldn't have gathered: what's outside
     // the cull box, or hidden. (Some of it isn't entities: midpoints, and other layers' data.)
     // The hidden vertices are left out below: that depends on what's related.
+    // The filters keep count of what's hidden in the cull box, so they hear about all of it.
     const sort = (dataIDs: Iterable<DataID>): OsmData => {
       const sorted: OsmData = {
         polygons: new Map<EntityID, OsmWay | OsmRelation>(),
@@ -1065,12 +1066,14 @@ export class PixiLayerOsm extends AbstractPixiLayer {
       };
       for (const dataID of dataIDs) {
         const entity = graph.hasEntity(dataID);
-        if (!entity) continue;
-
-        const extent = graph.geometry(entity).world?.extent;
-        if (!extent?.intersects(frame.cullBox)) continue;
+        const extent = entity && graph.geometry(entity).world?.extent;
+        if (!entity || !extent?.intersects(frame.cullBox)) {
+          filters.leaveScene(dataID);
+          continue;
+        }
         const geom = entity.geometry(graph) as GeometryType;
-        if (geom !== 'vertex' && filters.isHidden(entity, graph, geom)) continue;
+        const isHidden = filters.filterEntity(entity, graph, geom);
+        if (geom !== 'vertex' && isHidden) continue;
 
         if (geom === 'point') {
           sorted.points.set(entity.id, entity as OsmNode);
@@ -1248,6 +1251,7 @@ export class PixiLayerOsm extends AbstractPixiLayer {
   protected _moveBox(frame: RenderFrame, prevBox: Extent, zoomed: boolean = false): void {
     const context = this.context;
     const editor = context.systems.editor!;
+    const filters = context.systems.filters!;
     const graph = editor.staging.graph;
     const box = frame.cullBox;
 
@@ -1269,10 +1273,12 @@ export class PixiLayerOsm extends AbstractPixiLayer {
       for (const part of extentMinus(prevBox, box)) {
         for (const entity of editor.entitiesInBox(part.bbox(), graph)) {
           const featureIDs = this._dataHasFeature.get(entity.id);
-          if (!featureIDs?.size) continue;
+          const isHidden = filters.isHiddenInScene(entity.id);    // (these have no features, but are counted)
+          if (!featureIDs?.size && !isHidden) continue;
           const extent = graph.geometry(entity).world?.extent;
           if (!extent || extent.intersects(box)) continue;    // it reaches into the new box
-          for (const featureID of featureIDs) {
+          if (isHidden) filters.leaveScene(entity.id);
+          for (const featureID of (featureIDs ?? [])) {
             const feature = this.features.get(featureID);
             if (!feature) continue;
             feature.visible = false;
@@ -1280,6 +1286,14 @@ export class PixiLayerOsm extends AbstractPixiLayer {
             this._waitingOutside.delete(feature);
           }
         }
+      }
+    }
+
+    for (const entityID of (zoomed ? filters.sceneHiddenIDs : [])) {
+      const entity = graph.hasEntity(entityID);
+      const extent = entity && graph.geometry(entity).world?.extent;
+      if (!extent?.intersects(box)) {
+        filters.leaveScene(entityID);
       }
     }
 

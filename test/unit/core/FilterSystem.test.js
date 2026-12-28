@@ -760,6 +760,53 @@ describe('FilterSystem', () => {
     });
 
 
+    describe('filterEntity', () => {
+      afterEach(() => _filters.clearRanges());
+
+      it('keeps the counts right as entities change, come and go after a pass', () => {
+        _filters.enableAll();
+        _filters.setRange('height', { min: 1, max: 999 });
+
+        const shop = new Rapid.OsmNode(context, { id: 'n1', loc: [0, 0], tags: { shop: 'yes', level: '1' }, version: 1 });
+        const graph = new Rapid.Graph(context, [shop]);
+        _filters.filterScene([shop], graph);
+        assert.strictEqual(_filters.rangeCount, 0);
+
+        // Edited so that it's hidden
+        const below = shop.update({ tags: { level: '0' } });
+        const graph2 = new Rapid.Graph(graph).replace(below).commit();
+        assert.strictEqual(_filters.filterEntity(below, graph2, 'point'), 'level_layer');
+        assert.strictEqual(_filters.rangeCount, 1);
+        assert.isTrue(_filters.isHiddenInScene('n1'));
+
+        // Asked again, it's still counted once
+        _filters.filterEntity(below, graph2, 'point');
+        assert.strictEqual(_filters.rangeCount, 1);
+
+        // Hidden by a filter now, instead of by the range
+        _filters.clearRanges();
+        _filters.disable('points');
+        _filters.filterEntity(below, graph2, 'point');
+        assert.strictEqual(_filters.rangeCount, 0);
+        assert.strictEqual(_filters.getStats().points.count, 1);
+        assert.deepEqual(_filters.sceneHiddenIDs, ['n1']);
+
+        // Undone
+        _filters.enable('points');
+        _filters.setRange('height', { min: 1, max: 999 });
+        assert.isNull(_filters.filterEntity(shop, graph, 'point'));
+        assert.strictEqual(_filters.rangeCount, 0);
+        assert.strictEqual(_filters.getStats().points.count, 0);
+
+        // Gone while it was hidden
+        _filters.filterEntity(below, graph2, 'point');
+        _filters.leaveScene('n1');
+        _filters.leaveScene('n1');
+        assert.strictEqual(_filters.rangeCount, 0);
+        assert.isFalse(_filters.isHiddenInScene('n1'));
+      });
+    });
+
     describe('matching', () => {
       const graph = new Rapid.Graph(context, [
         // Points

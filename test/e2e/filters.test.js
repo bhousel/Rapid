@@ -339,6 +339,43 @@ test('a range of levels hides what is on the others, and a new point starts on t
 });
 
 
+test('the footer counts a point that an edit hides, and not after an undo', async ({ page, consoleErrors }) => {
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+  await waitForIdle(page);
+  await page.evaluate(() => rapidContext.systems.filters.setRange('height', { min: 1, max: 999 }));
+  await waitForIdle(page);
+
+  const hiddenCount = () => page.evaluate(() => rapidContext.systems.filters.rangeCount);
+  await expect(page.locator('.filter-info .chip-features')).toHaveText(String(await hiddenCount()));
+
+  // A new point, whose only tag puts it on a level that isn't shown
+  await page.locator('button.add-point').click();
+  const { x, y } = await locToPage(page, await page.evaluate(() => rapidContext.viewport.centerLoc()));
+  await page.mouse.click(x - 75, y);
+  await expect(page.locator('.preset-search-input')).toBeFocused();
+  await waitForIdle(page);
+  const before = await hiddenCount();
+  const pointID = await page.evaluate(() => {
+    const { editor } = rapidContext.systems;
+    const nodeID = rapidContext.selectedIDs()[0];
+    editor.perform(Rapid.actionChangeTags(nodeID, { level: '0' }));
+    editor.commit({ annotation: 'level', selectedIDs: [nodeID] });
+    return nodeID;
+  });
+  await page.evaluate(() => { rapidContext.enter('browse'); });
+  await expect.poll(hiddenCount).toBe(before + 1);
+  await expect(page.locator('.filter-info .chip-features')).toHaveText(String(before + 1));
+
+  await page.evaluate(() => { rapidContext.systems.editor.undo(); });
+  await page.evaluate(() => { rapidContext.enter('browse'); });
+  await expect.poll(hiddenCount).toBe(before);
+  await expect(page.locator('.filter-info .chip-features')).toHaveText(String(before));
+  expect(await page.evaluate(id => rapidContext.systems.editor.staging.graph.hasEntity(id)?.tags.level, pointID)).not.toBe('0');
+  expect(consoleErrors).toEqual([]);
+});
+
+
 test('a range of dates hides what did not exist then', async ({ page, consoleErrors }) => {
   await startRapid(page, TEST_MAP);
   await waitForOsmData(page);

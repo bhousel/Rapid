@@ -596,8 +596,9 @@ drawn.
 - **Anything that marks the whole layer dirty:** a filter, the styles, the language, the schema.
 - **A redraw request without a layer** ("Asking for a frame").
 
-**What isn't kept up to date without a pass:** the count of hidden features in the footer comes from
-the pass (`FilterSystem.filterScene()`), so after an edit it's the last pass's count.
+The count of hidden features in the footer is kept up to date without a pass too: the layer tells
+`FilterSystem` about each entity it draws again, and each hidden one that leaves the cull box
+(`filterEntity()`, `leaveScene()`).
 
 ### Checked against a pass
 

@@ -1172,7 +1172,7 @@ describe('PixiLayerOsm', () => {
   // A hover or a selection changes the classes of a little data. The layer draws that data's
   // features again on a frame where it keeps the rest, in place of a pass over everything.
   describe('data whose classes changed', () => {
-    let layer, frame, entities, classes, hidden, hiddenByTags, interesting, calls, selected, tile;
+    let layer, frame, entities, classes, hidden, hiddenByTags, hiddenInScene, interesting, calls, selected, tile;
 
     const viewport = { transform: { zoom: 17 } };
     const BOX = new Rapid.Extent([0, 0], [100, 100]);
@@ -1224,10 +1224,24 @@ describe('PixiLayerOsm', () => {
         parentWays: () => []
       };
       context.systems.editor = { staging: { graph: graph }, on: () => {} };
-      context.systems.filters = {
+      hiddenInScene = new Set();
+      const filters = {
         isHidden: entity => ((hidden.has(entity.id) || hiddenByTags.has(entity.id)) ? 'hidden' : null),
-        isHiddenWithWays: entity => (hidden.has(entity.id) ? 'hidden' : null)
+        isHiddenWithWays: entity => (hidden.has(entity.id) ? 'hidden' : null),
+        filterEntity: entity => {
+          const filterID = filters.isHidden(entity);
+          if (filterID) {
+            hiddenInScene.add(entity.id);
+          } else {
+            hiddenInScene.delete(entity.id);
+          }
+          return filterID;
+        },
+        leaveScene: entityID => hiddenInScene.delete(entityID),
+        isHiddenInScene: entityID => hiddenInScene.has(entityID),
+        get sceneHiddenIDs() { return [...hiddenInScene]; }
       };
+      context.systems.filters = filters;
       context.mode = { id: 'browse' };
 
       const scene = {
@@ -1345,6 +1359,26 @@ describe('PixiLayerOsm', () => {
       layer.continueWaiting(frame, viewport);
       assert.notInclude(calls, 'vertices n1');
       assert.isTrue(crossing.destroyed);
+    });
+
+    it('tells the filters what an edit hides, shows and deletes, so they can count it', () => {
+      hidden.add('w1');
+      layer.dataChanged(['w1']);
+      layer.continueWaiting(frame, viewport);
+      assert.deepEqual([...hiddenInScene], ['w1']);
+
+      hidden.delete('w1');
+      layer.dataChanged(['w1']);
+      layer.continueWaiting(frame, viewport);
+      assert.deepEqual([...hiddenInScene], []);
+
+      hidden.add('w1');
+      layer.dataChanged(['w1']);
+      layer.continueWaiting(frame, viewport);
+      entities.delete('w1');
+      layer.dataChanged(['w1']);
+      layer.continueWaiting(frame, viewport);
+      assert.deepEqual([...hiddenInScene], []);
     });
 
     it('does nothing on a frame where no class changed', () => {
@@ -1633,6 +1667,18 @@ describe('PixiLayerOsm', () => {
         assert.isTrue(stays.visible);
         assert.isTrue(reaches.visible);
         assert.deepEqual(calls, []);        // nothing was drawn again for it
+      });
+
+      it('tells the filters which hidden entities the box left behind', () => {
+        addEntity('n20', 'point', LEFT_BEHIND);
+        addEntity('n70', 'point', BOTH);
+        hiddenInScene.add('n20').add('n70');   // hidden, so they have no features
+        layer._moveBox(frame, BOX);
+        assert.deepEqual([...hiddenInScene], ['n70']);
+
+        hiddenInScene.add('n20');
+        layer._moveBox(frame, BOX, true);   // ..and after a zoom
+        assert.deepEqual([...hiddenInScene], ['n70']);
       });
 
       it('remembers what the box moved over as having arrived, what is in view first', () => {

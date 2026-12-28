@@ -155,8 +155,6 @@ class Filter {
   public formula: FilterFormula;
   /** true = shown, false = hidden */
   public enabled: boolean;
-  /** Number of objects currently filtered */
-  public count: number;
   /** When the user added it (ms since epoch) */
   public createdAt: number;
 
@@ -172,7 +170,6 @@ class Filter {
     this.userFormula = null;
     this.formula = new FilterFormula('', environment);   // (an empty one matches nothing)
     this.enabled = true;
-    this.count = 0;
     this.createdAt = 0;
   }
 }
@@ -226,10 +223,10 @@ export class FilterSystem extends AbstractSystem {
   protected _dateRange: DateRange;
   /** The ranges that hide something, worked out by `_filterChanged()` */
   protected _activeRanges: Map<ActiveRangeID, FilterRange>;
-  /** Number of objects currently hidden by the ranges of levels and layers */
-  protected _rangeCount: number;
-  /** Number of objects currently hidden by the range of dates */
-  protected _dateCount: number;
+  /** The entities in the scene that are hidden, and what hides each (without the vertices that have no interesting tags) */
+  protected _sceneHidden: Map<EntityID, FilterID>;
+  /** Number of those that each filter or range hides */
+  protected _sceneCounts: Map<FilterID, number>;
 
 
   /**
@@ -252,8 +249,8 @@ export class FilterSystem extends AbstractSystem {
     this._rangeMode = 'combined';
     this._dateRange = { min: null, max: null };
     this._activeRanges = new Map<ActiveRangeID, FilterRange>();
-    this._rangeCount = 0;
-    this._dateCount = 0;
+    this._sceneHidden = new Map<EntityID, FilterID>();
+    this._sceneCounts = new Map<FilterID, number>();
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     this._hashChanged = this._hashChanged.bind(this);
@@ -645,7 +642,7 @@ export class FilterSystem extends AbstractSystem {
    * @return The count
    */
   public get rangeCount(): number {
-    return this._rangeCount;
+    return this._sceneCounts.get(RANGE_ID) ?? 0;
   }
 
 
@@ -783,7 +780,7 @@ export class FilterSystem extends AbstractSystem {
    * @return The count
    */
   public get dateCount(): number {
-    return this._dateCount;
+    return this._sceneCounts.get(DATES_ID) ?? 0;
   }
 
 
@@ -862,7 +859,7 @@ export class FilterSystem extends AbstractSystem {
   }
 
 
-// stats are gathered by `filterScene()` now
+// stats are gathered by `filterScene()` and `filterEntity()` now
 //
 //  /**
 //   * resetStats
@@ -910,7 +907,7 @@ export class FilterSystem extends AbstractSystem {
     for (const [filterID, filter] of this._filters) {
       result[filterID] = {
         enabled: filter.enabled,
-        count:   filter.count
+        count:   this._sceneCounts.get(filterID) ?? 0
       };
     }
     return result;
@@ -1484,42 +1481,95 @@ export class FilterSystem extends AbstractSystem {
    * Returns a result Array containing the non-hidden entities.
    * This function also gathers the stats about how many entities are
    * being filtered by the enabled filter rules.
+   * It's for a pass over the whole scene. What changes in the scene after that goes through
+   * `filterEntity()` and `leaveScene()`, so that the stats stay right.
    * @param entities - the Entities to test
    * @param graph - Graph
    * @return Array of non-hidden entities
    */
   public filterScene(entities: OsmEntity[], graph: Graph): OsmEntity[] {
-    for (const filter of this._filters.values()) {
-      filter.count = 0;
-    }
-    this._rangeCount = 0;
-    this._dateCount = 0;
+    this._sceneHidden.clear();
+    this._sceneCounts.clear();
 
     if (!this._isFiltering) return entities;  // no filters enabled
 
     const results: OsmEntity[] = [];
     for (const entity of entities) {
       const geometry = entity.geometry(graph) as GeometryType;
-      const filterID = this.isHidden(entity, graph, geometry);
-      if (filterID) {
-        // don't count uninteresting vertices
-        const ignore = (geometry === 'vertex' && !entity.hasInterestingTags());
-        if (!ignore) {
-          const filter = this._filters.get(filterID);
-          if (filter) {
-            filter.count++;
-          } else if (filterID === RANGE_ID) {
-            this._rangeCount++;
-          } else if (filterID === DATES_ID) {
-            this._dateCount++;
-          }
-        }
-      } else {
+      if (!this.filterEntity(entity, graph, geometry)) {
         results.push(entity);
       }
     }
 
     return results;
+  }
+
+
+  /**
+   * Checks whether an entity in the scene is hidden, as `isHidden()` does, and counts it for the stats.
+   * It can be asked again whenever the entity may have changed: it's counted once.
+   * @param entity - The Entity to test
+   * @param graph - Graph
+   * @param geometry - geometry of the Entity ('point', 'line', 'vertex', 'area', 'relation')
+   * @return The first `filterID` which causes the Entity to be hidden, or `null`
+   */
+  public filterEntity(entity: OsmEntity, graph: Graph, geometry: GeometryType): FilterID | null {
+    const filterID = this.isHidden(entity, graph, geometry);
+
+    // don't count uninteresting vertices
+    const isCounted = filterID && (geometry !== 'vertex' || entity.hasInterestingTags());
+    this._countHidden(entity.id, isCounted ? filterID : null);
+    return filterID;
+  }
+
+
+  /**
+   * Stops counting an entity for the stats: it was deleted, or it's not in view anymore.
+   * @param entityID - The entity
+   */
+  public leaveScene(entityID: EntityID): void {
+    this._countHidden(entityID, null);
+  }
+
+
+  /**
+   * Whether an entity is counted as hidden in the scene.
+   * @param entityID - The entity
+   * @return `true` if it is
+   */
+  public isHiddenInScene(entityID: EntityID): boolean {
+    return this._sceneHidden.has(entityID);
+  }
+
+
+  /**
+   * The entities in the scene that are hidden, as far as they're counted for the stats.
+   * @return Their IDs (a copy)
+   */
+  public get sceneHiddenIDs(): EntityID[] {
+    return [...this._sceneHidden.keys()];
+  }
+
+
+  /**
+   * Remembers what hides an entity in the scene, and keeps the counts.
+   * @param entityID - The entity
+   * @param filterID - What hides it, or `null` if nothing does
+   */
+  protected _countHidden(entityID: EntityID, filterID: FilterID | null): void {
+    const before = this._sceneHidden.get(entityID) ?? null;
+    if (before === filterID) return;
+
+    const counts = this._sceneCounts;
+    if (before) {
+      counts.set(before, counts.get(before)! - 1);
+    }
+    if (filterID) {
+      counts.set(filterID, (counts.get(filterID) ?? 0) + 1);
+      this._sceneHidden.set(entityID, filterID);
+    } else {
+      this._sceneHidden.delete(entityID);
+    }
   }
 
 
