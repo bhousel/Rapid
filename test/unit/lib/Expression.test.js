@@ -45,7 +45,7 @@ describe('Expression', () => {
       assert.throws(() => expr.evaluate({ source: { SURFACE: 'paved' } }));
 
       assert.match(new Rapid.Expression('{name: source.names.primary}').error, /\{"name": …\}/, 'a key not in quotes');
-      assert.match(new Rapid.Expression('candidate.highway', { maps: ['source'] }).error, /Unknown name candidate/, 'a map this step doesn\'t have');
+      assert.match(new Rapid.Expression('candidate.highway', Rapid.Expression.environment({ maps: ['source'] })).error, /Unknown name candidate/, 'a map this step doesn\'t have');
       assert.isNull(new Rapid.Expression('type(source.x) == string').error, 'the names of types');
     });
   });
@@ -87,7 +87,7 @@ describe('Expression', () => {
     });
 
     it('doesn\'t count a field the feature doesn\'t have as one of the map\'s keys', () => {
-      const evaluate = (text, tags) => new Rapid.Expression(text, { maps: ['tags'] }).evaluate({ tags: tags });
+      const evaluate = (text, tags) => new Rapid.Expression(text, Rapid.Expression.environment({ maps: ['tags'] })).evaluate({ tags: tags });
       const tags = { building: 'yes' };
       assert.isFalse(evaluate('tags["building:levels"] == null && tags.exists(k, k.startsWith("building:"))', tags));
       assert.isTrue(evaluate('tags["building:levels"] == null && size(tags) == 1', tags));
@@ -126,7 +126,7 @@ describe('Expression', () => {
     const environment = Rapid.Expression.environment({ tables: () => new Map([['road_types', ROAD_TYPES], ['odd-name', new Map()]]) });
 
     it('reads the tables from `tables`, and lookup() gives a table\'s tags for a value, found by its text', () => {
-      const lookup = (text, source) => new Rapid.Expression(text, { environment: environment }).evaluate({ source: source });
+      const lookup = (text, source) => new Rapid.Expression(text, environment).evaluate({ source: source });
       assert.deepEqual({ ...lookup('lookup(tables.road_types, source.road_type)', { road_type: 3 }) }, { highway: 'footway', footway: 'sidewalk' }, 'the number 3 finds "3"');
       assert.deepEqual({ ...lookup('lookup(tables.road_types, source.road_type)', { road_type: ' 5 ' }) }, { highway: 'path' }, 'trimmed');
       assert.deepEqual({ ...lookup('lookup(tables.road_types, source.road_type)', { road_type: '9' }) }, {}, 'none for a value the table doesn\'t have');
@@ -138,20 +138,20 @@ describe('Expression', () => {
     it('reads the tables as they are when it\'s evaluated, so a table can change after it\'s parsed', () => {
       let rows = new Map([['a', { k: 'one' }]]);
       const env = Rapid.Expression.environment({ tables: () => new Map([['t', rows]]) });
-      const expr = new Rapid.Expression('lookup(tables.t, source.x)', { environment: env });
+      const expr = new Rapid.Expression('lookup(tables.t, source.x)', env);
       assert.deepEqual({ ...expr.evaluate({ source: { x: 'a' } }) }, { k: 'one' });
       rows = new Map([['a', { k: 'two' }]]);
       assert.deepEqual({ ...expr.evaluate({ source: { x: 'a' } }) }, { k: 'two' });
     });
 
     it('says when a table it names isn\'t there', () => {
-      const expr = new Rapid.Expression('lookup(tables.nope, source.x)', { environment: environment });
+      const expr = new Rapid.Expression('lookup(tables.nope, source.x)', environment);
       assert.isNull(expr.error);
       assert.throws(() => expr.evaluate({ source: { x: '1' } }), /There is no table "nope"/);
     });
 
     it('lists the tables it names by a constant name, and what it looks up in each', () => {
-      const expr = new Rapid.Expression('lookup(tables.building, source.subtype + "/" + source.class).size() > 0 ? lookup(tables["odd-name"], source.x) : (source.y in tables.road_types ? lookup(tables[source.name_of_table], source.x) : {})', { environment: environment });
+      const expr = new Rapid.Expression('lookup(tables.building, source.subtype + "/" + source.class).size() > 0 ? lookup(tables["odd-name"], source.x) : (source.y in tables.road_types ? lookup(tables[source.name_of_table], source.x) : {})', environment);
       assert.isNull(expr.error);
       assert.deepEqual(expr.lookups, [
         { table: 'building', value: 'source.subtype + "/" + source.class' },
@@ -161,8 +161,8 @@ describe('Expression', () => {
     });
 
     it('says how to write a table whose name is in quotes', () => {
-      assert.match(new Rapid.Expression('lookup("road_types", source.x)', { environment: environment }).error, /^Write the table as tables\.road_types: lookup\(tables\.road_types, …\)$/);
-      assert.match(new Rapid.Expression('lookup("odd-name", source.x)', { environment: environment }).error, /tables\["odd-name"\]/);
+      assert.match(new Rapid.Expression('lookup("road_types", source.x)', environment).error, /^Write the table as tables\.road_types: lookup\(tables\.road_types, …\)$/);
+      assert.match(new Rapid.Expression('lookup("odd-name", source.x)', environment).error, /tables\["odd-name"\]/);
     });
 
     it('names a table by a path if CEL allows it, else in brackets', () => {
@@ -183,7 +183,7 @@ describe('Expression', () => {
 
     it('reads the schema\'s lists from `lists`, the same for every feature', () => {
       const environment = Rapid.Expression.environment({ lists: LISTS });
-      const expr = new Rapid.Expression('source.highway in lists.path_highway_values && "x" in lists["odd-name"]', { environment: environment });
+      const expr = new Rapid.Expression('source.highway in lists.path_highway_values && "x" in lists["odd-name"]', environment);
       assert.isNull(expr.error);
       assert.deepEqual(expr.names, [], '`lists` isn\'t an unknown name');
       assert.isTrue(expr.evaluate({ source: { highway: 'footway' } }));
@@ -192,20 +192,20 @@ describe('Expression', () => {
 
     it('has `lists` in every environment it makes, empty if it isn\'t given any', () => {
       const environment = Rapid.Expression.environment({});
-      const expr = new Rapid.Expression('size(lists) == 0', { environment: environment });
+      const expr = new Rapid.Expression('size(lists) == 0', environment);
       assert.isNull(expr.error);
       assert.isTrue(expr.evaluate({}));
     });
 
     it('says to write a list of the schema\'s in `lists`', () => {
       const environment = Rapid.Expression.environment({ lists: LISTS });
-      assert.match(new Rapid.Expression('source.highway in path_highway_values', { environment: environment }).error, /write lists\.path_highway_values$/);
-      assert.match(new Rapid.Expression('source.highway in odd', { environment: environment }).error, /write source\.odd$/, 'a name that isn\'t a list');
+      assert.match(new Rapid.Expression('source.highway in path_highway_values', environment).error, /write lists\.path_highway_values$/);
+      assert.match(new Rapid.Expression('source.highway in odd', environment).error, /write source\.odd$/, 'a name that isn\'t a list');
     });
 
     it('doesn\'t count `lists` as a map that a part reads', () => {
-      const environment = Rapid.Expression.environment({ lists: LISTS });
-      const expr = new Rapid.Expression('candidate.highway in lists.path_highway_values && same(tags.highway, candidate.highway)', { environment: environment, maps: ['source', 'tags', 'candidate'] });
+      const environment = Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], lists: LISTS });
+      const expr = new Rapid.Expression('candidate.highway in lists.path_highway_values && same(tags.highway, candidate.highway)', environment);
       assert.deepEqual(expr.conjuncts().map(part => [...part.reads]), [['candidate'], ['tags', 'candidate']]);
     });
 
@@ -222,10 +222,10 @@ describe('Expression', () => {
 
 
   describe('several maps', () => {
-    const MAPS = ['source', 'tags', 'candidate'];
+    const ALL = Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'] });
 
     it('reads each map it\'s given, a key that isn\'t there being null', () => {
-      const expr = new Rapid.Expression('tags.highway == candidate.highway && candidate["addr:street"] == null && source.WIDTH == "2"', { maps: MAPS });
+      const expr = new Rapid.Expression('tags.highway == candidate.highway && candidate["addr:street"] == null && source.WIDTH == "2"', ALL);
       assert.isNull(expr.error);
       assert.deepEqual(expr.reads, { source: ['WIDTH'], tags: ['highway'], candidate: ['addr:street', 'highway'] });
       assert.isTrue(expr.evaluate({ source: { WIDTH: '2' }, tags: { highway: 'a' }, candidate: { highway: 'a' } }));
@@ -234,7 +234,7 @@ describe('Expression', () => {
 
     it('has same(), which needs both values, and takes a list for any of its items', () => {
       const tags = v => (v === undefined) ? {} : { k: v };
-      const same = (a, b) => new Rapid.Expression('same(tags.k, candidate.k)', { maps: MAPS }).evaluate({ tags: tags(a), candidate: tags(b) });
+      const same = (a, b) => new Rapid.Expression('same(tags.k, candidate.k)', ALL).evaluate({ tags: tags(a), candidate: tags(b) });
       assert.isTrue(same('footway', 'footway'));
       assert.isFalse(same('footway', 'path'));
       assert.isTrue(same('11', '9;11;13'));
@@ -243,7 +243,7 @@ describe('Expression', () => {
     });
 
     it('splits into its top-level &&s, and says which maps each reads', () => {
-      const expr = new Rapid.Expression('tags.a == "x" && (candidate.b || candidate.c) && same(tags.d, candidate.d) && source.e != null && true', { maps: MAPS });
+      const expr = new Rapid.Expression('tags.a == "x" && (candidate.b || candidate.c) && same(tags.d, candidate.d) && source.e != null && true', ALL);
       assert.deepEqual(expr.conjuncts().map(part => [part.text, [...part.reads]]), [
         ['tags.a == "x"', ['tags']],
         ['candidate.b || candidate.c', ['candidate']],
@@ -254,7 +254,7 @@ describe('Expression', () => {
     });
 
     it('gives each part with its own brackets, so that it can be parsed by itself', () => {
-      const parts = text => new Rapid.Expression(text, { maps: MAPS }).conjuncts().map(part => part.text);
+      const parts = text => new Rapid.Expression(text, ALL).conjuncts().map(part => part.text);
       assert.deepEqual(parts('tags.a == "x" && !(candidate.b == "y")'), ['tags.a == "x"', '!(candidate.b == "y")']);
       assert.deepEqual(parts('((tags.a) || (tags.b)) && !(!(candidate.c))'), ['(tags.a) || (tags.b)', '!(!(candidate.c))']);
       assert.deepEqual(parts('(tags.a).size() > 1 && (tags.b) in [(candidate.c)]'), ['(tags.a).size() > 1', '(tags.b) in [(candidate.c)]']);
@@ -262,17 +262,53 @@ describe('Expression', () => {
       assert.deepEqual(parts('!( tags.a == "x" // why\n ) && candidate.b'), ['!( tags.a == "x" // why\n )', 'candidate.b']);
 
       for (const text of parts('tags.a == "x" && !(candidate.b in ["y", "z"]) && (!has(candidate.c) || (candidate.c) != "no")')) {
-        assert.isNull(new Rapid.Expression(text, { maps: MAPS }).error, text);
+        assert.isNull(new Rapid.Expression(text, ALL).error, text);
       }
     });
   });
 
 
+  describe('yes or no', () => {
+    const environment = Rapid.Expression.environment({ maps: ['tags'] });
+    const make = text => new Rapid.Expression(text, environment);
+
+    it('holds() is true only if it gives true', () => {
+      assert.isTrue(make('tags.highway == "path"').holds({ tags: { highway: 'path' } }));
+      assert.isFalse(make('tags.highway == "path"').holds({ tags: { highway: 'road' } }));
+      assert.isFalse(make('tags.highway').holds({ tags: { highway: 'path' } }), 'it gives something else');
+      assert.isFalse(make('double(tags.width) > 2.0').holds({ tags: { width: '3 m' } }), 'it fails');
+      assert.isFalse(make('tags.highway ==').holds({ tags: { highway: 'path' } }), 'it couldn\'t be parsed');
+    });
+
+    it('test() says what it gives, and which of its parts hold', () => {
+      assert.deepEqual(make('tags.a == "x" && tags.b == "y"').test({ tags: { a: 'x' } }), {
+        value: false, error: null, parts: [{ text: 'tags.a == "x"', holds: true }, { text: 'tags.b == "y"', holds: false }]
+      });
+      assert.deepEqual(make('tags.a').test({ tags: { a: 'x' } }), { value: 'x', error: null, parts: [] });
+    });
+
+    it('test() says why it fails, but a part that fails doesn\'t always fail the whole', () => {
+      const failed = make('tags.a == "x" && double(tags.width) > 2.0').test({ tags: { a: 'x', width: '3 m' } });
+      assert.isNull(failed.value);
+      assert.match(failed.error, /double/);
+      assert.deepEqual(failed.parts.map(part => part.holds), [true, false]);
+
+      const no = make('tags.a == "x" && double(tags.width) > 2.0').test({ tags: { a: 'z', width: '3 m' } });
+      assert.isFalse(no.value);
+      assert.isNull(no.error);
+
+      const unread = make('tags.a ==').test({ tags: { a: 'x' } });
+      assert.isString(unread.error);
+      assert.deepEqual(unread.parts, []);
+    });
+  });
+
+
   describe('plain values', () => {
-    const OPTIONS = { maps: ['tags'], plainValues: ['geometry'] };
+    const FILTER = Rapid.Expression.environment({ maps: ['tags'], plainValues: ['geometry'] });
 
     it('reads `geometry` by its name, beside the maps', () => {
-      const expr = new Rapid.Expression('geometry == "point" && tags.natural == "tree"', OPTIONS);
+      const expr = new Rapid.Expression('geometry == "point" && tags.natural == "tree"', FILTER);
       assert.isNull(expr.error);
       assert.deepEqual(expr.names, []);
       assert.deepEqual(expr.reads.tags, ['natural']);
@@ -282,24 +318,24 @@ describe('Expression', () => {
     });
 
     it('takes `geometry` as an error where there is none', () => {
-      assert.match(new Rapid.Expression('geometry == "point"', { maps: ['tags'] }).error, /Unknown name geometry/);
+      assert.match(new Rapid.Expression('geometry == "point"', Rapid.Expression.environment({ maps: ['tags'] })).error, /Unknown name geometry/);
       assert.throws(() => new Rapid.Expression('geometry == "point"').evaluate({ geometry: 'point' }));
     });
 
     it('still reads a tag or a field named geometry', () => {
-      const expr = new Rapid.Expression('tags.geometry == "x" && geometry == "area"', OPTIONS);
+      const expr = new Rapid.Expression('tags.geometry == "x" && geometry == "area"', FILTER);
       assert.deepEqual(expr.reads.tags, ['geometry']);
       assert.isTrue(expr.evaluate({ tags: { geometry: 'x' }, geometry: 'area' }));
     });
 
     it('gives each part of a formula so that it can be parsed by itself', () => {
-      const parts = new Rapid.Expression('geometry == "area" && !(tags.building != null)', OPTIONS).conjuncts();
+      const parts = new Rapid.Expression('geometry == "area" && !(tags.building != null)', FILTER).conjuncts();
       assert.deepEqual(parts.map(part => [part.text, [...part.reads]]), [
         ['geometry == "area"', []],
         ['!(tags.building != null)', ['tags']]
       ]);
       for (const part of parts) {
-        assert.isNull(new Rapid.Expression(part.text, OPTIONS).error, part.text);
+        assert.isNull(new Rapid.Expression(part.text, FILTER).error, part.text);
       }
     });
 
@@ -314,19 +350,20 @@ describe('Expression', () => {
     it('is handed the tags, without the keys that the feature doesn\'t have', () => {
       const seen = [];
       const environment = Rapid.Expression.environment({
+        maps: ['tags'],
         pastFuture: tags => {
           seen.push(Object.keys(tags));
           return Object.keys(tags).includes('construction');
         }
       });
-      const expr = new Rapid.Expression('tags.construction == null && !pastFuture(tags)', { maps: ['tags'], environment: environment });
+      const expr = new Rapid.Expression('tags.construction == null && !pastFuture(tags)', environment);
       assert.isNull(expr.error);
       assert.isTrue(expr.evaluate({ tags: { building: 'yes' } }));
       assert.deepEqual(seen, [['building']]);
     });
 
     it('is an error in an environment that doesn\'t have it', () => {
-      const expr = new Rapid.Expression('pastFuture(tags)', { maps: ['tags'], environment: Rapid.Expression.environment({}) });
+      const expr = new Rapid.Expression('pastFuture(tags)', Rapid.Expression.environment({ maps: ['tags'] }));
       assert.throws(() => expr.evaluate({ tags: {} }));
     });
   });

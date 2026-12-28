@@ -18,8 +18,12 @@ export interface ExpressionLookup {
  */
 export type ExpressionTables = Map<TableID, Map<string, Record<string, string>>>;
 
-/** The functions and values that come from outside the expression, for `Expression.environment` */
-export interface ExpressionFunctions {
+/** What an environment has: what its expressions can read, and the functions that come from outside them (see `Expression.environment`) */
+export interface ExpressionEnvironmentOptions {
+  /** The maps that its expressions can read, besides `lists` and `tables` (default `source`) */
+  maps?: ExpressionMap[];
+  /** The plain values that they can read (default none) */
+  plainValues?: ExpressionPlainValue[];
   /**
    * Returns the lookup tables (see `RapidSystem.tableRows`): an expression reads them from the map
    * `tables`, as `lookup(tables.road_types, source.road_type)`. It's called each time an expression
@@ -44,12 +48,18 @@ export interface ExpressionFunctions {
 }
 
 /**
- * What an expression is parsed in: the language, with Rapid's functions, and what is the same for
- * every feature (see `Expression.environment`)
+ * What an expression is parsed in: the language, with Rapid's functions, what it can read, and what
+ * is the same for every feature. Each kind of formula has one: an exclude rule or a transform rule reads
+ * `source`, a match rule `source`, `tags` and `candidate`, and a filter `tags` and `geometry`
+ * (see `Expression.environment`).
  */
 export interface ExpressionEnvironment {
   /** The language: cel-js's environment, with Rapid's functions */
   cel: Environment;
+  /** The maps that it can read, besides `lists` and `tables` */
+  maps: ExpressionMap[];
+  /** The plain values that it can read */
+  plainValues: ExpressionPlainValue[];
   /** The schema's lists of values, which it reads as `lists` */
   lists: Record<string, string[]>;
   /** Returns the lookup tables as they are now, which it reads as `tables` */
@@ -85,6 +95,16 @@ export interface ExpressionConjunct {
   reads: Set<ExpressionMap>;
 }
 
+/** What an expression gives for one feature, for showing it (see `Expression.test`) */
+export interface ExpressionTest {
+  /** The value it gives, or `null` if it fails */
+  value: unknown;
+  /** Why it fails for the feature, or couldn't be parsed; `null` if neither */
+  error: string | null;
+  /** Each of its top-level `&&`s, as it's written, and whether it holds. None if it has only one part. */
+  parts: Array<{ text: string, holds: boolean }>;
+}
+
 /**
  * A piece of an expression's text, and what it is, for showing it in colors (see `Expression.tokens`):
  * - `key`: a key of a map that it gives, in quotes (a tag's key: `{"highway": …}`)
@@ -98,16 +118,6 @@ export interface ExpressionToken {
   text: string;
   kind: 'key' | 'field' | 'map' | 'function' | 'string' | 'number' | 'constant' | 'keyword' | 'name' |
     'operator' | 'punctuation' | 'comment' | 'space' | 'other';
-}
-
-/** How to parse an expression (see `Expression`'s constructor) */
-export interface ExpressionOptions {
-  /** The environment to parse it in, if not the one without outside functions (see `Expression.environment`) */
-  environment?: ExpressionEnvironment;
-  /** The maps that it can read (default `source`) */
-  maps?: ExpressionMap[];
-  /** The plain values that it can read (default none) */
-  plainValues?: ExpressionPlainValue[];
 }
 
 
@@ -149,20 +159,20 @@ const MAPS = new Set<string>(['source', 'tags', 'candidate']);
 // Every plain value (see `ExpressionPlainValue`)
 const PLAIN_VALUES = new Set<string>(['geometry']);
 
-// The map of the schema's lists of values (see `ExpressionFunctions.lists`): the same for every feature
+// The map of the schema's lists of values (see `ExpressionEnvironmentOptions.lists`): the same for every feature
 const LISTS = 'lists';
 
 /** No lists, for an environment where there's no schema (one object, so what's made from it can be kept) */
 export const NO_LISTS: Record<string, string[]> = Object.freeze({}) as Record<string, string[]>;
 
-// The map of the lookup tables (see `ExpressionFunctions.tables`): the same for every feature
+// The map of the lookup tables (see `ExpressionEnvironmentOptions.tables`): the same for every feature
 const TABLES = 'tables';
 
 /** No tables, for an environment that isn't given any */
 export const NO_TABLES: ExpressionTables = new Map();
 
-// The environment of an expression that isn't given one: it has no `lists` or `tables` to name
-const DEFAULT_ENVIRONMENT: ExpressionEnvironment = { cel: CEL, lists: NO_LISTS, tables: () => NO_TABLES };
+// The environment of an expression that isn't given one: it reads `source`, and has no `lists` or `tables` to name
+const DEFAULT_ENVIRONMENT: ExpressionEnvironment = { cel: CEL, maps: ['source'], plainValues: [], lists: NO_LISTS, tables: () => NO_TABLES };
 
 // CEL's reserved words: a key in a path can't be one (`source.in`), so it's written in brackets (`source["in"]`)
 const RESERVED = new Set<string>([
@@ -215,10 +225,6 @@ export class Expression {
   public readonly text: string;
   /** Why it couldn't be parsed, or `null` if it could */
   public readonly error: string | null;
-  /** The maps that it can read */
-  public readonly maps: ExpressionMap[];
-  /** The plain values that it can read */
-  public readonly plainValues: ExpressionPlainValue[];
   /**
    * The keys of each map that it reads by name (`source.SURFACE`, `candidate["addr:street"]`), sorted.
    * A key it only reaches through a variable it makes isn't one.
@@ -255,20 +261,17 @@ export class Expression {
 
   /** The parsed expression, or `null` if it couldn't be parsed */
   protected _parsed: ParseResult | null;
-  /** What gives the lookup tables, if it reads `tables` (see `ExpressionFunctions.tables`) */
+  /** What gives the lookup tables, if it reads `tables` (see `ExpressionEnvironmentOptions.tables`) */
   protected _tables: (() => ExpressionTables) | null;
 
 
   /**
    * @param text - The expression, in CEL
-   * @param options - How to parse it
+   * @param environment - The environment to parse it in: what it can read, and Rapid's functions (default: one that only reads `source`)
    */
-  public constructor(text: string, options: ExpressionOptions = {}) {
-    const environment = options.environment ?? DEFAULT_ENVIRONMENT;
+  public constructor(text: string, environment: ExpressionEnvironment = DEFAULT_ENVIRONMENT) {
     this.text = text;
     this.error = null;
-    this.maps = options.maps ?? ['source'];
-    this.plainValues = options.plainValues ?? [];
     this.reads = { source: [], tags: [], candidate: [] };
     this.wholeMaps = new Set<ExpressionMap>();
     this.names = [];
@@ -284,10 +287,10 @@ export class Expression {
     try {
       this._parsed = environment.cel.parse(text);
       hasMeansNotNull(this._parsed.ast);
-      const named = namedFields(this._parsed.ast, this.maps);
+      const named = namedFields(this._parsed.ast, environment.maps);
       this.reads = named.keys;
       this.wholeMaps = named.wholeMaps;
-      const plainValues = new Set<string>(this.plainValues);
+      const plainValues = new Set<string>(environment.plainValues);
       this.names = named.names.filter(name => !plainValues.has(name) && !TYPES.has(name) && !environment.cel.hasVariable(name));   // (not a constant)
       this.lookups = namedLookups(this._parsed.ast);
       this.tables = namedTables(this._parsed.ast);
@@ -309,7 +312,7 @@ export class Expression {
       this.unquotedKeys = [...unquotedKeys].sort();
       this.tablesGiven = [...new Set<TableID>(given.tables)];
     } catch (err) {
-      this.error = (err instanceof Error ? err.message.split('\n')[0] : String(err)) || 'Error';
+      this.error = errorText(err);
       return;
     }
 
@@ -328,7 +331,7 @@ export class Expression {
       } else if (Object.hasOwn(environment.lists, name)) {
         this.error = `Unknown name ${name}: write ${Expression.listReference(name)}`;
       } else {
-        this.error = `Unknown name ${name}: write ${this.maps.map(map => Expression.fieldReference(name, map)).join(' or ')}`;
+        this.error = `Unknown name ${name}: write ${environment.maps.map(map => Expression.fieldReference(name, map)).join(' or ')}`;
       }
     }
   }
@@ -351,7 +354,7 @@ export class Expression {
     }
 
     const vars: Record<string, unknown> = {};
-    for (const map of this.maps) {
+    for (const map of this.environment.maps) {
       const given = values[map] ?? NO_VALUES;
       let mapValues = (map === 'source') ? Expression.sourceValues(given) : given;
 
@@ -376,7 +379,7 @@ export class Expression {
       }
       vars[map] = mapValues;
     }
-    for (const name of this.plainValues) {
+    for (const name of this.environment.plainValues) {
       vars[name] = values[name] ?? null;
     }
     if (this._tables) {
@@ -388,6 +391,46 @@ export class Expression {
       vars[TABLES] = tables;
     }
     return this._parsed(vars);
+  }
+
+
+  /**
+   * Returns `true` if the expression, as a yes or no question, is a yes for a feature: it gives
+   * `true`. One that couldn't be parsed, fails for the feature, or gives anything else is a no.
+   * @param  values - The feature's values (see `evaluate`)
+   * @return `true` if it gives `true`
+   */
+  public holds(values: ExpressionValues): boolean {
+    if (this.error) return false;
+    try {
+      return this.evaluate(values) === true;
+    } catch {
+      return false;
+    }
+  }
+
+
+  /**
+   * Tests the expression on a feature, as a yes or no question, to show the user what it gives, or
+   * why it fails, and which of its parts hold (its top-level `&&`s, see `conjuncts`). A part that
+   * fails doesn't always fail the whole: `false && double("3 m") > 2.0` is `false`.
+   * @param  values - The feature's values (see `evaluate`)
+   * @return What it gives
+   */
+  public test(values: ExpressionValues): ExpressionTest {
+    if (this.error) return { value: null, error: this.error, parts: [] };
+
+    const result: ExpressionTest = { value: null, error: null, parts: [] };
+    try {
+      result.value = this.evaluate(values);
+    } catch (err) {
+      result.error = errorText(err);
+    }
+    const parts = this.conjuncts();
+    if (parts.length > 1) {
+      result.parts = parts.map(part => ({ text: part.text, holds: new Expression(part.text, this.environment).holds(values) }));
+    }
+    return result;
   }
 
 
@@ -417,7 +460,7 @@ export class Expression {
       }
       const names = new Set<string>();
       eachNode(node, n => { if (n.op === 'id') names.add(n.args); });
-      const reads = new Set<ExpressionMap>(this.maps.filter(map => names.has(map)));
+      const reads = new Set<ExpressionMap>(this.environment.maps.filter(map => names.has(map)));
       const [start, end] = withBrackets(pieces, node.start, node.end);
       parts.push({ text: this.text.slice(start, end), reads: reads });
     };
@@ -427,26 +470,32 @@ export class Expression {
 
 
   /**
-   * Returns an environment to parse expressions in, with what comes from outside them: Rapid's
-   * data, and the functions that need it. It always has `lists`, the schema's lists of values, and
-   * `tables`, the lookup tables (each empty if it isn't given).
-   * @param  functions - The outside functions and values
+   * Returns an environment to parse expressions in: what they can read of a feature, and what comes
+   * from outside them: Rapid's data, and the functions that need it. It always has `lists`, the
+   * schema's lists of values, and `tables`, the lookup tables (each empty if it isn't given).
+   * @param  options - What it has
    * @return The environment
    */
-  public static environment(functions: ExpressionFunctions): ExpressionEnvironment {
+  public static environment(options: ExpressionEnvironmentOptions): ExpressionEnvironment {
     const cel = CEL.clone();
-    const sameKind = functions.sameKind;
+    const sameKind = options.sameKind;
     if (sameKind) {
       cel.registerFunction('sameKind(map, map): bool', (source: unknown, candidate: unknown) => sameKind(source, candidate));
     }
-    const pastFuture = functions.pastFuture;
+    const pastFuture = options.pastFuture;
     if (pastFuture) {
       cel.registerFunction('pastFuture(map): bool', (tags: unknown) => pastFuture(tags));
     }
-    const lists = functions.lists ?? NO_LISTS;
+    const lists = options.lists ?? NO_LISTS;
     cel.registerConstant(LISTS, 'map<string, list<string>>', lists);
     cel.registerVariable(TABLES, 'map<string, map<string, map<string, string>>>');
-    return { cel: cel, lists: lists, tables: functions.tables ?? (() => NO_TABLES) };
+    return {
+      cel: cel,
+      maps: options.maps ?? ['source'],
+      plainValues: options.plainValues ?? [],
+      lists: lists,
+      tables: options.tables ?? (() => NO_TABLES)
+    };
   }
 
 
@@ -640,6 +689,17 @@ interface TextPiece {
   text: string;
   kind: ExpressionToken['kind'];
   start: number;
+}
+
+
+/**
+ * Returns why an expression couldn't be parsed or evaluated, in one line. (cel-js's messages go on to
+ * show where in the text it was.)
+ * @param  err - What was thrown
+ * @return The error's message
+ */
+function errorText(err: unknown): string {
+  return (err instanceof Error ? err.message.split('\n')[0] : String(err)) || 'Error';
 }
 
 

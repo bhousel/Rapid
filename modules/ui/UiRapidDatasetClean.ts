@@ -188,7 +188,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
    * @return The expression
    */
   protected _condition(text: string): Expression {
-    return new Expression(text, { environment: this._environment() });
+    return new Expression(text, this._environment());
   }
 
 

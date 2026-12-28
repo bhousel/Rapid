@@ -156,7 +156,7 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
    */
   protected _parse(value: string): Expression {
     const dict = this._options?.dict;
-    return dict ? dict.expression(value) : new Expression(value, { environment: this._options?.environment });
+    return dict ? dict.expression(value) : new Expression(value, this._options?.environment);
   }
 
 
@@ -181,31 +181,15 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
     // An exclude rule of the Clean step
     if (!dict) {
       const prefix = 'rapid_dataset_settings.clean.exclude.rule';  // prefix for text strings
-      const values = { source: sample.properties };
-      const parts = expr.conjuncts().map(part => {
-        let holds = false;
-        try {
-          holds = this._parse(part.text).evaluate(values) === true;
-        } catch {
-          holds = false;   // (it fails for this feature)
-        }
-        return { text: part.text, holds: holds };
-      });
-      const shown = (parts.length > 1) ? parts : [];
-
-      let result: unknown;
-      try {
-        result = expr.evaluate(values);
-      } catch (err) {
-        const error = (err instanceof Error) ? err.message.split('\n')[0] : String(err);
-        return { text: l10n.t(`${prefix}.fails`, { error: error }), status: 'error', parts: shown };
-      }
-      if (result === true) {
-        return { text: l10n.t(`${prefix}.excluded`), status: 'holds', parts: shown };
-      } else if (result === false || result === null) {
-        return { text: l10n.t(`${prefix}.kept`), status: 'fails', parts: shown };
+      const result = expr.test({ source: sample.properties });
+      if (result.error) {
+        return { text: l10n.t(`${prefix}.fails`, { error: result.error }), status: 'error', parts: result.parts };
+      } else if (result.value === true) {
+        return { text: l10n.t(`${prefix}.excluded`), status: 'holds', parts: result.parts };
+      } else if (result.value === false || result.value === null) {
+        return { text: l10n.t(`${prefix}.kept`), status: 'fails', parts: result.parts };
       } else {
-        return { text: l10n.t(`${prefix}.not_boolean`), status: 'error', parts: shown };
+        return { text: l10n.t(`${prefix}.not_boolean`), status: 'error', parts: result.parts };
       }
     }
 

@@ -253,7 +253,9 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
    * @return The expression
    */
   protected _parse(value: string): Expression {
-    return this._formula(value).expression;
+    const context = this.context;
+    const filters = context.systems.filters!;
+    return new Expression(value, filters.environment);
   }
 
 
@@ -272,23 +274,15 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
 
     const prefix = 'filters.editor.result';  // prefix for text strings
     // (a copy of the tags, so nothing is kept for the feature, see `Expression.evaluate`)
-    const values = { tags: { ...sample.tags }, geometry: sample.geometry };
-    const parts = expr.conjuncts().map(part => ({ text: part.text, holds: this._formula(part.text).matches(values) }));
-    const shown = (parts.length > 1) ? parts : [];
-
-    let result: unknown;
-    try {
-      result = expr.evaluate(values);
-    } catch (err) {
-      const error = (err instanceof Error) ? err.message.split('\n')[0] : String(err);
-      return { text: l10n.t(`${prefix}.fails`, { error: error }), status: 'error', parts: shown };
-    }
-    if (result === true) {
-      return { text: l10n.t(`${prefix}.matches`), status: 'holds', parts: shown };
-    } else if (result === false) {
-      return { text: l10n.t(`${prefix}.not_matches`), status: 'fails', parts: shown };
+    const result = expr.test({ tags: { ...sample.tags }, geometry: sample.geometry });
+    if (result.error) {
+      return { text: l10n.t(`${prefix}.fails`, { error: result.error }), status: 'error', parts: result.parts };
+    } else if (result.value === true) {
+      return { text: l10n.t(`${prefix}.matches`), status: 'holds', parts: result.parts };
+    } else if (result.value === false) {
+      return { text: l10n.t(`${prefix}.not_matches`), status: 'fails', parts: result.parts };
     } else {
-      return { text: l10n.t(`${prefix}.not_boolean`), status: 'error', parts: shown };
+      return { text: l10n.t(`${prefix}.not_boolean`), status: 'error', parts: result.parts };
     }
   }
 

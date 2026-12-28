@@ -688,13 +688,13 @@ describe('PropMatcher.conditionsToCEL', () => {
   // The schema's lists, as conflation gives them to its conditions
   const LISTS = new Map([['path_highway_values', ['footway', 'path', 'steps']], ['minor_values', ['service']]]);
   const VARIABLES = new Map([...LISTS].map(([id, value]) => [id, new Rapid.Variable(new Rapid.MockContext(), { id: id, value: value })]));
-  const environment = Rapid.Expression.environment({ lists: Object.fromEntries(LISTS) });
+  const environment = Rapid.Expression.environment({ maps: ['tags'], lists: Object.fromEntries(LISTS) });
 
   // Whether the conditions hold for the tags, as CEL says (an error is `false`, as conflation takes it)
   function celHolds(conditions, tags) {
     const text = Rapid.PropMatcher.conditionsToCEL(conditions);
     if (!text) return true;
-    const expr = new Rapid.Expression(text, { environment: environment, maps: ['tags'] });
+    const expr = new Rapid.Expression(text, environment);
     assert.isNull(expr.error, text);
     try {
       return expr.evaluate({ tags: tags }) === true;

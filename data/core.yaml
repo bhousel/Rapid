@@ -1963,6 +1963,8 @@ en:
         candidate_help: "Enter test tags here…"    # in the Formula Editor, beside `candidate`, whose tags are typed in to test the rule"
         holds: The rule says they can be the same thing.
         fails: The rule says they are not the same thing.
+        error: "The rule fails for this feature, so it doesn't match: {error}"
+        not_boolean: "The rule must return true or false, so this feature doesn't match."
         nothing: Enter test tags to test this rule.
         applies: "This rule can apply to this feature. Enter test tags for the candidate to see whether they match."
         not_applies: "This rule can't apply to this feature, whatever the candidate is."

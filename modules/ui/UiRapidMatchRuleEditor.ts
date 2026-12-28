@@ -6,13 +6,13 @@ import { utilNoAuto } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
-import type { Expression } from '../lib/Expression.ts';
+import type { Expression, ExpressionTest } from '../lib/Expression.ts';
 import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
 import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './UiRapidFormulaEditor.ts';
 import type { FormulaStep } from './UiRapidFormulaHelp.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { RapidName } from './rapid_names.ts';
-import type { RuleSourceTest, RuleTestResult } from '../core/ConflationSystem.ts';
+import type { RuleSourceTest } from '../core/ConflationSystem.ts';
 
 
 /** What the editor shows: the rule, and what to test it on */
@@ -28,7 +28,7 @@ export interface MatchRuleEditorOptions extends FormulaEditorOptions {
   /** Parses a condition, as the rules are */
   parse: (text: string) => Expression;
   /** Tests a formula on a source (its fields and tags) and a candidate's tags (see `ConflationSystem.testRule`), or `null` if it can't be tested here */
-  test: ((formula: string, source: { fields: Record<string, unknown>, tags: Record<string, string> }, candidate: Record<string, string>) => RuleTestResult) | null;
+  test: ((formula: string, source: { fields: Record<string, unknown>, tags: Record<string, string> }, candidate: Record<string, string>) => ExpressionTest) | null;
   /**
    * Returns what tests a formula on a source with a candidate's tags, for many sources (see
    * `ConflationSystem.ruleTester`), or `null` if it can't be tested here
@@ -335,13 +335,14 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
 
     const result = options.test(expr.text, { fields: sample?.properties ?? {}, tags: source }, candidate);
     if (result.error) {
-      return { text: result.error, status: 'error' };
+      return { text: l10n.t(`${prefix}.error`, { error: result.error }), status: 'error', parts: result.parts };
+    } else if (result.value === true) {
+      return { text: l10n.t(`${prefix}.holds`), status: 'holds', parts: result.parts };
+    } else if (result.value === false || result.value === null) {
+      return { text: l10n.t(`${prefix}.fails`), status: 'fails', parts: result.parts };
+    } else {
+      return { text: l10n.t(`${prefix}.not_boolean`), status: 'error', parts: result.parts };
     }
-    return {
-      text: result.holds ? l10n.t(`${prefix}.holds`) : l10n.t(`${prefix}.fails`),
-      status: result.holds ? 'holds' : 'fails',
-      parts: (result.parts.length > 1) ? result.parts : []
-    };
   }
 
 

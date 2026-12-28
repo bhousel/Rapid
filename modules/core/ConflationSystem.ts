@@ -17,7 +17,7 @@ import type { AbstractData } from '../data/AbstractData.ts';
 import type { Context } from '../Context.ts';
 import type { Difference } from '../lib/Difference.ts';
 import type { EndJoinQuery, JoinPoint } from '../lib/end_join.ts';
-import type { ExpressionConjunct, ExpressionEnvironment, ExpressionMap, ExpressionValues } from '../lib/Expression.ts';
+import type { ExpressionConjunct, ExpressionEnvironment, ExpressionTest, ExpressionValues } from '../lib/Expression.ts';
 import type { LinePosition } from '../geo/geom.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { GeometryPart } from '../lib/GeometryPart.ts';
@@ -112,11 +112,6 @@ const KIND = Symbol('kind');
 const NO_TAGS: Record<string, unknown> = Object.freeze({}) as Record<string, unknown>;
 /** The source's side, for a rule's part that doesn't read it */
 const NO_SOURCE: ExpressionValues = Object.freeze({ source: NO_TAGS, tags: NO_TAGS });
-/**
- * The maps that a rule's formula reads (see `ConflationRule.formula`): the source feature's fields
- * (`source`) and tags (`tags`), and the candidate's tags (`candidate`).
- */
-export const RULE_MAPS: ExpressionMap[] = ['source', 'tags', 'candidate'];
 /**
  * Whether two features are the same kind of thing: what `sameKind(tags, candidate)` gives in a rule's
  * condition. Each side knows what kind of thing its feature is (see `ConflationSystem._sourceSide`):
@@ -227,16 +222,6 @@ interface RuleTest {
   pair: Expression | null;
   /** Why the condition can't be read, or `null` if it can (a rule whose condition can't be read says "same" for nothing) */
   error: string | null;
-}
-
-/** What a rule's condition gives for two features' tags (see `ConflationSystem.testRule`) */
-export interface RuleTestResult {
-  /** Why it can't be read, or why it failed for these tags; `null` if neither */
-  error: string | null;
-  /** `true` if it holds */
-  holds: boolean;
-  /** Each of its top-level `&&`s, as written, and whether it holds */
-  parts: Array<{ text: string, holds: boolean }>;
 }
 
 /** What a rule's condition says of a source feature alone, before there's a candidate (see `ConflationSystem.sourceTester`) */
@@ -1654,7 +1639,8 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * The environment that rules' conditions are parsed in: with the schema's lists
+   * The environment that rules' conditions are parsed in: they read the source's fields and tags, and
+   * the candidate's tags (`source`, `tags`, `candidate`), with the schema's lists
    * (`candidate.highway in lists.path_highway_values`, see `SchemaSystem.lists`), the lookup tables
    * (`tables`, see `RapidSystem.tableRows`), and `sameKind()`. Without a schema there's no list, and
    * a condition that names one holds for nothing.
@@ -1667,6 +1653,7 @@ export class ConflationSystem extends AbstractSystem {
 
     if (!this._environment) {
       this._environment = Expression.environment({
+        maps: ['source', 'tags', 'candidate'],
         lists: schema?.lists ?? NO_LISTS,
         tables: () => rapid.tableRows,
         sameKind: sameKindOf
@@ -1687,7 +1674,7 @@ export class ConflationSystem extends AbstractSystem {
     const environment = this.environment;
     return (ds.conflation?.rules ?? []).some(rule => {
       const text = rule.formula?.trim();
-      return !!text && new Expression(text, { environment: environment, maps: RULE_MAPS }).tables.includes(tableID);
+      return !!text && new Expression(text, environment).tables.includes(tableID);
     });
   }
 
@@ -1708,7 +1695,7 @@ export class ConflationSystem extends AbstractSystem {
     test = { source: null, candidate: null, pair: null, error: null };
     const text = rule.formula?.trim();
     if (text) {
-      const expr = new Expression(text, { environment: environment, maps: RULE_MAPS });
+      const expr = new Expression(text, environment);
       if (expr.error) {
         test.error = expr.error;
       } else {
@@ -1722,7 +1709,7 @@ export class ConflationSystem extends AbstractSystem {
             if (condition) groups.source.push(condition);
           }
         }
-        const make = (parts: string[]): Expression | null => parts.length ? new Expression(parts.join(' && '), { environment: environment, maps: RULE_MAPS }) : null;
+        const make = (parts: string[]): Expression | null => parts.length ? new Expression(parts.join(' && '), environment) : null;
         test.source = make(groups.source);
         test.candidate = make(groups.candidate);
         test.pair = make(groups.pair);
@@ -1742,13 +1729,7 @@ export class ConflationSystem extends AbstractSystem {
    * @return `true` if it holds
    */
   protected _holds(expr: Expression | null, source: ExpressionValues, candidate: Record<string | symbol, unknown>): boolean {
-    if (!expr) return true;
-    if (expr.error) return false;
-    try {
-      return expr.evaluate({ source: source.source, tags: source.tags, candidate: candidate }) === true;
-    } catch {
-      return false;
-    }
+    return !expr || expr.holds({ source: source.source, tags: source.tags, candidate: candidate });
   }
 
 
@@ -1832,34 +1813,20 @@ export class ConflationSystem extends AbstractSystem {
    * @param formula - The formula (see `ConflationRule.formula`)
    * @param source - The source's tags (after the data mapping), its source fields, and its geometry
    * @param candidate - The candidate's tags, and its geometry
-   * @return Whether it holds, and each of its top-level `&&`s; or why it can't be read
+   * @return What it gives, and whether each of its top-level `&&`s holds; or why it fails, or can't be read
    */
   public testRule(
     formula: string,
     source: { tags: Record<string, string>, fields: Record<string, unknown>, geometry: ConflationGeometry },
     candidate: { tags: Record<string, string>, geometry: ConflationGeometry }
-  ): RuleTestResult {
-    const environment = this.environment;
+  ): ExpressionTest {
     const text = formula.trim();
-    if (!text) return { error: null, holds: true, parts: [] };
-
-    const expr = new Expression(text, { environment: environment, maps: RULE_MAPS });
-    if (expr.error) return { error: expr.error, holds: false, parts: [] };
+    if (!text) return { value: true, error: null, parts: [] };
 
     const sourceSide = this._testSide(source.tags, source.geometry);
     const candidateSide = this._testSide(candidate.tags, candidate.geometry);
-
-    let error: string | null = null;
-    const holds = (e: Expression): boolean => {
-      try {
-        return e.evaluate({ source: source.fields, tags: sourceSide, candidate: candidateSide }) === true;
-      } catch (err) {
-        error ??= (err instanceof Error ? err.message.split('\n')[0] : String(err));
-        return false;
-      }
-    };
-    const parts = expr.conjuncts().map(part => ({ text: part.text, holds: holds(new Expression(part.text, { environment: environment, maps: RULE_MAPS })) }));
-    return { error: error, holds: holds(expr), parts: parts };
+    const expr = new Expression(text, this.environment);
+    return expr.test({ source: source.fields, tags: sourceSide, candidate: candidateSide });
   }
 
 
@@ -1882,7 +1849,7 @@ export class ConflationSystem extends AbstractSystem {
     const text = formula.trim();
     if (!text) return () => true;
 
-    const expr = new Expression(text, { environment: this.environment, maps: RULE_MAPS });
+    const expr = new Expression(text, this.environment);
     if (expr.error) return null;
 
     const candidateSide = this._testSide(candidate.tags, candidate.geometry);
@@ -1910,7 +1877,7 @@ export class ConflationSystem extends AbstractSystem {
     const text = formula.trim();
     if (!text) return () => ({ applies: true, parts: [] });
 
-    const expr = new Expression(text, { environment: environment, maps: RULE_MAPS });
+    const expr = new Expression(text, environment);
     if (expr.error) return null;
 
     const parts = expr.conjuncts().map(part => {
@@ -1918,7 +1885,7 @@ export class ConflationSystem extends AbstractSystem {
       return {
         text: part.text,
         readsCandidate: part.reads.has('candidate'),
-        expr: condition ? new Expression(condition, { environment: environment, maps: RULE_MAPS }) : null
+        expr: condition ? new Expression(condition, environment) : null
       };
     });
     return (source) => {

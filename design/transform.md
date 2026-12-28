@@ -66,6 +66,13 @@ whose tags it gives. Two things to know when writing a map:
 `Expression` (`modules/lib/Expression.ts`) parses an expression once and evaluates it for each
 feature; `RapidDataDictionary` keeps its rows' expressions parsed, and applies them.
 
+- **Each kind of formula has an environment, not a class of its own** (`ExpressionEnvironment`): the
+  maps and plain values it can read, the schema's lists, the lookup tables, and its functions
+  (`sameKind()`, `pastFuture()`). What's different about a kind of formula goes there.
+- **`Expression` answers a yes or no question itself**: `holds()` where features are checked, and
+  `test()` for the Formula Editor, which shows why it fails and which of its parts hold. Only
+  `true` is a yes. A filter and a match rule check their parts separately, to be fast; that's in
+  the code that runs them (`FilterFormula`, `ConflationSystem`).
 - **A field is a key of `source`** (`source.SURFACE`), or, if its name can't be a key in a path, in
   brackets (`source["addr:street"]`, and CEL's reserved words: `source["in"]`). Until Dec 12 a field
   was a variable by itself, and all of them were `fields` (see step 7).
@@ -295,7 +302,7 @@ See "A side's condition is CEL" in `conflation-system.md`.
     beside `lists`, each table opening to its tags for each value; a click on a table puts
     `tables.road_types` in the formula. Formula Help has `tables`, and `lookup()` in every step.
   - **`tables` is given to each evaluation, not built into the environment**
-    (`ExpressionFunctions.tables`, a function that `Expression.evaluate` calls when the expression
+    (`ExpressionEnvironmentOptions.tables`, a function that `Expression.evaluate` calls when the expression
     reads `tables`), so a table that changes needs nothing parsed again. Its value is
     `RapidSystem.tableRows`: each table's `rows` (a `Map`, which cel-js reads as a map), by ID, the
     same object until the tables change. The data mapping puts the screen's copies in place of

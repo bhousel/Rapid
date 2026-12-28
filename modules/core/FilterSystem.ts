@@ -353,9 +353,9 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * The environment that the formulas are parsed in: with the schema's lists, as `lists`, and
-   * `pastFuture()`. It's made again when the lists change. (There are no lookup tables: a formula
-   * that names one matches nothing.)
+   * The environment that the formulas are parsed in: they read `tags` and `geometry`, with the
+   * schema's lists, as `lists`, and `pastFuture()`. It's made again when the lists change. (There
+   * are no lookup tables: a formula that names one matches nothing.)
    * @return The environment
    * @readonly
    */
@@ -366,6 +366,8 @@ export class FilterSystem extends AbstractSystem {
     const lists = schema?.lists ?? NO_LISTS;
     if (this._environment?.lists !== lists) {
       this._environment = Expression.environment({
+        maps: ['tags'],
+        plainValues: ['geometry'],
         lists: lists,
         pastFuture: tags => this._isPastFuture(tags as OsmTags)
       });

@@ -552,7 +552,7 @@ The results are the same as without the gate, for every feature measured.
   the layer already passes every tagged vertex, but the rule in section 1 would need an exception.
   (Built Dec 27: "Tagged vertices".)
 - **`Expression` read only maps, and `geometry` is a string.** Fixed Dec 26: it can read plain values
-  too (`ExpressionOptions.plainValues`). Later ones could be the entity's `type`, `user`,
+  too (`ExpressionEnvironment.plainValues`). Later ones could be the entity's `type`, `user`,
   `timestamp` and `version`, for "not touched since 2015" or "mine".
 - **`Expression.evaluate()` keeps a copy of the tags** for each feature (above), for as long as the
   tags it's given live. A filter gives it one copy of the feature's tags, for all the formulas, and

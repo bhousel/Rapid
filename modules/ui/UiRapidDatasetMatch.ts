@@ -1,4 +1,4 @@
-import { matchRulesFor, RULE_MAPS } from '../core/ConflationSystem.ts';
+import { matchRulesFor } from '../core/ConflationSystem.ts';
 import { Expression, NO_LISTS, NO_TABLES } from '../lib/Expression.ts';
 import { rapidRenderNames, rapidRenderTags } from './rapid_names.ts';
 import { rapidRenderRulePart } from './UiRapidFormulaEditor.ts';
@@ -492,7 +492,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
     for (const row of rows) {
       const formula = row.formula.trim();
       if (!formula) continue;
-      const expr = new Expression(formula, { environment: environment, maps: RULE_MAPS });
+      const expr = new Expression(formula, environment);
       for (const key of expr.reads.tags ?? []) keys.add(key);
     }
     return [...keys];
@@ -803,6 +803,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
     const schema = context.systems.schema;           // optional
 
     return conflation?.environment ?? Expression.environment({
+      maps: ['source', 'tags', 'candidate'],
       lists: schema?.lists ?? NO_LISTS,
       tables: () => rapid?.tableRows ?? NO_TABLES,
       sameKind: () => true
@@ -839,7 +840,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       allFeatures: this._loaded().filter(datum => this._geometryOf(datum) === source),
       sampleIndex: features.indexOf(samples[this._sampleIndex]),   // (the one shown here, if the rule is for its geometry)
       tagsOf: (feature: GeoJSONData) => this._tagsOf(feature),
-      parse: (text: string) => new Expression(text, { environment: environment, maps: RULE_MAPS }),
+      parse: (text: string) => new Expression(text, environment),
       test: conflation ? (formula, sample, candidateTags) => conflation.testRule(formula, { ...sample, geometry: source }, { tags: candidateTags, geometry: candidate }) : null,
       tester: conflation ? (formula, candidateTags) => conflation.ruleTester(formula, source, { tags: candidateTags, geometry: candidate }) : null,
       sourceTester: conflation ? (formula) => conflation.sourceTester(formula) : null

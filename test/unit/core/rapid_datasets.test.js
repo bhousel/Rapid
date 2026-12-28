@@ -25,11 +25,11 @@ describe('rapid_datasets', () => {
   });
 
   it('has match rules that parse, and a link to a license', () => {
-    const environment = Rapid.Expression.environment({ lists: {}, sameKind: () => true });
+    const environment = Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], lists: {}, sameKind: () => true });
     for (const [id, ds] of datasets) {
       assert.isNotEmpty(ds.conflation.rules, id);
       for (const rule of ds.conflation.rules) {
-        assert.isNull(new Rapid.Expression(rule.formula, { environment: environment, maps: ['source', 'tags', 'candidate'] }).error, `${id}: ${rule.formula}`);
+        assert.isNull(new Rapid.Expression(rule.formula, environment).error, `${id}: ${rule.formula}`);
       }
       assert.match(ds.licenseUrl, /^https:/, id);
     }

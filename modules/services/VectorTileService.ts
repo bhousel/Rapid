@@ -440,7 +440,7 @@ export class VectorTileService extends AbstractSystem {
         keyPoints:         options.keyPoints ?? false,
         topZoom:           options.topZoom,
         leaveOut:          [...leaveOut],
-        leaveOutTables:    [...new Set<TableID>(leaveOut.flatMap(text => new Expression(text, { environment: Expression.environment({}) }).tables))],
+        leaveOutTables:    [...new Set<TableID>(leaveOut.flatMap(text => new Expression(text, Expression.environment({})).tables))],
         cutByStretch:      cutByStretch,
         template:          template,
         tiler:             (new Tiler().tileSize(512) as Tiler).margin(1) as Tiler,

@@ -6,6 +6,8 @@ import * as Rapid from '../../../modules/headless.js';
 describe('FilterFormula', () => {
   const seen = [];
   const environment = Rapid.Expression.environment({
+    maps: ['tags'],
+    plainValues: ['geometry'],
     lists: { path_highway_values: ['footway', 'path'] },
     pastFuture: tags => { seen.push(tags); return 'construction' in tags; }
   });

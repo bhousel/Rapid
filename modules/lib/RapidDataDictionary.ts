@@ -188,7 +188,7 @@ export class RapidDataDictionary {
     const environment = this._currentEnvironment();
     let expr = this._parsed.get(text);
     if (!expr) {
-      expr = new Expression(text, { environment: environment });
+      expr = new Expression(text, environment);
       this._parsed.set(text, expr);
     }
     return expr;

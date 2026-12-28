@@ -456,7 +456,7 @@ describe('ConflationSystem', () => {
     it('testRule says whether a condition holds for two features\' tags, and which parts do', () => {
       const result = conflation.testRule('same(tags.highway, candidate.highway) && source.WIDTH == "2" && candidate.surface == "paved"',
         { tags: { highway: 'footway' }, fields: { WIDTH: '2' }, geometry: 'line' }, { tags: { highway: 'footway', surface: 'gravel' }, geometry: 'line' });
-      assert.isFalse(result.holds);
+      assert.isFalse(result.value);
       assert.deepEqual(result.parts, [
         { text: 'same(tags.highway, candidate.highway)', holds: true },
         { text: 'source.WIDTH == "2"', holds: true },
@@ -466,13 +466,19 @@ describe('ConflationSystem', () => {
 
       const bracketed = conflation.testRule('tags.highway == "footway" && !(candidate.highway == "cycleway")',
         { tags: { highway: 'footway' }, fields: {}, geometry: 'line' }, { tags: { highway: 'footway' }, geometry: 'line' });
-      assert.isTrue(bracketed.holds);
+      assert.isTrue(bracketed.value);
       assert.deepEqual(bracketed.parts, [
         { text: 'tags.highway == "footway"', holds: true },
         { text: '!(candidate.highway == "cycleway")', holds: true }
       ]);
       assert.isNull(bracketed.error);
       assert.match(conflation.testRule('tags.highway ==', { tags: {}, fields: {}, geometry: 'line' }, { tags: {}, geometry: 'line' }).error, /./);
+
+      // A part that fails doesn't fail a rule that's false anyway, as when it matches
+      const width = conflation.testRule('tags.highway == "road" && double(tags.width) > 2.0',
+        { tags: { highway: 'path', width: '3 m' }, fields: {}, geometry: 'line' }, { tags: {}, geometry: 'line' });
+      assert.isFalse(width.value);
+      assert.isNull(width.error);
     });
 
     it('ruleTester tests a condition on many sources with one candidate, and throws for one it fails for', () => {

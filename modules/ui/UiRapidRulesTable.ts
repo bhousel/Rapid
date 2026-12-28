@@ -1,7 +1,6 @@
 import { select } from 'd3-selection';
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { Expression } from '../lib/Expression.ts';
-import { RULE_MAPS } from '../core/ConflationSystem.ts';
 import { uiIcon } from './icon.ts';
 import { UiCombobox } from './UiCombobox.ts';
 import { utilNoAuto } from '../util/index.ts';
@@ -404,7 +403,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
    * @param environment - The environment that its condition is parsed in
    * @return The rule's geometries and condition, or `null` if they aren't valid
    */
-  public static checkRow(row: RuleRow, environment?: ExpressionEnvironment): Pick<ConflationRule, 'source' | 'candidate' | 'formula'> | null {
+  public static checkRow(row: RuleRow, environment: ExpressionEnvironment): Pick<ConflationRule, 'source' | 'candidate' | 'formula'> | null {
     const invalid = (row.invalid ??= new Set<string>());
     const isGeometry = (s: string): s is ConflationGeometry => (s === 'point' || s === 'line' || s === 'area');
     const source = row.source.trim();
@@ -413,7 +412,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
 
     if (!isGeometry(source)) invalid.add('source');
     if (!isGeometry(candidate)) invalid.add('candidate');
-    if (formula && new Expression(formula, { environment: environment, maps: RULE_MAPS }).error) invalid.add('formula');
+    if (formula && new Expression(formula, environment).error) invalid.add('formula');
     if (!isGeometry(source) || !isGeometry(candidate) || invalid.has('formula')) return null;
 
     return { source: { geometry: source }, candidate: { geometry: candidate }, formula: formula };

@@ -224,10 +224,10 @@ describe('UiRapidDatasetSettings', () => {
         context.systems.spatial = { getAllItems: () => [line({ highway: 'footway' }), line({ highway: 'path' })] };
         const results = [];
         context.systems.conflation = {
-          environment: Rapid.Expression.environment({ sameKind: () => true }),
+          environment: Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], sameKind: () => true }),
           testRule: (formula, source, candidate) => {
             results.push([formula, source, candidate]);
-            return { error: null, holds: source.tags.highway === candidate.tags.highway, parts: [{ text: 'a', holds: true }, { text: 'b', holds: false }] };
+            return { value: source.tags.highway === candidate.tags.highway, error: null, parts: [{ text: 'a', holds: true }, { text: 'b', holds: false }] };
           },
           ruleTester: (formula, geometry, candidate) => source => source.tags.highway === candidate.tags.highway,
           sourceTester: () => source => ({ applies: source.tags.highway !== 'path', parts: [{ text: 'a', holds: source.tags.highway !== 'path' }, { text: 'b', holds: null }] }),
@@ -270,6 +270,17 @@ describe('UiRapidDatasetSettings', () => {
           assert.match($modals.select('.rule-count').text(), /formula\.count\.match/);
           const counter = Match.RuleEditor._counter(Match.RuleEditor._parse(SAME_LINE));
           assert.deepEqual([counter.kind, counter.total, counter.test(0), counter.test(1)], ['match', 2, 'hit', 'miss']);
+
+          // A rule that fails for the two, or gives something other than true or false
+          const testRule = context.systems.conflation.testRule;
+          for (const [result, text] of [[{ value: null, error: 'oops', parts: [] }, /rule\.error/], [{ value: 'footway', error: null, parts: [] }, /rule\.not_boolean/]]) {
+            context.systems.conflation.testRule = () => result;
+            Match.RuleEditor.render();
+            assert.isTrue($modals.select('.rule-result').classed('error'));
+            assert.match($modals.select('.rule-result').text(), text);
+          }
+          context.systems.conflation.testRule = testRule;
+          Match.RuleEditor.render();
 
           // The tags are in colors, as a formula is: a key, its `:` and its value
           candidateTags.value = '"highway": "footway",';
@@ -323,7 +334,7 @@ describe('UiRapidDatasetSettings', () => {
         previews = [];
         context.systems.spatial = { getAllItems: () => [line({ NAME: 'Vista Dr', KIND: 'road' }), line({ NAME: 'Elm St', KIND: 'road' })] };
         context.systems.conflation = {
-          environment: Rapid.Expression.environment({ sameKind: () => true }),
+          environment: Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], sameKind: () => true }),
           sourceTester: () => source => ({ applies: !!source.tags.highway, parts: [{ text: 'has(tags.highway)', holds: !!source.tags.highway }, { text: 'has(candidate.highway)', holds: null }] }),
           previewFeature: (datum, tags) => {
             previews.push(tags);
