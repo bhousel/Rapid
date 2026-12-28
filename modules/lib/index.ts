@@ -8,6 +8,7 @@ export * from './Difference.ts';
 export * from './Edit.ts';
 export * from './Expression.ts';
 export * from './Field.ts';
+export * from './FilterFormula.ts';
 export * from './Geometry.ts';
 export * from './GeometryPart.ts';
 export * from './Graph.ts';

@@ -1656,6 +1656,7 @@ tag reference         <- .tag-reference-body    |
 }
 
 /* draw the up/down on the buttons */
+.range-filter-step::after,
 .form-field-input-number button.decrement::after,
 .form-field-input-number button.increment::after {
   content: "";
@@ -1664,11 +1665,13 @@ tag reference         <- .tag-reference-body    |
   left: 0; right: 0; bottom: 0; top: 0;
   margin: auto;
 }
+.range-filter-step.down::after,
 .form-field-input-number button.decrement::after {
   border-top: 5px solid #ccc;
   border-left: 5px solid transparent;
   border-right: 5px solid transparent;
 }
+.range-filter-step.up::after,
 .form-field-input-number button.increment::after {
   border-bottom: 5px solid #ccc;
   border-left: 5px solid transparent;
@@ -3020,7 +3023,7 @@ button.bearing .tooltip-keys svg.icon {
 }
 
 
-/* Background / Map Data / Help Pane buttons
+/* Background / Layers / Filters / Help Pane buttons
 ------------------------------------------------------- */
 .background-control > button {
   border-radius: 4px 0 0 0;
@@ -3037,7 +3040,7 @@ button.bearing .tooltip-keys svg.icon {
 }
 
 
-/* Background / Map Data / Preferences Settings
+/* Background / Layers / Filters / Preferences Settings
 ------------------------------------------------------- */
 .imagery-faq {
   margin-bottom: 10px;
@@ -3156,29 +3159,34 @@ button.bearing .tooltip-keys svg.icon {
   min-width: 160px;
 }
 
-.map-data-pane .layer-list button,
+.layers-pane .layer-list button,
+.filters-pane .layer-list button,
 .background-pane .layer-list button {
   border-left: 1px solid #ccc;
   border-radius: 0;
   padding-left: 4px;
   padding-right: 4px;
 }
-.ideditor[dir='rtl'] .map-data-pane .layer-list button,
+.ideditor[dir='rtl'] .layers-pane .layer-list button,
+.ideditor[dir='rtl'] .filters-pane .layer-list button,
 .ideditor[dir='rtl'] .background-pane .layer-list button {
   border-left: none;
   border-right: 1px solid #ccc;
 }
 
-.map-data-pane .layer-list button .icon,
+.layers-pane .layer-list button .icon,
+.filters-pane .layer-list button .icon,
 .background-pane .layer-list button .icon {
   opacity: 0.5;
 }
 
-.map-data-pane .layer-list button:last-of-type,
+.layers-pane .layer-list button:last-of-type,
+.filters-pane .layer-list button:last-of-type,
 .background-pane .layer-list button:last-of-type {
   border-radius: 0 3px 3px 0;
 }
-.ideditor[dir='rtl'] .map-data-pane .layer-list button:last-of-type,
+.ideditor[dir='rtl'] .layers-pane .layer-list button:last-of-type,
+.ideditor[dir='rtl'] .filters-pane .layer-list button:last-of-type,
 .ideditor[dir='rtl'] .background-pane .layer-list button:last-of-type {
   border-radius: 3px 0 0 3px;
 }
@@ -3187,10 +3195,90 @@ button.bearing .tooltip-keys svg.icon {
   border: 0;
 }
 
-.map-data-pane .vectortile-container .vectortile-header {
+/* a filter: its f(x) opens its formula, the x deletes it, and a long name gets cut off */
+.filters-pane .layer-list button.filter-fx {
+  flex: 0 0 auto;
+  padding: 0 10px;
+  font-family: serif;
+  font-style: italic;
+  font-weight: bold;
+}
+.filters-pane .layer-list button.filter-delete {
+  flex: 0 0 auto;
+  padding: 0 8px;
+}
+.filter-list label {
+  min-width: 0;
+}
+.filter-list label input {
+  flex: 0 0 auto;
+}
+.filter-list .filter-list-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filter-list-container .section-footer {
+  flex-direction: column;
+  align-items: flex-start;
+  height: auto;
+  margin-top: 10px;
+}
+.filter-list-container .section-footer a {
+  padding: 0;
+}
+
+/* a range to show: a name and two fields on each row, and for levels and layers two buttons */
+.range-filter-header,
+.range-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+.range-filter-header {
+  color: #666;
+  margin-bottom: 0;
+}
+.range-filter-name {
+  flex: 1 1 auto;
+}
+.range-filter-row .range-filter-name {
+  font-weight: bold;
+}
+.range-filter-end {
+  flex: 0 0 60px;
+  width: 60px;
+  text-align: center;
+}
+.level-filters .range-filter-header::after {    /* where the buttons are in the rows */
+  content: '';
+  flex: 0 0 69px;
+}
+.date-filters .range-filter-end {
+  flex-basis: 100px;
+  width: 100px;
+}
+.range-filter-step {
+  flex: 0 0 32px;
+  height: 2.585em;
+  position: relative;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+.ideditor[dir='rtl'] .range-filter-step.down {    /* down is on the left here too, as in the number fields */
+  order: 1;
+}
+.range-filter-clear.disabled {
+  color: #999;
+  pointer-events: none;
+}
+
+.layers-pane .vectortile-container .vectortile-header {
   padding-bottom: 5px;
 }
-.map-data-pane .vectortile-container .vectortile-footer {
+.layers-pane .vectortile-container .vectortile-footer {
   padding-bottom: 10px;
 }
 
@@ -3474,7 +3562,7 @@ button.autofix.action.active {
 
 .layer-list.issue-rules-list,
 .layer-list.issues-list,
-.layer-list.layer-feature-list {
+.layer-list.filter-list {
   margin-bottom: 0;
 }
 .section-footer {
@@ -3811,7 +3899,7 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
 }
 
 
-/* Side Panes - Background / Map Data / Help
+/* Side Panes - Background / Layers / Filters / Help
 ------------------------------------------------------- */
 .map-panes {
   flex: 0 1 auto;
@@ -4828,10 +4916,12 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
 .issues-info a.chip.resolved-count {
   background: #15911e;
 }
+.filter-info > *:not(:last-child),
 .issues-info > *:not(:last-child),
 .project-links > *:not(:last-child) {
   margin-right: 5px;
 }
+.ideditor[dir='rtl'] .filter-info > *:not(:last-child),
 .ideditor[dir='rtl'] .issues-info > *:not(:last-child),
 .ideditor[dir='rtl'] .project-links > *:not(:last-child) {
   margin-right: unset;

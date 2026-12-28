@@ -116,7 +116,8 @@ left to right as the data goes:
 
   Every formula is written in the same editor, `UiRapidFormulaEditor`: the Transform step's rules
   and the Clean step's conditions (`UiRapidTransformRuleEditor`), and the Match step's rules
-  (`UiRapidMatchRuleEditor`). It has the heading, an f(x) like the rules' buttons with "Formula
+  (`UiRapidMatchRuleEditor`). So is a filter of the user's own, from the Filters pane
+  (`UiRapidFilterEditor`, Dec 27, `design/filter-system.md` section 7). It has the heading, an f(x) like the rules' buttons with "Formula
   Editor" and which formula it is, then two parts, one over the other (since Dec 15): on top, 60%
   of the room, Environment on the left, and on the right the formula and what it gives (Environment
   and Test Result are each in a card); under them, 40%, Formula Help, in blue, since it isn't
@@ -148,7 +149,7 @@ left to right as the data goes:
   for later counts (`ConflationSystem.ruleTester`), and the slices keep typing from waiting for it.
 
   Formula Help (`UiRapidFormulaHelp`, since Dec 14) lists topics, what the step's formulas can use,
-  by group, and what the chosen one does, with its signatures and examples; "Insert into formula"
+  by group (a filter counts as a step here, `filter`), and what the chosen one does, with its signatures and examples; "Insert into formula"
   (or a double click) puts it in the formula at the cursor. It starts on the step's Formula topic.
   `data/formula_help.json5` says what's listed, in which order, and in which steps (`lookup()` only
   in Transform, `same()` only in Match). What Rapid adds to CEL is listed with CEL's functions of
@@ -451,7 +452,9 @@ read the source fields as well, which the help used to say it couldn't: `same(so
 
 A key of a map that a formula reads by name, and that the feature doesn't have, is `null` (on a
 copy of the values, shared by the formulas that read only by name). A formula that reads a map as
-a whole gets the values as they are, so `"x" in source` is false when there's no `x`.
+a whole gets the values as they are, so `"x" in source` is false when there's no `x`. If it also
+reads keys by name, their nulls aren't among the map's keys for `exists()` or `size()` (since Dec 26),
+but `"x" in source` does find an `x` that the formula names: `has(source.x)` is the way to ask.
 
 ## What real data needs
 

@@ -1,13 +1,30 @@
-import { selection } from 'd3-selection';
+import { select, selection } from 'd3-selection';
 import { uiIcon } from './icon.ts';
 import { UiTooltip } from './UiTooltip.ts';
+import { utilEscapeHTML } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
-import type { D3Selection } from 'd3-selection';
+import type { D3EnterSelection, D3Selection } from 'd3-selection';
+
+
+/** One of the chips in the footer */
+interface FilterChip {
+  /** `features`, `levels` or `dates` */
+  id: string;
+  icon: string;
+  text: string;
+  /** What it says for a screen reader, which can't see the icon */
+  label: string;
+  /** Text of the tooltip, as html */
+  tooltip: string;
+}
 
 
 /**
- * `UiFilterStatus` adds the filtering badge and counts to the footer section.
+ * `UiFilterStatus` adds up to 3 chips to the footer section, for what's being filtered:
+ * - the number of features that are hidden, whatever hides them
+ * - the range of levels (or layers) that's shown, if the user set one, even when it hides nothing in the view
+ * - the range of dates that's shown, likewise
  * (was named "feature_info")
  */
 export class UiFilterStatus {
@@ -32,7 +49,8 @@ export class UiFilterStatus {
     const scheduler = context.systems.scheduler;  // optional
 
     // Create child components
-    this.Tooltip = new UiTooltip(context).placement('top');
+    this.Tooltip = new UiTooltip(context).placement('top')
+      .title((d: FilterChip) => d.tooltip);
 
     // D3 selections
     this.$parent = null;
@@ -67,10 +85,6 @@ export class UiFilterStatus {
       return;   // no parent - called too early?
     }
 
-    const context = this.context;
-    const filters = context.systems.filters!;
-    const l10n = context.systems.l10n!;
-
     // Create/remove wrapper div if necessary
     let $wrap: D3Selection = $parent.selectAll('.filter-info')
       .data([0]);
@@ -79,52 +93,113 @@ export class UiFilterStatus {
       .append('div')
       .attr('class', 'filter-info');
 
-    const $$chip = $$wrap
+    // update
+    $wrap = $wrap.merge($$wrap);
+
+    const chips = this._getChips();
+
+    $wrap
+      .classed('hide', !chips.length);
+
+    let $chips: D3Selection = $wrap.selectAll('.chip')
+      .data(chips, (d: FilterChip) => d.id);
+
+    // exit
+    $chips.exit()
+      .remove();
+
+    // enter
+    const $$chips: D3EnterSelection = $chips.enter()
       .append('a')
-      .attr('class', 'chip')
+      .attr('class', (d: FilterChip) => `chip chip-${d.id}`)
       .attr('href', '#')
       .on('click', this.click)
       .call(this.Tooltip.attach)
-      .call(uiIcon('#fas-filter'));
+      .each((d: FilterChip, i, nodes) => {
+        select(nodes[i])
+          .call(uiIcon(d.icon));
+      });
 
-    $$chip
+    $$chips
       .append('span')
       .attr('class', 'count');
 
     // update
-    $wrap = $wrap.merge($$wrap);
+    $chips = $chips.merge($$chips)
+      .order();
 
+    $chips
+      .attr('aria-label', (d: FilterChip) => d.label);
 
-    // Gather stats about what features are currently filtered
-    const stats = filters.getStats();
-    const details = [];
-    let total = 0;
-    for (const [filterID, filter] of Object.entries(stats)) {
-      if (filter.count > 0) {
-        total += filter.count;
-        details.push(
-          l10n.t('inspector.title_count', { title: l10n.t(`filters.${filterID}.description`), count: filter.count })
-        );
-      }
-    }
-
-    if (details.length) {
-      this.Tooltip.title(l10n.t('filters.active') + '<br/>' + details.join('<br/>'));
-    } else {
-      this.Tooltip.hide();
-    }
-
-    $wrap
-      .classed('hide', !details.length);
-
-    $wrap
-      .selectAll('span.count')
-      .text(total.toString());
+    $chips
+      .select('.count')  // propagate bound data to child
+      .text((d: FilterChip) => d.text);
   }
 
 
   /**
-   * When clicking on a status chip, toggle the Map Data pane.
+   * Gathers what to show: a chip for each kind of filtering that's going on.
+   * @return The chips, in order
+   */
+  protected _getChips(): FilterChip[] {
+    const context = this.context;
+    const filters = context.systems.filters!;
+    const l10n = context.systems.l10n!;
+
+    const chips: FilterChip[] = [];
+    const rangeIDs = filters.activeRangeIDs;
+    const levelsLabel = rangeIDs
+      .map(rangeID => l10n.t(`filters.levels.status.${rangeID}`, { range: filters.displayRange(rangeID) }))
+      .join(', ');
+    const dates = filters.displayDateRange();
+    const datesLabel = dates && l10n.t('filters.dates.status', { range: dates });
+
+    // Gather stats about what features are currently filtered
+    const counts: [string, number][] = Object.entries(filters.getStats())
+      .map(([filterID, filter]) => [filters.displayName(filterID), filter.count]);
+    counts.push([levelsLabel, filters.rangeCount], [datesLabel, filters.dateCount]);
+
+    let total = 0;
+    const details: string[] = [];
+    for (const [title, count] of counts) {
+      if (!count) continue;
+      total += count;
+      details.push(utilEscapeHTML(l10n.t('inspector.title_count', { title: title, count: count })));   // (a title is html, and the user can write this)
+    }
+
+    if (total) {
+      chips.push({
+        id: 'features',
+        icon: '#fas-filter',
+        text: total.toString(),
+        label: `${l10n.t('filters.active')} ${total}`,
+        tooltip: l10n.t('filters.active') + '<br/>' + details.join('<br/>')
+      });
+    }
+    if (levelsLabel) {
+      chips.push({
+        id: 'levels',
+        icon: '#pinhead-triangles_up_down',
+        text: rangeIDs.includes('layer') ? levelsLabel : filters.displayRange(rangeIDs[0]),   // a layer has to say so
+        label: levelsLabel,
+        tooltip: utilEscapeHTML(levelsLabel)
+      });
+    }
+    if (datesLabel) {
+      chips.push({
+        id: 'dates',
+        icon: '#pinhead-calendar',
+        text: dates,
+        label: datesLabel,
+        tooltip: utilEscapeHTML(datesLabel)
+      });
+    }
+    return chips;
+  }
+
+
+  /**
+   * When clicking on a status chip, toggle the Filters pane.
    * @param [e] - the triggering event, if any
    */
   public click(e?: Event): void {
@@ -135,7 +210,7 @@ export class UiFilterStatus {
 
     this.Tooltip.hide();
 
-    ui?.Overmap.MapPanes.MapData.togglePane();
+    ui?.Overmap.MapPanes.Filters.togglePane();
   }
 
 }

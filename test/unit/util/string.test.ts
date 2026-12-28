@@ -220,3 +220,24 @@ describe('utilSortString', () => {
   testCases(util.utilSortString('en'));
   globalThis.Intl = _Intl;
 });
+
+
+describe('utilNumberRanges', () => {
+  it('reads numbers, lists and ranges', () => {
+    expect(util.utilNumberRanges('2')).toEqual([[2, 2]]);
+    expect(util.utilNumberRanges('0;0.5')).toEqual([[0, 0], [0.5, 0.5]]);
+    expect(util.utilNumberRanges('0, -1')).toEqual([[0, 0], [-1, -1]]);
+    expect(util.utilNumberRanges('0-5')).toEqual([[0, 5]]);
+    expect(util.utilNumberRanges('-1-3')).toEqual([[-1, 3]]);
+    expect(util.utilNumberRanges('-3--1')).toEqual([[-3, -1]]);
+    expect(util.utilNumberRanges('3-1')).toEqual([[1, 3]]);   // backwards
+  });
+
+  it('leaves out what is not a number', () => {
+    expect(util.utilNumberRanges(undefined)).toEqual([]);
+    expect(util.utilNumberRanges('')).toEqual([]);
+    expect(util.utilNumberRanges('P3')).toEqual([]);
+    expect(util.utilNumberRanges('Infinity')).toEqual([]);
+    expect(util.utilNumberRanges('P3;2')).toEqual([[2, 2]]);
+  });
+});

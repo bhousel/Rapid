@@ -65,7 +65,7 @@ export class MapSystem extends AbstractSystem {
     super(context);
     this.id = 'map';
     this.requiredDependencies = new Set<SystemID>(['editor', 'gfx']);
-    this.optionalDependencies = new Set<SystemID>(['filters', 'l10n', 'rapid', 'schema', 'settings', 'urlhash']);
+    this.optionalDependencies = new Set<SystemID>(['l10n', 'rapid', 'schema', 'settings', 'urlhash']);
 
     // display options
     this.areaFillOptions = ['wireframe', 'partial', 'full'];
@@ -97,7 +97,6 @@ export class MapSystem extends AbstractSystem {
 
     const context = this.context;
     const editor = context.systems.editor!;
-    const filters = context.systems.filters;
     const gfx = context.systems.gfx!;
     const l10n = context.systems.l10n;
     const rapid = context.systems.rapid;
@@ -136,7 +135,8 @@ export class MapSystem extends AbstractSystem {
           });
 
         // (The OSM layer hears what arrived and what an edit changed from the editor itself, and
-        // `FilterSystem` clears its cache for them.)
+        // `FilterSystem` clears its cache for them. A change to the filters is a redraw that
+        // `FilterSystem` asks for: it changes which features are shown, not how they look.)
         editor
           .on('historyjump', (prevIndex: number, currIndex: number) => {
             this._historyJumped(prevIndex, currIndex);
@@ -144,10 +144,6 @@ export class MapSystem extends AbstractSystem {
           .on('returnview', (edit: Edit) => {
             this._returnViewed(edit);
           });
-
-        filters?.on('filterchange', () => {
-          scene.dirtyLayers('osm');
-        });
 
         rapid?.on('datasetchange', () => {
           scene.dirtyLayers('rapid');

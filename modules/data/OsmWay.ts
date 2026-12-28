@@ -270,37 +270,6 @@ export class OsmWay extends OsmEntity {
   }
 
   /**
-   * Returns a numeric layer for this way, given the tags present.
-   * '0' is considered "ground level", negative numbers are underground and positive numbers are aboveground.
-   * The numbers are currently clamped in the range of [-10..10].
-   * @return A number that can be used for rendering layer
-   */
-  public layer(): number {
-// TODO - we should stop doing this, it's a holdover from when iD used SVG groups for this.
-    // explicit layer tag, clamp between -10, 10..
-    if (isFinite(+(this.tags.layer))) {
-      return Math.max(-10, Math.min(+(this.tags.layer), 10));
-    }
-
-    // implied layer tag..
-    if (this.tags.covered === 'yes') return -1;
-    if (this.tags.location === 'overground') return 1;
-    if (this.tags.location === 'underground') return -1;
-    if (this.tags.location === 'underwater') return -10;
-
-    if (this.tags.power === 'line') return 10;
-    if (this.tags.power === 'minor_line') return 10;
-    if (this.tags.aerialway) return 10;
-    if (this.tags.bridge) return 1;
-    if (this.tags.cutting) return -1;
-    if (this.tags.tunnel) return -1;
-    if (this.tags.waterway) return -1;
-    if (this.tags.man_made === 'pipeline') return -10;
-    if (this.tags.boundary) return -10;
-    return 0;
-  }
-
-  /**
    * Returns the approximate width of the line, given the tags present.
    * (This does not look for an actual `width` tag, it looks at other tags to imply a width.)
    * @return A number that can be used for the width, in meters

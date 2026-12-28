@@ -570,7 +570,7 @@ export class DrawLineMode extends AbstractMode {
       }
       firstNode = new OsmNode(context, { loc: loc });
       drawNode = new OsmNode(context, { loc: loc });
-      drawWay = new OsmWay(context, { tags: this.defaultTags, nodes: [ firstNode.id, drawNode.id ] });
+      drawWay = new OsmWay(context, { tags: this._newFeatureTags(this.defaultTags), nodes: [ firstNode.id, drawNode.id ] });
 
       this.firstNodeID = firstNode.id;
       this.lastNodeID = firstNode.id;
@@ -644,7 +644,7 @@ export class DrawLineMode extends AbstractMode {
 
       firstNode = new OsmNode(context, { loc: loc });
       drawNode = new OsmNode(context, { loc: loc });
-      drawWay = new OsmWay(context, { tags: this.defaultTags, nodes: [ firstNode.id, drawNode.id ] });
+      drawWay = new OsmWay(context, { tags: this._newFeatureTags(this.defaultTags), nodes: [ firstNode.id, drawNode.id ] });
 
       this.firstNodeID = firstNode.id;
       this.lastNodeID = firstNode.id;
@@ -727,7 +727,7 @@ export class DrawLineMode extends AbstractMode {
       }
 
       drawNode = new OsmNode(context, { loc: loc });
-      drawWay = new OsmWay(context, { tags: this.defaultTags, nodes: [ targetNode.id, drawNode.id ] });
+      drawWay = new OsmWay(context, { tags: this._newFeatureTags(this.defaultTags), nodes: [ targetNode.id, drawNode.id ] });
 
       this.firstNodeID = targetNode.id;
       this.lastNodeID = targetNode.id;

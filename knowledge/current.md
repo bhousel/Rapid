@@ -12,10 +12,16 @@ Merged Dec 24 (PR #21; summary in `completed.md`). Designs: [`design/vector-tile
 - **Open:** review the place category table (a first pass by Claude), access and oneway, street
   addresses, a limit on `matches()`. Roads load the OSM data along each whole road, and places
   rarely match ("What completing features costs" in `vector-tiles.md`).
-- **Next, on `cel_filters`** (branched from PR #21's branch before Dec 18's work, so it needs a rebase,
-  and its note in `backlog/editing.md` still calls the `conjuncts()` bug open): filters written as
-  formulas, so users can write their own. Evaluated and measured, not built (section 7 of
-  `design/filter-system.md`, on that branch).
+
+## Active: custom filters, written as formulas (`cel_filters`)
+Every map filter is a formula that users can change or delete, and they can add their own, in the Formula Editor.
+"Restore defaults" brings Rapid's 16 back. A filter that's off hides everything it matches. Design and what's decided:
+[`design/filter-system.md`](../design/filter-system.md) section 7. It's all built (Dec 27).
+Measured in dense cities (Dec 27, "Measured again, as built" there): the formulas cost about what the matchers did.
+Changing a filter no longer draws the whole OSM layer again (Dec 28), so it costs what a redraw does.
+Also ranges of levels and layers, and of dates (`start_date`, `end_date`), to show, each in a section of its own
+(Dec 28, sections 8 and 9 there). What OpenHistoricalMap would need next is in section 9.
+Maybe: a "show only this" action (`backlog/editing.md`).
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers. The version is 3.0.0-pre.5

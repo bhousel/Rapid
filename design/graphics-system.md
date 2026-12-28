@@ -596,8 +596,9 @@ drawn.
 - **Anything that marks the whole layer dirty:** a filter, the styles, the language, the schema.
 - **A redraw request without a layer** ("Asking for a frame").
 
-**What isn't kept up to date without a pass:** the count of hidden features in the footer comes from
-the pass (`FilterSystem.filterScene()`), so after an edit it's the last pass's count.
+The count of hidden features in the footer is kept up to date without a pass too: the layer tells
+`FilterSystem` about each entity it draws again, and each hidden one that leaves the cull box
+(`filterEntity()`, `leaveScene()`).
 
 ### Checked against a pass
 
@@ -1022,7 +1023,7 @@ into every layer's `render()`, `cull()` and `retainFeature()`. It's the frame's 
 contexts aren't public API and can change in any Pixi release. `test/e2e/rendering.test.js` fails
 when their shape changes.
 
-**The rendering card** (`UiRenderingCard`, ⌘⇧F, or "Show Rendering Panel" in the Map Data pane)
+**The rendering card** (`UiRenderingCard`, ⌘⇧F, or "Show Rendering Panel" in the Layers pane)
 shows them live: a chart of the last 120 frames (DRAW stacked on APP, a line at the budget), the
 phases against the budget, the GPU time with detailed stats, features shown, the slowest layers,
 Pixi's instructions, and the scheduler's queue.

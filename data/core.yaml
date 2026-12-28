@@ -910,9 +910,12 @@ en:
     fix_misalignment: Imagery Offset
     offset: "Drag anywhere in the gray area below to adjust the imagery offset, or enter the offset values in meters."
 
+  layers:    # the Layers pane
+    title: Layers
+    description: Map Layers
+
   map_data:
     title: Map Data
-    description: Map Data
     data_layers: Data Layers
     layers:
       osm:
@@ -1005,9 +1008,67 @@ en:
 
   filters:
     title: Filters
-    active: "Some features are filtered:"
+    description: Show or hide map features
+    active: "Some features are hidden:"
+    features:    # heading of the list of filters
+      title: Features
+    levels:    # shows only some levels (floors) and layers
+      title: Level and Layer
+      combined:
+        title: Level and layer together
+        tooltip: "One range for both: features go by their level, or by their layer if they have no level."
+      separate:
+        title: Level and layer separately
+        tooltip: "A range for each: features without a level go by their layer only."
+      name:    # the name of each range
+        height: "Level or layer"
+        level: "Level"
+        layer: "Layer"
+      up: Go up
+      down: Go down
+      status:    # in the footer, and its tooltips, like: "Level 2" or "Level 0 – 2"
+        height: "Level {range}"
+        level: "Level {range}"
+        layer: "Layer {range}"
+    dates:    # shows only what existed at some time in a range of dates
+      title: Dates
+      name: Date
+      tooltip: 'A year or a date, like "1939", "1939-09-01" or "480 BC". Features without dates are always shown.'
+      status: "Date {range}"    # in a tooltip in the footer, like: "Date 1939 – 1945"
+    range:    # of levels, layers or dates to show
+      min: Min
+      max: Max
+      any: any    # shown in an empty min or max field: there's no limit
+      show_all: Show all
+    editor:    # the Formula Editor, where the user writes a filter as a formula, or changes one
+      add: Add a new filter
+      new: New Filter
+      name: Name
+      name_placeholder: What to call the filter (required)
+      description: Description
+      description_placeholder: Shown in the filter's tooltip
+      placeholder: 'What the filter matches, like: tags.natural == "tree"'
+      result:    # Test Result: whether the feature on the left belongs to the filter
+        matches: "This feature matches. It's hidden while the filter is off."
+        not_matches: This feature doesn't match.
+        not_boolean: "The formula has to give true or false, so this feature doesn't match."
+        fails: "The formula fails for this feature, so it doesn't match: {error}"
+      no_tags: No features with tags in view.
+      delete: Delete Filter
+    delete:
+      heading: Are you sure?
+      instructions: 'The filter "{name}" will be deleted.'
+      instructions_builtin: 'The filter "{name}" will be deleted. "Restore defaults" brings it back.'    # a filter that comes with Rapid
+      ok: Yes, delete it
+      cancel: No, keep it
+    restore:    # puts the filters that come with Rapid back as they were
+      label: Restore defaults
+      heading: Are you sure?
+      instructions: "The filters that come with Rapid will be as they were at first. The ones you deleted will be back, and your changes to them will be lost. The filters you added will stay."
+      ok: Yes, restore them
+      cancel: No, keep mine
     hidden_preset:
-      manual: "{features} are filtered. Enable them in the Map Data pane."
+      manual: "{features} are filtered. Enable them in the Filters pane."
     points:
       description: Points
       tooltip: Points of Interest
@@ -1054,8 +1115,8 @@ en:
       description: Past/Future Features
       tooltip: Proposed, Construction, Abandoned, Demolished, etc.
     others:
-      description: Other Features
-      tooltip: Everything Else
+      description: Everything Else
+      tooltip: Anything that isn't matched by another filter
 
   area_fill:
     wireframe:
@@ -1495,6 +1556,9 @@ en:
         applies:    # a Match rule, before any candidate's tags are typed in on the left
           one: "Can apply to {hits} of {total} feature."
           other: "Can apply to {hits} of {total} features."
+        filter:    # a filter that the user writes, tried on the features in the map view
+          one: "Matches {hits} of {total} feature in view."
+          other: "Matches {hits} of {total} features in view."
         failed:
           one: "It fails for {n}."
           other: "It fails for {n}."
@@ -1551,6 +1615,15 @@ en:
           examples: |-
             `tags.highway == "footway" && candidate.foot != "no"`
             `candidate.highway in lists.path_highway_values`
+        formula_filter:
+          title: Formula
+          description: "A filter's formula says which features belong to it: a formula that gives `true` or `false`. While the filter is off, every feature it matches is hidden, whichever other filters are on. If it fails for a feature, or gives anything else, the feature doesn't match. Vertices (the points along a line or an area) are tested too, if they have tags. One that no filter matches is hidden with its lines and areas."
+          signatures: "`condition -> bool`"
+          examples: |-
+            `tags.natural == "tree"`
+            `geometry == "point" && tags.amenity in ["bench", "waste_basket"]`
+            `geometry == "vertex" && tags.highway == "crossing"`
+            `tags.highway in lists.path_highway_values && tags.surface == null`
         source:
           title: "`source`"
           description: "The feature's source fields, as its data has them (before the Transform step). A field the feature doesn't have is `null`. A field with characters other than letters, digits and `_` in its name is written in brackets. A field that holds JSON text is read as JSON."
@@ -1570,6 +1643,28 @@ en:
           examples: |-
             `tags.highway == "footway"`
             `tags["addr:street"]`
+        tags_filter:
+          title: "`tags`"
+          description: "The feature's tags. A tag the feature doesn't have is `null`."
+          signatures: |-
+            `tags.KEY`
+            `tags["KEY"]`
+          examples: |-
+            `tags.highway == "footway"`
+            `tags["addr:street"] != null`
+            `tags.exists(key, key.startsWith("addr:"))`
+        geometry:
+          title: "`geometry`"
+          description: "The feature's geometry, as text: `\"point\"`, `\"vertex\"` (a point along a line or an area), `\"line\"` or `\"area\"`. (A boundary relation is `\"relation\"`, and a multipolygon is `\"area\"`.)"
+          signatures: "`geometry -> string`"
+          examples: |-
+            `geometry == "area"`
+            `geometry in ["point", "vertex"]`
+        pastFuture:
+          title: "`pastFuture()`"
+          description: "Whether the tags say that the feature is gone or not there yet, such as `demolished:building=yes` or `highway=construction`: what the Past/Future Features filter matches."
+          signatures: "`pastFuture(tags) -> bool`"
+          examples: "`tags.building != null && !pastFuture(tags)`"
         candidate:
           title: "`candidate`"
           description: "The tags of the match candidate: the feature already on the map that the source is compared with. A tag the feature doesn't have is `null`."
@@ -3550,9 +3645,12 @@ en:
       background_next:
         label: Switch to next background in list
         key: '.'   # <this key> to switch to the previous background in the list
-      toggle_map_data:
-        label: Toggle map data pane
-        key: F     # <this key> to toggle the Map Data pane
+      toggle_layers:
+        label: Toggle layers pane
+        key: L     # <this key> to toggle the Layers pane
+      toggle_filters:
+        label: Toggle filters pane
+        key: F     # <this key> to toggle the Filters pane
       toggle_issues:
         label: Toggle validation issues pane
         key: I     # <this key> to toggle the Issues pane

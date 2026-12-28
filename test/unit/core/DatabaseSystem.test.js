@@ -49,11 +49,12 @@ describe('DatabaseSystem', () => {
     });
 
     it('reports the schema version and store names', () => {
-      assert.strictEqual(database.databaseVersion, 4);
+      assert.strictEqual(database.databaseVersion, 5);
       assert.include(database.storeNames, 'sessions');
       assert.include(database.storeNames, 'files');
       assert.include(database.storeNames, 'datasets');
       assert.include(database.storeNames, 'tables');
+      assert.include(database.storeNames, 'filters');
     });
 
     it('is available when IndexedDB is present', () => {
@@ -423,6 +424,8 @@ describe('DatabaseSystem', () => {
       assert.strictEqual((await db.get('datasets', 'd1')).id, 'd1', 'the v3 store exists');
       await db.put('tables', { id: 't1', updatedAt: 1 });
       assert.strictEqual((await db.get('tables', 't1')).id, 't1', 'the v4 store exists');
+      await db.put('filters', { id: 'f1', updatedAt: 1 });
+      assert.strictEqual((await db.get('filters', 'f1')).id, 'f1', 'the v5 store exists');
     });
 
     it('starts on the in-memory fallback when an older tab holds up the upgrade', async () => {
@@ -449,7 +452,7 @@ describe('DatabaseSystem', () => {
       const statuses = [];
       db.on('statuschange', status => statuses.push(status));
 
-      const newer = await openOtherTab(5, ['extra']);   // would hang if `db` held on
+      const newer = await openOtherTab(6, ['extra']);   // would hang if `db` held on
       assert.deepEqual(statuses, ['closed']);
       assert.strictEqual(db.status, 'closed');
       assert.isFalse(db.isAvailable);
@@ -460,7 +463,7 @@ describe('DatabaseSystem', () => {
     });
 
     it('opens a database that a newer Rapid already upgraded', async () => {
-      const newer = await openOtherTab(5, ['sessions', 'files', 'datasets', 'tables', 'extra']);
+      const newer = await openOtherTab(6, ['sessions', 'files', 'datasets', 'tables', 'filters', 'extra']);
       await newer.put('sessions', makeSession('newer'));
       newer.close();
 
@@ -472,7 +475,7 @@ describe('DatabaseSystem', () => {
     });
 
     it('closes a newer database that is missing a store it uses', async () => {
-      const newer = await openOtherTab(5, ['sessions', 'files']);
+      const newer = await openOtherTab(6, ['sessions', 'files']);
       newer.close();
 
       const db = await startDatabase();

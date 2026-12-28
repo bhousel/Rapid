@@ -120,7 +120,7 @@ what Rapid picks automatically, so taking one of those out goes back to that.)
   contain the standard tile URL placeholders `{x}`, `{y}` and `{z}`/`{zoom}`, `{ty}` for flipped
   TMS-style Y coordinates, and `{switch:a,b,c}` for DNS multiplexing.<br/>
   _Example:_ `background=custom:https://{switch:a,b,c}.tile.openstreetmap.org/{zoom}/{x}/{y}.png`
-* __`disable_features`__ - Disables features that match the given filterID.<br/>
+* __`disable_features`__ - Disables features that match the given filterID, whatever else they match.<br/>
   _Example:_ `disable_features=water,service_roads,points,paths,boundaries`<br/>
   _Available filterIDs:_
   `points`, `traffic_roads`, `service_roads`, `paths`, `buildings`, `building_parts`,

@@ -87,6 +87,15 @@ describe('Expression', () => {
       assert.throws(() => new Rapid.Expression('source.names.primary').evaluate({ source: { names: '{}' } }), /No such key/);
     });
 
+    it('doesn\'t count a field the feature doesn\'t have as one of the map\'s keys', () => {
+      const evaluate = (text, tags) => new Rapid.Expression(text, { maps: ['tags'] }).evaluate({ tags: tags });
+      const tags = { building: 'yes' };
+      assert.isFalse(evaluate('tags["building:levels"] == null && tags.exists(k, k.startsWith("building:"))', tags));
+      assert.isTrue(evaluate('tags["building:levels"] == null && size(tags) == 1', tags));
+      assert.isTrue(evaluate('tags["building:levels"] == null && tags.exists(k, k.startsWith("building:"))', { 'building:part': 'yes' }));
+      assert.deepEqual(tags, { building: 'yes' });
+    });
+
     it('has `has()` mean that a value is there, and isn\'t null', () => {
       const has = (text, source) => new Rapid.Expression(text).evaluate({ source: source });
       assert.isTrue(has('has(source.Width)', { Width: 3 }));
@@ -256,6 +265,70 @@ describe('Expression', () => {
       for (const text of parts('tags.a == "x" && !(candidate.b in ["y", "z"]) && (!has(candidate.c) || (candidate.c) != "no")')) {
         assert.isNull(new Rapid.Expression(text, { maps: MAPS }).error, text);
       }
+    });
+  });
+
+
+  describe('plain values', () => {
+    const OPTIONS = { maps: ['tags'], plainValues: ['geometry'] };
+
+    it('reads `geometry` by its name, beside the maps', () => {
+      const expr = new Rapid.Expression('geometry == "point" && tags.natural == "tree"', OPTIONS);
+      assert.isNull(expr.error);
+      assert.deepEqual(expr.names, []);
+      assert.deepEqual(expr.reads.tags, ['natural']);
+      assert.isTrue(expr.evaluate({ tags: { natural: 'tree' }, geometry: 'point' }));
+      assert.isFalse(expr.evaluate({ tags: { natural: 'tree' }, geometry: 'area' }));
+      assert.isFalse(expr.evaluate({ tags: { natural: 'tree' } }), 'null if it isn\'t given');
+    });
+
+    it('takes `geometry` as an error where there is none', () => {
+      assert.match(new Rapid.Expression('geometry == "point"', { maps: ['tags'] }).error, /Unknown name geometry/);
+      assert.throws(() => new Rapid.Expression('geometry == "point"').evaluate({ geometry: 'point' }));
+    });
+
+    it('still reads a tag or a field named geometry', () => {
+      const expr = new Rapid.Expression('tags.geometry == "x" && geometry == "area"', OPTIONS);
+      assert.deepEqual(expr.reads.tags, ['geometry']);
+      assert.isTrue(expr.evaluate({ tags: { geometry: 'x' }, geometry: 'area' }));
+    });
+
+    it('gives each part of a formula so that it can be parsed by itself', () => {
+      const parts = new Rapid.Expression('geometry == "area" && !(tags.building != null)', OPTIONS).conjuncts();
+      assert.deepEqual(parts.map(part => [part.text, [...part.reads]]), [
+        ['geometry == "area"', []],
+        ['!(tags.building != null)', ['tags']]
+      ]);
+      for (const part of parts) {
+        assert.isNull(new Rapid.Expression(part.text, OPTIONS).error, part.text);
+      }
+    });
+
+    it('colors `geometry` as a name to read, but not a field named geometry', () => {
+      const kinds = Rapid.Expression.tokens('geometry == source.geometry').filter(t => t.kind !== 'space').map(t => `${t.kind}:${t.text}`);
+      assert.deepEqual(kinds, ['map:geometry', 'operator:==', 'map:source', 'punctuation:.', 'field:geometry']);
+    });
+  });
+
+
+  describe('pastFuture', () => {
+    it('is handed the tags, without the keys that the feature doesn\'t have', () => {
+      const seen = [];
+      const environment = Rapid.Expression.environment({
+        pastFuture: tags => {
+          seen.push(Object.keys(tags));
+          return Object.keys(tags).includes('construction');
+        }
+      });
+      const expr = new Rapid.Expression('tags.construction == null && !pastFuture(tags)', { maps: ['tags'], environment: environment });
+      assert.isNull(expr.error);
+      assert.isTrue(expr.evaluate({ tags: { building: 'yes' } }));
+      assert.deepEqual(seen, [['building']]);
+    });
+
+    it('is an error in an environment that doesn\'t have it', () => {
+      const expr = new Rapid.Expression('pastFuture(tags)', { maps: ['tags'], environment: Rapid.Expression.environment({}) });
+      assert.throws(() => expr.evaluate({ tags: {} }));
     });
   });
 

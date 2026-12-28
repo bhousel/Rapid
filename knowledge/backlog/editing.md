@@ -58,6 +58,10 @@ Discussed Dec 8 2026. Two operations, Simplify first:
   depends on scale (163 nodes over a kilometre of stream is fine, 163 over a metre is not). Rugkrog's
   forest (r9152605, traced tree by tree) shows how far the data can go.
 
+## Custom filters, written as formulas
+- Active on `cel_filters` (`current.md`). For later: a "show only this" action for a filter, since turning the
+  others off hides what they match too (`design/filter-system.md` section 7, "Decided").
+
 ## MapRoulette authentication
 - Rapid read the user's MapRoulette API key from the `maproulette_apikey_v2` OSM user preference.
   After a security incident (October 2026:

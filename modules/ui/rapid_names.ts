@@ -5,14 +5,16 @@ import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 
 
-/** A name that a formula can use, with what it holds: `source`, `tags`, `candidate`, `lists` or `tables` */
+/** A name that a formula can use, with what it holds: `source`, `tags`, `geometry`, `candidate`, `lists` or `tables` */
 export interface RapidName {
   /** Its name in a formula */
   name: string;
   /** A hint beside its name, localized, in grey (what to do with it: "Enter test tags here…"), if any */
   hint?: string;
+  /** Its value, if it's just some text (`geometry`): it's shown beside its name, and there's nothing to open */
+  value?: string;
   /** Renders what it holds, under its name (it's rendered while it's closed too, hidden) */
-  render: ($parent: D3Selection) => void;
+  render?: ($parent: D3Selection) => void;
 }
 
 /** What the names do (see `rapidRenderNames`) */
@@ -39,8 +41,9 @@ export function rapidRenderNames(context: Context, $parent: D3Selection, names: 
   const l10n = context.systems.l10n!;
 
   const { onInsert, onToggle } = options;
-  const isOpen = (d: RapidName): boolean => options.isOpen(d.name);
-  const toggle = (_e: PointerEvent, d: RapidName): void => onToggle(d.name);
+  const isPlain = (d: RapidName): boolean => d.value !== undefined;
+  const isOpen = (d: RapidName): boolean => !isPlain(d) && options.isOpen(d.name);
+  const toggle = (_e: PointerEvent, d: RapidName): void => { if (!isPlain(d)) onToggle(d.name); };
 
   let $names: D3Selection = $parent.selectAll('.rule-name')
     .data(names, (d: RapidName) => d.name);
@@ -70,7 +73,7 @@ export function rapidRenderNames(context: Context, $parent: D3Selection, names: 
 
   $$head
     .append('span')
-    .attr('class', 'tree-value summary rule-name-summary');
+    .attr('class', 'tree-value rule-name-summary');
 
   $$head
     .append('span')
@@ -90,6 +93,7 @@ export function rapidRenderNames(context: Context, $parent: D3Selection, names: 
 
   $names.select('.rule-name-head')
     .classed('open', isOpen)
+    .classed('plain', isPlain)
     .classed('insertable', !!onInsert);
   $names.select('.tree-toggle')
     .on('click', toggle);
@@ -98,7 +102,9 @@ export function rapidRenderNames(context: Context, $parent: D3Selection, names: 
     .text((d: RapidName) => d.name)
     .on('click', onInsert ? (_e: PointerEvent, d: RapidName) => onInsert(d.name) : toggle);
   $names.select('.rule-name-summary')
-    .text((d: RapidName) => isOpen(d) ? '{' : '{…}')
+    .classed('summary', (d: RapidName) => !isPlain(d))
+    .classed('text', isPlain)
+    .text((d: RapidName) => isPlain(d) ? JSON.stringify(d.value) : isOpen(d) ? '{' : '{…}')
     .on('click', toggle);
   $names.select('.rule-name-hint')
     .classed('hide', (d: RapidName) => !d.hint)
@@ -107,7 +113,7 @@ export function rapidRenderNames(context: Context, $parent: D3Selection, names: 
     .classed('hide', (d: RapidName) => !isOpen(d));
   $names.select('.rule-name-body')
     .classed('hide', (d: RapidName) => !isOpen(d))
-    .each((d: RapidName, i: number, nodes: ArrayLike<HTMLElement>) => d.render(select(nodes[i])));
+    .each((d: RapidName, i: number, nodes: ArrayLike<HTMLElement>) => d.render?.(select(nodes[i])));
 }
 
 
@@ -120,13 +126,20 @@ export interface RapidTagRow {
 
 /**
  * Renders a feature's tags, as a browser's developer tools show what an object holds. (The Rapid
- * inspector shows them under `tags`, and so does the Match step.)
+ * inspector shows them under `tags`, and so do the Match step and the editor of a filter.)
  * @param context - Global shared application context
  * @param $parent - Parent D3Selection that this content should render itself into
  * @param tags - The tags
  * @param wanted - Keys to show even if the feature has no such tag: those that a rule reads
+ * @param onInsert - Called with a key that's clicked, to put it in a formula, or `null` if a click does nothing
  */
-export function rapidRenderTags(context: Context, $parent: D3Selection, tags: Record<string, unknown>, wanted: string[] = []): void {
+export function rapidRenderTags(
+  context: Context,
+  $parent: D3Selection,
+  tags: Record<string, unknown>,
+  wanted: string[] = [],
+  onInsert: ((key: string) => void) | null = null
+): void {
   const l10n = context.systems.l10n!;
 
   const rows: RapidTagRow[] = Object.entries(tags).map(([key, value]) => ({ key: key, value: String(value) }));
@@ -171,9 +184,12 @@ export function rapidRenderTags(context: Context, $parent: D3Selection, tags: Re
   $rows = $rows.merge($$rows).order();
 
   $rows
-    .classed('missing', (d: RapidTagRow) => d.value === null);
+    .classed('missing', (d: RapidTagRow) => d.value === null)
+    .classed('insertable', !!onInsert);
   $rows.select('.tree-key')
-    .text((d: RapidTagRow) => d.key);
+    .attr('title', onInsert ? l10n.t('rapid_dataset_settings.formula.help.insert_title') : null)
+    .text((d: RapidTagRow) => d.key)
+    .on('click', onInsert ? (_e: PointerEvent, d: RapidTagRow) => onInsert(d.key) : null);
   $rows.select('.tree-value')
     .classed('text', (d: RapidTagRow) => d.value !== null)
     .text((d: RapidTagRow) => (d.value === null) ? l10n.t('rapid_dataset_settings.transform.result.nothing') : JSON.stringify(d.value));

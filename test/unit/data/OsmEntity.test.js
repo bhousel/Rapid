@@ -476,6 +476,73 @@ describe('OsmEntity', () => {
   });
 
 
+  describe('levels and layers', () => {
+    const node = (tags) => new Rapid.OsmNode(context, { tags: tags });
+
+    it('layerRanges reads the layer tag, else what says above or below the ground', () => {
+      assert.deepEqual(node({ layer: '-2', bridge: 'yes' }).layerRanges(), [[-2, -2]]);
+      assert.deepEqual(node({ tunnel: 'yes' }).layerRanges(), [[-1, -1]]);
+      assert.deepEqual(node({ location: 'underground' }).layerRanges(), [[-1, -1]]);
+      assert.deepEqual(node({ bridge: 'yes' }).layerRanges(), [[1, 1]]);
+      assert.deepEqual(node({}).layerRanges(), [[0, 0]]);
+    });
+
+    it('layerRanges keeps on the ground what layer() only draws below or above it', () => {
+      for (const tags of [{ waterway: 'river' }, { covered: 'yes' }, { power: 'line' }, { tunnel: 'building_passage' }, { tunnel: 'no' }, { bridge: 'no' }]) {
+        assert.deepEqual(node(tags).layerRanges(), [[0, 0]], JSON.stringify(tags));
+      }
+    });
+
+    it('levelRanges reads level and repeat_on', () => {
+      assert.isNull(node({}).levelRanges());
+      assert.isNull(node({ level: 'D' }).levelRanges());
+      assert.deepEqual(node({ level: '0;2' }).levelRanges(), [[0, 0], [2, 2]]);
+      assert.deepEqual(node({ level: '0', repeat_on: '1-5' }).levelRanges(), [[0, 0], [1, 5]]);
+    });
+
+    it('buildingFloors counts the floors of a building from the ground', () => {
+      assert.isNull(node({ highway: 'service' }).buildingFloors());
+      assert.isNull(node({ building: 'no' }).buildingFloors());
+      assert.deepEqual(node({ building: 'yes', 'building:levels': '3' }).buildingFloors(), [0, 2]);
+      assert.deepEqual(node({ building: 'yes', 'building:levels': '3', 'building:levels:underground': '2' }).buildingFloors(), [-2, 2]);
+      assert.deepEqual(node({ 'building:part': 'yes', 'building:levels': '8', 'building:min_level': '4' }).buildingFloors(), [4, 7]);
+      assert.deepEqual(node({ building: 'yes' }).buildingFloors(), [0, Infinity]);
+      assert.isNull(node({ building: 'yes', layer: '1' }).buildingFloors());   // a skyway
+    });
+
+    it('heightRanges prefers level, then the floors of a building, then layer', () => {
+      assert.deepEqual(node({ level: '2', layer: '1' }).heightRanges(), [[2, 2]]);
+      assert.deepEqual(node({ layer: '1' }).heightRanges(), [[1, 1]]);
+      assert.deepEqual(node({ building: 'yes', 'building:levels': '4' }).heightRanges(), [[0, 3]]);
+      assert.deepEqual(node({ building: 'yes', level: '1' }).heightRanges(), [[1, 1]]);
+      assert.deepEqual(node({}).heightRanges(), [[0, 0]]);
+    });
+  });
+
+
+  describe('dateRange', () => {
+    const dates = (tags) => new Rapid.OsmNode(context, { tags: tags }).dateRange();
+
+    it('is open where there is no date, or one that cannot be read', () => {
+      assert.isNull(dates({}));
+      assert.isNull(dates({ start_date: 'unknown' }));
+      assert.deepEqual(dates({ start_date: '1850' }), [18500101, Infinity]);
+      assert.deepEqual(dates({ end_date: '1920-05' }), [-Infinity, 19200531]);
+      assert.deepEqual(dates({ start_date: '1850', end_date: 'demolished' }), [18500101, Infinity]);
+    });
+
+    it('is the longest time that approximate dates can mean', () => {
+      assert.deepEqual(dates({ start_date: 'C18', end_date: '1860s' }), [17000101, 18691231]);
+      assert.deepEqual(dates({ start_date: 'before 1900', end_date: '1950' }), [-Infinity, 19501231]);
+    });
+
+    it('goes by the EDTF tags only without a plain date', () => {
+      assert.deepEqual(dates({ 'start_date:edtf': '18XX', end_date: '1950' }), [18000101, 19501231]);
+      assert.deepEqual(dates({ start_date: '1850', 'start_date:edtf': '18XX' }), [18500101, Infinity]);
+    });
+  });
+
+
   describe('hasNonGeometryTags', () => {
     it('returns false for an OsmEntity without tags', () => {
       const node = new Rapid.OsmNode(context);

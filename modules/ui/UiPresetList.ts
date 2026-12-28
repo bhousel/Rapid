@@ -459,7 +459,7 @@ export class UiPresetList extends EventEmitter {
 
       if (isHidden) {
         $selection.call(new UiTooltip(context)
-          .title(l10n.t('filters.hidden_preset.manual', { features: l10n.t(`filters.${filterID}.description`) }))
+          .title(l10n.t('filters.hidden_preset.manual', { features: filters.displayName(filterID!) }))
           .placement(i < 2 ? 'bottom' : 'top')
           .attach
         );

@@ -1137,9 +1137,12 @@
       "fix_misalignment": "Imagery Offset",
       "offset": "Drag anywhere in the gray area below to adjust the imagery offset, or enter the offset values in meters."
     },
+    "layers": {
+      "title": "Layers",
+      "description": "Map Layers"
+    },
     "map_data": {
       "title": "Map Data",
-      "description": "Map Data",
       "data_layers": "Data Layers",
       "layers": {
         "osm": {
@@ -1255,9 +1258,79 @@
     },
     "filters": {
       "title": "Filters",
-      "active": "Some features are filtered:",
+      "description": "Show or hide map features",
+      "active": "Some features are hidden:",
+      "features": {
+        "title": "Features"
+      },
+      "levels": {
+        "title": "Level and Layer",
+        "combined": {
+          "title": "Level and layer together",
+          "tooltip": "One range for both: features go by their level, or by their layer if they have no level."
+        },
+        "separate": {
+          "title": "Level and layer separately",
+          "tooltip": "A range for each: features without a level go by their layer only."
+        },
+        "name": {
+          "height": "Level or layer",
+          "level": "Level",
+          "layer": "Layer"
+        },
+        "up": "Go up",
+        "down": "Go down",
+        "status": {
+          "height": "Level {range}",
+          "level": "Level {range}",
+          "layer": "Layer {range}"
+        }
+      },
+      "dates": {
+        "title": "Dates",
+        "name": "Date",
+        "tooltip": "A year or a date, like \"1939\", \"1939-09-01\" or \"480 BC\". Features without dates are always shown.",
+        "status": "Date {range}"
+      },
+      "range": {
+        "min": "Min",
+        "max": "Max",
+        "any": "any",
+        "show_all": "Show all"
+      },
+      "editor": {
+        "add": "Add a new filter",
+        "new": "New Filter",
+        "name": "Name",
+        "name_placeholder": "What to call the filter (required)",
+        "description": "Description",
+        "description_placeholder": "Shown in the filter's tooltip",
+        "placeholder": "What the filter matches, like: tags.natural == \"tree\"",
+        "result": {
+          "matches": "This feature matches. It's hidden while the filter is off.",
+          "not_matches": "This feature doesn't match.",
+          "not_boolean": "The formula has to give true or false, so this feature doesn't match.",
+          "fails": "The formula fails for this feature, so it doesn't match: {error}"
+        },
+        "no_tags": "No features with tags in view.",
+        "delete": "Delete Filter"
+      },
+      "delete": {
+        "heading": "Are you sure?",
+        "instructions": "The filter \"{name}\" will be deleted.",
+        "instructions_builtin": "The filter \"{name}\" will be deleted. \"Restore defaults\" brings it back.",
+        "ok": "Yes, delete it",
+        "cancel": "No, keep it"
+      },
+      "restore": {
+        "label": "Restore defaults",
+        "heading": "Are you sure?",
+        "instructions": "The filters that come with Rapid will be as they were at first. The ones you deleted will be back, and your changes to them will be lost. The filters you added will stay.",
+        "ok": "Yes, restore them",
+        "cancel": "No, keep mine"
+      },
       "hidden_preset": {
-        "manual": "{features} are filtered. Enable them in the Map Data pane."
+        "manual": "{features} are filtered. Enable them in the Filters pane."
       },
       "points": {
         "description": "Points",
@@ -1320,8 +1393,8 @@
         "tooltip": "Proposed, Construction, Abandoned, Demolished, etc."
       },
       "others": {
-        "description": "Other Features",
-        "tooltip": "Everything Else"
+        "description": "Everything Else",
+        "tooltip": "Anything that isn't matched by another filter"
       }
     },
     "area_fill": {
@@ -1836,6 +1909,10 @@
             "one": "Can apply to {hits} of {total} feature.",
             "other": "Can apply to {hits} of {total} features."
           },
+          "filter": {
+            "one": "Matches {hits} of {total} feature in view.",
+            "other": "Matches {hits} of {total} features in view."
+          },
           "failed": {
             "one": "It fails for {n}.",
             "other": "It fails for {n}."
@@ -1885,6 +1962,12 @@
             "signatures": "`condition -> bool`",
             "examples": "`tags.highway == \"footway\" && candidate.foot != \"no\"`\n`candidate.highway in lists.path_highway_values`"
           },
+          "formula_filter": {
+            "title": "Formula",
+            "description": "A filter's formula says which features belong to it: a formula that gives `true` or `false`. While the filter is off, every feature it matches is hidden, whichever other filters are on. If it fails for a feature, or gives anything else, the feature doesn't match. Vertices (the points along a line or an area) are tested too, if they have tags. One that no filter matches is hidden with its lines and areas.",
+            "signatures": "`condition -> bool`",
+            "examples": "`tags.natural == \"tree\"`\n`geometry == \"point\" && tags.amenity in [\"bench\", \"waste_basket\"]`\n`geometry == \"vertex\" && tags.highway == \"crossing\"`\n`tags.highway in lists.path_highway_values && tags.surface == null`"
+          },
           "source": {
             "title": "`source`",
             "description": "The feature's source fields, as its data has them (before the Transform step). A field the feature doesn't have is `null`. A field with characters other than letters, digits and `_` in its name is written in brackets. A field that holds JSON text is read as JSON.",
@@ -1896,6 +1979,24 @@
             "description": "The source feature's tags, after the Transform step. A tag the feature doesn't have is `null`.",
             "signatures": "`tags.KEY`\n`tags[\"KEY\"]`",
             "examples": "`tags.highway == \"footway\"`\n`tags[\"addr:street\"]`"
+          },
+          "tags_filter": {
+            "title": "`tags`",
+            "description": "The feature's tags. A tag the feature doesn't have is `null`.",
+            "signatures": "`tags.KEY`\n`tags[\"KEY\"]`",
+            "examples": "`tags.highway == \"footway\"`\n`tags[\"addr:street\"] != null`\n`tags.exists(key, key.startsWith(\"addr:\"))`"
+          },
+          "geometry": {
+            "title": "`geometry`",
+            "description": "The feature's geometry, as text: `\"point\"`, `\"vertex\"` (a point along a line or an area), `\"line\"` or `\"area\"`. (A boundary relation is `\"relation\"`, and a multipolygon is `\"area\"`.)",
+            "signatures": "`geometry -> string`",
+            "examples": "`geometry == \"area\"`\n`geometry in [\"point\", \"vertex\"]`"
+          },
+          "pastFuture": {
+            "title": "`pastFuture()`",
+            "description": "Whether the tags say that the feature is gone or not there yet, such as `demolished:building=yes` or `highway=construction`: what the Past/Future Features filter matches.",
+            "signatures": "`pastFuture(tags) -> bool`",
+            "examples": "`tags.building != null && !pastFuture(tags)`"
           },
           "candidate": {
             "title": "`candidate`",
@@ -4244,8 +4345,12 @@
           "label": "Switch to next background in list",
           "key": "."
         },
-        "toggle_map_data": {
-          "label": "Toggle map data pane",
+        "toggle_layers": {
+          "label": "Toggle layers pane",
+          "key": "L"
+        },
+        "toggle_filters": {
+          "label": "Toggle filters pane",
           "key": "F"
         },
         "toggle_issues": {

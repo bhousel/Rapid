@@ -18,7 +18,7 @@ export class UiPaneBackground extends UiPane {
     this.key = l10n.t('shortcuts.command.toggle_background.key');
     this.label = l10n.t('background.title');
     this.description = l10n.t('background.description');
-    this.iconName = 'rapid-icon-layers';
+    this.iconName = 'fas-images';
     this.sections = [
       new UiSectionBackgroundList(context),
       // new UiSectionReactContainer(context),

@@ -36,6 +36,11 @@ export interface ExpressionFunctions {
    * gives, in a conflation rule (see `ConflationSystem`). It's handed the two maps of tags.
    */
   sameKind?: (source: unknown, candidate: unknown) => boolean;
+  /**
+   * Returns `true` if a feature is a thing of the past or the future (`disused:railway=rail`,
+   * `highway=construction`): what `pastFuture(tags)` gives, in a filter (see `FilterSystem`).
+   */
+  pastFuture?: (tags: unknown) => boolean;
 }
 
 /** The language that an expression is parsed in, with Rapid's functions (see `Expression.environment`) */
@@ -51,8 +56,16 @@ export type ExpressionEnvironment = Environment;
  */
 export type ExpressionMap = 'source' | 'tags' | 'candidate';
 
-/** The values that an expression is evaluated on: each map that it reads (one it's not given has nothing) */
-export type ExpressionValues = Partial<Record<ExpressionMap, Record<string | symbol, unknown>>>;
+/**
+ * A plain value that an expression reads by its name, not a map:
+ * - `geometry`: the feature's geometry type, `point`, `line`, `area` or `relation` (a filter, see
+ *   `design/filter-system.md`).
+ */
+export type ExpressionPlainValue = 'geometry';
+
+/** The values that an expression is evaluated on: each map and plain value that it reads (a map it's not given has nothing) */
+export type ExpressionValues = Partial<Record<ExpressionMap, Record<string | symbol, unknown>>> &
+  Partial<Record<ExpressionPlainValue, unknown>>;
 
 /** A part of an expression that must hold: one of its top-level `&&`s (see `Expression.conjuncts`) */
 export interface ExpressionConjunct {
@@ -66,7 +79,7 @@ export interface ExpressionConjunct {
  * A piece of an expression's text, and what it is, for showing it in colors (see `Expression.tokens`):
  * - `key`: a key of a map that it gives, in quotes (a tag's key: `{"highway": …}`)
  * - `field`: a key that it reads (`source.SURFACE`, `source["addr:street"]`)
- * - `map`: a map of values (`source`, `tags`, `candidate`)
+ * - `map`: a map of values (`source`, `tags`, `candidate`), or a plain value (`geometry`)
  * - `function`: a function, or a macro, that it calls (`round(…)`, `.contains(…)`)
  * - `string`, `number`, `constant` (`true`, `false`, `null`), `keyword` (`in`), `name` (another name)
  * - `operator` (`==`, `&&`, `?`), `punctuation` (brackets, `,`, `.`), `comment`, `space`, `other`
@@ -83,6 +96,8 @@ export interface ExpressionOptions {
   environment?: ExpressionEnvironment;
   /** The maps that it can read (default `source`) */
   maps?: ExpressionMap[];
+  /** The plain values that it can read (default none) */
+  plainValues?: ExpressionPlainValue[];
 }
 
 
@@ -120,6 +135,9 @@ ENVIRONMENT.registerFunction('same(dyn, dyn): bool', (a: unknown, b: unknown) =>
 
 // Every map of values (see `ExpressionMap`)
 const MAPS = new Set<string>(['source', 'tags', 'candidate']);
+
+// Every plain value (see `ExpressionPlainValue`)
+const PLAIN_VALUES = new Set<string>(['geometry']);
 
 // The map of the schema's lists of values (see `ExpressionFunctions.lists`): the same for every feature
 const LISTS = 'lists';
@@ -191,6 +209,8 @@ export class Expression {
   public readonly error: string | null;
   /** The maps that it can read */
   public readonly maps: ExpressionMap[];
+  /** The plain values that it can read */
+  public readonly plainValues: ExpressionPlainValue[];
   /**
    * The keys of each map that it reads by name (`source.SURFACE`, `candidate["addr:street"]`), sorted.
    * A key it only reaches through a variable it makes isn't one.
@@ -242,6 +262,7 @@ export class Expression {
     this.text = text;
     this.error = null;
     this.maps = options.maps ?? ['source'];
+    this.plainValues = options.plainValues ?? [];
     this.reads = { source: [], tags: [], candidate: [] };
     this.fields = this.reads.source;
     this.wholeMaps = new Set<ExpressionMap>();
@@ -262,7 +283,8 @@ export class Expression {
       this.reads = named.keys;
       this.fields = this.reads.source;
       this.wholeMaps = named.wholeMaps;
-      this.names = named.names.filter(name => !TYPES.has(name) && !environment.hasVariable(name));   // (not a constant)
+      const plainValues = new Set<string>(this.plainValues);
+      this.names = named.names.filter(name => !plainValues.has(name) && !TYPES.has(name) && !environment.hasVariable(name));   // (not a constant)
       this.lookups = namedLookups(this._parsed.ast);
       this.tables = namedTables(this._parsed.ast);
       if (named.names.includes(TABLES)) {
@@ -310,9 +332,11 @@ export class Expression {
 
   /**
    * Evaluates the expression for one feature. A value it reads by name that the feature doesn't
-   * have is `null`.
+   * have is `null`. The values with those nulls are kept for as long as the object that holds the
+   * feature's values is, for the next expression. A caller that's done with a feature after this
+   * gives a copy of its values (one for all the expressions), so that nothing is kept.
    * @param  values - The feature's values: its source values (its properties), and its tags and a
-   *   candidate's, for the maps the expression reads. They aren't changed.
+   *   candidate's, for the maps the expression reads, and its plain values. They aren't changed.
    * @return The value it computes, as CEL gives it (a bigint for an int, an object for a map)
    * @throws Error if it couldn't be parsed, names a lookup table there isn't (`tables.nope`), or fails
    *   for this feature (a key a path names isn't there, or a value isn't of a type that a function takes)
@@ -337,11 +361,19 @@ export class Expression {
           if (!this.wholeMaps.has(map)) FILLED.set(mapValues, filled);
         }
         for (const key of absent) {
-          filled[key] ??= null;
+          if (this.wholeMaps.has(map)) {
+            // (a key that isn't there isn't one of the map's: `tags.exists(k, …)` doesn't find it)
+            Object.defineProperty(filled, key, { value: null, enumerable: false });
+          } else {
+            filled[key] ??= null;
+          }
         }
         mapValues = filled;
       }
       vars[map] = mapValues;
+    }
+    for (const name of this.plainValues) {
+      vars[name] = values[name] ?? null;
     }
     if (this._tables) {
       const tables = this._tables();
@@ -400,6 +432,10 @@ export class Expression {
     const sameKind = functions.sameKind;
     if (sameKind) {
       environment.registerFunction('sameKind(map, map): bool', (source: unknown, candidate: unknown) => sameKind(source, candidate));
+    }
+    const pastFuture = functions.pastFuture;
+    if (pastFuture) {
+      environment.registerFunction('pastFuture(map): bool', (tags: unknown) => pastFuture(tags));
     }
     const lists = functions.lists ?? NO_LISTS;
     environment.registerConstant(LISTS, 'map<string, list<string>>', lists);
@@ -524,7 +560,7 @@ export class Expression {
           token.kind = 'constant';
         } else if (token.text === 'in') {
           token.kind = 'keyword';
-        } else if (MAPS.has(token.text) || token.text === LISTS || token.text === TABLES) {
+        } else if (MAPS.has(token.text) || PLAIN_VALUES.has(token.text) || token.text === LISTS || token.text === TABLES) {
           token.kind = 'map';
         }
 

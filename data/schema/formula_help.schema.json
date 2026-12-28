@@ -60,7 +60,7 @@
         "steps": {
           "description": "The steps whose formulas can use it (all of them, if it's left out).",
           "type": "array",
-          "items": { "enum": ["clean", "transform", "match"] },
+          "items": { "enum": ["clean", "transform", "match", "filter"] },
           "minItems": 1,
           "uniqueItems": true
         },

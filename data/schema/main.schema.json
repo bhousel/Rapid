@@ -157,6 +157,17 @@
           }
         },
 
+        "filters": {
+          "description": "What each map filter matches, keyed by filter ID. Set to null to delete.",
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              { "$ref": "filter.schema.json" },
+              { "type": "null" }
+            ]
+          }
+        },
+
         "defaults": {
           "description": "Default preset lists per geometry type.",
           "$ref": "defaults.schema.json"

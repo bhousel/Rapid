@@ -17,8 +17,9 @@ const DATABASE_NAME = 'Rapid';
  * - v2: `files` store (arbitrary user files stored as native Blobs)
  * - v3: `datasets` store (custom datasets the user added, owned by `RapidSystem`)
  * - v4: `tables` store (lookup tables of the data mappings, owned by `RapidSystem`)
+ * - v5: `filters` store (the map filters, owned by `FilterSystem`)
  */
-const CURRENT_DB_VERSION = 4;
+const CURRENT_DB_VERSION = 5;
 /**
  * How long to wait for an older Rapid tab to let go of the database before giving up on the
  * upgrade. A tab that closes its connection when asked does so at once; past this, we're waiting
@@ -238,6 +239,14 @@ const STORE_MANIFEST: StoreDefinition[] = [
       { name: 'by-updatedAt', keyPath: 'updatedAt' }
     ],
     sinceVersion: 4
+  },
+  {
+    name: 'filters',
+    keyPath: 'id',
+    indexes: [
+      { name: 'by-updatedAt', keyPath: 'updatedAt' }
+    ],
+    sinceVersion: 5
   }
 ];
 

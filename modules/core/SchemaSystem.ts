@@ -70,6 +70,17 @@ export interface SchemaInput {
   featureCollection?: GeoJSON.FeatureCollection;
 }
 
+/** What a map filter matches (see `FilterSystem`) */
+export interface SchemaFilter {
+  /** A formula in CEL about a feature's `tags` and `geometry` (see `FilterFormula`) */
+  formula: string;
+}
+
+/** Input format for what a map filter matches: a long formula can be an array of its lines */
+export interface SchemaInputFilter {
+  formula: string | string[];
+}
+
 /**
  * Input format for a single scope of schema data.
  */
@@ -86,6 +97,8 @@ export interface SchemaInputScope {
   categories?: Record<CategoryID, Partial<CategoryProps> | null>;
   /** Object mapping RulesetID to Ruleset props (or null to delete) */
   rulesets?: Record<RulesetID, Partial<RulesetProps> | null>;
+  /** Object mapping FilterID to what the filter matches (or null to delete) */
+  filters?: Record<FilterID, SchemaInputFilter | null>;
   /** Object mapping geometry type to array of default PresetIDs/CategoryIDs */
   defaults?: Record<GeometryType, string[]>;
   /** Array of deprecation rule objects, each represented as `{ old: { … }, replace: { … } }` */
@@ -108,6 +121,8 @@ export interface SchemaScope {
   categories: Map<CategoryID, Category>;
   /** Map of RulesetIDs to instantiated Rulesets */
   rulesets: Map<RulesetID, Ruleset>;
+  /** Map of FilterIDs to what each filter matches */
+  filters: Map<FilterID, SchemaFilter>;
 
   /** Default Presets/Categories offered per geometry type when adding a new feature */
   defaults: Map<GeometryType, Set<PresetID | CategoryID>>;
@@ -172,17 +187,18 @@ export interface DeprecationRule {
  *   used for tag classification (e.g. "is this surface paved?", "is this a major road?").
  * - A `Variable` is a named value list that can be referenced from Rulesets via `var()` syntax,
  *   allowing shared data (e.g. lifecycle prefixes, highway values) to be defined once.
+ * - A filter is the formula of one of the map filters (see `FilterSystem`), which can read the Variables too.
  *
  * **Scoped Architecture:**
  * Data is organized into scopes (e.g. 'osm', '*'). Each scope has its own Fields, Presets,
- * Categories, Rulesets, and Variables. The '*' common scope holds fallback presets that are
+ * Categories, Rulesets, Variables, and filters. The '*' common scope holds fallback presets that are
  * always available. Data is loaded via `merge()`, which accepts scoped input and processes
  * Variables before Rulesets (since rulesets may contain `var()` references).
  *
  * **Default assets loaded at init time:**
  * 1. `id_tagging_schema` — Presets, Fields, Categories, Defaults, Deprecated, and Discarded
  *    from the [id-tagging-schema](https://github.com/openstreetmap/id-tagging-schema) project
- * 2. `osm_rulesets` — Tag classification rulesets and variables (from `data/osm_rulesets.json5`)
+ * 2. `osm_rulesets` — Tag classification rulesets, variables, and the map filters (from `data/osm_rulesets.json5`)
  * 3. `rapid_schema` — Rapid's customizations merged after (from `data/rapid_schema.json5`)
  *
  * Custom schema data can be merged in to supplement or override the defaults.
@@ -779,6 +795,17 @@ gfx?.scene?.reset();  // throw it all away
         }
       }
 
+      // Merge Filters
+      if (inputScope.filters) {
+        for (const [filterID, props] of Object.entries(inputScope.filters)) {
+          if (props) {   // add or replace
+            scope.filters.set(filterID, { formula: [props.formula].flat().join('\n') });
+          } else {   // remove
+            utilWildcardDelete(scope.filters, filterID);
+          }
+        }
+      }
+
       // TODO:  These just do simple overwrites right now
       // Merge deprecated
       if (inputScope.deprecated) {
@@ -822,6 +849,7 @@ gfx?.scene?.reset();  // throw it all away
         presets: new Map<PresetID, Preset>(),
         categories: new Map<CategoryID, Category>(),
         rulesets: new Map<RulesetID, Ruleset>(),
+        filters: new Map<FilterID, SchemaFilter>(),
         defaults: new Map<GeometryType, Set<PresetID | CategoryID>>(),
         universal: new Map<FieldID, Field>(),
 

@@ -11,7 +11,7 @@ import type { D3EnterSelection, D3Selection } from 'd3-selection';
 /**
  * `UiSectionPhotoOverlays` renders various checkboxes for toggleable photo layers.
  *  (and some other fields below it to set filtering options)
- *  It lives in the Map Data pane.
+ *  It lives in the Layers pane.
  *  ```
  *  ⋁ Photo Overlays
  *    ◻ Bing Streetside

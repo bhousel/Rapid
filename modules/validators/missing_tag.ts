@@ -30,7 +30,7 @@ export function validateMissingTag(context: Context): ValidatorFunction {
    * @returns `true` if the entity has descriptive tags
    */
   function hasDescriptiveTags(entity: OsmEntity, graph: Graph): boolean {
-    const onlyAttributeKeys = ['description', 'name', 'note', 'start_date'];
+    const onlyAttributeKeys = ['description', 'layer', 'level', 'name', 'note', 'start_date'];
     const entityDescriptiveKeys = Object.keys(entity.tags).filter(k => {
       if (k === 'area' || !entity.isInterestingTag(k)) return false;
       return !onlyAttributeKeys.some(attributeKey => {

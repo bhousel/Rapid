@@ -1,11 +1,13 @@
 import { AbstractData, AbstractDataProps } from './AbstractData.ts';
 import { Geometry } from '../lib/Geometry.ts';
 import { utilArrayUnion } from '../util/array.ts';
-import { utilUnicodeCharsTruncated } from '../util/string.ts';
+import { utilDateRange } from '../util/date.ts';
+import { utilNumberRanges, utilUnicodeCharsTruncated } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
 import type { GeoJSONObject } from '../lib/types.ts';
 import type { Graph } from '../lib/Graph.ts';
+import type { NumberRange } from '../util/types.ts';
 import type { OsmTags } from './types.ts';
 
 
@@ -479,6 +481,134 @@ export class OsmEntity extends AbstractData<OsmEntityProps> {
       if (this.isInterestingTag(k)) return true;
     }
     return false;
+  }
+
+  /**
+   * Returns a numeric layer to draw this Entity at, given the tags present.
+   * '0' is considered "ground level", negative numbers are underground and positive numbers are aboveground.
+   * The numbers are currently clamped in the range of [-10..10].
+   * This is for the order that things are drawn in, so it puts rivers below the ground, for example, and power
+   * lines above everything. For where something is, see `layerRanges()`.
+   * @return A number that can be used for rendering layer
+   */
+  public layer(): number {
+// TODO - we should stop doing this, it's a holdover from when iD used SVG groups for this.
+    // explicit layer tag, clamp between -10, 10..
+    if (isFinite(+(this.tags.layer))) {
+      return Math.max(-10, Math.min(+(this.tags.layer), 10));
+    }
+
+    // implied layer tag..
+    if (this.tags.covered === 'yes') return -1;
+    if (this.tags.location === 'overground') return 1;
+    if (this.tags.location === 'underground') return -1;
+    if (this.tags.location === 'underwater') return -10;
+
+    if (this.tags.power === 'line') return 10;
+    if (this.tags.power === 'minor_line') return 10;
+    if (this.tags.aerialway) return 10;
+    if (this.tags.bridge) return 1;
+    if (this.tags.cutting) return -1;
+    if (this.tags.tunnel) return -1;
+    if (this.tags.waterway) return -1;
+    if (this.tags.man_made === 'pipeline') return -10;
+    if (this.tags.boundary) return -10;
+    return 0;
+  }
+
+  /**
+   * Returns the layers that this Entity is on: its `layer` tag, or else what its other tags say about whether
+   * it's above or below the ground. Unlike `layer()`, this only goes by tags that say so.
+   * '0' is considered "ground level", negative numbers are underground and positive numbers are aboveground.
+   * @return The layers, as ranges (usually one, of a single number)
+   */
+  public layerRanges(): NumberRange[] {
+    const tags = this.tags;
+
+    const ranges = utilNumberRanges(tags.layer);
+    if (ranges.length) return ranges;
+
+    const isBelow = ['underground', 'underwater'].includes(tags.location) ||
+      (tags.tunnel && !['no', 'building_passage'].includes(tags.tunnel));   // (a passage is at ground level)
+    if (isBelow) return [[-1, -1]];
+
+    const isAbove = ['overground', 'overhead'].includes(tags.location) || (tags.bridge && tags.bridge !== 'no');
+    if (isAbove) return [[1, 1]];
+
+    return [[0, 0]];
+  }
+
+  /**
+   * Returns the floors of a building that this Entity is on, given its `level` and `repeat_on` tags.
+   * '0' is the ground floor. A value can have several floors (`0;1`), a range of them (`-1-3`), and
+   * fractions, for what's between two floors (`0.5`).
+   * @return The floors, as ranges, or `null` if its tags don't say
+   */
+  public levelRanges(): NumberRange[] | null {
+    const ranges = [...utilNumberRanges(this.tags.level), ...utilNumberRanges(this.tags.repeat_on)];
+    return ranges.length ? ranges : null;
+  }
+
+  /**
+   * Returns the floors that a building (or a part of one) has, given its tags.
+   * One that doesn't say how many floors it has may have any number of them, from the ground up.
+   * @return The floors, as a range, or `null` if this isn't a building, or its `layer` is all that's known
+   */
+  public buildingFloors(): NumberRange | null {
+    const tags = this.tags;
+    const isBuilding = [tags.building, tags['building:part']].some(val => val && val !== 'no');
+    if (!isBuilding) return null;
+
+    const num = (key: string): number | null => {
+      const val = parseFloat(tags[key]);
+      return isFinite(val) ? val : null;
+    };
+
+    const min = num('min_level') ?? num('building:min_level') ?? (0 - (num('building:levels:underground') ?? 0));
+    let max = num('max_level');
+    if (max === null) {
+      const levels = num('building:levels');
+      if (levels !== null) {
+        max = Math.ceil(levels) - 1 + Math.ceil(num('roof:levels') ?? 0);   // (they're counted from the ground floor, 0)
+      } else if (utilNumberRanges(tags.layer).length) {
+        return null;    // a skyway, a building over a road
+      } else {
+        max = Infinity;
+      }
+    }
+    return [min, Math.max(min, max)];
+  }
+
+  /**
+   * Returns how high this Entity is, as one number for whatever its tags give: the floors it's on
+   * (`level`), else the floors it has (a building), else its `layer`. `level` and `layer` don't count the
+   * same thing, but in both 0 is the ground, and most of what's below or above it has only one of them.
+   * @return The heights, as ranges
+   */
+  public heightRanges(): NumberRange[] {
+    const levels = this.levelRanges();
+    const floors = this.buildingFloors();
+    if (levels && floors && isFinite(floors[1])) return [...levels, floors];   // (`level` is for the shop that's in it)
+    if (levels) return levels;
+    if (floors) return [floors];
+    return this.layerRanges();
+  }
+
+  /**
+   * Returns when this Entity may have existed, given its `start_date` and `end_date` tags. Without one of them
+   * (or if it can't be read), that side is open: it was always there, or it's still there.
+   * The `start_date:edtf` and `end_date:edtf` tags of OpenHistoricalMap are for when there's no plain date.
+   * If a date is approximate, this is the longest time that it can mean.
+   * @return The first and last day (see `utilDateRange`), or `null` if its tags don't say either
+   */
+  public dateRange(): NumberRange | null {
+    const tags = this.tags;
+    const start = utilDateRange(tags.start_date) ?? utilDateRange(tags['start_date:edtf']);
+    const end = utilDateRange(tags.end_date) ?? utilDateRange(tags['end_date:edtf']);
+    if (!start && !end) return null;
+
+    const first = start?.[0] ?? -Infinity;
+    return [first, Math.max(first, end?.[1] ?? Infinity)];
   }
 
   /**

@@ -24,7 +24,7 @@ interface BaseLayerItem {
 /**
  *  `UiSectionDataLayers` renders a list of checkboxes to toggle the data layers,
  *  and some other checkboxes below it.  There was some attempt made at grouping
- *  them thematically. It lives in the Map Data pane.
+ *  them thematically. It lives in the Layers pane.
  *  ```
  *  ⋁ Data Layers
  *    ◻ OpenStreetMap Data
