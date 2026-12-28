@@ -621,7 +621,8 @@ the ground, also when the tag is missing. In the data for Boston, Seattle and Mi
   It still opens the list of presets, and `missing_tag` doesn't count these tags as saying what a feature is.
 - **The buttons go to the next level there is something on:** whole numbers, and the fractions in the view. From "any",
   the first press is 0.
-- **The footer says which range is shown,** also when it hides nothing, since it's easy to forget.
+- **The footer says which range is shown,** also when it hides nothing, since it's easy to forget. It has up to 3 chips
+  (`UiFilterStatus`): how many features are hidden, the levels, and the dates.
 - **The range isn't saved.** It's for the place being edited, and the map would look empty the next day.
 
 ### What it costs

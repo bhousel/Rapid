@@ -4888,12 +4888,6 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
 .map-footer-info a.chip span.count {
   margin: 0 3px;
 }
-.map-footer-info a.chip span.count:empty {
-  display: none;
-}
-.map-footer-info a.chip span.range {
-  margin: 0 3px;
-}
 
 .source-switch a.chip.live {
   background: #d32232;
@@ -4915,10 +4909,12 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
 .issues-info a.chip.resolved-count {
   background: #15911e;
 }
+.filter-info > *:not(:last-child),
 .issues-info > *:not(:last-child),
 .project-links > *:not(:last-child) {
   margin-right: 5px;
 }
+.ideditor[dir='rtl'] .filter-info > *:not(:last-child),
 .ideditor[dir='rtl'] .issues-info > *:not(:last-child),
 .ideditor[dir='rtl'] .project-links > *:not(:last-child) {
   margin-right: unset;

@@ -321,7 +321,7 @@ test('a range of levels hides what is on the others, and a new point starts on t
   await page.getByLabel('Level or layer: Min').press('Enter');
   await expect(page.getByLabel('Level or layer: Max')).toHaveValue('2');
   await expect.poll(shownRoads).toBe(0);
-  await expect(page.locator('.filter-info .range')).toHaveText('Level 2');
+  await expect(page.locator('.filter-info .chip-levels')).toHaveText('2');
   await waitForIdle(page);
 
   // Added by the user on this level: the presets are there to pick from, and the point is on level 2
@@ -343,11 +343,9 @@ test('a range of dates hides what did not exist then', async ({ page, consoleErr
   await startRapid(page, TEST_MAP);
   await waitForOsmData(page);
   await waitForIdle(page);
-  const before = await shownBuildings(page);
-  expect(before).toBeGreaterThan(2);
 
   // Give two buildings dates: these are edits, and edited features are hidden like any other
-  await page.evaluate(() => {
+  const ids = await page.evaluate(() => {
     const { editor, gfx } = rapidContext.systems;
     const graph = editor.staging.graph;
     const ids = [...gfx.scene.layers.get('osm').features.values()]
@@ -359,8 +357,15 @@ test('a range of dates hides what did not exist then', async ({ page, consoleErr
       Rapid.actionChangeTags(b.id, { ...b.tags, start_date: '~1970' })
     );
     editor.commit({ annotation: 'dates', selectedIDs: [] });
+    return [a.id, b.id];
   });
   await waitForIdle(page);
+
+  const shown = () => page.evaluate(ids => {
+    const features = [...rapidContext.systems.gfx.scene.layers.get('osm').features.values()];
+    return ids.map(id => features.some(feature => feature.visible && feature.data?.id === id));
+  }, ids);
+  await expect.poll(shown).toEqual([true, true]);
 
   await openFilters(page);
   await page.locator('.section-filters .hide-toggle').click();
@@ -374,13 +379,14 @@ test('a range of dates hides what did not exist then', async ({ page, consoleErr
     return page.evaluate(() => rapidContext.systems.filters.dateCount);
   };
   expect(await hiddenIn('1939', '1945-05')).toBe(2);
-  await expect.poll(() => shownBuildings(page)).toBe(before - 2);
-  await expect(page.locator('.filter-info .range')).toHaveText('Date 1939 – 1945-05');
+  await expect.poll(shown).toEqual([false, false]);
+  await expect(page.locator('.filter-info .chip-dates')).toHaveText('1939 – 1945-05');
   expect(await hiddenIn('1925', '1925')).toBe(1);
+  await expect.poll(shown).toEqual([true, false]);
 
   await page.locator('.section-date-filters').getByRole('link', { name: 'Show all' }).click();
   await expect(page.getByLabel('Date: Min')).toHaveValue('');
-  await expect.poll(() => shownBuildings(page)).toBe(before);
+  await expect.poll(shown).toEqual([true, true]);
   await waitForIdle(page);
   expect(consoleErrors).toEqual([]);
 });

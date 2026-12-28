@@ -1026,7 +1026,7 @@ en:
         layer: "Layer"
       up: Go up
       down: Go down
-      status:    # in the footer, like: "Level 2" or "Level 0 – 2"
+      status:    # in the footer, and its tooltips, like: "Level 2" or "Level 0 – 2"
         height: "Level {range}"
         level: "Level {range}"
         layer: "Layer {range}"
@@ -1034,7 +1034,7 @@ en:
       title: Dates
       name: Date
       tooltip: 'A year or a date, like "1939", "1939-09-01" or "480 BC". Features without dates are always shown.'
-      status: "Date {range}"    # in the footer, like: "Date 1939 – 1945"
+      status: "Date {range}"    # in a tooltip in the footer, like: "Date 1939 – 1945"
     range:    # of levels, layers or dates to show
       min: Min
       max: Max
