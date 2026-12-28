@@ -1440,6 +1440,13 @@ describe('VectorTileService', () => {
       _service.registerDataset(new Rapid.RapidDataset(context, { id: 'overture-places', serviceID: 'overture', sourceUrl: URL }));
       assert.strictEqual(_service._datasets.size, 0);
     });
+
+    it('loads nothing for a dataset without a sourceUrl', () => {
+      _service.registerDataset(new Rapid.RapidDataset(context, { id: 'no-url', serviceID: 'vectortile' }));
+      _service._getSourceAsync = () => assert.fail('it has nothing to load');
+      _service.loadTiles('no-url');
+      assert.deepEqual(_service.getData('no-url'), []);
+    });
   });
 
 

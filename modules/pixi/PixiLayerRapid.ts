@@ -24,6 +24,13 @@ import type { VectorTileService } from '../services/VectorTileService.ts';
 /** Minimum zoom level where Rapid data is rendered */
 const MINZOOM = 12;
 
+/**
+ * Minimum zoom level where the data of a dataset from a service is rendered. It loads from zoom 15
+ * (see `_loadTiles`), so any further out there are only patches of it, and too many features to
+ * draw smoothly (see "Open questions" in `design/vector-tiles.md`).
+ */
+const SERVICE_MINZOOM = 14;
+
 // Opacity of already-mapped features, when the dataset shows them.
 // Unused while the muted style in `_lineStyle` is commented out.
 // const MATCHED_OPACITY = 0.35;
@@ -320,7 +327,9 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 //this._uniforms.translationMatrix = transform.clone().translate(-offset.x, -offset.y);
 //this._uniforms.u_time = frame/10;
 
-    const datasets = [...rapid.datasets.values()].filter(ds => rapid.enabledDatasetIDs.has(ds.id));   // (on the menu, and checked)
+    const datasets = [...rapid.datasets.values()]
+      .filter(ds => rapid.enabledDatasetIDs.has(ds.id))   // (on the menu, and checked)
+      .filter(ds => !ds.serviceID || viewZoom >= SERVICE_MINZOOM);
     const view = viewport.visibleExtent();
     for (const ds of datasets) {
       this._loadTiles(ds, viewZoom, view);

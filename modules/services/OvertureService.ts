@@ -5,8 +5,6 @@ import { utilFetchResponse } from '../util/fetch_response.ts';
 import { VectorTileService } from './VectorTileService.ts';
 
 import type { Context } from '../Context.ts';
-import type { Extent } from '../geo/Extent.ts';
-import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
 import type { VTSource } from './VectorTileService.ts';
 
@@ -19,9 +17,6 @@ const STAC_CATALOG_URL = 'https://stac.overturemaps.org/catalog.json';
 
 /** STAC themes to fetch PMTiles URLs for */
 const WANTED_THEMES = new Set(['buildings', 'places', 'transportation']);
-
-/** Minimum zoom level for loading data */
-const MINZOOM = 14;
 
 // A segment's subclass: the last of its `subclass_rules` (a piece cut by stretch has its own, and one
 // for a stretch comes after one for the whole segment), or its `subclass`.
@@ -78,13 +73,6 @@ const MAPPINGS: Record<DatasetID, Array<Omit<RapidDataTransform, 'order'>>> = {
     { formula: '{"addr:postcode": source.addresses[0].postcode}' },
     { formula: '{"addr:city": source.addresses[0].locality}' }
   ]
-};
-
-/** The theme of the Overture release that each dataset's data comes from */
-const THEMES: Record<DatasetID, string> = {
-  'overture-places': 'places',
-  'overture-buildings': 'buildings',
-  'overture-tomtom-roads': 'transportation'
 };
 
 
@@ -274,55 +262,6 @@ export class OvertureService extends VectorTileService {
    */
   protected override _skipLayers(source: VTSource): string[] {
     return source.datasetID === 'overture-tomtom-roads' ? ['connector'] : [];
-  }
-
-
-  /**
-   * Use the vector tile service to schedule any data requests needed to cover the current map view
-   * @param  datasetID - dataset to load tiles for
-   */
-  public loadTiles(datasetID: DatasetID): void {
-    const context = this.context;
-    const rapid = context.systems.rapid;   // optional
-
-    const zoom = context.viewport.transform.zoom;
-    const theme = THEMES[datasetID];
-    const url = theme && this._pmtilesUrls.get(theme);
-    if (!url) return;
-    if (datasetID !== 'overture-places' && zoom < MINZOOM) return;   // buildings and roads
-
-    const ds = rapid?.datasets.get(datasetID);
-    super.loadTiles(url, datasetID, { idField: ds?.idField ?? 'id', leaveOut: ds?.clean.leaveOut, cutByStretch: ds?.clean.cutByStretch });
-  }
-
-
-
-  /**
-   * Get already loaded data that appears in the current map view
-   * @param  datasetID - datasetID to get data for
-   * @param extent - The part of the world to look in, in world coordinates (by default the view)
-   * @return Array of data
-   */
-  public override getData(datasetID: DatasetID, extent?: Extent): GeoJSONData[] {
-    const context = this.context;
-    const zoom = context.viewport.transform.zoom;
-
-    if (datasetID === 'overture-places') {
-      const url = this._pmtilesUrls.get('places');
-      if (url) return super.getData(url, extent);
-
-    } else if (datasetID === 'overture-buildings') {
-      if (zoom < MINZOOM) return [];
-      const url = this._pmtilesUrls.get('buildings');
-      if (url) return super.getData(url, extent);
-
-    } else if (datasetID === 'overture-tomtom-roads') {
-      if (zoom < MINZOOM) return [];
-      const url = this._pmtilesUrls.get('transportation');
-      if (url) return super.getData(url, extent);
-    }
-
-    return [];
   }
 
 }

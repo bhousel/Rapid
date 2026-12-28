@@ -369,9 +369,23 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
   to the heap (the heap numbers are rough: features the layer drew stay alive for a while after a
   reset). z13 tiles are cheap, but they have no GERS IDs and leave out small buildings (Seattle: 57k
   buildings against 199k from z14), so they're no use for conflation. Keep loading from 15.
+  Looked at again on Dec 28, on the M4 in a 1799×1145 view: Seattle at map zoom 14 took 38 s until all
+  98k features were loaded, matched and drawn, and panned at 33 fps. OSM's data loads from 15 too, so
+  below that Rapid can't tell what's mapped already.
   More than half the tiles loaded at 15 are the tiler's margin (a ring 512 px wide, off screen):
   28 building tiles in Seattle, 11 of them on screen. Keep the margin: it's what makes the features
   on screen complete (step 4). In Seattle at 16.6, with it, every building in view was complete.
+- **How far out loaded data is shown** (Dec 28). The Rapid layer draws a service's datasets from map
+  zoom 14, and those that Rapid loads itself, which load whole, from 12. Until then only Overture's
+  buildings and roads had the limit of 14, and the rest showed what was loaded at 15 and above, in
+  patches. Overture's buildings and roads without the limit, just under each zoom, after loading at 15:
+
+  | Place | Map zoom | Features drawn | Panning | Longest task |
+  |---|---|---|---|---|
+  | New Providence, NJ | 14 | 21k | 54 fps | 0.4 s |
+  | | 13 | 82k | 19 fps | 0.4 s |
+  | Seattle, downtown | 14 | 50k | 38 fps | 0.7 s |
+  | | 13 | 143k | 13 fps | 1.6 s |
 - **What completing features costs.** Overture's roads have one line rule with no conditions on the
   source (there's no data mapping yet), so every line waits to be complete, ferry routes too. With
   conflation on in downtown Seattle at 16.6, the view's 6 tiles brought 38 more: 36 of them for 9

@@ -186,7 +186,7 @@ export class VectorTileService extends AbstractSystem {
 
   /** Map of URL templates to their VTSource objects */
   protected _sources: Map<string, VTSource>;
-  /** The datasets that `registerDataset` added, whose tiles are at their `sourceUrl` */
+  /** The datasets that `registerDataset` added, whose tiles are at their `sourceUrl` (if they have one) */
   protected _datasets: Map<DatasetID, RapidDataset>;
   /**
    * `true`: a dataset of this service can leave features out, by its Clean settings'
@@ -213,13 +213,15 @@ export class VectorTileService extends AbstractSystem {
 
   /**
    * Adds a dataset whose data is a PMTiles archive, at its `sourceUrl`: an asset file's, with
-   * `serviceID: 'vectortile'`. `RapidSystem` calls this for each one on the menu. Its tiles are then
-   * loaded and its data read by its datasetID (`loadTiles`, `getData`).
+   * `serviceID: 'vectortile'`, or one of Overture's (see `OvertureService`). `RapidSystem` calls
+   * this for each one on the menu. Its tiles are then loaded and its data read by its datasetID
+   * (`loadTiles`, `getData`). One without a `sourceUrl` has no data: Overture's have none if the
+   * latest release couldn't be found.
    * Without an `idField`, only its points can be told apart after a reload (see `VTSourceOptions.keyPoints`).
-   * @param dataset - The dataset (nothing happens if it's another service's, like one of Overture's)
+   * @param dataset - The dataset (nothing happens if it's another service's)
    */
   public registerDataset(dataset: RapidDataset): void {
-    if (dataset.serviceID !== 'vectortile' || !dataset.sourceUrl) return;
+    if (dataset.serviceID !== this.id) return;
     this._datasets.set(dataset.id, dataset);
   }
 
@@ -359,6 +361,7 @@ export class VectorTileService extends AbstractSystem {
   public loadTiles(template: string, datasetID?: DatasetID, options: VTSourceOptions = {}): void {
     const dataset = this._datasets.get(template);
     if (dataset) {
+      if (!dataset.sourceUrl) return;   // no data
       template = dataset.sourceUrl;
       datasetID = dataset.id;
       options = {
