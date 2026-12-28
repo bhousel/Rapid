@@ -1,4 +1,4 @@
-describe('UiSectionMapFilters', () => {
+describe('UiSectionFilters', () => {
   const context = new Rapid.MockContext();
   let $container, filters, entities, section;
 
@@ -30,7 +30,7 @@ describe('UiSectionMapFilters', () => {
     await filters.initAsync();
 
     context.$container = $container = d3.select('body').append('div');
-    section = new Rapid.UiSectionMapFilters(context);
+    section = new Rapid.UiSectionFilters(context);
     section.render($container);
   });
 
@@ -45,7 +45,7 @@ describe('UiSectionMapFilters', () => {
   const editor = () => section.FilterEditor.Modal?.$content;
   const customIDs = () => filters.keys.filter(filterID => !filters.getFilter(filterID).isBuiltin);
   const t = (...args) => context.systems.l10n.t(...args);   // (no strings are loaded: it gives the key)
-  const item = filterID => $container.selectAll('.layer-feature-list li').filter(d => d === filterID);
+  const item = filterID => $container.selectAll('.filter-list li').filter(d => d === filterID);
 
   function type(selector, value) {
     const node = editor().select(selector).node();
@@ -55,15 +55,15 @@ describe('UiSectionMapFilters', () => {
 
 
   it('has an f(x) button and a delete button for each filter, and "Everything Else" is last', async () => {
-    assert.strictEqual($container.selectAll('.layer-feature-list li').size(), 16);
+    assert.strictEqual($container.selectAll('.filter-list li').size(), 16);
     assert.strictEqual($container.selectAll('.filter-fx').size(), 15);
     assert.strictEqual($container.selectAll('.filter-delete').size(), 16);
 
     await filters.saveFilterAsync({ name: 'Trees', formula: 'tags.natural == "tree"' });
-    assert.strictEqual($container.selectAll('.layer-feature-list li').size(), 17);
+    assert.strictEqual($container.selectAll('.filter-list li').size(), 17);
     assert.strictEqual($container.selectAll('.filter-fx').size(), 16);
-    assert.strictEqual(item('trees').select('.feature-list-name').text(), 'Trees');
-    assert.strictEqual($container.select('li:last-child .feature-list-name').text(), t('filters.others.description'));
+    assert.strictEqual(item('trees').select('.filter-list-name').text(), 'Trees');
+    assert.strictEqual($container.select('li:last-child .filter-list-name').text(), t('filters.others.description'));
     assert.isTrue($container.select('li:last-child .filter-fx').empty(), 'it has no formula');
     const names = $container.selectAll('li').nodes().map(node => d3.select(node).datum());
     assert.deepEqual(names, filters.keys, 'in the order of the filters');
@@ -137,7 +137,7 @@ describe('UiSectionMapFilters', () => {
     type('.filter-name-input', 'Sidewalks');
     type('.rule-expression', 'tags.footway == "sidewalk"');
     click(editor().select('.ok-button'));
-    assert.strictEqual(item('paths').select('.feature-list-name').text(), 'Sidewalks');
+    assert.strictEqual(item('paths').select('.filter-list-name').text(), 'Sidewalks');
     assert.deepInclude(filters.getFilter('paths'), { name: 'Sidewalks', formula: 'tags.footway == "sidewalk"', isBuiltin: true });
     assert.deepEqual(customIDs(), []);
   });

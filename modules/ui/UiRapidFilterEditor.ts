@@ -41,11 +41,11 @@ export interface FilterEditorOptions extends FormulaEditorOptions {
  * comes with Rapid or the user's own (see `FilterSystem` and `design/filter-system.md` section 7). On the left, in Environment, are
  * the `tags` and `geometry` of a feature in the view (a click puts one in the formula); on the
  * right, the filter's name and description, its formula, and whether the feature belongs to the
- * filter, part by part. The filter can be deleted here too. See `UiSectionMapFilters`.
+ * filter, part by part. The filter can be deleted here too. See `UiSectionFilters`.
  *
  * Events available:
  * - `save`:    Fires when the user presses OK, with the filter's `id` (none if it's new), `name`, `description` and `formula`
- * - `delete`:  Fires when the user presses Delete, with the filter's ID. (The editor stays open: `UiSectionMapFilters` asks first)
+ * - `delete`:  Fires when the user presses Delete, with the filter's ID. (The editor stays open: `UiSectionFilters` asks first)
  */
 export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOptions> {
   /** The filter that's edited, or `null` for a new one */

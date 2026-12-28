@@ -6,18 +6,18 @@ import { UiTooltip } from '../UiTooltip.ts';
 import { utilEscapeHTML } from '../../util/index.ts';
 
 import type { Context } from '../../Context.ts';
-import type { D3Selection } from 'd3-selection';
+import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { FilterProps } from '../../core/FilterSystem.ts';
 import type { FilterTestFeature } from '../UiRapidFilterEditor.ts';
 
 
 /**
- * `UiSectionMapFilters` renders the list of filtering checkboxes: the filters that come with Rapid,
+ * `UiSectionFilters` renders the list of filtering checkboxes: the filters that come with Rapid,
  *  then the user's own, then "Everything Else". Each has an f(x) button that opens its formula in the
  *  Formula Editor (except "Everything Else", which has none), and one that deletes it.
  *  It's all there is in the Filters pane, so it has no heading of its own to collapse it by.
  */
-export class UiSectionMapFilters extends AbstractUiSection {
+export class UiSectionFilters extends AbstractUiSection {
   public rerender: () => void;
   /** Where the user writes a filter */
   public FilterEditor: UiRapidFilterEditor;
@@ -55,24 +55,24 @@ export class UiSectionMapFilters extends AbstractUiSection {
     const filters = context.systems.filters!;
     const l10n = context.systems.l10n!;
 
-    let $container: D3Selection = $selection.selectAll('.layer-feature-list-container')
+    let $container: D3Selection = $selection.selectAll('.filter-list-container')
       .data([0]);
 
-    const $$container = $container.enter()
+    const $$container: D3EnterSelection = $container.enter()
       .append('div')
-      .attr('class', 'layer-feature-list-container');
+      .attr('class', 'filter-list-container');
 
     $$container
       .append('ul')
-      .attr('class', 'layer-list layer-feature-list');
+      .attr('class', 'layer-list filter-list');
 
-    const $$footer = $$container
+    const $$footer: D3EnterSelection = $$container
       .append('div')
-      .attr('class', 'feature-list-links section-footer');
+      .attr('class', 'filter-list-links section-footer');
 
     $$footer
       .append('a')
-      .attr('class', 'feature-list-link disable-all')
+      .attr('class', 'filter-list-link disable-all')
       .attr('href', '#')
       .on('click', (e: PointerEvent) => {
         e.preventDefault();
@@ -81,7 +81,7 @@ export class UiSectionMapFilters extends AbstractUiSection {
 
     $$footer
       .append('a')
-      .attr('class', 'feature-list-link enable-all')
+      .attr('class', 'filter-list-link enable-all')
       .attr('href', '#')
       .on('click', (e: PointerEvent) => {
         e.preventDefault();
@@ -90,7 +90,7 @@ export class UiSectionMapFilters extends AbstractUiSection {
 
     $$footer
       .append('a')
-      .attr('class', 'feature-list-link add-filter')
+      .attr('class', 'filter-list-link add-filter')
       .attr('href', '#')
       .on('click', (e: PointerEvent) => {
         e.preventDefault();
@@ -99,7 +99,7 @@ export class UiSectionMapFilters extends AbstractUiSection {
 
     $$footer
       .append('a')
-      .attr('class', 'feature-list-link restore-defaults')
+      .attr('class', 'filter-list-link restore-defaults')
       .attr('href', '#')
       .on('click', (e: PointerEvent) => {
         e.preventDefault();
@@ -111,16 +111,16 @@ export class UiSectionMapFilters extends AbstractUiSection {
       .merge($$container);
 
     // Set localized link text on the update selection so it re-localizes on language change.
-    $container.select('.feature-list-link.disable-all')
+    $container.select('.filter-list-link.disable-all')
       .text(l10n.t('issues.disable_all'));
-    $container.select('.feature-list-link.enable-all')
+    $container.select('.filter-list-link.enable-all')
       .text(l10n.t('issues.enable_all'));
-    $container.select('.feature-list-link.add-filter')
+    $container.select('.filter-list-link.add-filter')
       .text(l10n.t('filters.editor.add'));
-    $container.select('.feature-list-link.restore-defaults')
+    $container.select('.filter-list-link.restore-defaults')
       .text(l10n.t('filters.restore.label'));
 
-    $container.selectAll('.layer-feature-list')
+    $container.selectAll('.filter-list')
       .call(this._drawListItems);
 
     this.FilterEditor.render();   // (if they're open, in case the language changed)
@@ -129,15 +129,15 @@ export class UiSectionMapFilters extends AbstractUiSection {
 
 
   /**
-   * Draws the list of toggleable map feature filters.
-   * @param $selection - d3-selection to the feature list `ul`
+   * Draws the list of toggleable filters.
+   * @param $selection - d3-selection to the filter list `ul`
    */
   protected _drawListItems($selection: D3Selection): void {
     const context = this.context;
     const filters = context.systems.filters!;
     const l10n = context.systems.l10n!;
 
-    const showsFeature = (d: string): boolean => filters.isEnabled(d);
+    const isFilterEnabled = (d: string): boolean => filters.isEnabled(d);
 
     let $items: D3Selection = $selection.selectAll('li')
       .data(filters.keys, (d: string) => d);
@@ -147,7 +147,7 @@ export class UiSectionMapFilters extends AbstractUiSection {
       .remove();
 
     // Enter
-    const $$items = $items.enter()
+    const $$items: D3EnterSelection = $items.enter()
       .append('li')
       .call(new UiTooltip(context)
         .title((d: string) => {
@@ -158,18 +158,18 @@ export class UiSectionMapFilters extends AbstractUiSection {
         .attach
       );
 
-    const $$label = $$items
+    const $$label: D3EnterSelection = $$items
       .append('label');
 
     $$label
       .append('input')
       .attr('type', 'checkbox')
-      .attr('name', 'feature')
+      .attr('name', 'filter')
       .on('change', (e: Event, d: string) => filters.toggle(d));
 
     $$label
       .append('span')
-      .attr('class', 'feature-list-name');
+      .attr('class', 'filter-list-name');
 
     $$items
       .filter((d: string) => filters.getFilter(d)?.formula !== null)
@@ -195,12 +195,12 @@ export class UiSectionMapFilters extends AbstractUiSection {
       .merge($$items);
 
     $items
-      .classed('active', showsFeature)
+      .classed('active', isFilterEnabled)
       .selectAll('input')
-      .property('checked', showsFeature);
+      .property('checked', isFilterEnabled);
 
     $items
-      .select('.feature-list-name')
+      .select('.filter-list-name')
       .text((d: string) => filters.displayName(d));
 
     $items

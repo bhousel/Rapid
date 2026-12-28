@@ -10,7 +10,7 @@ write more, in the Formula Editor.
 
 `FilterSystem` (`modules/core/FilterSystem.ts`) decides which OSM features are hidden from the map.
 The user sees it in two places: the list in the **Filters** pane
-(`UiSectionMapFilters`), a checkbox for each, from "Points" to "Everything Else",
+(`UiSectionFilters`), a checkbox for each, from "Points" to "Everything Else",
 and the **"N hidden features"** notice in the footer (`UiFilterStatus`).
 
 ## Words used here
@@ -69,8 +69,8 @@ Only OSM data is filtered. Rapid datasets, custom data and the other layers don'
 | `LassoBehavior` | `isHidden()` | For each node in the lasso |
 | `SelectMode`, `MoveMode`, `RotateMode`, `UiKeepRightDetails`, `UiOsmoseDetails` | `forceVisible()` | Entering and leaving |
 | `UiPresetList` | `isHiddenPreset()`: would a feature with this preset be hidden | Listing presets |
-| `UiSectionMapFilters` | `toggle()`, `enableAll()`, `disableAll()`, `isEnabled()` | The checkboxes |
-| `UiSectionMapFilters` | `saveFilterAsync()`, `deleteFilterAsync()`, `restoreDefaultsAsync()`, and `canMatch()` for the features to test one on | Changing the filters |
+| `UiSectionFilters` | `toggle()`, `enableAll()`, `disableAll()`, `isEnabled()` | The checkboxes |
+| `UiSectionFilters` | `saveFilterAsync()`, `deleteFilterAsync()`, `restoreDefaultsAsync()`, and `canMatch()` for the features to test one on | Changing the filters |
 
 A change to the hidden filters emits `filterchange` and requests a redraw of the OSM layer. Its pass
 shows and hides features, and leaves the ones that stay as they were drawn: nothing is marked dirty.
@@ -301,7 +301,7 @@ What that last one costs:
   that a user's filter matches doesn't take its relation's matches. With Points deleted, it has the points too.
 - **There are no lookup tables in a filter's formula:** one that names a table matches nothing. They
   turn a dataset's fields into tags, so the Formula Editor leaves `tables` and `lookup()` out here.
-- **The list in the Filters pane** (`UiSectionMapFilters`) has for each an f(x) button that opens it and an X that
+- **The list in the Filters pane** (`UiSectionFilters`) has for each an f(x) button that opens it and an X that
   deletes it, and links under them to add one and to restore the defaults. Deleting and restoring ask first
   (`UiAreYouSure`). A new filter is on, so nothing changes on the map until it's turned off.
 - **They're written in the Formula Editor** (`UiRapidFilterEditor`, a subclass of
@@ -588,7 +588,7 @@ The results are the same as without the gate, for every feature measured.
 
 `test/unit/core/FilterSystem.test.js` covers the formulas of the 16, changing, deleting and restoring them, the rules
 in section 1, the cache, the settings and the custom filters. `test/unit/lib/FilterFormula.test.js` checks that the gate gives what
-the whole formula does. `test/dom/ui/sections/UiSectionMapFilters.test.js` covers the list and the
+the whole formula does. `test/dom/ui/sections/UiSectionFilters.test.js` covers the list and the
 editor, and `test/e2e/filters.test.js` checks that a custom filter hides features on the map and
 survives a reload, that a user can write one, change it and delete it, that one of the 16 can be changed, deleted and restored, and that a
 hidden vertex shows while its line is hovered. Entities made in tests all have `v` 0, so with the old cache two tests that used the

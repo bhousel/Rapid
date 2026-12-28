@@ -8,7 +8,7 @@ export * from './UiSectionColorblindModeOptions.ts';
 export * from './UiSectionDataLayers.ts';
 export * from './UiSectionEntityIssues.ts';
 export * from './UiSectionFeatureType.ts';
-export * from './UiSectionMapFilters.ts';
+export * from './UiSectionFilters.ts';
 export * from './UiSectionMapInteractionOptions.ts';
 export * from './UiSectionMapStyleOptions.ts';
 export * from './UiSectionOverlayList.ts';

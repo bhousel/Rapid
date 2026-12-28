@@ -16,7 +16,7 @@ test('each pane on the right opens and closes with its key, one at a time', asyn
   await expect($shown).toHaveCount(0);
 
   // The filters are in a pane of their own, not in with the layers
-  await expect(page.locator('.filters-pane .layer-feature-list li')).toHaveCount(16);
-  await expect(page.locator('.layers-pane .layer-feature-list')).toHaveCount(0);
+  await expect(page.locator('.filters-pane .filter-list li')).toHaveCount(16);
+  await expect(page.locator('.layers-pane .filter-list')).toHaveCount(0);
   expect(consoleErrors).toEqual([]);
 });

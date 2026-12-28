@@ -47,9 +47,9 @@ test('a custom filter hides what its formula matches, and is still there after a
 
   // It's in the list of filters with the others, by the name that the user gave it, before "Everything Else"
   await openFilters(page);
-  await expect(page.locator('.layer-feature-list li .feature-list-name').nth(-2)).toHaveText('My <big> buildings');
-  await expect(page.locator('.layer-feature-list li .feature-list-name').last()).toHaveText('Everything Else');
-  const $item = page.locator('.layer-feature-list li', { hasText: 'My <big> buildings' });
+  await expect(page.locator('.filter-list li .filter-list-name').nth(-2)).toHaveText('My <big> buildings');
+  await expect(page.locator('.filter-list li .filter-list-name').last()).toHaveText('Everything Else');
+  const $item = page.locator('.filter-list li', { hasText: 'My <big> buildings' });
   await expect($item).toHaveCount(1);
   await expect($item.locator('input')).not.toBeChecked();
 
@@ -70,7 +70,7 @@ test('a user writes a filter in the Formula Editor, changes it, and deletes it',
   expect(before).toBeGreaterThan(0);
 
   await openFilters(page);
-  await page.locator('.feature-list-link.add-filter').click();
+  await page.locator('.filter-list-link.add-filter').click();
 
   // A new filter needs a formula and a name before it can be saved
   const $editor = page.locator('.modal-filter-rule');
@@ -91,7 +91,7 @@ test('a user writes a filter in the Formula Editor, changes it, and deletes it',
   await expect($editor).toHaveCount(0);
 
   // It's on at first, and turning it off hides what it matches
-  const $item = page.locator('.layer-feature-list li', { hasText: 'My buildings' });
+  const $item = page.locator('.filter-list li', { hasText: 'My buildings' });
   await expect($item.locator('input')).toBeChecked();
   expect(await shownBuildings(page)).toBe(before);
   await $item.locator('label').click();
@@ -191,7 +191,7 @@ test('a filter that comes with Rapid can be changed and deleted, and "Restore de
   expect(before).toBeGreaterThan(0);
 
   await openFilters(page);
-  const $items = page.locator('.layer-feature-list li');
+  const $items = page.locator('.filter-list li');
   const $buildings = $items.filter({ hasText: /^Buildings/ });
   await expect($items).toHaveCount(16);
 
@@ -221,7 +221,7 @@ test('a filter that comes with Rapid can be changed and deleted, and "Restore de
   await expect($items).toHaveCount(15);
 
   // It's back as it was at first: on, with its own formula
-  await page.locator('.feature-list-link.restore-defaults').click();
+  await page.locator('.filter-list-link.restore-defaults').click();
   await page.getByRole('button', { name: 'Yes, restore them' }).click();
   await expect($items).toHaveCount(16);
   await expect($buildings.locator('input')).toBeChecked();

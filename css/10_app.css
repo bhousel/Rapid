@@ -3204,22 +3204,26 @@ button.bearing .tooltip-keys svg.icon {
   flex: 0 0 auto;
   padding: 0 8px;
 }
-.layer-feature-list label {
+.filter-list label {
   min-width: 0;
 }
-.layer-feature-list label input {
+.filter-list label input {
   flex: 0 0 auto;
 }
-.layer-feature-list .feature-list-name {
+.filter-list .filter-list-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.layer-feature-list-container .section-footer {
+.filter-list-container .section-footer {
   flex-direction: column;
   align-items: flex-start;
   height: auto;
+  margin-top: 10px;
+}
+.filter-list-container .section-footer a {
+  padding: 0;
 }
 
 .layers-pane .vectortile-container .vectortile-header {
@@ -3509,7 +3513,7 @@ button.autofix.action.active {
 
 .layer-list.issue-rules-list,
 .layer-list.issues-list,
-.layer-list.layer-feature-list {
+.layer-list.filter-list {
   margin-bottom: 0;
 }
 .section-footer {
