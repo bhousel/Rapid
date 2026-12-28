@@ -1,5 +1,4 @@
 import { AbstractUiSection } from './AbstractUiSection.ts';
-import { uiIcon } from '../icon.ts';
 import { UiTooltip } from '../UiTooltip.ts';
 
 import type { Context } from '../../Context.ts';
@@ -9,13 +8,13 @@ import type { FilterRange, RangeID, RangeMode } from '../../core/FilterSystem.ts
 
 const RANGE_MODES: RangeMode[] = ['combined', 'separate'];
 const RANGE_ENDS: (keyof FilterRange)[] = ['min', 'max'];
-const RANGE_STEPS: (1 | -1)[] = [1, -1];
+const RANGE_STEPS: (1 | -1)[] = [-1, 1];
 
 
 /**
  * `UiSectionLayerFilters` is where the user picks which levels and layers to show, so that what's above
  *  and below doesn't clutter the map: one range for `level` and `layer` together, or one for each.
- *  A range has a field for each end (empty is "any"), and buttons that move it up and down.
+ *  A range has a field for each end (empty is "any"), and buttons that move it down and up.
  *  It lives on the Filters pane. See `FilterSystem.setRange`.
  */
 export class UiSectionLayerFilters extends AbstractUiSection {
@@ -169,7 +168,7 @@ export class UiSectionLayerFilters extends AbstractUiSection {
 
 
   /**
-   * Draws a row for each range: its name, a field for each end, and buttons that move it up and down.
+   * Draws a row for each range: its name, a field for each end, and buttons that move it down and up.
    * @param $selection - d3-selection to the element that holds the rows
    */
   protected _drawRanges($selection: D3Selection): void {
@@ -208,7 +207,7 @@ export class UiSectionLayerFilters extends AbstractUiSection {
         this.renderInner();   // (in case that changed nothing, but the field says something else)
       });
 
-    const $$steps: D3EnterSelection = $$rows.selectAll('.range-filter-step')
+    $$rows.selectAll('.range-filter-step')
       .data((d: RangeID) => RANGE_STEPS.map(step => ({ rangeID: d, step: step })))
       .enter()
       .append('button')
@@ -217,13 +216,6 @@ export class UiSectionLayerFilters extends AbstractUiSection {
         e.preventDefault();
         filters.stepRange(d.rangeID, d.step);
       });
-
-    $$steps
-      .filter((d: any) => d.step > 0)
-      .call(uiIcon('#fas-arrow-up'));
-    $$steps
-      .filter((d: any) => d.step < 0)
-      .call(uiIcon('#fas-arrow-down'));
 
     // Update
     $rows = $rows.merge($$rows);

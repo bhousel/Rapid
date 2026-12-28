@@ -1656,6 +1656,7 @@ tag reference         <- .tag-reference-body    |
 }
 
 /* draw the up/down on the buttons */
+.range-filter-step::after,
 .form-field-input-number button.decrement::after,
 .form-field-input-number button.increment::after {
   content: "";
@@ -1664,11 +1665,13 @@ tag reference         <- .tag-reference-body    |
   left: 0; right: 0; bottom: 0; top: 0;
   margin: auto;
 }
+.range-filter-step.down::after,
 .form-field-input-number button.decrement::after {
   border-top: 5px solid #ccc;
   border-left: 5px solid transparent;
   border-right: 5px solid transparent;
 }
+.range-filter-step.up::after,
 .form-field-input-number button.increment::after {
   border-bottom: 5px solid #ccc;
   border-left: 5px solid transparent;
@@ -3260,8 +3263,12 @@ button.bearing .tooltip-keys svg.icon {
 .range-filter-step {
   flex: 0 0 32px;
   height: 2.585em;
+  position: relative;
   border: 1px solid #ccc;
   border-radius: 4px;
+}
+.ideditor[dir='rtl'] .range-filter-step.down {    /* down is on the left here too, as in the number fields */
+  order: 1;
 }
 .range-filter-clear.disabled {
   color: #999;
