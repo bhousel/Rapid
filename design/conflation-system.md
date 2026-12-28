@@ -298,11 +298,11 @@ read its fields. Since Dec 12 it's `formula`; see step 7 in [`transform.md`](tra
   are looked at at all, how far to look, and how far apart to sample a line.
 
 In Rapid 3.0.0-pre.5 a rule had `PropMatcher` conditions on each side (`props`), `sameKeys` and
-`samePreset`, and called the candidate's side `target` (`conflationSettings` reads it as
-`candidate`). A rule like that is read as one formula (`ruleCondition`): a side's conditions are
-written in CEL about that side's map (`PropMatcher.conditionsToCEL`, `tags` or `candidate`), a key
-becomes `same()`, and `samePreset` becomes `sameKind()`. It's saved in the new form when its
-dataset's settings are saved. (CEL side conditions, `when`, came and went between pre.5 and Dec 12:
+`samePreset`, and called the candidate's side `target`. `conflationSettings`, which every dataset's
+settings go through when they're loaded, brings a rule like that up to date, so nothing else has to
+know the old form: a side's conditions are written in CEL about that side's map
+(`PropMatcher.conditionsToCEL`, `tags` or `candidate`), a key becomes `same()`, and `samePreset`
+becomes `sameKind()`. It's saved in the new form when its dataset's settings are saved. (CEL side conditions, `when`, came and went between pre.5 and Dec 12:
 nobody but Bryan had saved one, so they aren't read.)
 On 984 ODOT sidewalks in view, matching them all takes 71 ms with CEL against 65–72 ms before
 `PropMatcher`'s conditions became CEL.
@@ -1656,7 +1656,7 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
   `sameKeys` and `samePreset`: one way of saying what makes two features the same, and a rule reads
   as one sentence. The geometries and limits stayed numbers, since they say where to look, not
   whether a pair agrees. The table no longer shows the conditions at a glance; that's on purpose, as
-  with the Transform step. Rules of before are read as one condition (see "Rules"). The earlier
+  with the Transform step. Rules of before are brought up to date when they're loaded (see "Rules"). The earlier
   entries below use the names of before (`sameKeys` is `same()`, `samePreset` is `sameKind()`).
 - **"The same kind of thing" comes from the presets** (`samePreset`, Dec 1 2026), and forms of the
   same preset are the same kind: a sidewalk is a crossing is a footway. The stricter reading (a

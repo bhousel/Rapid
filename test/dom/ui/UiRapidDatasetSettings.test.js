@@ -71,24 +71,6 @@ describe('UiRapidDatasetSettings', () => {
       assert.deepEqual(info.rules, ds.conflation.rules);
     });
 
-    it('reads a rule of Rapid 3.0.0-pre.5 as one formula, and gives it back that way', () => {
-      const ds = dataset();
-      ds.conflation.rules = [{
-        source: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }, { key: 'tunnel', op: '!exists' }] },
-        candidate: { geometry: 'line', props: [{ key: 'foot', op: '!=', value: 'no' }] },
-        sameKeys: ['highway'], samePreset: true, sameDist: 3
-      }];
-      context.systems.conflation = { environment: Rapid.Expression.environment({ lists: { path_highway_values: ['path', 'footway'] } }) };
-      try {
-        const Match = step(Rapid.UiRapidDatasetMatch, ds);
-        const formula = 'tags.highway in lists.path_highway_values && tags.tunnel == null && candidate.foot != "no" && same(tags.highway, candidate.highway) && sameKind(tags, candidate)';
-        assert.strictEqual(Match.RulesTable.rows[0].formula, formula);
-        assert.deepEqual(Match.check().rules, [{ source: ANY_LINE, candidate: ANY_LINE, formula: formula, sameDist: 3 }]);
-      } finally {
-        delete context.systems.conflation;
-      }
-    });
-
     it('marks what can\'t be read, and isn\'t ok until it\'s fixed', () => {
       const Match = step(Rapid.UiRapidDatasetMatch);
       const row = Match.RulesTable.rows[0];

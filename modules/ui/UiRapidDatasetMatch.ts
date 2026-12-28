@@ -214,11 +214,8 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
         continue;
       }
 
-      // Start from the original rule, so that the parts this table doesn't edit are kept. A rule of
-      // before has its conditions in other fields, which its condition now holds (see `ruleCondition`).
+      // Start from the original rule, so that the parts this table doesn't edit are kept.
       const rule: ConflationRule = structuredClone(row.rule);
-      delete rule.sameKeys;
-      delete rule.samePreset;
       rule.source = checked.source;
       rule.candidate = checked.candidate;
       if (checked.formula) rule.formula = checked.formula; else delete rule.formula;

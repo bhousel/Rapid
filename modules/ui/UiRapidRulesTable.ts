@@ -1,7 +1,7 @@
 import { select } from 'd3-selection';
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { Expression } from '../lib/Expression.ts';
-import { RULE_MAPS, ruleCondition } from '../core/ConflationSystem.ts';
+import { RULE_MAPS } from '../core/ConflationSystem.ts';
 import { uiIcon } from './icon.ts';
 import { UiCombobox } from './UiCombobox.ts';
 import { utilNoAuto } from '../util/index.ts';
@@ -392,7 +392,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
       uuid: crypto.randomUUID().slice(0, 8),
       source: rule.source.geometry,
       candidate: rule.candidate.geometry,
-      formula: ruleCondition(rule)
+      formula: rule.formula ?? ''
     };
   }
 

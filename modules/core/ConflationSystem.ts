@@ -155,8 +155,6 @@ type CandidateFeature = OsmFeature | { entity: OsmNode; geometry: 'point' | 'ver
 export interface ConflationSide {
   /** The geometry this side must have */
   geometry: ConflationGeometry;
-  /** Of Rapid 3.0.0-pre.5, before CEL: conditions on this side's tags, read as part of the rule's `formula` (see `ruleCondition`) */
-  props?: PropMatcherProps[];
 }
 
 /**
@@ -171,8 +169,6 @@ export interface ConflationRule {
   source: ConflationSide;
   /** The candidate feature's geometry */
   candidate: ConflationSide;
-  /** Of Rapid 3.0.0-pre.5: the candidate's side, read as `candidate` (see `conflationSettings`) */
-  target?: ConflationSide;
   /**
    * The rule's formula, in CEL (see `Expression`): whether, by their tags, the two features can be
    * the same thing. `tags` is the source's tags (after the data mapping), `source` its source fields,
@@ -188,14 +184,9 @@ export interface ConflationRule {
    *   footways, and a path isn't (`Preset.isSameKindAs`). A source whose tags don't say what it is
    *   is the same kind as nothing.
    * - A condition that can't be parsed, fails, or gives anything but `true` doesn't hold.
-   * None means any tags. A rule of Rapid 3.0.0-pre.5 has its sides' conditions, `sameKeys` and
-   * `samePreset` instead, which are read as one (see `ruleCondition`).
+   * None means any tags.
    */
   formula?: string;
-  /** Of Rapid 3.0.0-pre.5: keys whose values must be the same on both sides, read as `same()` in `formula` */
-  sameKeys?: string[];
-  /** Of Rapid 3.0.0-pre.5: whether the two must be the same kind of thing, read as `sameKind()` in `formula` */
-  samePreset?: boolean;
   /**
    * "Same": the candidate is within this distance of the source, in meters (0 means touching or inside).
    * For a line, it's to the side: the candidate is beside the line, this close (see `_conflateLine`).
@@ -210,6 +201,20 @@ export interface ConflationRule {
    * is a building around a shed that OSM has (see `_conflateArea`).
    */
   minOverlap?: number;
+}
+
+/** What a rule of Rapid 3.0.0-pre.5 or before may have, which is brought up to date when it's loaded (see `upgradeRule`) */
+interface OldConflationRule {
+  /** The source's side, with conditions on its tags */
+  source?: { props?: PropMatcherProps[] };
+  /** The candidate's side, with conditions on its tags */
+  candidate?: { props?: PropMatcherProps[] };
+  /** What `candidate` was called */
+  target?: ConflationSide & { props?: PropMatcherProps[] };
+  /** Keys whose values must be the same on both sides */
+  sameKeys?: string[];
+  /** Whether the two must be the same kind of thing */
+  samePreset?: boolean;
 }
 
 /** A rule's condition, parsed, in the parts that the features are checked by (see `ConflationSystem._testOf`) */
@@ -755,23 +760,50 @@ function candidateOf(entity: OsmEntity, graph: Graph): CandidateFeature | undefi
 
 
 /**
- * Returns a rule's formula, in CEL (see `ConflationRule.formula`). A rule of Rapid 3.0.0-pre.5 has
- * conditions on each side (`props`), `sameKeys` and `samePreset` instead, which are read as one:
+ * Brings a rule up to date, in place. A rule of Rapid 3.0.0-pre.5 calls the candidate's side `target`,
+ * and has conditions on each side (`props`), `sameKeys` and `samePreset` instead of a `formula`:
  * `highway=footway` on the source becomes `tags.highway == "footway"`, a key `highway` becomes
  * `same(tags.highway, candidate.highway)`, and `samePreset` becomes `sameKind(tags, candidate)`.
+ * A rule of today is left as it is.
+ * @param rule - The rule
+ */
+function upgradeRule(rule: ConflationRule): void {
+  const old = rule as ConflationRule & OldConflationRule;
+  if (old.target) {
+    rule.candidate ??= old.target;
+  }
+  if (rule.formula === undefined) {
+    const formula = oldRuleFormula(old);
+    if (formula) rule.formula = formula;
+  }
+
+  // (The "near" band was dropped Oct 26 2026.)
+  for (const key of ['target', 'sameKeys', 'samePreset', 'nearDist', 'nearAngle']) {
+    Reflect.deleteProperty(rule, key);
+  }
+  for (const side of [rule.source, rule.candidate]) {
+    if (side) Reflect.deleteProperty(side, 'props');
+  }
+}
+
+
+/**
+ * Returns the formula that says what the conditions of a rule of Rapid 3.0.0-pre.5 do (see `upgradeRule`).
  * @param rule - The rule
  * @return The formula, or an empty string for any tags
  */
-export function ruleCondition(rule: ConflationRule): string {
-  if (rule.formula !== undefined) return rule.formula.trim();
-
+function oldRuleFormula(rule: OldConflationRule): string {
   const parts: string[] = [];
   const wrap = (text: string): string => /\|\||\?/.test(text) ? `(${text})` : text;
 
   for (const side of ['source', 'candidate'] as const) {
-    const props = rule[side]?.props;
-    if (!props?.length) continue;
-    parts.push(...props.map(p => wrap(PropMatcher.conditionsToCEL([p], (side === 'source') ? 'tags' : 'candidate'))));
+    for (const props of rule[side]?.props ?? []) {
+      try {
+        parts.push(wrap(PropMatcher.conditionsToCEL([props], (side === 'source') ? 'tags' : 'candidate')));
+      } catch {   // not a condition (it has no key, or a pattern that can't be read): the rule matches nothing
+        parts.push('false');
+      }
+    }
   }
   for (const key of rule.sameKeys ?? []) {
     parts.push(`same(${Expression.fieldReference(key, 'tags')}, ${Expression.fieldReference(key, 'candidate')})`);
@@ -786,22 +818,14 @@ export function ruleCondition(rule: ConflationRule): string {
 /**
  * Returns conflation settings with nothing left out: what's given, over the defaults.
  * Settings saved before a setting existed, or written by hand in a dataset's definition, can be
- * missing some.
+ * missing some. Old rules are brought up to date (see `upgradeRule`), so nothing else has to know them.
  * @param settings - Some conflation settings, or none
  * @return Complete settings (a copy)
  */
 export function conflationSettings(settings?: Partial<ConflationSettings> | null): ConflationSettings {
   const result = { ...conflationDefaults(), ...structuredClone(settings ?? {}) };
-
-  // Rules saved before the "near" band was dropped (Oct 26 2026) still carry it, and nothing reads it.
-  // Rules of Rapid 3.0.0-pre.5 call the candidate's side `target`.
   for (const rule of result.rules) {
-    Reflect.deleteProperty(rule, 'nearDist');
-    Reflect.deleteProperty(rule, 'nearAngle');
-    if (rule.target) {
-      rule.candidate ??= rule.target;
-      Reflect.deleteProperty(rule, 'target');
-    }
+    upgradeRule(rule);
   }
   return result;
 }
@@ -1662,7 +1686,7 @@ export class ConflationSystem extends AbstractSystem {
   protected _rulesUseTable(ds: RapidDataset, tableID: TableID): boolean {
     const environment = this.environment;
     return (ds.conflation?.rules ?? []).some(rule => {
-      const text = ruleCondition(rule);
+      const text = rule.formula?.trim();
       return !!text && new Expression(text, { environment: environment, maps: RULE_MAPS }).tables.includes(tableID);
     });
   }
@@ -1682,7 +1706,7 @@ export class ConflationSystem extends AbstractSystem {
 
     const environment = this.environment;
     test = { source: null, candidate: null, pair: null, error: null };
-    const text = ruleCondition(rule);
+    const text = rule.formula?.trim();
     if (text) {
       const expr = new Expression(text, { environment: environment, maps: RULE_MAPS });
       if (expr.error) {
