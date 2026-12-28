@@ -17,7 +17,8 @@ Merged Dec 24 (PR #21; summary in `completed.md`). Designs: [`design/vector-tile
 Every map filter is a formula that users can change or delete, and they can add their own, in the Formula Editor.
 "Restore defaults" brings Rapid's 16 back. A filter that's off hides everything it matches. Design and what's decided:
 [`design/filter-system.md`](../design/filter-system.md) section 7. It's all built (Dec 27).
-Next: measure in a dense city, in the browser. Maybe: a "show only this" action.
+Measured in dense cities (Dec 27, "Measured again, as built" there): the formulas cost about what the matchers did.
+Maybe: don't redraw the whole OSM layer when a filter changes (`backlog/editing.md`), and a "show only this" action.
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers. The version is 3.0.0-pre.5

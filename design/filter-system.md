@@ -336,7 +336,7 @@ Built Dec 27. Rapid's own filters are formulas too, in `filters` in `data/osm_ru
 - **The `filter_*` rulesets are gone,** since nothing else used them. The road and path ones
   (`major_vehicular`, …) stay for the styles, validators and conflation; the formulas read the same lists.
 - **Speed is about the same:** 98 ms against 91 to match those 91,061 against the 16 (Bun, M4, medians of
-  12 runs). Not measured in the browser yet.
+  12 runs), and in the browser ("Measured again, as built", below).
 
 ### Tagged vertices
 
@@ -471,6 +471,32 @@ Data that arrives is sorted and drawn in chunks that fit a frame's time (`ARRIVE
 
 So a user's filter costs 6 to 20 ms for the 28,438 features of that view, once. Counting what a
 formula matches in the view, as it's typed in the editor, costs the same.
+
+### Measured again, as built
+
+Dec 27, in headless Chrome with a profile of its own (M4, 1500 × 900), with OSM data from tapes. The build
+before the 16 became formulas (`1b8a203a0`) against the one where every filter can be edited (`9b2820d4b`), in turns.
+In ms, before and after:
+
+| | Boston, z16.5 | Seattle, z16 | Midtown Manhattan, z16.5 |
+|---|---|---|---|
+| Entities in view (features that filters are tried on) | 26,948 (6,267) | 44,838 (19,433) | 37,559 (13,779) |
+| Matching over a whole load (median of 3) | 54, 66 | 66, 74 | 102, 117 |
+| The most of it in one frame (median of 3) | 4.0, 5.3 | 5.6, 4.4 | 5.3, 6.7 |
+| `filterScene()` with nothing remembered (mean of 2 loads) | 20, 21 | 46, 49 | 41, 38 |
+| The same with 6 filters of the user's own | 30, 29 | 69, 72 | 57, 54 |
+| `filterScene()` with nothing remembered, processor slowed 4 times | 123, 116 | 264, 266 | 227, 217 |
+
+- **The formulas cost 7 to 15 ms more over a load, and no more than before in a pass.** A pass over
+  entities that are already matched is the same (6 to 14 ms, both builds).
+- **A filter of the user's own costs 1 to 4 ms for everything in view, once.**
+- **Saving a formula matches everything in the view again,** which adds 30 to 65 ms to what any change to the filters
+  costs. Matching again only for the filter that changed would save most of that, but it's the small part:
+- **Any change to the filters, even a checkbox, holds up a frame for 210 to 355 ms,** in both builds. It's not the
+  matching: `MapSystem` marks the whole OSM layer dirty on `filterchange`, so everything in view is
+  made again. At Seattle z16, without that, the longest frame went from 343 ms to 79 (a plain redraw is 79), and the same
+  features were shown with Power off and on. What does need it is whatever is drawn by the
+  filters besides being shown or hidden, like the virtual pins on areas (they go by Points).
 
 ### The gate
 

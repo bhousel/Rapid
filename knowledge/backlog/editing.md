@@ -61,6 +61,9 @@ Discussed Dec 8 2026. Two operations, Simplify first:
 ## Custom filters, written as formulas
 - Active on `cel_filters` (`current.md`). For later: a "show only this" action for a filter, since turning the
   others off hides what they match too (`design/filter-system.md` section 7, "Decided").
+- **A change to the filters holds up a frame for 210 to 355 ms in a dense city,** since `MapSystem` marks the whole OSM
+  layer dirty on `filterchange`. Without that it was 79 ms at Seattle z16, and the same features were shown. Check what's drawn
+  by the filters first: the virtual pins on areas go by Points ("Measured again, as built" in the design doc).
 
 ## MapRoulette authentication
 - Rapid read the user's MapRoulette API key from the `maproulette_apikey_v2` OSM user preference.
