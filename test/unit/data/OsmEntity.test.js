@@ -520,6 +520,29 @@ describe('OsmEntity', () => {
   });
 
 
+  describe('dateRange', () => {
+    const dates = (tags) => new Rapid.OsmNode(context, { tags: tags }).dateRange();
+
+    it('is open where there is no date, or one that cannot be read', () => {
+      assert.isNull(dates({}));
+      assert.isNull(dates({ start_date: 'unknown' }));
+      assert.deepEqual(dates({ start_date: '1850' }), [18500101, Infinity]);
+      assert.deepEqual(dates({ end_date: '1920-05' }), [-Infinity, 19200531]);
+      assert.deepEqual(dates({ start_date: '1850', end_date: 'demolished' }), [18500101, Infinity]);
+    });
+
+    it('is the longest time that approximate dates can mean', () => {
+      assert.deepEqual(dates({ start_date: 'C18', end_date: '1860s' }), [17000101, 18691231]);
+      assert.deepEqual(dates({ start_date: 'before 1900', end_date: '1950' }), [-Infinity, 19501231]);
+    });
+
+    it('goes by the EDTF tags only without a plain date', () => {
+      assert.deepEqual(dates({ 'start_date:edtf': '18XX', end_date: '1950' }), [18000101, 19501231]);
+      assert.deepEqual(dates({ start_date: '1850', 'start_date:edtf': '18XX' }), [18500101, Infinity]);
+    });
+  });
+
+
   describe('hasNonGeometryTags', () => {
     it('returns false for an OsmEntity without tags', () => {
       const node = new Rapid.OsmNode(context);

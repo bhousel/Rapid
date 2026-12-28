@@ -6,12 +6,13 @@ decides the level of detail, is a direction and a list of open questions: nothin
 built. That work comes after the `pixi-8.23` branch lands. Section 7 (Dec 18) evaluates writing
 the filters as CEL formulas, so that users can write their own. Its design was decided Dec 26, and
 it's built (Dec 27): Rapid's own filters are formulas, and users can change or delete any filter, and
-write more, in the Formula Editor. Section 8 (Dec 28) is the range of levels and layers.
+write more, in the Formula Editor. Section 8 (Dec 28) is the range of levels and layers, and
+section 9 the range of dates.
 
 `FilterSystem` (`modules/core/FilterSystem.ts`) decides which OSM features are hidden from the map.
 The user sees it in two places: the **Filters** pane, with the list of filters (`UiSectionFilters`, "Features"), a
 checkbox for each, from "Points" to "Everything Else", and the range of levels (`UiSectionLayerFilters`, "Level and
-Layer"), and the **"N hidden features"** notice in the footer (`UiFilterStatus`).
+Layer") and of dates (`UiSectionDateFilters`), and the **"N hidden features"** notice in the footer (`UiFilterStatus`).
 
 ## Words used here
 
@@ -39,7 +40,7 @@ Layer"), and the **"N hidden features"** notice in the footer (`UiFilterStatus`)
 - **A filter that's off hides everything it matches,** whatever else that matches (since Dec 27; before,
   a feature was hidden when *every* filter it matched was off).
 - **Only downloaded features can be hidden.** An entity without a `version` (the user just made it)
-  is always shown. (Not so for the range of levels: section 8.)
+  is always shown. (Not so for the ranges of levels and dates: sections 8 and 9.)
 - **A vertex follows its ways.** It matches none of the 16 filters as they come, and is hidden when every
   one of its parent ways is hidden. A filter that the user wrote can match a vertex, if it's tagged, and then
   that decides (section 7, "Tagged vertices").
@@ -629,19 +630,46 @@ The longest frame after a change, in headless Chrome (M4, 1500 × 900): 53 to 98
 z16.5, where a redraw with no change is about 60. After each of 33 changes, what was shown was the same as after drawing
 everything again. (As for any filter, nothing is styled again.)
 
-### Next
+## 9. Dates
 
-A range of dates, for data like OpenHistoricalMap's: whatever existed at some time in the range, going by
-`start_date` and `end_date`. Undated features always show.
+Built Dec 28, beside the range of levels, and it works the same way. OSM maps what exists now, so it's of little use there.
+OpenHistoricalMap (OHM) maps everything that ever existed, in the same place, and can't be edited without it. Rapid
+can't edit OHM yet, but this is designed for it, going by what OHM's fork of iD does and what its users reported:
 
-## 9. Tests
+- **A feature is shown if it existed at some time in the range,** from `start_date` to `end_date` (`OsmEntity.dateRange()`).
+  Touching counts. Without an `end_date` it still exists, and without a `start_date` it was always there.
+  So what has no dates always shows, as in OHM.
+- **Dates are read as people write them** (`utilDateRange()`): ISO dates, years BCE, OSM's approximate dates
+  (`~1855`, `1860s`, `C18`, `before 1855`), and the EDTF that's used (`18XX`, `1970~/1999~`). Failing that, a value with one
+  year in it is that year (`July 2023`). All the 1,070 dates in Seattle and Midtown Manhattan can be read.
+  What can't be read counts as missing, so it never hides anything.
+- **An approximate date is the longest time that it can mean.** A house from `C18` shows for 1710.
+- **A plain date wins over `start_date:edtf`,** which is only used without one.
+- **Days are compared as numbers (YYYYMMDD).** OHM's fork compares the months whatever the year, and so hides a way
+  of 1867-03-25 to 1960-12-31 for the year 1939 (OHM#703, traced by reading the code).
+- **New features are hidden too, by their own dates.** OHM's fork never hides them, which its users complain about
+  (OHM#1062). They don't get dates by themselves: a range to look at isn't when something was built.
+- **The untagged ways of a boundary go with it,** as those of a multipolygon do: shown if any of their relations is.
+- **The fields take what a `start_date` does,** so `1860s` in both shows that decade. What isn't a date is put back.
+- **Not saved,** as for levels.
+
+A change costs what it does for levels: 48 to 69 ms for the longest frame at Seattle z16 and Midtown Manhattan z16.5 (the first
+one reads the dates: 133 and 168).
+
+### Next, for OHM
+
+- The range in the URL (OHM has `daterange=1885,1886`), for links to a time and place.
+- `crossing_ways`, `almost_junction` and `close_nodes` leaving out features that never existed at the same time.
+- Fields for dates, and dates in the labels.
+
+## 10. Tests
 
 `test/unit/core/FilterSystem.test.js` covers the formulas of the 16, changing, deleting and restoring them, the rules
-in section 1, the cache, the settings, the custom filters and the ranges of levels (how tags are read is in `OsmEntity.test.js`). `test/unit/lib/FilterFormula.test.js` checks that the gate gives what
+in section 1, the cache, the settings, the custom filters and the ranges of levels and dates (how tags are read is in `OsmEntity.test.js`, and dates in `date.test.js`). `test/unit/lib/FilterFormula.test.js` checks that the gate gives what
 the whole formula does. `test/dom/ui/sections/UiSectionFilters.test.js` covers the list and the
-editor, `UiSectionLayerFilters.test.js` the ranges, and `test/e2e/filters.test.js` checks that a custom filter hides features on the map and
+editor, `UiSectionLayerFilters.test.js` and `UiSectionDateFilters.test.js` the ranges, and `test/e2e/filters.test.js` checks that a custom filter hides features on the map and
 survives a reload, that a user can write one, change it and delete it, that one of the 16 can be changed, deleted and restored, that a
-hidden vertex shows while its line is hovered, and that a new point starts on the level that's shown. Entities made in tests all have `v` 0, so with the old cache two tests that used the
+hidden vertex shows while its line is hovered, that a new point starts on the level that's shown, and that a range of dates hides what didn't exist then. Entities made in tests all have `v` 0, so with the old cache two tests that used the
 same entity ID shared a record: "hides … member ways on a hidden multipolygon relation" passed
 only when the matching tests ran before it. It now tags the relation, the way multipolygons are
 tagged, and passes on its own.

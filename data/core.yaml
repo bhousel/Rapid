@@ -1024,16 +1024,22 @@ en:
         height: "Level or layer"
         level: "Level"
         layer: "Layer"
-      min: Min
-      max: Max
-      any: any    # shown in an empty min or max field: there's no limit
       up: Go up
       down: Go down
-      show_all: Show all
       status:    # in the footer, like: "Level 2" or "Level 0 – 2"
         height: "Level {range}"
         level: "Level {range}"
         layer: "Layer {range}"
+    dates:    # shows only what existed at some time in a range of dates
+      title: Dates
+      name: Date
+      tooltip: 'A year or a date, like "1939", "1939-09-01" or "480 BC". Features without dates are always shown.'
+      status: "Date {range}"    # in the footer, like: "Date 1939 – 1945"
+    range:    # of levels, layers or dates to show
+      min: Min
+      max: Max
+      any: any    # shown in an empty min or max field: there's no limit
+      show_all: Show all
     editor:    # the Formula Editor, where the user writes a filter as a formula, or changes one
       add: Add a new filter
       new: New Filter

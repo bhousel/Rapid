@@ -7,8 +7,8 @@ import type { D3Selection } from 'd3-selection';
 
 
 /**
- * `UiFilterStatus` adds the filtering badge and counts to the footer section, and the range of levels
- * and layers that's shown, if the user set one: it's there even when nothing in the view is hidden by it.
+ * `UiFilterStatus` adds the filtering badge and counts to the footer section, and the ranges of levels,
+ * layers and dates that are shown, if the user set any: they're there even when nothing in the view is hidden by them.
  * (was named "feature_info")
  */
 export class UiFilterStatus {
@@ -123,6 +123,15 @@ export class UiFilterStatus {
       );
     }
 
+    const dates = filters.displayDateRange();
+    const datesText = dates && l10n.t('filters.dates.status', { range: dates });
+    if (filters.dateCount > 0) {
+      total += filters.dateCount;
+      details.push(
+        l10n.t('inspector.title_count', { title: datesText, count: filters.dateCount })
+      );
+    }
+
     if (details.length) {
       this.Tooltip.title(l10n.t('filters.active') + '<br/>' + details.join('<br/>'));
     } else {
@@ -130,7 +139,7 @@ export class UiFilterStatus {
     }
 
     $wrap
-      .classed('hide', !details.length && !ranges);
+      .classed('hide', !details.length && !ranges && !datesText);
 
     $wrap
       .selectAll('span.count')
@@ -138,7 +147,7 @@ export class UiFilterStatus {
 
     $wrap
       .selectAll('span.range')
-      .text(ranges);
+      .text([ranges, datesText].filter(Boolean).join(', '));
   }
 
 

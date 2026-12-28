@@ -473,6 +473,101 @@ describe('FilterSystem', () => {
     });
 
 
+    describe('range of dates', () => {
+      const node = (id, tags, version = 1) => new Rapid.OsmNode(context, { id: id, loc: [0, +id.length], tags: tags, version: version });
+      const way = (id, nodes, tags) => new Rapid.OsmWay(context, { id: id, nodes: nodes, tags: tags, version: 1 });
+      const shown = (entities) => {
+        const graph = new Rapid.Graph(context, entities);
+        return _filters.filterScene(entities, graph).map(entity => entity.id);
+      };
+      const reset = () => {
+        _filters.enableAll();
+        _filters.forceVisible([]);
+        _filters.clearRanges();
+        _filters.setDateRange({ min: null, max: null });
+      };
+
+      beforeEach(reset);
+      afterEach(reset);
+
+      it('shows what existed at some time in the range, and what has no dates', () => {
+        const entities = [
+          node('old', { shop: 'yes', start_date: '1850', end_date: '1920' }), node('long', { shop: 'yes', start_date: '1867-03-25', end_date: '1960-12-31' }),
+          node('now', { shop: 'yes', start_date: '1990' }), node('undated', { shop: 'yes' }), node('odd', { shop: 'yes', start_date: '?' })
+        ];
+        assert.lengthOf(shown(entities), 5);
+        _filters.setDateRange({ min: '1939-01-01', max: '1940-01-01' });
+        assert.deepEqual(shown(entities), ['long', 'undated', 'odd']);
+        assert.strictEqual(_filters.dateCount, 2);
+        assert.strictEqual(_filters.rangeCount, 0);
+        _filters.setDateRange({ min: '1920', max: null });    // touching counts
+        assert.deepEqual(shown(entities), ['old', 'long', 'now', 'undated', 'odd']);
+        _filters.setDateRange({ min: null, max: '1860s' });
+        assert.deepEqual(shown(entities), ['old', 'long', 'undated', 'odd']);
+      });
+
+      it('hides the vertices with their ways, except one with dates of its own', () => {
+        const entities = [
+          node('a', {}), node('bb', { railway: 'switch' }), node('ccc', { railway: 'station', start_date: '1990' }),
+          way('rail', ['a', 'bb', 'ccc'], { railway: 'rail', end_date: '1960' })
+        ];
+        _filters.setDateRange({ min: '2000', max: '2000' });
+        assert.deepEqual(shown(entities), ['ccc']);
+        _filters.setDateRange({ min: '1950', max: '1950' });
+        assert.deepEqual(shown(entities), ['a', 'bb', 'rail']);
+      });
+
+      it('hides the untagged ways of a boundary, if none of its boundaries are shown', () => {
+        _filters.enableAll();
+        const boundary = (id, end) => new Rapid.OsmRelation(context, {
+          id: id, version: 1, tags: { type: 'boundary', boundary: 'administrative', end_date: end }, members: [{ id: 'w', role: 'outer', type: 'way' }]
+        });
+        const entities = [node('a', {}), node('bb', {}), way('w', ['a', 'bb'], {}), boundary('r1', '1900'), boundary('r2', '1950')];
+        _filters.setDateRange({ min: '1920', max: '1920' });
+        assert.deepEqual(shown(entities), ['a', 'bb', 'w', 'r2']);
+        _filters.setDateRange({ min: '1990', max: '1990' });
+        assert.deepEqual(shown(entities), []);
+      });
+
+      it('hides a new feature too, and never a selected one', () => {
+        const entity = node('n-1', { shop: 'yes', end_date: '1900' }, undefined);
+        delete entity.props.version;
+        _filters.setDateRange({ min: '1950' });
+        assert.deepEqual(shown([entity]), []);
+        _filters.forceVisible(['n-1']);
+        assert.deepEqual(shown([entity]), ['n-1']);
+      });
+
+      it('works together with a range of levels, and clearing one leaves the other', () => {
+        const entities = [node('a', { shop: 'yes', level: '1', end_date: '1900' }), node('bb', { shop: 'yes', level: '1' }), node('ccc', { shop: 'yes' })];
+        _filters.setRange('height', { min: 1, max: 1 });
+        _filters.setDateRange({ min: '1950' });
+        assert.deepEqual(shown(entities), ['bb']);
+        assert.deepEqual([_filters.rangeCount, _filters.dateCount], [1, 1]);
+        assert.deepEqual(_filters.newFeatureTags(), { level: '1' });
+        _filters.clearRanges();
+        assert.deepEqual(shown(entities), ['bb', 'ccc']);
+        _filters.setDateRange({ min: '' });
+        assert.lengthOf(shown(entities), 3);
+      });
+
+      it('setDateRange ignores what is not a date, and moves the other end along if they cross', () => {
+        _filters.setDateRange({ min: ' 1939 ', max: '1945-05' });
+        assert.deepEqual(_filters.dateRange, { min: '1939', max: '1945-05' });
+        assert.strictEqual(_filters.displayDateRange(), '1939 – 1945-05');
+        _filters.setDateRange({ min: 'soon' });
+        assert.deepEqual(_filters.dateRange, { min: '1939', max: '1945-05' });
+        _filters.setDateRange({ min: '1950' });
+        assert.deepEqual(_filters.dateRange, { min: '1950', max: '1950' });
+        assert.strictEqual(_filters.displayDateRange(), '1950');
+        _filters.setDateRange({ max: '480 BC' });
+        assert.deepEqual(_filters.dateRange, { min: '480 BC', max: '480 BC' });
+        _filters.setDateRange({ min: '1950', max: '1940' });
+        assert.deepEqual(_filters.dateRange, { min: '1940', max: '1950' });
+      });
+    });
+
+
     describe('isHiddenPreset', () => {
       it('returns null when no filters are hidden', () => {
         _filters.enableAll();

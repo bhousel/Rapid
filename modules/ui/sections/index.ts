@@ -6,6 +6,7 @@ export * from './UiSectionChanges.ts';
 export * from './UiSectionColorSelection.ts';
 export * from './UiSectionColorblindModeOptions.ts';
 export * from './UiSectionDataLayers.ts';
+export * from './UiSectionDateFilters.ts';
 export * from './UiSectionEntityIssues.ts';
 export * from './UiSectionFeatureType.ts';
 export * from './UiSectionFilters.ts';

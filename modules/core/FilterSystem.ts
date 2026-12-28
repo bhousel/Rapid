@@ -2,6 +2,7 @@ import { AbstractSystem } from './AbstractSystem.ts';
 import { Expression, NO_LISTS } from '../lib/Expression.ts';
 import { FilterFormula } from '../lib/FilterFormula.ts';
 import { utilArrayUnion } from '../util/array.ts';
+import { utilDateRange } from '../util/date.ts';
 import { utilExtractValues } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
@@ -28,6 +29,8 @@ const DEFAULT_DISABLED = 'boundaries';
 
 /** What hides a feature that's outside the range of levels or layers to show, where a filter's ID says which filter does */
 const RANGE_ID: FilterID = 'level_layer';
+/** The same for a feature that's outside the range of dates */
+const DATES_ID: FilterID = 'dates';
 
 /**
  * What a range is of:
@@ -36,6 +39,9 @@ const RANGE_ID: FilterID = 'level_layer';
  * - `layer`: what's above or below what
  */
 export type RangeID = 'height' | 'level' | 'layer';
+
+/** What a range that hides something is of: a `RangeID`, or dates */
+type ActiveRangeID = RangeID | 'date';
 
 /** Whether there's one range for `level` and `layer` together, or one for each */
 export type RangeMode = 'combined' | 'separate';
@@ -46,8 +52,14 @@ export interface FilterRange {
   max: number | null;
 }
 
-/** Where a feature is, as far as its tags say */
-interface EntityHeights {
+/** A range of dates to show, as the user wrote them: `null` for an end that's open ("any") */
+export interface DateRange {
+  min: string | null;
+  max: string | null;
+}
+
+/** Where and when a feature is, as far as its tags say */
+interface EntityRanges {
   height: NumberRange[];
   /** `null` if it doesn't say what floors it's on */
   level: NumberRange[] | null;
@@ -55,6 +67,8 @@ interface EntityHeights {
   /** Whether it has a `level` tag (or `repeat_on`), and a `layer` tag */
   hasLevel: boolean;
   hasLayer: boolean;
+  /** When it existed, or `null` if it has no dates */
+  date: NumberRange[] | null;
 }
 
 /** Single filter stat */
@@ -76,8 +90,8 @@ interface EntityCache {
   hidden: FilterID | null;
   /** The `_hiddenVersion` that `hidden` was worked out for (-1 if not yet) */
   hiddenVersion: number;
-  /** Where the entity is, or `null` if that wasn't asked yet */
-  heights: EntityHeights | null;
+  /** Where and when the entity is, or `null` if that wasn't asked yet */
+  ranges: EntityRanges | null;
 }
 
 /** A preset-like object for isHiddenPreset */
@@ -179,10 +193,11 @@ class Filter {
  *
  * Besides the filters there's a range of levels and layers to show (`setRange`). It hides what's outside
  * it, whatever the filters say. It's for the place the user is working on, so it isn't saved.
+ * A range of dates (`setDateRange`) does the same for what didn't exist then.
  *
  * Events available:
  * - `filterchange`   Fires whenever user changes the enabled/disabled filters, a filter itself, or the
- *                    range of levels and layers
+ *                    ranges of levels and layers, and of dates
  */
 export class FilterSystem extends AbstractSystem {
 
@@ -207,10 +222,14 @@ export class FilterSystem extends AbstractSystem {
   protected _ranges: Map<RangeID, FilterRange>;
   /** Whether `level` and `layer` have one range or two */
   protected _rangeMode: RangeMode;
+  /** The range of dates to show */
+  protected _dateRange: DateRange;
   /** The ranges that hide something, worked out by `_filterChanged()` */
-  protected _activeRanges: Map<RangeID, FilterRange>;
-  /** Number of objects currently hidden by the ranges */
+  protected _activeRanges: Map<ActiveRangeID, FilterRange>;
+  /** Number of objects currently hidden by the ranges of levels and layers */
   protected _rangeCount: number;
+  /** Number of objects currently hidden by the range of dates */
+  protected _dateCount: number;
 
 
   /**
@@ -231,8 +250,10 @@ export class FilterSystem extends AbstractSystem {
     this._environment = null;
     this._ranges = new Map<RangeID, FilterRange>();
     this._rangeMode = 'combined';
-    this._activeRanges = new Map<RangeID, FilterRange>();
+    this._dateRange = { min: null, max: null };
+    this._activeRanges = new Map<ActiveRangeID, FilterRange>();
     this._rangeCount = 0;
+    this._dateCount = 0;
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     this._hashChanged = this._hashChanged.bind(this);
@@ -615,12 +636,12 @@ export class FilterSystem extends AbstractSystem {
    * @return Their IDs, in the order they're listed
    */
   public get activeRangeIDs(): RangeID[] {
-    return [...this._activeRanges.keys()];
+    return this.rangeIDs.filter(rangeID => this._activeRanges.has(rangeID));
   }
 
 
   /**
-   * Number of features in the scene that the ranges hide, counted as `getStats()` does for the filters.
+   * Number of features in the scene that the ranges of levels and layers hide, counted as `getStats()` does for the filters.
    * @return The count
    */
   public get rangeCount(): number {
@@ -646,10 +667,31 @@ export class FilterSystem extends AbstractSystem {
    */
   public displayRange(rangeID: RangeID): string {
     const { min, max } = this.getRange(rangeID);
-    const text = (val: number): string => val.toString().replace('-', '\u2212');   // (a minus sign, not a hyphen)
-    if (min !== null && max !== null) return (min === max) ? text(min) : `${text(min)} – ${text(max)}`;
-    if (min !== null) return `≥ ${text(min)}`;
-    if (max !== null) return `≤ ${text(max)}`;
+    const text = (val: number | null): string | null => val?.toString().replace('-', '\u2212') ?? null;   // (a minus sign, not a hyphen)
+    return this._displayEnds(text(min), text(max));
+  }
+
+
+  /**
+   * Returns the range of dates as a short text, without words: `1939`, `1939 – 1945-05`, `≥ 1939`, `≤ 1945`.
+   * @return The text, or an empty string if the range is open
+   */
+  public displayDateRange(): string {
+    const { min, max } = this._dateRange;
+    return this._displayEnds(min, max);
+  }
+
+
+  /**
+   * Writes a range as a short text.
+   * @param min - The start, or `null` if it's open
+   * @param max - The end, or `null` if it's open
+   * @return The text, or an empty string if both are open
+   */
+  protected _displayEnds(min: string | null, max: string | null): string {
+    if (min !== null && max !== null) return (min === max) ? min : `${min} – ${max}`;
+    if (min !== null) return `≥ ${min}`;
+    if (max !== null) return `≤ ${max}`;
     return '';
   }
 
@@ -704,7 +746,7 @@ export class FilterSystem extends AbstractSystem {
    * Opens every range, so that all levels and layers are shown.
    */
   public clearRanges(): void {
-    if (!this._activeRanges.size) return;
+    if (!this.activeRangeIDs.length) return;
     this._ranges.clear();
     this._filterChanged();
   }
@@ -718,11 +760,77 @@ export class FilterSystem extends AbstractSystem {
    */
   public newFeatureTags(): OsmTags {
     const tags: OsmTags = {};
-    for (const [rangeID, { min, max }] of this._activeRanges) {
+    for (const rangeID of this.activeRangeIDs) {
+      const { min, max } = this.getRange(rangeID);
       if (min === null || min !== max || min === 0) continue;
       tags[rangeID === 'layer' ? 'layer' : 'level'] = min.toString();
     }
     return tags;
+  }
+
+
+  /**
+   * The range of dates that's shown.
+   * @return The range, as the user wrote it (`null` for an end that's open)
+   */
+  public get dateRange(): DateRange {
+    return { ...this._dateRange };
+  }
+
+
+  /**
+   * Number of features in the scene that the range of dates hides, counted as `getStats()` does for the filters.
+   * @return The count
+   */
+  public get dateCount(): number {
+    return this._dateCount;
+  }
+
+
+  /**
+   * Changes the range of dates that's shown: what existed at some time in it. If the ends cross, the one
+   * that wasn't given moves along. One that can't be read as a date isn't changed.
+   * @param range - The ends to change, as text (see `utilDateRange`), `null` or empty to open one
+   */
+  public setDateRange(range: Partial<DateRange>): void {
+    const before = this._dateRange;
+    const after = { ...before };
+    for (const end of ['min', 'max'] as const) {
+      const text = range[end];
+      if (text === undefined) continue;
+      const trimmed = text?.trim() || null;
+      if (trimmed === null || utilDateRange(trimmed)) {
+        after[end] = trimmed;
+      }
+    }
+
+    const { min, max } = this._readDates(after);
+    if (min !== null && max !== null && min > max) {
+      if (range.min !== undefined && range.max !== undefined) {
+        [after.min, after.max] = [after.max, after.min];
+      } else if (range.min !== undefined) {
+        after.max = after.min;
+      } else {
+        after.min = after.max;
+      }
+    }
+    if (after.min === before.min && after.max === before.max) return;
+
+    this._dateRange = after;
+    this._filterChanged();
+  }
+
+
+  /**
+   * Reads a range of dates: from the first day that its start can mean, to the last that its end can.
+   * @param range - The range, as text
+   * @return The range, as numbers to compare (see `utilDateRange`)
+   */
+  protected _readDates(range: DateRange): FilterRange {
+    return {
+      min: utilDateRange(range.min)?.[0] ?? null,
+      max: utilDateRange(range.max)?.[1] ?? null
+    };
   }
 
 
@@ -740,9 +848,9 @@ export class FilterSystem extends AbstractSystem {
 
     let stop = (direction > 0) ? Math.floor(from) + 1 : Math.ceil(from) - 1;
     for (const entity of editor.intersects(graph)) {
-      const heights = this._heightsOf(entity);
-      if (!heights.hasLevel && !heights.hasLayer) continue;    // (only tags have fractions)
-      for (const range of (heights[rangeID] ?? [])) {
+      const own = this._rangesOf(entity);
+      if (!own.hasLevel && !own.hasLayer) continue;    // (only tags have fractions)
+      for (const range of (own[rangeID] ?? [])) {
         for (const val of range) {
           if (direction > 0 ? (val > from && val < stop) : (val < from && val > stop)) {
             stop = val;
@@ -945,7 +1053,7 @@ export class FilterSystem extends AbstractSystem {
       .replace(/^_+|_+$/g, '') || 'filter';
 
     let filterID = slug;
-    for (let i = 2; this._filters.has(filterID) || BUILTIN_IDS.includes(filterID) || filterID === RANGE_ID; i++) {
+    for (let i = 2; this._filters.has(filterID) || BUILTIN_IDS.includes(filterID) || [RANGE_ID, DATES_ID].includes(filterID); i++) {
       filterID = `${slug}_${i}`;
     }
     return filterID;
@@ -1122,12 +1230,11 @@ export class FilterSystem extends AbstractSystem {
    * @param graph - Graph
    * @param geometry - geometry of the Entity ('point', 'line', 'vertex', 'area', 'relation')
    * @return The first `filterID` which causes the Entity to be hidden (`level_layer` if it's outside the
-   *   range of levels and layers), or `null`
+   *   range of levels and layers, `dates` if it's outside the range of dates), or `null`
    */
   public isHiddenFeature(entity: OsmEntity, graph: Graph, geometry: GeometryType): FilterID | null {
     if (this._forceVisible.has(entity.id)) return null;
-    if (this._isOutOfRange(entity, graph, geometry, this._activeRanges)) return RANGE_ID;
-    return this._isHiddenByFilter(entity, graph, geometry);
+    return this._isOutOfRange(entity, graph, geometry, this._activeRanges) ?? this._isHiddenByFilter(entity, graph, geometry);
   }
 
 
@@ -1169,43 +1276,47 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * Checks whether a given Entity (not a vertex) is outside the ranges of levels and layers to show.
+   * Checks whether a given Entity (not a vertex) is outside the ranges of levels and layers, or of dates, to show.
    * - One that doesn't say what floor it's on isn't hidden by the range for `level` alone.
    * - A new one is only hidden by a `level` or `layer` tag of its own. Without one, the user just
    *   drew it, and it would seem to be lost.
-   * - The outline of a multipolygon, without tags of its own, goes with the multipolygon.
+   * - One without dates is never hidden by the range of dates.
+   * - The outline of a multipolygon or a boundary, without tags of its own, goes with the relation.
    * @param entity - The Entity to test
    * @param graph - Graph
    * @param geometry - geometry of the Entity ('point', 'line', 'area', 'relation')
    * @param ranges - The ranges to test
-   * @return `true` if it's outside any of them
+   * @return What hides it (`level_layer` or `dates`), or `null` if it's in all of them
    */
-  protected _isOutOfRange(entity: OsmEntity, graph: Graph, geometry: GeometryType, ranges: Map<RangeID, FilterRange>): boolean {
-    if (!ranges.size) return false;
-    if (!this.canMatch(entity, geometry)) return false;
+  protected _isOutOfRange(entity: OsmEntity, graph: Graph, geometry: GeometryType, ranges: Map<ActiveRangeID, FilterRange>): FilterID | null {
+    if (!ranges.size) return null;
+    if (!this.canMatch(entity, geometry)) return null;
 
-    const heights = this._heightsOf(entity);
-    if (!heights.hasLevel && !heights.hasLayer) {
-      if (!entity.version) return false;
-      if (entity.type === 'way' && !entity.hasInterestingTags()) {
-        const parents = this.getParents(entity, graph, geometry).filter(parent => (parent as OsmRelation).isMultipolygon());
-        if (parents.length) {
-          return parents.every(parent => this._isOutOfRange(parent, graph, 'area', ranges));
-        }
+    const own = this._rangesOf(entity);
+    const isNew = !entity.version;
+    if (!isNew && entity.type === 'way' && !entity.hasInterestingTags()) {
+      const parents = this.getParents(entity, graph, geometry)
+        .filter(parent => (parent as OsmRelation).isMultipolygon() || parent.tags.type === 'boundary');
+      if (parents.length) {
+        const answers = parents.map(parent => this._isOutOfRange(parent, graph, parent.geometry(graph) as GeometryType, ranges));
+        return answers.every(Boolean) ? answers[0] : null;
       }
     }
 
     for (const [rangeID, range] of ranges) {
-      const values = heights[rangeID];
-      if (values && !this._isInRange(values, range)) return true;
+      if (rangeID !== 'date' && isNew && !own.hasLevel && !own.hasLayer) continue;
+      const values = own[rangeID];
+      if (values && !this._isInRange(values, range)) {
+        return (rangeID === 'date') ? DATES_ID : RANGE_ID;
+      }
     }
-    return false;
+    return null;
   }
 
 
   /**
-   * Whether any of a feature's levels or layers is in a range.
-   * @param values - The feature's levels or layers
+   * Whether any of a feature's levels, layers or dates is in a range.
+   * @param values - The feature's levels, layers or dates
    * @param range - The range
    * @return `true` if one of them is, if only in part
    */
@@ -1215,23 +1326,25 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * Returns where an entity is, as far as its tags say. (It's kept until the entity is cleared.)
+   * Returns where and when an entity is, as far as its tags say. (It's kept until the entity is cleared.)
    * @param entity - The Entity to look up
-   * @return Its levels and layers
+   * @return Its levels, layers and dates
    */
-  protected _heightsOf(entity: OsmEntity): EntityHeights {
+  protected _rangesOf(entity: OsmEntity): EntityRanges {
     const cached = this._cached(entity);
-    if (!cached.heights) {
+    if (!cached.ranges) {
       const level = entity.levelRanges();
-      cached.heights = {
+      const date = entity.dateRange();
+      cached.ranges = {
         height: entity.heightRanges(),
         level: level,
         layer: entity.layerRanges(),
         hasLevel: !!level,
-        hasLayer: !!entity.tags.layer
+        hasLayer: !!entity.tags.layer,
+        date: date && [date]
       };
     }
-    return cached.heights;
+    return cached.ranges;
   }
 
 
@@ -1242,6 +1355,7 @@ export class FilterSystem extends AbstractSystem {
    * (The filters that come with Rapid match no vertex, unless the user changes them.)
    * The same goes for a range of levels or layers, if the vertex has a `level` or `layer` of its own: an elevator
    * is shown on each of its floors, and an entrance on the first floor isn't shown with the ground.
+   * And for a range of dates, if it has dates of its own.
    * @param entity - The Entity to test
    * @param graph - Graph
    * @return The first `filterID` which causes the Entity to be hidden, or `null`
@@ -1253,14 +1367,15 @@ export class FilterSystem extends AbstractSystem {
     // What it doesn't answer itself, its ways do
     let ranges = this._activeRanges;
     if (ranges.size) {
-      const heights = this._heightsOf(entity);
-      const others = new Map<RangeID, FilterRange>();
+      const own = this._rangesOf(entity);
+      const others = new Map<ActiveRangeID, FilterRange>();
       for (const [rangeID, range] of ranges) {
-        const isOwn = (rangeID !== 'layer' && heights.hasLevel) || (rangeID !== 'level' && heights.hasLayer);
+        const isOwn = (rangeID === 'date') ? !!own.date :
+          (rangeID !== 'layer' && own.hasLevel) || (rangeID !== 'level' && own.hasLayer);
         if (!isOwn) {
           others.set(rangeID, range);
-        } else if (!this._isInRange(heights[rangeID]!, range)) {
-          return RANGE_ID;
+        } else if (!this._isInRange(own[rangeID]!, range)) {
+          return (rangeID === 'date') ? DATES_ID : RANGE_ID;
         }
       }
       ranges = others;
@@ -1297,11 +1412,11 @@ export class FilterSystem extends AbstractSystem {
    * Checks whether all the ways that a vertex is on are hidden, by what the vertex goes by.
    * @param entity - The vertex
    * @param graph - Graph
-   * @param ranges - The ranges of levels and layers that its ways answer for it
+   * @param ranges - The ranges that its ways answer for it
    * @param byFilters - Whether it's hidden with ways that a filter hides
    * @return What hides the first of its ways, or `null` if one is shown (or there are none)
    */
-  protected _areWaysHidden(entity: OsmEntity, graph: Graph, ranges: Map<RangeID, FilterRange>, byFilters: boolean): FilterID | null {
+  protected _areWaysHidden(entity: OsmEntity, graph: Graph, ranges: Map<ActiveRangeID, FilterRange>, byFilters: boolean): FilterID | null {
     if (!ranges.size && !byFilters) return null;
 
     let hidden: FilterID | null = null;
@@ -1309,8 +1424,8 @@ export class FilterSystem extends AbstractSystem {
       if (this._forceVisible.has(parent.id)) return null;
 
       const geometry = parent.geometry(graph) as GeometryType;
-      const parentHidden = this._isOutOfRange(parent, graph, geometry, ranges) ? RANGE_ID :
-        byFilters ? this._isHiddenByFilter(parent, graph, geometry) : null;
+      const parentHidden = this._isOutOfRange(parent, graph, geometry, ranges) ??
+        (byFilters ? this._isHiddenByFilter(parent, graph, geometry) : null);
       if (!parentHidden) return null;   // parent is not hidden
       hidden ??= parentHidden;          // keep the first one
     }
@@ -1378,6 +1493,7 @@ export class FilterSystem extends AbstractSystem {
       filter.count = 0;
     }
     this._rangeCount = 0;
+    this._dateCount = 0;
 
     if (!this._isFiltering) return entities;  // no filters enabled
 
@@ -1394,6 +1510,8 @@ export class FilterSystem extends AbstractSystem {
             filter.count++;
           } else if (filterID === RANGE_ID) {
             this._rangeCount++;
+          } else if (filterID === DATES_ID) {
+            this._dateCount++;
           }
         }
       } else {
@@ -1465,7 +1583,7 @@ export class FilterSystem extends AbstractSystem {
   protected _cached(entity: OsmEntity): EntityCache {
     let cached = this._cache.get(entity);
     if (!cached) {
-      cached = { parents: null, matches: null, hidden: null, hiddenVersion: -1, heights: null };
+      cached = { parents: null, matches: null, hidden: null, hiddenVersion: -1, ranges: null };
       this._cache.set(entity, cached);
     }
     return cached;
@@ -1634,7 +1752,7 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * Called whenever the enabled/disabled filters change, or the ranges of levels and layers.
+   * Called whenever the enabled/disabled filters change, or the ranges of levels and layers, or of dates.
    * Used to push changes in state to the settings, then trigger a redraw, and emit a 'filterchange' event.
    * The filters aren't written to the url: a link's `disable_features` stays there only until the
    * filters no longer match it, and then it's dropped (see `API.md`).
@@ -1659,9 +1777,10 @@ export class FilterSystem extends AbstractSystem {
       }
     }
 
-    this._activeRanges = new Map<RangeID, FilterRange>();
-    for (const rangeID of this.rangeIDs) {
-      const range = this.getRange(rangeID);
+    this._activeRanges = new Map<ActiveRangeID, FilterRange>();
+    const ranges: [ActiveRangeID, FilterRange][] = this.rangeIDs.map(rangeID => [rangeID, this.getRange(rangeID)]);
+    ranges.push(['date', this._readDates(this._dateRange)]);
+    for (const [rangeID, range] of ranges) {
       if (range.min !== null || range.max !== null) {
         this._activeRanges.set(rangeID, range);
       }

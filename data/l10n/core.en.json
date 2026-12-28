@@ -1278,17 +1278,25 @@
           "level": "Level",
           "layer": "Layer"
         },
-        "min": "Min",
-        "max": "Max",
-        "any": "any",
         "up": "Go up",
         "down": "Go down",
-        "show_all": "Show all",
         "status": {
           "height": "Level {range}",
           "level": "Level {range}",
           "layer": "Layer {range}"
         }
+      },
+      "dates": {
+        "title": "Dates",
+        "name": "Date",
+        "tooltip": "A year or a date, like \"1939\", \"1939-09-01\" or \"480 BC\". Features without dates are always shown.",
+        "status": "Date {range}"
+      },
+      "range": {
+        "min": "Min",
+        "max": "Max",
+        "any": "any",
+        "show_all": "Show all"
       },
       "editor": {
         "add": "Add a new filter",

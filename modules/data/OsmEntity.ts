@@ -1,6 +1,7 @@
 import { AbstractData, AbstractDataProps } from './AbstractData.ts';
 import { Geometry } from '../lib/Geometry.ts';
 import { utilArrayUnion } from '../util/array.ts';
+import { utilDateRange } from '../util/date.ts';
 import { utilNumberRanges, utilUnicodeCharsTruncated } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
@@ -591,6 +592,23 @@ export class OsmEntity extends AbstractData<OsmEntityProps> {
     if (levels) return levels;
     if (floors) return [floors];
     return this.layerRanges();
+  }
+
+  /**
+   * Returns when this Entity may have existed, given its `start_date` and `end_date` tags. Without one of them
+   * (or if it can't be read), that side is open: it was always there, or it's still there.
+   * The `start_date:edtf` and `end_date:edtf` tags of OpenHistoricalMap are for when there's no plain date.
+   * If a date is approximate, this is the longest time that it can mean.
+   * @return The first and last day (see `utilDateRange`), or `null` if its tags don't say either
+   */
+  public dateRange(): NumberRange | null {
+    const tags = this.tags;
+    const start = utilDateRange(tags.start_date) ?? utilDateRange(tags['start_date:edtf']);
+    const end = utilDateRange(tags.end_date) ?? utilDateRange(tags['end_date:edtf']);
+    if (!start && !end) return null;
+
+    const first = start?.[0] ?? -Infinity;
+    return [first, Math.max(first, end?.[1] ?? Infinity)];
   }
 
   /**

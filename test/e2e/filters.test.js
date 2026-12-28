@@ -332,8 +332,55 @@ test('a range of levels hides what is on the others, and a new point starts on t
   const tags = await page.evaluate(() => rapidContext.systems.editor.staging.graph.entity(rapidContext.selectedIDs()[0]).tags);
   expect(tags).toEqual({ level: '2' });
 
-  await page.getByRole('link', { name: 'Show all' }).click();
+  await page.locator('.section-layer-filters').getByRole('link', { name: 'Show all' }).click();
   await expect.poll(shownRoads).toBe(roads);
+  await waitForIdle(page);
+  expect(consoleErrors).toEqual([]);
+});
+
+
+test('a range of dates hides what did not exist then', async ({ page, consoleErrors }) => {
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+  await waitForIdle(page);
+  const before = await shownBuildings(page);
+  expect(before).toBeGreaterThan(2);
+
+  // Give two buildings dates: these are edits, and edited features are hidden like any other
+  await page.evaluate(() => {
+    const { editor, gfx } = rapidContext.systems;
+    const graph = editor.staging.graph;
+    const ids = [...gfx.scene.layers.get('osm').features.values()]
+      .filter(feature => feature.visible && graph.hasEntity(feature.data?.id)?.tags.building)
+      .map(feature => feature.data.id);
+    const [a, b] = [...new Set(ids)].map(id => graph.entity(id));
+    editor.perform(
+      Rapid.actionChangeTags(a.id, { ...a.tags, start_date: '1850', end_date: '1920s' }),
+      Rapid.actionChangeTags(b.id, { ...b.tags, start_date: '~1970' })
+    );
+    editor.commit({ annotation: 'dates', selectedIDs: [] });
+  });
+  await waitForIdle(page);
+
+  await openFilters(page);
+  await page.locator('.section-filters .hide-toggle').click();
+  await page.locator('.section-layer-filters .hide-toggle').click();
+  const hiddenIn = async (min, max) => {
+    await page.getByLabel('Date: Min').fill(min);
+    await page.getByLabel('Date: Min').press('Enter');
+    await page.getByLabel('Date: Max').fill(max);
+    await page.getByLabel('Date: Max').press('Enter');
+    await waitForIdle(page);
+    return page.evaluate(() => rapidContext.systems.filters.dateCount);
+  };
+  expect(await hiddenIn('1939', '1945-05')).toBe(2);
+  await expect.poll(() => shownBuildings(page)).toBe(before - 2);
+  await expect(page.locator('.filter-info .range')).toHaveText('Date 1939 – 1945-05');
+  expect(await hiddenIn('1925', '1925')).toBe(1);
+
+  await page.locator('.section-date-filters').getByRole('link', { name: 'Show all' }).click();
+  await expect(page.getByLabel('Date: Min')).toHaveValue('');
+  await expect.poll(() => shownBuildings(page)).toBe(before);
   await waitForIdle(page);
   expect(consoleErrors).toEqual([]);
 });
