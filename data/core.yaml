@@ -1009,7 +1009,7 @@ en:
   filters:
     title: Filters
     description: Show or hide map features
-    active: "Some features are filtered:"
+    active: "Some features are hidden:"
     features:    # heading of the list of filters
       title: Features
     levels:    # shows only some levels (floors) and layers
