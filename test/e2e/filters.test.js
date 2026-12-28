@@ -231,3 +231,66 @@ test('a filter that comes with Rapid can be changed and deleted, and "Restore de
   await waitForIdle(page);
   expect(consoleErrors).toEqual([]);
 });
+
+
+test('changing a filter shows and hides features and the pins on areas, and doesn\'t style anything again', async ({ page, consoleErrors }) => {
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+  await waitForIdle(page);
+
+  // What's shown, and the label of each pin that's drawn on an area
+  const shown = () => page.evaluate(() => {
+    const features = [...rapidContext.systems.gfx.scene.layers.get('osm').features.values()].filter(feature => feature.visible);
+    const pins = features.filter(feature => feature.id.includes('-poi-'));
+    return {
+      featureIDs: features.map(feature => feature.id).sort(),
+      pins: Object.fromEntries(pins.map(feature => [feature.data.id, feature.label]))
+    };
+  });
+  const numPins = async () => Object.keys((await shown()).pins).length;
+
+  const before = await shown();
+  const [firstID, secondID] = Object.keys(before.pins).filter(id => before.pins[id]).sort();
+  expect(secondID).toBeTruthy();
+
+  await page.evaluate(() => {
+    const styles = rapidContext.systems.styles;
+    const styleMatch = styles.styleMatch;
+    globalThis.numStyled = 0;
+    styles.styleMatch = function(...args) {
+      globalThis.numStyled++;
+      return styleMatch.apply(this, args);
+    };
+  });
+
+  // Points off hides the pins with the points, and on shows them again
+  await page.evaluate(() => rapidContext.systems.filters.disable('points'));
+  await expect.poll(numPins).toBe(0);
+  await waitForIdle(page);
+  await page.evaluate(() => rapidContext.systems.filters.enable('points'));
+  await expect.poll(shown).toEqual(before);
+  await page.evaluate(() => rapidContext.systems.filters.disable('buildings'));
+  await expect.poll(() => shownBuildings(page)).toBe(0);
+  await page.evaluate(() => rapidContext.systems.filters.enable('buildings'));
+  await expect.poll(shown).toEqual(before);
+  await waitForIdle(page);
+  expect(await page.evaluate(() => globalThis.numStyled)).toBe(0);
+
+  // Areas that change while the pins are hidden have the right ones after: a new name, or none
+  await page.evaluate(() => rapidContext.systems.filters.disable('points'));
+  await expect.poll(numPins).toBe(0);
+  await page.evaluate(([firstID, secondID]) => {
+    const editor = rapidContext.systems.editor;
+    const tags = editor.staging.graph.entity(firstID).tags;
+    editor.perform(Rapid.actionChangeTags(firstID, { ...tags, name: 'Another name' }));
+    editor.perform(Rapid.actionChangeTags(secondID, { building: 'yes' }));
+    editor.commit({ annotation: 'test', selectedIDs: [] });
+  }, [firstID, secondID]);
+  await waitForIdle(page);
+  expect(await numPins()).toBe(0);
+  await page.evaluate(() => rapidContext.systems.filters.enable('points'));
+  const { [secondID]: _, ...others } = before.pins;
+  await expect.poll(async () => (await shown()).pins).toEqual({ ...others, [firstID]: 'Another name' });
+  await waitForIdle(page);
+  expect(consoleErrors).toEqual([]);
+});

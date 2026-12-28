@@ -72,8 +72,9 @@ Only OSM data is filtered. Rapid datasets, custom data and the other layers don'
 | `UiSectionMapFilters` | `toggle()`, `enableAll()`, `disableAll()`, `isEnabled()` | The checkboxes |
 | `UiSectionMapFilters` | `saveFilterAsync()`, `deleteFilterAsync()`, `restoreDefaultsAsync()`, and `canMatch()` for the features to test one on | Changing the filters |
 
-A change to the hidden filters emits `filterchange` and requests a redraw. `MapSystem` marks the
-OSM layer dirty on that event.
+A change to the hidden filters emits `filterchange` and requests a redraw of the OSM layer. Its pass
+shows and hides features, and leaves the ones that stay as they were drawn: nothing is marked dirty.
+The virtual pins on areas go by the Points filter, and the pass decides on them each time too.
 
 ## 3. What it remembers
 
@@ -491,12 +492,26 @@ In ms, before and after:
   entities that are already matched is the same (6 to 14 ms, both builds).
 - **A filter of the user's own costs 1 to 4 ms for everything in view, once.**
 - **Saving a formula matches everything in the view again,** which adds 30 to 65 ms to what any change to the filters
-  costs. Matching again only for the filter that changed would save most of that, but it's the small part:
-- **Any change to the filters, even a checkbox, holds up a frame for 210 to 355 ms,** in both builds. It's not the
-  matching: `MapSystem` marks the whole OSM layer dirty on `filterchange`, so everything in view is
-  made again. At Seattle z16, without that, the longest frame went from 343 ms to 79 (a plain redraw is 79), and the same
-  features were shown with Power off and on. What does need it is whatever is drawn by the
-  filters besides being shown or hidden, like the virtual pins on areas (they go by Points).
+  costs.
+- **Any change to the filters, even a checkbox, held up a frame for 210 to 355 ms,** in both builds. It wasn't the
+  matching: `MapSystem` marked the whole OSM layer dirty on `filterchange`, so everything in view was
+  styled and drawn again. Fixed Dec 28, below.
+
+The longest frame after a change, in ms, before and after that fix (Dec 28, same setup, median of 5 or 8):
+
+| | Boston, z16.5 | Seattle, z16 | Midtown Manhattan, z16.5 |
+|---|---|---|---|
+| Power | 236, 75 | 362, 88 | 348, 94 |
+| Points | 219, 81 | 339, 89 | 194, 83 |
+| Buildings | 219, 77 | 346, 84 | 175, 81 |
+| Saving a formula | 249, 103 | 377, 119 | 207, 127 |
+| (A redraw with nothing changed) | 78, 77 | 92, 91 | 87, 81 |
+
+- **A checkbox now costs what a redraw does,** and the map is done after 85 to 135 ms, where it took 330 to 700.
+- **What's drawn is the same** as after marking everything dirty: 21 changes in a row at Seattle z16 and at z18.5,
+  comparing every feature (style, label, place), and the pixels without labels after 13 of them. Labels
+  keep the places they have where they can, so a few differ from placing all of them again.
+- What's left is the pass itself. Matching again only for the filter that changed would save about 30 ms after a save.
 
 ### The gate
 

@@ -1590,7 +1590,8 @@ export class PixiLayerOsm extends AbstractPixiLayer {
           // For POIs mapped as polygons, we can create a virtual point feature at the pole of inaccessability.
           // Try to show a virtual pin if there is a label or if the preset is interesting enough..
           // Store the details about this in the feature's properties object.
-          if (showPoints && (label || isInterestingPreset(preset))) {
+          // (Whether pins are shown now is asked below: changing a filter doesn't restyle anything.)
+          if (label || isInterestingPreset(preset)) {
             props.poiFeatureID = `${this.layerID}-${entityID}-poi-${i}`;
             props.poiPreset = preset;
           } else {
@@ -1614,7 +1615,7 @@ export class PixiLayerOsm extends AbstractPixiLayer {
         this.retainFeature(feature, frame);
 
         // Same as above, but for the virtual POI, if any
-        if (props.poiFeatureID) {
+        if (showPoints && props.poiFeatureID) {
           const poiFeatureID = props.poiFeatureID as FeatureID;
           const poiPreset = props.poiPreset as Preset | null;
 

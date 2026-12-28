@@ -516,7 +516,7 @@ export class AbstractPixiFeature {
    * Whether the layer should work out the Feature's style and label again from its data.
    * That's so for a new Feature, and after anything that may have changed what the Feature is:
    * its data was bound again, or it was marked dirty (`dirty = true`, as the layer and the scene
-   * do when the data, the styles, the language or the filters change). Assigning a `style` clears it.
+   * do when the data, the styles or the language change). Assigning a `style` clears it.
    *
    * A change of zoom or rotation doesn't set it (see `dirtyTransform`), and neither does a class
    * (hover, select): the Feature is drawn again with the style it has. Matching a style to tags
