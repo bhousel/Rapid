@@ -75,20 +75,12 @@ const server = Bun.serve({
     // see: http://goo.gle/devtools-automatic-workspace-folders
     if (url.pathname === '/.well-known/appspecific/com.chrome.devtools.json') {
       const contentType = 'application/json;charset=utf-8';
-      const root = process.cwd();
-      const json = {
-        workspace: {
-          root: root,
-          uuid: Bun.randomUUIDv7()
-        }
-      };
-
       console.log(styleText('yellowBright', `${req.method}:  ${url.pathname}`));
       console.log(
         styleText('greenBright', `200:  Generating workspace JSON`) +
         styleText('green', `  ${contentType}`)
       );
-      return new Response(JSON.stringify(json), { status: 200, headers: { 'content-type': contentType, ...CORS }});
+      return Response.json({});  // an empty response here is fine, as we don't intend to use this feature of Chrome DevTools.
     }
 
     const path = url.pathname.split('/');
