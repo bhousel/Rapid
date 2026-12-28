@@ -1,7 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { AbstractPixiLayer } from './AbstractPixiLayer.ts';
 import { PixiFeatureLine } from './PixiFeatureLine.ts';
-import { PixiFeaturePoint } from './PixiFeaturePoint.ts';
+import { PixiFeaturePoint, POINT_MINZOOM } from './PixiFeaturePoint.ts';
 import { PixiFeaturePolygon } from './PixiFeaturePolygon.ts';
 import { AbstractData, GeoJSONData, OsmEntity, OsmNode, OsmWay } from '../data/index.ts';
 import { GeometryPart } from '../lib/GeometryPart.ts';
@@ -21,7 +21,7 @@ import type { OsmTags } from '../data/types.ts';
 import type { VectorTileService } from '../services/VectorTileService.ts';
 
 
-/** Minimum zoom level where Rapid data is rendered */
+/** Minimum zoom level where Rapid data is rendered (but a small dataset is at any zoom, see `RapidDataset.isSmall`) */
 const MINZOOM = 12;
 
 /**
@@ -319,7 +319,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
     const conflation = this.context.systems.conflation;   // optional
     const rapid = this.context.systems.rapid!;
     const viewZoom = viewport.transform.zoom;
-    if (!this.enabled || viewZoom < MINZOOM) return;
+    if (!this.enabled) return;
 
 // shader experiment
 //const offset = this.gfx.pixi.stage.position;
@@ -329,7 +329,9 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
     const datasets = [...rapid.datasets.values()]
       .filter(ds => rapid.enabledDatasetIDs.has(ds.id))   // (on the menu, and checked)
-      .filter(ds => !ds.serviceID || viewZoom >= SERVICE_MINZOOM);
+      .filter(ds => ds.isSmall || viewZoom >= (ds.serviceID ? SERVICE_MINZOOM : MINZOOM));
+    if (!datasets.length && viewZoom < MINZOOM) return;
+
     const view = viewport.visibleExtent();
     for (const ds of datasets) {
       this._loadTiles(ds, viewZoom, view);
@@ -789,6 +791,8 @@ export class PixiLayerRapid extends AbstractPixiLayer {
       label: { color: colorNum }
     };
 
+    const minZoom = dataset.isSmall ? 0 : POINT_MINZOOM;   // (few enough to show, however far out)
+
     for (const d of data.points) {
       const featureID = `${this.layerID}-${dataset.id}-${d.id}`;
       let feature = this.features.get(featureID) as PixiFeaturePoint | undefined;
@@ -800,6 +804,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
         feature = new PixiFeaturePoint(this, featureID);
         feature.labelAvoid = true;   // labels keep clear of it
       }
+      feature.minZoom = minZoom;
 
       if (feature.data !== d || feature.geometry !== part) {   // changed data is a new object
         feature.geometry = part;

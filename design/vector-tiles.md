@@ -376,7 +376,8 @@ entities" in `knowledge/backlog/conflation.md`, where MapWithAI's roads have the
   28 building tiles in Seattle, 11 of them on screen. Keep the margin: it's what makes the features
   on screen complete (step 4). In Seattle at 16.6, with it, every building in view was complete.
 - **How far out loaded data is shown** (Dec 28). The Rapid layer draws a service's datasets from map
-  zoom 14, and those that Rapid loads itself, which load whole, from 12. Until then only Overture's
+  zoom 14, and those that Rapid loads itself, which load whole, from 12 (or from any zoom, if they're
+  small: `rapid-system.md`). Until then only Overture's
   buildings and roads had the limit of 14, and the rest showed what was loaded at 15 and above, in
   patches. Overture's buildings and roads without the limit, just under each zoom, after loading at 15:
 

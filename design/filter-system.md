@@ -187,7 +187,8 @@ Beyond the gaps in section 3:
   places in `design/graphics-system.md` (Užice, Staten Island, Golmud) are worst cases on purpose,
   and a view with 60,000 features in it is unusable however fast it's drawn.
 - **Level-of-detail rules already exist, scattered through the renderer:** nothing below zoom 12
-  (`MINZOOM` in three layers), vertices and line markers from effective zoom 16 (`PixiLayerOsm`,
+  (`MINZOOM` in most layers), a Rapid dataset from a service from 14 (`PixiLayerRapid`), points from
+  effective zoom 16 (`PixiFeaturePoint.minZoom`, which a layer can set), vertices and line markers from effective zoom 16 (`PixiLayerOsm`,
   `PixiFeatureLine`), no vertices or midpoints for a selected feature smaller than 25 px, no label
   along a line smaller than 40 px or around an area smaller than 600 px (`PixiLayerLabels`), a
   virtual pin on an area only when its preset is "interesting enough". Each is a constant in the
@@ -210,7 +211,25 @@ be drawn. But if they're left out silently, the next mapper adds the trees again
 classifies features by importance also has to say, on the map or beside it, that there's more
 detail here than is shown, and what kind. This system should own that.
 
-Nothing here is designed. Questions to answer first:
+### Who would do what (discussed Dec 28 2026, not designed further)
+
+A zoom limit stands in for how much there is to draw. A brand's gas stations are too far apart to find
+at zoom 16, and every building of a city is too much at 13. The idea (Bryan): the scene knows how
+cluttered it is, that sets a threshold, and what's less important than the threshold isn't drawn.
+- **Importance is a number: the lowest zoom at which a feature is shown.** `PixiFeaturePoint.minZoom`
+  is that number for points, and today a layer sets it: 0 for the points of a small Rapid dataset
+  (`RapidDataset.isSmall`), 16 for the rest. Something smarter can work it out later.
+- **`SchemaSystem` ranks.** It depends mostly on a feature's tags, so it can be a ruleset, worked out
+  once for each entity.
+- **`PixiScene` measures** how much is in view, and only reports it.
+- **`FilterSystem` picks the threshold, and tells the user.** It already counts what's hidden. It
+  would have to cover Rapid datasets and custom data too.
+- **Layers skip what's left out; features don't hide themselves.** Once a feature can decide not to
+  draw, it has already been made, which is much of the cost. (Every point below zoom 16 is made and hidden today.)
+- **The threshold changes with the zoom, not while the map pans,** or features would come and go between
+  a dense place and a sparse one.
+
+Questions to answer first:
 
 - **What ranks a feature?** Its tags (through rulesets, as today), its size on screen, its
   preset, how much else is near it, or a mix. Buildings in a dense city and solar panels in a
@@ -222,10 +241,11 @@ Nothing here is designed. Questions to answer first:
   layer. The rules in section 5 would move to wherever that is.
 - **Pop-in.** A zoom change restyles everything in the cull box already. Features appearing with
   the zoom add to that frame; the frame stats (`RenderFrame`) can say how much.
-- **A budget, or thresholds?** Fixed zoom thresholds are predictable. A budget (so many features
+- **A budget, or thresholds?** (See also above, Dec 28.) Fixed zoom thresholds are predictable. A budget (so many features
   per map tile, the most important first) adapts to the place, and changes what's drawn as the
   user pans.
-- **Other data.** Rapid datasets and custom data aren't filtered at all today.
+- **Other data.** Rapid datasets and custom data aren't filtered at all today. A small dataset is
+  shown at any zoom, and a big one from a fixed zoom (`rapid-system.md`).
 - **Vertices** are 78% of the entities in Staten Island's cull box, and about 1 in 20 of them is
   drawn (about 3,500 of 65,695). Whatever the design, they should be reached through the ways that
   are drawn, not gathered and tested one by one.

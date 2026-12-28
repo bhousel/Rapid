@@ -37,6 +37,19 @@ The user can add layers of any public ArcGIS server (Dec 22: "The user's own Arc
 - **Another OSM-like API** (`serviceID: 'osm'`), to conflate it against the main OSM API, or an
   OpenStreetMap ↔ OpenHistoricalMap bridge.
 
+## Sparse data, seen from far out: what's left (Dec 28 2026)
+A small dataset that Rapid loads itself shows at any zoom now (`design/rapid-system.md`, "A small dataset
+shows at any zoom"). Left:
+- **A sparse layer of a service** (Esri) has the same problem, but its data loads by tile from zoom 15.
+  An Esri server can say how many features a layer has: a small one could be loaded whole.
+- **Small areas and short lines** can't be seen from far out, at a fraction of a pixel. A dot could stand in
+  for each.
+- **A few bad coordinates make a dataset look worldwide.** 8 of the 16,624 Chevron stations have a
+  longitude or latitude of 0, so the extent passes 100°×100° and the Rapid menu doesn't offer its link
+  that goes to the data. Leave outliers out of the extent, or have Clean point them out.
+- **Accepting from far out** adds a feature where OSM's data isn't loaded, so nobody can see whether it's
+  mapped already. "Add This Feature" could zoom in first.
+
 ## Fotoshi's places as a dataset (an idea, not scheduled)
 Fotoshi (PR #16) is closer to a places dataset with photos as evidence than to a photo layer. Its
 places could be offered in the catalog and reviewed with accept and ignore, like other data:

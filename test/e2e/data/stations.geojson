@@ -1,0 +1,8 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    { "type": "Feature", "properties": { "id": 1, "amenity": "fuel", "name": "Three Rivers" }, "geometry": { "type": "Point", "coordinates": [-85.632, 41.949] } },
+    { "type": "Feature", "properties": { "id": 2, "amenity": "fuel", "name": "Columbus" }, "geometry": { "type": "Point", "coordinates": [-82.999, 39.961] } },
+    { "type": "Feature", "properties": { "id": 3, "amenity": "fuel", "name": "Madison" }, "geometry": { "type": "Point", "coordinates": [-89.401, 43.073] } }
+  ]
+}

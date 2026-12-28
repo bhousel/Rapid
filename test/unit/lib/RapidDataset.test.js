@@ -524,28 +524,52 @@ describe('RapidDataset', () => {
       }
     });
 
-    it('keeps the extent it learns with a custom dataset\'s saved definition', async () => {
+    it('keeps the extent and the feature count it learns with a custom dataset\'s saved definition', async () => {
       const rapid = context.systems.rapid;
       const saved = [];
       const save = rapid.saveDatasetSettings;
-      rapid.saveDatasetSettings = ds => { saved.push(ds.toJSON().extent); return Promise.resolve(); };
+      rapid.saveDatasetSettings = ds => { const json = ds.toJSON(); saved.push([json.extent, json.featureCount]); return Promise.resolve(); };
       try {
         const ds = makeDataset('mine', { custom: true });
         rapid.catalog.set(ds.id, ds);
         ds.loadIfInView(lansdale);
         await settle(ds);
-        assert.deepEqual(saved, [[[-75.28, 40.24], [-75.27, 40.25]]]);
+        assert.deepEqual(saved, [[[[-75.28, 40.24], [-75.27, 40.25]], 2]]);
 
-        await ds.setupCustomDatasetAsync();   // the same extent again: nothing to save
+        await ds.setupCustomDatasetAsync();   // the same again: nothing to save
         assert.lengthOf(saved, 1);
 
         const again = Rapid.RapidDataset.fromJSON(context, ds.toJSON());
         assert.isOk(again.extent.equals(ds.extent));
+        assert.strictEqual(again.featureCount, 2);
+
+        // One that was saved before datasets had a count saves it with the next load
+        delete ds.featureCount;
+        ds._savedCount = undefined;
+        await ds.setupCustomDatasetAsync();
+        assert.lengthOf(saved, 2);
       } finally {
         rapid.saveDatasetSettings = save;
         rapid.catalog.delete('mine');
         delete context.systems.database;
       }
+    });
+
+    it('is small if it\'s known to have few features, and Rapid loads it whole', async () => {
+      try {
+        const ds = makeDataset('few');
+        assert.isFalse(ds.isSmall, 'not known until it loads');
+        ds.loadIfInView(lansdale);
+        await settle(ds);
+        assert.strictEqual(ds.featureCount, 2);
+        assert.isTrue(ds.isSmall);
+      } finally {
+        delete context.systems.database;
+      }
+      const make = props => new Rapid.RapidDataset(context, { id: 'x', sourceUrl: 'https://example.com/x.geojson', ...props });
+      assert.isTrue(make({ featureCount: 20000 }).isSmall);
+      assert.isFalse(make({ featureCount: 20001 }).isSmall);
+      assert.isFalse(make({ featureCount: 5, serviceID: 'esri' }).isSmall, 'only what was in view is loaded');
     });
 
     it('leaves a service\'s dataset to the service', () => {

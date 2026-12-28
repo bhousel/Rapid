@@ -15,6 +15,9 @@ import type { Viewport } from '../geo/Viewport.ts';
 // How many points make the circle of a halo
 const HALO_CIRCLE_POINTS = 20;
 
+/** The zoom below which a point isn't drawn, unless its layer says otherwise (see `minZoom`) */
+export const POINT_MINZOOM = 16;
+
 // The markers that are pins: anchored at their tip, with the icon up in their head
 const PINS = ['pin', 'boldPin', 'osmose'];
 
@@ -138,6 +141,8 @@ export class PixiFeaturePoint extends AbstractPixiFeature {
   /** Narrows the inherited `PixiFeatureProps` props to `PixiFeaturePointProps` */
   public declare props: PixiFeaturePointProps;
 
+  /** The zoom below which the point isn't drawn (see `minZoom`) */
+  protected _minZoom: number;
   /** The batch that the layer gave this feature to draw in (see `batch`) */
   protected _batch: PointBatchMesh | null;
   /** The point in a batch, if a batch draws it */
@@ -169,6 +174,7 @@ export class PixiFeaturePoint extends AbstractPixiFeature {
   public constructor(layer: AbstractPixiLayer, featureID: FeatureID) {
     super(layer, featureID);
 
+    this._minZoom = POINT_MINZOOM;
     this._viewfieldCount = 0;         // to watch for change in # of viewfield sprites
     this._viewfieldName = null;       // to watch for change in viewfield texture
     this._screenScale = 1;
@@ -201,6 +207,26 @@ export class PixiFeaturePoint extends AbstractPixiFeature {
     this.batch = null;
 
     super.destroy();
+  }
+
+
+  /**
+   * The zoom below which the point isn't drawn (an effective zoom, see `MapSystem.effectiveZoom`).
+   * It's the layer that knows how much there is to draw, so the layer sets it, before `update()`:
+   * a layer whose points are few can show them further out.
+   * @return The zoom
+   */
+  public get minZoom(): number {
+    return this._minZoom;
+  }
+  /**
+   * @param val - The zoom below which the point isn't drawn from the next `update()`
+   */
+  public set minZoom(val: number) {
+    if (val === this._minZoom) return;
+    this._minZoom = val;
+    this._styleDirty = true;
+    this._transformOnly = false;
   }
 
 
@@ -513,9 +539,9 @@ export class PixiFeaturePoint extends AbstractPixiFeature {
       return;
     }
 
-    // Below zoom 16 points aren't drawn. Up to 17, and in wireframe mode, they're drawn
-    // smaller, pins as circles, without viewfields.
-    const lod = (styleZoom < 16) ? 0 : (styleZoom < 17 || isWireframe) ? 1 : 2;
+    // Below `minZoom` (16, unless the layer set it) points aren't drawn. Up to 17, and in wireframe
+    // mode, they're drawn smaller, pins as circles, without viewfields.
+    const lod = (styleZoom < this._minZoom) ? 0 : (styleZoom < 17 || isWireframe) ? 1 : 2;
     const screenScale = (lod === 2) ? 1.0 : 0.8;
     const hasViewfields = (style.viewfield?.angles?.length ?? 0) > 0;
     const batch = (this._batch && !this._batch.destroyed) ? this._batch : null;

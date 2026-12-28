@@ -67,6 +67,10 @@ said otherwise. Biggest or most wanted first.
   `design/filter-system.md` section 4: remember a vertex's answer in the filter, build `entity.key` once.
 - **A filter that decides the level of detail** (`design/filter-system.md` section 6; Bryan, Nov 19):
   leave details out at low zooms instead of broad categories that are in or out. Its own project.
+  Who would do what (importance, the threshold, telling the user) was discussed on Dec 28, and is in
+  that section.
+- **Custom map data's points show only from zoom 16**, though its lines and areas show at any zoom.
+  `PixiLayerCustomData` could set `minZoom`, as `PixiLayerRapid` does for a small dataset (Dec 28).
 - **Following the cull box** is 12 to 24 ms of a zoom frame and 5 to 19 of a pan's, mostly the spatial
   index's answer for the strip the box moved over, every vertex included.
 - **The first pass and the first DRAW after a load** (section 8): `FilterSystem` matches every entity
