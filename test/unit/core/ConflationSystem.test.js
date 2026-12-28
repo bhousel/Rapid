@@ -2772,19 +2772,6 @@ describe('ConflationSystem', () => {
       assert.isUndefined(conflation.getResult(ds, feature('c', line, { name: 'Vista Dr' })).noRule);
     });
 
-    it('sourceTester says which parts of a formula a source passes, before there\'s a candidate', () => {
-      const test = conflation.sourceTester('has(tags.highway) && source.kind == "road" && same(tags.name, candidate.name) && candidate.foot != "no"');
-      const holds = (tags, fields) => {
-        const result = test({ tags: tags, fields: fields });
-        return [result.applies, ...result.parts.map(part => part.holds)];
-      };
-      assert.deepEqual(holds({ highway: 'service', name: 'A' }, { kind: 'road' }), [true, true, true, null, null]);
-      assert.deepEqual(holds({ name: 'A' }, { kind: 'road' }), [false, false, true, null, null]);
-      assert.deepEqual(holds({ highway: 'service' }, {}), [false, true, false, false, null]);
-      assert.deepEqual(conflation.sourceTester('')({ tags: {}, fields: {} }), { applies: true, parts: [] });
-      assert.isNull(conflation.sourceTester('has('));
-    });
-
     it('previewFeature compares a feature with other rules and tags, and keeps nothing', () => {
       enable([]);
       osmWay(1, [[0, 0], [60, 0]], SIDEWALK);

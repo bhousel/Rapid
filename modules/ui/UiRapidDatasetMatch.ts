@@ -1,5 +1,6 @@
 import { matchRulesFor } from '../core/ConflationSystem.ts';
 import { Expression, NO_LISTS, NO_TABLES } from '../lib/Expression.ts';
+import { MatchFormula } from '../lib/MatchFormula.ts';
 import { rapidRenderNames, rapidRenderTags } from './rapid_names.ts';
 import { rapidRenderRulePart } from './UiRapidFormulaEditor.ts';
 import { select } from 'd3-selection';
@@ -9,12 +10,13 @@ import { UiRapidRulesTable } from './UiRapidRulesTable.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 import { utilNoAuto } from '../util/index.ts';
 
-import type { ConflationGeometry, ConflationResult, ConflationRule, RuleSourceTest } from '../core/ConflationSystem.ts';
+import type { ConflationGeometry, ConflationResult, ConflationRule } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
 import type { ExpressionEnvironment } from '../lib/Expression.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
+import type { MatchSourceTest } from '../lib/MatchFormula.ts';
 import type { RapidDataDictionary } from '../lib/RapidDataDictionary.ts';
 import type { RapidName, RapidTagRow } from './rapid_names.ts';
 import type { RuleRow } from './UiRapidRulesTable.ts';
@@ -59,7 +61,7 @@ interface PreviewRule {
   /** Why it can't be tested, localized: its formula can't be read, or it's for another geometry */
   note: string | null;
   /** The parts of its condition, and whether each holds */
-  parts: RuleSourceTest['parts'];
+  parts: MatchSourceTest['parts'];
 }
 
 /** Something on the map that the feature shown matches, for the preview */
@@ -440,18 +442,15 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
    * @return How many of the features there are, or `null` if it can't be counted (the rule isn't valid)
    */
   protected _appliesTo(row: MatchRow): number | null {
-    const context = this.context;
-    const conflation = context.systems.conflation;   // optional
-
     const { features, applies } = this._samples();
     const key = `${row.source.trim()} ${row.formula}`;
     let count = applies.get(key);
     if (count === undefined) {
-      const test = conflation?.sourceTester(row.formula);
-      if (!test || row.invalid?.has('source')) return null;
+      const formula = new MatchFormula(row.formula, this._environment());
+      if (formula.error || row.invalid?.has('source')) return null;
       count = features.reduce((n, datum) => {
         if (this._geometryOf(datum) !== row.source.trim()) return n;
-        return n + (test({ fields: datum.properties, tags: this._tagsOf(datum) }).applies ? 1 : 0);
+        return n + (formula.meetsSource({ source: datum.properties, tags: this._tagsOf(datum) }) ? 1 : 0);
       }, 0);
       applies.set(key, count);
     }
@@ -716,10 +715,10 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
    */
   protected _previewRules(sample: GeoJSONData): PreviewRule[] {
     const context = this.context;
-    const conflation = context.systems.conflation;   // optional
     const l10n = context.systems.l10n!;
 
     const prefix = 'rapid_dataset_settings.match.preview';  // prefix for text strings
+    const environment = this._environment();
     const geometry = this._geometryOf(sample);
 
     return this.RulesTable.rows.map((row, order) => {
@@ -731,8 +730,8 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       if (expected !== geometry) {
         return { ...rule, note: l10n.t(`${prefix}.geometry`, { expected: expected, actual: geometry ?? '?' }) };
       }
-      const tested = conflation?.sourceTester(row.formula)?.({ fields: sample.properties, tags: this._tagsOf(sample) });
-      return tested ? { ...rule, applies: tested.applies, parts: tested.parts } : rule;
+      const tested = new MatchFormula(row.formula, environment).testSource({ source: sample.properties, tags: this._tagsOf(sample) });
+      return { ...rule, applies: tested.applies, parts: tested.parts };
     });
   }
 
@@ -840,10 +839,9 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       allFeatures: this._loaded().filter(datum => this._geometryOf(datum) === source),
       sampleIndex: features.indexOf(samples[this._sampleIndex]),   // (the one shown here, if the rule is for its geometry)
       tagsOf: (feature: GeoJSONData) => this._tagsOf(feature),
-      parse: (text: string) => new Expression(text, environment),
+      environment: environment,
       test: conflation ? (formula, sample, candidateTags) => conflation.testRule(formula, { ...sample, geometry: source }, { tags: candidateTags, geometry: candidate }) : null,
-      tester: conflation ? (formula, candidateTags) => conflation.ruleTester(formula, source, { tags: candidateTags, geometry: candidate }) : null,
-      sourceTester: conflation ? (formula) => conflation.sourceTester(formula) : null
+      tester: conflation ? (formula, candidateTags) => conflation.ruleTester(formula, source, { tags: candidateTags, geometry: candidate }) : null
     });
   }
 

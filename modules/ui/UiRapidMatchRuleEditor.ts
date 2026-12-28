@@ -1,3 +1,5 @@
+import { Expression } from '../lib/Expression.ts';
+import { MatchFormula } from '../lib/MatchFormula.ts';
 import { tagsTokens, tagsToText, textToTags } from './UiRapidLookupTableEditor.ts';
 import { uiHighlight, uiHighlightScroll } from './highlight.ts';
 import { UiRapidFormulaEditor } from './UiRapidFormulaEditor.ts';
@@ -6,13 +8,12 @@ import { utilNoAuto } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
-import type { Expression, ExpressionTest } from '../lib/Expression.ts';
+import type { ExpressionEnvironment, ExpressionTest } from '../lib/Expression.ts';
 import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
 import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './UiRapidFormulaEditor.ts';
 import type { FormulaStep } from './UiRapidFormulaHelp.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { RapidName } from './rapid_names.ts';
-import type { RuleSourceTest } from '../core/ConflationSystem.ts';
 
 
 /** What the editor shows: the rule, and what to test it on */
@@ -25,8 +26,8 @@ export interface MatchRuleEditorOptions extends FormulaEditorOptions {
   sampleIndex: number;
   /** Returns a source feature's tags, after the data mapping */
   tagsOf: (feature: GeoJSONData) => Record<string, string>;
-  /** Parses a condition, as the rules are */
-  parse: (text: string) => Expression;
+  /** The environment that the rules' conditions are parsed in (see `ConflationSystem.environment`) */
+  environment: ExpressionEnvironment;
   /** Tests a formula on a source (its fields and tags) and a candidate's tags (see `ConflationSystem.testRule`), or `null` if it can't be tested here */
   test: ((formula: string, source: { fields: Record<string, unknown>, tags: Record<string, string> }, candidate: Record<string, string>) => ExpressionTest) | null;
   /**
@@ -34,8 +35,6 @@ export interface MatchRuleEditorOptions extends FormulaEditorOptions {
    * `ConflationSystem.ruleTester`), or `null` if it can't be tested here
    */
   tester: ((formula: string, candidate: Record<string, string>) => ((source: { fields: Record<string, unknown>, tags: Record<string, string> }) => boolean) | null) | null;
-  /** Returns what tests a formula on a source alone (see `ConflationSystem.sourceTester`), or `null` if it can't be tested here */
-  sourceTester: ((formula: string) => ((source: { fields: Record<string, unknown>, tags: Record<string, string> }) => RuleSourceTest) | null) | null;
 }
 
 
@@ -301,7 +300,7 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
    * @return The expression
    */
   protected _parse(value: string): Expression {
-    return this._options!.parse(value);
+    return new Expression(value, this._options!.environment);
   }
 
 
@@ -324,8 +323,7 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
     const sample = this._sample();
     if (!Object.keys(candidate).length) {
       if (!sample && !Object.keys(source).length) return { text: l10n.t(`${prefix}.nothing`), status: 'nothing' };
-      const tested = options.sourceTester?.(expr.text)?.({ fields: sample?.properties ?? {}, tags: source });
-      if (!tested) return null;
+      const tested = new MatchFormula(expr.text, options.environment).testSource({ source: sample?.properties ?? {}, tags: source });
       return {
         text: l10n.t(tested.applies ? `${prefix}.applies` : `${prefix}.not_applies`),
         status: tested.applies ? 'nothing' : 'fails',
@@ -360,9 +358,9 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
     if (!features.length || !candidate) return null;
 
     const hasCandidate = Object.keys(candidate).length > 0;
-    const testSource = hasCandidate ? null : options.sourceTester?.(expr.text);
+    const formula = new MatchFormula(expr.text, options.environment);
     const test = hasCandidate ? options.tester?.(expr.text, candidate)
-      : testSource && ((source: { fields: Record<string, unknown>, tags: Record<string, string> }) => testSource(source).applies);
+      : (source: { fields: Record<string, unknown>, tags: Record<string, string> }) => formula.meetsSource({ source: source.fields, tags: source.tags });
     if (!test) return null;
 
     // (Each feature's tags are worked out once, the first time they're asked for.)

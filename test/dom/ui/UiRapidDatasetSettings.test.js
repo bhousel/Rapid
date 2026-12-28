@@ -219,7 +219,9 @@ describe('UiRapidDatasetSettings', () => {
       });
 
       it('tests a rule\'s condition on a feature of the dataset\'s, and one on the map', () => {
-        const ds = dataset({ spatialID: 'test', dictionary: null });   // (the features' tags are as they are)
+        const FORMULA = 'tags.highway != "path" && same(tags.highway, candidate.highway)';
+        const conflation = { ...defaults(), rules: [{ ...defaults().rules[0], formula: FORMULA }] };
+        const ds = dataset({ spatialID: 'test', dictionary: null, conflation: conflation });   // (the features' tags are as they are)
         const line = (props) => ({ properties: props, geoms: { parts: [{ type: 'LineString' }] } });
         context.systems.spatial = { getAllItems: () => [line({ highway: 'footway' }), line({ highway: 'path' })] };
         const results = [];
@@ -230,7 +232,6 @@ describe('UiRapidDatasetSettings', () => {
             return { value: source.tags.highway === candidate.tags.highway, error: null, parts: [{ text: 'a', holds: true }, { text: 'b', holds: false }] };
           },
           ruleTester: (formula, geometry, candidate) => source => source.tags.highway === candidate.tags.highway,
-          sourceTester: () => source => ({ applies: source.tags.highway !== 'path', parts: [{ text: 'a', holds: source.tags.highway !== 'path' }, { text: 'b', holds: null }] }),
           previewFeature: () => undefined
         };
         try {
@@ -261,14 +262,14 @@ describe('UiRapidDatasetSettings', () => {
           const candidateTags = $modals.select('.match-candidate-tags').node();
           candidateTags.value = '"highway": "footway",\n"footway": "sidewalk"';
           candidateTags.dispatchEvent(new Event('input'));
-          assert.deepEqual(results.at(-1), [SAME_LINE, { fields: { highway: 'footway' }, tags: { highway: 'footway' }, geometry: 'line' }, { tags: { highway: 'footway', footway: 'sidewalk' }, geometry: 'line' }]);
+          assert.deepEqual(results.at(-1), [FORMULA, { fields: { highway: 'footway' }, tags: { highway: 'footway' }, geometry: 'line' }, { tags: { highway: 'footway', footway: 'sidewalk' }, geometry: 'line' }]);
           assert.isTrue($modals.select('.rule-result').classed('holds'));
           assert.deepEqual($modals.selectAll('.rule-part').nodes().map(node => node.className), ['rule-part holds', 'rule-part fails']);
 
           // At the bottom, how many of the dataset's features it holds for, with this candidate: 1 of 2
           assert.isFalse($modals.select('.rule-count').classed('hide'));
           assert.match($modals.select('.rule-count').text(), /formula\.count\.match/);
-          const counter = Match.RuleEditor._counter(Match.RuleEditor._parse(SAME_LINE));
+          const counter = Match.RuleEditor._counter(Match.RuleEditor._parse(FORMULA));
           assert.deepEqual([counter.kind, counter.total, counter.test(0), counter.test(1)], ['match', 2, 'hit', 'miss']);
 
           // A rule that fails for the two, or gives something other than true or false
@@ -335,7 +336,6 @@ describe('UiRapidDatasetSettings', () => {
         context.systems.spatial = { getAllItems: () => [line({ NAME: 'Vista Dr', KIND: 'road' }), line({ NAME: 'Elm St', KIND: 'road' })] };
         context.systems.conflation = {
           environment: Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], sameKind: () => true }),
-          sourceTester: () => source => ({ applies: !!source.tags.highway, parts: [{ text: 'has(tags.highway)', holds: !!source.tags.highway }, { text: 'has(candidate.highway)', holds: null }] }),
           previewFeature: (datum, tags) => {
             previews.push(tags);
             return { status: 'unmatched', partial: true, candidates: [], samples: [], runs: [{ status: 'matched', range: [0, 0.25] }, { status: 'unmatched', range: [0.25, 1] }] };

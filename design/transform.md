@@ -72,7 +72,7 @@ feature; `RapidDataDictionary` keeps its rows' expressions parsed, and applies t
 - **`Expression` answers a yes or no question itself**: `holds()` where features are checked, and
   `test()` for the Formula Editor, which shows why it fails and which of its parts hold. Only
   `true` is a yes. A filter and a match rule check their parts separately, to be fast; that's in
-  the code that runs them (`FilterFormula`, `ConflationSystem`).
+  the code that runs them (`FilterFormula`, `MatchFormula`).
 - **A field is a key of `source`** (`source.SURFACE`), or, if its name can't be a key in a path, in
   brackets (`source["addr:street"]`, and CEL's reserved words: `source["in"]`). Until Dec 12 a field
   was a variable by itself, and all of them were `fields` (see step 7).

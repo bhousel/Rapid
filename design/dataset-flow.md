@@ -471,7 +471,7 @@ features, and nothing said so. Now it has three columns, as Transform does:
   is loaded around them). A tag that a rule reads and the feature doesn't have is listed too, as
   "(no tag)".
 - *Match Rules*: each rule says how many of the loaded features it can apply to (Applies To), from the
-  parts of its formula that don't need a candidate (`ConflationSystem.sourceTester`). If that's none
+  parts of its formula that don't need a candidate (`MatchFormula.testSource`). If that's none
   for every rule, a note says so, and names the tags that no feature has.
 - *Match Preview*: whether the feature is new, mapped, or partly mapped, what it matches, and which parts of
   each rule it passes. It's compared with the map as it is, by the rules as they are on the screen

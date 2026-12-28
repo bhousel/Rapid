@@ -293,7 +293,7 @@ read its fields. Since Dec 12 it's `formula`; see step 7 in [`transform.md`](tra
 - **It's checked in three parts**, split at its top-level `&&`s (`Expression.conjuncts`): the parts
   that read only the source feature (`tags`, `source`) are checked once for each source feature (a rule they fail can't say "same"
   for it), the parts that read only `candidate` once for each candidate, and the parts that read both for
-  each pair (`ConflationSystem._testOf`). So a rule costs what the side conditions and `sameKeys` did.
+  each pair (`MatchFormula`). So a rule costs what the side conditions and `sameKeys` did.
 - **Geometries and distances stay numbers.** They aren't a test of a pair: they say which OSM features
   are looked at at all, how far to look, and how far apart to sample a line.
 

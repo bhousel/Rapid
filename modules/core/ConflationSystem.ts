@@ -10,6 +10,7 @@ import { vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '../geo/vec
 import { distanceBeside, END_AT_METERS, END_JOIN_METERS, endJoinKind, findEndJoin, headingDiff, isPastEndOfWay, joinPointOnWay, JOIN_SNAP_METERS, mayJoinEnd, openWayCoords, trimDistance } from '../lib/end_join.ts';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
 import { Expression, NO_LISTS } from '../lib/Expression.ts';
+import { MatchFormula } from '../lib/MatchFormula.ts';
 import { OsmEntity } from '../data/OsmEntity.ts';
 import { PropMatcher } from '../lib/PropMatcher.ts';
 
@@ -17,7 +18,7 @@ import type { AbstractData } from '../data/AbstractData.ts';
 import type { Context } from '../Context.ts';
 import type { Difference } from '../lib/Difference.ts';
 import type { EndJoinQuery, JoinPoint } from '../lib/end_join.ts';
-import type { ExpressionConjunct, ExpressionEnvironment, ExpressionTest, ExpressionValues } from '../lib/Expression.ts';
+import type { ExpressionEnvironment, ExpressionTest, ExpressionValues } from '../lib/Expression.ts';
 import type { LinePosition } from '../geo/geom.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { GeometryPart } from '../lib/GeometryPart.ts';
@@ -110,8 +111,6 @@ const ROAD_METERS = 10;
 const KIND = Symbol('kind');
 /** The tags of a side that a rule's part doesn't read */
 const NO_TAGS: Record<string, unknown> = Object.freeze({}) as Record<string, unknown>;
-/** The source's side, for a rule's part that doesn't read it */
-const NO_SOURCE: ExpressionValues = Object.freeze({ source: NO_TAGS, tags: NO_TAGS });
 /**
  * Whether two features are the same kind of thing: what `sameKind(tags, candidate)` gives in a rule's
  * condition. Each side knows what kind of thing its feature is (see `ConflationSystem._sourceSide`):
@@ -210,26 +209,6 @@ interface OldConflationRule {
   sameKeys?: string[];
   /** Whether the two must be the same kind of thing */
   samePreset?: boolean;
-}
-
-/** A rule's condition, parsed, in the parts that the features are checked by (see `ConflationSystem._testOf`) */
-interface RuleTest {
-  /** The part that reads only the source, or `null` for none */
-  source: Expression | null;
-  /** The part that reads only the candidate, or `null` for none */
-  candidate: Expression | null;
-  /** The part that reads both, or `null` for none */
-  pair: Expression | null;
-  /** Why the condition can't be read, or `null` if it can (a rule whose condition can't be read says "same" for nothing) */
-  error: string | null;
-}
-
-/** What a rule's condition says of a source feature alone, before there's a candidate (see `ConflationSystem.sourceTester`) */
-export interface RuleSourceTest {
-  /** `false` if the rule can't say "same" for this feature, whatever the candidate is */
-  applies: boolean;
-  /** Each of its top-level `&&`s, as written, and whether it holds (`null` if that depends on the candidate) */
-  parts: Array<{ text: string, holds: boolean | null }>;
 }
 
 /**
@@ -504,24 +483,6 @@ const PIECES_SUFFIX = '.pieces';
 
 /** The spatial ID of the copy of a feature that `ConflationSystem.previewFeature` tests: it's in no cache */
 const PREVIEW_ID = 'conflation-preview';
-
-/** `same()` of two values that are each read from a map by name, as a whole part of a condition */
-const MAP_VALUE = '(?:source|tags|candidate)(?:\\.[A-Za-z_]\\w*|\\["[^"\\\\]+"\\])';
-const SAME_VALUES = new RegExp(`^same\\(\\s*(${MAP_VALUE})\\s*,\\s*(${MAP_VALUE})\\s*\\)$`);
-
-/**
- * Returns what a part of a rule's condition asks of the source feature alone, as a condition of its
- * own. A part that doesn't read the candidate asks all of it. One like
- * `same(tags.highway, candidate.highway)` can't hold unless the source has a `highway`.
- * @param part - The part (see `Expression.conjuncts`)
- * @return The condition, or `null` if nothing can be said without the candidate
- */
-function sourceConditionOf(part: ExpressionConjunct): string | null {
-  if (!part.reads.has('candidate')) return `(${part.text})`;
-  const values = part.text.match(SAME_VALUES)?.slice(1).filter(value => !value.startsWith('candidate'));
-  return values?.length ? values.map(value => `${value} != null`).join(' && ') : null;
-}
-
 
 /**
  * Returns the data ID of a piece of a line. Its spatial ID is the line's, with `.pieces` added, and its
@@ -855,8 +816,8 @@ export class ConflationSystem extends AbstractSystem {
    * brought: what arrives again unchanged makes nothing stale.
    */
   protected _arrived: WeakMap<OsmEntity, number>;
-  /** Each rule's condition, parsed, in its parts (see `_testOf`) */
-  protected _tests: WeakMap<ConflationRule, RuleTest>;
+  /** Each rule's formula, parsed (see `_formulaOf`) */
+  protected _formulas: WeakMap<ConflationRule, MatchFormula>;
   /** Each candidate's side of a rule: its tags, and the way to find what kind of thing it is (see `_candidateSide`) */
   protected _candidateSides: WeakMap<OsmEntity, Record<string | symbol, unknown>>;
   /** The environment that conditions are parsed in, with the schema's lists (made when it's needed) */
@@ -907,7 +868,7 @@ export class ConflationSystem extends AbstractSystem {
     this._changeCount = 0;
     this._cellChanges = new Map<number, number>();
     this._arrived = new WeakMap<OsmEntity, number>();
-    this._tests = new WeakMap<ConflationRule, RuleTest>();
+    this._formulas = new WeakMap<ConflationRule, MatchFormula>();
     this._candidateSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
     this._environment = null;
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
@@ -996,7 +957,7 @@ export class ConflationSystem extends AbstractSystem {
     this._unannounced = 0;
     this._arrived = new WeakMap<OsmEntity, number>();
     spatial.clearMatching(spatialID => spatialID.endsWith(PIECES_SUFFIX));
-    this._tests = new WeakMap<ConflationRule, RuleTest>();
+    this._formulas = new WeakMap<ConflationRule, MatchFormula>();
     this._candidateSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
     this._environment = null;
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
@@ -1528,7 +1489,7 @@ export class ConflationSystem extends AbstractSystem {
     // and the lists of the schema's that the rules' conditions name. Rules may have been edited in
     // place, so their conditions are parsed again too (it's cheap).
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
-    this._tests = new WeakMap<ConflationRule, RuleTest>();
+    this._formulas = new WeakMap<ConflationRule, MatchFormula>();
     this._candidateSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
     this._environment = null;
     this._flush(datasetID);
@@ -1537,7 +1498,7 @@ export class ConflationSystem extends AbstractSystem {
 
   /**
    * Flushes cached results, and emits `conflationchange`. What was worked out from the datasets
-   * alone (`_kinds`, `_tests`) is kept: this is for a change to the OSM data that's too big to follow (see
+   * alone (`_kinds`, `_formulas`) is kept: this is for a change to the OSM data that's too big to follow (see
    * `_stableChanged`), as well as the first half of `invalidate`.
    * @param datasetID - Flush only this dataset's results (default: all datasets)
    */
@@ -1671,85 +1632,30 @@ export class ConflationSystem extends AbstractSystem {
    * @return `true` if one does
    */
   protected _rulesUseTable(ds: RapidDataset, tableID: TableID): boolean {
-    const environment = this.environment;
-    return (ds.conflation?.rules ?? []).some(rule => {
-      const text = rule.formula?.trim();
-      return !!text && new Expression(text, environment).tables.includes(tableID);
-    });
+    const rules = ds.conflation?.rules ?? [];
+    return rules.some(rule => this._formulaOf(rule).expression?.tables.includes(tableID));
   }
 
 
   /**
-   * Returns a rule's condition, parsed, in the parts that the features are checked by: the part
-   * that reads only the source (checked once for each source feature), the part that reads only
-   * the candidate (once for each candidate), and the part that reads both (for each pair). They're the
-   * condition's top-level `&&`s, put together (see `Expression.conjuncts`).
+   * Returns a rule's formula, parsed.
    * @param rule - The rule
-   * @return The parts (cached until the rules may have changed, see `invalidate`)
+   * @return The formula (cached until the rules may have changed, see `invalidate`)
    */
-  protected _testOf(rule: ConflationRule): RuleTest {
-    let test = this._tests.get(rule);
-    if (test) return test;
-
-    const environment = this.environment;
-    test = { source: null, candidate: null, pair: null, error: null };
-    const text = rule.formula?.trim();
-    if (text) {
-      const expr = new Expression(text, environment);
-      if (expr.error) {
-        test.error = expr.error;
-      } else {
-        const groups: Record<'source' | 'candidate' | 'pair', string[]> = { source: [], candidate: [], pair: [] };
-        for (const part of expr.conjuncts()) {
-          const readsSource = part.reads.has('source') || part.reads.has('tags');
-          const group = part.reads.has('candidate') ? (readsSource ? 'pair' : 'candidate') : 'source';
-          groups[group].push(`(${part.text})`);
-          if (group === 'pair') {   // (what it needs of the source is known before there's a candidate)
-            const condition = sourceConditionOf(part);
-            if (condition) groups.source.push(condition);
-          }
-        }
-        const make = (parts: string[]): Expression | null => parts.length ? new Expression(parts.join(' && '), environment) : null;
-        test.source = make(groups.source);
-        test.candidate = make(groups.candidate);
-        test.pair = make(groups.pair);
-      }
+  protected _formulaOf(rule: ConflationRule): MatchFormula {
+    let formula = this._formulas.get(rule);
+    if (!formula) {
+      formula = new MatchFormula(rule.formula ?? '', this.environment);
+      this._formulas.set(rule, formula);
     }
-    this._tests.set(rule, test);
-    return test;
-  }
-
-
-  /**
-   * Whether a part of a rule's condition holds for two features' tags. A part that fails, or gives
-   * anything but `true`, doesn't hold.
-   * @param expr - The part, or `null` for none (which holds)
-   * @param source - The source's side (see `_sourceSide`)
-   * @param candidate - The candidate's side (see `_candidateSide`)
-   * @return `true` if it holds
-   */
-  protected _holds(expr: Expression | null, source: ExpressionValues, candidate: Record<string | symbol, unknown>): boolean {
-    return !expr || expr.holds({ source: source.source, tags: source.tags, candidate: candidate });
-  }
-
-
-  /**
-   * Whether a source feature meets the part of a rule's condition that reads only the source. A rule
-   * that it doesn't meet can't say "same" for it.
-   * @param rule - The rule
-   * @param source - The source's side (see `_sourceSide`)
-   * @return `true` if it meets it
-   */
-  protected _meetsSource(rule: ConflationRule, source: ExpressionValues): boolean {
-    const test = this._testOf(rule);
-    return !test.error && this._holds(test.source, source, NO_TAGS);
+    return formula;
   }
 
 
   /**
    * Whether a rule allows a candidate feature to be the same thing as the source, by its geometry and
    * the two features' tags: the candidate has the rule's candidate geometry, and the rule's condition
-   * holds for the two (the part about the source alone is `_meetsSource`).
+   * holds for the two (the part about the source alone is `MatchFormula.meetsSource`).
    * @param rule - The rule
    * @param feature - The candidate feature (see `CandidateFeature`)
    * @param source - The source's side (see `_sourceSide`)
@@ -1759,12 +1665,7 @@ export class ConflationSystem extends AbstractSystem {
   protected _allows(rule: ConflationRule, feature: CandidateFeature, source: ExpressionValues, graph: Graph): boolean {
     if (!CANDIDATE_GEOMETRY[rule.candidate.geometry].includes(feature.geometry)) return false;
 
-    const test = this._testOf(rule);
-    if (test.error) return false;
-    if (!test.candidate && !test.pair) return true;
-
-    const candidate = this._candidateSide(feature, graph);
-    return this._holds(test.candidate, NO_SOURCE, candidate) && this._holds(test.pair, source, candidate);
+    return this._formulaOf(rule).allows(source, this._candidateSide(feature, graph));
   }
 
 
@@ -1860,41 +1761,6 @@ export class ConflationSystem extends AbstractSystem {
         this._testSides.set(source.tags, side);
       }
       return expr.evaluate({ source: source.fields, tags: side.side, candidate: candidateSide }) === true;
-    };
-  }
-
-
-  /**
-   * Returns what tests a rule's formula on source features alone, before there's a candidate (for the
-   * Match step, which says how many of the dataset's features each rule can apply to). It says the same as
-   * matching does (see `_meetsSource`). The formula is parsed once.
-   * @param formula - The formula (see `ConflationRule.formula`)
-   * @return A function that tests a source (its fields, and its tags after the data mapping); `null`
-   *   if the formula can't be read
-   */
-  public sourceTester(formula: string): ((source: { tags: Record<string, string>, fields: Record<string, unknown> }) => RuleSourceTest) | null {
-    const environment = this.environment;
-    const text = formula.trim();
-    if (!text) return () => ({ applies: true, parts: [] });
-
-    const expr = new Expression(text, environment);
-    if (expr.error) return null;
-
-    const parts = expr.conjuncts().map(part => {
-      const condition = sourceConditionOf(part);
-      return {
-        text: part.text,
-        readsCandidate: part.reads.has('candidate'),
-        expr: condition ? new Expression(condition, environment) : null
-      };
-    });
-    return (source) => {
-      const sides: ExpressionValues = { source: source.fields, tags: source.tags };
-      const tested = parts.map(part => {
-        const holds = this._holds(part.expr, sides, NO_TAGS);
-        return { text: part.text, holds: (holds && part.readsCandidate) ? null : holds };
-      });
-      return { applies: tested.every(part => part.holds !== false), parts: tested };
     };
   }
 
@@ -2080,7 +1946,7 @@ export class ConflationSystem extends AbstractSystem {
 
     // Rules whose condition on the source alone this feature fails can't say "same" for it.
     const sourceSide = this._sourceSide(datum, sourceTags, 'line', part.orig!.extent.center());
-    const active = rules.filter(rule => this._meetsSource(rule, sourceSide));
+    const active = rules.filter(rule => this._formulaOf(rule).meetsSource(sourceSide));
     // Whether the line's ends join anything: a line that's walked on joins lines that are walked
     // on, a road joins roads (see `endJoinKind`), and a line of neither kind (a stream, a line with
     // no data mapping yet) joins nothing. When Rapid doesn't know, it leaves the line alone, and
@@ -2867,7 +2733,7 @@ export class ConflationSystem extends AbstractSystem {
 
     // Rules whose condition on the source alone this feature fails can't say "same" for it.
     const sourceSide = this._sourceSide(datum, sourceTags, 'area', part.orig!.extent.center());
-    const active = rules.filter(rule => this._meetsSource(rule, sourceSide));
+    const active = rules.filter(rule => this._formulaOf(rule).meetsSource(sourceSide));
 
     // An area that isn't complete (from vector tiles, some of whose tiles aren't loaded) waits too,
     // if a rule could say it's mapped. If none could, it's new however much of it there is.
@@ -2988,7 +2854,7 @@ export class ConflationSystem extends AbstractSystem {
     // Rules whose condition on the source alone this feature fails can't say "same" for it.
     const loc = part.orig!.extent.center();
     const sourceSide = this._sourceSide(datum, sourceTags, 'point', loc);
-    const active = rules.filter(rule => this._meetsSource(rule, sourceSide));
+    const active = rules.filter(rule => this._formulaOf(rule).meetsSource(sourceSide));
 
     // How far it looks, for the debug layer (or would look, with no rule that applies).
     const reach = geoMetersToWorld(Math.max(0, ...(active.length ? active : rules).map(rule => rule.sameDist)), loc[1]);
