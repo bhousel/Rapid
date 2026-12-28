@@ -15,8 +15,8 @@ const DATASET = {
         idField: 'id',
         dictionary: {
           transforms: [
-            { order: 0, value: '{"highway": source.highway}' },
-            { order: 1, value: 'source.footway == "sidewalk" ? {"footway": "sidewalk", "surface": "paved"} : {}' }
+            { order: 0, formula: '{"highway": source.highway}' },
+            { order: 1, formula: 'source.footway == "sidewalk" ? {"footway": "sidewalk", "surface": "paved"} : {}' }
           ]
         }
       }

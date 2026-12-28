@@ -23,7 +23,7 @@ describe('OvertureService data mappings', () => {
       const dict = await mapping(ds.id);
       assert.isAbove(dict.transforms.length, 0, ds.id);
       for (const row of dict.transforms) {
-        assert.isNull(dict.expression(row.value).error, `${ds.id}: ${row.value}`);
+        assert.isNull(dict.expression(row.formula).error, `${ds.id}: ${row.formula}`);
       }
       assert.includeMembers([...tables.keys()], [...dict.tablesUsed()], `${ds.id}: its tables are Rapid's own`);
     }

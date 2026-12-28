@@ -18,7 +18,7 @@ describe('rapid_datasets', () => {
   it('has rows that parse, and tables that exist', () => {
     for (const [id, ds] of datasets) {
       for (const row of ds.dictionary.transforms) {
-        assert.isNull(ds.dictionary.expression(row.value).error, `${id}: ${row.value}`);
+        assert.isNull(ds.dictionary.expression(row.formula).error, `${id}: ${row.formula}`);
       }
       assert.includeMembers([...tables.keys()], [...ds.dictionary.tablesUsed()], id);
     }

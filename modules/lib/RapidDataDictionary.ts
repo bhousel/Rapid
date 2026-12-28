@@ -17,7 +17,7 @@ export interface RapidDataTransform {
   /** The order to apply the row in: a later row can override a tag that an earlier one set */
   order: number;
   /** The row's formula, f(x): an expression in CEL (see `Expression`) that gives a map of tags, like `{"surface": source.SURFACE}` */
-  value?: string;
+  formula?: string;
 }
 
 /** What a row gives for one feature (see `RapidDataDictionary.applyRow`) */
@@ -94,7 +94,7 @@ export class RapidDataDictionary {
     if (this.transforms.length > 0) {
       result.transforms = this.transforms.map(t => {
         const item: Partial<RapidDataTransform> = { order: t.order };
-        if (t.value) item.value = t.value;
+        if (t.formula) item.formula = t.formula;
         return item;
       });
     }
@@ -139,16 +139,16 @@ export class RapidDataDictionary {
         }
 
         let item: RapidDataTransform | null = null;
-        if (typeof t.value === 'string') {
-          item = { order: order, value: t.value };
+        if (typeof t.formula === 'string') {
+          item = { order: order, formula: t.formula };
         } else if (t.function === 'copy' && source) {
           if (source === '*') {
-            item = { order: order, value: COPY };
+            item = { order: order, formula: COPY };
           } else {
-            item = { order: order, value: RapidDataDictionary.tagExpression(target || source, Expression.fieldReference(source)) };
+            item = { order: order, formula: RapidDataDictionary.tagExpression(target || source, Expression.fieldReference(source)) };
           }
         } else if (t.function === 'constant' && target && typeof t.params === 'string') {
-          item = { order: order, value: RapidDataDictionary.tagExpression(target, JSON.stringify(t.params)) };
+          item = { order: order, formula: RapidDataDictionary.tagExpression(target, JSON.stringify(t.params)) };
         }
 
         if (item) dict.transforms.push(item);
@@ -164,7 +164,7 @@ export class RapidDataDictionary {
    * @return `true` if it does
    */
   public static isCopy(row: Partial<RapidDataTransform>): boolean {
-    return row.value?.trim() === COPY;
+    return row.formula?.trim() === COPY;
   }
 
 
@@ -224,8 +224,8 @@ export class RapidDataDictionary {
   public tablesUsed(): Set<TableID> {
     const tableIDs = new Set<TableID>();
     for (const row of this.transforms) {
-      if (!row.value) continue;
-      for (const tableID of this.expression(row.value).tables) {
+      if (!row.formula) continue;
+      for (const tableID of this.expression(row.formula).tables) {
         tableIDs.add(tableID);
       }
     }
@@ -242,10 +242,10 @@ export class RapidDataDictionary {
   public renameTable(oldID: TableID, newID: TableID): boolean {
     let changed = false;
     for (const row of this.transforms) {
-      if (!row.value) continue;
-      const value = Expression.renameTables(row.value, oldID, newID);
-      if (value === row.value) continue;
-      row.value = value;
+      if (!row.formula) continue;
+      const formula = Expression.renameTables(row.formula, oldID, newID);
+      if (formula === row.formula) continue;
+      row.formula = formula;
       changed = true;
     }
     return changed;
@@ -259,10 +259,10 @@ export class RapidDataDictionary {
    * @return The keys, sorted
    */
   public keysOf(row: RapidDataTransform): string[] {
-    const value = row.value?.trim();
-    if (!value) return [];
+    const formula = row.formula?.trim();
+    if (!formula) return [];
 
-    const expr = this.expression(value);
+    const expr = this.expression(formula);
     const keys = new Set<string>(expr.keys);
     for (const tableID of expr.tablesGiven) {
       const table = this._table(tableID);
@@ -326,11 +326,11 @@ export class RapidDataDictionary {
    */
   public applyRow(row: RapidDataTransform, source: Record<string, unknown>): RapidTransformResult {
     const tags: Record<string, string> = {};
-    if (!row.value) return { tags: tags };
+    if (!row.formula) return { tags: tags };
 
     // A row that gives nothing, or fails, where the feature doesn't have a field it names, gives
     // nothing because of that: it isn't an error (the field is `null`, see `Expression.evaluate`).
-    const expr = this.expression(row.value);
+    const expr = this.expression(row.formula);
     const nothing = (error: string): RapidTransformResult => {
       const missing = expr.reads.source.find(field => !Object.hasOwn(source, field)) ?? error.match(/^No such key: (.+)$/)?.[1];
       if (missing) return { tags: tags, missing: missing };

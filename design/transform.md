@@ -39,10 +39,11 @@ That's enough for data that's already a table of OSM-shaped columns. It isn't fo
 
 **Step 1** (Dec 10): rows are expressions in CEL, and the Transform step shows what they give.
 
-A row is `{ order, value }`: `value` is its f(x), a formula that gives a map of tags, whose keys
+A row is `{ order, formula }`: `formula` is its f(x), which gives a map of tags, whose keys
 name them: `{"surface": source.SURFACE}`, `{"highway": "footway", "footway": "sidewalk"}`. The
 formula `source` copies every source field, as it is. (Some examples further on are from before
-step 7, when a field was a name by itself: `SURFACE` is now `source.SURFACE`.)
+step 7, when a field was a name by itself: `SURFACE` is now `source.SURFACE`. And `formula` was
+called `value` until Dec 28.)
 
 Until Dec 11 a row could instead have a `target`, the one tag that its f(x)'s value went in. That
 made two kinds of rows, and a Target Tag field that was hard to explain, so every row now

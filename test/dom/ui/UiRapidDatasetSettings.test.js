@@ -38,7 +38,7 @@ describe('UiRapidDatasetSettings', () => {
       custom: true,
       conflated: true,
       conflation: defaults(),
-      dictionary: { transforms: [{ order: 0, value: '{"highway": source.highway}' }] },
+      dictionary: { transforms: [{ order: 0, formula: '{"highway": source.highway}' }] },
       color: '#da26d3',
       sourceUrl: 'https://example.com/test.geojson',
       sourceLayers: [],
@@ -896,26 +896,26 @@ describe('UiRapidDatasetSettings', () => {
     it('gives the transforms back in order, without the rows that aren\'t filled in', () => {
       const ds = dataset();
       ds.dictionary.transforms = [
-        { order: 5, value: '{"b": source.b}' },
-        { order: 2, value: ' {"highway": "footway"} ' },
-        { order: 3, value: ' ' },
-        { order: 4, value: 'source' }
+        { order: 5, formula: '{"b": source.b}' },
+        { order: 2, formula: ' {"highway": "footway"} ' },
+        { order: 3, formula: ' ' },
+        { order: 4, formula: 'source' }
       ];
       const info = step(Rapid.UiRapidDatasetTransform, ds).check();
 
       assert.isTrue(info.isOk);
       assert.isFalse(info.isDefault);
       assert.deepEqual(info.transforms, [
-        { order: 0, value: '{"highway": "footway"}' },
-        { order: 2, value: 'source' },
-        { order: 3, value: '{"b": source.b}' }
+        { order: 0, formula: '{"highway": "footway"}' },
+        { order: 2, formula: 'source' },
+        { order: 3, formula: '{"b": source.b}' }
       ]);
       assert.deepEqual(ds.dictionary.transforms.map(row => row.order), [5, 2, 3, 4]);   // the dataset's own aren't touched
     });
 
     it('isn\'t OK while an expression can\'t be parsed, and marks its f(x)', () => {
       const ds = dataset();
-      ds.dictionary.transforms = [{ order: 0, value: '{"width": width >}' }];
+      ds.dictionary.transforms = [{ order: 0, formula: '{"width": width >}' }];
       const Transform = step(Rapid.UiRapidDatasetTransform, ds);
       assert.isFalse(Transform.check().isOk);
       assert.isFalse(Transform.status().isOk);
@@ -928,10 +928,10 @@ describe('UiRapidDatasetSettings', () => {
     it('shows the fields each rule reads, the tags it gives, and the tags that the rules give the feature in Preview', () => {
       const ds = dataset();
       ds.dictionary.transforms = [
-        { order: 0, value: 'source.road_type == "3" ? {"highway": "footway", "footway": "sidewalk"} : {}' },
-        { order: 1, value: '{"addr:street": source["addr:street"]}' },
-        { order: 2, value: '{"width": source.width}' },
-        { order: 3, value: '{"highway": "path"}' }
+        { order: 0, formula: 'source.road_type == "3" ? {"highway": "footway", "footway": "sidewalk"} : {}' },
+        { order: 1, formula: '{"addr:street": source["addr:street"]}' },
+        { order: 2, formula: '{"width": source.width}' },
+        { order: 3, formula: '{"highway": "path"}' }
       ];
       withFeatures([{ road_type: '3', 'addr:street': 'Main St' }, { road_type: '1', 'addr:street': 'Pine St', width: 2 }], () => {
         rendered(ds);
@@ -979,7 +979,7 @@ describe('UiRapidDatasetSettings', () => {
 
     it('lists the fields of the loaded data as a tree, which opens into JSON', () => {
       const ds = dataset();
-      ds.dictionary.transforms = [{ order: 0, value: '{"name": source.names.primary}' }];
+      ds.dictionary.transforms = [{ order: 0, formula: '{"name": source.names.primary}' }];
       withFeatures([{ 'addr:street': 'Main St', names: '{"primary":"A","common":{"en-US":"B"}}' }, { names: '{"primary":"C"}' }], () => {
         rendered(ds);
 
@@ -1157,7 +1157,7 @@ describe('UiRapidDatasetSettings', () => {
         click($modals, '.ok-button');
         assert.isFalse(Transform.RuleEditor.isShown);
         assert.isTrue($modals.selectAll('.rule-locked').empty() || $modals.select('.rule-locked').classed('hide'));
-        assert.deepEqual(Transform.check().transforms, [{ order: 0, value: '{"surface": source.SURFACE == "paved" ? "asphalt" : ""}' }]);
+        assert.deepEqual(Transform.check().transforms, [{ order: 0, formula: '{"surface": source.SURFACE == "paved" ? "asphalt" : ""}' }]);
         assert.deepEqual(texts($container, '.preview-tag'), ['"surface": "asphalt"']);
 
         // Cancel leaves the rule as it was
@@ -1166,7 +1166,7 @@ describe('UiRapidDatasetSettings', () => {
         again.value = 'x';
         again.dispatchEvent(new Event('input'));
         click($modals, '.cancel-button');
-        assert.strictEqual(Transform.check().transforms[0].value, '{"surface": source.SURFACE == "paved" ? "asphalt" : ""}');
+        assert.strictEqual(Transform.check().transforms[0].formula, '{"surface": source.SURFACE == "paved" ? "asphalt" : ""}');
       });
     });
 
@@ -1188,7 +1188,7 @@ describe('UiRapidDatasetSettings', () => {
           'a field that has a table isn\'t offered');
 
         const info = Transform.check();
-        assert.deepEqual(info.transforms, [{ order: 0, value: 'lookup(tables.road_type, source.road_type)' }]);
+        assert.deepEqual(info.transforms, [{ order: 0, formula: 'lookup(tables.road_type, source.road_type)' }]);
         assert.deepEqual(info.tables.map(table => table.toJSON()), [{ id: 'road_type', rows: { 3: {}, 5: {} } }]);
         assert.deepEqual(texts($container, '.tables-row .tables-name'), ['road_type']);
 
@@ -1221,7 +1221,7 @@ describe('UiRapidDatasetSettings', () => {
         const name = $modals.select('.table-name').node();
         name.value = 'road_types';
         name.dispatchEvent(new Event('change'));
-        assert.deepEqual(Transform.check().transforms, [{ order: 0, value: 'lookup(tables.road_types, source.road_type)' }]);
+        assert.deepEqual(Transform.check().transforms, [{ order: 0, formula: 'lookup(tables.road_types, source.road_type)' }]);
         assert.deepEqual(Transform.check().tables.map(table => table.id), ['road_types']);
         assert.deepEqual(values(), [['3', '2'], ['5', '1']]);
         assert.deepEqual(texts($container, '.tables-row .tables-name'), ['road_types']);
@@ -1230,7 +1230,7 @@ describe('UiRapidDatasetSettings', () => {
 
     it('keeps tags that can\'t be read as typed, and isn\'t OK until they can', () => {
       const ds = dataset();
-      ds.dictionary.transforms = [{ order: 0, value: 'lookup(tables.t, source.a)' }];
+      ds.dictionary.transforms = [{ order: 0, formula: 'lookup(tables.t, source.a)' }];
       withFeatures([{ a: '1' }], () => {
         const Transform = rendered(ds);
 
@@ -1263,7 +1263,7 @@ describe('UiRapidDatasetSettings', () => {
       context.systems.rapid = { get tableRows() { return new Map([...this.tables].map(([id, table]) => [id, table.rows])); }, tables: new Map([['road_types', roadTypes]]), catalog: new Map([['other', other]]), isUserTable: () => true };
       try {
         const ds = dataset();
-        ds.dictionary.transforms = [{ order: 0, value: 'lookup(tables.road_types, source.road_type)' }];
+        ds.dictionary.transforms = [{ order: 0, formula: 'lookup(tables.road_types, source.road_type)' }];
         withFeatures([{ road_type: '3' }, { road_type: '7' }, { road_type: '8' }], () => {
           const Transform = rendered(ds);
 
@@ -1306,7 +1306,7 @@ describe('UiRapidDatasetSettings', () => {
 
     it('lists the tables like the rules, with a button that opens each, far from the one that deletes it', () => {
       const ds = dataset();
-      ds.dictionary.transforms = [{ order: 0, value: 'lookup(tables.kinds, source.kind)' }];
+      ds.dictionary.transforms = [{ order: 0, formula: 'lookup(tables.kinds, source.kind)' }];
       withFeatures([{ kind: 'a', SURFACE: 'paved', names: '{"primary":"A"}', list: '[1, 2]' }], () => {
         const Transform = rendered(ds);
 
@@ -1342,7 +1342,7 @@ describe('UiRapidDatasetSettings', () => {
       context.systems.rapid = { get tableRows() { return new Map([...this.tables].map(([id, table]) => [id, table.rows])); }, tables: new Map([['mine', mine], ['rapids', rapids]]), catalog: new Map(), isUserTable: tableID => tableID === 'mine' };
       try {
         const ds = dataset();
-        ds.dictionary.transforms = [{ order: 0, value: 'lookup(tables.mine, source.a)' }, { order: 1, value: 'lookup( tables.rapids, source.a)' }];
+        ds.dictionary.transforms = [{ order: 0, formula: 'lookup(tables.mine, source.a)' }, { order: 1, formula: 'lookup( tables.rapids, source.a)' }];
         const Transform = rendered(ds);
         const rename = name => {
           const input = $modals.select('.table-name').node();
@@ -1375,7 +1375,7 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual(info.renamedTables, [['mine', 'road_types']]);
         assert.deepEqual(info.tables.map(table => table.toJSON()), [{ id: 'road_types', rows: { a: { b: 'c' } } }]);
         assert.deepEqual(info.deletedTables, [], 'the rename deletes the old one');
-        assert.deepEqual(info.transforms.map(row => row.value), ['lookup(tables.road_types, source.a)', 'lookup( tables.rapids, source.a)']);
+        assert.deepEqual(info.transforms.map(row => row.formula), ['lookup(tables.road_types, source.a)', 'lookup( tables.rapids, source.a)']);
         assert.deepEqual(texts($container, '.tables-row .tables-name'), ['road_types', 'rapids']);
         assert.deepEqual([...mine.rows.keys()], ['a'], 'the saved table isn\'t changed until OK');
 
@@ -1386,7 +1386,7 @@ describe('UiRapidDatasetSettings', () => {
         info = Transform.check();
         assert.deepEqual(info.renamedTables, []);
         assert.deepEqual(info.deletedTables, []);
-        assert.deepEqual(info.transforms.map(row => row.value), ['lookup(tables.mine, source.a)', 'lookup( tables.rapids, source.a)']);
+        assert.deepEqual(info.transforms.map(row => row.formula), ['lookup(tables.mine, source.a)', 'lookup( tables.rapids, source.a)']);
 
         // A renamed table that's deleted deletes the saved one
         rename('road_types');
@@ -1424,7 +1424,7 @@ describe('UiRapidDatasetSettings', () => {
         const Transform = rendered(dataset());
 
         click($container, '.transform-add-copyall');
-        assert.deepEqual(Transform.check().transforms, [{ order: 0, value: 'source' }, { order: 1, value: '{"highway": source.highway}' }]);
+        assert.deepEqual(Transform.check().transforms, [{ order: 0, formula: 'source' }, { order: 1, formula: '{"highway": source.highway}' }]);
         assert.isTrue($container.select('.transform-add-copyall').classed('hide'));
         assert.isTrue($container.select('.transform-row').classed('copyall'));
         assert.isFalse($container.select('.transform-fx').property('disabled'));
@@ -1436,9 +1436,9 @@ describe('UiRapidDatasetSettings', () => {
     it('moves a rule up or down, so that it applies before or after the others', () => {
       const ds = dataset();
       ds.dictionary.transforms = [
-        { order: 0, value: 'source' },
-        { order: 1, value: '{"COST": null}' },
-        { order: 2, value: '{"highway": "footway"}' }
+        { order: 0, formula: 'source' },
+        { order: 1, formula: '{"COST": null}' },
+        { order: 2, formula: '{"highway": "footway"}' }
       ];
       withFeatures([{ COST: 31200, CARD: '1' }], () => {
         const Transform = rendered(ds);
@@ -1449,16 +1449,16 @@ describe('UiRapidDatasetSettings', () => {
 
         click(rows().filter((d, i) => i === 0), '.rapid-row-move-down');
         assert.deepEqual(Transform.check().transforms, [
-          { order: 0, value: '{"COST": null}' },
-          { order: 1, value: 'source' },
-          { order: 2, value: '{"highway": "footway"}' }
+          { order: 0, formula: '{"COST": null}' },
+          { order: 1, formula: 'source' },
+          { order: 2, formula: '{"highway": "footway"}' }
         ]);
         assert.deepEqual(texts($container, '.transform-row .transform-order'), ['0', '1', '2']);
         assert.deepEqual(rows().nodes().map(node => node.classList.contains('copyall')), [false, true, false]);
         assert.deepEqual(texts($container, '.preview-tag-key'), ['"COST"', '"CARD"', '"highway"'], 'copied after it was taken away');
 
         click(rows().filter((d, i) => i === 2), '.rapid-row-move-up');
-        assert.deepEqual(Transform.check().transforms.map(row => row.value), ['{"COST": null}', '{"highway": "footway"}', 'source']);
+        assert.deepEqual(Transform.check().transforms.map(row => row.formula), ['{"COST": null}', '{"highway": "footway"}', 'source']);
       });
     });
 
@@ -1803,7 +1803,7 @@ describe('UiRapidDatasetSettings', () => {
       try {
         const ds = dataset({ getThumbnail: () => '', clean: {}, loadState: 'none' });
         ds.dictionary = new Rapid.RapidDataDictionary(context);
-        ds.dictionary.transforms = [{ order: 0, value: 'lookup(tables.t, source.a)' }];
+        ds.dictionary.transforms = [{ order: 0, formula: 'lookup(tables.t, source.a)' }];
         const Settings = screenFor(ds);
         Settings.step = 'transform';
 
@@ -1830,7 +1830,7 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual(saved.map(table => table.toJSON()), [{ id: 't', rows: { x: { highway: 'path' } } }, { id: 'ours', rows: { a: { b: 'c' } } }]);
         assert.deepEqual(deleted, ['mine']);
         assert.deepEqual(renamed, [['theirs', 'ours', 0]], 'renamed before the tables are saved');
-        assert.deepEqual(ds.dictionary.toJSON().transforms, [{ order: 0, value: 'lookup(tables.t, source.a)' }]);
+        assert.deepEqual(ds.dictionary.toJSON().transforms, [{ order: 0, formula: 'lookup(tables.t, source.a)' }]);
       } finally {
         delete context.systems.rapid;
         delete context.systems.gfx;

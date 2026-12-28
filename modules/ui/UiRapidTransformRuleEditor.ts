@@ -195,7 +195,7 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
 
     // A rule of the Transform step
     const prefix = 'rapid_dataset_settings.transform';  // prefix for text strings
-    const transform: RapidDataTransform = { order: 0, value: expr.text };
+    const transform: RapidDataTransform = { order: 0, formula: expr.text };
     const result: RapidTransformResult = dict.applyRow(transform, sample.properties);
     if (result.error) {
       return { text: result.error, status: 'error' };
@@ -229,7 +229,7 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
     if (!features.length) return null;
 
     if (dict) {
-      const transform: RapidDataTransform = { order: 0, value: expr.text };
+      const transform: RapidDataTransform = { order: 0, formula: expr.text };
       return {
         kind: 'tags',
         total: features.length,

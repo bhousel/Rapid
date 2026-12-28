@@ -287,7 +287,7 @@
           "description": "The order to apply this row.",
           "type": "number"
         },
-        "value": {
+        "formula": {
           "description": "The row's formula, in CEL (see design/transform.md): it gives a map of tags, like {\"surface\": source.SURFACE}, where source holds the feature's fields. The formula 'source' copies every field. A tag it gives null or \"\" is taken away, if an earlier row gave it.",
           "type": "string"
         },

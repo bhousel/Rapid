@@ -166,7 +166,7 @@ describe('ConflationSystem', () => {
     const dictionary = ds.dictionary;
     if (!dictionary) {
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, value: 'source' }];
+      ds.dictionary.transforms = [{ order: 0, formula: 'source' }];
     }
     context.systems.rapid.catalog = new Map([[ds.id, ds]]);
     context.services.osm = undefined;   // with no OSM service, the validators take the map's data as all here
@@ -386,7 +386,7 @@ describe('ConflationSystem', () => {
     it('a rule\'s formula reads both features\' tags, as `tags` and `candidate`, and the source\'s fields as `source`', () => {
       osmWay(1, [[0, 0], [100, 0]], { highway: 'footway', footway: 'sidewalk', surface: 'asphalt' });
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, value: 'source' }, { order: 1, value: '{"SURFACE": null, "surface": source.SURFACE}' }];
+      ds.dictionary.transforms = [{ order: 0, formula: 'source' }, { order: 1, formula: '{"SURFACE": null, "surface": source.SURFACE}' }];
       const a = feature('a', [[0, 1.5], [100, 1.5]], { highway: 'footway', SURFACE: 'asphalt' });
       const status = formula => {
         enable([{ source: { geometry: 'line' }, candidate: { geometry: 'line' }, formula: formula, sameDist: 3, sameAngle: 30 }]);
@@ -586,7 +586,7 @@ describe('ConflationSystem', () => {
 
     it('source conditions use the tags after the data mapping', () => {
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, value: '{"highway": source.TYPE}' }];
+      ds.dictionary.transforms = [{ order: 0, formula: '{"highway": source.TYPE}' }];
       enable([lineRule({ formula: 'tags.highway == "footway" && candidate.highway == "footway"' })]);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       assert.strictEqual(conflation.getResult(ds, feature('a', [[0, 1.5], [100, 1.5]], { TYPE: 'footway' })).status, 'matched');
@@ -673,8 +673,8 @@ describe('ConflationSystem', () => {
     it('the source\'s kind comes from its tags after the data mapping', () => {
       ds.dictionary = new Rapid.RapidDataDictionary(context);
       ds.dictionary.transforms = [
-        { order: 0, value: '{"highway": "footway"}' },
-        { order: 1, value: '{"footway": source.TYPE}' }
+        { order: 0, formula: '{"highway": "footway"}' },
+        { order: 1, formula: '{"footway": source.TYPE}' }
       ];
       enable([sameKind()]);
       assert.strictEqual(statusBeside(SIDEWALK, { TYPE: 'sidewalk' }), 'matched');
@@ -1434,7 +1434,7 @@ describe('ConflationSystem', () => {
     // The accept action looks the dataset up in the Rapid catalog, and needs a data mapping.
     function setupAccept() {
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, value: 'source' }];
+      ds.dictionary.transforms = [{ order: 0, formula: 'source' }];
       context.systems.rapid.catalog = new Map([[ds.id, ds]]);
     }
 
@@ -2449,7 +2449,7 @@ describe('ConflationSystem', () => {
 
       // With a data mapping that makes it a footway, it's in one.
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, value: '{"highway": "footway"}' }];
+      ds.dictionary.transforms = [{ order: 0, formula: '{"highway": "footway"}' }];
       conflation.invalidate();
       const mapped = withEndJoins(feature('c', [[70, 0.5], [70, 40]], { kind: 'sidewalk' }));
       assert.strictEqual(mapped.runs[0].startJoin.wayID, 'w1');
@@ -2671,7 +2671,7 @@ describe('ConflationSystem', () => {
 
     it('leaves out the stretches the user acted on, while OSM data is not loaded', () => {
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, value: 'source' }];
+      ds.dictionary.transforms = [{ order: 0, formula: 'source' }];
       enable([lineRule()]);
       const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
       acted.set('test:a', [[0, 0.6]]);   // accepted before a restart
@@ -3271,7 +3271,7 @@ describe('ConflationSystem', () => {
     it('a changed lookup table flushes the datasets whose mappings use it', () => {
       enable([lineRule({ formula: 'tags.highway == "footway" && candidate.highway == "footway"' })]);
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, value: 'lookup(tables.types, source.TYPE)' }];
+      ds.dictionary.transforms = [{ order: 0, formula: 'lookup(tables.types, source.TYPE)' }];
       saveTable(new Rapid.RapidLookupTable('types', [['sw', SIDEWALK]]));
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
       const a = feature('a', [[0, 1.5], [100, 1.5]], { TYPE: 'sw' });
@@ -3810,7 +3810,7 @@ describe('ConflationSystem', () => {
 
       enable([lineRule()]);
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = [{ order: 0, value: 'source' }];
+      ds.dictionary.transforms = [{ order: 0, formula: 'source' }];
 
       const left = [];
       for (let n = 0; n < 300; n++) {

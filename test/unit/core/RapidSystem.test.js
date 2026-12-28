@@ -1087,7 +1087,7 @@ describe('RapidSystem', () => {
 
       const dictionaryOf = rows => {
         const dict = new Rapid.RapidDataDictionary(context);
-        dict.transforms = rows.map((value, i) => ({ order: i, value: value }));
+        dict.transforms = rows.map((value, i) => ({ order: i, formula: value }));
         return dict;
       };
       const mine = new Rapid.RapidDataset(context, { id: 'my-sidewalks', custom: true, label: 'Mine' });
@@ -1108,9 +1108,9 @@ describe('RapidSystem', () => {
       assert.deepEqual((await database.get('tables', 'path_types')).rows, { 3: { highway: 'path' } });
       assert.sameMembers(changed, ['road_types', 'path_types']);
 
-      assert.deepEqual(mine.dictionary.transforms.map(row => row.value), ['source', 'lookup( tables.path_types, source.kind )', 'lookup(tables.other, source.kind)']);
-      assert.deepEqual((await database.get('datasets', 'my-sidewalks')).dataset.dictionary.transforms.map(row => row.value), mine.dictionary.transforms.map(row => row.value), 'and saved');
-      assert.deepEqual(service.dictionary.transforms.map(row => row.value), ['lookup(tables.road_types, source.kind)'], 'a service\'s mapping stays as it is');
+      assert.deepEqual(mine.dictionary.transforms.map(row => row.formula), ['source', 'lookup( tables.path_types, source.kind )', 'lookup(tables.other, source.kind)']);
+      assert.deepEqual((await database.get('datasets', 'my-sidewalks')).dataset.dictionary.transforms.map(row => row.formula), mine.dictionary.transforms.map(row => row.formula), 'and saved');
+      assert.deepEqual(service.dictionary.transforms.map(row => row.formula), ['lookup(tables.road_types, source.kind)'], 'a service\'s mapping stays as it is');
 
       // Not to an ID that another table has, Rapid's own too; and only a table of the user's
       await rapid.renameTableAsync('path_types', 'rapids_own');
