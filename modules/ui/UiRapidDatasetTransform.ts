@@ -45,14 +45,6 @@ export interface TransformInfo {
   renamedTables: Array<[TableID, TableID]>;
 }
 
-/** What a rule gives, for the sample feature and for the features tried (see `_results`) */
-interface RowResult {
-  /** What it gives the sample feature */
-  sample: RapidTransformResult | null;
-  /** How many of the features tried it gives a tag to */
-  given: number;
-}
-
 /** A tag that the rules give the sample feature, and the rule that gave it (the last to set it) */
 interface OutTag {
   key: string;
@@ -239,7 +231,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     const features = this._triedFeatures();
     if (this._sampleIndex >= features.length) this._sampleIndex = 0;
-    const results = this._results(features);
+    const sample = features[this._sampleIndex];
+    const results = this._results(sample);
 
     let $transform: D3Selection = $parent.selectAll('.dataset-transform')
       .data([0]);
@@ -326,7 +319,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this.SourceFields.renderNav($transform.select('.transform-sources .transform-column-tools'), sourceOptions);
     this.SourceFields.renderTree($sources, sourceOptions);
     this._renderRules($transform.select('.transform-rules .transform-column-body'), results, info, isLocked);
-    this._renderPreview($transform.select('.transform-preview .transform-column-body'), features, results);
+    this._renderPreview($transform.select('.transform-preview .transform-column-body'), sample, results);
     this._renderTableList($transform.select('.transform-tables .transform-column-body'), features, isLocked);
 
     // The editors of a rule's f(x) and of a lookup table show what changed here too.
@@ -423,7 +416,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
    * @param info - The rules, as checked
    * @param isLocked - `true` if the rules can't be changed
    */
-  protected _renderRules($parent: D3Selection, results: Map<string, RowResult>, info: TransformInfo, isLocked: boolean): void {
+  protected _renderRules($parent: D3Selection, results: Map<string, RapidTransformResult>, info: TransformInfo, isLocked: boolean): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
@@ -627,7 +620,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       const value = d.value?.trim();
       return value ? this._dict.expression(value) : null;
     };
-    const errorOf = (d: PartialDataTransform): string | undefined => expressionOf(d)?.error ?? results.get(d.uuid!)?.sample?.error;
+    const errorOf = (d: PartialDataTransform): string | undefined => expressionOf(d)?.error ?? results.get(d.uuid!)?.error;
     const keysOf = (d: PartialDataTransform): string[] => {
       const expr = expressionOf(d);
       return (expr && !expr.error) ? this._dict.keysOf({ order: 0, value: expr.text }) : [];
@@ -720,31 +713,21 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
 
   /**
-   * Works out what each rule gives the sample feature, and how many of the features tried it gives
-   * a tag to.
-   * @param  features - The features that the rules are tried on
+   * Works out what each rule gives the sample feature.
+   * @param  sample - The sample feature, if there is one
    * @return What each rule gives, by its uuid (none for a rule the user hasn't filled in)
    */
-  protected _results(features: GeoJSONData[]): Map<string, RowResult> {
-    const results = new Map<string, RowResult>();
+  protected _results(sample: GeoJSONData | undefined): Map<string, RapidTransformResult> {
+    const results = new Map<string, RapidTransformResult>();
     const dict = this._dict;
-    const sample = features[this._sampleIndex];
+    if (!sample) return results;
 
     for (const row of this._transforms) {
       const value = row.value?.trim();
       if (!value || dict.expression(value).error) continue;
 
       const transform: RapidDataTransform = { order: row.order ?? 0, value: value };
-
-      let given = 0;
-      for (const feature of features) {
-        const result = dict.applyRow(transform, feature.properties);
-        if (Object.keys(result.tags).length || result.removes?.length) given++;
-      }
-      results.set(row.uuid!, {
-        sample: sample ? dict.applyRow(transform, sample.properties) : null,
-        given: given
-      });
+      results.set(row.uuid!, dict.applyRow(transform, sample.properties));
     }
     return results;
   }
@@ -754,21 +737,20 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
    * Renders Preview: the tags that the rules give the feature that Sources shows the values of. A
    * rule that fails for it says so under the tags.
    * @param $parent - Parent D3Selection that this content should render itself into
-   * @param features - The features that the rules are tried on
+   * @param sample - That feature, if there is one
    * @param results - What each rule gives, by its uuid (see `_results`)
    */
-  protected _renderPreview($parent: D3Selection, features: GeoJSONData[], results: Map<string, RowResult>): void {
+  protected _renderPreview($parent: D3Selection, sample: GeoJSONData | undefined, results: Map<string, RapidTransformResult>): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
     const prefix = 'rapid_dataset_settings.transform.preview';  // prefix for text strings
-    const sample = features[this._sampleIndex];
 
     // The tags that come out, each from the last rule that set it, less the ones a later rule took away (as `applyTransforms` does)
     const out = new Map<string, OutTag>();
     const problems: { order: number, text: string }[] = [];
     for (const row of this._transforms) {
-      const result = results.get(row.uuid!)?.sample;
+      const result = results.get(row.uuid!);
       if (!result) continue;
       for (const [k, v] of Object.entries(result.tags)) {
         out.set(k, { key: k, value: v, uuid: row.uuid! });

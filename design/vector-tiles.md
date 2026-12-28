@@ -120,7 +120,7 @@ none: conflation couldn't ask for the OSM tiles along it either.
 - With a scheduler, each group is an idle task of its own, so frames are drawn between them, and a
   pass that's running takes pieces that arrive meanwhile. Without one (tests), the groups are merged
   at once.
-- Lines aren't stitched: `_stitchLines` is commented out.
+- Lines aren't stitched (`_clipLine` and `_joinLines`, which assemble a line with a stable ID, are where to start).
 
 ## What's wrong
 

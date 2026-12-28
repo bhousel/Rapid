@@ -92,7 +92,7 @@ describe('VectorTileService', () => {
 
   /** WGS84 extent of a cached GeoJSONData feature. */
   function extentOf(d) {
-    return _service._calcExtent(d.props.geojson);
+    return Rapid.geojsonExtent(d.props.geojson);
   }
 
 
@@ -198,7 +198,7 @@ describe('VectorTileService', () => {
     it('keeps the features that the conditions leave out, by their properties, once each', async () => {
       _source = await _service._getSourceAsync(TEMPLATE, 'ds', { idField: 'id', leaveOut: ['source.status == "retired"'] });
       const { TL, TR, z } = getGrid();
-      const point = tile => ({ type: 'Point', coordinates: _service._calcExtent({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[tile.wgs84Extent.min, tile.wgs84Extent.max, tile.wgs84Extent.min]] } }).center() });
+      const point = tile => ({ type: 'Point', coordinates: Rapid.geojsonExtent({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[tile.wgs84Extent.min, tile.wgs84Extent.max, tile.wgs84Extent.min]] } }).center() });
       for (const tile of [TL, TR]) {
         _source.loaded.set(tile.id, tile);
         const results = [
@@ -502,7 +502,7 @@ describe('VectorTileService', () => {
     });
 
     // Known problem: lines are stitched only when they have stable IDs (see "assembling features by
-    // stable ID" below). For other sources, `_stitchLines` is commented out (see `design/vector-tiles.md`).
+    // stable ID" below). For other sources, that isn't built yet (see `design/vector-tiles.md`).
     it.failing('stitches LineStrings split across a tile edge (trimming buffer stubs)', () => {
       // (the tile-buffer overlap) plus a clip stub past the boundary.  The shared p-q segment lets
       // us stitch them, and the stubs (clipA/clipB) get pruned.

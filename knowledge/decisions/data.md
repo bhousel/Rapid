@@ -76,15 +76,16 @@ Call sites pass a **world-space delta** (a `Vec2` difference of two `projWgs84To
   lookup is gone; `upgradeTags` still drops a bare `wikipedia=*` when a wikidata match is found.
 - **Local `NsiItem` extends NSI's** with the fields Rapid fills in at runtime (`tkv`, `mainTag`).
 
-## Vector tiles: MVT on a worker, PMTiles not
+## Vector tiles: MVT and PMTiles on a worker
 
-- **`network:fetchAndParseMVT` is shared** by `VectorTileService` and `MapillaryService`: the worker
+- **`network:fetchAndParseMVT` is shared** by `MapillaryService` and `PanoramaxService`: the worker
   fetches and decodes, and returns GeoJSON per layer; what to do with each layer stays on the main thread,
   where `Context` is.
+- **`VectorTileService` has listeners of its own** (`VectorTileService.worker.ts`), which also prepare
+  the features in the worker, for z/x/y tiles and PMTiles.
 - **PMTiles does its own fetching** (HTTP Range requests from the library), so it bypasses
-  `NetworkSystem` and still decodes on the main thread; `VTSource.inflightPMTiles` tracks its requests.
-  A PMTiles `Source` that calls `network.fetchRaw()`, and a listener that takes a buffer, would unify
-  them. Low priority.
+  `NetworkSystem`'s fetch. Its reader stays in one worker (the task's `affinity`), which keeps the
+  archive's header and directories.
 
 ## Dual-Props Pattern
 

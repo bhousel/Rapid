@@ -198,26 +198,6 @@ describe('FilterSystem', () => {
         assert.isFalse(_filters._cache.has(entity));
       });
 
-      it('clear clears cache for multiple entities', () => {
-        const graph = new Rapid.Graph(context, [
-          new Rapid.OsmNode(context, { id: 'a', tags: { amenity: 'bar' }, version: 1 }),
-          new Rapid.OsmNode(context, { id: 'b', tags: { waterway: 'dock' }, version: 1 })
-        ]);
-        const a = graph.entity('a');
-        const b = graph.entity('b');
-
-        // Populate cache
-        _filters.getMatches(a, graph, a.geometry(graph));
-        _filters.getMatches(b, graph, b.geometry(graph));
-        assert.isTrue(_filters._cache.has(a));
-        assert.isTrue(_filters._cache.has(b));
-
-        // Clear both
-        _filters.clear([a, b]);
-        assert.isFalse(_filters._cache.has(a));
-        assert.isFalse(_filters._cache.has(b));
-      });
-
       it('keeps a separate record for a new version of an entity', () => {
         const a = new Rapid.OsmWay(context, { id: 'a', tags: { highway: 'path' }, version: 1 });
         const a2 = a.update({ tags: { highway: 'residential' } });

@@ -161,7 +161,7 @@ describe('Expression', () => {
       assert.deepEqual(expr.tables, ['building', 'odd-name', 'road_types']);
     });
 
-    it('says how to write a table named by itself, as it was before', () => {
+    it('says how to write a table whose name is in quotes', () => {
       assert.match(new Rapid.Expression('lookup("road_types", source.x)', { environment: environment }).error, /^Write the table as tables\.road_types: lookup\(tables\.road_types, …\)$/);
       assert.match(new Rapid.Expression('lookup("odd-name", source.x)', { environment: environment }).error, /tables\["odd-name"\]/);
     });

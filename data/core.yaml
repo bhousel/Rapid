@@ -1480,6 +1480,7 @@ en:
         no_layers: This server has no layers that Rapid can use.
         server: "The server answered with an error: {message}"
         unreachable: "Rapid couldn't reach this server. It may be down, or it may not allow requests from web pages."
+    error: "Error: {message}"    # shown when the dataset can't be added, for any other reason. {message} is in English.
     progress:     # shown after pressing "Next", while the dataset's data loads
       read: Reading the data…
       load: "Loading features: {done} of {total}"

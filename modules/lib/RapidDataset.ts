@@ -4,7 +4,7 @@ import { DOMParser } from '@xmldom/xmldom';
 import { Extent } from '../geo/Extent.ts';
 import { featureKey } from '../data/dataID.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
-import { geojsonFeatures, geojsonSingleFeatures } from '../util/util.ts';
+import { geojsonExtent, geojsonFeatures, geojsonSingleFeatures } from '../util/util.ts';
 import { gpx, kml } from '@tmcw/togeojson';
 import { rapidDatasetListeners } from './RapidDataset.worker.ts';
 import { RapidDataDictionary } from './RapidDataDictionary.ts';
@@ -1000,7 +1000,7 @@ export class RapidDataset {
           const part = geoCleanFeature(piece.feature, clean);
           if (!part) continue;   // too small
 
-          const extent = this._calcExtent(part);   // sanity check
+          const extent = geojsonExtent(part);   // sanity check
           if (!isFinite(extent.min[0])) continue;  // invalid - no coordinates?
 
           if (isExcluded) {
@@ -1095,47 +1095,6 @@ export class RapidDataset {
     return match?.[0] ?? null;
   }
 
-
-  /**
-   * Computes the geographic extent covering a GeoJSON feature's geometry.
-   * NOTE: CODE COPIED FROM `VectorTileService` !!!
-   * @param  geojson - a GeoJSON Feature
-   * @return the extent
-   */
-  protected _calcExtent(geojson: GeoJSON.Feature): Extent {
-    const extent = new Extent();
-    const geometry = geojson?.geometry;
-    if (!geojson || !geometry) return extent;
-
-    const type = geometry.type;
-    if (type === 'GeometryCollection') return extent;  // pacify TypeScript
-
-    const coords = geometry.coordinates;
-
-    // Treat single types as multi types to keep the code simple
-    const parts = /^Multi/.test(type) ? coords : [coords];
-
-    if (/Polygon$/.test(type)) {
-      for (const polygon of parts as Vec2[][][]) {
-        const outer = polygon[0];  // No need to iterate over inners
-        for (const point of outer) {
-          extent.extendSelf(point);
-        }
-      }
-    } else if (/LineString$/.test(type)) {
-      for (const line of parts as Vec2[][]) {
-        for (const point of line) {
-          extent.extendSelf(point);
-        }
-      }
-    } else if (/Point$/.test(type)) {
-      for (const point of parts as Vec2[]) {
-        extent.extendSelf(point);
-      }
-    }
-
-    return extent;
-  }
 
 }
 

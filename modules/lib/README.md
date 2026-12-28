@@ -45,8 +45,9 @@ This module contains a mix of data structures, schema classes, and utility funct
 |------|-------------|
 | `ImagerySource.ts` | Background imagery source configuration |
 | `RapidDataset.ts` | External dataset that can be loaded into Rapid (Esri, MapWithAI, Overture, custom) |
-| `Expression.ts` | An expression in CEL, computed from a feature's source fields (a data mapping row's f(x)) |
-| `RapidDataDictionary.ts` | Mapping from a dataset's source attributes to OSM tags, in rows of expressions |
+| `Expression.ts` | A formula in CEL, parsed: what it reads, what it gives, and its value for a feature. Data mappings, Clean and Match rules, and map filters are written with it |
+| `FilterFormula.ts` | A map filter's formula, split into parts so that most features are ruled out quickly |
+| `RapidDataDictionary.ts` | Mapping from a dataset's source attributes to OSM tags, in rows of formulas |
 | `RapidLookupTable.ts` | A table of the tags that each value of a source field gives, for a data mapping's `lookup()` |
 
 ### Validation

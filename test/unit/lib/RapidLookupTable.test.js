@@ -10,24 +10,24 @@ describe('RapidLookupTable', () => {
     ['none', {}]
   ]);
 
-  describe('lookup', () => {
-    it('gives the tags for a value', () => {
-      assert.deepEqual(table.lookup('3'), { highway: 'footway', footway: 'sidewalk', surface: 'paved' });
-      assert.deepEqual(table.lookup(' 3 '), table.lookup('3'), 'the value trimmed');
+  describe('keyOf', () => {
+    const keyOf = Rapid.RapidLookupTable.keyOf;
+
+    it('gives a value as text, trimmed', () => {
+      assert.strictEqual(keyOf('3'), '3');
+      assert.strictEqual(keyOf(' 3 '), '3');
     });
 
-    it('finds a number or a boolean by its text', () => {
-      assert.deepEqual(table.lookup(3), table.lookup('3'));
-      assert.deepEqual(table.lookup(3n), table.lookup('3'));
-      assert.deepEqual(table.lookup(true), { lit: 'yes' });
+    it('gives a number or a boolean as its text', () => {
+      assert.strictEqual(keyOf(3), '3');
+      assert.strictEqual(keyOf(3n), '3');
+      assert.strictEqual(keyOf(true), 'true');
     });
 
-    it('gives no tags for a value it doesn\'t have, or one that can\'t be a key', () => {
-      assert.deepEqual(table.lookup('4'), {});
-      assert.deepEqual(table.lookup('none'), {});
-      assert.deepEqual(table.lookup(null), {});
-      assert.deepEqual(table.lookup(['3']), {});
-      assert.deepEqual(table.lookup(''), {});
+    it('gives none for a value that can\'t be a key', () => {
+      assert.isUndefined(keyOf(null));
+      assert.isUndefined(keyOf(['3']));
+      assert.isUndefined(keyOf(''));
     });
   });
 

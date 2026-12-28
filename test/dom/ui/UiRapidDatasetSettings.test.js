@@ -941,13 +941,12 @@ describe('UiRapidDatasetSettings', () => {
         { order: 3, value: '{"highway": "path"}' }
       ];
       withFeatures([{ road_type: '3', 'addr:street': 'Main St' }, { road_type: '1', 'addr:street': 'Pine St', width: 2 }], () => {
-        const Transform = rendered(ds);
+        rendered(ds);
 
         assert.deepEqual(texts($container, '.transform-row .transform-sources'), ['road_type', 'addr:street', 'width', 'Missing en translation: rapid_dataset_settings.transform.fields.sources.none']);
         assert.isTrue($container.selectAll('.transform-row .transform-sources').nodes()[3].classList.contains('empty'), 'a rule that reads no fields says so');
         assert.deepEqual(texts($container, '.transform-row .transform-tags'), ['footway, highway', 'addr:street', 'width', 'highway']);
         assert.deepEqual(texts($container, '.preview-tag'), ['"highway": "path",', '"footway": "sidewalk",', '"addr:street": "Main St"'], 'a later rule overrides a tag; as JSON writes them');
-        assert.deepEqual([...Transform._results(Transform._triedFeatures()).values()].map(result => result.given), [1, 2, 1, 2], 'the features each rule gives a tag to');
 
         // Sources has the values of that feature, how many features have each field, how many different values, and the rules that read it
         const sources = () => $container.selectAll('.sources-tree .tree-row').nodes().map(node =>
@@ -1208,14 +1207,14 @@ describe('UiRapidDatasetSettings', () => {
         const textarea = $modals.select('.lookup-tags-text').node();
         textarea.value = '{\n  "highway": "footway",\n  "footway": "sidewalk"\n\n  "surface": "paved"\n}';
         textarea.dispatchEvent(new Event('change'));
-        assert.deepEqual(Transform.check().tables[0].lookup(3), { highway: 'footway', footway: 'sidewalk', surface: 'paved' });
+        assert.deepEqual(Transform.check().tables[0].rows.get('3'), { highway: 'footway', footway: 'sidewalk', surface: 'paved' });
         assert.deepEqual(texts($container, '.preview-tag'), ['"highway": "footway",', '"footway": "sidewalk",', '"surface": "paved"']);
         assert.strictEqual($modals.select('.lookup-tags-text').property('value'), '{\n  "highway": "footway",\n  "footway": "sidewalk",\n  "surface": "paved"\n}', 'written again as the others are');
 
         // Tags typed the old way, `key=value`, are read too, and written as JSON
         textarea.value = 'highway=footway\nsurface = paved';
         textarea.dispatchEvent(new Event('change'));
-        assert.deepEqual(Transform.check().tables[0].lookup(3), { highway: 'footway', surface: 'paved' });
+        assert.deepEqual(Transform.check().tables[0].rows.get('3'), { highway: 'footway', surface: 'paved' });
         assert.strictEqual($modals.select('.lookup-tags-text').property('value'), '{\n  "highway": "footway",\n  "surface": "paved"\n}');
 
         // They're in colors as they're typed: each key, its `:` and its value
@@ -1674,6 +1673,18 @@ describe('UiRapidDatasetSettings', () => {
       assert.strictEqual($container.selectAll('.rapid-colorpicker-wrap').size(), 1);
     });
 
+    it('names the service again when it\'s rendered again, as after a change of language', () => {
+      const Source = step(Rapid.UiRapidDatasetSource, dataset({ custom: false, serviceID: 'esri' }));
+      $container.call(Source.render);
+      const input = $container.select('.row-serviceid input').node();
+      const name = input.value;
+      assert.isNotEmpty(name);
+
+      input.value = 'in another language';
+      $container.call(Source.render);
+      assert.strictEqual(input.value, name);
+    });
+
     it('shows the server, layers and ID field of the user\'s own dataset on a server, which can\'t be changed', () => {
       const ds = dataset({
         serviceID: 'esri',
@@ -1831,6 +1842,36 @@ describe('UiRapidDatasetSettings', () => {
         delete context.systems.rapid;
         delete context.systems.gfx;
         $modals.remove();
+        context.$container = d3.select(null);
+      }
+    });
+
+    it('deletes the user\'s own dataset, after asking', () => {
+      const deleted = [];
+      context.systems.rapid = { deleteCustomDatasetAsync: datasetID => deleted.push(datasetID), tables: new Map(), tableRows: new Map() };
+      context.$container = d3.select('body').append('div');
+      try {
+        const Settings = screenFor(dataset());
+        let numClosed = 0;
+        Settings.Modal.close = () => numClosed++;
+        const click = $selection => $selection.node().dispatchEvent(new Event('click'));
+        const areYouSure = () => Settings.AreYouSure.Modal.$content;
+
+        click($container.select('.delete-button'));
+        assert.match(areYouSure().select('.modal-text').text(), /rapid_dataset_settings\.delete\.instructions/);
+        click(areYouSure().select('.cancel-button'));
+        assert.isFalse(Settings.AreYouSure.isShown);
+        assert.deepEqual(deleted, []);
+        assert.strictEqual(numClosed, 0, 'back to the screen');
+
+        click($container.select('.delete-button'));
+        click(areYouSure().select('.ok-button'));
+        assert.isFalse(Settings.AreYouSure.isShown);
+        assert.deepEqual(deleted, ['test']);
+        assert.strictEqual(numClosed, 1);
+      } finally {
+        delete context.systems.rapid;
+        context.$container.remove();
         context.$container = d3.select(null);
       }
     });

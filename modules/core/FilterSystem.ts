@@ -859,44 +859,6 @@ export class FilterSystem extends AbstractSystem {
   }
 
 
-// stats are gathered by `filterScene()` and `filterEntity()` now
-//
-//  /**
-//   * resetStats
-//   * Resets all stats and emits a `filterchange` event
-//   */
-//  resetStats() {
-//    for (const filter of this._filters.values()) {
-//      filter.count = 0;
-//    }
-//    this.emit('filterchange');
-//  }
-
-//  /**
-//   * gatherStats
-//   * Gathers all filter stats for the given scene
-//   * @param   {Array<Entity>  d - Array of entities to test
-//   * @param   {Graph}         graph
-//   */
-//  gatherStats(d, graph) {
-//    const types = utilArrayGroupBy(d, 'type');
-//    const entities = [].concat(types.relation || [], types.way || [], types.node || []);
-//
-//    for (const filter of this._filters.values()) {   // reset stats
-//      filter.count = 0;
-//    }
-//
-//    for (const entity of entities) {
-//      const geometry = entity.geometry(graph);
-//      const matchedKeys = Object.keys(this.getMatches(entity, graph, geometry));
-//      for (const filterID of matchedKeys) {
-//        const filter = this._filters.get(filterID);
-//        filter.count++;
-//      }
-//    }
-//  }
-
-
   /**
    * This returns stats about which filters are currently enabled,
    *  and how many entities in the scene are filtered.
@@ -911,17 +873,6 @@ export class FilterSystem extends AbstractSystem {
       };
     }
     return result;
-  }
-
-
-  /**
-   * Clears the cache of entity matches for the given entities
-   * @param entities - Entities to clear cache
-   */
-  public clear(entities: OsmEntity[]): void {
-    for (const entity of entities) {
-      this.clearEntity(entity);
-    }
   }
 
 

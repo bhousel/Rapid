@@ -1446,7 +1446,7 @@ matching, and the steps have a verb each. What this system's settings are, and w
 - Under each side's geometry, in the Match table (`UiRapidRulesTable`), its condition in CEL:
   `highway in ["footway", "path"] && foot != "no" && tunnel == null`. One that can't be parsed is
   outlined in red, and OK waits. (Until Dec 10 2026 it was a short form of `PropMatcher` conditions,
-  `highway=footway,path & foot!=no & !tunnel`, which `PropMatcher.conditionsToText` still writes.)
+  `highway=footway,path & foot!=no & !tunnel`.)
 - Each panel says what its step is for, and under a table what its columns mean.
 - still to do: a live count of features in each status in the current view, so users can tune
   parameters and see the effect right away (the modal covers the map, see the backlog item about

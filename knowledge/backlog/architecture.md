@@ -114,7 +114,6 @@ validators").
 - **A dry run as the preview of an accept**: see "Conflation: preview what an accept will do".
 
 ## Worker offloading — remaining opportunities
-- **PMTiles fetch+parse on worker** — PMTiles library owns its own HTTP Range requests via `Source.getBytes()`. Moving the `PMTiles` instance to the worker requires thinking through lifecycle (header caching, archive identity). Could write a custom `Source` adapter that delegates to `network.fetchRaw()` with Range headers. VectorTileService PMTiles path currently decodes protobuf on the main thread.
 - Esri, MapWithAI, KartaView, Streetside — remaining services with complex post-processing or graph integration
 - Use `resultPriority: 'normal'` on any fetch that triggers `editor.merge()`
 

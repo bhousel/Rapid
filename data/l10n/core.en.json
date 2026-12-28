@@ -1813,6 +1813,7 @@
           "unreachable": "Rapid couldn't reach this server. It may be down, or it may not allow requests from web pages."
         }
       },
+      "error": "Error: {message}",
       "progress": {
         "read": "Reading the data…",
         "load": "Loading features: {done} of {total}",

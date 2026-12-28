@@ -309,8 +309,8 @@ export class Expression {
       return;
     }
 
-    // A table named by itself, as it was before (Dec 2026): `lookup("road_types", …)`
-    const named = this.text.includes('lookup') ? oldLookup(this.text) : undefined;
+    // A table's name in quotes, an easy mistake: `lookup("road_types", …)`. It parses, but would fail for every feature.
+    const named = this.text.includes('lookup') ? quotedTable(this.text) : undefined;
     if (named !== undefined) {
       this.error = `Write the table as ${Expression.tableReference(named)}: lookup(${Expression.tableReference(named)}, …)`;
       return;
@@ -775,12 +775,12 @@ function stringText(text: string): string | undefined {
 
 
 /**
- * Returns the table that an expression names as it was named before Dec 2026, by itself in
- * quotes: `lookup("road_types", …)`.
+ * Returns the table that an expression names by itself in quotes, by mistake:
+ * `lookup("road_types", …)`, where it should be `lookup(tables.road_types, …)`.
  * @param  text - The expression's text
  * @return The table's ID, or `undefined` if it names none that way
  */
-function oldLookup(text: string): TableID | undefined {
+function quotedTable(text: string): TableID | undefined {
   const tokens = Expression.tokens(text).filter(t => t.kind !== 'space' && t.kind !== 'comment');
   for (let i = 0; i < tokens.length - 2; i++) {
     if (tokens[i].kind === 'function' && tokens[i].text === 'lookup' && tokens[i + 1].text === '(') {

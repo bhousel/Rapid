@@ -1017,7 +1017,7 @@ describe('RapidSystem', () => {
 
       const next = new Rapid.RapidSystem(context);
       await next.initAsync();
-      assert.deepEqual(next.tables.get('road_types').lookup(3), { highway: 'footway', footway: 'sidewalk' });
+      assert.deepEqual(next.tables.get('road_types').rows.get('3'), { highway: 'footway', footway: 'sidewalk' });
     });
 
     it('has Rapid\'s own tables from asset files, which a user\'s table of the same ID takes the place of', async () => {
@@ -1029,15 +1029,15 @@ describe('RapidSystem', () => {
       } }] });
       rapid.merge({ assetID: 'test_tables2', scopes: [{ scope: '*', tables: { 'other': null } }] });
       assert.deepEqual([...rapid.tables.keys()], ['road_types'], 'a later asset can delete one');
-      assert.deepEqual(rapid.tables.get('road_types').lookup('3'), { highway: 'footway' });
+      assert.deepEqual(rapid.tables.get('road_types').rows.get('3'), { highway: 'footway' });
       assert.isFalse(rapid.isUserTable('road_types'));
 
       await rapid.saveTableAsync(new Rapid.RapidLookupTable('road_types', [['3', { highway: 'path' }]]));
-      assert.deepEqual(rapid.tables.get('road_types').lookup('3'), { highway: 'path' });
+      assert.deepEqual(rapid.tables.get('road_types').rows.get('3'), { highway: 'path' });
       assert.isTrue(rapid.isUserTable('road_types'));
 
       await rapid.deleteTableAsync('road_types');
-      assert.deepEqual(rapid.tables.get('road_types').lookup('3'), { highway: 'footway' }, 'Rapid\'s own again');
+      assert.deepEqual(rapid.tables.get('road_types').rows.get('3'), { highway: 'footway' }, 'Rapid\'s own again');
     });
 
     it('deletes a table', async () => {
@@ -1079,7 +1079,7 @@ describe('RapidSystem', () => {
       await rapid.renameTableAsync('road_types', 'path_types');
 
       assert.isFalse(rapid.tables.has('road_types'));
-      assert.deepEqual(rapid.tables.get('path_types').lookup(3), { highway: 'path' });
+      assert.deepEqual(rapid.tables.get('path_types').rows.get('3'), { highway: 'path' });
       assert.isTrue(rapid.isUserTable('path_types'));
       assert.isUndefined(await database.get('tables', 'road_types'));
       assert.deepEqual((await database.get('tables', 'path_types')).rows, { 3: { highway: 'path' } });

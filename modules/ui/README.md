@@ -52,6 +52,7 @@ The root components (sidebar, toolbar, footer, over-map container, etc.) are cre
 | `UiDisclosure.ts` | Toggleable label over collapsible content |
 | `UiPane.ts` | Base class for the map panes in `panes/` |
 | `UiTooltip.ts` | Hover/focus tooltip attached to anchor elements |
+| `highlight.ts` | `uiHighlight()` helper that colors a formula's text |
 | `icon.ts` | `uiIcon()` helper that renders a sprite `<svg>` icon |
 
 ### Dialogs, Modals & Save Flow
@@ -105,8 +106,11 @@ The data, note, QA and detection editors are composed from smaller `…Header`, 
 | `UiRapidDatasetFlow.ts` | The flow chart on that screen: a box for each step, which are its tabs |
 | `UiRapidDatasetStep.ts` | Base class for a step's panel on that screen |
 | `UiRapidDatasetSource.ts` | Source step: where a dataset comes from, its name, thumbnail and color |
+| `UiRapidDatasetClean.ts` | Clean step: which features are left out, how shapes are cleaned up, and whether lines are split |
 | `UiRapidDatasetTransform.ts` | Transform step: how a dataset's attributes become OSM tags (its data dictionary) |
 | `UiRapidSourceFields.ts` | The tree of a dataset's source fields, with one feature's values: in the Transform step and in its rule editor |
+| `UiRapidFormulaEditor.ts` | Base class for the Formula Editor: a modal where a formula is written and tested. The editors of rules and filters extend it |
+| `UiRapidFormulaHelp.ts` | Formula Help, at the bottom of the Formula Editor: what a formula can use, and what the chosen one does |
 | `UiRapidTransformRuleEditor.ts` | Where one rule of the Transform step is written: its f(x), the source fields it can read, and what it gives |
 | `UiRapidLookupTableEditor.ts` | Where a lookup table's values and their tags are changed; keeps the changes to tables until they're saved |
 | `UiRapidDatasetMatch.ts` | Match step: the switch for matching against OSM, one of the features, the rules for "the same thing", and what they make of it |
@@ -118,6 +122,7 @@ The data, note, QA and detection editors are composed from smaller `…Header`, 
 | `UiRapidDatasetToggle.ts` | Toggle datasets on and off (the main "Rapid" button) |
 | `UiRapidFirstEditDialog.ts` | Shown after the user's first Rapid edit (currently disabled) |
 | `UiRapidPowerUserFeatures.ts` | Toggle power-user features (`&poweruser=true`) |
+| `rapid_names.ts` | `rapidRenderNames()`: the names that a formula can use, each opening to show what it holds |
 
 ### Subfolders
 

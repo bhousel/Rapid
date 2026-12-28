@@ -38,22 +38,18 @@ export interface RuleRow {
 export interface RuleColumn {
   /** The column's name: its cells have the class `rule-<id>` */
   id: string;
-  /** The field of the row that the column edits. For a `side` column, `<field>When` holds its conditions. */
+  /** The field of the row that the column edits */
   field: string;
   /**
    * The kind of input:
    * - `geometry` - a geometry: `point`, `line` or `area`
    * - `fx` - the rule's condition, behind a button that opens it (the table fires `edit`)
-   * - `text` - free text
-   * - `checkbox` - on or off
    * - `number` - a number from 0 up to `max`
    * - `info` - no input: what the owner says of the rule (`info`)
    */
-  type: 'geometry' | 'fx' | 'text' | 'checkbox' | 'number' | 'info';
+  type: 'geometry' | 'fx' | 'number' | 'info';
   /** `number`: the largest value allowed (default: no limit) */
   max?: number;
-  /** Whether the column's input has a placeholder, the string `fields.<id>.placeholder` */
-  hasPlaceholder?: boolean;
   /** `info`: returns what to say of a row, by its uuid (localized), and whether it's a warning */
   info?: (uuid: string) => { text: string, isWarning: boolean };
 }
@@ -259,10 +255,10 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
 
     // Sets a field of the row that an input belongs to, from the input.
     const changed = (field: string) => (e: Event, d: R) => {
-      const input = e.currentTarget as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+      const input = e.currentTarget as HTMLInputElement;
       const row = this.rows.find(row => row.uuid === d.uuid) as Record<string, unknown> | undefined;
       if (row) {
-        row[field] = (input instanceof HTMLInputElement && input.type === 'checkbox') ? input.checked : input.value;
+        row[field] = input.value;
       }
       this.emit('change');
     };
@@ -298,11 +294,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
         .call(utilNoAuto)
         .on('change', changed(column.field));
 
-      if (column.type === 'checkbox') {
-        $$input
-          .attr('type', 'checkbox');
-
-      } else if (column.type === 'number') {
+      if (column.type === 'number') {
         $$input
           .attr('type', 'number')
           .attr('min', '0')
@@ -370,15 +362,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
         continue;
       }
 
-      if (column.type === 'checkbox') {
-        $inputs.property('checked', valueOf(column.field));
-      } else {
-        $inputs.property('value', valueOf(column.field));
-      }
-
-      if (column.hasPlaceholder) {
-        $inputs.attr('placeholder', l10n.t(`${prefix}.fields.${column.id}.placeholder`));
-      }
+      $inputs.property('value', valueOf(column.field));
     }
   }
 

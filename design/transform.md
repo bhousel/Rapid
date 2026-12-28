@@ -309,8 +309,8 @@ See "A side's condition is CEL" in `conflation-system.md`.
     it loaded isn't cleaned again when a table its rules name changes.
   - **Rapid's own tables have names a path can hold**: `overture_building_class`, not
     `overture-building-class`, so `tables.overture_building_class` needs no brackets.
-  - A table named the old way, `lookup("road_types", …)`, is an error that says to write
-    `lookup(tables.road_types, …)`.
+  - A table's name in quotes, `lookup("road_types", …)` (the old way, and an easy mistake), is an
+    error that says to write `lookup(tables.road_types, …)`.
 - **Conditions of before are read as CEL** (`PropMatcher.conditionsToCEL`), checked against
   `PropMatcher` itself on 400 random sets of tags for 27 kinds of condition. Two things differ in
   form, not in what they say: a regular expression ignored case, so it's compared in lower case
