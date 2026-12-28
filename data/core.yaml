@@ -1010,6 +1010,30 @@ en:
     title: Filters
     description: Show or hide map features
     active: "Some features are filtered:"
+    features:    # heading of the list of filters
+      title: Features
+    levels:    # shows only some levels (floors) and layers
+      title: Level and Layer
+      combined:
+        title: Level and layer together
+        tooltip: "One range for both: features go by their level, or by their layer if they have no level."
+      separate:
+        title: Level and layer separately
+        tooltip: "A range for each: features without a level go by their layer only."
+      name:    # the name of each range
+        height: "Level or layer"
+        level: "Level"
+        layer: "Layer"
+      min: Min
+      max: Max
+      any: any    # shown in an empty min or max field: there's no limit
+      up: Go up
+      down: Go down
+      show_all: Show all
+      status:    # in the footer, like: "Level 2" or "Level 0 – 2"
+        height: "Level {range}"
+        level: "Level {range}"
+        layer: "Layer {range}"
     editor:    # the Formula Editor, where the user writes a filter as a formula, or changes one
       add: Add a new filter
       new: New Filter

@@ -9,6 +9,7 @@ export * from './UiSectionDataLayers.ts';
 export * from './UiSectionEntityIssues.ts';
 export * from './UiSectionFeatureType.ts';
 export * from './UiSectionFilters.ts';
+export * from './UiSectionLayerFilters.ts';
 export * from './UiSectionMapInteractionOptions.ts';
 export * from './UiSectionMapStyleOptions.ts';
 export * from './UiSectionOverlayList.ts';

@@ -37,3 +37,6 @@ export interface TagDiff {
   newVal?: string | undefined;
   display: string;
 };
+
+/** A range of numbers, as `[min, max]`. Both ends are in it, and they're the same for a single number */
+export type NumberRange = [min: number, max: number];

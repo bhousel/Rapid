@@ -1,5 +1,6 @@
 import { UiPane } from '../UiPane.ts';
 import { UiSectionFilters } from '../sections/UiSectionFilters.ts';
+import { UiSectionLayerFilters } from '../sections/UiSectionLayerFilters.ts';
 
 import type { Context } from '../../Context.ts';
 
@@ -15,7 +16,8 @@ export class UiPaneFilters extends UiPane {
     this.description = l10n.t('filters.description');
     this.iconName = 'fas-filter';
     this.sections = [
-      new UiSectionFilters(context)
+      new UiSectionFilters(context),
+      new UiSectionLayerFilters(context)
     ];
   }
 }

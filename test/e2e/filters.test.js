@@ -294,3 +294,46 @@ test('changing a filter shows and hides features and the pins on areas, and does
   await waitForIdle(page);
   expect(consoleErrors).toEqual([]);
 });
+
+
+test('a range of levels hides what is on the others, and a new point starts on the level that is shown', async ({ page, consoleErrors }) => {
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+  await waitForIdle(page);
+
+  const shownRoads = () => page.evaluate(() => {
+    const { editor, gfx } = rapidContext.systems;
+    const graph = editor.staging.graph;
+    return [...gfx.scene.layers.get('osm').features.values()]
+      .filter(feature => feature.visible && feature.data?.type === 'way' && graph.hasEntity(feature.data.id)?.tags.highway)
+      .length;
+  });
+  const roads = await shownRoads();
+  expect(roads).toBeGreaterThan(0);
+
+  // From "any", the first press is the ground, and the second is a level up, which has no roads
+  await openFilters(page);
+  await page.locator('.section-filters .hide-toggle').click();
+  const $up = page.getByRole('button', { name: 'Level or layer: Go up' });
+  await $up.click();
+  await expect(page.getByLabel('Level or layer: Min')).toHaveValue('0');
+  await page.getByLabel('Level or layer: Min').fill('2');
+  await page.getByLabel('Level or layer: Min').press('Enter');
+  await expect(page.getByLabel('Level or layer: Max')).toHaveValue('2');
+  await expect.poll(shownRoads).toBe(0);
+  await expect(page.locator('.filter-info .range')).toHaveText('Level 2');
+  await waitForIdle(page);
+
+  // Added by the user on this level: the presets are there to pick from, and the point is on level 2
+  await page.locator('button.add-point').click();
+  const { x, y } = await locToPage(page, await page.evaluate(() => rapidContext.viewport.centerLoc()));
+  await page.mouse.click(x - 75, y);   // (there's a building in the middle, and a point on its wall would be a vertex)
+  await expect(page.locator('.preset-search-input')).toBeFocused();
+  const tags = await page.evaluate(() => rapidContext.systems.editor.staging.graph.entity(rapidContext.selectedIDs()[0]).tags);
+  expect(tags).toEqual({ level: '2' });
+
+  await page.getByRole('link', { name: 'Show all' }).click();
+  await expect.poll(shownRoads).toBe(roads);
+  await waitForIdle(page);
+  expect(consoleErrors).toEqual([]);
+});

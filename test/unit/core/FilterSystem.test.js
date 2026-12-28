@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, it, mock, spyOn } from 'bun:test';
+import { afterEach, beforeAll, beforeEach, describe, it, mock, spyOn } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
 import osmRulesets from '../../../data/osm_rulesets.json5';
@@ -313,6 +313,162 @@ describe('FilterSystem', () => {
           assert.deepEqual(resultIDs, ['b', 'c', 'road']);   // `b` is shared with a road that's shown
           assert.strictEqual(_filters.getStats().paths.count, 1);   // the path (not `a`, an uninteresting vertex)
         }
+      });
+    });
+
+
+    describe('ranges of levels and layers', () => {
+      const node = (id, tags, version = 1) => new Rapid.OsmNode(context, { id: id, tags: tags, version: version });
+      const way = (id, nodes, tags, version = 1) => new Rapid.OsmWay(context, { id: id, nodes: nodes, tags: tags, version: version });
+      const shown = (entities) => {
+        const graph = new Rapid.Graph(context, entities);
+        return _filters.filterScene(entities, graph).map(entity => entity.id);
+      };
+
+      beforeEach(() => {
+        _filters.enableAll();
+        _filters.forceVisible([]);
+        _filters.rangeMode = 'combined';
+        _filters.clearRanges();
+      });
+
+      afterEach(() => {
+        _filters.rangeMode = 'combined';
+        _filters.clearRanges();
+      });
+
+      it('one range goes by level, or by layer without one', () => {
+        const entities = [
+          node('cafe', { amenity: 'cafe', level: '1' }), node('shop', { shop: 'yes', level: '0;1', layer: '3' }),
+          node('sub', { shop: 'yes', level: '-1' }), node('tree', { natural: 'tree' }), node('up', { amenity: 'bench', layer: '1' })
+        ];
+        assert.lengthOf(shown(entities), 5);
+        _filters.setRange('height', { min: 1, max: 1 });
+        assert.deepEqual(shown(entities), ['cafe', 'shop', 'up']);
+        assert.strictEqual(_filters.rangeCount, 2);
+        _filters.setRange('height', { min: null, max: 0 });
+        assert.deepEqual(shown(entities), ['shop', 'sub', 'tree']);
+        _filters.clearRanges();
+        assert.lengthOf(shown(entities), 5);
+        assert.strictEqual(_filters.rangeCount, 0);
+      });
+
+      it('two ranges judge each feature by both, and one without a level by its layer only', () => {
+        const entities = [node('cafe', { amenity: 'cafe', level: '1' }), node('tree', { natural: 'tree' }), node('deep', { amenity: 'bench', layer: '-1' })];
+        _filters.rangeMode = 'separate';
+        _filters.setRange('level', { min: 2, max: 2 });
+        assert.deepEqual(shown(entities), ['tree', 'deep']);
+        _filters.setRange('layer', { min: 0, max: 0 });
+        assert.deepEqual(shown(entities), ['tree']);
+        _filters.setRange('level', { min: null, max: null });
+        assert.deepEqual(shown(entities), ['cafe', 'tree']);
+      });
+
+      it('hides with the filters: either one is enough', () => {
+        const entities = [node('cafe', { amenity: 'cafe', level: '1' }), way('path', ['a', 'b'], { highway: 'path', level: '1' }), node('a', {}), node('b', {})];
+        _filters.setRange('height', { min: 1, max: 1 });
+        assert.deepEqual(shown(entities), ['cafe', 'path', 'a', 'b']);
+        _filters.disable('paths');
+        assert.deepEqual(shown(entities), ['cafe']);
+      });
+
+      it('hides the vertices with their ways, except one with a level of its own', () => {
+        const entities = [
+          node('a', {}), node('b', { highway: 'elevator', level: '0-2' }), node('c', {}), node('d', { entrance: 'yes', level: '1' }),
+          way('low', ['a', 'b', 'd'], { highway: 'footway' }), way('high', ['b', 'c'], { highway: 'footway', level: '2' })
+        ];
+        _filters.setRange('height', { min: 2, max: 2 });
+        assert.deepEqual(shown(entities), ['b', 'c', 'high']);
+        _filters.setRange('height', { min: 0, max: 0 });
+        assert.deepEqual(shown(entities), ['a', 'b', 'low']);
+      });
+
+      it('keeps a building on the floors it has', () => {
+        const entities = [
+          way('tower', ['a', 'b', 'c', 'a'], { building: 'yes', 'building:levels': '9' }), way('shed', ['a', 'b', 'c', 'a'], { building: 'shed', 'building:levels': '1' }),
+          way('unknown', ['a', 'b', 'c', 'a'], { building: 'yes' }), node('a', {}), node('b', {}), node('c', {})
+        ];
+        _filters.setRange('height', { min: 5, max: 5 });
+        assert.deepEqual(shown(entities), ['tower', 'unknown', 'a', 'b', 'c']);
+        _filters.setRange('height', { min: -1, max: -1 });
+        assert.deepEqual(shown(entities), []);
+      });
+
+      it('hides the untagged outline of a multipolygon with it', () => {
+        const outer = way('w', ['a', 'b', 'c', 'a'], {});
+        const relation = new Rapid.OsmRelation(context, { id: 'r', version: 1, tags: { type: 'multipolygon', indoor: 'area', level: '2' }, members: [{ id: 'w', role: 'outer', type: 'way' }] });
+        const nodes = Object.entries({ a: [0, 0], b: [0, 1], c: [1, 1] })
+          .map(([id, loc]) => new Rapid.OsmNode(context, { id: id, loc: loc, version: 1 }));
+        const entities = [...nodes, outer, relation];
+        _filters.setRange('height', { min: 2, max: 2 });
+        assert.deepEqual(shown(entities), ['a', 'b', 'c', 'w', 'r']);
+        _filters.setRange('height', { min: 0, max: 0 });
+        assert.deepEqual(shown(entities), []);
+      });
+
+      it('hides a new feature by its own tags only, and never a selected one', () => {
+        const entities = [node('n-1', { amenity: 'cafe', level: '1' }, undefined), node('n-2', { amenity: 'cafe' }, undefined)]
+          .map(entity => { delete entity.props.version; return entity; });
+        _filters.setRange('height', { min: 2, max: 2 });
+        assert.deepEqual(shown(entities), ['n-2']);
+        _filters.forceVisible(['n-1']);
+        assert.deepEqual(shown(entities), ['n-1', 'n-2']);
+      });
+
+      it('setRange moves the other end along if they cross', () => {
+        _filters.setRange('height', { min: 0, max: 2 });
+        _filters.setRange('height', { min: 4 });
+        assert.deepEqual(_filters.getRange('height'), { min: 4, max: 4 });
+        _filters.setRange('height', { max: 1 });
+        assert.deepEqual(_filters.getRange('height'), { min: 1, max: 1 });
+        _filters.setRange('height', { min: 3, max: -3 });
+        assert.deepEqual(_filters.getRange('height'), { min: -3, max: 3 });
+      });
+
+      it('stepRange starts at 0, keeps the size of the range, and stops at fractions in the view', () => {
+        const editor = context.systems.editor;
+        editor.intersects = () => [node('m', { amenity: 'cafe', level: '0.5' })];
+
+        _filters.stepRange('height', -1);
+        assert.deepEqual(_filters.getRange('height'), { min: 0, max: 0 });
+        _filters.stepRange('height', 1);
+        assert.deepEqual(_filters.getRange('height'), { min: 0.5, max: 0.5 });
+        _filters.stepRange('height', 1);
+        assert.deepEqual(_filters.getRange('height'), { min: 1, max: 1 });
+
+        _filters.setRange('height', { min: 1, max: 3 });
+        _filters.stepRange('height', 1);
+        assert.deepEqual(_filters.getRange('height'), { min: 2, max: 4 });
+        _filters.setRange('height', { min: 2, max: null });
+        _filters.stepRange('height', -1);
+        assert.deepEqual(_filters.getRange('height'), { min: 1, max: null });
+        delete editor.intersects;
+      });
+
+      it('newFeatureTags gives the level or layer that is shown, unless it is the ground', () => {
+        assert.deepEqual(_filters.newFeatureTags(), {});
+        _filters.setRange('height', { min: 2, max: 2 });
+        assert.deepEqual(_filters.newFeatureTags(), { level: '2' });
+        _filters.setRange('height', { min: 1, max: 2 });
+        assert.deepEqual(_filters.newFeatureTags(), {});
+        _filters.setRange('height', { min: 0, max: 0 });
+        assert.deepEqual(_filters.newFeatureTags(), {});
+        _filters.rangeMode = 'separate';
+        _filters.setRange('level', { min: null, max: null });
+        _filters.setRange('layer', { min: -1, max: -1 });
+        assert.deepEqual(_filters.newFeatureTags(), { layer: '-1' });
+      });
+
+      it('changing the mode keeps the range that was set for levels', () => {
+        _filters.setRange('height', { min: 2, max: 3 });
+        _filters.rangeMode = 'separate';
+        assert.deepEqual(_filters.activeRangeIDs, ['level']);
+        assert.strictEqual(_filters.displayRange('level'), '2 – 3');
+        _filters.setRange('layer', { min: -1 });
+        assert.strictEqual(_filters.displayRange('layer'), '≥ −1');
+        _filters.rangeMode = 'combined';
+        assert.deepEqual(_filters.activeRangeIDs, ['height']);
+        assert.deepEqual(_filters.getRange('height'), { min: 2, max: 3 });
       });
     });
 

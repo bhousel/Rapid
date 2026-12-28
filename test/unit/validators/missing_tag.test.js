@@ -73,6 +73,14 @@ describe('validateMissingTag', () => {
     assert.deepInclude(issues[0], expected);
   });
 
+  it('flags a new feature that only has the level it was drawn on', () => {
+    const w = new Rapid.OsmWay(context, { tags: { level: '2' }});
+    const g = new Rapid.Graph(context, [w]);
+    const issues = validator(w, g).issues;
+    assert.lengthOf(issues, 1);
+    assert.strictEqual(issues[0].subtype, 'descriptive');
+  });
+
   it('flags missing descriptive tags on multipolygon', () => {
     const r = new Rapid.OsmRelation(context, { tags: { name: 'City Park', source: 'Bing', type: 'multipolygon' }, members: [] });
     const g = new Rapid.Graph(context, [r]);

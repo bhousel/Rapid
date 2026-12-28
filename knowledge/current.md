@@ -19,6 +19,8 @@ Every map filter is a formula that users can change or delete, and they can add 
 [`design/filter-system.md`](../design/filter-system.md) section 7. It's all built (Dec 27).
 Measured in dense cities (Dec 27, "Measured again, as built" there): the formulas cost about what the matchers did.
 Changing a filter no longer draws the whole OSM layer again (Dec 28), so it costs what a redraw does.
+Also a range of levels and layers to show, in a section of its own (Dec 28, section 8 there). Next, in the same PR: a
+range of dates (`start_date`, `end_date`), designed for OpenHistoricalMap's needs too.
 Maybe: a "show only this" action (`backlog/editing.md`).
 
 ## `main`

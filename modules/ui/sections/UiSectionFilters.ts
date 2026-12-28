@@ -15,7 +15,6 @@ import type { FilterTestFeature } from '../UiRapidFilterEditor.ts';
  * `UiSectionFilters` renders the list of filtering checkboxes: the filters that come with Rapid,
  *  then the user's own, then "Everything Else". Each has an f(x) button that opens its formula in the
  *  Formula Editor (except "Everything Else", which has none), and one that deletes it.
- *  It's all there is in the Filters pane, so it has no heading of its own to collapse it by.
  */
 export class UiSectionFilters extends AbstractUiSection {
   public rerender: () => void;
@@ -47,10 +46,21 @@ export class UiSectionFilters extends AbstractUiSection {
 
 
   /**
-   * Renders the list of filters, and the links under it.
-   * @param $selection - A d3-selection to the HTMLElement this content renders into
+   * The section's heading label.
+   * @return Localized section title
    */
-  public renderContent($selection: D3Selection): void {
+  public override label(): string {
+    const context = this.context;
+    const l10n = context.systems.l10n!;
+    return l10n.t('filters.features.title');
+  }
+
+
+  /**
+   * Renders the list of filters, and the links under it, into the disclosure body.
+   * @param $selection - A d3-selection to the disclosure content, owned by the parent `UiDisclosure`
+   */
+  public renderDisclosureContent($selection: D3Selection): void {
     const context = this.context;
     const filters = context.systems.filters!;
     const l10n = context.systems.l10n!;

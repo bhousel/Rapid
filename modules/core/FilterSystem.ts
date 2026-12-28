@@ -9,6 +9,7 @@ import type { Difference } from '../lib/Difference.ts';
 import type { ExpressionEnvironment } from '../lib/Expression.ts';
 import type { FilterFormulaValues } from '../lib/FilterFormula.ts';
 import type { Graph } from '../lib/Graph.ts';
+import type { NumberRange } from '../util/types.ts';
 import type { OsmEntity, OsmRelation, OsmTags, OsmWay } from '../data/index.ts';
 
 
@@ -24,6 +25,37 @@ const CATCHALL_ID: FilterID = 'others';
 
 // The filters that are off until the user says otherwise, as `filters.disabledFilters` has them
 const DEFAULT_DISABLED = 'boundaries';
+
+/** What hides a feature that's outside the range of levels or layers to show, where a filter's ID says which filter does */
+const RANGE_ID: FilterID = 'level_layer';
+
+/**
+ * What a range is of:
+ * - `height`: `level` and `layer` as one (see `OsmEntity.heightRanges`)
+ * - `level`: the floors of a building
+ * - `layer`: what's above or below what
+ */
+export type RangeID = 'height' | 'level' | 'layer';
+
+/** Whether there's one range for `level` and `layer` together, or one for each */
+export type RangeMode = 'combined' | 'separate';
+
+/** A range of levels or layers to show: `null` for an end that's open ("any") */
+export interface FilterRange {
+  min: number | null;
+  max: number | null;
+}
+
+/** Where a feature is, as far as its tags say */
+interface EntityHeights {
+  height: NumberRange[];
+  /** `null` if it doesn't say what floors it's on */
+  level: NumberRange[] | null;
+  layer: NumberRange[];
+  /** Whether it has a `level` tag (or `repeat_on`), and a `layer` tag */
+  hasLevel: boolean;
+  hasLayer: boolean;
+}
 
 /** Single filter stat */
 interface FilterStat {
@@ -44,6 +76,8 @@ interface EntityCache {
   hidden: FilterID | null;
   /** The `_hiddenVersion` that `hidden` was worked out for (-1 if not yet) */
   hiddenVersion: number;
+  /** Where the entity is, or `null` if that wasn't asked yet */
+  heights: EntityHeights | null;
 }
 
 /** A preset-like object for isHiddenPreset */
@@ -143,8 +177,12 @@ class Filter {
  *
  * A filter that's off hides everything it matches, whatever else that matches.
  *
+ * Besides the filters there's a range of levels and layers to show (`setRange`). It hides what's outside
+ * it, whatever the filters say. It's for the place the user is working on, so it isn't saved.
+ *
  * Events available:
- * - `filterchange`   Fires whenever user changes the enabled/disabled filters, or a filter itself
+ * - `filterchange`   Fires whenever user changes the enabled/disabled filters, a filter itself, or the
+ *                    range of levels and layers
  */
 export class FilterSystem extends AbstractSystem {
 
@@ -165,6 +203,14 @@ export class FilterSystem extends AbstractSystem {
   protected _knownSaved: string;
   /** The environment that the formulas are parsed in, and the schema's lists it was made with */
   protected _environment: { lists: Record<string, string[]>, environment: ExpressionEnvironment } | null;
+  /** The range to show of each kind (see `RangeID`) */
+  protected _ranges: Map<RangeID, FilterRange>;
+  /** Whether `level` and `layer` have one range or two */
+  protected _rangeMode: RangeMode;
+  /** The ranges that hide something, worked out by `_filterChanged()` */
+  protected _activeRanges: Map<RangeID, FilterRange>;
+  /** Number of objects currently hidden by the ranges */
+  protected _rangeCount: number;
 
 
   /**
@@ -183,6 +229,10 @@ export class FilterSystem extends AbstractSystem {
     this._hiddenVersion = 0;
     this._knownSaved = '';
     this._environment = null;
+    this._ranges = new Map<RangeID, FilterRange>();
+    this._rangeMode = 'combined';
+    this._activeRanges = new Map<RangeID, FilterRange>();
+    this._rangeCount = 0;
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     this._hashChanged = this._hashChanged.bind(this);
@@ -213,7 +263,7 @@ export class FilterSystem extends AbstractSystem {
     const urlhash = context.systems.urlhash;
 
     // Settings that follow the user to other browsers
-    settings?.registerSync(['filters.disabledFilters']);
+    settings?.registerSync(['filters.disabledFilters', 'filters.rangeMode']);
 
     return this._initPromise = super.initAsync()
       .then(() => {
@@ -228,6 +278,7 @@ export class FilterSystem extends AbstractSystem {
         editor.on('merge', this._merged);
         editor.on('stagingchange', this._stagingChanged);
         schema?.on('schemachange', this._schemaChanged);
+        this._rangeMode = (settings?.get('filters.rangeMode') === 'separate') ? 'separate' : 'combined';
         return this._readFiltersAsync();
       });
   }
@@ -523,6 +574,186 @@ export class FilterSystem extends AbstractSystem {
   }
 
 
+  /**
+   * Whether `level` and `layer` have one range together (`combined`) or one each (`separate`).
+   * @return The mode
+   */
+  public get rangeMode(): RangeMode {
+    return this._rangeMode;
+  }
+  /**
+   * Changes whether `level` and `layer` have one range or two. What was set for levels stays set.
+   * @param mode - The new mode
+   */
+  public set rangeMode(mode: RangeMode) {
+    if (mode === this._rangeMode) return;
+
+    const context = this.context;
+    const settings = context.systems.settings;
+
+    const [fromID, toID]: RangeID[] = (mode === 'separate') ? ['height', 'level'] : ['level', 'height'];
+    const range = this.getRange(fromID);
+    this._ranges.clear();
+    this._ranges.set(toID, range);
+    this._rangeMode = mode;
+    settings?.set('filters.rangeMode', mode);
+    this._filterChanged();
+  }
+
+
+  /**
+   * The ranges that there are in the current mode, set or not.
+   * @return Their IDs, in the order they're listed
+   */
+  public get rangeIDs(): RangeID[] {
+    return (this._rangeMode === 'separate') ? ['level', 'layer'] : ['height'];
+  }
+
+
+  /**
+   * The ranges that hide something: the ones where the user set an end.
+   * @return Their IDs, in the order they're listed
+   */
+  public get activeRangeIDs(): RangeID[] {
+    return [...this._activeRanges.keys()];
+  }
+
+
+  /**
+   * Number of features in the scene that the ranges hide, counted as `getStats()` does for the filters.
+   * @return The count
+   */
+  public get rangeCount(): number {
+    return this._rangeCount;
+  }
+
+
+  /**
+   * Returns the range that's shown.
+   * @param rangeID - Which range
+   * @return The range (`null` for an end that's open)
+   */
+  public getRange(rangeID: RangeID): FilterRange {
+    const range = this._ranges.get(rangeID);
+    return { min: range?.min ?? null, max: range?.max ?? null };
+  }
+
+
+  /**
+   * Returns a range as a short text, without words: `2`, `0 – 2`, `≥ 1`, `≤ 2`.
+   * @param rangeID - Which range
+   * @return The text, or an empty string if the range is open
+   */
+  public displayRange(rangeID: RangeID): string {
+    const { min, max } = this.getRange(rangeID);
+    const text = (val: number): string => val.toString().replace('-', '\u2212');   // (a minus sign, not a hyphen)
+    if (min !== null && max !== null) return (min === max) ? text(min) : `${text(min)} – ${text(max)}`;
+    if (min !== null) return `≥ ${text(min)}`;
+    if (max !== null) return `≤ ${text(max)}`;
+    return '';
+  }
+
+
+  /**
+   * Changes the range that's shown. If the ends cross, the one that wasn't given moves along.
+   * @param rangeID - Which range
+   * @param range - The ends to change (`null` to open one)
+   */
+  public setRange(rangeID: RangeID, range: Partial<FilterRange>): void {
+    const before = this.getRange(rangeID);
+    const after = { ...before, ...range };
+    if (after.min !== null && after.max !== null && after.min > after.max) {
+      if (range.min !== undefined && range.max !== undefined) {
+        [after.min, after.max] = [after.max, after.min];
+      } else if (range.min !== undefined) {
+        after.max = after.min;
+      } else {
+        after.min = after.max;
+      }
+    }
+    if (after.min === before.min && after.max === before.max) return;
+
+    this._ranges.set(rangeID, after);
+    this._filterChanged();
+  }
+
+
+  /**
+   * Moves a range up or down a floor. One that isn't set starts at the ground, 0. It stops at whole
+   * numbers, and at the fractions between them that something in the view is on (a mezzanine, at 0.5).
+   * @param rangeID - Which range
+   * @param direction - 1 for up, -1 for down
+   */
+  public stepRange(rangeID: RangeID, direction: 1 | -1): void {
+    const { min, max } = this.getRange(rangeID);
+    const from = (direction > 0) ? (max ?? min) : (min ?? max);
+    if (from === null) {
+      this.setRange(rangeID, { min: 0, max: 0 });
+      return;
+    }
+
+    const move = this._nextStop(rangeID, from, direction) - from;
+    const moved = (val: number | null): number | null => {
+      return (val === null) ? null : Math.round((val + move) * 1000) / 1000;   // (0.1 + 0.2)
+    };
+    this.setRange(rangeID, { min: moved(min), max: moved(max) });
+  }
+
+
+  /**
+   * Opens every range, so that all levels and layers are shown.
+   */
+  public clearRanges(): void {
+    if (!this._activeRanges.size) return;
+    this._ranges.clear();
+    this._filterChanged();
+  }
+
+
+  /**
+   * Returns the tags that a new feature starts with, so that it's on the level the user is working on:
+   * the level or layer that's shown, if that's only one, and it isn't the ground (which goes without saying).
+   * One range for both gives it a `level`.
+   * @return The tags, if any
+   */
+  public newFeatureTags(): OsmTags {
+    const tags: OsmTags = {};
+    for (const [rangeID, { min, max }] of this._activeRanges) {
+      if (min === null || min !== max || min === 0) continue;
+      tags[rangeID === 'layer' ? 'layer' : 'level'] = min.toString();
+    }
+    return tags;
+  }
+
+
+  /**
+   * Finds where the next step up or down goes (see `stepRange`).
+   * @param rangeID - Which range
+   * @param from - The number to step from
+   * @param direction - 1 for up, -1 for down
+   * @return The next number
+   */
+  protected _nextStop(rangeID: RangeID, from: number, direction: 1 | -1): number {
+    const context = this.context;
+    const editor = context.systems.editor!;
+    const graph = editor.staging.graph;
+
+    let stop = (direction > 0) ? Math.floor(from) + 1 : Math.ceil(from) - 1;
+    for (const entity of editor.intersects(graph)) {
+      const heights = this._heightsOf(entity);
+      if (!heights.hasLevel && !heights.hasLayer) continue;    // (only tags have fractions)
+      for (const range of (heights[rangeID] ?? [])) {
+        for (const val of range) {
+          if (direction > 0 ? (val > from && val < stop) : (val < from && val > stop)) {
+            stop = val;
+          }
+        }
+      }
+    }
+    return stop;
+  }
+
+
 // stats are gathered by `filterScene()` now
 //
 //  /**
@@ -714,7 +945,7 @@ export class FilterSystem extends AbstractSystem {
       .replace(/^_+|_+$/g, '') || 'filter';
 
     let filterID = slug;
-    for (let i = 2; this._filters.has(filterID) || BUILTIN_IDS.includes(filterID); i++) {
+    for (let i = 2; this._filters.has(filterID) || BUILTIN_IDS.includes(filterID) || filterID === RANGE_ID; i++) {
       filterID = `${slug}_${i}`;
     }
     return filterID;
@@ -877,7 +1108,31 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
+   * Whether anything can be hidden now: a filter is off, or a range is set.
+   * @return `true` if so
+   */
+  protected get _isFiltering(): boolean {
+    return this._hidden.size > 0 || this._activeRanges.size > 0;
+  }
+
+
+  /**
    * Checks whether a given Entity would be hidden by the current filtering rules.
+   * @param entity - The Entity to test
+   * @param graph - Graph
+   * @param geometry - geometry of the Entity ('point', 'line', 'vertex', 'area', 'relation')
+   * @return The first `filterID` which causes the Entity to be hidden (`level_layer` if it's outside the
+   *   range of levels and layers), or `null`
+   */
+  public isHiddenFeature(entity: OsmEntity, graph: Graph, geometry: GeometryType): FilterID | null {
+    if (this._forceVisible.has(entity.id)) return null;
+    if (this._isOutOfRange(entity, graph, geometry, this._activeRanges)) return RANGE_ID;
+    return this._isHiddenByFilter(entity, graph, geometry);
+  }
+
+
+  /**
+   * Checks whether a filter that's off hides a given Entity.
    * Important note:  In OSM a feature can be several things, so there might be multiple matches.
    * A filter that's hidden hides everything it matched, so the feature is hidden if _any_ of them is.
    * @param entity - The Entity to test
@@ -885,10 +1140,9 @@ export class FilterSystem extends AbstractSystem {
    * @param geometry - geometry of the Entity ('point', 'line', 'vertex', 'area', 'relation')
    * @return The first `filterID` which causes the Entity to be hidden, or `null`
    */
-  public isHiddenFeature(entity: OsmEntity, graph: Graph, geometry: GeometryType): FilterID | null {
+  protected _isHiddenByFilter(entity: OsmEntity, graph: Graph, geometry: GeometryType): FilterID | null {
     if (!this._hidden.size) return null;
     if (!entity.version) return null;
-    if (this._forceVisible.has(entity.id)) return null;
 
     // skip - these match nothing
     if (!this.canMatch(entity, geometry)) return null;
@@ -915,27 +1169,111 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
+   * Checks whether a given Entity (not a vertex) is outside the ranges of levels and layers to show.
+   * - One that doesn't say what floor it's on isn't hidden by the range for `level` alone.
+   * - A new one is only hidden by a `level` or `layer` tag of its own. Without one, the user just
+   *   drew it, and it would seem to be lost.
+   * - The outline of a multipolygon, without tags of its own, goes with the multipolygon.
+   * @param entity - The Entity to test
+   * @param graph - Graph
+   * @param geometry - geometry of the Entity ('point', 'line', 'area', 'relation')
+   * @param ranges - The ranges to test
+   * @return `true` if it's outside any of them
+   */
+  protected _isOutOfRange(entity: OsmEntity, graph: Graph, geometry: GeometryType, ranges: Map<RangeID, FilterRange>): boolean {
+    if (!ranges.size) return false;
+    if (!this.canMatch(entity, geometry)) return false;
+
+    const heights = this._heightsOf(entity);
+    if (!heights.hasLevel && !heights.hasLayer) {
+      if (!entity.version) return false;
+      if (entity.type === 'way' && !entity.hasInterestingTags()) {
+        const parents = this.getParents(entity, graph, geometry).filter(parent => (parent as OsmRelation).isMultipolygon());
+        if (parents.length) {
+          return parents.every(parent => this._isOutOfRange(parent, graph, 'area', ranges));
+        }
+      }
+    }
+
+    for (const [rangeID, range] of ranges) {
+      const values = heights[rangeID];
+      if (values && !this._isInRange(values, range)) return true;
+    }
+    return false;
+  }
+
+
+  /**
+   * Whether any of a feature's levels or layers is in a range.
+   * @param values - The feature's levels or layers
+   * @param range - The range
+   * @return `true` if one of them is, if only in part
+   */
+  protected _isInRange(values: NumberRange[], range: FilterRange): boolean {
+    return values.some(([min, max]) => (range.max === null || min <= range.max) && (range.min === null || max >= range.min));
+  }
+
+
+  /**
+   * Returns where an entity is, as far as its tags say. (It's kept until the entity is cleared.)
+   * @param entity - The Entity to look up
+   * @return Its levels and layers
+   */
+  protected _heightsOf(entity: OsmEntity): EntityHeights {
+    const cached = this._cached(entity);
+    if (!cached.heights) {
+      const level = entity.levelRanges();
+      cached.heights = {
+        height: entity.heightRanges(),
+        level: level,
+        layer: entity.layerRanges(),
+        hasLevel: !!level,
+        hasLayer: !!entity.tags.layer
+      };
+    }
+    return cached.heights;
+  }
+
+
+  /**
    * Checks whether a given vertex would be hidden by the current filtering rules.
    * If a filter matches its tags, that decides: one that's hidden hides it, and one that's shown
    * shows it, even if its ways are hidden. Otherwise it's hidden with its ways.
    * (The filters that come with Rapid match no vertex, unless the user changes them.)
+   * The same goes for a range of levels or layers, if the vertex has a `level` or `layer` of its own: an elevator
+   * is shown on each of its floors, and an entrance on the first floor isn't shown with the ground.
    * @param entity - The Entity to test
    * @param graph - Graph
    * @return The first `filterID` which causes the Entity to be hidden, or `null`
    */
   public isHiddenVertex(entity: OsmEntity, graph: Graph): FilterID | null {
-    if (!this._hidden.size) return null;
-    if (!entity.version) return null;
+    if (!this._isFiltering) return null;
     if (this._forceVisible.has(entity.id)) return null;
 
-    let isShown = false;
-    for (const filterID of this.getMatches(entity, graph, 'vertex')) {
-      if (this._hidden.has(filterID)) return filterID;
-      isShown = true;
+    // What it doesn't answer itself, its ways do
+    let ranges = this._activeRanges;
+    if (ranges.size) {
+      const heights = this._heightsOf(entity);
+      const others = new Map<RangeID, FilterRange>();
+      for (const [rangeID, range] of ranges) {
+        const isOwn = (rangeID !== 'layer' && heights.hasLevel) || (rangeID !== 'level' && heights.hasLayer);
+        if (!isOwn) {
+          others.set(rangeID, range);
+        } else if (!this._isInRange(heights[rangeID]!, range)) {
+          return RANGE_ID;
+        }
+      }
+      ranges = others;
     }
-    if (isShown) return null;
 
-    return this.isHiddenWithWays(entity, graph);
+    let isShown = !entity.version || !this._hidden.size;    // by the filters
+    if (!isShown) {
+      for (const filterID of this.getMatches(entity, graph, 'vertex')) {
+        if (this._hidden.has(filterID)) return filterID;
+        isShown = true;
+      }
+    }
+    return this._areWaysHidden(entity, graph, ranges, !isShown);
   }
 
 
@@ -948,20 +1286,35 @@ export class FilterSystem extends AbstractSystem {
    * @return The first `filterID` which causes the Entity to be hidden, or `null`
    */
   public isHiddenWithWays(entity: OsmEntity, graph: Graph): FilterID | null {
-    if (!this._hidden.size) return null;
-    if (!entity.version) return null;
+    if (!this._isFiltering) return null;
     if (this._forceVisible.has(entity.id)) return null;
 
-    const parents = this.getParents(entity, graph, 'vertex');
-    if (!parents.length) return null;
+    return this._areWaysHidden(entity, graph, this._activeRanges, !!entity.version);
+  }
 
-    let filterID: FilterID | null = null;
-    for (const parent of parents) {
-      const parentFilterID = this.isHidden(parent, graph, parent.geometry(graph) as GeometryType);
-      if (!parentFilterID) return null;  // parent is not hidden
-      if (!filterID) filterID = parentFilterID;  // keep the first one
+
+  /**
+   * Checks whether all the ways that a vertex is on are hidden, by what the vertex goes by.
+   * @param entity - The vertex
+   * @param graph - Graph
+   * @param ranges - The ranges of levels and layers that its ways answer for it
+   * @param byFilters - Whether it's hidden with ways that a filter hides
+   * @return What hides the first of its ways, or `null` if one is shown (or there are none)
+   */
+  protected _areWaysHidden(entity: OsmEntity, graph: Graph, ranges: Map<RangeID, FilterRange>, byFilters: boolean): FilterID | null {
+    if (!ranges.size && !byFilters) return null;
+
+    let hidden: FilterID | null = null;
+    for (const parent of this.getParents(entity, graph, 'vertex')) {
+      if (this._forceVisible.has(parent.id)) return null;
+
+      const geometry = parent.geometry(graph) as GeometryType;
+      const parentHidden = this._isOutOfRange(parent, graph, geometry, ranges) ? RANGE_ID :
+        byFilters ? this._isHiddenByFilter(parent, graph, geometry) : null;
+      if (!parentHidden) return null;   // parent is not hidden
+      hidden ??= parentHidden;          // keep the first one
     }
-    return filterID;
+    return hidden;
   }
 
 
@@ -972,7 +1325,7 @@ export class FilterSystem extends AbstractSystem {
    * @return true/false
    */
   public hasHiddenConnections(entity: OsmEntity, graph: Graph): boolean {
-    if (!this._hidden.size) return false;
+    if (!this._isFiltering) return false;
 
     let childNodes: OsmEntity[];
     let connections: OsmEntity[];
@@ -1002,8 +1355,7 @@ export class FilterSystem extends AbstractSystem {
    * @return The first `filterID` which causes the Entity to be hidden, or `null`
    */
   public isHidden(entity: OsmEntity, graph: Graph, geometry: GeometryType): FilterID | null {
-    if (!this._hidden.size) return null;
-    if (!entity.version) return null;
+    if (!this._isFiltering) return null;
 
     if (geometry === 'vertex') {
       return this.isHiddenVertex(entity, graph);
@@ -1025,8 +1377,9 @@ export class FilterSystem extends AbstractSystem {
     for (const filter of this._filters.values()) {
       filter.count = 0;
     }
+    this._rangeCount = 0;
 
-    if (!this._hidden.size) return entities;  // no filters enabled
+    if (!this._isFiltering) return entities;  // no filters enabled
 
     const results: OsmEntity[] = [];
     for (const entity of entities) {
@@ -1037,7 +1390,11 @@ export class FilterSystem extends AbstractSystem {
         const ignore = (geometry === 'vertex' && !entity.hasInterestingTags());
         if (!ignore) {
           const filter = this._filters.get(filterID);
-          if (filter) filter.count++;
+          if (filter) {
+            filter.count++;
+          } else if (filterID === RANGE_ID) {
+            this._rangeCount++;
+          }
         }
       } else {
         results.push(entity);
@@ -1079,7 +1436,7 @@ export class FilterSystem extends AbstractSystem {
     // Tell the map which entities this shows, or lets be hidden again, and their nodes with them.
     // (Only if a filter hides anything: otherwise this changes nothing on the map.)
     const scene = gfx?.scene;
-    if (!scene || !this._hidden.size) return;
+    if (!scene || !this._isFiltering) return;
 
     const changedIDs = new Set<EntityID>();
     for (const [ids, others] of [[before, this._forceVisible], [this._forceVisible, before]]) {
@@ -1108,7 +1465,7 @@ export class FilterSystem extends AbstractSystem {
   protected _cached(entity: OsmEntity): EntityCache {
     let cached = this._cache.get(entity);
     if (!cached) {
-      cached = { parents: null, matches: null, hidden: null, hiddenVersion: -1 };
+      cached = { parents: null, matches: null, hidden: null, hiddenVersion: -1, heights: null };
       this._cache.set(entity, cached);
     }
     return cached;
@@ -1277,7 +1634,7 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * Called whenever the enabled/disabled filters change.
+   * Called whenever the enabled/disabled filters change, or the ranges of levels and layers.
    * Used to push changes in state to the settings, then trigger a redraw, and emit a 'filterchange' event.
    * The filters aren't written to the url: a link's `disable_features` stays there only until the
    * filters no longer match it, and then it's dropped (see `API.md`).
@@ -1299,6 +1656,14 @@ export class FilterSystem extends AbstractSystem {
       if (!filter.enabled) {
         this._hidden.add(filterID);
         if (filter.isBuiltin) builtinHidden.add(filterID);
+      }
+    }
+
+    this._activeRanges = new Map<RangeID, FilterRange>();
+    for (const rangeID of this.rangeIDs) {
+      const range = this.getRange(rangeID);
+      if (range.min !== null || range.max !== null) {
+        this._activeRanges.set(rangeID, range);
       }
     }
 

@@ -1,5 +1,7 @@
 import diacritics from 'diacritics';
 
+import type { NumberRange } from './types.ts';
+
 
 /**
  * This converts a string into a "normalized" version useful for searching and comparisons.
@@ -339,6 +341,33 @@ export function utilStringQs(str: string): Record<string, string> {
     }
     return obj;
   }, {});
+}
+
+
+/**
+ * Reads a tag value that holds numbers, or ranges of them, as `level` does.
+ * Values are separated by `;` (or `,`), and a range has a `-` between its ends, which may be negative.
+ * What isn't a number is left out.
+ *
+ * @param s - the string to read
+ * @returns The ranges as `[min, max]`, in the order given (a single number is a range of one), or none
+ *
+ * @example
+ * utilNumberRanges('2')         // returns [[2, 2]]
+ * utilNumberRanges('0;0.5')     // returns [[0, 0], [0.5, 0.5]]
+ * utilNumberRanges('-2-32')     // returns [[-2, 32]]
+ * utilNumberRanges('-3--1;P2')  // returns [[-3, -1]]
+ */
+export function utilNumberRanges(s: string | undefined): NumberRange[] {
+  const ranges: NumberRange[] = [];
+  for (const part of (s ?? '').split(/[;,]/)) {
+    const match = part.trim().match(/^\+?(-?\d+(?:\.\d+)?)(?:\s*[-–]\s*(-?\d+(?:\.\d+)?))?$/);
+    if (!match) continue;
+    const a = +match[1];
+    const b = (match[2] === undefined) ? a : +match[2];
+    ranges.push([Math.min(a, b), Math.max(a, b)]);
+  }
+  return ranges;
 }
 
 

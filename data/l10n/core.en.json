@@ -1260,6 +1260,36 @@
       "title": "Filters",
       "description": "Show or hide map features",
       "active": "Some features are filtered:",
+      "features": {
+        "title": "Features"
+      },
+      "levels": {
+        "title": "Level and Layer",
+        "combined": {
+          "title": "Level and layer together",
+          "tooltip": "One range for both: features go by their level, or by their layer if they have no level."
+        },
+        "separate": {
+          "title": "Level and layer separately",
+          "tooltip": "A range for each: features without a level go by their layer only."
+        },
+        "name": {
+          "height": "Level or layer",
+          "level": "Level",
+          "layer": "Layer"
+        },
+        "min": "Min",
+        "max": "Max",
+        "any": "any",
+        "up": "Go up",
+        "down": "Go down",
+        "show_all": "Show all",
+        "status": {
+          "height": "Level {range}",
+          "level": "Level {range}",
+          "layer": "Layer {range}"
+        }
+      },
       "editor": {
         "add": "Add a new filter",
         "new": "New Filter",

@@ -6,12 +6,12 @@ decides the level of detail, is a direction and a list of open questions: nothin
 built. That work comes after the `pixi-8.23` branch lands. Section 7 (Dec 18) evaluates writing
 the filters as CEL formulas, so that users can write their own. Its design was decided Dec 26, and
 it's built (Dec 27): Rapid's own filters are formulas, and users can change or delete any filter, and
-write more, in the Formula Editor.
+write more, in the Formula Editor. Section 8 (Dec 28) is the range of levels and layers.
 
 `FilterSystem` (`modules/core/FilterSystem.ts`) decides which OSM features are hidden from the map.
-The user sees it in two places: the list in the **Filters** pane
-(`UiSectionFilters`), a checkbox for each, from "Points" to "Everything Else",
-and the **"N hidden features"** notice in the footer (`UiFilterStatus`).
+The user sees it in two places: the **Filters** pane, with the list of filters (`UiSectionFilters`, "Features"), a
+checkbox for each, from "Points" to "Everything Else", and the range of levels (`UiSectionLayerFilters`, "Level and
+Layer"), and the **"N hidden features"** notice in the footer (`UiFilterStatus`).
 
 ## Words used here
 
@@ -39,7 +39,7 @@ and the **"N hidden features"** notice in the footer (`UiFilterStatus`).
 - **A filter that's off hides everything it matches,** whatever else that matches (since Dec 27; before,
   a feature was hidden when *every* filter it matched was off).
 - **Only downloaded features can be hidden.** An entity without a `version` (the user just made it)
-  is always shown.
+  is always shown. (Not so for the range of levels: section 8.)
 - **A vertex follows its ways.** It matches none of the 16 filters as they come, and is hidden when every
   one of its parent ways is hidden. A filter that the user wrote can match a vertex, if it's tagged, and then
   that decides (section 7, "Tagged vertices").
@@ -584,14 +584,64 @@ The results are the same as without the gate, for every feature measured.
 4. **The 16** (done Dec 27, "The 16"): moved into data as formulas, and then made editable like the user's own
    ("Decided").
 
-## 8. Tests
+## 8. Levels and layers
+
+Built Dec 28. Where there's a lot above or below other things (a mall, a station, a downtown with tunnels), the user
+picks a range to show, and what's outside it is hidden, whatever the filters say. People have long asked iD for it
+(iD#2746, iD#4780, iD#6225, iD#12006).
+
+OSM has two tags for this. `level` is a floor of a building, and `layer` says what's drawn over what. In both, 0 is
+the ground, also when the tag is missing. In the data for Boston, Seattle and Midtown Manhattan (Dec 28):
+
+- They agree on which side of the ground a feature is, and not on the number. Of the 697 features with both in
+  Manhattan, 693 have the same sign, but 268 (38%) have a `layer` that isn't among their levels.
+- What's underground often has only one of them. In Seattle, 185 of the 189 features with a negative `layer` have no `level`.
+- `level` often isn't one whole number: lists and ranges (`0;1`, `-1-3`), and fractions (19% in Manhattan).
+
+### Decided
+
+- **One range for both, or one for each** (`rangeMode`, a setting). A choice at the top of the section, not a "lock" that
+  moves two ranges in step: with the numbers above, that would hide the wrong things.
+  - *Together* (the default): a feature has one height (`OsmEntity.heightRanges()`): its `level`, else the floors it has
+    if it's a building, else its `layer`. So level 1 hides the streets.
+  - *Separately*: a feature has to be in both ranges. One without a `level` goes by its `layer` only.
+- **A feature is shown if any of its levels is in the range**, if only in part. `repeat_on` counts as levels too.
+- **Without a `layer`, only tags that say so put a feature above or below the ground** (`layerRanges()`): a tunnel or
+  `location=underground` is at -1, a bridge at 1. `OsmEntity.layer()` isn't for this. It's the order to draw in, with
+  rivers and covered ways at -1 and power lines at 10.
+- **A building shows on every floor it has** (`buildingFloors()`), to see where you are. One that doesn't say how many
+  floors it has shows on every floor from the ground up. Below ground, a building only shows if it says it has floors there
+  (`building:levels:underground`, `min_level`), or most of a city would be in the way of its tunnels.
+- **A vertex follows its ways**, unless it has a `level` or `layer` of its own (an elevator).
+- **New features follow the range too**, by their own tags. One with neither tag always shows, or it would be gone
+  as soon as it isn't selected.
+- **A new feature starts on the level that's shown** (`newFeatureTags()`), if that's one level and not the ground: a point
+  added on level 2 has `level=2`. (Not one added on a line or a wall: that's a vertex, which follows its way.) With one range for both it's always a `level`. With two, it's whichever is set.
+  It still opens the list of presets, and `missing_tag` doesn't count these tags as saying what a feature is.
+- **The buttons go to the next level there is something on:** whole numbers, and the fractions in the view. From "any",
+  the first press is 0.
+- **The footer says which range is shown,** also when it hides nothing, since it's easy to forget.
+- **The range isn't saved.** It's for the place being edited, and the map would look empty the next day.
+
+### What it costs
+
+The longest frame after a change, in headless Chrome (M4, 1500 × 900): 53 to 98 ms at Seattle z16 and Midtown Manhattan
+z16.5, where a redraw with no change is about 60. After each of 33 changes, what was shown was the same as after drawing
+everything again. (As for any filter, nothing is styled again.)
+
+### Next
+
+A range of dates, for data like OpenHistoricalMap's: whatever existed at some time in the range, going by
+`start_date` and `end_date`. Undated features always show.
+
+## 9. Tests
 
 `test/unit/core/FilterSystem.test.js` covers the formulas of the 16, changing, deleting and restoring them, the rules
-in section 1, the cache, the settings and the custom filters. `test/unit/lib/FilterFormula.test.js` checks that the gate gives what
+in section 1, the cache, the settings, the custom filters and the ranges of levels (how tags are read is in `OsmEntity.test.js`). `test/unit/lib/FilterFormula.test.js` checks that the gate gives what
 the whole formula does. `test/dom/ui/sections/UiSectionFilters.test.js` covers the list and the
-editor, and `test/e2e/filters.test.js` checks that a custom filter hides features on the map and
-survives a reload, that a user can write one, change it and delete it, that one of the 16 can be changed, deleted and restored, and that a
-hidden vertex shows while its line is hovered. Entities made in tests all have `v` 0, so with the old cache two tests that used the
+editor, `UiSectionLayerFilters.test.js` the ranges, and `test/e2e/filters.test.js` checks that a custom filter hides features on the map and
+survives a reload, that a user can write one, change it and delete it, that one of the 16 can be changed, deleted and restored, that a
+hidden vertex shows while its line is hovered, and that a new point starts on the level that's shown. Entities made in tests all have `v` 0, so with the old cache two tests that used the
 same entity ID shared a record: "hides … member ways on a hidden multipolygon relation" passed
 only when the matching tests ran before it. It now tags the relation, the way multipolygons are
 tagged, and passes on its own.

@@ -531,7 +531,7 @@ export class DrawAreaMode extends AbstractMode {
       firstNode = new OsmNode(context, { loc: loc });
       drawNode = new OsmNode(context, { loc: loc });
       drawWay = new OsmWay(context, {
-        tags: this.defaultTags,
+        tags: this._newFeatureTags(this.defaultTags),
         nodes: [ firstNode.id, drawNode.id, firstNode.id ]
       });
 
@@ -606,7 +606,7 @@ export class DrawAreaMode extends AbstractMode {
       firstNode = new OsmNode(context, { loc: loc });
       drawNode = new OsmNode(context, { loc: loc });
       drawWay = new OsmWay(context, {
-        tags: this.defaultTags,
+        tags: this._newFeatureTags(this.defaultTags),
         nodes: [ firstNode.id, drawNode.id, firstNode.id ]
       });
 
@@ -687,7 +687,7 @@ export class DrawAreaMode extends AbstractMode {
 
       drawNode = new OsmNode(context, { loc: loc });
       drawWay = new OsmWay(context, {
-        tags: this.defaultTags,
+        tags: this._newFeatureTags(this.defaultTags),
         nodes: [ targetNode.id, drawNode.id, targetNode.id ]
       });
 

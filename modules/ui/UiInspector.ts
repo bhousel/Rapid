@@ -189,7 +189,9 @@ export class UiInspector {
       if (!entity) return false;
 
       // default to inspector if there are already tags
-      if (entity.hasNonGeometryTags()) return false;
+      // (a new feature can start with a `level` or `layer`, see `FilterSystem.newFeatureTags`)
+      const isUntyped = newFeature && Object.keys(entity.tags).every(k => ['area', 'layer', 'level'].includes(k));
+      if (entity.hasNonGeometryTags() && !isUntyped) return false;
 
       // prompt to select preset if feature is new and untagged
       if (newFeature) return true;

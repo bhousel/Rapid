@@ -145,7 +145,7 @@ export class AddPointMode extends AbstractMode {
     const context = this.context;
     const editor = context.systems.editor!;
 
-    const node = new OsmNode(context, { loc: loc, tags: this.defaultTags });
+    const node = new OsmNode(context, { loc: loc, tags: this._newFeatureTags(this.defaultTags) });
 
     editor.perform(actionAddEntity(node));
     editor.commit({ stringID: 'operations.add.annotation.point', selectionAfter: [node.id] });

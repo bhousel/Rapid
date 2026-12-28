@@ -3,6 +3,7 @@ import { EventEmitter } from 'tseep/lib/ee-safe';
 import type { AbstractData } from '../data/AbstractData.ts';
 import type { AbstractOperation } from '../operations/AbstractOperation.ts';
 import type { Context } from '../Context.ts';
+import type { OsmTags } from '../data/types.ts';
 
 
 /**
@@ -134,6 +135,20 @@ export class AbstractMode extends EventEmitter {
    */
   public get selectionBefore(): DataID[] {
     return this.selectedIDs;
+  }
+
+
+  /**
+   * Returns the tags for a feature that this mode is about to make: the mode's own, and the level or
+   * layer that the user is working on, if the map shows only one (see `FilterSystem.newFeatureTags`).
+   * @param tags - The mode's own tags
+   * @return The tags to start the new feature with
+   */
+  protected _newFeatureTags(tags: OsmTags): OsmTags {
+    const context = this.context;
+    const filters = context.systems.filters;   // optional
+
+    return { ...filters?.newFeatureTags(), ...tags };
   }
 
 }

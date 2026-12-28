@@ -7,7 +7,8 @@ import type { D3Selection } from 'd3-selection';
 
 
 /**
- * `UiFilterStatus` adds the filtering badge and counts to the footer section.
+ * `UiFilterStatus` adds the filtering badge and counts to the footer section, and the range of levels
+ * and layers that's shown, if the user set one: it's there even when nothing in the view is hidden by it.
  * (was named "feature_info")
  */
 export class UiFilterStatus {
@@ -91,6 +92,10 @@ export class UiFilterStatus {
       .append('span')
       .attr('class', 'count');
 
+    $$chip
+      .append('span')
+      .attr('class', 'range');
+
     // update
     $wrap = $wrap.merge($$wrap);
 
@@ -108,6 +113,16 @@ export class UiFilterStatus {
       }
     }
 
+    const ranges = filters.activeRangeIDs.map(rangeID => {
+      return l10n.t(`filters.levels.status.${rangeID}`, { range: filters.displayRange(rangeID) });
+    }).join(', ');
+    if (filters.rangeCount > 0) {
+      total += filters.rangeCount;
+      details.push(
+        l10n.t('inspector.title_count', { title: ranges, count: filters.rangeCount })
+      );
+    }
+
     if (details.length) {
       this.Tooltip.title(l10n.t('filters.active') + '<br/>' + details.join('<br/>'));
     } else {
@@ -115,11 +130,15 @@ export class UiFilterStatus {
     }
 
     $wrap
-      .classed('hide', !details.length);
+      .classed('hide', !details.length && !ranges);
 
     $wrap
       .selectAll('span.count')
-      .text(total.toString());
+      .text(details.length ? total.toString() : '');
+
+    $wrap
+      .selectAll('span.range')
+      .text(ranges);
   }
 
 
