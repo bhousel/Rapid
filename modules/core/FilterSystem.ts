@@ -213,8 +213,8 @@ export class FilterSystem extends AbstractSystem {
   protected _hiddenVersion: number;
   /** The saved disabled filters, as this system last read or saved them (to tell a sync from its own save) */
   protected _knownSaved: string;
-  /** The environment that the formulas are parsed in, and the schema's lists it was made with */
-  protected _environment: { lists: Record<string, string[]>, environment: ExpressionEnvironment } | null;
+  /** The environment that the formulas are parsed in, once it's asked for (see `environment`) */
+  protected _environment: ExpressionEnvironment | null;
   /** The range to show of each kind (see `RangeID`) */
   protected _ranges: Map<RangeID, FilterRange>;
   /** Whether `level` and `layer` have one range or two */
@@ -365,13 +365,12 @@ export class FilterSystem extends AbstractSystem {
 
     const lists = schema?.lists ?? NO_LISTS;
     if (this._environment?.lists !== lists) {
-      const environment = Expression.environment({
+      this._environment = Expression.environment({
         lists: lists,
         pastFuture: tags => this._isPastFuture(tags as OsmTags)
       });
-      this._environment = { lists: lists, environment: environment };
     }
-    return this._environment.environment;
+    return this._environment;
   }
 
 

@@ -553,7 +553,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
     const readsNothing = (d: { text: string }): boolean => {
       const expr = expressionOf(d);
-      return !!expr && !expr.error && !expr.wholeMaps.has('source') && !expr.fields.length;
+      return !!expr && !expr.error && !expr.wholeMaps.has('source') && !expr.reads.source.length;
     };
 
     $rows.select('.transform-sources')
@@ -562,7 +562,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
         const expr = expressionOf(d);
         if (expr && !expr.error && expr.wholeMaps.has('source')) return l10n.t('rapid_dataset_settings.transform.fields.sources.every');
         if (readsNothing(d)) return l10n.t('rapid_dataset_settings.transform.fields.sources.none');
-        return expr?.fields.join(', ') ?? '';
+        return expr?.reads.source.join(', ') ?? '';
       });
 
     const fxLabel = l10n.t(isAvailable ? 'rapid_dataset_settings.rules.edit_formula' : 'rapid_dataset_settings.rules.see_formula');

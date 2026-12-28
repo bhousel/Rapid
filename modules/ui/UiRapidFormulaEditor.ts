@@ -758,10 +758,10 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
 
   /**
    * Renders what `lists` or `tables` holds, in Environment, as the formula's environment has them
-   * (see `Expression.listsIn` and `Expression.tablesIn`): the schema's lists of values, or the
-   * lookup tables. Each starts closed, with how many items it has,
-   * and opens to show them, one to a line: a list's items, or a table's tags for each value. A
-   * click on a name puts it in the formula (`lists.path_highway_values`, `tables.road_types`).
+   * (see `ExpressionEnvironment`): the schema's lists of values, or the lookup tables. Each starts
+   * closed, with how many items it has, and opens to show them, one to a line: a list's items, or a
+   * table's tags for each value. A click on a name puts it in the formula
+   * (`lists.path_highway_values`, `tables.road_types`).
    * @param $parent - Parent D3Selection that this content should render itself into
    * @param which - `lists` or `tables`
    */
@@ -782,7 +782,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     // A row for each list or table, and one for each item of the open ones
     const rows: GroupRow[] = [];
     if (which === 'lists') {
-      const lists = Expression.listsIn(environment);
+      const lists = environment.lists;
       for (const name of Object.keys(lists).sort()) {
         const items = lists[name];
         rows.push({ id: name, name: name, key: null, value: l10n.t('rapid_dataset_settings.transform.sources.list', { n: items.length }) });
@@ -790,7 +790,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
         items.forEach((item, i) => rows.push({ id: `${name}[${i}]`, name: name, key: String(i), value: JSON.stringify(item) }));
       }
     } else {
-      const tables = Expression.tablesIn(environment);
+      const tables = environment.tables();
       for (const name of [...tables.keys()].sort()) {
         const table = tables.get(name)!;
         rows.push({ id: name, name: name, key: null, value: l10n.t('rapid_dataset_settings.formula.table_values', { n: table.size }) });

@@ -66,8 +66,6 @@ export class RapidDataDictionary {
   protected _parsed: Map<string, Expression>;
   /** The environment that the rows' expressions are parsed in, with `lookup()` and the schema's lists (see `_currentEnvironment`) */
   protected _environment: ExpressionEnvironment | null;
-  /** The schema's lists that `_environment` has */
-  protected _lists: Record<string, string[]> | null;
   /** The tables that the rows read, with `tableOverrides` in place of the saved ones, and what they were made from (see `_tableRows`) */
   protected _rows: { saved: ExpressionTables, overrides: RapidLookupTable[], rows: ExpressionTables } | null;
 
@@ -82,7 +80,6 @@ export class RapidDataDictionary {
     this.tableOverrides = null;
     this._parsed = new Map<string, Expression>();
     this._environment = null;
-    this._lists = null;
     this._rows = null;
   }
 
@@ -209,8 +206,7 @@ export class RapidDataDictionary {
     const schema = context.systems.schema;   // optional
 
     const lists = schema?.lists ?? NO_LISTS;
-    if (!this._environment || lists !== this._lists) {
-      this._lists = lists;
+    if (this._environment?.lists !== lists) {
       this._environment = Expression.environment({
         lists: lists,
         tables: () => this._tableRows()
@@ -336,7 +332,7 @@ export class RapidDataDictionary {
     // nothing because of that: it isn't an error (the field is `null`, see `Expression.evaluate`).
     const expr = this.expression(row.value);
     const nothing = (error: string): RapidTransformResult => {
-      const missing = expr.fields.find(field => !Object.hasOwn(source, field)) ?? error.match(/^No such key: (.+)$/)?.[1];
+      const missing = expr.reads.source.find(field => !Object.hasOwn(source, field)) ?? error.match(/^No such key: (.+)$/)?.[1];
       if (missing) return { tags: tags, missing: missing };
       return error ? { tags: tags, error: error } : { tags: tags };
     };
@@ -365,7 +361,7 @@ export class RapidDataDictionary {
       }
     }
 
-    const isMissing = expr.fields.some(field => !Object.hasOwn(source, field));
+    const isMissing = expr.reads.source.some(field => !Object.hasOwn(source, field));
     if (removes.length && !isMissing) {
       return { tags: tags, removes: removes };
     }

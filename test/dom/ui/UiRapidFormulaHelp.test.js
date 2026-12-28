@@ -87,7 +87,7 @@ describe('UiRapidFormulaHelp', () => {
     it('lists only functions that a formula can call', () => {
       const environment = Rapid.Expression.environment({ lookup: () => ({}), sameKind: () => true, pastFuture: () => false });
       const names = new Set();
-      for (const fn of environment.getDefinitions().functions) {
+      for (const fn of environment.cel.getDefinitions().functions) {
         names.add(fn.receiverType === 'CelNamespace' ? `cel.${fn.name}` : fn.name);
       }
 

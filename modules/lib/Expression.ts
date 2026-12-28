@@ -43,8 +43,18 @@ export interface ExpressionFunctions {
   pastFuture?: (tags: unknown) => boolean;
 }
 
-/** The language that an expression is parsed in, with Rapid's functions (see `Expression.environment`) */
-export type ExpressionEnvironment = Environment;
+/**
+ * What an expression is parsed in: the language, with Rapid's functions, and what is the same for
+ * every feature (see `Expression.environment`)
+ */
+export interface ExpressionEnvironment {
+  /** The language: cel-js's environment, with Rapid's functions */
+  cel: Environment;
+  /** The schema's lists of values, which it reads as `lists` */
+  lists: Record<string, string[]>;
+  /** Returns the lookup tables as they are now, which it reads as `tables` */
+  tables: () => ExpressionTables;
+}
 
 /**
  * A map of values that an expression reads (see `design/transform.md`). Which ones it can read
@@ -103,7 +113,7 @@ export interface ExpressionOptions {
 
 // The language that expressions are written in: CEL, with the functions that Rapid adds
 // (see `design/transform.md`). It holds no state, so one is shared.
-const ENVIRONMENT = new Environment({
+const CEL = new Environment({
   unlistedVariablesAreDyn: true,         // (a name that isn't a map is found by `Expression`, see `names`)
   homogeneousAggregateLiterals: false    // a group of tags can mix strings and numbers
 });
@@ -111,19 +121,19 @@ const ENVIRONMENT = new Environment({
 // `lookup(tables.road_types, source.road_type)`: the tags of a lookup table for a value, found by
 // its text (see `RapidLookupTable.keyOf`), or none for a value the table doesn't have.
 // `lookup(tables.road_types, source.road_type, {"highway": "road"})` gives the tags that come third.
-ENVIRONMENT.registerFunction('lookup(map, dyn): map', (table: unknown, value: unknown) => tableTags(table, value) ?? {});
-ENVIRONMENT.registerFunction('lookup(map, dyn, map): map', (table: unknown, value: unknown, otherwise: unknown) => tableTags(table, value) ?? otherwise);
+CEL.registerFunction('lookup(map, dyn): map', (table: unknown, value: unknown) => tableTags(table, value) ?? {});
+CEL.registerFunction('lookup(map, dyn, map): map', (table: unknown, value: unknown, otherwise: unknown) => tableTags(table, value) ?? otherwise);
 
-ENVIRONMENT.registerFunction('round(double): double', (x: number) => Math.round(x));
-ENVIRONMENT.registerFunction('round(double, int): double', (x: number, places: bigint) => {
+CEL.registerFunction('round(double): double', (x: number) => Math.round(x));
+CEL.registerFunction('round(double, int): double', (x: number, places: bigint) => {
   const m = 10 ** Number(places);
   return Math.round(x * m) / m;
 });
-ENVIRONMENT.registerFunction('round(int, int): int', (x: bigint) => x);
+CEL.registerFunction('round(int, int): int', (x: bigint) => x);
 
 // `same(tags.highway, candidate.highway)`: the two values are there, and the same. A value that's a
 // list (`9;11;13`, as OSM tags hold several) is the same as any of its items.
-ENVIRONMENT.registerFunction('same(dyn, dyn): bool', (a: unknown, b: unknown) => {
+CEL.registerFunction('same(dyn, dyn): bool', (a: unknown, b: unknown) => {
   if (a === null || a === undefined || a === '' || b === null || b === undefined || b === '') return false;
   const sa = String(a);
   const sb = String(b);
@@ -151,11 +161,8 @@ const TABLES = 'tables';
 /** No tables, for an environment that isn't given any */
 export const NO_TABLES: ExpressionTables = new Map();
 
-// The lists of each environment made with `Expression.environment`, so an error can say where a list is
-const ENVIRONMENT_LISTS = new WeakMap<ExpressionEnvironment, Record<string, string[]>>();
-
-// What gives the tables of each environment made with `Expression.environment`
-const ENVIRONMENT_TABLES = new WeakMap<ExpressionEnvironment, () => ExpressionTables>();
+// The environment of an expression that isn't given one: it has no `lists` or `tables` to name
+const DEFAULT_ENVIRONMENT: ExpressionEnvironment = { cel: CEL, lists: NO_LISTS, tables: () => NO_TABLES };
 
 // CEL's reserved words: a key in a path can't be one (`source.in`), so it's written in brackets (`source["in"]`)
 const RESERVED = new Set<string>([
@@ -190,8 +197,9 @@ const NO_VALUES: Record<string, unknown> = Object.freeze({}) as Record<string, u
  * It reads its values from maps (see `ExpressionMap`): a source field is `source.SURFACE`, or,
  * if its name can't be a key in a path, `source["addr:street"]`. A value that holds JSON text is
  * read as JSON, so a path can go into it (`source.names.primary`). A value that the feature doesn't
- * have is `null`, and `has(source.WIDTH)` is true only for a value that's there and isn't `null`. A name by itself that isn't a map, a constant or a variable that the expression
- * makes (`SURFACE`) is an error.
+ * have is `null`, and `has(source.WIDTH)` is true only for a value that's there and isn't `null`. A
+ * name by itself that isn't a map, a constant or a variable that the expression makes (`SURFACE`) is
+ * an error.
  *
  * The schema's lists of values are in the map `lists`, and the lookup tables in the map `tables`,
  * the same for every feature: `candidate.highway in lists.path_highway_values`. They're there in an
@@ -216,8 +224,6 @@ export class Expression {
    * A key it only reaches through a variable it makes isn't one.
    */
   public readonly reads: Record<ExpressionMap, string[]>;
-  /** The source fields that it reads by name, sorted (`reads.source`) */
-  public readonly fields: string[];
   /**
    * The maps that it reads as a whole, not only by name (`source`, `source[k]`, `"x" in source`):
    * it can read any of their values.
@@ -258,13 +264,12 @@ export class Expression {
    * @param options - How to parse it
    */
   public constructor(text: string, options: ExpressionOptions = {}) {
-    const environment = options.environment ?? ENVIRONMENT;
+    const environment = options.environment ?? DEFAULT_ENVIRONMENT;
     this.text = text;
     this.error = null;
     this.maps = options.maps ?? ['source'];
     this.plainValues = options.plainValues ?? [];
     this.reads = { source: [], tags: [], candidate: [] };
-    this.fields = this.reads.source;
     this.wholeMaps = new Set<ExpressionMap>();
     this.names = [];
     this.lookups = [];
@@ -277,18 +282,17 @@ export class Expression {
     this._tables = null;
 
     try {
-      this._parsed = environment.parse(text);
+      this._parsed = environment.cel.parse(text);
       hasMeansNotNull(this._parsed.ast);
       const named = namedFields(this._parsed.ast, this.maps);
       this.reads = named.keys;
-      this.fields = this.reads.source;
       this.wholeMaps = named.wholeMaps;
       const plainValues = new Set<string>(this.plainValues);
-      this.names = named.names.filter(name => !plainValues.has(name) && !TYPES.has(name) && !environment.hasVariable(name));   // (not a constant)
+      this.names = named.names.filter(name => !plainValues.has(name) && !TYPES.has(name) && !environment.cel.hasVariable(name));   // (not a constant)
       this.lookups = namedLookups(this._parsed.ast);
       this.tables = namedTables(this._parsed.ast);
       if (named.names.includes(TABLES)) {
-        this._tables = ENVIRONMENT_TABLES.get(environment) ?? null;
+        this._tables = environment.tables;
       }
 
       const given = resultMaps(this._parsed.ast);
@@ -321,7 +325,7 @@ export class Expression {
     if (name !== undefined) {
       if (this.unquotedKeys.includes(name)) {
         this.error = `Unknown name ${name}: write the key in quotes, {"${name}": …}`;
-      } else if (Object.hasOwn(ENVIRONMENT_LISTS.get(environment) ?? {}, name)) {
+      } else if (Object.hasOwn(environment.lists, name)) {
         this.error = `Unknown name ${name}: write ${Expression.listReference(name)}`;
       } else {
         this.error = `Unknown name ${name}: write ${this.maps.map(map => Expression.fieldReference(name, map)).join(' or ')}`;
@@ -411,7 +415,9 @@ export class Expression {
         for (const arg of node.args as ASTNode[]) visit(arg);
         return;
       }
-      const reads = new Set<ExpressionMap>(this.maps.filter(map => usesName(node, map)));
+      const names = new Set<string>();
+      eachNode(node, n => { if (n.op === 'id') names.add(n.args); });
+      const reads = new Set<ExpressionMap>(this.maps.filter(map => names.has(map)));
       const [start, end] = withBrackets(pieces, node.start, node.end);
       parts.push({ text: this.text.slice(start, end), reads: reads });
     };
@@ -428,41 +434,19 @@ export class Expression {
    * @return The environment
    */
   public static environment(functions: ExpressionFunctions): ExpressionEnvironment {
-    const environment = ENVIRONMENT.clone();
+    const cel = CEL.clone();
     const sameKind = functions.sameKind;
     if (sameKind) {
-      environment.registerFunction('sameKind(map, map): bool', (source: unknown, candidate: unknown) => sameKind(source, candidate));
+      cel.registerFunction('sameKind(map, map): bool', (source: unknown, candidate: unknown) => sameKind(source, candidate));
     }
     const pastFuture = functions.pastFuture;
     if (pastFuture) {
-      environment.registerFunction('pastFuture(map): bool', (tags: unknown) => pastFuture(tags));
+      cel.registerFunction('pastFuture(map): bool', (tags: unknown) => pastFuture(tags));
     }
     const lists = functions.lists ?? NO_LISTS;
-    environment.registerConstant(LISTS, 'map<string, list<string>>', lists);
-    ENVIRONMENT_LISTS.set(environment, lists);
-    environment.registerVariable(TABLES, 'map<string, map<string, map<string, string>>>');
-    ENVIRONMENT_TABLES.set(environment, functions.tables ?? (() => NO_TABLES));
-    return environment;
-  }
-
-
-  /**
-   * Returns the schema's lists that expressions parsed in an environment read, as `lists`.
-   * @param  environment - The environment
-   * @return The lists (none for an environment not made with `Expression.environment`)
-   */
-  public static listsIn(environment: ExpressionEnvironment): Record<string, string[]> {
-    return ENVIRONMENT_LISTS.get(environment) ?? NO_LISTS;
-  }
-
-
-  /**
-   * Returns the lookup tables that expressions parsed in an environment read now, as `tables`.
-   * @param  environment - The environment
-   * @return The tables (none for an environment not made with `Expression.environment`)
-   */
-  public static tablesIn(environment: ExpressionEnvironment): ExpressionTables {
-    return ENVIRONMENT_TABLES.get(environment)?.() ?? NO_TABLES;
+    cel.registerConstant(LISTS, 'map<string, list<string>>', lists);
+    cel.registerVariable(TABLES, 'map<string, map<string, map<string, string>>>');
+    return { cel: cel, lists: lists, tables: functions.tables ?? (() => NO_TABLES) };
   }
 
 
@@ -537,20 +521,9 @@ export class Expression {
       pos += token.text.length;
     }
 
-    // The pieces just before and after one, skipping spaces and comments (-1 or the length if there's none)
-    const isSignificant = (t: ExpressionToken) => t.kind !== 'space' && t.kind !== 'comment';
-    const before = (i: number): number => {
-      while (--i >= 0 && !isSignificant(tokens[i]));
-      return i;
-    };
-    const after = (i: number): number => {
-      while (++i < tokens.length && !isSignificant(tokens[i]));
-      return i;
-    };
-
     tokens.forEach((token, i) => {
-      const prev = tokens[before(i)]?.text;
-      const next = tokens[after(i)]?.text;
+      const prev = tokens[pieceBefore(tokens, i)]?.text;
+      const next = tokens[pieceAfter(tokens, i)]?.text;
       if (token.kind === 'name') {
         if (next === '(') {
           token.kind = 'function';
@@ -568,7 +541,7 @@ export class Expression {
         if ((prev === '{' || prev === ',') && next === ':') {
           token.kind = 'key';       // `{"highway": …}`
         } else if (prev === '[' && next === ']') {
-          const target = tokens[before(before(i))];   // what's in front of the `[`
+          const target = tokens[pieceBefore(tokens, pieceBefore(tokens, i))];   // what's in front of the `[`
           if (target && ['map', 'field', 'name'].includes(target.kind)) {
             token.kind = 'field';   // `source["addr:street"]`
           }
@@ -590,22 +563,17 @@ export class Expression {
    */
   public static renameTables(text: string, oldID: TableID, newID: TableID): string {
     const tokens = Expression.tokens(text);
-    const isSkipped = (t: ExpressionToken) => t.kind === 'space' || t.kind === 'comment';
-    const next = (i: number): number => {
-      while (++i < tokens.length && isSkipped(tokens[i]));
-      return i;
-    };
     const renamed = Expression.tableReference(newID).slice(TABLES.length);   // `.new` or `["new"]`
 
     tokens.forEach((token, i) => {
       if (token.kind !== 'map' || token.text !== TABLES) return;
-      const after = next(i);
-      const key = tokens[next(after)];
+      const after = pieceAfter(tokens, i);
+      const key = tokens[pieceAfter(tokens, after)];
       if (tokens[after]?.text === '.' && key?.kind === 'field' && key.text === oldID) {
         tokens[after].text = '';
         key.text = renamed;
       } else if (tokens[after]?.text === '[' && key?.kind === 'field' && stringText(key.text) === oldID) {
-        const close = next(next(after));
+        const close = pieceAfter(tokens, pieceAfter(tokens, after));
         if (tokens[close]?.text !== ']') return;
         tokens[after].text = '';
         tokens[close].text = '';
@@ -676,6 +644,40 @@ interface TextPiece {
 
 
 /**
+ * Returns `true` if a piece of an expression's text says nothing: a space or a comment.
+ * @param  piece - The piece
+ * @return `true` if it does
+ */
+function isBlank(piece: ExpressionToken): boolean {
+  return piece.kind === 'space' || piece.kind === 'comment';
+}
+
+
+/**
+ * Returns which piece of an expression's text comes before one, skipping spaces and comments.
+ * @param  pieces - The pieces of the text
+ * @param  i - The index of the piece
+ * @return The index of the piece before it, or -1 if there's none
+ */
+function pieceBefore(pieces: ExpressionToken[], i: number): number {
+  while (--i >= 0 && isBlank(pieces[i]));
+  return i;
+}
+
+
+/**
+ * Returns which piece of an expression's text comes after one, skipping spaces and comments.
+ * @param  pieces - The pieces of the text
+ * @param  i - The index of the piece
+ * @return The index of the piece after it, or the number of pieces if there's none
+ */
+function pieceAfter(pieces: ExpressionToken[], i: number): number {
+  while (++i < pieces.length && isBlank(pieces[i]));
+  return i;
+}
+
+
+/**
  * Returns where a part of an expression starts and ends, with its own brackets. The parser's
  * positions leave out a bracket around a part's first or last operand: `!(a == b)` ends before
  * its `)`, and `(a) || (b)` starts after its `(`, so the text between them can't be parsed.
@@ -688,7 +690,6 @@ interface TextPiece {
 function withBrackets(pieces: TextPiece[], start: number, end: number): [number, number] {
   const OPEN = new Set<string>(['(', '[', '{']);
   const CLOSE = new Set<string>([')', ']', '}']);
-  const isSkipped = (piece: TextPiece) => piece.kind === 'space' || piece.kind === 'comment';
 
   let first = pieces.findIndex(piece => piece.start >= start);
   let last = pieces.findLastIndex(piece => piece.start < end);
@@ -707,37 +708,16 @@ function withBrackets(pieces: TextPiece[], start: number, end: number): [number,
   }
 
   for (; unclosed; unclosed--) {
-    let i = last + 1;
-    while (i < pieces.length && isSkipped(pieces[i])) i++;
+    const i = pieceAfter(pieces, last);
     if (!CLOSE.has(pieces[i]?.text)) break;
     last = i;
   }
   for (; unopened; unopened--) {
-    let i = first - 1;
-    while (i >= 0 && isSkipped(pieces[i])) i--;
+    const i = pieceBefore(pieces, first);
     if (!OPEN.has(pieces[i]?.text)) break;
     first = i;
   }
   return [pieces[first].start, pieces[last].start + pieces[last].text.length];
-}
-
-
-/**
- * Returns `true` if an expression names a variable.
- * @param  ast - The parsed expression
- * @param  name - The variable's name
- * @return `true` if it names it
- */
-function usesName(ast: ASTNode, name: string): boolean {
-  const isNode = (val: unknown): val is ASTNode => !!val && typeof val === 'object' && 'op' in val;
-  const visit = (val: unknown): boolean => {
-    if (Array.isArray(val)) return val.some(visit);
-    if (!isNode(val)) return false;
-    if (val.op === 'id') return val.args === name;
-    if (val.op === 'value') return false;
-    return visit(val.args);
-  };
-  return visit(ast);
 }
 
 
@@ -781,7 +761,7 @@ function stringText(text: string): string | undefined {
  * @return The table's ID, or `undefined` if it names none that way
  */
 function quotedTable(text: string): TableID | undefined {
-  const tokens = Expression.tokens(text).filter(t => t.kind !== 'space' && t.kind !== 'comment');
+  const tokens = Expression.tokens(text).filter(token => !isBlank(token));
   for (let i = 0; i < tokens.length - 2; i++) {
     if (tokens[i].kind === 'function' && tokens[i].text === 'lookup' && tokens[i + 1].text === '(') {
       const named = (tokens[i + 2].kind === 'string') ? stringText(tokens[i + 2].text) : undefined;
@@ -863,30 +843,16 @@ function namedTables(ast: ASTNode): TableID[] {
  */
 function namedLookups(ast: ASTNode): ExpressionLookup[] {
   const found: ExpressionLookup[] = [];
-  const isNode = (val: unknown): val is ASTNode => !!val && typeof val === 'object' && 'op' in val;
-
-  const visit = (val: unknown): void => {
-    if (Array.isArray(val)) {
-      for (const item of val) visit(item);
-      return;
+  eachNode(ast, node => {
+    if (node.op !== 'call' || node.args[0] !== 'lookup') return;
+    const [table, value] = node.args[1];
+    const tableID = tableOf(table);
+    if (tableID !== undefined && value) {
+      found.push({ table: tableID, value: serialize(value) });
     }
-    if (!isNode(val)) return;
-
-    if (val.op === 'call' && val.args[0] === 'lookup') {
-      const [table, value] = val.args[1];
-      const tableID = tableOf(table);
-      if (tableID !== undefined && value) {
-        found.push({ table: tableID, value: serialize(value) });
-      }
-    }
-    if (val.op !== 'value' && val.op !== 'id') visit(val.args);
-  };
-
-  visit(ast);
+  });
   return found;
 }
-
-
 
 
 /**

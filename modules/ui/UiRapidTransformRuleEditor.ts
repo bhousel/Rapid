@@ -143,7 +143,7 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
     if (!options || !value) return false;
 
     const expr = this._parse(value);
-    if (expr.error || !expr.fields.includes(d.field)) return false;
+    if (expr.error || !expr.reads.source.includes(d.field)) return false;
     return !d.depth || value.includes(d.path);
   }
 

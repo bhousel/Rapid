@@ -9,33 +9,32 @@ describe('Expression', () => {
     it('parses an expression, and lists the fields it reads from `source`', () => {
       const expr = new Rapid.Expression('source.class == "footway" && source.subclass in ["sidewalk", "crossing"] ? source["addr:street"] : source.name');
       assert.isNull(expr.error);
-      assert.deepEqual(expr.fields, ['addr:street', 'class', 'name', 'subclass']);
-      assert.deepEqual(expr.reads.source, expr.fields);
+      assert.deepEqual(expr.reads.source, ['addr:street', 'class', 'name', 'subclass']);
       assert.strictEqual(expr.wholeMaps.size, 0);
     });
 
     it('leaves out the variables that a comprehension or cel.bind() makes', () => {
-      assert.deepEqual(new Rapid.Expression('source.sources.filter(s, s.dataset == "OpenStreetMap").map(s, s.record_id)').fields, ['sources']);
+      assert.deepEqual(new Rapid.Expression('source.sources.filter(s, s.dataset == "OpenStreetMap").map(s, s.record_id)').reads.source, ['sources']);
       const expr = new Rapid.Expression('cel.bind(n, source.name, {"name": n})');
       assert.isNull(expr.error);
-      assert.deepEqual(expr.fields, ['name']);
+      assert.deepEqual(expr.reads.source, ['name']);
     });
 
     it('lists only the first key of a path', () => {
       const expr = new Rapid.Expression('source.names.primary + " " + string(source.addresses[0].postcode)');
-      assert.deepEqual(expr.fields, ['addresses', 'names']);
+      assert.deepEqual(expr.reads.source, ['addresses', 'names']);
     });
 
     it('knows when it reads a map as a whole', () => {
       assert.deepEqual([...new Rapid.Expression('source').wholeMaps], ['source']);
       assert.deepEqual([...new Rapid.Expression('"x" in source && source.y == "1"').wholeMaps], ['source']);
-      assert.deepEqual(new Rapid.Expression('"x" in source && source.y == "1"').fields, ['y']);
+      assert.deepEqual(new Rapid.Expression('"x" in source && source.y == "1"').reads.source, ['y']);
     });
 
     it('keeps why an expression couldn\'t be parsed', () => {
       const expr = new Rapid.Expression('source.height >');
       assert.isString(expr.error);
-      assert.deepEqual(expr.fields, []);
+      assert.deepEqual(expr.reads.source, []);
       assert.throws(() => expr.evaluate({ source: { height: 3 } }));
     });
 
@@ -171,10 +170,10 @@ describe('Expression', () => {
       assert.strictEqual(Rapid.Expression.tableReference('odd-name'), 'tables["odd-name"]');
     });
 
-    it('gives the tables and lists of an environment', () => {
-      assert.strictEqual(Rapid.Expression.tablesIn(environment).get('road_types'), ROAD_TYPES);
-      assert.strictEqual(Rapid.Expression.tablesIn(Rapid.Expression.environment({})).size, 0);
-      assert.deepEqual(Rapid.Expression.listsIn(Rapid.Expression.environment({ lists: { a: ['b'] } })), { a: ['b'] });
+    it('an environment has the tables and lists it was made with, or none', () => {
+      assert.strictEqual(environment.tables().get('road_types'), ROAD_TYPES);
+      assert.strictEqual(Rapid.Expression.environment({}).tables().size, 0);
+      assert.deepEqual(Rapid.Expression.environment({ lists: { a: ['b'] } }).lists, { a: ['b'] });
     });
   });
 

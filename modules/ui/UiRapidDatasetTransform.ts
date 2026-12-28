@@ -339,7 +339,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     for (const row of this._transforms) {
       const value = row.value?.trim();
       if (!value) continue;
-      for (const field of this._dict.expression(value).fields) {
+      for (const field of this._dict.expression(value).reads.source) {
         const orders = readBy.get(field) ?? [];
         orders.push(row.order ?? 0);
         readBy.set(field, orders);
@@ -636,7 +636,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     const readsNothing = (d: PartialDataTransform): boolean => {
       const expr = expressionOf(d);
-      return !!expr && !expr.error && !expr.wholeMaps.has('source') && !expr.fields.length;
+      return !!expr && !expr.error && !expr.wholeMaps.has('source') && !expr.reads.source.length;
     };
 
     $rows.selectAll('.transform-sources')
@@ -645,7 +645,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         const expr = expressionOf(d);
         if (expr && !expr.error && expr.wholeMaps.has('source')) return l10n.t(`${prefix}.fields.sources.every`);
         if (readsNothing(d)) return l10n.t(`${prefix}.fields.sources.none`);
-        return expr?.fields.join(', ') ?? '';
+        return expr?.reads.source.join(', ') ?? '';
       });
 
     const fxLabel = l10n.t(isLocked ? 'rapid_dataset_settings.rules.see_formula' : 'rapid_dataset_settings.rules.edit_formula');
@@ -679,7 +679,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     // The fields a rule reads by name (a rule that reads the whole of `source` reads every field)
     const fieldsOf = (row: PartialDataTransform): Set<string> => {
       const value = row.value?.trim();
-      return new Set<string>(value ? this._dict.expression(value).fields : []);
+      return new Set<string>(value ? this._dict.expression(value).reads.source : []);
     };
     const readsAll = (row: PartialDataTransform): boolean => {
       const value = row.value?.trim();
@@ -1134,7 +1134,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       if (!value) continue;
       for (const lookup of this._dict.expression(value).lookups) {
         lookedUpPaths.add(lookup.value.trim());
-        for (const field of this._dict.expression(lookup.value).fields) lookedUpFields.add(field);
+        for (const field of this._dict.expression(lookup.value).reads.source) lookedUpFields.add(field);
       }
     }
 
