@@ -5,6 +5,12 @@ import * as Rapid from '../../../modules/headless.js';
 
 describe('StyleSelector', () => {
   const context = new Rapid.MockContext();
+  context.systems = { formulas: new Rapid.FormulaSystem(context) };
+
+  /** A selector with a formula */
+  function selector(formula, props = {}) {
+    return new Rapid.StyleSelector(context, { id: 'test', styleIDs: ['style'], formula: formula, ...props });
+  }
 
   describe('constructor', () => {
     it('throws if missing an id', () => {
@@ -12,181 +18,105 @@ describe('StyleSelector', () => {
     });
 
     it('requires styleIDs', () => {
-      assert.throws(() => new Rapid.StyleSelector(context, { id: 'test', match: {} }), /styleIDs is required/);
+      assert.throws(() => new Rapid.StyleSelector(context, { id: 'test', formula: 'true' }), /styleIDs is required/);
     });
 
     it('creates a selector with minimal props', () => {
-      const s = new Rapid.StyleSelector(context, {
-        id: 'test',
-        styleIDs: ['motorway'],
-        match: {}
-      });
+      const s = new Rapid.StyleSelector(context, { id: 'test', styleIDs: ['motorway'], formula: 'true' });
       assert.strictEqual(s.id, 'test');
       assert.deepEqual(s.styleIDs, ['motorway']);
     });
 
-    it('exposes match conditions via getter', () => {
-      const s = new Rapid.StyleSelector(context, {
-        id: 'test',
-        styleIDs: ['motorway'],
-        match: { tags: [{ key: 'highway' }] }
-      });
-      assert.deepEqual(s.match.tags, [{ key: 'highway' }]);
-    });
-
     it('preserves assetID in props', () => {
-      const s = new Rapid.StyleSelector(context, {
-        id: 'test',
-        styleIDs: ['motorway'],
-        assetID: 'rapid_style',
-        match: {}
-      });
-      assert.strictEqual(s.props.assetID, 'rapid_style');
+      assert.strictEqual(selector('true', { assetID: 'rapid_style' }).props.assetID, 'rapid_style');
     });
 
     it('deep clones input props', () => {
-      const props = {
-        id: 'test',
-        styleIDs: ['motorway'],
-        match: { tags: [{ key: 'highway', value: 'motorway' }] }
-      };
+      const props = { id: 'test', styleIDs: ['motorway'], formula: ['tags.highway == "motorway"'] };
       const s = new Rapid.StyleSelector(context, props);
 
       // Modify original should not affect selector
-      props.match.tags[0].value = 'trunk';
-      assert.strictEqual(s.props.match.tags[0].value, 'motorway');
+      props.formula[0] = 'tags.highway == "trunk"';
+      assert.deepEqual(s.props.formula, ['tags.highway == "motorway"']);
     });
   });
 
 
-  describe('matching - geometry', () => {
-    it('matches when geometry not specified', () => {
-      const s = new Rapid.StyleSelector(context, {
-        id: 'test',
-        styleIDs: ['style'],
-        match: {}
-      });
-      assert.isTrue(s.matches({ geometry: 'point' }));
-      assert.isTrue(s.matches({ geometry: 'line' }));
-      assert.isTrue(s.matches({ geometry: 'area' }));
+  describe('formula', () => {
+    it('is parsed, once', () => {
+      const s = selector('geometry == "line" && tags.highway == "service" && tags.service != null');
+      assert.instanceOf(s.formula, Rapid.TagFormula);
+      assert.isNull(s.formula.error);
+      assert.deepEqual(s.formula.expression.reads.tags, ['highway', 'service']);
+      assert.strictEqual(s.formula, s.formula);
     });
 
-    it('matches single geometry', () => {
-      const s = new Rapid.StyleSelector(context, {
-        id: 'test',
-        styleIDs: ['style'],
-        match: { geometry: 'line' }
-      });
-      assert.isTrue(s.matches({ geometry: 'line' }));
-      assert.isFalse(s.matches({ geometry: 'area' }));
-      assert.isFalse(s.matches({ geometry: 'point' }));
+    it('can be a list of its lines', () => {
+      const s = selector(['tags.highway in ["motorway",', '  "trunk"]']);
+      assert.isTrue(s.matches({ highway: 'trunk' }));
+      assert.isFalse(s.matches({ highway: 'path' }));
     });
 
-    it('matches multiple geometries', () => {
-      const s = new Rapid.StyleSelector(context, {
-        id: 'test',
-        styleIDs: ['style'],
-        match: { geometry: ['line', 'area'] }
-      });
-      assert.isTrue(s.matches({ geometry: 'line' }));
-      assert.isTrue(s.matches({ geometry: 'area' }));
-      assert.isFalse(s.matches({ geometry: 'point' }));
+    it('is parsed again after a reset, with the variables of that time', async () => {
+      const ctx = new Rapid.MockContext();
+      const schema = new Rapid.SchemaSystem(ctx);
+      ctx.systems = { schema: schema, formulas: new Rapid.FormulaSystem(ctx) };
+      schema.requestedAssetIDs = '';
+      await schema.initAsync();
+      schema.merge({ assetID: 'a', scopes: [{ scope: 'osm', variables: { roads: ['primary'] } }] });
+
+      const s = new Rapid.StyleSelector(ctx, { id: 'test', styleIDs: ['style'], formula: 'tags.highway in vars.roads' });
+      assert.isTrue(s.matches({ highway: 'primary' }));
+      assert.isFalse(s.matches({ highway: 'secondary' }));
+
+      schema.merge({ assetID: 'b', scopes: [{ scope: 'osm', variables: { roads: ['secondary'] } }] });
+      s.reset();
+      assert.isFalse(s.matches({ highway: 'primary' }));
+      assert.isTrue(s.matches({ highway: 'secondary' }));
     });
 
-    it('matches wildcard geometry', () => {
-      const s = new Rapid.StyleSelector(context, {
-        id: 'test',
-        styleIDs: ['style'],
-        match: { geometry: '*' }
-      });
-      assert.isTrue(s.matches({ geometry: 'point' }));
-      assert.isTrue(s.matches({ geometry: 'line' }));
-      assert.isTrue(s.matches({ geometry: 'area' }));
+    it('matches nothing if it is missing or can not be read, and says so once', () => {
+      const original = console.error;
+      const errors = [];
+      console.error = msg => errors.push(msg);
+      try {
+        const bad = selector('tags.highway ==', { id: 'bad' });
+        const old = new Rapid.StyleSelector(context, { id: 'old', styleIDs: ['style'], match: { tags: [{ key: 'highway' }] } });
+        for (const tags of [{}, { highway: 'primary' }]) {
+          assert.isFalse(bad.matches(tags));
+          assert.isFalse(old.matches(tags));
+        }
+      } finally {
+        console.error = original;
+      }
+      assert.lengthOf(errors, 2);
+      assert.match(errors[0], /style selector bad/);
+      assert.match(errors[1], /style selector old: {2}It has no formula/);
     });
   });
 
 
-  describe('matching - tags', () => {
-    it('matches when no tags specified', () => {
-      const s = new Rapid.StyleSelector(context, {
-        id: 'test',
-        styleIDs: ['style'],
-        match: {}
-      });
-      assert.isTrue(s.matches({ tags: { highway: 'motorway' } }));
-      assert.isTrue(s.matches({ tags: {} }));
-      assert.isTrue(s.matches({}));
+  describe('matches', () => {
+    it('matches the tags', () => {
+      const s = selector('tags.highway == "motorway" && tags.tunnel == "yes"');
+      assert.isTrue(s.matches({ highway: 'motorway', tunnel: 'yes', name: 'Test' }), 'matches all conditions');
+      assert.isFalse(s.matches({ highway: 'motorway' }), 'missing tunnel tag');
+      assert.isFalse(s.matches({ highway: 'trunk', tunnel: 'yes' }), 'wrong highway value');
+      assert.isFalse(s.matches({}), 'no tags');
     });
 
-    it('matches single tag', () => {
-      const s = new Rapid.StyleSelector(context, {
-        id: 'test',
-        styleIDs: ['motorway'],
-        match: {
-          tags: [{ key: 'highway', value: 'motorway' }]
-        }
-      });
-      assert.isTrue(s.matches({ tags: { highway: 'motorway' } }), 'matches highway=motorway');
-      assert.isFalse(s.matches({ tags: { highway: 'trunk' } }), 'does not match highway=trunk');
-      assert.isFalse(s.matches({ tags: { building: 'yes' } }), 'does not match building=yes');
+    it('matches the geometry', () => {
+      const s = selector('geometry in ["line", "area"] && !(tags.building in [null, "no"])');
+      assert.isTrue(s.matches({ building: 'yes' }, 'area'));
+      assert.isTrue(s.matches({ building: 'yes' }, 'line'));
+      assert.isFalse(s.matches({ building: 'yes' }, 'point'), 'geometry does not match');
+      assert.isFalse(s.matches({ building: 'yes' }), 'geometry is not known');
+      assert.isFalse(s.matches({ building: 'no' }, 'area'), 'tags do not match');
     });
 
-    it('matches tag existence', () => {
-      const s = new Rapid.StyleSelector(context, {
-        id: 'test',
-        styleIDs: ['building'],
-        match: {
-          tags: [{ key: 'building' }]  // any value
-        }
-      });
-      assert.isTrue(s.matches({ tags: { building: 'yes' } }), 'matches building=yes');
-      assert.isTrue(s.matches({ tags: { building: 'residential' } }), 'matches building=residential');
-      assert.isFalse(s.matches({ tags: { highway: 'motorway' } }), 'does not match motorway=*');
-    });
-
-    it('matches multiple tags (AND logic)', () => {
-      const s = new Rapid.StyleSelector(context, {
-        id: 'test',
-        styleIDs: ['tunnel_road'],
-        match: {
-          tags: [
-            { key: 'highway', value: 'motorway' },
-            { key: 'tunnel', value: 'yes' }
-          ]
-        }
-      });
-      assert.isTrue(s.matches({ tags: { highway: 'motorway', tunnel: 'yes', name: 'Test' } }), 'matches all conditions');
-      assert.isFalse(s.matches({ tags: { highway: 'motorway' } }), 'missing tunnel tag');
-      assert.isFalse(s.matches({ tags: { highway: 'trunk', tunnel: 'yes' } }), 'wrong highway value');
-    });
-
-    it('accepts PropMatcherProps objects in tags', () => {
-      const s = new Rapid.StyleSelector(context, {
-        id: 'test',
-        styleIDs: ['test'],
-        match: { tags: [{ key: 'highway', op: '~', value: '^motor' }] }
-      });
-      assert.isTrue(s.matches({ tags: { highway: 'motorway' } }), 'matches motorway');
-      assert.isTrue(s.matches({ tags: { highway: 'motorway_link' } }), 'matches motorway_link');
-      assert.isFalse(s.matches({ tags: { highway: 'trunk' } }), 'does not match trunk');
-    });
-  });
-
-
-  describe('matching - combined conditions', () => {
-    it('matches geometry + tags', () => {
-      const s = new Rapid.StyleSelector(context, {
-        id: 'test',
-        styleIDs: ['rapid_building'],
-        match: {
-          geometry: 'area',
-          tags: [{ key: 'building' }]
-        }
-      });
-
-      assert.isTrue(s.matches({ geometry: 'area', tags: { building: 'yes' } }), 'all conditions match');
-      assert.isFalse(s.matches({ geometry: 'point', tags: { building: 'yes' } }), 'geometry does not match');
-      assert.isFalse(s.matches({ geometry: 'area', tags: { highway: 'motorway' } }), 'tags do not match');
+    it('matches everything if the formula is true', () => {
+      assert.isTrue(selector('true').matches({ highway: 'motorway' }, 'line'));
+      assert.isTrue(selector('true').matches({}));
     });
   });
 
@@ -230,7 +160,7 @@ describe('StyleSelector', () => {
       const original = new Rapid.StyleSelector(context, {
         id: 'original',
         styleIDs: ['style'],
-        match: { tags: [{ key: 'highway' }] }
+        formula: 'tags.highway != null'
       });
       const cloned = original.clone();
 
@@ -243,7 +173,7 @@ describe('StyleSelector', () => {
       const original = new Rapid.StyleSelector(context, {
         id: 'original',
         styleIDs: ['style'],
-        match: {}
+        formula: 'true'
       });
       const cloned = original.clone('new-id');
 
@@ -257,18 +187,14 @@ describe('StyleSelector', () => {
       const s = new Rapid.StyleSelector(context, {
         id: 'test',
         styleIDs: ['motorway'],
-        match: {
-          tags: [{ key: 'highway', value: 'motorway' }]
-        }
+        formula: 'tags.highway == "motorway"'
       });
       const json = s.toJSON();
 
       assert.deepEqual(json, {
         id: 'test',
         styleIDs: ['motorway'],
-        match: {
-          tags: [{ key: 'highway', value: 'motorway' }]
-        }
+        formula: 'tags.highway == "motorway"'
       });
     });
   });
@@ -280,28 +206,23 @@ describe('StyleSelector', () => {
       it('returns empty array when no selectors match', () => {
         const selectors = [
           new Rapid.StyleSelector(context, {
-            id: 'motorway', styleIDs: ['motorway'], match: { tags: [{ key: 'highway', value: 'motorway' }] }
+            id: 'motorway', styleIDs: ['motorway'], formula: 'tags.highway == "motorway"'
           })
         ];
-        const result = Rapid.StyleSelector.findAll(selectors, {
-          tags: { building: 'yes' }
-        });
+        const result = Rapid.StyleSelector.findAll(selectors, { building: 'yes' });
         assert.deepEqual(result, []);
       });
 
       it('returns all matching selectors sorted by weight', () => {
         const selectors = [
           new Rapid.StyleSelector(context, {
-            id: 'low', styleIDs: ['low'], match: { tags: [{ key: 'highway' }] }
+            id: 'low', styleIDs: ['low'], formula: 'tags.highway != null'
           }),
           new Rapid.StyleSelector(context, {
-            id: 'high', styleIDs: ['high'], weight: 2, match: { tags: [{ key: 'highway' }] }
+            id: 'high', styleIDs: ['high'], weight: 2, formula: 'tags.highway != null'
           })
         ];
-        const result = Rapid.StyleSelector.findAll(selectors, {
-          geometry: 'line',
-          tags: { highway: 'motorway' }
-        });
+        const result = Rapid.StyleSelector.findAll(selectors, { highway: 'motorway' }, 'line');
 
         assert.lengthOf(result, 2);
         assert.strictEqual(result[0].id, 'low');
@@ -311,18 +232,16 @@ describe('StyleSelector', () => {
       it('only includes matching selectors', () => {
         const selectors = [
           new Rapid.StyleSelector(context, {
-            id: 'highway', styleIDs: ['road'], match: { tags: [{ key: 'highway' }] }
+            id: 'highway', styleIDs: ['road'], formula: 'tags.highway != null'
           }),
           new Rapid.StyleSelector(context, {
-            id: 'building', styleIDs: ['building'], match: { tags: [{ key: 'building' }] }
+            id: 'building', styleIDs: ['building'], formula: 'tags.building != null'
           }),
           new Rapid.StyleSelector(context, {
-            id: 'motorway', styleIDs: ['motorway'], match: { tags: [{ key: 'highway', value: 'motorway' }] }
+            id: 'motorway', styleIDs: ['motorway'], formula: 'tags.highway == "motorway"'
           })
         ];
-        const result = Rapid.StyleSelector.findAll(selectors, {
-          tags: { highway: 'motorway' }
-        });
+        const result = Rapid.StyleSelector.findAll(selectors, { highway: 'motorway' });
 
         assert.lengthOf(result, 2);
         const ids = result.map(s => s.id);

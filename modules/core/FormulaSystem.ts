@@ -21,6 +21,14 @@ import type { Variable, VariableValue } from '../lib/Variable.ts';
  */
 export type FormulaKind = 'clean' | 'transform' | 'match' | 'tags';
 
+/**
+ * How a tag says that something is of the past or the future (see `FormulaSystem.lifecycleOf`):
+ * - `key`: about the whole feature, or more about a tag that has it as a value (`disused=yes`, `construction=primary`)
+ * - `value`: about what the key names (`railway=abandoned`)
+ * - `prefix`: about what the rest of the key names (`disused:railway=rail`)
+ */
+export type LifecycleForm = 'key' | 'value' | 'prefix';
+
 /** What the formulas of a kind can read, besides the variables */
 interface FormulaReads {
   /** The maps of a feature's values */
@@ -34,6 +42,21 @@ interface FormulaReads {
    * An exclude rule is also evaluated in a worker (see `workerData`), which doesn't have them.
    */
   hasFunctions: boolean;
+}
+
+/**
+ * Returns how a tag says that something is of the past or the future, if it does.
+ * @param words - The words for that (the variable `lifecycle_words`)
+ * @param key - The tag's key
+ * @param value - The tag's value
+ * @return How it says so, or `null` if it doesn't
+ */
+function lifecycleForm(words: Set<string | number>, key: string, value: string): LifecycleForm | null {
+  if (words.has(key)) return 'key';       // e.g. `construction=yes`
+  if (words.has(value)) return 'value';   // e.g. `highway=construction`
+  const colonIndex = key.indexOf(':');
+  if (colonIndex !== -1 && words.has(key.slice(0, colonIndex))) return 'prefix';   // e.g. `disused:railway=rail`
+  return null;
 }
 
 /** What each kind of formula can read */
@@ -269,6 +292,20 @@ export class FormulaSystem extends AbstractSystem {
 
 
   /**
+   * Returns how a tag says that something is of the past or the future, if it does. The words for that are in
+   * the variable `lifecycle_words`. It doesn't look at whether the value is `no`.
+   * @param  key - The tag's key
+   * @param  value - The tag's value
+   * @return How it says so, or `null` if it doesn't, or if there's no value
+   */
+  public lifecycleOf(key: string, value: string | undefined): LifecycleForm | null {
+    const words = this.variables.get('lifecycle_words')?.asSet();
+    if (!words || value === undefined) return null;
+    return lifecycleForm(words, key, value);
+  }
+
+
+  /**
    * Whether tags say that a feature is a thing of the past or the future (`disused:railway=rail`,
    * `highway=construction`), and it's not in active use as a road, path, cycleway, etc.
    * It's what `pastFuture(tags)` gives in a formula.
@@ -278,21 +315,12 @@ export class FormulaSystem extends AbstractSystem {
   public isPastFuture(tags: OsmTags): boolean {
     if (this.get('connected_highway')?.matches(tags)) return false;
 
-    const lifecyclePrefixes = this._variables.get('lifecycle_prefixes')?.asSet();
-    if (!lifecyclePrefixes?.size) return false;
+    const words = this._variables.get('lifecycle_words')?.asSet();
+    if (!words?.size) return false;
 
     for (const [k, v] of Object.entries(tags)) {
-      // Check if bare key is a lifecycle prefix (e.g. construction=yes)
-      if (lifecyclePrefixes.has(k)) return true;
-      // Check if value is a lifecycle prefix (e.g. highway=construction)
-      if (typeof v === 'string' && lifecyclePrefixes.has(v)) return true;
-
-      const colonIndex = k.indexOf(':');
-      if (colonIndex === -1) continue;
-      // Check if key prefix is a lifecycle prefix (e.g. disused:railway=...)
-      if (lifecyclePrefixes.has(k.slice(0, colonIndex))) return true;
+      if (lifecycleForm(words, k, v)) return true;
     }
-
     return false;
   }
 

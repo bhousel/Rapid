@@ -106,7 +106,7 @@ export type TileID = string;
 export type TextureID = string;
 /** Validator ID - identifier for a validator (e.g. 'crossing_ways') */
 export type ValidatorID = string;
-/** Variable ID - identifier for a named variable (e.g. 'lifecycle_prefixes') */
+/** Variable ID - identifier for a named variable (e.g. 'lifecycle_words') */
 export type VariableID = string;
 /** Work ID - identifier for scheduled work (e.g. 'validation-run', 'sidebar-debounce') */
 export type WorkID = string;

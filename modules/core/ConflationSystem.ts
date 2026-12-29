@@ -12,7 +12,6 @@ import { makeDataID, splitDataID } from '../data/dataID.ts';
 import { Expression } from '../lib/Expression.ts';
 import { MatchFormula } from '../lib/MatchFormula.ts';
 import { OsmEntity } from '../data/OsmEntity.ts';
-import { PropMatcher } from '../lib/PropMatcher.ts';
 
 import type { AbstractData } from '../data/AbstractData.ts';
 import type { Context } from '../Context.ts';
@@ -28,7 +27,6 @@ import type { OsmNode } from '../data/OsmNode.ts';
 import type { OsmRelation } from '../data/OsmRelation.ts';
 import type { OsmTags } from '../data/types.ts';
 import type { Preset } from '../lib/Preset.ts';
-import type { PropMatcherProps } from '../lib/PropMatcher.ts';
 import type { RapidDataset } from '../lib/RapidDataset.ts';
 import type { SpatialChange } from './SpatialSystem.ts';
 import type { Vec2 } from '../geo/types.ts';
@@ -195,20 +193,6 @@ export interface ConflationRule {
    * is a building around a shed that OSM has (see `_conflateArea`).
    */
   minOverlap?: number;
-}
-
-/** What a rule of Rapid 3.0.0-pre.5 or before may have, which is brought up to date when it's loaded (see `upgradeRule`) */
-interface OldConflationRule {
-  /** The source's side, with conditions on its tags */
-  source?: { props?: PropMatcherProps[] };
-  /** The candidate's side, with conditions on its tags */
-  candidate?: { props?: PropMatcherProps[] };
-  /** What `candidate` was called */
-  target?: ConflationSide & { props?: PropMatcherProps[] };
-  /** Keys whose values must be the same on both sides */
-  sameKeys?: string[];
-  /** Whether the two must be the same kind of thing */
-  samePreset?: boolean;
 }
 
 /**
@@ -706,73 +690,21 @@ function candidateOf(entity: OsmEntity, graph: Graph): CandidateFeature | undefi
 
 
 /**
- * Brings a rule up to date, in place. A rule of Rapid 3.0.0-pre.5 calls the candidate's side `target`,
- * and has conditions on each side (`props`), `sameKeys` and `samePreset` instead of a `formula`:
- * `highway=footway` on the source becomes `tags.highway == "footway"`, a key `highway` becomes
- * `same(tags.highway, candidate.highway)`, and `samePreset` becomes `sameKind(tags, candidate)`.
- * A rule of today is left as it is.
- * @param rule - The rule
- */
-function upgradeRule(rule: ConflationRule): void {
-  const old = rule as ConflationRule & OldConflationRule;
-  if (old.target) {
-    rule.candidate ??= old.target;
-  }
-  if (rule.formula === undefined) {
-    const formula = oldRuleFormula(old);
-    if (formula) rule.formula = formula;
-  }
-
-  // (The "near" band was dropped Oct 26 2026.)
-  for (const key of ['target', 'sameKeys', 'samePreset', 'nearDist', 'nearAngle']) {
-    Reflect.deleteProperty(rule, key);
-  }
-  for (const side of [rule.source, rule.candidate]) {
-    if (side) Reflect.deleteProperty(side, 'props');
-  }
-}
-
-
-/**
- * Returns the formula that says what the conditions of a rule of Rapid 3.0.0-pre.5 do (see `upgradeRule`).
- * @param rule - The rule
- * @return The formula, or an empty string for any tags
- */
-function oldRuleFormula(rule: OldConflationRule): string {
-  const parts: string[] = [];
-  const wrap = (text: string): string => /\|\||\?/.test(text) ? `(${text})` : text;
-
-  for (const side of ['source', 'candidate'] as const) {
-    for (const props of rule[side]?.props ?? []) {
-      try {
-        parts.push(wrap(PropMatcher.conditionsToCEL([props], (side === 'source') ? 'tags' : 'candidate')));
-      } catch {   // not a condition (it has no key, or a pattern that can't be read): the rule matches nothing
-        parts.push('false');
-      }
-    }
-  }
-  for (const key of rule.sameKeys ?? []) {
-    parts.push(`same(${Expression.fieldReference(key, 'tags')}, ${Expression.fieldReference(key, 'candidate')})`);
-  }
-  if (rule.samePreset) {
-    parts.push('sameKind(tags, candidate)');
-  }
-  return parts.join(' && ');
-}
-
-
-/**
  * Returns conflation settings with nothing left out: what's given, over the defaults.
  * Settings saved before a setting existed, or written by hand in a dataset's definition, can be
- * missing some. Old rules are brought up to date (see `upgradeRule`), so nothing else has to know them.
+ * missing some. A rule that doesn't say which geometries it's for can't be used, and is left out.
  * @param settings - Some conflation settings, or none
  * @return Complete settings (a copy)
  */
 export function conflationSettings(settings?: Partial<ConflationSettings> | null): ConflationSettings {
   const result = { ...conflationDefaults(), ...structuredClone(settings ?? {}) };
-  for (const rule of result.rules) {
-    upgradeRule(rule);
-  }
+  const isGeometry = (side?: ConflationSide): boolean => !!side && Object.hasOwn(CANDIDATE_GEOMETRY, side.geometry);
+
+  result.rules = (result.rules ?? []).filter(rule => {
+    if (isGeometry(rule.source) && isGeometry(rule.candidate)) return true;
+    console.warn('Conflation: skipped a rule without a source or candidate geometry', rule);  // eslint-disable-line no-console
+    return false;
+  });
   return result;
 }
 

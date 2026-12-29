@@ -32,25 +32,19 @@ shared domain strings from the rules that reference them:
 ```json5
 // In rapid_config.json5
 variables: {
-  lifecycle_prefixes: ["abandoned", "construction", "demolished", "disused", "proposed"],
+  lifecycle_words: ["abandoned", "construction", "demolished", "disused", "proposed"],
   major_highway_values: ["motorway", "trunk", "primary", "secondary", "tertiary"],
 }
 ```
 
-Variables can be referenced from `PropMatcher` rules and `Style` properties using `var()` syntax:
+Formulas read them from `vars` (see below), and `Style` properties using `var()` syntax:
 
 ```json5
-{ key: "highway", op: "in", value: "var(major_highway_values)" }
+stroke: { color: "var(road_color)" }
 ```
 
-Multiple variable references produce a flat union:
-
-```json5
-{ key: "highway", op: "in", value: "var(major_highway_values, minor_highway_values)" }
-```
-
-When data is merged, variables are processed first (since selectors may reference them).
-After merging, `_styleChanged()` resolves `var()` references in all styles and selectors. In a style,
+When data is merged, variables are processed first (since styles may reference them).
+After merging, `_styleChanged()` resolves `var()` references in all styles.
 `var()` can also read the schema's variables; the style's own counts over one with the same name.
 
 ### Formulas (SchemaSystem and FormulaSystem)
@@ -73,20 +67,19 @@ See [`design/formula-system.md`](../../design/formula-system.md) and [`design/fi
 
 ### Style Selectors (StyleSystem)
 
-**StyleSelectors** (`StyleSelector` class) map tag conditions to visual styles:
+**StyleSelectors** (`StyleSelector` class) say which features get which visual styles, with a formula:
 
 ```json5
 // In rapid_style.json5
 selectors: {
   "highway-motorway": {
     styleIDs: ["motorway"],
-    match: { tags: [{ key: "highway", value: "motorway" }] }
+    formula: 'tags.highway == "motorway"'
   }
 }
 ```
 
-Matching logic: ALL tag conditions must match (AND semantics). Multiple matching selectors are
-collected, sorted by specificity, and their referenced styles are deep-merged.
+All matching selectors are collected, sorted by `weight`, and their referenced styles are deep-merged.
 
 ## Key Files
 

@@ -29,7 +29,7 @@ Layer") and of dates (`UiSectionDateFilters`), and the **"N hidden features"** n
 
 - **Tags and geometry decide, through formulas.** What each filter matches is a formula in
   `data/rapid_config.json5` (`filter_*`; section 7, "Rapid's own"), or the user's. `points`
-  tests the geometry type only, and `others` takes what no other filter matched. Several leave out features with a lifecycle prefix
+  tests the geometry type only, and `others` takes what no other filter matched. Several leave out features with a lifecycle word in their tags
   (`construction`, `disused:…`), which `past_future` matches unless the feature is a road or path
   in use.
 - **A filter that's off hides everything it matches,** whatever else that matches.

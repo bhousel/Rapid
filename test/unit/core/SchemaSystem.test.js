@@ -1660,7 +1660,7 @@ describe('SchemaSystem', () => {
         scopes: [{
           scope: 'osm',
           variables: {
-            lifecycle_prefixes: ['abandoned', 'construction', 'disused', 'was']
+            lifecycle_words: ['abandoned', 'construction', 'disused', 'was']
           }
         }]
       });

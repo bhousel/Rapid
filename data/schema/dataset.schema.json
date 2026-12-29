@@ -212,22 +212,9 @@
           "description": "The geometry of the match candidates, the OpenStreetMap features this rule compares them with.",
           "$ref": "#/definitions/conflationSide"
         },
-        "target": {
-          "description": "Deprecated (Rapid 3.0.0-pre.5), read as 'candidate'.",
-          "$ref": "#/definitions/conflationSide"
-        },
         "formula": {
-          "description": "The rule's formula, in CEL (see design/conflation-system.md): whether the two features can be the same thing. tags is the source's tags (after the data mapping), source its source fields, and candidate the match candidate's tags. It gives true or false, like 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)'. same(a, b): both values are there and the same (a list `9;11;13` agrees with any of its items). sameKind(tags, candidate): the presets their tags match are the same kind. A tag or field a feature doesn't have is null; the schema's lists are in lists, like 'candidate.highway in vars.path_highway_values'. Without one, any tags.",
+          "description": "The rule's formula, in CEL (see design/conflation-system.md): whether the two features can be the same thing. tags is the source's tags (after the data mapping), source its source fields, and candidate the match candidate's tags. It gives true or false, like 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)'. same(a, b): both values are there and the same (a list `9;11;13` agrees with any of its items). sameKind(tags, candidate): the presets their tags match are the same kind. A tag or field a feature doesn't have is null; the schema's variables are in vars, like 'candidate.highway in vars.path_highway_values'. Without one, any tags.",
           "type": "string"
-        },
-        "sameKeys": {
-          "description": "Deprecated (Rapid 3.0.0-pre.5), read as same() in 'formula': tag keys whose values must be the same on both features.",
-          "type": "array",
-          "items": { "type": "string" }
-        },
-        "samePreset": {
-          "description": "Deprecated (Rapid 3.0.0-pre.5), read as sameKind() in 'formula': whether both features must be the same kind of thing.",
-          "type": "boolean"
         },
         "sameDist": {
           "description": "Distance in meters within which the features are the same.",
@@ -258,11 +245,6 @@
           "description": "The geometry type on this side.",
           "type": "string",
           "enum": ["point", "line", "area"]
-        },
-        "props": {
-          "description": "Deprecated (Rapid 3.0.0-pre.5), read as part of the rule's 'formula': property conditions on this side. All must match.",
-          "type": "array",
-          "items": { "$ref": "matcher.schema.json" }
         }
       },
       "required": ["geometry"],

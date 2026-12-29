@@ -201,10 +201,10 @@ export function validateCrossingWays(context: Context, options: Partial<Crossing
     const tags = entity.tags;
 
     const variables = schema.getScope('osm').variables;
-    const lifecyclePrefixes = variables.get('lifecycle_prefixes')?.asSet();
+    const lifecycleWords = variables.get('lifecycle_words')?.asSet();
 
     if (formulas.get('connected_aeroway')?.matches(tags)) return 'aeroway';
-    if (hasTag(tags.building) && !lifecyclePrefixes?.has(tags.building)) return 'building';
+    if (hasTag(tags.building) && !lifecycleWords?.has(tags.building)) return 'building';
 
     if (formulas.get('connected_highway')?.matches(tags)) return 'highway';
 

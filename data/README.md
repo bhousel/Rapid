@@ -18,7 +18,7 @@ presets, imagery definitions, translations, and validation rules.
 - **`languages.json`** - Language metadata (generated from CLDR by `bun run build:data`)
 - **`locales.json`** - Supported locales and RTL configurations (generated from Transifex by `bun run translations`)
 - **`rapid_config.json5`** - Variables, and formulas (CEL) that classify OSM tags and say what each map filter matches
-  (e.g. surface types, highway classifications, lifecycle prefixes)
+  (e.g. surface types, highway classifications, lifecycle words)
 - **`phone_formats.json`** - International phone number formats
 - **`qa_data.json5`** - Quality assurance data (error types, icons, localization mappings) for KeepRight and Osmose
 - **`rapid_datasets.json5`** - Rapid dataset definitions, applied on top of the datasets provided by
@@ -69,8 +69,7 @@ datafile schema and component schemas for each domain type:
 | `dataset.schema.json` | Rapid dataset definitions, with their data dictionary and conflation settings |
 | `imagery.schema.json` | Imagery source definitions |
 | `style.schema.json` | Style declarations (`fill`, `casing`, `stroke`, `marker`, `icon`, `label`, etc.) |
-| `selector.schema.json` | Selector rules mapping tag patterns to styles |
-| `matcher.schema.json` | Tag matching rules used by selectors |
+| `selector.schema.json` | Selectors: a formula about tags, and the styles for the features that match |
 | `variable.schema.json` | Variable values (string, number, or arrays thereof) |
 | `formula.schema.json` | Formulas (CEL) about a feature's tags |
 | `field.schema.json` | Editor field definitions (compatible with id-tagging-schema) |
@@ -82,7 +81,7 @@ datafile schema and component schemas for each domain type:
 
 The schemas use `$ref` to reference each other — for example, `main.schema.json` references
 `imagery.schema.json` for each imagery entry, and `selector.schema.json` references
-`matcher.schema.json` for tag match rules.
+`formula.schema.json` for its formula.
 
 To validate the data files (`editor_layer_index.json`, `rapid_config.json5`, `rapid_datasets.json5`,
 `rapid_imagery.json5`, `rapid_schema.json5`, and `rapid_style.json5`):

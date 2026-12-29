@@ -5,6 +5,7 @@ describe('Map3dSystem', () => {
   context.systems = {
     assets:   new Rapid.AssetSystem(context),
     editor:   new Rapid.EditSystem(context),
+    formulas: new Rapid.FormulaSystem(context),
     gfx:      new Rapid.MockGfxSystem(context),
     keyboard: new Rapid.KeyboardSystem(context),
     map:      new Rapid.MapSystem(context),

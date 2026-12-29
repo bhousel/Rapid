@@ -3,6 +3,7 @@ import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
 import * as sample from './StyleSystem.sample.js';
 import rapidConfig from '../../../data/rapid_config.json5';
+import rapidStyle from '../../../data/rapid_style.json5';
 
 
 describe('StyleSystem', () => {
@@ -292,7 +293,7 @@ describe('StyleSystem', () => {
           const scope = _styles.getScope('osm');
           const hwMotorway = scope.selectors.get('highway-motorway');
           assert.deepEqual(hwMotorway.styleIDs, ['motorway']);
-          assert.deepEqual(hwMotorway.match, { tags: [{ key: 'highway', value: 'motorway' }] });
+          assert.strictEqual(hwMotorway.props.formula, 'tags.highway == "motorway"');
         });
 
         it('supports multi-style selectors', () => {
@@ -603,22 +604,19 @@ describe('StyleSystem', () => {
         assert.strictEqual(waterColor.value, 0x77DDDD);
       });
 
-      it('resolves var() references in selectors', () => {
+      it('gives the variables to the formulas of selectors', () => {
         const scope = _styles.getScope('osm');
         const selector = scope.selectors.get('highway-major');
         assert.instanceOf(selector, Rapid.StyleSelector);
 
-        // The selector's var() reference should have been resolved by _styleChanged
-        const tagMatchers = selector.tagMatchers;
-        assert.lengthOf(tagMatchers, 1);
-        // The matcher should now match highway=motorway
-        assert.isTrue(tagMatchers[0].matches({ highway: 'motorway' }));
-        assert.isTrue(tagMatchers[0].matches({ highway: 'trunk' }));
-        assert.isTrue(tagMatchers[0].matches({ highway: 'primary' }));
-        assert.isFalse(tagMatchers[0].matches({ highway: 'residential' }));
+        assert.isNull(selector.formula.error);
+        assert.isTrue(selector.matches({ highway: 'motorway' }));
+        assert.isTrue(selector.matches({ highway: 'trunk' }));
+        assert.isTrue(selector.matches({ highway: 'primary' }));
+        assert.isFalse(selector.matches({ highway: 'residential' }));
       });
 
-      it('uses var()-based selectors in styleMatch', () => {
+      it('uses variables of selectors in styleMatch', () => {
         const result = _styles.styleMatch({ highway: 'motorway' });
         assert.strictEqual(result.stroke.color, 0xcf2081);
         assert.strictEqual(result.stroke.width, 8);
@@ -713,6 +711,28 @@ describe('StyleSystem', () => {
         merge(styles, 'b', { variables: { road_width: 7 } });
         assert.strictEqual(widthOf(), 7, 'the style\'s own counts over it');
       });
+
+      it('gives them to the formulas of selectors, and matches again when one changes', async () => {
+        const ctx = new Rapid.MockContext();
+        const schema = new Rapid.SchemaSystem(ctx);
+        const styles = new Rapid.StyleSystem(ctx);
+        ctx.systems = { schema, styles };
+        const formulas = ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
+        schema.requestedAssetIDs = '';
+        await Promise.all([schema.initAsync(), styles.initAsync(), formulas.initAsync()]);
+
+        const merge = (system, assetID, props) => system.merge({ assetID: assetID, scopes: [{ scope: 'osm', ...props }] });
+        const widthOf = highway => styles.styleMatch({ highway: highway }).stroke.width;
+        merge(schema, 'a', { variables: { wide_values: ['primary'] } });
+        merge(styles, 'a', {
+          styles: { wide: { stroke: { width: 9 } } },
+          selectors: { 'highway-wide': { styleIDs: ['wide'], formula: 'tags.highway in vars.wide_values' } }
+        });
+        assert.deepEqual([widthOf('primary'), widthOf('secondary')], [9, 3]);
+
+        merge(schema, 'b', { variables: { wide_values: ['secondary'] } });
+        assert.deepEqual([widthOf('primary'), widthOf('secondary')], [3, 9]);
+      });
     });
 
 
@@ -745,7 +765,7 @@ describe('StyleSystem', () => {
         assert.isTrue(scope.variables.has('water_color'));
       });
 
-      it('resolves new var() selector after update', () => {
+      it('reads new variables in selectors after update', () => {
         const result = _styles.styleMatch({ highway: 'residential' });
         assert.strictEqual(result.stroke.color, 0xffffff);
         assert.strictEqual(result.stroke.width, 5);
@@ -875,7 +895,7 @@ describe('StyleSystem', () => {
       assert.deepEqual(b, a);
     });
 
-    it('keeps apart features that differ in a lifecycle prefix, as a value or in a key', () => {
+    it('keeps apart features that differ in a lifecycle word, as a value or in a key', () => {
       _styles.styleMatch({ some_random_tag: 'xyz' });
       assert.deepEqual(_styles.styleMatch({ some_random_tag: 'proposed' }).stroke.dash, [7, 3]);
       _styles.styleMatch({ 'other:amenity': 'cafe' });
@@ -903,6 +923,19 @@ describe('StyleSystem', () => {
       } finally {
         schema.getScope = getScope;
       }
+    });
+
+    it('keeps apart features that differ in any tag, if a selector reads them as a whole', () => {
+      const styles = new Rapid.StyleSystem(context);
+      styles.resetAll();
+      styles.merge(sample.styleMatchData);
+      styles.merge({
+        assetID: 'tiger',
+        scopes: [{ scope: 'osm', selectors: { tiger: { styleIDs: ['motorway'], formula: 'tags.exists(k, k.startsWith("tiger:"))' } } }]
+      });
+      assert.isTrue(styles._getMatchKeys('osm').hasWholeTags);
+      assert.strictEqual(styles.styleMatch({ 'other:cfcc': 'A41' }).stroke.color, 0xcccccc);
+      assert.strictEqual(styles.styleMatch({ 'tiger:cfcc': 'A41' }).stroke.color, 0xcf2081);
     });
 
     it('matches again after the style changes', () => {
@@ -1012,15 +1045,60 @@ describe('StyleSystem', () => {
         assert.isUndefined(result.stroke.dash);
       });
 
-      it('applies lifecycle value only when tag matches styleKey', () => {
-        // highway=motorway matched, styleKey='highway'
-        // amenity=proposed should NOT trigger lifecycle because amenity != styleKey
+      it('ignores a lifecycle value when something live controls the styling', () => {
+        // highway=motorway matched, amenity=proposed should NOT trigger lifecycle
         const result = _styles.styleMatch({ highway: 'motorway', amenity: 'proposed' });
         assert.isUndefined(result.stroke.dash);
       });
 
-      it('applies lifecycle key prefix only when no styleKey', () => {
-        // When there's a styleKey (highway=motorway matched), lifecycle prefix should be ignored
+      it('styles what is there now, over what was there or will be', () => {
+        const styles = new Rapid.StyleSystem(context);
+        styles.resetAll();
+        styles.merge(rapidStyle);
+        const match = (tags, geometry) => styles.styleMatch(tags, geometry);
+
+        // [ tags, geometry, the live tags that it should look the same as ]
+        const LIVE = [
+          [{ railway: 'abandoned', boundary: 'administrative' }, 'line', { boundary: 'administrative' }],
+          [{ building: 'construction', landuse: 'residential' }, 'area', { landuse: 'residential' }],
+          [{ building: 'yes', landuse: 'construction' }, 'area', { building: 'yes' }],
+          [{ highway: 'cycleway', railway: 'razed' }, 'line', { highway: 'cycleway' }],
+          [{ highway: 'cycleway', 'abandoned:railway': 'rail' }, 'line', { highway: 'cycleway' }]
+        ];
+        for (const [tags, geometry, live] of LIVE) {
+          const { fill, casing, stroke } = match(tags, geometry);
+          const expected = match(live, geometry);
+          assert.deepEqual({ fill, casing, stroke }, { fill: expected.fill, casing: expected.casing, stroke: expected.stroke }, JSON.stringify(tags));
+        }
+      });
+
+      it('applies lifecycle overrides when nothing live gives a color', () => {
+        const styles = new Rapid.StyleSystem(context);
+        styles.resetAll();
+        styles.merge(rapidStyle);
+        const railway = styles.styleMatch({ railway: 'rail' }, 'line').stroke.color;
+
+        // (a surface gives only a pattern)
+        for (const tags of [{ railway: 'abandoned' }, { railway: 'abandoned', surface: 'grass' }]) {
+          const stroke = styles.styleMatch(tags, 'line').stroke;
+          assert.strictEqual(stroke.color, railway, JSON.stringify(tags));
+          assert.deepEqual(stroke.dash, [7, 3], JSON.stringify(tags));
+        }
+        assert.deepEqual(styles.styleMatch({ 'disused:railway': 'rail', surface: 'grass' }, 'line').stroke.dash, [7, 3]);
+      });
+
+      it('applies lifecycle overrides for a lifecycle key, to something live too', () => {
+        const styles = new Rapid.StyleSystem(context);
+        styles.resetAll();
+        styles.merge(rapidStyle);
+        const live = styles.styleMatch({ natural: 'water' }, 'area');
+        const dashed = styles.styleMatch({ natural: 'water', intermittent: 'yes' }, 'area');
+        assert.strictEqual(dashed.fill.color, live.fill.color);
+        assert.deepEqual(dashed.stroke.dash, [7, 3]);
+      });
+
+      it('ignores a lifecycle key prefix when something live controls the styling', () => {
+        // highway=motorway matched, demolished:amenity=cafe should NOT trigger lifecycle
         const result = _styles.styleMatch({ highway: 'motorway', 'demolished:amenity': 'cafe' });
         assert.isUndefined(result.stroke.dash);
       });

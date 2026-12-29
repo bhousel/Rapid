@@ -21,8 +21,7 @@ This module contains a mix of data structures, schema classes, and utility funct
 | File | Description |
 |------|-------------|
 | `Style.ts` | Visual style properties for map features (fill, stroke, marker, etc.) |
-| `StyleSelector.ts` | Matching rules that determine when styles apply |
-| `PropMatcher.ts` | Declarative tag/property matching conditions |
+| `StyleSelector.ts` | Which features some styles apply to: a formula, and a weight |
 | `Variable.ts` | Named reusable data (e.g. lists of tag values), referenced from styles via `var()`, and from formulas via `vars` |
 
 ### Data Structures

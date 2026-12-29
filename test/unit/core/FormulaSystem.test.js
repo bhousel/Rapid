@@ -221,10 +221,27 @@ describe('FormulaSystem', () => {
   });
 
 
+  describe('lifecycleOf', () => {
+    it('says how a tag tells of the past or the future', () => {
+      schema.merge(rapidConfig);
+      assert.strictEqual(formulas.lifecycleOf('disused', 'yes'), 'key');
+      assert.strictEqual(formulas.lifecycleOf('railway', 'abandoned'), 'value');
+      assert.strictEqual(formulas.lifecycleOf('disused:railway', 'rail'), 'prefix');
+      assert.isNull(formulas.lifecycleOf('railway', 'rail'));
+      assert.isNull(formulas.lifecycleOf('addr:street', 'Main St'));
+      assert.isNull(formulas.lifecycleOf('disused:railway', undefined), 'no such tag');
+    });
+
+    it('is null if the schema has no words for it', () => {
+      assert.isNull(formulas.lifecycleOf('disused', 'yes'));
+    });
+  });
+
+
   describe('isPastFuture', () => {
     beforeEach(() => schema.merge(rapidConfig));
 
-    it('is true for a lifecycle prefix as a key, a value, or a key\'s prefix', () => {
+    it('is true for a lifecycle word as a key, a value, or a key\'s prefix', () => {
       assert.isTrue(formulas.isPastFuture({ construction: 'yes' }));
       assert.isTrue(formulas.isPastFuture({ highway: 'construction' }));
       assert.isTrue(formulas.isPastFuture({ 'disused:railway': 'rail' }));

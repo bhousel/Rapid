@@ -168,7 +168,7 @@ export interface DeprecationRule {
  * - A `Preset` represents a set of tags that identify a feature type. A Preset can reference multiple Fields.
  * - A `Category` is a collection of Presets (e.g. "Major Roads", "Buildings", etc).
  * - A `Variable` is a named value that formulas can read,
- *   allowing shared data (e.g. lifecycle prefixes, highway values) to be defined once.
+ *   allowing shared data (e.g. lifecycle words, highway values) to be defined once.
  * - A formula is a yes or no question about a feature's tags, in CEL, used for tag classification
  *   (e.g. "is this surface paved?", "is this a major road?") and by the map filters (see `FilterSystem`).
  *   The text is kept here. `FormulaSystem` parses it and answers.
@@ -1106,7 +1106,7 @@ gfx?.scene?.reset();  // throw it all away
 
   /**
    * Removes a lifecycle prefix from a tag key if present (e.g. 'disused:railway' → 'railway').
-   * The set of recognized lifecycle prefixes comes from the 'lifecycle_prefixes' variable.
+   * The set of recognized lifecycle words comes from the 'lifecycle_words' variable.
    *
    * @param key - The tag key, possibly with a lifecycle prefix
    * @param scopeID - Scope to query (defaults to 'osm')
@@ -1117,9 +1117,9 @@ gfx?.scene?.reset();  // throw it all away
     if (colonIndex === -1) return key;
 
     const scope = this.getScope(scopeID);
-    const lifecyclePrefixes = scope.variables.get('lifecycle_prefixes')?.asSet();
+    const lifecycleWords = scope.variables.get('lifecycle_words')?.asSet();
     const prefix = key.slice(0, colonIndex);
-    if (lifecyclePrefixes?.has(prefix)) {
+    if (lifecycleWords?.has(prefix)) {
       return key.slice(colonIndex + 1);
     }
     return key;

@@ -25,23 +25,17 @@ export interface VariableProps {
 
 /**
  * A `Variable` holds reusable data, anything that JSON can - typically lists of domain-specific strings
- * (e.g. lifecycle prefixes, highway classification values) that are referenced
+ * (e.g. lifecycle words, highway classification values) that are referenced
  * by multiple consumers.  Unlike formulas (which are questions about a feature),
  * Variables are just named data — "sometimes a list is just a list."
  *
- * Formulas read them as `vars.major_highway_values` (see `FormulaSystem`).
- * They can also be referenced from styles and PropMatcher rules using a `var()` syntax:
+ * Formulas read them by name, from the map `vars` (see `FormulaSystem.vars`): `tags.highway in vars.major_highway_values`.
+ * They can also be referenced from styles using a `var()` syntax:
  * ```json5
- * { key: "highway", op: "in", value: "var(major_highway_values)" }
+ * { stroke: { color: "var(road_color)" } }
  * ```
  *
- * Multiple variable references are supported and produce a flat union:
- * ```json5
- * { key: "highway", op: "in", value: "var(major_highway_values, minor_highway_values)" }
- * ```
- *
- * Formulas read every variable by its name, from the map `vars` (see `FormulaSystem.vars`):
- * `tags.highway in vars.major_highway_values`.
+ * Multiple variable references are supported and produce a flat union: `var(short_dash, long_dash)`.
  *
  * For array values, Variable pre-compiles a `Set` for O(1) lookups.
  *
@@ -52,7 +46,7 @@ export interface VariableProps {
  *
  * @example
  * const v = new Variable(context, {
- *   id: 'lifecycle_prefixes',
+ *   id: 'lifecycle_words',
  *   value: ['abandoned', 'construction', 'demolished', 'disused', 'proposed']
  * });
  * v.value;    // ['abandoned', 'construction', 'demolished', 'disused', 'proposed']

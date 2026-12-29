@@ -11,9 +11,10 @@
     // See `Variable.ts` for details
     variables: {
 
-      // OSM lifecycle prefixes that can appear before a tag key (e.g. 'disused:railway').
+      // OSM lifecycle words, for things of the past or the future. They can appear as a prefix of a tag key
+      // ('disused:railway=rail'), as a value ('railway=abandoned'), or as a key ('disused=yes').
       // These indicate that the feature is not in active use.
-      lifecycle_prefixes: [
+      lifecycle_words: [
         "abandoned", "construction", "demolished", "destroyed", "dismantled",
         "disused", "intermittent", "obliterated", "planned", "proposed",
         "razed", "removed", "was"

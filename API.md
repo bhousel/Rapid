@@ -315,7 +315,7 @@ All of these systems follow the same merge rules:
 ### Variables and `var()` References
 
 The `SchemaSystem` and `StyleSystem` both support **variables** — named values that can be used
-elsewhere: with `var()` in styles and selectors, and as `vars` in formulas.
+elsewhere: with `var()` in styles, and as `vars` in formulas, which style selectors have too.
 
 Variables are defined per-scope and processed before other data in the same scope.
 This lets styles, selectors, and formulas reference shared values:
@@ -333,8 +333,7 @@ This lets styles, selectors, and formulas reference shared values:
 }
 ```
 
-Once defined, `var(paved_surfaces)` in a PropMatcher value resolves to the array
-`["asphalt", "concrete", "paved", "chipseal"]`.
+Once defined, `var(major_road_color)` as the value of a style's property resolves to `0xcf2081`.
 
 A formula (in CEL) reads every variable by its name from `vars`:
 `tags.surface in vars.paved_surfaces`.  Naming a variable that doesn't exist is an error.
@@ -432,7 +431,7 @@ URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
 
     // Variables: Named values of any type, for 'var()' and for formulas (`vars`)
     variables: {
-      lifecycle_prefixes: ["abandoned", "construction", "disused", "planned", "proposed"]
+      lifecycle_words: ["abandoned", "construction", "disused", "planned", "proposed"]
     },
 
     // Fields: Controls shown in the user interface when editing a feature.
@@ -534,17 +533,17 @@ which assets are loaded using the `style=` URL parameter, or customize them by c
       }
     },
 
-    // Selectors:  Map of tag matching patterns to Styles.
-    // ALL matching selectors are applied, merged in specificity order (most specific wins).
+    // Selectors:  Which features the Styles apply to.
+    // ALL matching selectors are applied, in order of increasing `weight` (default 1, the highest wins).
     // Multiple styleIDs within a selector are merged in order (later overrides earlier).
     selectors: {
       "highway-motorway": {
         styleIDs: ["my_red_highway"],
-        match: { tags: [{ key: "highway", value: "motorway" }] }
+        formula: 'tags.highway == "motorway"'
       },
       "landuse-forest": {
         styleIDs: ["green", "forest"],
-        match: { tags: [{ key: "landuse", value: "forest" }] }
+        formula: 'tags.landuse == "forest"'
       }
     }
   }]
@@ -570,15 +569,21 @@ Any of these can be a `var()` reference, but not a single item of a `dash` array
 
 #### Selector matching
 
-Each selector has a `match` property containing an array of `tags` rules.  All rules
-in a selector must match (AND semantics).  A rule can specify:
-* `key` — tag key to match (exact match by default)
-* `value` — tag value to match
-* `op` — comparison operator: `'='`, `'!='`, `'exists'`, `'!exists'`, `'~'`, `'!~'`,
-  `'in'`, `'!in'`, `'>'`, `'>='`, `'<'`, `'<='`
-* `keyOp` — key matching mode: `'='` (exact, default) or `'~'` (regex)
+Each selector has a `formula`, in [CEL](https://cel.dev), that gives `true` for a feature that matches.
+It reads the feature's `tags` and `geometry` (`point`, `vertex`, `line`, `area`, `relation`), and
+the variables (`vars`).  A long one can be a list of its lines:
 
-Values can reference variables using `var()` syntax, e.g. `value: "var(paved_surfaces)"`.
+| Formula | Matches |
+|---------|---------|
+| `tags.highway == "motorway"` | a value |
+| `tags.natural in ["bay", "water"]` | one of several values |
+| `tags.surface in vars.paved_surfaces` | one of the values in a variable |
+| `!(tags.building in [null, "no"])` | any value but `no` (a tag that isn't there is `null`) |
+| `geometry == "line" && tags["crossing:markings"] != null` | lines that have the tag |
+| `true` | every feature |
+
+A selector whose formula is missing or can't be read matches nothing, and the console says why.
+See `design/formula-system.md` for what else a formula can say.
 
 
 ### Rapid Datasets
@@ -718,8 +723,7 @@ datafile schema and component schemas for each domain type:
 | `dataset.schema.json` | Rapid dataset definitions, with their data dictionary and conflation settings |
 | `imagery.schema.json` | Imagery source definitions |
 | `style.schema.json` | Style declarations (`fill`, `casing`, `stroke`, `marker`, `icon`, `label`, etc.) |
-| `selector.schema.json` | Selector rules mapping tag patterns to styles |
-| `matcher.schema.json` | Tag matching rules used by selectors |
+| `selector.schema.json` | Selectors: a formula about tags, and the styles for the features that match |
 | `variable.schema.json` | Variable values (string, number, or arrays thereof) |
 | `formula.schema.json` | Formulas (CEL) about a feature's tags |
 | `field.schema.json` | Editor field definitions (compatible with id-tagging-schema) |
@@ -731,7 +735,7 @@ datafile schema and component schemas for each domain type:
 
 The schemas use `$ref` to reference each other — for example, `main.schema.json` references
 `imagery.schema.json` for each imagery entry, and `selector.schema.json` references
-`matcher.schema.json` for tag match rules.
+`formula.schema.json` for its formula.
 
 To validate all data files against the schemas:
 ```bash

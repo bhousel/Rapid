@@ -109,17 +109,14 @@ interface LabelStyleProps {
 
 ### StyleSelector
 
-A **StyleSelector** describes *when to apply a style*. It contains matching conditions and references one or more Styles.
+A **StyleSelector** describes *when to apply a style*. It has a formula that says which features match, and references one or more Styles.
 
 ```typescript
 interface StyleSelectorProps {
   id: StyleSelectorID;
   styleIDs: StyleID[];   // Styles to apply (merged in order)
   weight?: number;       // Override cascade order (default: 1)
-  match: {
-    geometry?: GeometryType | GeometryType[];  // 'point', 'line', 'area', '*'
-    tags?: PropMatcher[];          // Tag conditions (AND logic)
-  };
+  formula: string | string[];  // Which features match, in CEL (a long one can be a list of its lines)
 }
 ```
 
@@ -133,93 +130,49 @@ insertion order (stable sort).
 // Match all buildings (weight: default 1)
 "building-default": {
   "styleIDs": ["building_red"],
-  "match": {
-    "tags": [{ "key": "building" }]
-  }
+  "formula": '!(tags.building in [null, "no"])'
 }
 
 // Match motorways (weight: default 1)
 "highway-motorway": {
   "styleIDs": ["motorway"],
-  "match": {
-    "tags": [{ "key": "highway", "value": "motorway" }]
-  }
+  "formula": 'tags.highway == "motorway"'
 }
 
 // Higher weight overrides other selectors
 "building-override": {
   "styleIDs": ["building_red"],
   "weight": 10,
-  "match": {
-    "tags": [{ "key": "building" }]
-  }
+  "formula": '!(tags.building in [null, "no"])'
 }
 
 // Compose color + pattern (weight: default 1)
 "landuse-forest": {
   "styleIDs": ["green", "pattern-forest"],
-  "match": {
-    "tags": [{ "key": "landuse", "value": "forest" }]
-  }
+  "formula": 'tags.landuse == "forest"'
 }
 ```
 
-### PropMatcher
+**The formula** reads the feature's `tags` and `geometry`, and the variables, as a map filter's does (the kind `tags`, see
+[`formula-system.md`](formula-system.md)):
 
-A **PropMatcher** is a declarative way to match properties/tags on a feature. It supports various comparison operators.
-
-```typescript
-interface PropMatcher {
-  key: string;
-  op?: PropMatcherOp;    // Default: '=' (or 'exists' if no value)
-  value?: string | number | string[] | RegExp;
-}
-
-type PropMatcherOp =
-  | '='          // Exact match
-  | '!='         // Not equal
-  | 'exists'     // Key exists (any value)
-  | '!exists'    // Key does not exist
-  | '~'          // Regex match
-  | '!~'         // Regex does not match
-  | 'in'         // Value in array
-  | '!in'        // Value not in array
-  | '>'          // Greater than (numeric)
-  | '>='         // Greater than or equal
-  | '<'          // Less than
-  | '<='         // Less than or equal
-  ;
+```
+tags.highway == "motorway"
+tags.surface in vars.paved_surfaces
+geometry == "line" && !(tags.railway in [null, "no"])
 ```
 
-**Examples:**
-```typescript
-// highway=motorway
-{ key: 'highway', value: 'motorway' }
-
-// highway exists (any value)
-{ key: 'highway', op: 'exists' }
-// Shorthand: { key: 'highway' }
-
-// tunnel does not exist
-{ key: 'tunnel', op: '!exists' }
-
-// highway matches regex
-{ key: 'highway', op: '~', value: '^(trunk|primary)$' }
-
-// surface is one of these values
-{ key: 'surface', op: 'in', value: ['asphalt', 'concrete', 'paved'] }
-
-// lanes > 2
-{ key: 'lanes', op: '>', value: 2 }
-```
+- **"Has a value" is `!(tags.building in [null, "no"])`,** since `building=no` says that it isn't one.
+- **`StyleSelector.formula` parses it the first time it's asked for,** and `reset()` forgets it, when the style or the variables change.
+- **One that's missing or can't be read matches nothing,** and says why in the console. For every feature, write `true`.
 
 ### Variables
 
-A property of a style, or a value in a selector, can be `var(name)`, which is replaced by what the variable holds.
+A property of a style can be `var(name)`, which is replaced by what the variable holds. A selector's formula reads it as `vars.name`.
 
 - **It reads the style file's own `variables`, and the schema's.** The style's counts over the schema's (`FormulaSystem.variables`, see "Variables" in
   [`formula-system.md`](formula-system.md)). None of the styles that come with Rapid have variables of their own yet.
-- **`StyleSystem` resolves them after each merge,** and again on `formulachange`, if the variables aren't the ones it used last.
+- **`StyleSystem` resolves them after each merge** (and forgets the selectors' parsed formulas), and again on `formulachange`, if the variables aren't the ones it used last.
 - **`FormulaSystem` reads the styles' variables too, so each listens to the other.** `StyleSystem.generation` says whether the styles changed, and `isLoading`
   whether to wait for them. It ends there because `formulachange` is emitted only if a variable's content is different.
 
@@ -227,16 +180,15 @@ A property of a style, or a value in a selector, can be `var(name)`, which is re
 
 When determining the style for a feature, **all matching selectors are applied** (not just the best one). This enables style composition where base selectors provide color and refinement selectors add patterns.
 
-1. **Collect matching selectors**: Iterate through all StyleSelectors and find those whose `match` conditions are satisfied by the feature.
+1. **Collect matching selectors**: Iterate through all StyleSelectors and find those whose `formula` gives `true` for the feature.
 
 2. **Sort by weight**: Lower weight applies first, higher weight applies later (and wins).
 
 3. **Merge all styles**: Starting from an empty style, merge all matching selectors in order of increasing weight. DEFAULTS is applied later only to fill in missing values.
 
 ```typescript
-function styleMatch(tags: Tags): MatchedStyle {
-  const featureInfo = { tags };
-  const matchingSelectors = StyleSelector.findAll(selectors.values(), featureInfo);
+function styleMatch(tags: OsmTags, geometry?: GeometryType): MatchedStyle {
+  const matchingSelectors = StyleSelector.findAll(selectors.values(), tags, geometry);
 
   // Start empty, merge all matching selectors in weight order (ascending)
   let combinedProps = {};
@@ -254,14 +206,14 @@ function styleMatch(tags: Tags): MatchedStyle {
 **Matches are cached** by scope, geometry and tags, since many features have the same tags
 (sidewalks, trees, untagged vertices). On a Surface Pro 4 a match costs 80 µs and a cached one
 6 µs; in Seattle 4,400 matches had 1,700 different tag sets. The cache is cleared when the style
-changes (`_styleChanged`) or the schema does (a match takes a preset's icon, the lifecycle prefixes
+changes (`_styleChanged`) or the schema does (a match takes a preset's icon, the lifecycle words
 and formulas from it), and when it holds 4,000. Callers change what they get (a oneway arrow, a
 marker's image), so each gets its own copy (`cloneMatchedStyle`).
 
 **The cache key has only the tags that can change the match** (`_getMatchKeys`), so that features
 that differ in their names, addresses or websites share one. Those are the keys the scope's
-selectors read, the keys of the presets that can pick the icon (their `tags` and `addTags`), the
-keys the structure overrides read, and any tag with a lifecycle prefix as its key, its key's prefix
+selectors read (`Expression.reads`; all of them, if a selector reads the tags as a whole, which none of Rapid's do), the keys of the presets that can pick the icon (their `tags` and `addTags`), the
+keys the structure overrides read, and any tag with a lifecycle word as its key, its key's prefix
 or its value. Of the `addr:*` tags, only that there is one: the presets fall back to "Address" for
 any. The 41,000 suggestion presets score on `name` and `brand` in their `addTags`, but only a
 feature with their `brand:wikidata` (or `operator:`, `network:`, `flag:wikidata`) can match one, so
@@ -269,6 +221,24 @@ those keys count only for such a feature. The keys are worked out again when the
 schema changes. In Seattle, 6,000 features have 2,500 different tag sets and 920 different keys;
 in Staten Island 19,000 have 3,800 and 570. Every feature in both matched the same with the cache
 as without it.
+
+### Lifecycle tags
+
+A feature of the past or the future (`railway=abandoned`, `highway=proposed`) is drawn with dashes: `styleMatch` puts the style `LIFECYCLE` over
+the others.
+
+**What's there now counts over what was there or will be.** `highway=cycleway` + `railway=razed` looks like any cycleway, and `building=yes` +
+`landuse=construction` like any building:
+
+1. A selector goes by the past or the future if a tag that it reads has a lifecycle value (`railway=razed`) or prefix
+   (`disused:railway=rail`). The others are live.
+2. If a live one gives a color, the ones that aren't live are left out, whatever their weight, and there are no dashes.
+3. If none does, all of them apply, with the dashes. A selector that gives only a pattern or a width doesn't say what the feature is, so
+   `railway=abandoned` + `surface=grass` is an abandoned railway.
+
+- **Weight can't do this,** because the same selector matches `railway=rail` and `railway=abandoned`.
+- **A lifecycle word as the key always adds the dashes** (`disused=yes`, `intermittent=yes`, `construction=primary`), since it's mostly about the whole feature.
+- **`FormulaSystem.lifecycleOf()` says which of these a tag is.** `pastFuture()` uses it too.
 
 ### Style Resolution
 
@@ -312,13 +282,13 @@ A feature with `landuse=forest` and `leaf_type=needleleaved` matches two selecto
 // Base selector (weight: default 1)
 "landuse-forest": {
   "styleIDs": ["green", "pattern-forest"],
-  "match": { "tags": [{ "key": "landuse", "value": "forest" }] }
+  "formula": 'tags.landuse == "forest"'
 }
 
 // Refinement selector (weight: default 1)
 "leaf_type-needleleaved": {
   "styleIDs": ["pattern-forest_needleleaved"],
-  "match": { "tags": [{ "key": "leaf_type", "value": "needleleaved" }] }
+  "formula": 'tags.leaf_type == "needleleaved"'
 }
 ```
 
@@ -347,15 +317,11 @@ Style data is stored in JSON5 format for human readability (supports comments, t
   "selectors": {
     "highway-motorway": {
       "styleIDs": ["motorway"],
-      "match": {
-        "tags": [{ "key": "highway", "value": "motorway" }]
-      }
+      "formula": 'tags.highway == "motorway"'
     },
     "landuse-forest": {
       "styleIDs": ["green", "pattern-forest"],
-      "match": {
-        "tags": [{ "key": "landuse", "value": "forest" }]
-      }
+      "formula": 'tags.landuse == "forest"'
     },
     ...
   }
@@ -370,7 +336,7 @@ Style data is stored in JSON5 format for human readability (supports comments, t
 - Current flat selector format (`osmKey: { osmValue: styleID }`)
 
 ### Phase 2 (Complete)
-- Create `Style`, `StyleSelector`, `PropMatcher` classes in `modules/lib/`
+- Create `Style` and `StyleSelector` classes in `modules/lib/` (and `PropMatcher`, for tag conditions, until phase 6)
 - Comprehensive unit test coverage
 - Classes are lightweight "props bundles" with optional methods
 
@@ -390,7 +356,11 @@ Style data is stored in JSON5 format for human readability (supports comments, t
 - Default weight is 1; higher weight selectors override lower weight
 - Removed `findBest()`, `specificity()`, `toString()`, and `StyleGeometry` type
 
-### Phase 6 (Future)
+### Phase 6 (Complete)
+- Selectors say what they match with a formula in CEL (`formula`) instead of `match`, as the map's filters do. `PropMatcher` went. Files with `match`
+  aren't read.
+
+### Phase 7 (Future)
 - MapCSS import tool (transforms subset of MapCSS → Rapid style format)
 - UI for editing styles in-app
 - Style "themes" (complete swappable style sets)
@@ -409,7 +379,6 @@ The Style class has `resolvedStyle()` for applying defaults and fallbacks, `merg
 
 - **CSS**: Selectors + declarations model
 - **MapCSS**: Tag matching syntax (`[highway=motorway]`)
-- **Test assertion libraries**: PropMatcher concept (Chai's `deep.include`)
 
 The goal is to be simpler than MapCSS while supporting the most useful subset of its features.
 
@@ -423,8 +392,3 @@ The goal is to be simpler than MapCSS while supporting the most useful subset of
 2. **Lifecycle styles**: How do `new`, `modified`, `deleted` states interact with selectors? Currently handled via tag scanning after style match.
 3. ~~**Caching**: Should we cache selector matches per feature, or is matching fast enough?~~ **Resolved**: matches are cached by scope, geometry and tags (see "Matching Algorithm").
 4. ~~**matchScore**: If specificity alone isn't sufficient, we could add an optional `matchScore` property (like Preset) to weight specific selectors.~~ **Resolved**: Added `weight` property to StyleSelector.
-
-## Next: formulas in selectors
-
-A selector will say what it matches as a formula in CEL (`geometry == "line" && tags.highway == "footway"`), as the map's filters do, and `PropMatcher` will
-go: "Style selectors" in [`formula-system.md`](formula-system.md). (An older idea was to make `PropMatcher` a library of its own.)

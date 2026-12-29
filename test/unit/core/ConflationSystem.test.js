@@ -337,6 +337,22 @@ describe('ConflationSystem', () => {
       assert.isFalse(Rapid.conflationSettings({ joinCrossings: false }).joinCrossings);
     });
 
+    it('conflationSettings leaves out a rule that does not say which geometries it is for', () => {
+      const good = lineRule();
+      const bad = [
+        { source: { geometry: 'line' }, target: { geometry: 'line' }, sameKeys: ['highway'], sameDist: 3 },   // saved by 3.0.0-pre.5
+        { source: { geometry: 'circle' }, candidate: { geometry: 'line' }, sameDist: 3 },
+        { candidate: { geometry: 'line' }, sameDist: 3 }
+      ];
+      const warn = spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        assert.deepEqual(Rapid.conflationSettings({ rules: [bad[0], good, bad[1], bad[2]] }).rules, [good]);
+        assert.strictEqual(warn.mock.calls.length, 3);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     it('a dataset starts with no rules, and matches nothing until it has some', () => {
       assert.deepEqual(Rapid.conflationSettings().rules, []);
       osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
@@ -409,51 +425,6 @@ describe('ConflationSystem', () => {
       assert.strictEqual(status(''), 'matched', 'none: any tags');
     });
 
-    describe('conflationSettings brings a rule of Rapid 3.0.0-pre.5 up to date', () => {
-      const LINES = { source: { geometry: 'line' }, candidate: { geometry: 'line' }, sameDist: 3 };
-      const read = rule => Rapid.conflationSettings({ rules: [{ ...LINES, ...rule }] }).rules[0];
-
-      it('writes its conditions as one formula', () => {
-        const rule = {
-          source: { geometry: 'line', props: [{ key: 'highway', op: 'in', value: 'var(path_highway_values)' }, { key: 'addr:street' }] },
-          candidate: { geometry: 'line', props: [{ key: 'foot', op: '!=', value: 'no' }, { key: 'highway', op: 'in', value: ['footway', 'path'] }] },
-          sameKeys: ['highway', 'addr:street'],
-          samePreset: true
-        };
-        const before = structuredClone(rule);
-        assert.deepEqual(read(rule), {
-          ...LINES,
-          formula: 'tags.highway in vars.path_highway_values && tags["addr:street"] != null && tags["addr:street"] != "no" && ' +
-            'candidate.foot != "no" && candidate.highway in ["footway", "path"] && ' +
-            'same(tags.highway, candidate.highway) && same(tags["addr:street"], candidate["addr:street"]) && sameKind(tags, candidate)'
-        });
-        assert.deepEqual(rule, before, 'the given settings aren\'t changed');
-      });
-
-      it('reads `target` as `candidate`, with its conditions', () => {
-        const rule = Rapid.conflationSettings({ rules: [
-          { source: { geometry: 'line' }, target: { geometry: 'area', props: [{ key: 'building', value: 'yes' }] }, sameDist: 3 }
-        ] }).rules[0];
-        assert.deepEqual(rule, { source: { geometry: 'line' }, candidate: { geometry: 'area' }, formula: 'candidate.building == "yes"', sameDist: 3 });
-      });
-
-      it('has no formula for a rule with no conditions', () => {
-        assert.deepEqual(read({ samePreset: false, sameKeys: [] }), LINES);
-      });
-
-      it('leaves a rule of today as it is, and one that\'s up to date already', () => {
-        assert.deepEqual(read({ formula: 'same(tags.a, candidate.a)' }), { ...LINES, formula: 'same(tags.a, candidate.a)' });
-        assert.deepEqual(read({ formula: '' }), { ...LINES, formula: '' });
-        assert.deepEqual(read({ formula: 'same(tags.a, candidate.a)', sameKeys: ['b'] }), { ...LINES, formula: 'same(tags.a, candidate.a)' }, 'its formula is what counts');
-        const once = read({ sameKeys: ['highway'], samePreset: true });
-        assert.deepEqual(read(once), once);
-      });
-
-      it('matches nothing by a condition that can\'t be read, rather than failing to load', () => {
-        assert.strictEqual(read({ source: { geometry: 'line', props: [{ value: 'x' }] }, sameKeys: ['highway'] }).formula, 'false && same(tags.highway, candidate.highway)');
-      });
-    });
-
     it('testRule says whether a condition holds for two features\' tags, and which parts do', () => {
       const result = conflation.testRule('same(tags.highway, candidate.highway) && source.WIDTH == "2" && candidate.surface == "paved"',
         { tags: { highway: 'footway' }, fields: { WIDTH: '2' }, geometry: 'line' }, { tags: { highway: 'footway', surface: 'gravel' }, geometry: 'line' });
@@ -488,15 +459,6 @@ describe('ConflationSystem', () => {
       assert.isFalse(test({ tags: { highway: 'path' }, fields: { WIDTH: '2' } }));
       assert.throws(() => test({ tags: { highway: 'footway' }, fields: { WIDTH: 'wide' } }));
       assert.isNull(conflation.ruleTester('tags.highway ==', 'line', { tags: {}, geometry: 'line' }), 'one that can\'t be read');
-    });
-
-    it('conflationSettings drops the "near" band that old rules carry', () => {
-      const rule = { ...lineRule(), nearDist: 10, nearAngle: 45 };
-      const settings = Rapid.conflationSettings({ rules: [rule] });
-      assert.notProperty(settings.rules[0], 'nearDist');
-      assert.notProperty(settings.rules[0], 'nearAngle');
-      assert.strictEqual(settings.rules[0].sameDist, rule.sameDist);
-      assert.property(rule, 'nearDist');   // the given settings aren't changed
     });
 
     it('returns undefined when conflation is disabled', () => {
