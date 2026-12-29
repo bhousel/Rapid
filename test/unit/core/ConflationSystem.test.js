@@ -238,6 +238,7 @@ describe('ConflationSystem', () => {
     context = new Rapid.MockContext();
     context.systems = {
       editor:   null,
+      formulas: new Rapid.FormulaSystem(context),
       l10n:     new Rapid.LocalizationSystem(context),   // (a validator names features to put two issues in order)
       rapid:    new Rapid.MockSystem(context),
       spatial:  new Rapid.SpatialSystem(context),
@@ -264,7 +265,7 @@ describe('ConflationSystem', () => {
   describe('lifecycle', () => {
     it('constructs with the expected id and dependencies', () => {
       assert.strictEqual(conflation.id, 'conflation');
-      assert.deepEqual([...conflation.requiredDependencies], ['editor', 'rapid', 'spatial']);
+      assert.deepEqual([...conflation.requiredDependencies], ['editor', 'formulas', 'rapid', 'spatial']);
     });
 
     it('rejects init if a dependency is missing', () => {

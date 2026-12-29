@@ -43,9 +43,9 @@ export class FilterFormula {
 
   /**
    * @param text - The formula, in CEL
-   * @param environment - The environment to parse it in (see `FilterSystem.environment`)
+   * @param environment - The environment to parse it in (see `FormulaSystem.environment`); without one, it can't read `tags`
    */
-  public constructor(text: string, environment: ExpressionEnvironment) {
+  public constructor(text: string, environment?: ExpressionEnvironment) {
     this.expression = new Expression(text, environment);
     this._exprs = [];
     this._parts = new Map<GeometryType, FormulaPart[] | null>();

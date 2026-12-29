@@ -38,9 +38,9 @@ the previous cycle); moving it onto a system is in `backlog/follow-ups.md`.
 
 ## Formulas: an environment for each kind, an editor for each kind (Dec 2026)
 
-How formulas work is in `design/transform.md`. Choices someone might undo:
+How formulas work is in `design/formula-system.md`. Choices someone might undo:
 - **What's special to a kind of formula goes in its `ExpressionEnvironment`** (what it can read, its functions), not in a subclass
-  of `Expression`. More features will use CEL, and each adds an environment. `FilterFormula` and `MatchFormula` exist
+  of `Expression`. `FormulaSystem` makes them all. More features will use CEL, and each adds a kind. `FilterFormula` and `MatchFormula` exist
   only to check a formula's parts separately, for speed.
 - **The editors are a flat list under one base class** (`AbstractUiFormulaEditor`), named like the cards and fields. Exclude and
   transform rules look alike, but sharing one class meant asking "which am I?" in five methods.

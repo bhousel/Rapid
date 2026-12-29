@@ -9,7 +9,7 @@ import { projWorldToWgs84 } from '../geo/proj.ts';
 import { vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '../geo/vector.ts';
 import { distanceBeside, END_AT_METERS, END_JOIN_METERS, endJoinKind, findEndJoin, headingDiff, isPastEndOfWay, joinPointOnWay, JOIN_SNAP_METERS, mayJoinEnd, openWayCoords, trimDistance } from '../lib/end_join.ts';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
-import { Expression, NO_LISTS } from '../lib/Expression.ts';
+import { Expression } from '../lib/Expression.ts';
 import { MatchFormula } from '../lib/MatchFormula.ts';
 import { OsmEntity } from '../data/OsmEntity.ts';
 import { PropMatcher } from '../lib/PropMatcher.ts';
@@ -18,7 +18,7 @@ import type { AbstractData } from '../data/AbstractData.ts';
 import type { Context } from '../Context.ts';
 import type { Difference } from '../lib/Difference.ts';
 import type { EndJoinQuery, JoinPoint } from '../lib/end_join.ts';
-import type { ExpressionEnvironment, ExpressionTest, ExpressionValues } from '../lib/Expression.ts';
+import type { ExpressionTest, ExpressionValues } from '../lib/Expression.ts';
 import type { LinePosition } from '../geo/geom.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { GeometryPart } from '../lib/GeometryPart.ts';
@@ -820,8 +820,6 @@ export class ConflationSystem extends AbstractSystem {
   protected _formulas: WeakMap<ConflationRule, MatchFormula>;
   /** Each candidate's side of a rule: its tags, and the way to find what kind of thing it is (see `_candidateSide`) */
   protected _candidateSides: WeakMap<OsmEntity, Record<string | symbol, unknown>>;
-  /** The environment that conditions are parsed in, with the schema's lists (made when it's needed) */
-  protected _environment: ExpressionEnvironment | null;
   /**
    * What kind of thing each source feature is (see `_sourceKind`), for the features that were asked.
    * It depends on the feature, its dataset's data mapping and the schema, and not on OSM data, so it
@@ -861,7 +859,7 @@ export class ConflationSystem extends AbstractSystem {
   public constructor(context: Context) {
     super(context);
     this.id = 'conflation';
-    this.requiredDependencies = new Set<SystemID>(['editor', 'rapid', 'spatial']);
+    this.requiredDependencies = new Set<SystemID>(['editor', 'formulas', 'rapid', 'spatial']);
     this.optionalDependencies = new Set<SystemID>(['scheduler', 'schema']);
 
     this._results = new Map<DatasetID, Map<DataID, CachedResult>>();
@@ -870,7 +868,6 @@ export class ConflationSystem extends AbstractSystem {
     this._arrived = new WeakMap<OsmEntity, number>();
     this._formulas = new WeakMap<ConflationRule, MatchFormula>();
     this._candidateSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
-    this._environment = null;
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     this._cellEdits = new Map<number, number>();
     this._lastEdit = 0;
@@ -895,6 +892,7 @@ export class ConflationSystem extends AbstractSystem {
 
     const context = this.context;
     const editor = context.systems.editor!;
+    const formulas = context.systems.formulas!;
     const rapid = context.systems.rapid!;
     const scheduler = context.systems.scheduler;   // optional
     const schema = context.systems.schema;   // optional
@@ -903,6 +901,8 @@ export class ConflationSystem extends AbstractSystem {
     return this._initPromise = super.initAsync()
       .then(() => editor.initAsync())
       .then(() => {
+        formulas.registerFunction('sameKind(map, map): bool', sameKindOf);
+
         // Each tick may do a little matching at once (see `resultSoon`).
         scheduler?.addTickCallback('conflation', () => { this._nowMs = 0; });
 
@@ -959,7 +959,6 @@ export class ConflationSystem extends AbstractSystem {
     spatial.clearMatching(spatialID => spatialID.endsWith(PIECES_SUFFIX));
     this._formulas = new WeakMap<ConflationRule, MatchFormula>();
     this._candidateSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
-    this._environment = null;
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     return Promise.resolve();
   }
@@ -1491,7 +1490,6 @@ export class ConflationSystem extends AbstractSystem {
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     this._formulas = new WeakMap<ConflationRule, MatchFormula>();
     this._candidateSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
-    this._environment = null;
     this._flush(datasetID);
   }
 
@@ -1600,31 +1598,6 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * The environment that rules' conditions are parsed in: they read the source's fields and tags, and
-   * the candidate's tags (`source`, `tags`, `candidate`), with the schema's lists
-   * (`candidate.highway in lists.path_highway_values`, see `SchemaSystem.lists`), the lookup tables
-   * (`tables`, see `RapidSystem.tableRows`), and `sameKind()`. Without a schema there's no list, and
-   * a condition that names one holds for nothing.
-   * @return The environment (made when it's first needed, and again after `invalidate`)
-   */
-  public get environment(): ExpressionEnvironment {
-    const context = this.context;
-    const rapid = context.systems.rapid!;
-    const schema = context.systems.schema;   // optional
-
-    if (!this._environment) {
-      this._environment = Expression.environment({
-        maps: ['source', 'tags', 'candidate'],
-        lists: schema?.lists ?? NO_LISTS,
-        tables: () => rapid.tableRows,
-        sameKind: sameKindOf
-      });
-    }
-    return this._environment;
-  }
-
-
-  /**
    * Returns `true` if a dataset's rules name a lookup table (`tables.road_types`), so what they say
    * changes with it.
    * @param  ds - The dataset
@@ -1643,9 +1616,12 @@ export class ConflationSystem extends AbstractSystem {
    * @return The formula (cached until the rules may have changed, see `invalidate`)
    */
   protected _formulaOf(rule: ConflationRule): MatchFormula {
+    const context = this.context;
+    const formulas = context.systems.formulas!;
+
     let formula = this._formulas.get(rule);
     if (!formula) {
-      formula = new MatchFormula(rule.formula ?? '', this.environment);
+      formula = new MatchFormula(rule.formula ?? '', formulas.environment('match'));
       this._formulas.set(rule, formula);
     }
     return formula;
@@ -1721,12 +1697,15 @@ export class ConflationSystem extends AbstractSystem {
     source: { tags: Record<string, string>, fields: Record<string, unknown>, geometry: ConflationGeometry },
     candidate: { tags: Record<string, string>, geometry: ConflationGeometry }
   ): ExpressionTest {
+    const context = this.context;
+    const formulas = context.systems.formulas!;
+
     const text = formula.trim();
     if (!text) return { value: true, error: null, parts: [] };
 
     const sourceSide = this._testSide(source.tags, source.geometry);
     const candidateSide = this._testSide(candidate.tags, candidate.geometry);
-    const expr = new Expression(text, this.environment);
+    const expr = new Expression(text, formulas.environment('match'));
     return expr.test({ source: source.fields, tags: sourceSide, candidate: candidateSide });
   }
 
@@ -1747,10 +1726,13 @@ export class ConflationSystem extends AbstractSystem {
     sourceGeometry: ConflationGeometry,
     candidate: { tags: Record<string, string>, geometry: ConflationGeometry }
   ): ((source: { tags: Record<string, string>, fields: Record<string, unknown> }) => boolean) | null {
+    const context = this.context;
+    const formulas = context.systems.formulas!;
+
     const text = formula.trim();
     if (!text) return () => true;
 
-    const expr = new Expression(text, this.environment);
+    const expr = new Expression(text, formulas.environment('match'));
     if (expr.error) return null;
 
     const candidateSide = this._testSide(candidate.tags, candidate.geometry);

@@ -480,7 +480,7 @@ export class PropMatcher {
 
   /**
    * Writes a list of conditions as an expression in CEL about a feature's tags, that's true where
-   * all of them hold, as `matchAll` would say (see `Expression`, and `design/transform.md`).
+   * all of them hold, as `matchAll` would say (see `Expression`, and `design/formula-system.md`).
    * A tag the feature doesn't have is `null` there, so:
    * ```
    * highway=footway,path & foot!=no & !tunnel

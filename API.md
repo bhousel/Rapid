@@ -467,7 +467,7 @@ URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
       }
     },
 
-    // Filters: What each of Rapid's own map filters matches, as a formula in CEL (see design/transform.md).
+    // Filters: What each of Rapid's own map filters matches, as a formula in CEL (see design/formula-system.md).
     // The user can change these, and add filters of their own, in the Filters pane.
     filters: {
       paths: {              // replace a filter's formula

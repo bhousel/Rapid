@@ -1,5 +1,4 @@
 import { AbstractSystem } from './AbstractSystem.ts';
-import { Expression, NO_LISTS } from '../lib/Expression.ts';
 import { FilterFormula } from '../lib/FilterFormula.ts';
 import { utilArrayUnion } from '../util/array.ts';
 import { utilDateRange } from '../util/date.ts';
@@ -7,7 +6,6 @@ import { utilExtractValues } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
 import type { Difference } from '../lib/Difference.ts';
-import type { ExpressionEnvironment } from '../lib/Expression.ts';
 import type { FilterFormulaValues } from '../lib/FilterFormula.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { NumberRange } from '../util/types.ts';
@@ -160,15 +158,14 @@ class Filter {
 
   /**
    * @param filterID - The filter's ID
-   * @param environment - The environment to parse its formula in
    */
-  public constructor(filterID: FilterID, environment: ExpressionEnvironment) {
+  public constructor(filterID: FilterID) {
     this.id = filterID;
     this.isBuiltin = BUILTIN_IDS.includes(filterID);
     this.name = null;
     this.description = null;
     this.userFormula = null;
-    this.formula = new FilterFormula('', environment);   // (an empty one matches nothing)
+    this.formula = new FilterFormula('');   // (an empty one matches nothing)
     this.enabled = true;
     this.createdAt = 0;
   }
@@ -213,8 +210,8 @@ export class FilterSystem extends AbstractSystem {
   protected _hiddenVersion: number;
   /** The saved disabled filters, as this system last read or saved them (to tell a sync from its own save) */
   protected _knownSaved: string;
-  /** The environment that the formulas are parsed in, once it's asked for (see `environment`) */
-  protected _environment: ExpressionEnvironment | null;
+  /** The schema's `areaGeneration` that the matches were found with */
+  protected _areaGeneration: number;
   /** The ranges of levels and layers to show (see `LevelID`) */
   protected _levelRanges: Map<LevelID, FilterRange>;
   /** Whether `level` and `layer` have one range or two */
@@ -235,7 +232,7 @@ export class FilterSystem extends AbstractSystem {
   public constructor(context: Context) {
     super(context);
     this.id = 'filters';
-    this.requiredDependencies = new Set<SystemID>(['editor']);
+    this.requiredDependencies = new Set<SystemID>(['editor', 'formulas']);
     this.optionalDependencies = new Set<SystemID>(['database', 'gfx', 'l10n', 'schema', 'settings', 'urlhash']);
 
     this._filters = new Map<FilterID, Filter>();
@@ -244,7 +241,7 @@ export class FilterSystem extends AbstractSystem {
     this._cache = new WeakMap<OsmEntity, EntityCache>();
     this._hiddenVersion = 0;
     this._knownSaved = '';
-    this._environment = null;
+    this._areaGeneration = 0;
     this._levelRanges = new Map<LevelID, FilterRange>();
     this._levelMode = 'combined';
     this._dateRange = { min: null, max: null };
@@ -257,11 +254,12 @@ export class FilterSystem extends AbstractSystem {
     this._filterChanged = this._filterChanged.bind(this);
     this._settingsChanged = this._settingsChanged.bind(this);
     this._merged = this._merged.bind(this);
+    this._formulasChanged = this._formulasChanged.bind(this);
     this._schemaChanged = this._schemaChanged.bind(this);
     this._stagingChanged = this._stagingChanged.bind(this);
 
     for (const filterID of BUILTIN_IDS) {
-      this._filters.set(filterID, new Filter(filterID, this.environment));
+      this._filters.set(filterID, new Filter(filterID));
     }
   }
 
@@ -276,6 +274,7 @@ export class FilterSystem extends AbstractSystem {
     const context = this.context;
     const database = context.systems.database;
     const editor = context.systems.editor!;
+    const formulas = context.systems.formulas!;
     const schema = context.systems.schema;
     const settings = context.systems.settings;
     const urlhash = context.systems.urlhash;
@@ -285,7 +284,7 @@ export class FilterSystem extends AbstractSystem {
 
     return this._initPromise = super.initAsync()
       .then(() => {
-        const prerequisites = [ database?.initAsync(), settings?.initAsync(), urlhash?.initAsync() ];
+        const prerequisites = [ database?.initAsync(), formulas.initAsync(), settings?.initAsync(), urlhash?.initAsync() ];
         return Promise.all(prerequisites.filter(Boolean));
       })
       .then(() => {
@@ -295,6 +294,7 @@ export class FilterSystem extends AbstractSystem {
         // and when it's edited: forget it then.
         editor.on('merge', this._merged);
         editor.on('stagingchange', this._stagingChanged);
+        formulas.on('formulachange', this._formulasChanged);
         schema?.on('schemachange', this._schemaChanged);
         this._levelMode = (settings?.get('filters.rangeMode') === 'separate') ? 'separate' : 'combined';
         return this._readFiltersAsync();
@@ -353,30 +353,6 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * The environment that the formulas are parsed in: they read `tags` and `geometry`, with the
-   * schema's lists, as `lists`, and `pastFuture()`. It's made again when the lists change. (There
-   * are no lookup tables: a formula that names one matches nothing.)
-   * @return The environment
-   * @readonly
-   */
-  public get environment(): ExpressionEnvironment {
-    const context = this.context;
-    const schema = context.systems.schema;   // optional
-
-    const lists = schema?.lists ?? NO_LISTS;
-    if (this._environment?.lists !== lists) {
-      this._environment = Expression.environment({
-        maps: ['tags'],
-        plainValues: ['geometry'],
-        lists: lists,
-        pastFuture: tags => this._isPastFuture(tags as OsmTags)
-      });
-    }
-    return this._environment;
-  }
-
-
-  /**
    * Returns what to call a filter: the user's name for it, else Rapid's, localized.
    * @param filterID - FilterID to name
    * @return The filter's name
@@ -421,7 +397,7 @@ export class FilterSystem extends AbstractSystem {
 
     let filter = this._filters.get(filterID);
     if (!filter) {
-      filter = new Filter(filterID, this.environment);
+      filter = new Filter(filterID);
       if (filter.isBuiltin) {
         throw new Error(`FilterSystem: ${filterID} was deleted, use restoreDefaultsAsync`);
       }
@@ -487,7 +463,7 @@ export class FilterSystem extends AbstractSystem {
   public async restoreDefaultsAsync(): Promise<void> {
     const disabledIDs = utilExtractValues(DEFAULT_DISABLED);
     for (const filterID of BUILTIN_IDS) {
-      const filter = new Filter(filterID, this.environment);
+      const filter = new Filter(filterID);
       filter.enabled = !disabledIDs.includes(filterID);
       this._readFormula(filter);
       this._filters.set(filterID, filter);
@@ -933,12 +909,27 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * The schema changed (`SchemaSystem`'s `schemachange`), and with it the formulas and lists that the
-   * filters match by. (`MapSystem` draws the map again.)
+   * The formulas that come with Rapid changed, or what they read (`FormulaSystem`'s `formulachange`).
+   * (It's a change to the schema, so `MapSystem` draws the map again.)
    */
-  protected _schemaChanged(): void {
+  protected _formulasChanged(): void {
     this._readFormulas();
     this._forgetMatches();
+  }
+
+
+  /**
+   * The schema changed (`SchemaSystem`'s `schemachange`): a filter can match by the `geometry`, so
+   * what matched is forgotten if what counts as an area did.
+   */
+  protected _schemaChanged(): void {
+    const context = this.context;
+    const schema = context.systems.schema!;
+
+    if (schema.areaGeneration !== this._areaGeneration) {
+      this._areaGeneration = schema.areaGeneration;
+      this._forgetMatches();
+    }
   }
 
 
@@ -957,8 +948,11 @@ export class FilterSystem extends AbstractSystem {
    * @param filter - The filter
    */
   protected _readFormula(filter: Filter): void {
+    const context = this.context;
+    const formulas = context.systems.formulas!;
+
     const text = filter.userFormula ?? this._builtinFormula(filter.id);
-    filter.formula = new FilterFormula(text, this.environment);
+    filter.formula = new FilterFormula(text, formulas.environment('filter'));
     if (filter.userFormula === null && text && filter.formula.error) {
       console.error(`Couldn't read the formula of the filter ${filter.id}:  ${filter.formula.error}`);  // eslint-disable-line no-console
     }
@@ -1699,7 +1693,7 @@ export class FilterSystem extends AbstractSystem {
             continue;   // it came with another version of Rapid
           }
 
-          const filter = this._filters.get(record.id) ?? new Filter(record.id, this.environment);
+          const filter = this._filters.get(record.id) ?? new Filter(record.id);
           filter.name = record.name;
           filter.description = record.description;
           filter.userFormula = record.formula;
@@ -1827,35 +1821,5 @@ export class FilterSystem extends AbstractSystem {
 
     gfx?.immediateRedraw('osm');   // (only the OSM layer is filtered)
     this.emit('filterchange');
-  }
-
-
-  // contains a past/future tag, but not in active use as a road/path/cycleway/etc..
-  /**
-   * Matches features with a lifecycle (past/future) prefix that are not in active use.
-   * @param tags - The feature's OSM tags
-   * @return  `true` if the feature is a past/future lifecycle feature
-   */
-  protected _isPastFuture(tags: OsmTags): boolean {
-    const schema = this.context.systems.schema;
-    const osmScope = schema?.getScope('osm');
-    if (osmScope?.rulesets.get('connected_highway')?.match(tags)) return false;
-
-    const lifecyclePrefixes = osmScope?.variables?.get('lifecycle_prefixes')?.asSet();
-    if (!lifecyclePrefixes?.size) return false;
-
-    for (const [k, v] of Object.entries(tags)) {
-      // Check if bare key is a lifecycle prefix (e.g. construction=yes)
-      if (lifecyclePrefixes.has(k)) return true;
-      // Check if value is a lifecycle prefix (e.g. highway=construction)
-      if (typeof v === 'string' && lifecyclePrefixes.has(v)) return true;
-
-      const colonIndex = k.indexOf(':');
-      if (colonIndex === -1) continue;
-      // Check if key prefix is a lifecycle prefix (e.g. disused:railway=...)
-      if (lifecyclePrefixes.has(k.slice(0, colonIndex))) return true;
-    }
-
-    return false;
   }
 }

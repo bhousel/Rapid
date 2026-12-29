@@ -31,6 +31,7 @@ describe('RapidSystem', () => {
   // Setup context..
   const context = new Rapid.MockContext();
   context.systems = {
+    formulas: new Rapid.FormulaSystem(context),
     network:  new Rapid.NetworkSystem(context),
     settings: new Rapid.SettingsSystem(context),
     spatial:  new Rapid.SpatialSystem(context),

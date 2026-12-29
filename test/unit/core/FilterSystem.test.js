@@ -16,6 +16,7 @@ describe('FilterSystem', () => {
   const context = new Rapid.MockContext();
   context.systems = {
     editor:  new MockEditSystem(context),
+    formulas: new Rapid.FormulaSystem(context),
     schema:  new Rapid.SchemaSystem(context)
   };
 
@@ -1405,7 +1406,7 @@ describe('FilterSystem', () => {
     beforeEach(async () => {
       ctx = new Rapid.MockContext();
       schema = new Rapid.SchemaSystem(ctx);
-      ctx.systems = { editor: new MockEditSystem(ctx), schema: schema };
+      ctx.systems = { editor: new MockEditSystem(ctx), formulas: new Rapid.FormulaSystem(ctx), schema: schema };
       schema.requestedAssetIDs = '';
       await schema.initAsync();
       schema.merge(osmRulesets);
@@ -1536,6 +1537,7 @@ describe('FilterSystem', () => {
       ctx.systems = {
         database: new Rapid.DatabaseSystem(ctx),
         editor:   new MockEditSystem(ctx),
+        formulas: new Rapid.FormulaSystem(ctx),
         schema:   context.systems.schema
       };
       database = ctx.systems.database;
@@ -1633,6 +1635,7 @@ describe('FilterSystem', () => {
       const schema = new Rapid.SchemaSystem(ctx);
       schema.requestedAssetIDs = '';
       ctx.systems.schema = schema;
+      ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
       await schema.initAsync();
       filters = await makeFilters();
       await filters.saveFilterAsync({ id: 'custom-a', name: 'A', formula: 'tags.highway in lists.path_highway_values', enabled: false });
@@ -1866,6 +1869,7 @@ describe('FilterSystem', () => {
       ctx.systems = {
         database: new Rapid.DatabaseSystem(ctx),
         editor:   new MockEditSystem(ctx),
+        formulas: new Rapid.FormulaSystem(ctx),
         l10n:     { t: key => key.replace(/^filters\./, 'en ') },
         schema:   context.systems.schema,
         settings: { initAsync: () => Promise.resolve(), registerSync: () => {}, on: () => {}, get: () => saved, set: (k, v) => { saved = v; } }
@@ -1988,7 +1992,7 @@ describe('FilterSystem', () => {
     beforeEach(async () => {
       ctx = new Rapid.MockContext();
       editor = new Rapid.MockSystem(ctx);
-      ctx.systems = { editor: editor };
+      ctx.systems = { editor: editor, formulas: new Rapid.FormulaSystem(ctx) };
       filters = new Rapid.FilterSystem(ctx);
       n1 = new Rapid.OsmNode(ctx, { id: 'n1', loc: [0, 0], tags: { amenity: 'bench' } });
       graph = new Rapid.Graph(ctx, [n1]);
@@ -2036,6 +2040,7 @@ describe('FilterSystem', () => {
       const ctx = new Rapid.MockContext();
       ctx.systems = {
         editor:   new MockEditSystem(ctx),
+        formulas: new Rapid.FormulaSystem(ctx),
         settings: new Rapid.SettingsSystem(ctx),
         storage:  new Rapid.StorageSystem(ctx),
         urlhash:  new MockUrlHashSystem(ctx, params)

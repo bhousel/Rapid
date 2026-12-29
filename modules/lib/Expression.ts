@@ -18,6 +18,21 @@ export interface ExpressionLookup {
  */
 export type ExpressionTables = Map<TableID, Map<string, Record<string, string>>>;
 
+/** A function that expressions can call, from outside them. It's given CEL's values: a map is an object, an int a bigint */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type ExpressionFunction = (...args: any[]) => unknown;
+
+/**
+ * What a worker needs to make an environment (see `FormulaSystem.workerData`), in plain JSON types:
+ * a worker can't be sent functions.
+ */
+export interface ExpressionWorkerData {
+  /** The schema's lists of values, by their names */
+  lists: Record<string, string[]>;
+  /** The lookup tables: each one's tags for each value, by its ID */
+  tables: Record<TableID, Record<string, Record<string, string>>>;
+}
+
 /** What an environment has: what its expressions can read, and the functions that come from outside them (see `Expression.environment`) */
 export interface ExpressionEnvironmentOptions {
   /** The maps that its expressions can read, besides `lists` and `tables` (default `source`) */
@@ -31,27 +46,22 @@ export interface ExpressionEnvironmentOptions {
    */
   tables?: () => ExpressionTables;
   /**
-   * The schema's lists of values, by their names (see `SchemaSystem.lists`): an expression reads
+   * The schema's lists of values, by their names (see `FormulaSystem.lists`): an expression reads
    * them from the map `lists`, as `candidate.highway in lists.path_highway_values`.
    */
   lists?: Record<string, string[]>;
   /**
-   * Returns `true` if two features are the same kind of thing: what `sameKind(tags, candidate)`
-   * gives, in a conflation rule (see `ConflationSystem`). It's handed the two maps of tags.
+   * Functions that need something from outside the expressions, by their signatures in CEL:
+   * `{ 'pastFuture(map): bool': tags => … }` (see `FormulaSystem`).
    */
-  sameKind?: (source: unknown, candidate: unknown) => boolean;
-  /**
-   * Returns `true` if a feature is a thing of the past or the future (`disused:railway=rail`,
-   * `highway=construction`): what `pastFuture(tags)` gives, in a filter (see `FilterSystem`).
-   */
-  pastFuture?: (tags: unknown) => boolean;
+  functions?: Record<string, ExpressionFunction>;
 }
 
 /**
  * What an expression is parsed in: the language, with Rapid's functions, what it can read, and what
  * is the same for every feature. Each kind of formula has one: an exclude rule or a transform rule reads
  * `source`, a match rule `source`, `tags` and `candidate`, and a filter `tags` and `geometry`
- * (see `Expression.environment`).
+ * (see `FormulaSystem.environment`).
  */
 export interface ExpressionEnvironment {
   /** The language: cel-js's environment, with Rapid's functions */
@@ -67,7 +77,7 @@ export interface ExpressionEnvironment {
 }
 
 /**
- * A map of values that an expression reads (see `design/transform.md`). Which ones it can read
+ * A map of values that an expression reads (see `design/formula-system.md`). Which ones it can read
  * depends on the step of the dataset's flow:
  * - `source`: a feature's source fields, as its data has them (Clean, Transform, and the steps after).
  *   A value that holds JSON text is read as JSON.
@@ -122,7 +132,7 @@ export interface ExpressionToken {
 
 
 // The language that expressions are written in: CEL, with the functions that Rapid adds
-// (see `design/transform.md`). It holds no state, so one is shared.
+// (see `design/formula-system.md`). It holds no state, so one is shared.
 const CEL = new Environment({
   unlistedVariablesAreDyn: true,         // (a name that isn't a map is found by `Expression`, see `names`)
   homogeneousAggregateLiterals: false    // a group of tags can mix strings and numbers
@@ -200,7 +210,7 @@ const NO_VALUES: Record<string, unknown> = Object.freeze({}) as Record<string, u
 
 /**
  * An `Expression` is a formula: a little bit of code that computes a value from a feature's values,
- * such as the f(x) of a row of a data mapping (see `RapidDataDictionary` and `design/transform.md`).
+ * such as the f(x) of a row of a data mapping (see `RapidDataDictionary` and `design/formula-system.md`).
  * It's written in CEL, which can't loop or reach anything but the values it's given, so an
  * expression someone else wrote is safe to run. It's parsed once, and evaluated for each feature.
  *
@@ -478,13 +488,8 @@ export class Expression {
    */
   public static environment(options: ExpressionEnvironmentOptions): ExpressionEnvironment {
     const cel = CEL.clone();
-    const sameKind = options.sameKind;
-    if (sameKind) {
-      cel.registerFunction('sameKind(map, map): bool', (source: unknown, candidate: unknown) => sameKind(source, candidate));
-    }
-    const pastFuture = options.pastFuture;
-    if (pastFuture) {
-      cel.registerFunction('pastFuture(map): bool', (tags: unknown) => pastFuture(tags));
+    for (const [signature, fn] of Object.entries(options.functions ?? {})) {
+      cel.registerFunction(signature, fn);
     }
     const lists = options.lists ?? NO_LISTS;
     cel.registerConstant(LISTS, 'map<string, list<string>>', lists);

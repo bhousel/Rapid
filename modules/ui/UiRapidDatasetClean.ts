@@ -9,7 +9,6 @@ import type { CleanNumberKey, CleanSettings } from '../geo/clean.ts';
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
-import type { ExpressionEnvironment } from '../lib/Expression.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 
 
@@ -79,8 +78,6 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
   /** The editor of an exclude rule, and the rule it's open for (`null` for a new one) */
   public RuleEditor: UiExcludeFormulaEditor;
   protected _ruleUUID: string | null;
-  /** The environment that rules are parsed in when there's no `RapidSystem` (made when it's needed) */
-  protected _bareEnvironment: ExpressionEnvironment | null;
 
 
   /**
@@ -96,7 +93,6 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
     this.RuleEditor = new UiExcludeFormulaEditor(context);
     this._ruleUUID = null;
-    this._bareEnvironment = null;
 
     this.RuleEditor.on('save', (value: string) => this._saveRule(value));
     this.RuleEditor.on('sample', (index: number) => { this._sampleIndex = index; });
@@ -188,21 +184,9 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
    * @return The expression
    */
   protected _condition(text: string): Expression {
-    return new Expression(text, this._environment());
-  }
-
-
-  /**
-   * Returns the environment that exclude rules are parsed in: `RapidSystem`'s, with the schema's
-   * lists and the lookup tables (see `RapidSystem.environment`).
-   * @return The environment, or one with neither if there's no `RapidSystem` (in tests)
-   */
-  protected _environment(): ExpressionEnvironment {
     const context = this.context;
-    const rapid = context.systems.rapid;   // (not in every test)
-
-    this._bareEnvironment ??= Expression.environment({});
-    return rapid?.environment ?? this._bareEnvironment;
+    const formulas = context.systems.formulas!;
+    return new Expression(text, formulas.environment('clean'));
   }
 
 
@@ -705,6 +689,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
    */
   protected _openRule(uuid: string | null): void {
     const context = this.context;
+    const formulas = context.systems.formulas!;
     const l10n = context.systems.l10n!;
 
     const prefix = 'rapid_dataset_settings.clean.exclude.rule';  // prefix for text strings
@@ -719,7 +704,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       value: row?.text ?? '',
       isLocked: !this.isAvailable,
       lockedNote: locked,
-      environment: this._environment(),
+      environment: formulas.environment('clean'),
       features: features,
       allFeatures: this._loaded(),
       loaded: this._loadedCount(features),

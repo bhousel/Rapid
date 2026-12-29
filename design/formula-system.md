@@ -1,28 +1,31 @@
 # Formula System Design
 
-`FormulaSystem` (`modules/core/FormulaSystem.ts`, `context.systems.formulas`) will own what Rapid's **formulas** can read: the
-environment of each kind of formula, the schema's variables, the functions that Rapid adds, and the formulas that have a name.
+`FormulaSystem` (`modules/core/FormulaSystem.ts`, `context.systems.formulas`) owns what Rapid's **formulas** can read: the environment of
+each kind of formula, the schema's lists, and the functions that Rapid adds. Formulas are written in CEL. They're the rules of a dataset's
+Clean, Transform and Match steps, and the map's filters.
 
-> **Status:** Agreed (Dec 29 2026), nothing built yet. The steps are under "Steps".
+> **Status:** Agreed Dec 29 2026. Step 1 is built: the system, its environments, and `formulachange`. What `vars`, named formulas and style
+> selectors say below isn't built yet. See "Steps".
 
-Formulas are written in CEL. The language, the words for it, and the Formula Editor are in [`transform.md`](transform.md). Use the words in
-its "Words" section here too.
+What's special to each kind is in [`dataset-flow.md`](dataset-flow.md) (Clean), [`transform.md`](transform.md) (Transform, and the
+lookup tables), [`conflation-system.md`](conflation-system.md) (Match) and [`filter-system.md`](filter-system.md) (filters).
 
-## The problem
+## Words
 
-Formulas began as the rows of a data mapping. Now they're in four places: Clean, Transform, Match and the map's filters. Two things
-grew along the way.
+Use these words with these meanings, in code, comments, docs and on the screen. The words for ranges, lines and tiles are in "Words" in
+[`transform.md`](transform.md), and conflation's in "Words" in [`conflation-system.md`](conflation-system.md).
 
-**The same setup is written in many places.** An `ExpressionEnvironment` is made in seven:
+| Word | Meaning |
+|---|---|
+| **Formula** | The text in CEL that a user writes: a rule of the Clean, Transform or Match step, or a filter. (Not "condition", "rule definition" or `value`.) |
+| **Expression** | A formula that's been parsed, and can be evaluated (`Expression`) |
+| **Environment** | What a formula can read, and the functions it can call. Each kind of formula has one. |
+| **Kind** (of formula) | What a formula is for, which says what it can read: `clean`, `transform`, `match` or `filter` (`FormulaKind`). The Formula Editor's help calls it a step. |
+| **Part** (of a formula) | One of the tests in a formula that must all be true: its top-level `&&`s |
+| **Source field** | A property of a feature, as its data has it. (Not "attribute" or "column".) |
+| **Candidate** | A feature on the map that Match compares a source feature with. (Not "target", which for a mapping is the tags it gives.) |
 
-| Where | For | How it knows when to make it again |
-|---|---|---|
-| `RapidSystem.environment` | Clean | the schema's lists are another object |
-| `RapidDataDictionary` (each dataset has one) | Transform | the same check, copied |
-| `FilterSystem.environment` | Filters | the same check, copied |
-| `ConflationSystem.environment` | Match | `invalidate()` throws it away |
-| `UiRapidDatasetClean`, `UiRapidDatasetMatch` | tests, where a system is missing | never |
-| `VectorTileService.worker` | Clean, in a worker | its cache is keyed by what the formulas read |
+## Why
 
 **The schema has three ways to say the same thing.** All of these ask "do these tags match?":
 
@@ -33,6 +36,8 @@ grew along the way.
 The second and third have their own operators, their own way to read a variable (`var(…)`), and their own schemas and tests.
 What someone learns by writing a filter doesn't help them write a style.
 
+**And an environment was made in seven places,** each with its own way to know when to make it again. Step 1 put them in one.
+
 ## Who does what
 
 **If it's about what a formula can say, it belongs to `FormulaSystem`. If it's about what to do with the answer, it doesn't.**
@@ -40,7 +45,7 @@ What someone learns by writing a filter doesn't help them write a style.
 | | Does |
 |---|---|
 | `Expression` (`lib/`) | The language: parsing, evaluating, errors, colors. It knows no systems, so a worker can use it. |
-| **`FormulaSystem`** | What formulas can read now: each kind's environment, `vars`, the functions. Later, the named formulas, parsed. It says when they change (`formulachange`). |
+| **`FormulaSystem`** | What formulas can read now: each kind's environment, the lists, the functions. Later, the named formulas, parsed. It says when they change (`formulachange`). |
 | `SchemaSystem`, `StyleSystem` | Load, merge and keep what's in their files, by scope: the variables, and the text of the formulas |
 | `RapidSystem` | Loads and keeps the lookup tables, and the datasets with their rules |
 | `FilterSystem`, `ConflationSystem`, `RapidDataDictionary`, and `StyleSystem` too | When to evaluate a formula, on what, and what the answer means. Their caches are theirs. |
@@ -51,69 +56,118 @@ splits a rule by which side it reads.
 
 ## Kinds of formula
 
-A **kind** says which names a formula can read. It's what the Formula Editor's help calls a step (`steps` in `data/formula_help.json5`):
+| Kind | Reads | Lookup tables | Rapid's functions | Gives |
+|---|---|---|---|---|
+| `clean` | `source` | yes | no | `true` for a feature to leave out |
+| `transform` | `source` | yes | yes | a map of tags |
+| `match` | `source`, `tags`, `candidate` | yes | yes | `true` if the two are the same thing |
+| `filter` | `tags`, `geometry` | no | yes | `true` for a feature that belongs to it |
 
-| Kind | Reads | Lookup tables |
-|---|---|---|
-| `clean` | `source` | yes |
-| `transform` | `source` | yes |
-| `match` | `source`, `tags`, `candidate` | yes |
-| `filter` | `tags`, `geometry` | no |
-
-Named formulas and style selectors (steps 3 and 4) read what a filter does.
-
-**All kinds share one CEL environment, with every function in it.** Only the names differ, and `Expression` already checks those. Tried on
-`filter`, `clean` and `match` (Dec 29): `candidate.a` in a filter is an unknown name, and so `sameKind(tags, candidate)` only works in Match
-without a rule that says so. `pastFuture(tags)` works in Match too, which it doesn't today.
+Named formulas and style selectors (steps 3 and 4) will read what a filter does.
 
 ```ts
 const environment = formulas.environment('match');
 const expr = new Expression(text, environment);
 ```
 
-**The environment is the same object until something changes what a parsed formula means** (the variables, or a function). Whoever keeps
-parsed formulas compares it, and parses them again if it's another one. A lookup table that changes needs nothing parsed again, since tables
-are read at each evaluation.
+- **"Rapid's functions" are those that need the main thread:** `sameKind(tags, candidate)` and `pastFuture(tags)`. An exclude rule doesn't have them, since
+  it also runs in a worker, which couldn't call them. So a rule that calls one fails in the Formula Editor too, instead of seeming to work.
+  `same()`, `round()` and `lookup()` are part of the language, so every formula has them.
+- **A kind doesn't choose among those functions.** A filter can't read `candidate`, so `sameKind(tags, candidate)` is already an error there.
+- **The environment is the same object until something changes what a parsed formula means** (the lists, or a function). Whoever keeps
+  parsed formulas compares it, and parses them again if it's another one. A lookup table that changes needs nothing parsed again, since tables
+  are read at each evaluation.
+
+## What a formula reads
+
+Formulas are in [CEL](https://cel.dev) (`@marcbachmann/cel-js`). It can't loop, and it sees only what it's given, so a formula that
+someone else wrote is safe to run. (`matches()` is the exception, see "Not done yet" in [`transform.md`](transform.md).) An `Expression` is parsed once and
+evaluated for each feature.
+
+**Each kind of formula has an environment, not a class of its own** (`ExpressionEnvironment`).
+
+- **`source`** is the feature's source fields, **`tags`** its tags after Transform, and **`candidate`** the tags of the feature on the map.
+  A name by itself is an error that says what to write (`Unknown name SURFACE: write source.SURFACE`).
+- **A key that can't be in a path goes in brackets**: `source["addr:street"]`, and CEL's reserved words, `source["in"]`.
+- **JSON text in a source field is read as JSON**, so `source.names.primary` works on Overture's data. Tags aren't.
+- **Values have the type that the source gave them.** A GeoJSON file's numbers are numbers. Every value from a vector tile is
+  text, so a formula that needs a number says so: `double(source.height)`.
+- **`lists`** has the schema's lists of values (`FormulaSystem.lists`): `candidate.highway in lists.path_highway_values`.
+- **`tables`** has the lookup tables (see "Lookup tables" in [`transform.md`](transform.md)). (Not in filters: tables turn source fields into tags.)
+- **Rapid adds functions** to CEL's: `round()`, `lookup()`, `same()`, `sameKind()` and `pastFuture()`.
+
+**A yes or no question** is answered by `Expression.holds()` where features are checked, and by `test()` in the
+Formula Editor, which also says why a formula fails and which of its parts hold. Only `true` is a yes, and a formula that fails for a
+feature is a no. `MatchFormula` and `FilterFormula` check a formula's parts separately, to be fast.
+
+### Missing values
+
+- **A key the feature doesn't have is `null`**: `tags.tunnel == null`, `tags.foot != "no"`.
+- **`has(source.WIDTH)` is true only for a value that's there and isn't `null`.** In plain CEL it's true when the map has the key.
+  `Expression` changes cel-js's macro after parsing, and its tests fail if an upgrade changes the macro.
+- **`has()` takes a path only.** For a key in brackets, write `source["addr:street"] != null`. (`has()` with brackets parses, but fails for every feature.)
+- **A function can't take `null`**, so a field that some features don't have is guarded:
+  `{"width": has(source.Width) ? dyn(round(double(source.Width))) : null}`. (`dyn()` because both sides of `? :` must have the same type.)
+- **`exists()` and `size()` don't see the missing keys** that a formula names. `"x" in source` does, if the formula also names
+  `source.x`, so ask with `has(source.x)`.
 
 ## Decided
 
-- **It reads the variables and the tables when it's asked, and waits for no system at startup.** `RapidSystem` uses it and also gives it the
+- **It reads the lists and the tables when it's asked, and waits for no system at startup.** `RapidSystem` uses it and also gives it the
   tables, so waiting would go in a circle.
 - **Transform gives its own tables.** The settings screen tries formulas on tables that aren't saved yet
   (`RapidDataDictionary.tableOverrides`), so a dictionary takes the environment and puts its tables in it: `{ ...environment, tables }`.
-- **`sameKind()` stays in `ConflationSystem`,** which registers it. It needs the presets that Match attaches to each side.
-- **`pastFuture()` moves to `FormulaSystem`** from `FilterSystem`, since it's about tags and not about filters.
+- **`sameKind()` stays in `ConflationSystem`,** which registers it (`registerFunction`). It needs the presets that Match attaches to each side.
+- **`pastFuture()` is `FormulaSystem`'s own** (`isPastFuture`), since it's about tags and not about filters. So Match rules can ask it too.
 - **`SchemaSystem` doesn't own this,** though the variables are its. Formulas read the lookup tables too, and the schema shouldn't know about datasets.
 
 ## When the schema or a style changes
 
 The schema and the styles can be replaced while Rapid runs (`merge()`, or `schema=` and `style=` in the link), and their variables and formulas with them.
 
-- **`FormulaSystem` listens to `schemachange` and `stylechange`, and emits `formulachange`,** only if the variables or the named formulas are
-  different. Name Suggestion Index's presets also cause a `schemachange`, and today that makes every filter's formula be parsed again and
-  every match be forgotten, for nothing.
-- **Who keeps answers listens to `formulachange`:** `FilterSystem` (what each feature matches), `ConflationSystem` (its results) and `StyleSystem`
-  (its matches, and the `var()`s in its styles). `ConflationSystem` and `StyleSystem` also still listen to `schemachange`, since they use the presets.
+- **`FormulaSystem` listens to `schemachange`, and emits `formulachange`** only if the lists or the filters' formulas are different. Name
+  Suggestion Index's presets also cause a `schemachange`, and that made every filter's formula be parsed again and every match be forgotten,
+  for nothing. (From step 2 it listens to `stylechange` too, for the styles' variables.)
+- **Who keeps answers listens to `formulachange`:** `FilterSystem` (what each feature matches). It also forgets them when what counts as an area
+  changes, since a filter can read the `geometry`. `ConflationSystem` forgets its results at every `schemachange`, because it uses the presets,
+  and that covers this. From step 2, when a style can change the variables, it and `StyleSystem` listen to `formulachange` as well.
 - **Who only parses doesn't have to listen.** It asks for the environment each time, and that's always up to date, so it doesn't matter which
   system hears an event first.
-- **While the schema is loading, the old variables stay.** A load empties the schema and then merges file by file, and in between,
-  every formula that names a variable would fail. `SchemaSystem.areaGeneration` waits for the same reason.
+- **While the schema is loading, the old lists stay** (`SchemaSystem.isLoading`). A load empties the schema and then merges file by file, and in between,
+  every formula that names a variable would fail. `SchemaSystem.areaGeneration` waits for the same reason. After a load, `formulachange` is always
+  emitted: what was answered while the schema was empty may be wrong, even if the lists are the same as before.
 
-**Workers get the variables with each task,** as they do today, and need no listener for changes. Only Clean's exclude rules run in a worker
-(`VectorTileService.worker`). They read `source`, `vars` and `tables`, so they never need the named formulas. The variables are 1 KB, and copying
+**Workers get the lists with each task,** and need no listener for changes. Only Clean's exclude rules run in a worker
+(`VectorTileService.worker`). They read `source`, the lists and `tables`, so they never need the named formulas. The lists are 1 KB, and copying
 them takes 4 µs. A task has all that it needs, so it doesn't matter if a worker has just started, and a schema that changes reaches the next
 tile by itself. The worker makes its environment with `Expression.environment()`, and keeps it until the message says something else.
 
-`FormulaSystem` makes that part of the message, so there's one place to change. **Sending the formulas to every worker once,** through a listener of
+`FormulaSystem.workerData()` makes that part of the message, so there's one place to change. **Sending the formulas to every worker once,** through a listener of
 its own, is the better way when there's more to send or more kinds of task that need it: validators in a worker, for example.
 `WorkerSystem` would have to learn to send to all its workers, and to each new one before its first task.
 
 **Data that's already loaded isn't cleaned again** when a variable changes, as for a lookup table that changes (see "Lookup tables" in
 [`transform.md`](transform.md)). An exclude rule that reads a variable is right for the next tile, and for the others after a reload.
 
+## The Formula Editor
+
+Every formula is written in the same editor, `AbstractUiFormulaEditor` (`modules/ui/formula/`), with a subclass for each kind:
+`UiExcludeFormulaEditor`, `UiTransformFormulaEditor`, `UiMatchFormulaEditor` and `UiFilterFormulaEditor`. A subclass says what the
+names are and what each holds, how a formula is read, and what it gives.
+
+- **Environment**, on the left, lists the names that the formula can use, as a browser's developer tools show objects. A click on one puts it in
+  the formula. It shows everything there is, so that someone curious can learn what's possible by trying it.
+- **The formula**, on the right, in colors (`Expression.tokens`: a clear textarea over a `<pre>` with the same text).
+- **Test Result**, under it: what the formula gives the feature shown, and how many of the features it holds for. It's tried on every loaded feature, a slice
+  of a tick at a time, since the first 1,000 can say 0 where the whole dataset has 86.
+- **Formula Help**, along the bottom (`UiFormulaHelp`): what this kind of formula can use, by topic. `data/formula_help.json5` says what's
+  listed, and for which steps. CEL's own functions are described in cel.dev's words, in 21 languages:
+  `bun run cel-docs` reads its reference into `data/cel/`. Run it again when cel-js is upgraded. The docs are CC BY 4.0, so
+  the panel credits them. What Rapid adds is described in `core.yaml`, and marked with a "*".
+
 ## `vars` instead of `lists`
 
-A formula reads the schema's variables as `lists`: `tags.highway in lists.path_highway_values`. `SchemaSystem.lists` leaves out a variable that isn't
+A formula reads the schema's variables as `lists`: `tags.highway in lists.path_highway_values`. `FormulaSystem.lists` leaves out a variable that isn't
 a list, and turns every item into text. It becomes `vars`, with every variable as it is:
 
 ```
@@ -214,8 +268,7 @@ The slowest, `uninteresting`, is the one that will be remembered by key. A style
 
 Each one can be merged by itself.
 
-1. **`FormulaSystem`, with the environments and `formulachange`.** The seven places above use it, except the worker. The settings
-   screens' stand-ins go. What `transform.md` says about formulas in general ("Words", "What a formula reads", "The Formula Editor") moves here.
+1. **`FormulaSystem`, with the environments and `formulachange`.** Built Dec 29.
 2. **`vars` instead of `lists`,** with the variables of the schema and the styles, holding any JSON, in the formulas that come with
    Rapid, the editor and its help, and the worker's message. Bryan's saved datasets and filters are converted by hand.
 3. **`formulas` instead of `rulesets` and `filters`,** with `FormulaID` and `TagFormula`, in `rapid_config.json5`. `Ruleset` goes.
@@ -230,7 +283,6 @@ Docs to bring up to date with each step, besides this one:
 
 | Step | Docs |
 |---|---|
-| 1 | `transform.md`, `filter-system.md`, `conflation-system.md` and `rapid-system.md` (who has the environment), the pointer to "Words" in `AGENTS.md`, `modules/core/README.md` |
 | 2 | "Variables" in `API.md` and `modules/core/README.md`, every example with `lists.`, `core.yaml`'s Formula Help |
 | 3 | `API.md` ("Tagging Schema", "JSON Schemas"), `data/README.md`, `AGENTS.md` (where domain lists go), `modules/core/README.md` and `modules/lib/README.md`, "Rulesets & Variables" in `knowledge/decisions/data.md`, `knowledge/lessons/testing.md` (how tests load the file) |
 | 4 | `style-system.md`, `API.md` ("Map Styling"), `modules/lib/README.md` |

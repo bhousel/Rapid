@@ -24,7 +24,7 @@ export interface VTPrepareOptions {
   skipLayers?: string[];
   /** Conditions on a feature's properties, in CEL: a feature for which any is true is left out (the dataset's Clean, see `CleanSettings.leaveOut`) */
   leaveOut?: string[];
-  /** The schema's lists of values, which the conditions can read (`lists.path_highway_values`, see `SchemaSystem.lists`) */
+  /** The schema's lists of values, which the conditions can read (`lists.path_highway_values`, see `FormulaSystem.lists`) */
   lists?: Record<string, string[]>;
   /** The lookup tables that the conditions name (`tables.road_types`): each one's tags for each value, by its ID */
   tables?: Record<TableID, Record<string, Record<string, string>>>;

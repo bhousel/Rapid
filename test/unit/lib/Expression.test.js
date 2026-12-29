@@ -346,14 +346,16 @@ describe('Expression', () => {
   });
 
 
-  describe('pastFuture', () => {
+  describe('functions', () => {
     it('is handed the tags, without the keys that the feature doesn\'t have', () => {
       const seen = [];
       const environment = Rapid.Expression.environment({
         maps: ['tags'],
-        pastFuture: tags => {
-          seen.push(Object.keys(tags));
-          return Object.keys(tags).includes('construction');
+        functions: {
+          'pastFuture(map): bool': tags => {
+            seen.push(Object.keys(tags));
+            return Object.keys(tags).includes('construction');
+          }
         }
       });
       const expr = new Rapid.Expression('tags.construction == null && !pastFuture(tags)', environment);

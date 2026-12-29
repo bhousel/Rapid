@@ -83,7 +83,7 @@ These are for issues, PRs and commit messages:
 - **When you make a substantial change to a system that has no design doc yet, start one** (what it owns, the decisions behind it, where it's heading), and point to it from the class JSDoc. These docs are a running record of where each system is going.
 - **Before changing one of those systems, read its design doc.** The class JSDoc of each system points to it. If your change alters the design, update the doc in the same change.
 - **Conflation has words of its own** (sample, run, cut, join, trim, piece, and more), in "Words" near the top of [`design/conflation-system.md`](design/conflation-system.md). Use them with those meanings in the conflation code, its tests and docs (`ConflationSystem`, `lib/end_join.ts`, the accept action, the debug layer), and settle a new word there before using it.
-- **Formulas, filters and vector tiles have theirs** (formula, expression, environment, part, range, stretch, fragment, assemble, merge, and more), in "Words" near the top of [`design/transform.md`](design/transform.md). Use them the same way.
+- **Formulas have theirs** (formula, expression, environment, kind, part, and more), in "Words" near the top of [`design/formula-system.md`](design/formula-system.md), and so do **filters and vector tiles** (range, stretch, fragment, assemble, merge, and more), in "Words" near the top of [`design/transform.md`](design/transform.md). Use them the same way.
 - **A `-log.md` beside a design doc is its record**, by date. Measurements, what was tried, and what was built when go there, and the design doc says only how things work now.
 
 ### Folder-specific instructions

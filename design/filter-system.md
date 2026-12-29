@@ -89,8 +89,8 @@ entity. What makes a record stale, and what clears it:
   entity that arrives in a `merge`.
 - **The hidden filters changed.** `_hiddenVersion` counts those changes, and a `hidden` answer is
   only used for the version it was worked out for. The matches stay.
-- **What the filters match by changed:** a filter's formula, or the schema's rulesets and lists
-  (`schemachange`). It starts a new cache.
+- **What the filters match by changed:** a filter's formula, the schema's formulas and lists
+  (`FormulaSystem`'s `formulachange`), or what counts as an area (`SchemaSystem.areaGeneration`). It starts a new cache.
 - **`resetAsync()`** starts a new cache.
 
 Vertices have no remembered answer: each asks its parent ways, whose answers are remembered. (What a
@@ -209,7 +209,7 @@ Questions to answer first:
 ## 7. Filters as formulas
 
 Every filter but "Everything Else" is a formula in CEL (`FilterFormula`), the language of the Transform and Match rules
-([`transform.md`](transform.md)). It reads `tags` and `geometry`, and gives `true` for a feature that belongs to the filter:
+([`formula-system.md`](formula-system.md)). It reads `tags` and `geometry`, and gives `true` for a feature that belongs to the filter:
 
 ```
 geometry != "vertex" && tags.highway in lists.path_highway_values
@@ -295,7 +295,7 @@ Of the 15.4 parts that Rapid's own formulas have for a feature in Seattle, 2.7 a
 
 - **The list** (`UiSectionFilters`) has for each an f(x) button that opens it and an X that deletes it, and links under them to add
   one and to restore the defaults. Deleting and restoring ask first (`UiAreYouSure`).
-- **The editor** (`UiFilterFormulaEditor`, see "The Formula Editor" in [`transform.md`](transform.md)) also has the filter's name and
+- **The editor** (`UiFilterFormulaEditor`, see "The Formula Editor" in [`formula-system.md`](formula-system.md)) also has the filter's name and
   description. Its Environment steps through the tagged features in the view, and starts on the selected one, or else the first that the filter
   matches. Test Result counts the features in view that match, hidden or not. It tests a feature's own tags, so it doesn't count a
   plain member that takes its relation's matches.

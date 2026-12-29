@@ -26,7 +26,7 @@ export interface MatchFormulaEditorOptions extends FormulaEditorOptions {
   sampleIndex: number;
   /** Returns a source feature's tags, after the data mapping */
   tagsOf: (feature: GeoJSONData) => Record<string, string>;
-  /** The environment that the rules' formulas are parsed in (see `ConflationSystem.environment`) */
+  /** The environment that the rules' formulas are parsed in (see `FormulaSystem.environment`) */
   environment: ExpressionEnvironment;
   /** Tests a formula on a source (its fields and tags) and a candidate's tags (see `ConflationSystem.testRule`), or `null` if it can't be tested here */
   test: ((formula: string, source: { fields: Record<string, unknown>, tags: Record<string, string> }, candidate: Record<string, string>) => ExpressionTest) | null;

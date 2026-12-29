@@ -20,6 +20,7 @@ describe('actionRapidAcceptFeature', () => {
 
   const context = new Rapid.MockContext();
   context.systems = {
+    formulas: new Rapid.FormulaSystem(context),
     rapid: new Rapid.RapidSystem(context)
   };
   context.services = {
@@ -137,6 +138,7 @@ describe('actionRapidAcceptFeature, joining what it adds', () => {
   context.systems = {
     conflation: new MockConflation(context),
     editor:   new Rapid.EditSystem(context),
+    formulas:   new Rapid.FormulaSystem(context),
     l10n:     new Rapid.LocalizationSystem(context),
     rapid:    new MockRapid(context),
     schema:   new Rapid.SchemaSystem(context),

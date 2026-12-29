@@ -4,26 +4,19 @@ How a dataset's features get their OSM tags: the Transform stage of the dataset 
 ([`dataset-flow.md`](dataset-flow.md), stage 4). A dataset's data mapping (`RapidDataDictionary`) does it, and
 the user sets it up in the Transform step of the Dataset Settings screen (`UiRapidDatasetTransform`).
 
-This doc is also about what the mapping is written in. **Formulas** in CEL are used by the Clean, Transform and Match
-steps, and by the filters. What's special to the others is in [`dataset-flow.md`](dataset-flow.md) (Clean),
-[`conflation-system.md`](conflation-system.md) (Match) and [`filter-system.md`](filter-system.md) (filters).
+A mapping is written in **formulas**, in CEL, as Clean's and Match's rules and the filters are. What a formula can read, and the editor
+they're all written in, are in [`formula-system.md`](formula-system.md).
 
 > **Status:** Built (Dec 2026). What real data needed, how CEL was chosen, what was built in which order and
 > what it measured are in [`transform-log.md`](transform-log.md).
 
 ## Words
 
-Use these words with these meanings, in code, comments, docs and on the screen. Conflation has more words of its own, in
-"Words" in [`conflation-system.md`](conflation-system.md).
+Use these words with these meanings, in code, comments, docs and on the screen. The words for formulas are in "Words" in
+[`formula-system.md`](formula-system.md), and conflation's in "Words" in [`conflation-system.md`](conflation-system.md).
 
 | Word | Meaning |
 |---|---|
-| **Formula** | The text in CEL that a user writes: a rule of the Clean, Transform or Match step, or a filter. (Not "condition", "rule definition" or `value`.) |
-| **Expression** | A formula that's been parsed, and can be evaluated (`Expression`) |
-| **Environment** | What a formula can read, and the functions it can call. Each kind of formula has one. |
-| **Part** (of a formula) | One of the tests in a formula that must all be true: its top-level `&&`s |
-| **Source field** | A property of a feature, as its data has it. (Not "attribute" or "column".) |
-| **Candidate** | A feature on the map that Match compares a source feature with. (Not "target", which for a mapping is the tags it gives.) |
 | **Range** (of a filter) | The levels, layers or dates to show (`FilterSystem`). A name that's only about levels and layers says "level". |
 | **Stretch** | Part of a line, from one point along it to another. Clean cuts a line into stretches where its values change. (Conflation's "cut" is something else.) |
 | **Piece** | What conflation makes of a line: a stretch that's offered by itself. (Not a tile's share of a feature.) |
@@ -68,47 +61,6 @@ The rows apply in order, and a later row overrides an earlier one:
 source's own category becomes tags through a lookup table. The mapping doesn't say the kind separately.
 
 Mappings saved by Rapid 3.0.0-pre.5 (`copy`, `constant` and `ignore` rows) are read as formulas (`RapidDataDictionary.fromJSON`).
-
-## What a formula reads
-
-Formulas are in [CEL](https://cel.dev) (`@marcbachmann/cel-js`). It can't loop, and it sees only what it's given, so a formula that
-someone else wrote is safe to run. (`matches()` is the exception, see "Not done yet".) An `Expression` is parsed once and
-evaluated for each feature.
-
-**Each kind of formula has an environment, not a class of its own** (`ExpressionEnvironment`). A `FormulaSystem` that owns them all
-is next, see [`formula-system.md`](formula-system.md).
-
-| Formula | Reads | Also has | Gives |
-|---|---|---|---|
-| Exclude rule (Clean) | `source` | | `true` for a feature to leave out |
-| Transform rule | `source` | | a map of tags |
-| Match rule | `source`, `tags`, `candidate` | `same()`, `sameKind()` | `true` if the two are the same thing |
-| Filter | `tags`, `geometry` | `pastFuture()` | `true` for a feature that belongs to it |
-
-- **`source`** is the feature's source fields, **`tags`** its tags after Transform, and **`candidate`** the tags of the feature on the map.
-  A name by itself is an error that says what to write (`Unknown name SURFACE: write source.SURFACE`).
-- **A key that can't be in a path goes in brackets**: `source["addr:street"]`, and CEL's reserved words, `source["in"]`.
-- **JSON text in a source field is read as JSON**, so `source.names.primary` works on Overture's data. Tags aren't.
-- **Values have the type that the source gave them.** A GeoJSON file's numbers are numbers. Every value from a vector tile is
-  text, so a formula that needs a number says so: `double(source.height)`.
-- **`lists`** has the schema's lists of values (`SchemaSystem.lists`): `candidate.highway in lists.path_highway_values`.
-- **`tables`** has the lookup tables, below. (Not in filters: tables turn source fields into tags.)
-- **Rapid adds `round()` and `lookup()`** to CEL's functions, besides the ones in the table above.
-
-**A yes or no question** is answered by `Expression.holds()` where features are checked, and by `test()` in the
-Formula Editor, which also says why a formula fails and which of its parts hold. Only `true` is a yes, and a formula that fails for a
-feature is a no. `MatchFormula` and `FilterFormula` check a formula's parts separately, to be fast.
-
-### Missing values
-
-- **A key the feature doesn't have is `null`**: `tags.tunnel == null`, `tags.foot != "no"`.
-- **`has(source.WIDTH)` is true only for a value that's there and isn't `null`.** In plain CEL it's true when the map has the key.
-  `Expression` changes cel-js's macro after parsing, and its tests fail if an upgrade changes the macro.
-- **`has()` takes a path only.** For a key in brackets, write `source["addr:street"] != null`. (`has()` with brackets parses, but fails for every feature.)
-- **A function can't take `null`**, so a field that some features don't have is guarded:
-  `{"width": has(source.Width) ? dyn(round(double(source.Width))) : null}`. (`dyn()` because both sides of `? :` must have the same type.)
-- **`exists()` and `size()` don't see the missing keys** that a formula names. `"x" in source` does, if the formula also names
-  `source.x`, so ask with `has(source.x)`.
 
 ## Lookup tables
 
@@ -184,22 +136,6 @@ connected to are marked.
 
 Tags are shown and typed as a JSON map, `"highway": "footway",`, since that's what a formula writes. The boxes also read lines
 typed as `key=value`.
-
-## The Formula Editor
-
-Every formula is written in the same editor, `AbstractUiFormulaEditor` (`modules/ui/formula/`), with a subclass for each kind:
-`UiExcludeFormulaEditor`, `UiTransformFormulaEditor`, `UiMatchFormulaEditor` and `UiFilterFormulaEditor`. A subclass says what the
-names are and what each holds, how a formula is read, and what it gives.
-
-- **Environment**, on the left, lists the names that the formula can use, as a browser's developer tools show objects. A click on one puts it in
-  the formula. It shows everything there is, so that someone curious can learn what's possible by trying it.
-- **The formula**, on the right, in colors (`Expression.tokens`: a clear textarea over a `<pre>` with the same text).
-- **Test Result**, under it: what the formula gives the feature shown, and how many of the features it holds for. It's tried on every loaded feature, a slice
-  of a tick at a time, since the first 1,000 can say 0 where the whole dataset has 86.
-- **Formula Help**, along the bottom (`UiFormulaHelp`): what this kind of formula can use, by topic. `data/formula_help.json5` says what's
-  listed, and for which steps. CEL's own functions are described in cel.dev's words, in 21 languages:
-  `bun run cel-docs` reads its reference into `data/cel/`. Run it again when cel-js is upgraded. The docs are CC BY 4.0, so
-  the panel credits them. What Rapid adds is described in `core.yaml`, and marked with a "*".
 
 ## When a mapping changes
 

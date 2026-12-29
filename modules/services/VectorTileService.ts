@@ -202,7 +202,7 @@ export class VectorTileService extends AbstractSystem {
     super(context);
     this.id = 'vectortile';
     this.canLeaveOut = true;
-    this.requiredDependencies = new Set<SystemID>(['network', 'spatial']);
+    this.requiredDependencies = new Set<SystemID>(['formulas', 'network', 'spatial']);
     this.optionalDependencies = new Set<SystemID>(['gfx', 'worker']);
 
     // Sources are identified by their URL template..
@@ -418,6 +418,7 @@ export class VectorTileService extends AbstractSystem {
   protected _getSourceAsync(template: string, datasetID?: DatasetID, options: VTSourceOptions = {}): Promise<VTSource> {
     if (!template) return Promise.reject(new Error('No template'));
 
+    const formulas = this.context.systems.formulas!;
     const network = this.context.systems.network!;
     const spatial = this.context.systems.spatial!;
     let source = this._sources.get(template);
@@ -443,7 +444,7 @@ export class VectorTileService extends AbstractSystem {
         keyPoints:         options.keyPoints ?? false,
         topZoom:           options.topZoom,
         leaveOut:          [...leaveOut],
-        leaveOutTables:    [...new Set<TableID>(leaveOut.flatMap(text => new Expression(text, Expression.environment({})).tables))],
+        leaveOutTables:    [...new Set<TableID>(leaveOut.flatMap(text => new Expression(text, formulas.environment('clean')).tables))],
         cutByStretch:      cutByStretch,
         template:          template,
         tiler:             (new Tiler().tileSize(512) as Tiler).margin(1) as Tiler,
@@ -710,9 +711,8 @@ export class VectorTileService extends AbstractSystem {
    */
   protected _loadTileAsync(source: VTSource, tile: Tile): Promise<void> | undefined {
     const context = this.context;
+    const formulas = context.systems.formulas!;
     const network = context.systems.network!;
-    const rapid = context.systems.rapid;     // optional
-    const schema = context.systems.schema;   // optional
 
     const tileID = tile.id;
     if (source.loaded.has(tileID)) return;
@@ -723,15 +723,7 @@ export class VectorTileService extends AbstractSystem {
     const [x, y, z] = tile.xyz;
     const prepare: VTPrepareOptions = { idField: source.idField, keyPoints: source.keyPoints, skipLayers: this._skipLayers(source), leaveOut: source.leaveOut };
     if (source.leaveOut.length) {
-      // What the conditions can read: the schema's lists, and the lookup tables they name
-      if (schema) prepare.lists = schema.lists;
-      if (rapid && source.leaveOutTables.length) {
-        prepare.tables = {};
-        for (const tableID of source.leaveOutTables) {
-          const table = rapid.tables.get(tableID);
-          if (table) prepare.tables[tableID] = table.toJSON().rows;
-        }
-      }
+      Object.assign(prepare, formulas.workerData(source.leaveOutTables));   // what the conditions can read
     }
 
     let request: Promise<VTPreparedFeature[]>;

@@ -242,8 +242,8 @@ export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormula
    */
   protected _formula(value: string): FilterFormula {
     const context = this.context;
-    const filters = context.systems.filters!;
-    return new FilterFormula(value, filters.environment);
+    const formulas = context.systems.formulas!;
+    return new FilterFormula(value, formulas.environment('filter'));
   }
 
 
@@ -254,8 +254,8 @@ export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormula
    */
   protected _parse(value: string): Expression {
     const context = this.context;
-    const filters = context.systems.filters!;
-    return new Expression(value, filters.environment);
+    const formulas = context.systems.formulas!;
+    return new Expression(value, formulas.environment('filter'));
   }
 
 

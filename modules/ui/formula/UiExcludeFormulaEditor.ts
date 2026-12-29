@@ -14,7 +14,7 @@ import type { GeoJSONData } from '../../data/GeoJSONData.ts';
 
 /** What the editor shows: the rule, and what to try it on */
 export interface ExcludeFormulaEditorOptions extends FormulaEditorOptions, Pick<SourceFieldsOptions, 'loaded' | 'loadState' | 'sampleIndex'> {
-  /** The environment that the rules are parsed in (see `RapidSystem.environment`) */
+  /** The environment that the rules are parsed in (see `FormulaSystem.environment`) */
   environment: ExpressionEnvironment;
   /** The features that the rule is tried on, one at a time (the first of those loaded) */
   features: GeoJSONData[];

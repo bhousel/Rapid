@@ -9,7 +9,7 @@ describe('FilterFormula', () => {
     maps: ['tags'],
     plainValues: ['geometry'],
     lists: { path_highway_values: ['footway', 'path'] },
-    pastFuture: tags => { seen.push(tags); return 'construction' in tags; }
+    functions: { 'pastFuture(map): bool': tags => { seen.push(tags); return 'construction' in tags; } }
   });
   const make = text => new Rapid.FilterFormula(text, environment);
   const matches = (text, tags, geometry = 'point') => make(text).matches({ tags: { ...tags }, geometry: geometry });

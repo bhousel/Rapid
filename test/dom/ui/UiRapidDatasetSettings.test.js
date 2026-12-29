@@ -5,6 +5,7 @@ describe('UiRapidDatasetSettings', () => {
   let $container;
 
   context.systems = {
+    formulas: new Rapid.FormulaSystem(context),
     l10n: new Rapid.LocalizationSystem(context)
   };
 
@@ -226,7 +227,7 @@ describe('UiRapidDatasetSettings', () => {
         context.systems.spatial = { getAllItems: () => [line({ highway: 'footway' }), line({ highway: 'path' })] };
         const results = [];
         context.systems.conflation = {
-          environment: Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], sameKind: () => true }),
+          environment: Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], functions: { 'sameKind(map, map): bool': () => true } }),
           testRule: (formula, source, candidate) => {
             results.push([formula, source, candidate]);
             return { value: source.tags.highway === candidate.tags.highway, error: null, parts: [{ text: 'a', holds: true }, { text: 'b', holds: false }] };
@@ -335,7 +336,7 @@ describe('UiRapidDatasetSettings', () => {
         previews = [];
         context.systems.spatial = { getAllItems: () => [line({ NAME: 'Vista Dr', KIND: 'road' }), line({ NAME: 'Elm St', KIND: 'road' })] };
         context.systems.conflation = {
-          environment: Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], sameKind: () => true }),
+          environment: Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], functions: { 'sameKind(map, map): bool': () => true } }),
           previewFeature: (datum, tags) => {
             previews.push(tags);
             return { status: 'unmatched', partial: true, candidates: [], samples: [], runs: [{ status: 'matched', range: [0, 0.25] }, { status: 'unmatched', range: [0.25, 1] }] };
@@ -1006,7 +1007,9 @@ describe('UiRapidDatasetSettings', () => {
     it('shows the schema\'s lists in Environment, which the rule can read as `lists`', () => {
       const ds = dataset();
       ds.dictionary.transforms = [];
-      context.systems.schema = { lists: { path_highway_values: ['path', 'footway'], minor_highway_values: ['service'] } };
+      const variables = { path_highway_values: ['path', 'footway'], minor_highway_values: ['service'] };
+      const schema = context.systems.schema = new Rapid.SchemaSystem(context);
+      schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: variables }] });
       try {
         withFeatures([{ highway: 'footway' }], () => {
           const Transform = rendered(ds);
@@ -1038,6 +1041,7 @@ describe('UiRapidDatasetSettings', () => {
         });
       } finally {
         delete context.systems.schema;
+        context.systems.formulas = new Rapid.FormulaSystem(context);   // (one without the lists)
       }
     });
 

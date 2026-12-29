@@ -3,6 +3,7 @@ describe('UiSectionLayerFilters', () => {
   let $container, filters, section;
 
   context.systems = {
+    formulas: new Rapid.FormulaSystem(context),
     l10n: new Rapid.LocalizationSystem(context)
   };
 

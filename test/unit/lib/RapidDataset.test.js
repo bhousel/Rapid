@@ -7,6 +7,7 @@ describe('RapidDataset', () => {
   const context = new Rapid.MockContext();
   context.systems = {
     assets:  new Rapid.AssetSystem(context),
+    formulas: new Rapid.FormulaSystem(context),
     network: new Rapid.NetworkSystem(context),
     rapid:   new Rapid.RapidSystem(context),
     spatial: new Rapid.SpatialSystem(context)

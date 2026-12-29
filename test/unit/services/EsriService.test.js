@@ -9,6 +9,7 @@ describe('EsriService', () => {
   // Setup context..
   const context = new Rapid.MockContext();
   context.systems = {
+    formulas: new Rapid.FormulaSystem(context),
     gfx:     new Rapid.MockGfxSystem(context),
     network: new Rapid.NetworkSystem(context),
     spatial: new Rapid.SpatialSystem(context)

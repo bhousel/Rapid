@@ -94,7 +94,7 @@ filters: {
 }
 ```
 
-`FilterSystem` reads them from `schema.getScope('osm').filters`. See [`design/filter-system.md`](../../design/filter-system.md).
+`FilterSystem` reads them from `schema.getScope('osm').filters`, and `FormulaSystem` says what they can read. See [`design/filter-system.md`](../../design/filter-system.md).
 
 ### Style Selectors (StyleSystem)
 
@@ -124,6 +124,7 @@ collected, sorted by specificity, and their referenced styles are deep-merged.
 | `DragAndDropSystem.ts` | Owns file drag-and-drop and routes dropped files to registered consumers |
 | `EditSystem.ts` | Manages edit history, undo/redo, and staging changes; owns the OSM spatial indexes, and searches them for any graph (`entitiesInBox`, `segmentsInBox`) |
 | `FilterSystem.ts` | Controls visibility filtering of map features |
+| `FormulaSystem.ts` | What formulas (CEL) can read: the environment of each kind, the schema's lists, and the functions Rapid adds (see [`design/formula-system.md`](../../design/formula-system.md)) |
 | `GraphicsSystem.ts` | Manages Pixi.js rendering pipeline |
 | `ImagerySystem.ts` | Manages background imagery layers |
 | `KeyboardSystem.ts` | Keyboard shortcuts, dispatched through enable/disable-able binding scopes |

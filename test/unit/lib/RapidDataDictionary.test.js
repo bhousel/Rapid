@@ -5,6 +5,7 @@ import * as Rapid from '../../../modules/headless.js';
 
 describe('RapidDataDictionary', () => {
   const context = new Rapid.MockContext();
+  context.systems.formulas = new Rapid.FormulaSystem(context);
 
   function dictionary(transforms) {
     const dict = new Rapid.RapidDataDictionary(context);
@@ -136,13 +137,16 @@ describe('RapidDataDictionary', () => {
   describe('lists', () => {
     it('reads the schema\'s lists, as `lists`, and parses its rows again when they change', () => {
       const ctx = new Rapid.MockContext();
-      ctx.systems.schema = { lists: { path_highway_values: ['path', 'footway'] } };
+      const schema = ctx.systems.schema = new Rapid.SchemaSystem(ctx);
+      ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
+      const setPaths = values => schema.merge({ assetID: `test_${values}`, scopes: [{ scope: 'osm', variables: { path_highway_values: values } }] });
+      setPaths(['path', 'footway']);
       const dict = new Rapid.RapidDataDictionary(ctx);
       dict.transforms = [{ order: 0, formula: 'source.highway in lists.path_highway_values ? {"foot": "designated"} : {}' }];
       assert.deepEqual(dict.applyTransforms({ highway: 'footway' }), { foot: 'designated' });
       assert.deepEqual(dict.applyTransforms({ highway: 'service' }), {});
 
-      ctx.systems.schema = { lists: { path_highway_values: ['service'] } };
+      setPaths(['service']);
       assert.deepEqual(dict.applyTransforms({ highway: 'service' }), { foot: 'designated' });
     });
   });
@@ -164,6 +168,7 @@ describe('RapidDataDictionary', () => {
 
     it('finds the table in RapidSystem\'s tables', () => {
       const ctx = new Rapid.MockContext();
+      ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
       ctx.systems.rapid = { get tableRows() { return new Map([...this.tables].map(([id, table]) => [id, table.rows])); }, tables: new Map([['road_types', roadTypes]]) };
       const dict = new Rapid.RapidDataDictionary(ctx);
       dict.transforms = [{ order: 0, formula: '{"footway": lookup(tables.road_types, source.road_type)["footway"]}' }];

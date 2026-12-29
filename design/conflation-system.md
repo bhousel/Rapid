@@ -269,7 +269,7 @@ gives, and more.) Keeping the rule in these terms, rather than OSM's, leaves roo
 dataset against another later.
 
 **A rule has one formula, about both features** (Dec 11 2026), in CEL, as the
-data mapping's rows are (see [`transform.md`](transform.md)). `tags` is the source's tags (after its data
+data mapping's rows are (see [`formula-system.md`](formula-system.md)). `tags` is the source's tags (after its data
 mapping), `source` its source fields (before it), and `candidate` the candidate's tags; it gives `true` or
 `false`:
 
