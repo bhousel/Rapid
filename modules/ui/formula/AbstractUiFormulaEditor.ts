@@ -1,13 +1,13 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
-import { Expression } from '../lib/Expression.ts';
+import { Expression } from '../../lib/Expression.ts';
 import { UiFormulaHelp } from './UiFormulaHelp.ts';
-import { uiHighlight, uiHighlightScroll } from './highlight.ts';
-import { uiIcon } from './icon.ts';
-import { UiModal } from './UiModal.ts';
+import { uiHighlight, uiHighlightScroll } from '../highlight.ts';
+import { uiIcon } from '../icon.ts';
+import { UiModal } from '../UiModal.ts';
 import { uiRenderNames } from './formula_names.ts';
-import { utilNoAuto } from '../util/index.ts';
+import { utilNoAuto } from '../../util/index.ts';
 
-import type { Context } from '../Context.ts';
+import type { Context } from '../../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { FormulaName } from './formula_names.ts';
 import type { FormulaStep } from './UiFormulaHelp.ts';
@@ -47,7 +47,7 @@ export interface FormulaTestResult {
 
 /**
  * Tries a formula on each of the features it's tested on, one at a time, for the count at the bottom
- * of Test Result (see `UiFormulaEditor._count`).
+ * of Test Result (see `AbstractUiFormulaEditor._count`).
  */
 export interface FormulaCounter {
   /**
@@ -95,22 +95,21 @@ interface GroupRow {
 
 
 /**
- * `UiFormulaEditor` is where a formula is written: on top of the Dataset Settings screen, a
- * rule of the Transform step, a condition of the Clean step, or a rule of the Match step; or, from
- * the Filters pane, a map filter. It has two
- * parts, one over the other. In the top part, left to right, as the data goes: what the formula is
- * tested on (Environment: each name it can use, which opens to show what it holds), then the
- * formula, and what it gives them. In the bottom part, Formula Help: what a formula can use (see
- * `UiFormulaHelp`).
+ * `AbstractUiFormulaEditor` is the base class of the Formula Editor, where a formula is written: on
+ * top of the Dataset Settings screen, an exclude rule of the Clean step, a rule of the Transform
+ * step, or a rule of the Match step; or, from the Filters pane, a map filter. It has two parts, one
+ * over the other. In the top part, left to right, as the data goes: what the formula is tested on
+ * (Environment: each name it can use, which opens to show what it holds), then the formula, and what
+ * it gives them. In the bottom part, Formula Help: what a formula can use (see `UiFormulaHelp`).
  *
  * Its subclasses say what the names are, how a formula is read, and what it gives them (see
- * `UiRapidTransformRuleEditor`, `UiRapidMatchRuleEditor` and `UiFilterEditor`): everything
- * else is the same in each.
+ * `UiExcludeFormulaEditor`, `UiTransformFormulaEditor`, `UiMatchFormulaEditor` and
+ * `UiFilterFormulaEditor`): everything else is the same in each.
  *
  * Events available:
  * - `save`:  Fires when the user presses OK, with the formula
  */
-export abstract class UiFormulaEditor<O extends FormulaEditorOptions = FormulaEditorOptions> extends EventEmitter {
+export abstract class AbstractUiFormulaEditor<O extends FormulaEditorOptions = FormulaEditorOptions> extends EventEmitter {
   public context: Context;
   public Modal: UiModal | null;
   /** What a formula can use, under the formula */
@@ -916,6 +915,16 @@ export abstract class UiFormulaEditor<O extends FormulaEditorOptions = FormulaEd
     if (!typed) {
       textarea.dispatchEvent(new Event('input'));   // (`insertText` sends its own)
     }
+  }
+
+
+  /**
+   * @return The formula as it's written, parsed, or `null` while it's empty or can't be read
+   */
+  protected _expression(): Expression | null {
+    const value = this._value.trim();
+    const expr = value ? this._parse(value) : null;
+    return expr?.error ? null : expr;
   }
 
 

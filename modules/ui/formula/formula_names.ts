@@ -1,7 +1,7 @@
 import { select } from 'd3-selection';
-import { uiIcon } from './icon.ts';
+import { uiIcon } from '../icon.ts';
 
-import type { Context } from '../Context.ts';
+import type { Context } from '../../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 
 

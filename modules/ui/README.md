@@ -86,10 +86,6 @@ The root components (sidebar, toolbar, footer, over-map container, etc.) are cre
 | `UiKeepRightEditor.ts` | KeepRight issue editor |
 | `UiOsmoseEditor.ts` | Osmose issue editor |
 | `UiMapRouletteEditor.ts` | MapRoulette task editor (`UiMapRouletteMenu.ts` is its right-click menu) |
-| `UiFormulaEditor.ts` | Base class for the Formula Editor: a modal where a formula is written and tested. The editors of rules and filters extend it |
-| `UiFormulaHelp.ts` | Formula Help, at the bottom of the Formula Editor: what a formula can use, and what the chosen one does |
-| `formula_names.ts` | `uiRenderNames()`: the names that a formula can use, each opening to show what it holds |
-| `UiFilterEditor.ts` | Where a filter of the user's own is written, and tested on the features in the view (opened from the Filters pane) |
 | `UiRapidInspector.ts` | Rapid feature inspector (accept / ignore) |
 | `UiDetectionInspector.ts` | Mapillary detection inspector |
 | `UiSelectionInspector.ts` | List of what's selected, when several features aren't all OSM entities |
@@ -112,11 +108,9 @@ The data, note, QA and detection editors are composed from smaller `…Header`, 
 | `UiRapidDatasetSource.ts` | Source step: where a dataset comes from, its name, thumbnail and color |
 | `UiRapidDatasetClean.ts` | Clean step: which features are left out, how shapes are cleaned up, and whether lines are split |
 | `UiRapidDatasetTransform.ts` | Transform step: how a dataset's attributes become OSM tags (its data dictionary) |
-| `UiRapidSourceFields.ts` | The tree of a dataset's source fields, with one feature's values: in the Transform step and in its rule editor |
-| `UiRapidTransformRuleEditor.ts` | Where one rule of the Transform step is written: its f(x), the source fields it can read, and what it gives |
+| `UiRapidSourceFields.ts` | The tree of a dataset's source fields, with one feature's values: in the Transform and Match steps, in the formula editors, and in the Rapid inspector |
 | `UiRapidLookupTableEditor.ts` | Where a lookup table's values and their tags are changed; keeps the changes to tables until they're saved |
 | `UiRapidDatasetMatch.ts` | Match step: the switch for matching against OSM, one of the features, the rules for "the same thing", and what they make of it |
-| `UiRapidMatchRuleEditor.ts` | Where the condition of one rule of the Match step is written, and tested on a feature of the dataset's and one on the map |
 | `UiRapidDatasetFilter.ts` | Filter step: which features are shown |
 | `UiRapidDatasetAccept.ts` | Accept step: whether a new line connects at its ends, and where it crosses another |
 | `UiRapidRulesTable.ts` | A table of rules with a source and a target geometry, and a condition behind an f(x) button, for the Match step |
@@ -131,6 +125,7 @@ The data, note, QA and detection editors are composed from smaller `…Header`, 
 | `cards/` | Info cards (background, debugging, history, location, measurement, rendering), extending `AbstractUiCard` |
 | `controls/` | Map control buttons (bearing, zoom, zoom to selection, geolocate) |
 | `fields/` | Form field types (text, combo, address, etc.), extending `AbstractUiField`. `createUiField()` picks the class from the preset field's `type` |
+| `formula/` | The Formula Editor, a modal where a formula is written and tested. An editor for each kind of formula (exclude, transform and match rules, and map filters) extends `AbstractUiFormulaEditor`. `UiFormulaHelp` is the help under the formula, and `formula_names.ts` shows the names a formula can use, each opening to show what it holds |
 | `intro/` | Tutorial walkthrough: `UiIntro` orchestrator, `UiCurtain`, and chapters extending `AbstractIntroChapter` |
 | `panes/` | Map panes (Background, Layers, Filters, Issues, Preferences, Help), extending `UiPane` |
 | `sections/` | Sections of the inspector, panes and upload screen, extending `AbstractUiSection` |

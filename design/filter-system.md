@@ -330,8 +330,8 @@ What that last one costs:
 - **The list in the Filters pane** (`UiSectionFilters`) has for each an f(x) button that opens it and an X that
   deletes it, and links under them to add one and to restore the defaults. Deleting and restoring ask first
   (`UiAreYouSure`). A new filter is on, so nothing changes on the map until it's turned off.
-- **They're written in the Formula Editor** (`UiFilterEditor`, a subclass of
-  `UiFormulaEditor`), which has the filter's name and description too, and a button to delete it, which
+- **They're written in the Formula Editor** (`UiFilterFormulaEditor`, a subclass of
+  `AbstractUiFormulaEditor`), which has the filter's name and description too, and a button to delete it, which
   asks first. The description is its tooltip in the
   list (or the formula, with none). OK needs a name, and a formula that can be parsed.
 - **Environment shows the `tags` and `geometry` of a feature in the view,** and its buttons step through
@@ -604,7 +604,7 @@ The results are the same as without the gate, for every feature measured.
    a custom filter that's off; forgetting the matches when a formula or the schema changes; counts for
    them in `getStats()`; and the store they're kept in.
 3. **The UI** (done Dec 27, "Built so far"): the custom filters in the list of filters, each with an f(x) that opens the
-   Formula Editor (a third subclass of `UiFormulaEditor`: `tags` and `geometry` of a feature
+   Formula Editor (a third subclass of `AbstractUiFormulaEditor`: `tags` and `geometry` of a feature
    in the view, stepping through them as Match steps through samples). The editor already counts
    the features a formula hits, and those it fails for (`FormulaCounter`).
 4. **The 16** (done Dec 27, "The 16"): moved into data as formulas, and then made editable like the user's own

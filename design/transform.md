@@ -114,7 +114,7 @@ left to right as the data goes:
   inside the card, Dec 21), then each rule's order, the fields it reads, an f(x) button, and the
   tags it gives ("Generated Tags"). The lookup tables' rows share the rules' row style
   (`transform-row`). The f(x)
-  opens in the Formula Editor (`UiRapidTransformRuleEditor`), on top of the screen: the same
+  opens in the Formula Editor (`UiTransformFormulaEditor`), on top of the screen: the same
   tree of source fields on the left, without its counts (a click puts one in the rule, and the
   ones it reads are marked; its buttons step through the features with the screen's), and on the
   right the rule, and the tags it gives the feature shown. (Until Dec 14 the editor also had a
@@ -122,10 +122,10 @@ left to right as the data goes:
   those values now, and they can't be. It also said how many of the loaded features the rule gives
   a tag to, which the screen under it says.)
 
-  Every formula is written in the same editor, `UiFormulaEditor`: the Transform step's rules
-  and the Clean step's conditions (`UiRapidTransformRuleEditor`), and the Match step's rules
-  (`UiRapidMatchRuleEditor`). So is a filter of the user's own, from the Filters pane
-  (`UiFilterEditor`, Dec 27, `design/filter-system.md` section 7). It has the heading, an f(x) like the rules' buttons with "Formula
+  Every formula is written in the same editor, `AbstractUiFormulaEditor`: the Transform step's rules
+  (`UiTransformFormulaEditor`), the Clean step's exclude rules (`UiExcludeFormulaEditor`), and the
+  Match step's rules (`UiMatchFormulaEditor`), all in `modules/ui/formula/`. So is a filter of the user's own, from the Filters pane
+  (`UiFilterFormulaEditor`, Dec 27, `design/filter-system.md` section 7). It has the heading, an f(x) like the rules' buttons with "Formula
   Editor" and which formula it is, then two parts, one over the other (since Dec 15): on top, 60%
   of the room, Environment on the left, and on the right the formula and what it gives (Environment
   and Test Result are each in a card); under them, 40%, Formula Help, in blue, since it isn't
@@ -342,9 +342,9 @@ in [`dataset-flow.md`](dataset-flow.md).
   worker leaves the features out as it prepares each tile, and a changed condition starts the source
   over. Their numbers (merging, sizes) stay locked, since tiles cut the shapes up.
 - Each row shows how many of the features loaded now it would leave out.
-- The rows are a table like the Transform step's rules: each condition is written in the same rule
-  editor, opened from its f(x), with the source fields beside it and a test that says whether the
-  feature shown is left out (`UiRapidTransformRuleEditor` with no dictionary).
+- The rows are a table like the Transform step's rules: each condition is written in the Formula
+  Editor, opened from its f(x), with the source fields beside it and a test that says whether the
+  feature shown is left out (`UiExcludeFormulaEditor`).
 - **Called "Exclude Rules" on the screen** (Dec 18): see "The screen" under "Clean" in
   [`dataset-flow.md`](dataset-flow.md). The test says whether each of its parts holds, as the
   Match step's editor does.

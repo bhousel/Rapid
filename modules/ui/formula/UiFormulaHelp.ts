@@ -1,11 +1,11 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
-import { Expression } from '../lib/Expression.ts';
+import { Expression } from '../../lib/Expression.ts';
 import { marked } from 'marked';
 import { select, selection } from 'd3-selection';
-import { uiHighlight } from './highlight.ts';
-import { utilSanitizeHTML } from '../util/sanitize.ts';
+import { uiHighlight } from '../highlight.ts';
+import { utilSanitizeHTML } from '../../util/sanitize.ts';
 
-import type { Context } from '../Context.ts';
+import type { Context } from '../../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 
 
@@ -102,7 +102,7 @@ function labelHTML(d: ShownItem): string {
 
 
 /**
- * `UiFormulaHelp` is the Formula Help panel of the Formula Editor (see `UiFormulaEditor`):
+ * `UiFormulaHelp` is the Formula Help panel of the Formula Editor (see `AbstractUiFormulaEditor`):
  * a list of topics, what a formula can use, grouped, and what the chosen one does. It starts on the
  * first that the step lists, its formula. CEL's functions are
  * described as cel.dev describes them (gathered by `bun run cel-docs`), in the user's language if

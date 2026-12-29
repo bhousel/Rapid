@@ -175,10 +175,10 @@ describe('UiFormulaHelp', () => {
       const $modalWrap = d3.select('body').append('div').attr('class', 'modal-wrap');
       context.$container = $modalWrap;
       try {
-        const editor = new Rapid.UiRapidTransformRuleEditor(context);
+        const editor = new Rapid.UiExcludeFormulaEditor(context);
         editor.show({
           subtitle: 'Rule 1', value: '{"name": source.name}', isLocked: false, lockedNote: null,
-          dict: null, features: [], loaded: 0, loadState: null, sampleIndex: 0
+          features: [], loaded: 0, loadState: null, sampleIndex: 0
         });
         await delay();
 
@@ -209,8 +209,8 @@ describe('UiFormulaHelp', () => {
       context.$container = $modalWrap;
       context.systems.settings = { get: (k) => saved.get(k), set: (k, v) => saved.set(k, v) };
       try {
-        const editor = new Rapid.UiRapidTransformRuleEditor(context);
-        const options = { subtitle: 'Rule 1', value: '', isLocked: false, lockedNote: null, dict: null, features: [], loaded: 0, loadState: null, sampleIndex: 0 };
+        const editor = new Rapid.UiExcludeFormulaEditor(context);
+        const options = { subtitle: 'Rule 1', value: '', isLocked: false, lockedNote: null, features: [], loaded: 0, loadState: null, sampleIndex: 0 };
         editor.show(options);
         await delay();
 
@@ -228,7 +228,7 @@ describe('UiFormulaHelp', () => {
         assert.strictEqual(saved.get('ui.formulaEditor.split'), '0.800', 'at most 80%');
         editor.close();
 
-        const other = new Rapid.UiRapidTransformRuleEditor(context);
+        const other = new Rapid.UiExcludeFormulaEditor(context);
         other.show(options);
         await delay();
         const $other = other.Modal.$content;

@@ -1,17 +1,17 @@
-import { Expression } from '../lib/Expression.ts';
-import { FilterFormula } from '../lib/FilterFormula.ts';
-import { UiFormulaEditor } from './UiFormulaEditor.ts';
-import { uiIcon } from './icon.ts';
-import { uiRenderSampleNav } from './UiRapidSourceFields.ts';
+import { AbstractUiFormulaEditor } from './AbstractUiFormulaEditor.ts';
+import { Expression } from '../../lib/Expression.ts';
+import { FilterFormula } from '../../lib/FilterFormula.ts';
+import { uiIcon } from '../icon.ts';
+import { uiRenderSampleNav } from '../UiRapidSourceFields.ts';
 import { uiRenderTags } from './formula_names.ts';
-import { utilNoAuto } from '../util/index.ts';
+import { utilNoAuto } from '../../util/index.ts';
 
-import type { Context } from '../Context.ts';
+import type { Context } from '../../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
-import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './UiFormulaEditor.ts';
+import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './AbstractUiFormulaEditor.ts';
 import type { FormulaName, FormulaTagRow } from './formula_names.ts';
 import type { FormulaStep } from './UiFormulaHelp.ts';
-import type { OsmTags } from '../data/types.ts';
+import type { OsmTags } from '../../data/types.ts';
 
 
 /** A feature to test a filter on: what its formula reads */
@@ -22,7 +22,7 @@ export interface FilterTestFeature {
 }
 
 /** What the editor shows: the filter, and what to test it on */
-export interface FilterEditorOptions extends FormulaEditorOptions {
+export interface FilterFormulaEditorOptions extends FormulaEditorOptions {
   /** The filter, or `null` for a new one */
   filterID: FilterID | null;
   /** What the user calls it */
@@ -37,7 +37,7 @@ export interface FilterEditorOptions extends FormulaEditorOptions {
 
 
 /**
- * `UiFilterEditor` is the formula editor (see `UiFormulaEditor`) of a map filter, one that
+ * `UiFilterFormulaEditor` is the formula editor (see `AbstractUiFormulaEditor`) of a map filter, one that
  * comes with Rapid or the user's own (see `FilterSystem` and `design/filter-system.md` section 7). On the left, in Environment, are
  * the `tags` and `geometry` of a feature in the view (a click puts one in the formula); on the
  * right, the filter's name and description, its formula, and whether the feature belongs to the
@@ -47,7 +47,7 @@ export interface FilterEditorOptions extends FormulaEditorOptions {
  * - `save`:    Fires when the user presses OK, with the filter's `id` (none if it's new), `name`, `description` and `formula`
  * - `delete`:  Fires when the user presses Delete, with the filter's ID. (The editor stays open: `UiSectionFilters` asks first)
  */
-export class UiFilterEditor extends UiFormulaEditor<FilterEditorOptions> {
+export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormulaEditorOptions> {
   /** The filter that's edited, or `null` for a new one */
   protected _filterID: FilterID | null;
   /** The filter's name, as it's typed */
@@ -308,16 +308,6 @@ export class UiFilterEditor extends UiFormulaEditor<FilterEditorOptions> {
         }
       }
     };
-  }
-
-
-  /**
-   * @return The formula as it's written, parsed, or `null` while it's empty or can't be read
-   */
-  protected _expression(): Expression | null {
-    const value = this._value.trim();
-    const expr = value ? this._parse(value) : null;
-    return expr?.error ? null : expr;
   }
 
 

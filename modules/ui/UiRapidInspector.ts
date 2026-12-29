@@ -4,12 +4,12 @@ import { GeoJSONData, OsmEntity } from '../data/index.ts';
 import { uiIcon } from './icon.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 //import { uiRapidFirstEditDialog } from './rapid_first_edit_dialog.ts';
-import { uiRenderNames, uiRenderTags } from './formula_names.ts';
+import { uiRenderNames, uiRenderTags } from './formula/formula_names.ts';
 import { UiTooltip } from './UiTooltip.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
-import type { FormulaName } from './formula_names.ts';
+import type { FormulaName } from './formula/formula_names.ts';
 import type { KeyBindingScope } from '../core/KeyboardSystem.ts';
 import type { RapidAcceptEditProps, RapidIgnoreEditProps } from '../core/RapidSystem.ts';
 

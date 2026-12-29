@@ -2,12 +2,12 @@ import { matchRulesFor } from '../core/ConflationSystem.ts';
 import { Expression, NO_LISTS, NO_TABLES } from '../lib/Expression.ts';
 import { MatchFormula } from '../lib/MatchFormula.ts';
 import { select } from 'd3-selection';
+import { UiMatchFormulaEditor } from './formula/UiMatchFormulaEditor.ts';
 import { UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
-import { UiRapidMatchRuleEditor } from './UiRapidMatchRuleEditor.ts';
 import { UiRapidRulesTable } from './UiRapidRulesTable.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
-import { uiRenderNames, uiRenderTags } from './formula_names.ts';
-import { uiRenderRulePart } from './UiFormulaEditor.ts';
+import { uiRenderNames, uiRenderTags } from './formula/formula_names.ts';
+import { uiRenderRulePart } from './formula/AbstractUiFormulaEditor.ts';
 import { utilNoAuto } from '../util/index.ts';
 
 import type { ConflationGeometry, ConflationResult, ConflationRule } from '../core/ConflationSystem.ts';
@@ -15,7 +15,7 @@ import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
 import type { ExpressionEnvironment } from '../lib/Expression.ts';
-import type { FormulaName, FormulaTagRow } from './formula_names.ts';
+import type { FormulaName, FormulaTagRow } from './formula/formula_names.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { MatchSourceTest } from '../lib/MatchFormula.ts';
 import type { RapidDataDictionary } from '../lib/RapidDataDictionary.ts';
@@ -85,7 +85,7 @@ const GEOJSON_TYPES: Record<ConflationGeometry, string> = { point: 'Point', line
  * matching on (`RapidDataset.conflated`), and the table of rules that say when a feature of the
  * dataset is the same thing as a feature on the map (`ConflationSettings.rules`). Each rule's
  * condition on the two features' tags is behind an f(x) button, and written in an editor of its
- * own (`UiRapidMatchRuleEditor`).
+ * own (`UiMatchFormulaEditor`).
  * Every dataset's can be changed, including a dataset from a service.
  *
  * It has three columns, left to right as the data goes, like the Transform step: one of the loaded
@@ -96,7 +96,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
   // Child components
   public RulesTable: UiRapidRulesTable<MatchRow>;
-  public RuleEditor: UiRapidMatchRuleEditor;
+  public RuleEditor: UiMatchFormulaEditor;
   public SourceFields: UiRapidSourceFields;
   /**
    * The data dictionary, as the Transform step has it now (`null` for none). The screen sets this
@@ -154,7 +154,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       defaultRows: () => (this.dataset?.defaultConflation?.rules ?? []).map(rule => this._rowFromRule(rule))
     });
 
-    this.RuleEditor = new UiRapidMatchRuleEditor(context);
+    this.RuleEditor = new UiMatchFormulaEditor(context);
     this._ruleUUID = null;
     this.SourceFields = new UiRapidSourceFields(context);
 

@@ -7,7 +7,7 @@ import { uiIcon } from './icon.ts';
 import { rapidManagerName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidLookupTableEditor } from './UiRapidLookupTableEditor.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
-import { UiRapidTransformRuleEditor } from './UiRapidTransformRuleEditor.ts';
+import { UiTransformFormulaEditor } from './formula/UiTransformFormulaEditor.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
@@ -82,7 +82,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
   /** The tree of the loaded features' fields, in Source Fields */
   public SourceFields: UiRapidSourceFields;
   /** The editor of a rule's f(x), and the rule it's open for (`null` for a new rule) */
-  public RuleEditor: UiRapidTransformRuleEditor;
+  public RuleEditor: UiTransformFormulaEditor;
   protected _ruleUUID: string | null;
   /** The editor of a lookup table, which also keeps the changes to the tables until they're saved */
   public TableEditor: UiRapidLookupTableEditor;
@@ -98,7 +98,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this._sampleIndex = 0;
 
     this.SourceFields = new UiRapidSourceFields(context);
-    this.RuleEditor = new UiRapidTransformRuleEditor(context);
+    this.RuleEditor = new UiTransformFormulaEditor(context);
     this._ruleUUID = null;
     this.TableEditor = new UiRapidLookupTableEditor(context);
     this._dict.tableOverrides = this.TableEditor.tables;   // (the rules give the tags of the tables as they're changed)

@@ -1429,7 +1429,7 @@ matching, and the steps have a verb each. What this system's settings are, and w
   (`ds.conflated`), and the table of rules, one row per rule: source → candidate geometry, an f(x)
   button for its condition, and the "same" distance, angle and overlap. "Add Rule" and "Restore
   Defaults" below it. The f(x) opens the condition in an editor of its own
-  (`UiRapidMatchRuleEditor`, since Dec 11 2026, the Formula Editor like the Transform step's): it's tested on a feature
+  (`UiMatchFormulaEditor`, since Dec 11 2026, the Formula Editor like the Transform step's): it's tested on a feature
   of the dataset's (its fields, `source`, and its tags after the data mapping, `tags`, with buttons
   to step through them) and a candidate's tags that the user types (`candidate`). Both can be typed over (the candidate's tags stay as the
   buttons step through the features, and for the next rule). Until Dec 15 2026 the candidate was the

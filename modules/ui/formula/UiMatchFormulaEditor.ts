@@ -1,23 +1,23 @@
-import { Expression } from '../lib/Expression.ts';
-import { MatchFormula } from '../lib/MatchFormula.ts';
-import { tagsTokens, tagsToText, textToTags } from './UiRapidLookupTableEditor.ts';
-import { UiFormulaEditor } from './UiFormulaEditor.ts';
-import { uiHighlight, uiHighlightScroll } from './highlight.ts';
-import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
-import { utilNoAuto } from '../util/index.ts';
+import { AbstractUiFormulaEditor } from './AbstractUiFormulaEditor.ts';
+import { Expression } from '../../lib/Expression.ts';
+import { MatchFormula } from '../../lib/MatchFormula.ts';
+import { tagsTokens, tagsToText, textToTags } from '../UiRapidLookupTableEditor.ts';
+import { uiHighlight, uiHighlightScroll } from '../highlight.ts';
+import { UiRapidSourceFields } from '../UiRapidSourceFields.ts';
+import { utilNoAuto } from '../../util/index.ts';
 
-import type { Context } from '../Context.ts';
+import type { Context } from '../../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
-import type { ExpressionEnvironment, ExpressionTest } from '../lib/Expression.ts';
-import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
-import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './UiFormulaEditor.ts';
+import type { ExpressionEnvironment, ExpressionTest } from '../../lib/Expression.ts';
+import type { FieldNode, FormulaSourceOptions } from '../UiRapidSourceFields.ts';
+import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './AbstractUiFormulaEditor.ts';
 import type { FormulaName } from './formula_names.ts';
 import type { FormulaStep } from './UiFormulaHelp.ts';
-import type { GeoJSONData } from '../data/GeoJSONData.ts';
+import type { GeoJSONData } from '../../data/GeoJSONData.ts';
 
 
 /** What the editor shows: the rule, and what to test it on */
-export interface MatchRuleEditorOptions extends FormulaEditorOptions {
+export interface MatchFormulaEditorOptions extends FormulaEditorOptions {
   /** The source features to test the rule on, one at a time: the dataset's first loaded features of the rule's geometry */
   features: GeoJSONData[];
   /** Every loaded feature of the rule's geometry: the count at the bottom of Test Result tries the rule on them all */
@@ -39,10 +39,10 @@ export interface MatchRuleEditorOptions extends FormulaEditorOptions {
 
 
 /**
- * `UiRapidMatchRuleEditor` is the formula editor (see `UiFormulaEditor`) of a rule of the
+ * `UiMatchFormulaEditor` is the formula editor (see `AbstractUiFormulaEditor`) of a rule of the
  * Match step: whether, by their tags, a feature of the dataset (the source) and a feature on the
- * map (the candidate) can be the same thing (see `ConflationRule.formula`). On the left, in Source
- * Data, is what it's tested on: `source`, the fields of a feature of the dataset; `tags`, its tags
+ * map (the candidate) can be the same thing (see `ConflationRule.formula`). On the left, in
+ * Environment, is what it's tested on: `source`, the fields of a feature of the dataset; `tags`, its tags
  * after its data mapping; and `candidate`, the candidate's tags, as the user types them (both sets
  * of tags can be changed). On the right, the condition, and whether it holds for them, part by
  * part. See `UiRapidDatasetMatch`.
@@ -50,7 +50,7 @@ export interface MatchRuleEditorOptions extends FormulaEditorOptions {
  * Events available:
  * - `save`:  Fires when the user presses OK, with the condition
  */
-export class UiRapidMatchRuleEditor extends UiFormulaEditor<MatchRuleEditorOptions> {
+export class UiMatchFormulaEditor extends AbstractUiFormulaEditor<MatchFormulaEditorOptions> {
   /** The tree of the source features' fields, `source` */
   public SourceFields: UiRapidSourceFields;
 
@@ -60,7 +60,7 @@ export class UiRapidMatchRuleEditor extends UiFormulaEditor<MatchRuleEditorOptio
   protected _sourceText: string | null;
   /** The candidate's tags, as they're typed: they stay as the editor opens for another rule */
   protected _candidateText: string;
-  /** The source features with their tags (see `MatchRuleEditorOptions.tagsOf`), made when they're first counted */
+  /** The source features with their tags (see `MatchFormulaEditorOptions.tagsOf`), made when they're first counted */
   protected _sources: Array<{ fields: Record<string, unknown>, tags: Record<string, string> }> | null;
 
 
@@ -117,16 +117,7 @@ export class UiRapidMatchRuleEditor extends UiFormulaEditor<MatchRuleEditorOptio
     const context = this.context;
     const l10n = context.systems.l10n!;
 
-    return [{
-      name: 'source',
-      render: ($parent: D3Selection) => {
-        const $fields: D3Selection = $parent.selectAll('.rule-fields')
-          .data([0])
-          .join('div')
-          .attr('class', 'rule-fields');
-        this.SourceFields.renderTree($fields, this._sourceOptions());
-      }
-    }, {
+    return [this.SourceFields.formulaName(this._sourceOptions()), {
       name: 'tags',
       render: ($parent: D3Selection) => this._renderTagsBox($parent, 'source')
     }, {
@@ -142,17 +133,13 @@ export class UiRapidMatchRuleEditor extends UiFormulaEditor<MatchRuleEditorOptio
    * feature the rule is tested on.
    * @return The options for `UiRapidSourceFields`
    */
-  protected _sourceOptions(): SourceFieldsOptions {
+  protected _sourceOptions(): FormulaSourceOptions {
     const options = this._options!;
     return {
       features: options.features,
       loaded: options.features.length,
       loadState: null,
       sampleIndex: this._sampleIndex,
-      readBy: null,
-      readAll: [],
-      showCounts: false,
-      canInsert: true,
       isLocked: options.isLocked
     };
   }

@@ -199,7 +199,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   // ..and exclude the steps: an exclude rule in CEL, written in the formula editor, which says how
   // many of the loaded features it would
   await panel.getByRole('link', { name: 'Add a new exclude rule' }).click();
-  const conditionEditor = page.locator('.modal-transform-rule');
+  const conditionEditor = page.locator('.modal-exclude-rule');
   await conditionEditor.locator('.rule-expression').fill('source.highway == "steps"');
   await conditionEditor.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(conditionEditor).toHaveCount(0);

@@ -1,6 +1,6 @@
 import { AbstractUiSection } from './AbstractUiSection.ts';
 import { UiAreYouSure } from '../UiAreYouSure.ts';
-import { UiFilterEditor } from '../UiFilterEditor.ts';
+import { UiFilterFormulaEditor } from '../formula/UiFilterFormulaEditor.ts';
 import { uiIcon } from '../icon.ts';
 import { UiTooltip } from '../UiTooltip.ts';
 import { utilEscapeHTML } from '../../util/index.ts';
@@ -8,7 +8,7 @@ import { utilEscapeHTML } from '../../util/index.ts';
 import type { Context } from '../../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { FilterProps } from '../../core/FilterSystem.ts';
-import type { FilterTestFeature } from '../UiFilterEditor.ts';
+import type { FilterTestFeature } from '../formula/UiFilterFormulaEditor.ts';
 
 
 /**
@@ -19,7 +19,7 @@ import type { FilterTestFeature } from '../UiFilterEditor.ts';
 export class UiSectionFilters extends AbstractUiSection {
   public rerender: () => void;
   /** Where the user writes a filter */
-  public FilterEditor: UiFilterEditor;
+  public FilterEditor: UiFilterFormulaEditor;
   /** Asks before a filter is deleted, or the defaults are restored */
   public AreYouSure: UiAreYouSure;
 
@@ -36,7 +36,7 @@ export class UiSectionFilters extends AbstractUiSection {
     this._drawListItems = this._drawListItems.bind(this);
     this.rerender = () => this.renderInner();
 
-    this.FilterEditor = new UiFilterEditor(context);
+    this.FilterEditor = new UiFilterFormulaEditor(context);
     this.FilterEditor.on('save', (props: Partial<FilterProps>) => { filters.saveFilterAsync(props); });
     this.FilterEditor.on('delete', (filterID: FilterID) => this._askDelete(filterID));
     this.AreYouSure = new UiAreYouSure(context);

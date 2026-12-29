@@ -1709,7 +1709,7 @@ export class ConflationSystem extends AbstractSystem {
 
   /**
    * Tests a rule's formula on two features, as written (for the editor of a rule, see
-   * `UiRapidMatchRuleEditor`): whether it holds, and whether each of its parts does. What kind of
+   * `UiMatchFormulaEditor`): whether it holds, and whether each of its parts does. What kind of
    * thing each feature is, for `sameKind()`, is the preset its tags match.
    * @param formula - The formula (see `ConflationRule.formula`)
    * @param source - The source's tags (after the data mapping), its source fields, and its geometry

@@ -1,8 +1,8 @@
 import { cleanLeavesOut, cleanSettings, cleanStretchFields } from '../geo/clean.ts';
 import { Expression } from '../lib/Expression.ts';
+import { UiExcludeFormulaEditor } from './formula/UiExcludeFormulaEditor.ts';
 import { uiIcon } from './icon.ts';
 import { rapidManagerName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
-import { UiRapidTransformRuleEditor } from './UiRapidTransformRuleEditor.ts';
 import { utilNoAuto } from '../util/index.ts';
 
 import type { CleanNumberKey, CleanSettings } from '../geo/clean.ts';
@@ -50,7 +50,7 @@ export interface CleanInfo {
  * - **Geometry Cleanups:** points of a line or an area that are too close together are merged,
  *   and lines and areas that are too small are excluded.
  * - **Exclude Rules:** features for which a rule on their source fields is true are excluded
- *   (`CleanSettings.leaveOut`). The rules are formulas, written in the Transform step's formula editor.
+ *   (`CleanSettings.leaveOut`). The rules are formulas (see `UiExcludeFormulaEditor`).
  * - **Line Splitting:** a switch: whether a line is split where the values of its fields for
  *   stretches of it change (`CleanSettings.cutByStretch`).
  *
@@ -77,7 +77,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
   protected _sampleIndex: number;
 
   /** The editor of an exclude rule, and the rule it's open for (`null` for a new one) */
-  public RuleEditor: UiRapidTransformRuleEditor;
+  public RuleEditor: UiExcludeFormulaEditor;
   protected _ruleUUID: string | null;
   /** The environment that rules are parsed in when there's no `RapidSystem` (made when it's needed) */
   protected _bareEnvironment: ExpressionEnvironment | null;
@@ -94,7 +94,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
     this._uuid = crypto.randomUUID().slice(0, 8);
     this._sampleIndex = 0;
 
-    this.RuleEditor = new UiRapidTransformRuleEditor(context);
+    this.RuleEditor = new UiExcludeFormulaEditor(context);
     this._ruleUUID = null;
     this._bareEnvironment = null;
 
@@ -698,7 +698,7 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
 
 
   /**
-   * Opens an exclude rule in the Transform step's formula editor, on top of the screen. It shows
+   * Opens an exclude rule in its formula editor, on top of the screen. It shows
    * whether the rule excludes the feature shown, and whether each of its parts holds, as it's
    * written. OK puts the rule in the table.
    * @param uuid - The rule's uuid, or `null` to write a new one
@@ -719,7 +719,6 @@ export class UiRapidDatasetClean extends UiRapidDatasetStep {
       value: row?.text ?? '',
       isLocked: !this.isAvailable,
       lockedNote: locked,
-      dict: null,
       environment: this._environment(),
       features: features,
       allFeatures: this._loaded(),
