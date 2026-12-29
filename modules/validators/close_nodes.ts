@@ -93,11 +93,12 @@ export function validateCloseNodes(context: Context, options: Partial<CloseNodes
      * @returns The way type category
      */
     function wayTypeFor(way: OsmWay): WayType {
+      const building = formulas.get('building');
       const tags = way.tags;
 
       if (hasTag(tags.boundary)) return 'boundary';
       if (hasTag(tags.indoor)) return 'indoor';
-      if (hasTag(tags.building) || hasTag(tags['building:part'])) return 'building';
+      if (building?.matches(tags) || hasTag(tags['building:part'])) return 'building';
 
       if (formulas.get('path_highway')?.matches(tags)) return 'path';
 
@@ -106,7 +107,7 @@ export function validateCloseNodes(context: Context, options: Partial<CloseNodes
         if (relation.tags.type === 'boundary') return 'boundary';
         if (relation.isMultipolygon()) {
           if (hasTag(relation.tags.indoor)) return 'indoor';
-          if (hasTag(relation.tags.building) || hasTag(relation.tags['building:part'])) return 'building';
+          if (building?.matches(relation.tags) || hasTag(relation.tags['building:part'])) return 'building';
         }
       }
 

@@ -95,16 +95,17 @@ export interface EndJoinQuery {
 
 /**
  * Returns the kind of line that a line with these tags is, for what its end may join: a way that's
- * walked on, or a road, by the highway classes in `rapid_config.json5` (`path_highway`, and
- * `connected_highway` for the rest).
+ * walked on, or a road, by the highway classes in `rapid_config.json5` (`path_highway` and
+ * `road_highway`).
  * @param tags - The line's tags (a dataset's, after the data mapping, or a way's)
  * @param formulas - The `FormulaSystem`, which has those formulas
  * @return The kind, or `undefined` for a line that's neither (a stream, a raceway), or with no formulas to ask
  */
 export function endJoinKind(tags: Record<string, unknown>, formulas?: FormulaSystem): EndJoinKind | undefined {
   const osmTags = tags as OsmTags;
-  if (!formulas?.get('connected_highway')?.matches(osmTags)) return undefined;
-  return formulas.get('path_highway')?.matches(osmTags) ? 'path' : 'road';
+  if (formulas?.get('path_highway')?.matches(osmTags)) return 'path';
+  if (formulas?.get('road_highway')?.matches(osmTags)) return 'road';
+  return undefined;
 }
 
 

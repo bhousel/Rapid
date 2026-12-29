@@ -1013,6 +1013,11 @@ describe('StyleSystem', () => {
         const result = _styles.styleMatch({ highway: 'track', tracktype: 'grade1' });
         assert.isUndefined(result.casing.dash);
       });
+
+      it('goes by the surface of a grade1 track that has one', () => {
+        const result = _styles.styleMatch({ highway: 'track', tracktype: 'grade1', surface: 'gravel' });
+        assert.deepEqual(result.casing.dash, [4, 4]);
+      });
     });
 
 

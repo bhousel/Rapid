@@ -790,14 +790,8 @@ export class StyleSystem extends AbstractSystem {
     const cutting = getTag(tags, 'cutting');
     const embankment = getTag(tags, 'embankment');
     const highway = getTag(tags, 'highway');
-    const tracktype = getTag(tags, 'tracktype');
     const tunnel = getTag(tags, 'tunnel');
-    let surface = getTag(tags, 'surface');
-
-    // Assume unimproved (non-grade1) tracks have 'dirt' surface
-    if (highway === 'track' && tracktype !== 'grade1') {
-      surface = surface || 'dirt';
-    }
+    const surface = getTag(tags, 'surface');
 
     // Bridge/embankment/cutting: wider black casing
     if (bridge || embankment || cutting) {
@@ -816,16 +810,13 @@ export class StyleSystem extends AbstractSystem {
     }
 
     // Bumpy casing for roads with unpaved surface
-    if (surface && highway) {
-      const isRoad = formulas.get('major_vehicular')?.matches({ highway }) ||
-                     formulas.get('minor_vehicular')?.matches({ highway });
-      if (isRoad) {
-        const isPaved = formulas.get('surface_paved')?.matches({ surface });
-        if (!isPaved) {
-          if (!bridge) result.casing.color = 0xcccccc;
-          result.casing.cap = 'butt';
-          result.casing.dash = [4, 4];
-        }
+    // (Without a `surface`, assume that a road is paved, but a track isn't unless it's `tracktype=grade1`)
+    if ((surface || highway === 'track') && formulas.get('road_highway')?.matches(tags)) {
+      const isPaved = formulas.get('surface_paved')?.matches(tags);
+      if (!isPaved) {
+        if (!bridge) result.casing.color = 0xcccccc;
+        result.casing.cap = 'butt';
+        result.casing.dash = [4, 4];
       }
     }
   }

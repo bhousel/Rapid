@@ -83,6 +83,11 @@ describe('validateUnsquareWay', () => {
     assert.deepEqual(issuesOf(validator), []);
   });
 
+  it('ignores a building that is under construction', () => {
+    building(OUT_4, { building: 'construction', area: 'yes' });
+    assert.deepEqual(issuesOf(validator), []);
+  });
+
   it('ignores a building tagged as not square', () => {
     building(OUT_4, { ...BUILDING, nonsquare: 'yes' });
     assert.deepEqual(issuesOf(validator), []);

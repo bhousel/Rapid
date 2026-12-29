@@ -102,6 +102,8 @@ Used when a class resolves references (`var()`, locale strings) in its props:
 - **Lookup tables stay as Records** — `areaKeys`/`pointTags`/`vertexTags` are O(1) Record lookups on SchemaScope. Formulas would be 50-150x slower on these hot paths.
 - **`lifecycle_words` is a variable, and the only place that has the words.** `pastFuture(tags)` is what asks about them in a formula.
 - **Give `matches()` all of a feature's tags** — it only sees the ones you pass, and a formula can read several (`oneway` as well as `junction`). The gate makes passing them all cheap.
+- **`building=construction` is a thing of the future, not a building** (Bryan, Dec 2026). The formula `building` says no, like the Buildings filter, so `unsquare_way` and `close_nodes` don't treat it as one, and roads may cross it. The conflation rule for buildings still counts it: a dataset's building is most likely the one being built, and without a match it would be offered on top.
+- **`tracktype=grade1` only implies a paved surface when there's no `surface`** (Bryan, Dec 2026): `surface=gravel` settles it.
 - **A reversible road isn't a oneway** (`OsmWay.isOneWay()`, Dec 2026): it can be entered at both ends, so it takes turn restrictions like a two-way road, and `impossible_oneway` lets a road lead to it. It still counts as one lane wide. `onewayDirection()` gives 'both' for it.
 - **Actions access schema via `graph.context.systems.schema`** — `Graph.context` is always set. This is fine and explicit.
 

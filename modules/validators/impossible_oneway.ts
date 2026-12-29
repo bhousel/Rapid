@@ -110,8 +110,7 @@ export function validateImpossibleOneway(context: Context): ValidatorFunction {
 
       if (wayType === 'highway') {
         // entrances are considered connected
-        if (node.tags.entrance && node.tags.entrance !== 'no') return true;
-        if (node.tags.amenity === 'parking_entrance') return true;
+        if (formulas.get('entrance')?.matches(node.tags)) return true;
 
       } else if (wayType === 'waterway') {
         if (isHead) {

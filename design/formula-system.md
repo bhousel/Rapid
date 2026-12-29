@@ -144,7 +144,7 @@ The schema has formulas of its own, in a block `formulas` keyed by `FormulaID`. 
 
 ```json5
 formulas: {
-  surface_paved: 'tags.surface in ["paved", "asphalt", "concrete"] || tags.tracktype == "grade1"',
+  surface_paved: 'tags.surface in ["paved", "asphalt", "concrete"] || (!has(tags.surface) && tags.tracktype == "grade1")',
   path_highway:  'tags.highway in vars.path_highway_values',
   filter_paths:  'geometry != "vertex" && tags.highway in vars.path_highway_values'
 }
@@ -158,6 +158,8 @@ formulas.get('filter_paths')?.matches(way.tags, 'line');  // and the geometry
 formulas.get('uninteresting')?.matchesKey('source');      // about a key by itself
 ```
 
+- **A question that's asked in more than one place has a name:** `road_highway`, `path_highway`, `crossing_way`, `building`, `entrance`. The validators, the styles, joining and turn
+  restrictions ask those instead of testing the tags by hand. A match rule can't (its formula compares two features), so the ready-made rules read the lists in `vars`.
 - **`SchemaSystem` keeps the text, by scope (`scope.formulas`), and `FormulaSystem.get()` parses it** the first time it's asked for. The parsed one is
   a `TagFormula`, and it's the same object until the schema's formulas or the variables change. One in the `osm` scope counts over one in `*`.
   What counts as an area depends on two of them, so they have to change together with the presets (`SchemaSystem.areaGeneration`).

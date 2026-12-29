@@ -93,9 +93,10 @@
 
       // ### SURFACES
       // Solid and smooth surfaces akin to the assumed default road surface in OSM
+      // (`tracktype=grade1` implies one, but only without a `surface` to say what it is.)
       surface_paved: [
         'tags.surface in ["paved", "asphalt", "concrete", "chipseal", "concrete:lanes", "concrete:plates", "tiles"]',
-        '|| tags.tracktype == "grade1"'
+        '|| (!has(tags.surface) && tags.tracktype == "grade1")'
       ],
 
       // ### ONEWAYS
@@ -146,12 +147,21 @@
       ],
 
       // ### HIGHWAY CLASSIFICATION
-      // Tags that identify major roads for motor vehicles
-      major_vehicular: 'tags.highway in vars.major_highway_values',
-      // Tags that identify minor roads for motor vehicles
-      minor_vehicular: 'tags.highway in vars.minor_highway_values',
+      // Tags that identify roads for motor vehicles, major and minor
+      road_highway: 'tags.highway in vars.major_highway_values || tags.highway in vars.minor_highway_values',
       // Tags that identify paths, no motor vehicles
       path_highway: 'tags.highway in vars.path_highway_values',
+
+      // ### CROSSINGS
+      // Tags that identify a path as a crossing, like `highway=footway`+`footway=crossing`
+      crossing_way: 'tags.highway in vars.path_highway_values && tags[tags.highway] == "crossing"',
+
+      // ### BUILDINGS
+      // Tags that identify a building that's there. One that isn't yet, or not anymore (`building=construction`),
+      // is a thing of the future or the past: see `pastFuture()`.
+      building: '!(tags.building in [null, "", "no"]) && !(tags.building in vars.lifecycle_words)',
+      // Tags that identify a node as a way into a building. A road or path may end at one.
+      entrance: '!(tags.entrance in [null, "", "no"]) || tags.amenity == "parking_entrance"',
 
       // ### CONNECTIVITY
       // Highway tags that we want to test for connectivity

@@ -195,10 +195,7 @@ export function validateDisconnectedWay(context: Context): ValidatorFunction {
       if (osm && !editor.isDataMergedAtLoc(vertex.loc!)) return true;
 
       // entrances are considered connected
-      if (vertex.tags.entrance && vertex.tags.entrance !== 'no') return true;
-      if (vertex.tags.amenity === 'parking_entrance') return true;
-
-      return false;
+      return !!formulas.get('entrance')?.matches(vertex.tags);
     }
 
 

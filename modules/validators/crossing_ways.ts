@@ -99,24 +99,6 @@ export function validateCrossingWays(context: Context, options: Partial<Crossing
 
 
   /**
-   * Tests whether the way is tagged as a crossing
-   * (e.g. `highway=footway` + `footway=crossing`).
-   * @param tags - The tags to check
-   * @returns `true` if the tags indicate a crossing way
-   */
-  function isCrossingWay(tags: OsmTags): boolean {
-    const pathVals = schema.getScope('osm').variables.get('path_highway_values')?.asSet();
-    if (!pathVals) return false;
-    for (const k of pathVals) {
-      if (tags.highway === k && tags[k] === 'crossing') {
-        return true;
-      }
-    }
-    return false;
-  }
-
-
-  /**
    * Checks the given entity for problematic way crossings.
    * @param entity - The entity to validate
    * @param graph - The graph we are validating
@@ -200,12 +182,8 @@ export function validateCrossingWays(context: Context, options: Partial<Crossing
 
     const tags = entity.tags;
 
-    const variables = schema.getScope('osm').variables;
-    const lifecycleWords = variables.get('lifecycle_words')?.asSet();
-
     if (formulas.get('connected_aeroway')?.matches(tags)) return 'aeroway';
-    if (hasTag(tags.building) && !lifecycleWords?.has(tags.building)) return 'building';
-
+    if (formulas.get('building')?.matches(tags)) return 'building';
     if (formulas.get('connected_highway')?.matches(tags)) return 'highway';
 
     // don't check railway or waterway areas
@@ -531,9 +509,9 @@ export function validateCrossingWays(context: Context, options: Partial<Crossing
     // sync that parent way's tags to the new crossing node that we are creating - Rapid#1271
     let crossingWayID: EntityID | null = null;
     if (connectionTags?.highway === 'crossing') {
-      if (isCrossingWay(tags1)) {
+      if (formulas.get('crossing_way')?.matches(tags1)) {
         crossingWayID = entity1.id;
-      } else if (isCrossingWay(tags2)) {
+      } else if (formulas.get('crossing_way')?.matches(tags2)) {
         crossingWayID = entity2.id;
       }
     }

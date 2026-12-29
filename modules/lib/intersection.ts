@@ -108,7 +108,7 @@ export function osmIntersection(
   startVertexID: EntityID,
   maxDistance: number = 30
 ): Intersection | null {
-
+  const formulas = context.systems.formulas;   // optional
 
   /**
    *
@@ -124,26 +124,7 @@ export function osmIntersection(
    */
   function isRoad(way: OsmWay): boolean {
     if (way.isArea() || way.isDegenerate()) return false;
-    const roads: Record<string, boolean> = {
-      'motorway': true,
-      'motorway_link': true,
-      'trunk': true,
-      'trunk_link': true,
-      'primary': true,
-      'primary_link': true,
-      'secondary': true,
-      'secondary_link': true,
-      'tertiary': true,
-      'tertiary_link': true,
-      'residential': true,
-      'unclassified': true,
-      'living_street': true,
-      'service': true,
-      'busway': true,
-      'road': true,
-      'track': true
-    };
-    return !!roads[way.tags.highway];
+    return !!formulas?.get('road_highway')?.matches(way.tags);
   }
 
 

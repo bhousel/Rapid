@@ -221,6 +221,42 @@ describe('FormulaSystem', () => {
   });
 
 
+  describe('the formulas in rapid_config', () => {
+    beforeEach(() => schema.merge(rapidConfig));
+
+    const CASES = {
+      road_highway: {
+        yes: [{ highway: 'residential' }, { highway: 'service' }],
+        no: [{ highway: 'footway' }, { highway: 'construction' }, {}]
+      },
+      crossing_way: {
+        yes: [{ highway: 'footway', footway: 'crossing' }, { highway: 'path', path: 'crossing' }],
+        no: [{ highway: 'footway' }, { highway: 'footway', cycleway: 'crossing' }, { highway: 'crossing' }, { footway: 'crossing' }, {}]
+      },
+      building: {
+        yes: [{ building: 'yes' }, { building: 'house', shop: 'yes' }],
+        no: [{ building: 'no' }, { building: 'construction' }, { 'building:part': 'yes' }, {}]
+      },
+      entrance: {
+        yes: [{ entrance: 'yes' }, { entrance: 'main' }, { amenity: 'parking_entrance' }],
+        no: [{ entrance: 'no' }, { amenity: 'parking' }, {}]
+      },
+      surface_paved: {
+        yes: [{ surface: 'asphalt' }, { tracktype: 'grade1' }, { surface: 'asphalt', tracktype: 'grade2' }],
+        no: [{ surface: 'gravel' }, { surface: 'gravel', tracktype: 'grade1' }, { tracktype: 'grade2' }, {}]
+      }
+    };
+
+    for (const [formulaID, { yes, no }] of Object.entries(CASES)) {
+      it(`${formulaID} matches what it should`, () => {
+        const formula = formulas.get(formulaID);
+        for (const tags of yes) assert.isTrue(formula.matches(tags), JSON.stringify(tags));
+        for (const tags of no) assert.isFalse(formula.matches(tags), JSON.stringify(tags));
+      });
+    }
+  });
+
+
   describe('lifecycleOf', () => {
     it('says how a tag tells of the past or the future', () => {
       schema.merge(rapidConfig);

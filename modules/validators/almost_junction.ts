@@ -107,9 +107,7 @@ export function validateAlmostJunction(context: Context, options: Partial<Almost
    * @param node
    */
   function isTaggedAsNotContinuing(node: OsmNode): boolean {
-    return node.tags.noexit === 'yes'
-      || node.tags.amenity === 'parking_entrance'
-      || !!(node.tags.entrance && node.tags.entrance !== 'no');
+    return node.tags.noexit === 'yes' || !!formulas.get('entrance')?.matches(node.tags);
   }
 
 

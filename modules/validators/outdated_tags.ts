@@ -27,25 +27,9 @@ import type { ValidatorFunction, ValidatorResult } from './types.ts';
 export function validateOutdatedTags(context: Context): ValidatorFunction {
   const type = 'outdated_tags' as ValidatorID;
   const editor = context.systems.editor!;
+  const formulas = context.systems.formulas!;
   const l10n = context.systems.l10n!;
   const schema = context.systems.schema;
-
-
-  /**
-   * Tests whether the way is tagged as a crossing
-   * (e.g. `highway=footway` + `footway=crossing`).
-   * @param tags - The tags to check
-   * @returns `true` if the way has crossing tags
-   */
-  function _isCrossingWay(tags: OsmTags): boolean {
-    const pathVals = schema!.getScope('osm').variables.get('path_highway_values')?.asSet();
-    for (const k of pathVals ?? []) {
-      if (tags.highway === k && tags[k] === 'crossing') {
-        return true;
-      }
-    }
-    return false;
-  }
 
 
   /**
@@ -83,7 +67,7 @@ export function validateOutdatedTags(context: Context): ValidatorFunction {
         if (osm && !editor.isDataMergedAtLoc((entity as OsmNode).loc!)) return result;
 
         const parents = graph.parentWays(entity);
-        const hasParentCrossing = parents.some(parent => _isCrossingWay(parent.tags));
+        const hasParentCrossing = parents.some(parent => formulas.get('crossing_way')?.matches(parent.tags));
         if (hasParentCrossing) return result;
       }
     }
