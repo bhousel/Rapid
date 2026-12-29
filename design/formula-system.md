@@ -284,7 +284,7 @@ Each one can be merged by itself.
 4. **Formulas in style selectors.** `PropMatcher` went, and `matcher.schema.json` with it. Built Dec 29.
 
 **Old files aren't read.** 3.0 isn't released, so a schema file with `rulesets` or `filters`, `schema=osm_rulesets` in a link, and a style file with `match` just
-stop working. So do the conflation rules that Rapid 3.0.0-pre.5 saved, which are skipped with a warning in the console. `API.md` says what to write, and the changelog of 3.0 should too.
+stop working. So do the conflation rules and the data mapping rows that Rapid 3.0.0-pre.5 saved, which are skipped with a warning in the console. `API.md` says what to write, and the changelog of 3.0 should too.
 
 ## Later
 

@@ -495,7 +495,7 @@ feature; `RapidDataDictionary` keeps its rows' expressions parsed, and applies t
   tags, which the Transform step shows as "no tag: this feature has no `footway`", not as an error.
 - **Rapid adds `round()`** so far. CEL has the rest that step 1 needs (`? :`, `in`, `size`,
   `join`, `lowerAscii`, `filter`, `map`, `double()`, `string()`).
-- **A mapping of Rapid 3.0.0-pre.5 is read as rows of today:** `copy` becomes a map of the field's value
+- **A mapping of Rapid 3.0.0-pre.5 is read as rows of today** (until Dec 29)**:** `copy` becomes a map of the field's value
   (`{"surface": source.SURFACE}`), `* → *` a row that copies every field (`source`), `constant` a map
   of a string, and `ignore` no row. The `isID` row's field is kept as the
   mapping's `idField` (as Esri's layer's `objectIdField` is), for a dataset without an ID field of
@@ -857,8 +857,8 @@ read the source fields as well, which the help used to say it couldn't: `same(so
 - **Formulas saved from Dec 10 to 12 aren't read as they were.** They named fields by themselves,
   and Match's `when` had `source` for the tags. The CEL formulas were a day or two old and only
   Bryan had saved any, so there's no code to upgrade them: his were fixed by hand. What pre.5 saved
-  (`copy`/`constant` rows, `props`, `sameKeys`, `samePreset`) is still read. (Since Dec 29, only the
-  `copy`/`constant` rows are: nobody needed the old rules.)
+  (`copy`/`constant` rows, `props`, `sameKeys`, `samePreset`) is still read. (Until Dec 29:
+  nobody needed them.)
 - **A Match rule's formula is saved as `formula`** (`ConflationRule.formula`), not `when`, whose
   `source` meant the tags.
 - **Words:** the UI calls a rule's code its **formula**, as spreadsheets do (the f(x) button is

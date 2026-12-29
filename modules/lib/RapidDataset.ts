@@ -502,8 +502,7 @@ export class RapidDataset {
       ds.dictionary = RapidDataDictionary.fromJSON(context, dictJSON);
     }
 
-    // A definition from before datasets had an `idField` names it in its data mapping (`isID`, see
-    // `RapidDataDictionary.fromJSON`).
+    // A definition may name its ID field only in its data mapping (`RapidDataDictionary.idField`).
     // It's kept as the dataset's own, so that changing the mapping can't change the features' ids.
     ds._idField ??= ds.idField;
 

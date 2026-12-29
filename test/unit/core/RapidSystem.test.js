@@ -563,7 +563,7 @@ describe('RapidSystem', () => {
             categories: ['footways'],
             sourceUrl: 'https://example.com/data/trees.geojson',
             extent: [[9, -1], [11, 1]],
-            dictionary: { transforms: [{ order: 0, function: 'copy', source: 'highway', target: 'highway' }] }
+            dictionary: { transforms: [{ order: 0, formula: '{"highway": source.highway}' }] }
           }
         }
       }]

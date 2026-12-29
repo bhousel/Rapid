@@ -60,7 +60,8 @@ The rows apply in order, and a later row overrides an earlier one:
 **The tags always say what kind of thing a feature is.** Its preset is the one its tags match, as for any OSM feature. A
 source's own category becomes tags through a lookup table. The mapping doesn't say the kind separately.
 
-Mappings saved by Rapid 3.0.0-pre.5 (`copy`, `constant` and `ignore` rows) are read as formulas (`RapidDataDictionary.fromJSON`).
+Mappings saved by Rapid 3.0.0-pre.5 (`copy`, `constant` and `ignore` rows) aren't read. `RapidDataDictionary.fromJSON` leaves out a row
+without a formula, and says so in the console.
 
 ## Lookup tables
 

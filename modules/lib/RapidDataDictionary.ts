@@ -52,8 +52,8 @@ export class RapidDataDictionary {
   public transforms: RapidDataTransform[];
   /**
    * The source field that identifies features, as the mapping's source named it: an Esri layer's
-   * `objectIdField`, or the `isID` row of a mapping from before rows were expressions. It's only
-   * for a dataset that doesn't have an ID field of its own (see `RapidDataset.idField`).
+   * `objectIdField`. It's only for a dataset that doesn't have an ID field of its own (see
+   * `RapidDataset.idField`).
    */
   public idField: string | undefined;
   /**
@@ -107,12 +107,7 @@ export class RapidDataDictionary {
   /**
    * Reconstructs a `RapidDataDictionary` from its JSON form (see `toJSON`), or from a
    * data dictionary in an asset file.
-   * A row of before CEL (Rapid 3.0.0-pre.5) is read as a row of today:
-   * - `copy` from a field to a tag gives the tag the field's value (`{"surface": source.SURFACE}`),
-   *   and `copy` from `*` to `*` copies every field (`source`).
-   * - `constant` gives the tag a string (`{"highway": "footway"}`).
-   * - `ignore` makes no row: a field that no row reads is left out anyway.
-   * - The source of the `isID` row is kept as `idField`.
+   * A row without a formula gives nothing, and is left out.
    * @param context - Global shared application context
    * @param json - The data dictionary, in plain JSON types
    * @return A new `RapidDataDictionary`
@@ -131,27 +126,11 @@ export class RapidDataDictionary {
         const order: unknown = t.order;
         if (typeof order !== 'number' || !Number.isFinite(order)) continue;
 
-        const source = (typeof t.source === 'string') ? t.source : '';
-        const target = (typeof t.target === 'string') ? t.target : '';
-        const isID: unknown = t.isID;
-        if (isID === true && source && source !== '*') {
-          dict.idField ??= source;
-        }
-
-        let item: RapidDataTransform | null = null;
         if (typeof t.formula === 'string') {
-          item = { order: order, formula: t.formula };
-        } else if (t.function === 'copy' && source) {
-          if (source === '*') {
-            item = { order: order, formula: COPY };
-          } else {
-            item = { order: order, formula: RapidDataDictionary.tagExpression(target || source, Expression.fieldReference(source)) };
-          }
-        } else if (t.function === 'constant' && target && typeof t.params === 'string') {
-          item = { order: order, formula: RapidDataDictionary.tagExpression(target, JSON.stringify(t.params)) };
+          dict.transforms.push({ order: order, formula: t.formula });
+        } else {
+          console.warn('Data mapping: skipped a row without a formula', t);  // eslint-disable-line no-console
         }
-
-        if (item) dict.transforms.push(item);
       }
     }
     return dict;

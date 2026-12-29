@@ -238,7 +238,8 @@ the others.
 
 - **Weight can't do this,** because the same selector matches `railway=rail` and `railway=abandoned`.
 - **A lifecycle word as the key always adds the dashes** (`disused=yes`, `intermittent=yes`, `construction=primary`), since it's mostly about the whole feature.
-- **`FormulaSystem.lifecycleOf()` says which of these a tag is.** `pastFuture()` uses it too.
+- **A tag with the value `no` doesn't count** (`disused=no`).
+- **`FormulaSystem.lifecycleOf()` says which of these a tag is.** `pastFuture()` goes by the same rules.
 
 ### Style Resolution
 

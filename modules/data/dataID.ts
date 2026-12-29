@@ -67,7 +67,7 @@ export function osmEntityID(dataID: DataID): EntityID | undefined {
  * A Multi* feature that's split into parts adds a part number to it (`${key}:${part}`). Keys stay the
  * same when the same data is loaded again, in any order, so what the user accepted or ignored still
  * matches after a restart, and a data ID in a link still finds its data.
- * - If the data names an ID field (e.g. a dataset's `isID` mapping), the key is that field's value,
+ * - If the data names an ID field (e.g. a dataset's `idField`), the key is that field's value,
  *   with `:` and `,` replaced by `_` (a `:` would look like a part number, and `,` separates data
  *   IDs in the URL).
  * - Otherwise, the key is a hash of the feature's geometry and properties.

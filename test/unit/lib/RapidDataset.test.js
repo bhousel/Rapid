@@ -91,14 +91,14 @@ describe('RapidDataset', () => {
   describe('toJSON', () => {
     it('writes real JSON types, and leaves out runtime state', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'bool-test', conflated: true, custom: true, filtered: true });
-      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'a', target: 'a', isID: true }] });
+      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { idField: 'a', transforms: [{ order: 0, formula: '{"a": source.a}' }] });
       const json = ds.toJSON();
 
       assert.strictEqual(json.conflated, true);
       assert.strictEqual(json.hidden, false);
       assert.notProperty(json, 'custom');
       assert.notProperty(json, 'filtered');
-      assert.deepEqual(json.dictionary, { transforms: [{ order: 0, formula: '{"a": source.a}' }], idField: 'a' });   // (read from a mapping of before)
+      assert.deepEqual(json.dictionary, { transforms: [{ order: 0, formula: '{"a": source.a}' }], idField: 'a' });
     });
 
     it('fills in conflation settings that a definition leaves out: no rules, and lines that join', () => {
@@ -176,12 +176,8 @@ describe('RapidDataset', () => {
         id: 'asset-test',
         conflated: true,
         hidden: false,
-        dictionary: {
-          transforms: [
-            { order: 1, function: 'copy', source: 'highway', target: 'highway' },
-            { order: 0, function: 'ignore', source: 'OBJECTID', isID: true }
-          ]
-        }
+        idField: 'OBJECTID',
+        dictionary: { transforms: [{ order: 1, formula: '{"highway": source.highway}' }] }
       };
       const ds = Rapid.RapidDataset.fromJSON(context, json);
 
@@ -194,7 +190,7 @@ describe('RapidDataset', () => {
     });
 
     it('does not modify the object it is given', () => {
-      const json = { id: 'keep-test', dictionary: { transforms: [{ order: 0, function: 'copy', source: 'a', target: 'a' }] } };
+      const json = { id: 'keep-test', dictionary: { transforms: [{ order: 0, formula: '{"a": source.a}' }] } };
       Rapid.RapidDataset.fromJSON(context, json);
       assert.property(json, 'dictionary');
     });
@@ -228,15 +224,15 @@ describe('RapidDataset', () => {
 
     it('idField is the dataset\'s own, before the one the data mapping\'s source named', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'own', idField: 'OBJECTID' });
-      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
+      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { idField: 'GID', transforms: [{ order: 0, formula: '{"ref": source.GID}' }] });
       assert.strictEqual(ds.idField, 'OBJECTID');
       assert.strictEqual(ds.toJSON().idField, 'OBJECTID');
     });
 
-    it('fromJSON keeps the data mapping\'s `isID` field as the dataset\'s own, so changing the mapping can\'t change it', () => {
+    it('fromJSON keeps the data mapping\'s `idField` as the dataset\'s own, so changing the mapping can\'t change it', () => {
       const ds = Rapid.RapidDataset.fromJSON(context, {
-        id: 'legacy',
-        dictionary: { transforms: [{ order: 0, function: 'ignore', source: 'GID', isID: true }] }
+        id: 'named',
+        dictionary: { idField: 'GID' }
       });
       assert.strictEqual(ds.idField, 'GID');
       ds.dictionary = null;
@@ -254,26 +250,26 @@ describe('RapidDataset', () => {
       assert.strictEqual(idOf(loaded(ds), 'a'), 'picked:7');
     });
 
-    it('idField is the one the data mapping\'s source named (an `isID` row of before), if any', () => {
+    it('idField is the one the data mapping\'s source named, if any', () => {
       const ds = new Rapid.RapidDataset(context, { id: 'idfield' });
       assert.isUndefined(ds.idField);
-      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: '*', target: '*' }] });
+      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, formula: 'source' }] });
       assert.isUndefined(ds.idField);
-      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
+      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { idField: 'GID', transforms: [{ order: 0, formula: '{"ref": source.GID}' }] });
       assert.strictEqual(ds.idField, 'GID');
     });
 
-    it('uses the `isID` field\'s value, so ids survive changes to the data', async () => {
+    it('uses the ID field\'s value, so ids survive changes to the data', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'keyed' });
-      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
+      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { idField: 'GID', transforms: [{ order: 0, formula: '{"ref": source.GID}' }] });
       const data = await load(ds, [line(0, { name: 'a', GID: 7 }), line(10, { name: 'b', GID: 'x-8' })]);
       assert.strictEqual(idOf(data, 'a'), 'keyed:7');
       assert.strictEqual(idOf(data, 'b'), 'keyed:x-8');
     });
 
-    it('replaces `:` and `,` in the `isID` field\'s value', async () => {
+    it('replaces `:` and `,` in the ID field\'s value', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'punct' });
-      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
+      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { idField: 'GID', transforms: [{ order: 0, formula: '{"ref": source.GID}' }] });
       const data = await load(ds, [line(0, { name: 'a', GID: 'x:1,2' })]);
       assert.strictEqual(idOf(data, 'a'), 'punct:x_1_2');
     });
@@ -286,7 +282,7 @@ describe('RapidDataset', () => {
       assert.strictEqual(context.systems.spatial.getData(d.dataID), d);
     });
 
-    it('without an `isID` field, hashes the feature, so the same data always gets the same ids, in any order', async () => {
+    it('without an ID field, hashes the feature, so the same data always gets the same ids, in any order', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'hashed' });
       const first = await load(ds, [line(0, { name: 'a', width: 2 }), line(10, { name: 'b' })]);
       assert.match(idOf(first, 'a'), /^hashed:[0-9a-z]+$/);
@@ -297,9 +293,9 @@ describe('RapidDataset', () => {
       assert.strictEqual(idOf(again, 'b'), idOf(first, 'b'));
     });
 
-    it('gives each feature its own id when `isID` values repeat, or features are identical', async () => {
+    it('gives each feature its own id when ID values repeat, or features are identical', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'dupes' });
-      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
+      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { idField: 'GID', transforms: [{ order: 0, formula: '{"ref": source.GID}' }] });
       const data = await load(ds, [
         line(0, { name: 'a', GID: 7 }),
         line(10, { name: 'b', GID: 7 }),    // same GID, different feature
@@ -314,7 +310,7 @@ describe('RapidDataset', () => {
 
     it('numbers the parts of a multi-part feature, and only those', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'multi' });
-      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
+      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { idField: 'GID', transforms: [{ order: 0, formula: '{"ref": source.GID}' }] });
       const multi = {
         type: 'Feature',
         properties: { GID: 'm1' },
@@ -373,7 +369,7 @@ describe('RapidDataset', () => {
     it('a part keeps its number when another part is left out', async () => {
       const ds = new Rapid.RapidDataset(context, { id: 'parts' });
       ds.clean = Rapid.cleanSettings({ minLineMeters: 1 });
-      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
+      ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { idField: 'GID', transforms: [{ order: 0, formula: '{"ref": source.GID}' }] });
       const multi = {
         type: 'Feature',
         properties: { GID: 'm1' },
@@ -395,7 +391,7 @@ describe('RapidDataset', () => {
 
       function makeDataset(id) {
         const ds = new Rapid.RapidDataset(context, { id: id });
-        ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [{ order: 0, function: 'copy', source: 'GID', target: 'ref', isID: true }] });
+        ds.dictionary = Rapid.RapidDataDictionary.fromJSON(context, { idField: 'GID', transforms: [{ order: 0, formula: '{"ref": source.GID}' }] });
         return ds;
       }
 

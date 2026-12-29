@@ -232,6 +232,12 @@ describe('FormulaSystem', () => {
       assert.isNull(formulas.lifecycleOf('disused:railway', undefined), 'no such tag');
     });
 
+    it('is null for a tag that says it isn\'t so', () => {
+      schema.merge(rapidConfig);
+      assert.isNull(formulas.lifecycleOf('disused', 'no'));
+      assert.isNull(formulas.lifecycleOf('disused:railway', 'no'));
+    });
+
     it('is null if the schema has no words for it', () => {
       assert.isNull(formulas.lifecycleOf('disused', 'yes'));
     });
@@ -246,6 +252,12 @@ describe('FormulaSystem', () => {
       assert.isTrue(formulas.isPastFuture({ highway: 'construction' }));
       assert.isTrue(formulas.isPastFuture({ 'disused:railway': 'rail' }));
       assert.isFalse(formulas.isPastFuture({ railway: 'rail' }));
+    });
+
+    it('is false for a lifecycle word whose value is `no`, unless another tag says so', () => {
+      assert.isFalse(formulas.isPastFuture({ building: 'yes', disused: 'no' }));
+      assert.isFalse(formulas.isPastFuture({ building: 'yes', 'abandoned:building': 'no' }));
+      assert.isTrue(formulas.isPastFuture({ railway: 'abandoned', disused: 'no' }));
     });
 
     it('is false for a road that\'s in use', () => {

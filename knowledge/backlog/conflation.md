@@ -15,15 +15,14 @@ Rapid datasets, the Dataset Settings screen, matching against OSM, and joining w
   The info cards are an early version of that. The Match step's preview covers part of it until then.
 
 ## Stable IDs for external data: follow-ups
-Done (Oct 22): `${datasetID}:${isID value ?? content hash}:${partIndex}` for features, `${dataID}@${start}-${end}`
+Done (Oct 22): `${datasetID}:${ID field's value ?? content hash}:${partIndex}` for features, `${dataID}@${start}-${end}`
 for pieces of lines, and acted ranges. See "Feature IDs" in `design/rapid-system.md`. Still to do:
 - ✅ **The ID field doesn't change** (Dec 4): it's the dataset's own `idField`, picked when it's added
   (a field whose values are all there and unique in the first 1,000 features), then read-only, so
   earlier accepts can't be orphaned under new IDs. "Decided: the ID field doesn't change" in
   `design/rapid-system.md`.
 - **Restore the selection after a restart**, now that the IDs are stable.
-- The `isID` row (now the `idField`'s row, ticked for it) should normally use `ignore`, not `copy`, so the source ID
-  isn't copied into OSM tags on accept. The settings UI could warn about `copy` + `isID`.
+- The source ID shouldn't normally be copied into OSM tags on accept. The settings UI could warn about a mapping that copies the `idField`.
 - Service datasets (Esri, Overture, MapWithAI) bring their own IDs; check that they're stable too.
 
 ## Custom datasets backed by a service

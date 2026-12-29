@@ -259,8 +259,7 @@ decisions that should outlive a session (below).
 
 So the ID field is the dataset's own (`idField` in its definition), picked when it's added, and it
 doesn't change. The Source step shows it, and the Transform step's ID? column only shows which row it
-is. A definition from before has its `isID` row taken as its `idField` (`RapidDataset.fromJSON`), so a
-dataset keeps the IDs it had. To key a dataset another way, the user adds it again. Picking it while
+is. To key a dataset another way, the user adds it again. Picking it while
 adding also means the data loads once: before, the first load hashed every feature, and choosing the
 ID field in Dataset Settings loaded it all again.
 

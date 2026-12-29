@@ -760,7 +760,7 @@ export class StyleSystem extends AbstractSystem {
     const formulas = context.systems.formulas!;
 
     for (const [k, v] of Object.entries(tags)) {
-      const form = (v !== 'no') ? formulas.lifecycleOf(k, v) : null;
+      const form = formulas.lifecycleOf(k, v);
 
       // Lifecycle key, e.g. `demolished=yes`
       // (applies to the whole feature, live or not)

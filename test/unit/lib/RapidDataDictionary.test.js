@@ -1,4 +1,4 @@
-import { describe, it } from 'bun:test';
+import { describe, it, spyOn } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
 
@@ -215,32 +215,24 @@ describe('RapidDataDictionary', () => {
       assert.deepEqual(Rapid.RapidDataDictionary.fromJSON(context, json).toJSON(), json);
     });
 
-    it('reads a mapping from before rows were expressions', () => {
-      const dict = Rapid.RapidDataDictionary.fromJSON(context, {
-        transforms: [
-          { order: 0, function: 'ignore', source: 'OBJECTID', isID: true },
-          { order: 1, function: 'copy', source: 'SURFACE', target: 'surface' },
-          { order: 2, function: 'copy', source: 'addr:street', target: 'addr:street' },
-          { order: 3, function: 'copy', source: 'name' },
-          { order: 4, function: 'constant', target: 'highway', params: 'foot "way"' },
-          { order: 5, function: 'copy', source: '*', target: '*' }
-        ]
-      });
-      assert.deepEqual(dict.transforms, [
-        { order: 1, formula: '{"surface": source.SURFACE}' },
-        { order: 2, formula: '{"addr:street": source["addr:street"]}' },
-        { order: 3, formula: '{"name": source.name}' },
-        { order: 4, formula: '{"highway": "foot \\"way\\""}' },
-        { order: 5, formula: 'source' }
-      ]);
-      assert.strictEqual(dict.idField, 'OBJECTID');
-      assert.deepEqual(dict.applyTransforms({ OBJECTID: 1, SURFACE: 'paved', 'addr:street': 'Main St', name: 'A', other: 'x' }),
-        { surface: 'paved', 'addr:street': 'Main St', name: 'A', highway: 'foot "way"', OBJECTID: '1', SURFACE: 'paved', other: 'x' });
-    });
-
-    it('skips rows that aren\'t rows', () => {
-      const dict = Rapid.RapidDataDictionary.fromJSON(context, { transforms: [null, 'x', { formula: 'a' }, { order: 0, function: 'copy' }, { order: 1, function: 'constant', target: 'a' }] });
-      assert.deepEqual(dict.transforms, []);
+    it('skips rows that aren\'t rows, with a warning for one without a formula', () => {
+      const warn = spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const dict = Rapid.RapidDataDictionary.fromJSON(context, {
+          transforms: [
+            null,
+            'x',
+            { formula: 'a' },
+            { order: 0, function: 'copy', source: 'SURFACE', target: 'surface', isID: true },   // saved by 3.0.0-pre.5
+            { order: 1, formula: 'source' }
+          ]
+        });
+        assert.deepEqual(dict.transforms, [{ order: 1, formula: 'source' }]);
+        assert.isUndefined(dict.idField);
+        assert.strictEqual(warn.mock.calls.length, 1);
+      } finally {
+        warn.mockRestore();
+      }
     });
   });
 });

@@ -52,6 +52,7 @@ interface FormulaReads {
  * @return How it says so, or `null` if it doesn't
  */
 function lifecycleForm(words: Set<string | number>, key: string, value: string): LifecycleForm | null {
+  if (value === 'no') return null;        // e.g. `disused=no`
   if (words.has(key)) return 'key';       // e.g. `construction=yes`
   if (words.has(value)) return 'value';   // e.g. `highway=construction`
   const colonIndex = key.indexOf(':');
@@ -293,7 +294,7 @@ export class FormulaSystem extends AbstractSystem {
 
   /**
    * Returns how a tag says that something is of the past or the future, if it does. The words for that are in
-   * the variable `lifecycle_words`. It doesn't look at whether the value is `no`.
+   * the variable `lifecycle_words`. A tag with the value `no` doesn't (`disused=no`).
    * @param  key - The tag's key
    * @param  value - The tag's value
    * @return How it says so, or `null` if it doesn't, or if there's no value

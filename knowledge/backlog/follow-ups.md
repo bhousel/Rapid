@@ -23,8 +23,6 @@ Small items that don't belong to a bigger topic yet, and what the pre.4 release 
 - **A filter's strings are named oddly** in `core.yaml`: its name is under `description`, and its description under `tooltip`. A rename
   loses the translations unless they're moved too.
 - **`filters.rangeMode`** is the saved setting for what the code now calls `levelMode`. Renaming it needs a settings upgrade.
-- **`pastFuture(tags)` counts `disused=no`** as a thing of the past, so the "past/future" filter hides it. `StyleSystem` leaves out tags with `no`,
-  and `FormulaSystem.isPastFuture()` should too.
 - **`bun run accept-chain`** doesn't notice when the tab has a backup to restore. It should stop and say so.
 - **agent-practices:** its `/sync` skill still forbids `sed` and scripts for editing, which its `AGENTS.md` allows now.
 

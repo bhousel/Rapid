@@ -703,8 +703,7 @@ is in `data/schema/dataset.schema.json`.
 * `conflated` — Whether to match the data against OSM using the `conflation` rules (the user can
   turn this off to see the raw data)
 * `dictionary` — How the source fields become OSM tags: rows of formulas in CEL
-  (see `design/transform.md`). Rows of before, with `function` (`ignore`, `copy`, `constant`), are
-  still read.
+  (see `design/transform.md`)
 * `clean` — How the features are cleaned as they load: points merged, small ones and those an
   exclude rule (`leaveOut`) is true for left out, lines cut by stretch
 * `conflation` — Settings for matching the data against OSM (see `design/conflation-system.md`)
