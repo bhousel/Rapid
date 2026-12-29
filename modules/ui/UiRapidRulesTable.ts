@@ -14,7 +14,7 @@ import type { LocalizationSystem } from '../core/LocalizationSystem.ts';
 
 /**
  * A rule (a conflation rule) in a row of a rules table, as the user is editing it: its two
- * geometries, and its condition. The fields hold what was typed, which may not be valid yet: the
+ * geometries, and its formula. The fields hold what was typed, which may not be valid yet: the
  * table's owner validates them (see `UiRapidRulesTable.checkRow`), and notes what isn't valid in `invalid`.
  */
 export interface RuleRow {
@@ -42,7 +42,7 @@ export interface RuleColumn {
   /**
    * The kind of input:
    * - `geometry` - a geometry: `point`, `line` or `area`
-   * - `fx` - the rule's condition, behind a button that opens it (the table fires `edit`)
+   * - `fx` - the rule's formula, behind a button that opens it (the table fires `edit`)
    * - `number` - a number from 0 up to `max`
    * - `info` - no input: what the owner says of the rule (`info`)
    */
@@ -74,7 +74,7 @@ export interface RulesTableProps<R extends RuleRow = RuleRow> {
 
 /**
  * `UiRapidRulesTable` is a table of rules that the user can edit, one row per rule. A rule has a
- * source geometry and a candidate geometry, and a condition on the two features' tags (see
+ * source geometry and a candidate geometry, and a formula on the two features' tags (see
  * `ConflationRule` in `ConflationSystem`), which is behind an f(x) button: it's written in an editor
  * of its own. The columns are the owner's: the Match step's, so far.
  *
@@ -83,7 +83,7 @@ export interface RulesTableProps<R extends RuleRow = RuleRow> {
  *
  * Events available:
  * - `change`:  Fires when the user changed, added or removed a row
- * - `edit`:    Fires with a row's uuid, to open the editor of its condition
+ * - `edit`:    Fires with a row's uuid, to open the editor of its formula
  * - `hover`:   Fires with the row's element and its uuid as the pointer comes over a row, and with `null` as it leaves
  */
 export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter {
@@ -266,7 +266,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
       .append('td')
       .attr('class', 'rule-order');
 
-    // Each cell holds the input that edits one field of the row. The condition is behind a button:
+    // Each cell holds the input that edits one field of the row. The formula is behind a button:
     // it opens in an editor of its own.
     for (const column of columns) {
       const $$cell: D3EnterSelection = $$rows
@@ -382,7 +382,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
 
 
   /**
-   * Returns the fields of a row for a rule: its geometries and its condition.
+   * Returns the fields of a row for a rule: its geometries and its formula.
    * @param rule - The rule
    * @return A row with only those fields: the owner adds its own
    */
@@ -397,11 +397,11 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
 
 
   /**
-   * Checks a rule as typed into its row: its geometries, and that its condition can be read. Notes on
+   * Checks a rule as typed into its row: its geometries, and that its formula can be read. Notes on
    * the row what isn't valid. (The owner clears `row.invalid` before it checks a row.)
    * @param row - The row
-   * @param environment - The environment that its condition is parsed in
-   * @return The rule's geometries and condition, or `null` if they aren't valid
+   * @param environment - The environment that its formula is parsed in
+   * @return The rule's geometries and formula, or `null` if they aren't valid
    */
   public static checkRow(row: RuleRow, environment: ExpressionEnvironment): Pick<ConflationRule, 'source' | 'candidate' | 'formula'> | null {
     const invalid = (row.invalid ??= new Set<string>());

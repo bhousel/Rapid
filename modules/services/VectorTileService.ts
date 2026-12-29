@@ -1313,7 +1313,7 @@ export class VectorTileService extends AbstractSystem {
    * Record a polygon as a merge candidate if it reaches an edge of its tile, or comes near enough
    * that a piece from the neighbor tile could overlap it (within `reach`). It's queued (`toMerge`),
    * and indexed by those edges, with its box.
-   * Lines aren't stitched for a source without stable IDs, and points are never merged.
+   * Lines aren't joined for a source without stable IDs, and points are never merged.
    *
    * Note that we assume the features in here to be single-part features
    * split by `prepareVTFeatures()`: 'Point', 'LineString', or 'Polygon'.
@@ -1445,7 +1445,7 @@ export class VectorTileService extends AbstractSystem {
    * Pieces are queued (`toMerge`) when a tile loads. Each queued piece is grouped with the pieces from
    * other tiles that it meets at a tile edge (`_mergeGroups`), and each group is unioned once (`_mergePolygons`).
    * With a scheduler, each group is an idle task of its own, so frames are drawn between them: a
-   * group can take a second or more (see "Custom sources: the merge pass" in `design/vector-tiles.md`).
+   * group can take a second or more (see "Custom sources: the merge pass" in `design/vector-tiles-log.md`).
    * Without one, they're all merged now.
    * @param  source - the vector tile source to process
    */

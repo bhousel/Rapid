@@ -26,7 +26,7 @@ export interface MatchFormulaEditorOptions extends FormulaEditorOptions {
   sampleIndex: number;
   /** Returns a source feature's tags, after the data mapping */
   tagsOf: (feature: GeoJSONData) => Record<string, string>;
-  /** The environment that the rules' conditions are parsed in (see `ConflationSystem.environment`) */
+  /** The environment that the rules' formulas are parsed in (see `ConflationSystem.environment`) */
   environment: ExpressionEnvironment;
   /** Tests a formula on a source (its fields and tags) and a candidate's tags (see `ConflationSystem.testRule`), or `null` if it can't be tested here */
   test: ((formula: string, source: { fields: Record<string, unknown>, tags: Record<string, string> }, candidate: Record<string, string>) => ExpressionTest) | null;
@@ -44,11 +44,11 @@ export interface MatchFormulaEditorOptions extends FormulaEditorOptions {
  * map (the candidate) can be the same thing (see `ConflationRule.formula`). On the left, in
  * Environment, is what it's tested on: `source`, the fields of a feature of the dataset; `tags`, its tags
  * after its data mapping; and `candidate`, the candidate's tags, as the user types them (both sets
- * of tags can be changed). On the right, the condition, and whether it holds for them, part by
+ * of tags can be changed). On the right, the formula, and whether it holds for them, part by
  * part. See `UiRapidDatasetMatch`.
  *
  * Events available:
- * - `save`:  Fires when the user presses OK, with the condition
+ * - `save`:  Fires when the user presses OK, with the formula
  */
 export class UiMatchFormulaEditor extends AbstractUiFormulaEditor<MatchFormulaEditorOptions> {
   /** The tree of the source features' fields, `source` */
@@ -282,8 +282,8 @@ export class UiMatchFormulaEditor extends AbstractUiFormulaEditor<MatchFormulaEd
 
 
   /**
-   * Parses a condition, as the rules are.
-   * @param  value - The condition
+   * Parses a formula, as the rules are.
+   * @param  value - The formula
    * @return The expression
    */
   protected _parse(value: string): Expression {
@@ -292,9 +292,9 @@ export class UiMatchFormulaEditor extends AbstractUiFormulaEditor<MatchFormulaEd
 
 
   /**
-   * Tests the condition on the tags on the left: whether it holds for them, and whether each of
+   * Tests the formula on the tags on the left: whether it holds for them, and whether each of
    * its parts does. Before there's a candidate, it says whether the rule can apply to the source at all.
-   * @param  expr - The condition, parsed (without an error)
+   * @param  expr - The formula, parsed (without an error)
    * @return Whether it holds, or `null` with nothing to test (the tags can't be read)
    */
   protected _test(expr: Expression): FormulaTestResult | null {
@@ -332,10 +332,10 @@ export class UiMatchFormulaEditor extends AbstractUiFormulaEditor<MatchFormulaEd
 
 
   /**
-   * Returns what tests the condition on every loaded source feature of the rule's geometry, with its
+   * Returns what tests the formula on every loaded source feature of the rule's geometry, with its
    * own fields and tags, and the candidate's tags on the left: how many of them the rule would take
    * to be that candidate. Before there's a candidate, it's how many the rule can apply to.
-   * @param  expr - The condition, parsed (without an error)
+   * @param  expr - The formula, parsed (without an error)
    * @return The counter, or `null` with nothing to count (no features)
    */
   protected _counter(expr: Expression): FormulaCounter | null {
@@ -369,7 +369,7 @@ export class UiMatchFormulaEditor extends AbstractUiFormulaEditor<MatchFormulaEd
 
 
   /**
-   * @return The placeholder of an empty condition, localized
+   * @return The placeholder of an empty formula, localized
    */
   protected _placeholder(): string {
     const context = this.context;

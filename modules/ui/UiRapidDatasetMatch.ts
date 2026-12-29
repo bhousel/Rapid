@@ -60,7 +60,7 @@ interface PreviewRule {
   applies: boolean;
   /** Why it can't be tested, localized: its formula can't be read, or it's for another geometry */
   note: string | null;
-  /** The parts of its condition, and whether each holds */
+  /** The parts of its formula, and whether each holds */
   parts: MatchSourceTest['parts'];
 }
 
@@ -72,7 +72,7 @@ interface PreviewMatch {
 }
 
 
-// How many of the dataset's loaded features the step (and the editor of a rule's condition) can show
+// How many of the dataset's loaded features the step (and the editor of a rule's formula) can show
 const MAX_SAMPLES = 1000;
 // How many of the features on the map that the feature shown matches are listed, the best first
 const MAX_MATCHES = 5;
@@ -84,7 +84,7 @@ const GEOJSON_TYPES: Record<ConflationGeometry, string> = { point: 'Point', line
  * `UiRapidDatasetMatch` is the Match step of the Dataset Settings screen: the switch that turns
  * matching on (`RapidDataset.conflated`), and the table of rules that say when a feature of the
  * dataset is the same thing as a feature on the map (`ConflationSettings.rules`). Each rule's
- * condition on the two features' tags is behind an f(x) button, and written in an editor of its
+ * formula on the two features' tags is behind an f(x) button, and written in an editor of its
  * own (`UiMatchFormulaEditor`).
  * Every dataset's can be changed, including a dataset from a service.
  *
@@ -104,7 +104,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
    */
   public dictionary: RapidDataDictionary | null | undefined;
 
-  /** The row whose condition the editor is open for */
+  /** The row whose formula the editor is open for */
   protected _ruleUUID: string | null;
 
   /** Whether the dataset is matched against OpenStreetMap, as the user has the switch */
@@ -791,7 +791,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
 
   /**
-   * Returns the environment that rules' conditions are parsed in: the conflation system's, which
+   * Returns the environment that rules' formulas are parsed in: the conflation system's, which
    * knows the schema's lists and `sameKind()` (see `ConflationSystem.environment`).
    * @return The environment, or one with the schema's lists, the lookup tables and a `sameKind()` that's always true if there's no conflation system (in tests)
    */
@@ -811,7 +811,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
 
   /**
-   * Opens the editor of a rule's condition, on top of the screen. OK puts the condition in the row.
+   * Opens the editor of a rule's formula, on top of the screen. OK puts the formula in the row.
    * @param uuid - The row's uuid
    */
   protected _openRule(uuid: string): void {

@@ -107,13 +107,13 @@ The data, note, QA and detection editors are composed from smaller `…Header`, 
 | `UiRapidDatasetStep.ts` | Base class for a step's panel on that screen |
 | `UiRapidDatasetSource.ts` | Source step: where a dataset comes from, its name, thumbnail and color |
 | `UiRapidDatasetClean.ts` | Clean step: which features are left out, how shapes are cleaned up, and whether lines are split |
-| `UiRapidDatasetTransform.ts` | Transform step: how a dataset's attributes become OSM tags (its data dictionary) |
+| `UiRapidDatasetTransform.ts` | Transform step: how a dataset's source fields become OSM tags (its data dictionary) |
 | `UiRapidSourceFields.ts` | The tree of a dataset's source fields, with one feature's values: in the Transform and Match steps, in the formula editors, and in the Rapid inspector |
 | `UiRapidLookupTableEditor.ts` | Where a lookup table's values and their tags are changed; keeps the changes to tables until they're saved |
 | `UiRapidDatasetMatch.ts` | Match step: the switch for matching against OSM, one of the features, the rules for "the same thing", and what they make of it |
 | `UiRapidDatasetFilter.ts` | Filter step: which features are shown |
 | `UiRapidDatasetAccept.ts` | Accept step: whether a new line connects at its ends, and where it crosses another |
-| `UiRapidRulesTable.ts` | A table of rules with a source and a target geometry, and a condition behind an f(x) button, for the Match step |
+| `UiRapidRulesTable.ts` | A table of rules with a source and a candidate geometry, and a formula behind an f(x) button, for the Match step |
 | `UiRapidDatasetToggle.ts` | Toggle datasets on and off (the main "Rapid" button) |
 | `UiRapidFirstEditDialog.ts` | Shown after the user's first Rapid edit (currently disabled) |
 | `UiRapidPowerUserFeatures.ts` | Toggle power-user features (`&poweruser=true`) |

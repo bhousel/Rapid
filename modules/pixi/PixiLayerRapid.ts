@@ -27,7 +27,7 @@ const MINZOOM = 12;
 /**
  * Minimum zoom level where the data of a dataset from a service is rendered. It loads from zoom 15
  * (see `_loadTiles`), so any further out there are only patches of it, and too many features to
- * draw smoothly (see "Open questions" in `design/vector-tiles.md`).
+ * draw smoothly (see "What's loaded, and what's shown" in `design/vector-tiles.md`).
  */
 const SERVICE_MINZOOM = 14;
 

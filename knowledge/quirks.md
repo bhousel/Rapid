@@ -17,4 +17,4 @@ Runtime issues, workarounds, and things that will bite you if you don't know abo
 
 - **`has()` takes a path, not an index** — `has(tags.building)` works, but `has(tags["addr:street"])`
   parses without an error and then fails on every feature ("has() invalid argument"). For a key with
-  a colon, write `tags["addr:street"] != null`. Not fixed (`design/transform.md`, step 3).
+  a colon, write `tags["addr:street"] != null`. Not fixed ("Missing values" in `design/transform.md`).

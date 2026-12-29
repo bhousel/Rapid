@@ -2,6 +2,9 @@
 
 Unit, DOM and e2e tests, and checking things live in a browser.
 
+- **Nothing checks the examples in `API.md`.** When a field in a data file is renamed, the schema, the data and the tests all
+  complain, but the example in `API.md` doesn't: it showed Transform rows with `value` after they became `formula`. Search the
+  docs for the old name too.
 - **MockContext has no services by default** — Guard clauses needed when testing service-dependent features.
 - **Stub a service after `startAsync`, not before.** `MockContext.initAsync()` calls `initAsync()`
   on every service, so a plain object like `context.services.osm = { isDataLoaded: () => true }`

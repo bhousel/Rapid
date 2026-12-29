@@ -7,7 +7,8 @@ This isn't one system. It touches every service, `SpatialSystem`, `EditSystem`, 
 renderer. This doc started in October 2026, when we wanted to select data from more than one source
 at once, and found that Rapid had no single way to say which data a selection meant.
 
-> **Status:** Steps 1–3 of 6 done (October 2026). The steps and open questions are at the end.
+> **Status:** Steps 1–5 done (Oct 2026), and vector tiles since (Dec 2026). Step 6 moved to
+> [`multiselection.md`](multiselection.md). The steps and open questions are at the end.
 
 ## Terms
 
@@ -116,11 +117,11 @@ may only have letters, digits, `_` and `-` (so no `:` or `.`). Custom data's cac
   (indexed in `editor_base` plus the local indexes `editor_stable` and `editor_staging`, since
   graph-geometry step 9), and its IDs are bare (no `osm:`). Bare IDs resolve through `EditSystem`'s
   staging graph.
-- **Vector tiles** (Overture, or a vector tile URL as custom data). These have a cache per zoom
+- **Vector tiles without stable IDs** (most vector tile URLs). These have a cache per zoom
   (`${source}.z${zoom}`), because tiles hold different data at different zooms, often simplified
   at low zooms. The spatial ID is the source's ID, and the resolver looks in the cache nearest the current
   zoom. A data ID can't include the zoom, or the same building would have a different ID at z15
-  and z16. See [Vector tiles](#vector-tiles) for a way to get back to one cache.
+  and z16. A source with stable IDs has one cache, and needs no resolver (see [Vector tiles](#vector-tiles)).
 
 **What used to be missing** (all fixed now):
 - ✅ **Custom data** from a file was held by the renderer (`PixiLayerCustomData._geoData`), not a
@@ -141,42 +142,27 @@ may only have letters, digits, `_` and `-` (so no `:` or `.`). Custom data's cac
 ## Vector tiles
 
 Vector tiles are made for fast drawing. A tile at a low zoom may hold simplified geometry, or leave
-small features out, and one feature can be cut across several tiles. That's why `VectorTileService`
-keeps a cache per zoom and merges the cut pieces back together.
+small features out, and one feature can be cut across several tiles. So whether their data has stable IDs
+depends on the source ([`vector-tiles.md`](vector-tiles.md)):
 
-**Stable IDs could get us back to one cache per source.** If every feature has an ID that doesn't
-depend on the tile or the zoom, a feature loaded at z16 can simply replace the same feature loaded
-at z14 (`replaceData()` already replaces by ID), as long as the cache keeps the higher zoom's
-version. No geometry clipping needed. Sources with no stable IDs would keep a cache per zoom, and
-can be shown but not accepted.
+- **A source with an ID field and a known top zoom** (Overture's datasets) loads only that zoom, into one
+  cache named by the dataset. Its features are put together from their tiles by that ID, and named by it, so they can be accepted, linked
+  to and selected again.
+- **Points without an ID**, in a source with a known top zoom, are named by a hash of their contents.
+- **Any other source** keeps a cache for each zoom, and its features get a new ID on every load (`geojson-12`). They
+  can be shown and selected, but not linked to or restored in a selection (`isStableDataID()`). A dataset of lines or areas
+  needs an ID field, or what's accepted from it would name other features after a reload. (Nothing checks that yet.)
 
-**Overture has stable IDs (GERS), and we were throwing them away.** Checked in October 2026 against
-the `overture-tiles` build profiles and the live `2026-10-21.0` release (buildings, places and
-transportation PMTiles, which Rapid finds through Overture's STAC catalog):
+**Overture's stable IDs are GERS IDs.** Checked in October 2026 against
+the `overture-tiles` build profiles and the live `2026-10-21.0` release:
 - **The GERS ID is the `id` property, but only at tile zoom 14** (the archives' max zoom). Below
   that, a property is kept only for features at least 16px across at that zoom, so at z13 most
   buildings have no properties at all.
 - **The MVT feature ID is a 64-bit hash of the GERS ID**, present at every zoom, and the same for
   the same feature at z13 and z14. That's the `origID` Rapid keeps. It can't be turned back into the
   GERS ID, and it's Planetiler's behavior rather than a documented promise.
-- **`_processVTResults()` deleted the `id` property** ("If it already has an ID, remove it. We'll
-  generate a unique one."), and `_mergePolygons()` deleted it again.
-- **Rapid only loads z14 tiles from map zoom 14.5 up** (512px tiles are one zoom lower). Between
-  map zoom 14 and 14.5, buildings and roads come from z13 tiles, with no GERS IDs.
-- **One GERS ID can be several `GeoJSONData`**: Multi* geometries are split into parts, and a road
-  crossing tile edges is one clipped piece per tile (line stitching is commented out). Polygons are
-  merged back only when their properties match.
-
-Since Step 2, `VectorTileService` keeps a feature's `id` property as `props.stableID` (and still
-leaves it out of the properties, so it never becomes a tag). It's in the property hash that decides
-which pieces cut by tile edges get merged, so two features with the same tags but different GERS IDs
-are no longer merged. The local ID is still made up per load (`geojson-12`), because the pieces of
-one feature share the GERS ID until they're merged.
-
-So the local ID for Overture data could be the GERS ID (at z14) plus a part number, with pieces cut
-by tile edges merged on it. When pieces are merged, the merged feature keeps the stable ID, the way
-`MapWithAIService` gives a merged way its `orig_id`. The `sources[].record_id` property also names
-the OSM features Overture's data came from (e.g. `w240586483@6`), which may help conflation.
+- **`sources[].record_id` names the OSM features** that Overture's data came from (`w240586483@6`). Rapid
+  doesn't use it to match (see "Overture's mappings" in [`transform.md`](transform.md)).
 
 ## What's there now (October 2026)
 
@@ -259,10 +245,10 @@ Each step is its own commit, and leaves Rapid working with the tests passing.
 - Custom data from a file, a url or WKT goes in a `custom-${hash}` cache, with `featureKey` (by hash)
   for local IDs. The layer draws what's visible in the cache, instead of all of it.
 - Vector tiles keep a feature's `id` property (Overture's GERS ID) as `props.stableID` (see
-  [Vector tiles](#vector-tiles)). Until vector tile data has stable IDs, it can be selected but not
+  [Vector tiles](#vector-tiles)). Vector tile data without a stable ID can be selected but not
   saved in a selection that's restored later: `isStableDataID()` is false for a local ID that
   `GeoJSONData` made up (`geojson-12`), and those are left out of `id=` and out of the selections
-  restored from a backup (Nov 2026). Accept and ignore still record them (open question 3).
+  restored from a backup (Nov 2026). Accept and ignore still record them, so a dataset needs stable IDs (open question 3).
 - GeoScribble keys its features by their own `id` (`featureKey(feature, 'id')`), so a feature
   loaded again, or in two tiles' responses, has one data ID (Nov 2026; it used the counter before).
 - Left as is: `PixiLayerRapid._getTags()` only reads `@name` from GeoJSON data, so Esri features
@@ -343,13 +329,13 @@ extent), `rapid-system.md` (feature IDs), `conflation-system.md` (the pieces cac
 2. ✅ **One cache per vector tile source** (settled Dec 10): a source with an ID field (the dataset's
    `idField`) and a known top zoom keeps one cache, named by the dataset, at that zoom, and its
    features are named by their stable IDs (`overture-buildings:<GERS ID>`). A source without them
-   keeps a cache for each zoom (see `design/vector-tiles.md`, step 3).
+   keeps a cache for each zoom (see "One cache, or a cache for each zoom" in `vector-tiles.md`).
 3. ✅ **Accepting and ignoring vector tile data** (settled Dec 11 2026). They recorded counter IDs
    like `overture-buildings:geojson-12`, saved with the session, so after a restore a different
    feature could be hidden as accepted. Overture's features are named by GERS ID (question 2), and
    accepted and ignored by it in the Rapid inspector: a piece of a road cut by stretch adds its
-   stretch, `overture-tomtom-roads:<GERS ID>@0.105-0.929` (see `design/transform.md`, step 5). A
-   feature is only accepted once it's complete (`design/vector-tiles.md`, step 5).
+   stretch, `overture-tomtom-roads:<GERS ID>@0.105-0.929` (see "Cutting lines by stretch" in
+   `transform.md`). A feature is only accepted once it's complete ("Knowing when a feature is complete" in `vector-tiles.md`).
 
 Settled:
 - Where spatial IDs are looked up: there's no table. A spatial ID is a `SpatialSystem` cache ID, or

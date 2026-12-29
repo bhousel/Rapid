@@ -172,7 +172,7 @@ are already mapped, about 120 look new, and the rest run out of view.
   *now*, then loads the requested dataset assets. Doing this at init means those datasets are already
   in the catalog when the menu lists are set up at startup. (Otherwise `_datasetsChanged()` would
   drop their IDs from `dataset_ids=` as unknown.) At the same time it reads the user's custom datasets
-  from the `DatabaseSystem` `datasets` store (`_readCustomDatasetsAsync()`). The records are kept in
+  from the `DatabaseSystem` `datasets` store (`_readDatasetRecordsAsync()`). The records are kept in
   memory, so the rest of startup stays synchronous.
 - **`startAsync`:** starts the services and gathers their datasets, then:
   1. `_rebuildCatalog()`: services, then the merged asset inputs in order.
@@ -325,7 +325,7 @@ Things to decide when this is built:
     also with matching on.
   - **It goes by the dataset's total,** not by what's in view, so that features don't come and go as
     the map pans. A service's dataset is never small: Rapid has only the tiles that were in view. It
-    shows from z14 (the numbers are in `vector-tiles.md`, "Open questions").
+    shows from z14 (the numbers are in `vector-tiles-log.md`, section 7).
   - **OSM's data loads from z15,** so further out nothing is matched: what's already mapped shows too,
     and can be accepted without seeing what's there.
   - A load that failed isn't tried again this way (until the next session). Changing a dataset's

@@ -640,7 +640,7 @@ describe('VectorTileService', () => {
 
 
   // ---------------------------------------------------------------------------
-  // The problems found in Dec 2026 (see `design/vector-tiles.md`). `it.failing` marks the ones
+  // The problems found in Dec 2026 (see `design/vector-tiles-log.md`). `it.failing` marks the ones
   // not fixed yet: it passes while the test fails, and when one is fixed, Bun reports it.
   // ---------------------------------------------------------------------------
   describe('problems found in Dec 2026', () => {

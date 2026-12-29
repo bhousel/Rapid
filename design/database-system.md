@@ -14,7 +14,7 @@ edit history).
 > **Status:** Phases 0–4 implemented (see Rollout Plan below): sessions store, multi-session
 > restore, `files` store, and the storage-check API. Schema v3 adds the `datasets` store (custom
 > dataset definitions, owned by `RapidSystem`), and v4 the `tables` store (the data mappings' lookup
-> tables, owned by `RapidSystem`), and v5 the `filters` store (filters the user wrote, owned by
+> tables, owned by `RapidSystem`), and v5 the `filters` store (the map filters, owned by
 > `FilterSystem`). Still open: the stored-files management UI
 > and Phase 5 (worker offload). The API sketches in this doc describe the shipped `DatabaseSystem`
 > interface plus proposed future additions.
@@ -490,9 +490,9 @@ than one dataset's mapping can use it. `RapidSystem` owns the record shape; see
 
 ## Use Case 2d — Custom Filters ✅ done (schema v5)
 
-A `filters` store (`keyPath: 'id'`, index `by-updatedAt`, `sinceVersion: 5`) holds the filters that the
-user wrote (Dec 27 2026): one record per filter, `{ id, name, formula, enabled, createdAt, updatedAt }`.
-`FilterSystem` owns the record shape; see [`filter-system.md`](filter-system.md) section 7.
+A `filters` store (`keyPath: 'id'`, index `by-updatedAt`, `sinceVersion: 5`) holds the map
+filters (Dec 27 2026): the ones that the user added, and what they changed in Rapid's own. One record per filter,
+`{ id, name, description, formula, enabled, isDeleted, createdAt, updatedAt }`. `FilterSystem` owns the record shape (`FilterRecord`); see [`filter-system.md`](filter-system.md) section 7.
 
 Also: `initAsync` is now memoized, so the systems that wait on it (`EditSystem`, `RapidSystem`) don't
 each start their own `openDB` before the first one finishes.
