@@ -98,8 +98,8 @@ export type ExpressionPlainValue = 'geometry';
 export type ExpressionValues = Partial<Record<ExpressionMap, Record<string | symbol, unknown>>> &
   Partial<Record<ExpressionPlainValue, unknown>>;
 
-/** A part of an expression that must hold: one of its top-level `&&`s (see `Expression.conjuncts`) */
-export interface ExpressionConjunct {
+/** A part of an expression: one of its top-level `&&`s or `||`s (see `Expression.conjuncts` and `disjuncts`) */
+export interface ExpressionPart {
   /** The part, as it's written */
   text: string;
   /** The maps that it reads */
@@ -461,7 +461,27 @@ export class Expression {
    * reads only the candidate once for each candidate.
    * @return The parts, in order (none if it couldn't be parsed)
    */
-  public conjuncts(): ExpressionConjunct[] {
+  public conjuncts(): ExpressionPart[] {
+    return this._split('&&');
+  }
+
+
+  /**
+   * Returns the parts of the expression that one of must hold: its top-level `||`s, each as it's
+   * written (`a || (b && c)` is `a` and `b && c`), and which maps each reads.
+   * @return The parts, in order: only the expression itself if it isn't an `||` (none if it couldn't be parsed)
+   */
+  public disjuncts(): ExpressionPart[] {
+    return this._split('||');
+  }
+
+
+  /**
+   * Cuts the expression at its top-level `&&`s or `||`s.
+   * @param  op - The operator to cut it at
+   * @return The parts, in order (none if it couldn't be parsed)
+   */
+  protected _split(op: '&&' | '||'): ExpressionPart[] {
     if (!this._parsed) return [];
 
     // Where each piece of the text starts, to find a part's brackets by (see `withBrackets`)
@@ -472,9 +492,9 @@ export class Expression {
       pos += token.text.length;
     }
 
-    const parts: ExpressionConjunct[] = [];
+    const parts: ExpressionPart[] = [];
     const visit = (node: ASTNode): void => {
-      if (node.op === '&&') {
+      if (node.op === op) {
         for (const arg of node.args as ASTNode[]) visit(arg);
         return;
       }

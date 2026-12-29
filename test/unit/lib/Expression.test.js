@@ -292,6 +292,14 @@ describe('Expression', () => {
       ]);
     });
 
+    it('splits into its top-level ||s', () => {
+      const parts = text => new Rapid.Expression(text, ALL).disjuncts().map(part => part.text);
+      assert.deepEqual(parts('tags.a == "x" || (candidate.b && candidate.c) || !(tags.d || tags.e)'), ['tags.a == "x"', 'candidate.b && candidate.c', '!(tags.d || tags.e)']);
+      assert.deepEqual(parts('(tags.a || tags.b) || tags.c'), ['tags.a', 'tags.b', 'tags.c']);
+      assert.deepEqual(parts('(tags.a || tags.b) && tags.c'), ['(tags.a || tags.b) && tags.c']);
+      assert.deepEqual(parts('tags.a =='), []);
+    });
+
     it('gives each part with its own brackets, so that it can be parsed by itself', () => {
       const parts = text => new Rapid.Expression(text, ALL).conjuncts().map(part => part.text);
       assert.deepEqual(parts('tags.a == "x" && !(candidate.b == "y")'), ['tags.a == "x"', '!(candidate.b == "y")']);

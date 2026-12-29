@@ -288,6 +288,7 @@ that, and it makes the formulas about as fast as functions written by hand. It w
 - A part that reads no tags (`geometry != "vertex"`) is the same for every feature of a geometry. It's
   left out where it holds, and where it doesn't, the formula matches nothing of that geometry.
 - A part that reads the tags as a whole (`pastFuture(tags)`, `tags.exists(…)`) is always evaluated.
+- A part that's an `||` and reads several tags is cut into its sides, and each is checked the same way.
 
 Of the 15.4 parts that Rapid's own formulas have for a feature in Seattle, 2.7 are evaluated.
 

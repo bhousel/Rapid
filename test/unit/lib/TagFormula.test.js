@@ -43,6 +43,9 @@ describe('TagFormula', () => {
       'tags.exists(k, k.startsWith("a")) && tags["a:b"] == null',
       'double(tags.a) > 2.0 && tags.b == null',
       'double(tags.a) > 2.0 || tags.b == null',
+      'tags.b == "y" || double(tags.a) > 2.0 || pastFuture(tags)',
+      'geometry == "line" || tags.a == "x" || tags.b == "y"',
+      '(tags.a == "x" || tags.b == "y" || tags.c == null) && geometry != "area"',
       '!has(tags.a) && !pastFuture(tags)',
       'cel.bind(t, tags, t.exists(k, k == "b"))',
       'true',
@@ -97,6 +100,27 @@ describe('TagFormula', () => {
       Rapid.Expression.prototype.evaluate = evaluate;
     }
     assert.deepEqual(evaluated.filter(value => value !== undefined), ['path', 'platform', 'platform']);
+  });
+
+  it('checks each side of an `||` by itself, and remembers the answers of those that read one tag', () => {
+    const formula = make('(tags.highway == "motorway" || tags.oneway in ["yes", "1"] || (tags.a == "x" && tags.b == "y")) && tags.oneway != "no"');
+    const evaluated = [];
+    const evaluate = Rapid.Expression.prototype.evaluate;
+    assert.isFalse(formula.matches({}, 'line'));   // (works out what it gives without the tags)
+    Rapid.Expression.prototype.evaluate = function(...args) { evaluated.push(this.text); return evaluate.apply(this, args); };
+    try {
+      for (let i = 0; i < 3; i++) {
+        assert.isTrue(formula.matches({ highway: 'primary', oneway: 'yes' }, 'line'));
+        assert.isFalse(formula.matches({ highway: 'primary' }, 'line'));
+      }
+      assert.deepEqual(evaluated, ['tags.highway == "motorway"', 'tags.oneway in ["yes", "1"]', 'tags.oneway != "no"']);
+
+      evaluated.length = 0;
+      assert.isTrue(formula.matches({ a: 'x', b: 'y' }, 'line'));
+      assert.deepEqual(evaluated, ['tags.a == "x" && tags.b == "y"']);
+    } finally {
+      Rapid.Expression.prototype.evaluate = evaluate;
+    }
   });
 
   it('gives the right answers for more values of a tag than it remembers', () => {

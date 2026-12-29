@@ -1,10 +1,10 @@
 import { Expression } from './Expression.ts';
 
-import type { ExpressionEnvironment, ExpressionValues } from './Expression.ts';
+import type { ExpressionEnvironment } from './Expression.ts';
 import type { OsmTags } from '../data/types.ts';
 
 
-/** A part of a formula that must hold (see `Expression.conjuncts`) */
+/** A part of a formula that must hold (see `Expression.conjuncts`), or one side of such a part (see `Expression.disjuncts`) */
 interface FormulaPart {
   /** The part, parsed by itself */
   expr: Expression;
@@ -12,6 +12,8 @@ interface FormulaPart {
   untagged: boolean | null;
   /** If it reads only one tag: that tag's key, and what the part gave for each value of it */
   one: { key: string, answers: Map<string, boolean> } | null;
+  /** If it's an `||` that reads several tags: its sides, of which one must hold */
+  sides: FormulaPart[] | null;
 }
 
 /** How many values of a tag a part remembers its answers for, before it starts over (`name` has a lot of them) */
@@ -32,6 +34,7 @@ const MAX_ANSWERS = 1000;
  * the tags as a whole (`pastFuture(tags)`, `tags.exists(…)`) is always evaluated, and one that doesn't
  * read them (`geometry == "area"`) never again. A part that reads one tag (`tags.highway in …`) gives the same
  * for the same value, so its answers are remembered: a validator asks about each road many times.
+ * If a part is an `||` that reads several tags, each of its sides is checked that way.
  */
 export class TagFormula {
   /** The whole formula, parsed */
@@ -89,25 +92,8 @@ export class TagFormula {
     }
     if (!parts) return false;
 
-    let values: ExpressionValues | undefined;
     for (const part of parts) {
-      if (part.untagged !== null && !part.expr.reads.tags.some(key => Object.hasOwn(tags, key))) {
-        if (!part.untagged) return false;
-      } else if (part.one) {
-        const { key, answers } = part.one;
-        const value = tags[key]!;
-        let answer = answers.get(value);
-        if (answer === undefined) {
-          answer = part.expr.holds({ tags: { [key]: value }, geometry: geometry });
-          if (answers.size >= MAX_ANSWERS) answers.clear();
-          answers.set(value, answer);
-        }
-        if (!answer) return false;
-      } else {
-        // (a copy of the tags, since what's worked out from them is kept as long as they are: see `Expression.evaluate`)
-        values ??= { tags: { ...tags }, geometry: geometry };
-        if (!part.expr.holds(values)) return false;
-      }
+      if (!this._holds(part, tags, geometry)) return false;
     }
     return true;
   }
@@ -130,6 +116,44 @@ export class TagFormula {
 
 
   /**
+   * Returns `true` if a part of the formula holds for a feature.
+   * @param  part - The part
+   * @param  tags - The feature's tags
+   * @param  geometry - The feature's geometry type
+   * @return `true` if it holds
+   */
+  protected _holds(part: FormulaPart, tags: OsmTags, geometry?: GeometryType): boolean {
+    const { expr, untagged, one, sides } = part;
+
+    if (one) {
+      const { key, answers } = one;
+      if (!Object.hasOwn(tags, key)) return untagged!;
+
+      const value = tags[key]!;
+      let answer = answers.get(value);
+      if (answer === undefined) {
+        answer = expr.holds({ tags: { [key]: value }, geometry: geometry });
+        if (answers.size >= MAX_ANSWERS) answers.clear();
+        answers.set(value, answer);
+      }
+      return answer;
+    }
+
+    if (sides) {
+      for (const side of sides) {
+        if (this._holds(side, tags, geometry)) return true;
+      }
+      return false;
+    }
+
+    if (untagged !== null && !expr.reads.tags.some(key => Object.hasOwn(tags, key))) return untagged;
+
+    // (a copy of the tags, since what's worked out from them is kept as long as they are: see `Expression.evaluate`)
+    return expr.holds({ tags: { ...tags }, geometry: geometry });
+  }
+
+
+  /**
    * Works out the parts of the formula to check for a feature of a geometry. A part that doesn't read
    * the tags is the same for every such feature: it's left out if it holds, and if it doesn't, none match.
    * @param  geometry - The geometry
@@ -140,19 +164,41 @@ export class TagFormula {
 
     const parts: FormulaPart[] = [];
     for (const expr of this._exprs) {
-      if (expr.wholeMaps.has('tags')) {
-        parts.push({ expr: expr, untagged: null, one: null });
-        continue;
-      }
-      const untagged = expr.holds({ tags: {}, geometry: geometry });
-      const keys = expr.reads.tags;
-      if (keys.length) {
-        const one = (keys.length === 1) ? { key: keys[0], answers: new Map<string, boolean>() } : null;
-        parts.push({ expr: expr, untagged: untagged, one: one });
-      } else if (!untagged) {
-        return null;
-      }
+      const part = this._partOf(expr, geometry);
+      if (part === false) return null;
+      if (part !== true) parts.push(part);
     }
     return parts;
+  }
+
+
+  /**
+   * Works out how to check a part of the formula, for a feature of a geometry.
+   * @param  expr - The part
+   * @param  geometry - The geometry
+   * @return The part to check, or whether it holds if it doesn't read the tags
+   */
+  protected _partOf(expr: Expression, geometry?: GeometryType): FormulaPart | boolean {
+    const isWhole = expr.wholeMaps.has('tags');
+    const keys = expr.reads.tags;
+    const untagged = isWhole ? null : expr.holds({ tags: {}, geometry: geometry });
+    if (!isWhole && !keys.length) return untagged!;
+
+    const part: FormulaPart = { expr: expr, untagged: untagged, one: null, sides: null };
+    if (!isWhole && keys.length === 1) {
+      part.one = { key: keys[0], answers: new Map<string, boolean>() };
+      return part;
+    }
+
+    const exprs = expr.disjuncts().map(side => new Expression(side.text, expr.environment));
+    if (exprs.length < 2 || exprs.some(side => side.error)) return part;
+
+    part.sides = [];
+    for (const side of exprs) {
+      const result = this._partOf(side, geometry);
+      if (result === true) return true;
+      if (result !== false) part.sides.push(result);
+    }
+    return part;
   }
 }

@@ -1,6 +1,6 @@
 import { Expression } from './Expression.ts';
 
-import type { ExpressionConjunct, ExpressionEnvironment, ExpressionValues } from './Expression.ts';
+import type { ExpressionEnvironment, ExpressionPart, ExpressionValues } from './Expression.ts';
 
 
 /** What a match rule's formula says of a source feature alone, before there's a candidate (see `MatchFormula.testSource`) */
@@ -149,7 +149,7 @@ export class MatchFormula {
  * @param  part - The part (see `Expression.conjuncts`)
  * @return The condition, or `null` if nothing can be said without the candidate
  */
-function sourceConditionOf(part: ExpressionConjunct): string | null {
+function sourceConditionOf(part: ExpressionPart): string | null {
   if (!part.reads.has('candidate')) return `(${part.text})`;
   const values = part.text.match(SAME_VALUES)?.slice(1).filter(value => !value.startsWith('candidate'));
   return values?.length ? values.map(value => `${value} != null`).join(' && ') : null;

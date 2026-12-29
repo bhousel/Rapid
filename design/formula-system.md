@@ -164,7 +164,8 @@ formulas.get('uninteresting')?.matchesKey('source');      // about a key by itse
 - **A long formula is a list of its lines.** `null` deletes one, with wildcards.
 - **`TagFormula` checks a formula's parts separately,** so that most features are ruled out quickly (see "The gate" in
   [`filter-system.md`](filter-system.md)). The map filters are `TagFormula`s too, Rapid's own and the user's, and so are the style selectors.
-- **It remembers what a part that reads one tag gave** for each value of that tag (up to 1,000 values): see "What it costs".
+- **It remembers what a part that reads one tag gave** for each value of that tag (up to 1,000 values): see "What it costs". A part that's an `||` of
+  several tags (`oneway_forward` is one of 12) is checked and remembered side by side (`Expression.disjuncts()`).
 - **It doesn't keep a caller's tags.** `Expression.evaluate` remembers a copy of the values with `null` for each missing key, for as long as the
   object it was given lives. For an entity's own `tags` that's as long as the entity, so `TagFormula` gives it a copy.
 - **The filters' names start with `filter_`.** Their formulas have exceptions that only make sense for hiding things: `filter_boundaries` leaves out whatever
@@ -254,18 +255,22 @@ ruleset it came from every time,** for those and for 73,000 made-up sets of tags
 
 | Per feature | As a ruleset | As a formula |
 |---|---|---|
-| `path_highway` | 27 ns | 18 ns |
-| `connected_highway` | 26 ns | 18 ns |
-| `surface_paved` | 28 ns | 37 ns |
-| `connected_waterway` | 15 ns | 13 ns |
-| `areakeys_force_true` | 72 ns | 159 ns |
-| `oneway_forward` | 164 ns | 293 ns |
+| `path_highway` | 27 ns | 14 ns |
+| `connected_highway` | 26 ns | 14 ns |
+| `surface_paved` | 28 ns | 18 ns |
+| `connected_waterway` | 15 ns | 11 ns |
+| `areakeys_force_true` | 72 ns | 33 ns |
+| `oneway_forward` | 164 ns | 56 ns |
 | `uninteresting`, all of a feature's tags | 568 ns | 45 ns |
-| All 15 filters, for a line | 966 ns | 812 ns (they were formulas already) |
+| All 15 filters, for a line | 966 ns | 616 ns (they were formulas already) |
 
 **The validators ask the same few questions a lot,** so `TagFormula` remembers what a part that reads one tag gave for each value of it. Loading downtown
 Seattle asks `connected_highway` 318,000 times about 8,700 features, and Staten Island 649,000 times about 41,000. Before it remembered, each of those
 ran the formula, and loading Seattle took about 130 ms more of the main thread than with rulesets.
+
+**It remembers each side of an `||` too,** since a part that names several tags is usually a list of tests of one tag each. For a road, `oneway_forward` went from 1,700 ns
+to 160 ns, and all the style selectors together from 1.9 µs to 1.2 µs for one set of tags (in Bun). The answers are the same as the whole formula's, for every formula and
+selector and 46,455 different sets of tags.
 
 **Style selectors cost up to half again as much as they did, which adds little,** because a style is matched once for each different set of the tags that
 matter (`StyleSystem`'s cache). All 103, for one set of tags, in Chrome on an M4 (measured
