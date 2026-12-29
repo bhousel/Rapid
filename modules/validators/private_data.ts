@@ -21,8 +21,8 @@ import type { ValidatorFunction, ValidatorResult } from './types.ts';
 export function validatePrivateData(context: Context): ValidatorFunction {
   const type = 'private_data' as ValidatorID;
   const editor = context.systems.editor!;
+  const formulas = context.systems.formulas!;
   const l10n = context.systems.l10n!;
-  const schema = context.systems.schema;
 
 
   /**
@@ -33,9 +33,8 @@ export function validatePrivateData(context: Context): ValidatorFunction {
    */
   const validator = function checkPrivateData(entity: OsmEntity): ValidatorResult {
     const result: ValidatorResult = { issues: [] };
-    if (!schema) return result;
 
-    const variables = schema.getScope('osm').variables;
+    const variables = formulas.variables;
     const privateBuildingValues = variables.get('private_building_values')?.asSet();
     if (!privateBuildingValues) return result;
 

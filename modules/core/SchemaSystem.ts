@@ -1105,28 +1105,6 @@ gfx?.scene?.reset();  // throw it all away
 
 
   /**
-   * Removes a lifecycle prefix from a tag key if present (e.g. 'disused:railway' → 'railway').
-   * The set of recognized lifecycle words comes from the 'lifecycle_words' variable.
-   *
-   * @param key - The tag key, possibly with a lifecycle prefix
-   * @param scopeID - Scope to query (defaults to 'osm')
-   * @return The key with lifecycle prefix removed, or the original key
-   */
-  public removeLifecyclePrefix(key: string, scopeID: ScopeID = 'osm'): string {
-    const colonIndex = key.indexOf(':');
-    if (colonIndex === -1) return key;
-
-    const scope = this.getScope(scopeID);
-    const lifecycleWords = scope.variables.get('lifecycle_words')?.asSet();
-    const prefix = key.slice(0, colonIndex);
-    if (lifecycleWords?.has(prefix)) {
-      return key.slice(colonIndex + 1);
-    }
-    return key;
-  }
-
-
-  /**
    * Returns any tag deprecations that match the given tags.
    * Checks whether the entity's tags match any known deprecated tag patterns.
    *

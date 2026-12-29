@@ -122,6 +122,8 @@ tags.highway in vars.path_highway_values
   one in `*`. Those are the only two scopes in use, so formulas don't ask for a scope. (`FormulaSystem.vars` has the values, and
   `FormulaSystem.variables` the `Variable`s.)
 - **A `var(…)` in a style reads the same ones,** so a style can use a variable of the schema.
+- **Code reads them there too,** when it needs a list itself (`formulas.variables.get('crossing_sync_keys')?.asSet()`), not from the schema's scopes, so it sees what a
+  formula does. Read one when it's needed, not in a constructor: the schema hasn't loaded then.
 - **A variable can hold anything that JSON can:** a boolean, an object, a list of objects. A map of speeds is read as
   `vars.speeds[tags.highway]`. Three things to know:
   - A `null` in place of the whole variable deletes it, as it does for everything in these files. Inside an object it's a value.
@@ -178,7 +180,8 @@ formulas.get('uninteresting')?.matchesKey('source');      // about a key by itse
   remembered: 154,800 questions were about 482 keys. So that formula can't go by a tag's value.
 - **`connected_highway` can't ask `pastFuture()`,** because `pastFuture()` asks it.
 - **One that can't be read matches nothing,** and says why in the console, once.
-- **A variable of a style counts here too, but doesn't say that what's an area changed.** The two formulas about areas don't read any.
+- **A variable of a style counts here too, but doesn't say that what's an area changed.** The two formulas about areas don't read any. (`lifecycle_words` matters too: `disused:building=yes`
+  is an area. So that one should stay with the schema.)
 
 **Not planned: a formula that asks another one** ("is this `surface_paved`?"). It would need an answer for formulas that ask each other in a
 circle, and it reads the tags as a whole, so the gate can't skip it. A shared list in `vars` does most of the job.

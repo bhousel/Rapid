@@ -352,15 +352,14 @@ export class OsmWay extends OsmEntity {
   public isSided(): boolean {
     const context = this.context;
     const formulas = context.systems.formulas;   // optional
-    const schema = context.systems.schema;
 
     const sided = formulas?.get('sided_right');
-    if (!sided) return false;
+    if (!formulas || !sided) return false;
 
     // Build tags with lifecycle prefixes stripped so the formula can match
     const cleanedTags: Record<string, string> = {};
     for (const realKey in this.tags) {
-      const key = schema!.removeLifecyclePrefix(realKey);
+      const key = formulas.removeLifecyclePrefix(realKey);
       cleanedTags[key] = this.tags[realKey];
     }
 
@@ -435,7 +434,7 @@ export class OsmWay extends OsmEntity {
 
     const returnTags: OsmTags = {};
     for (const realKey in tags) {
-      const key = schema?.removeLifecyclePrefix(realKey) ?? realKey;
+      const key = formulas?.removeLifecyclePrefix(realKey) ?? realKey;
       const kv: OsmTags = { [key]: tags[realKey] };
 
       // Skip tags forced false (e.g. emergency=yes — key is in areaKeys but value is not an area)

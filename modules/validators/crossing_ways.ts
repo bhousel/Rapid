@@ -57,7 +57,6 @@ export function validateCrossingWays(context: Context, options: Partial<Crossing
   const editor = context.systems.editor!;
   const formulas = context.systems.formulas!;
   const l10n = context.systems.l10n!;
-  const schema = context.systems.schema!;
 
   const mergeThresholdInMeters = options.mergeDist ?? 0.75;
   const crossingThresholdInMeters = options.crossingDist ?? 3;
@@ -106,7 +105,6 @@ export function validateCrossingWays(context: Context, options: Partial<Crossing
    */
   const validator = function checkCrossingWays(entity: OsmEntity, graph: Graph): ValidatorResult {
     const result: ValidatorResult = { issues: [] };
-    if (!schema) return result;
 
     for (const way of waysToCheck(entity, graph)) {
       for (const crossing of detectCandidateCrossings(way, graph)) {
@@ -920,10 +918,10 @@ export function validateCrossingWays(context: Context, options: Partial<Crossing
       // gets the node's. If both say something, neither is overwritten: `ambiguous_crossing_tags`
       // reports a difference, for the user to settle.
       if (crossingWayID) {
-        const crossingKeys = schema.getScope('osm').variables.get('crossing_sync_keys')?.asSet() ?? new Set<string>();
+        const crossingKeys = formulas.variables.get('crossing_sync_keys')?.asArray() ?? [];
         const saysCrossing = (entityID: EntityID): boolean => {
           const entity = graph.hasEntity(entityID);
-          return !!entity && [...crossingKeys].some(k => entity.tags[k as string] !== undefined);
+          return !!entity && crossingKeys.some(k => entity.tags[k as string] !== undefined);
         };
         if (!saysCrossing(connectionID)) {
           graph = actionSyncCrossingTags(crossingWayID)(graph);

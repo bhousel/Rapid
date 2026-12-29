@@ -33,11 +33,10 @@ export function actionSyncCrossingTags(entityID: EntityID): Action {
 
   return function action(graph: Graph): Graph {
     formulas = graph.context.systems.formulas;
-    const schema = graph.context.systems.schema;
-    const variables = schema?.getScope('osm')?.variables;
-    if (!formulas || !variables) return graph;
+    if (!formulas) return graph;
 
     // Resolve crossing tags from schema.
+    const variables = formulas.variables;
     crossingKeys = (variables.get('crossing_sync_keys')?.asSet() ?? new Set()) as Set<string>;
     crossingPreserveKeys = (variables.get('crossing_preserve_keys')?.asSet() ?? new Set()) as Set<string>;
 

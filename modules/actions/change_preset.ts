@@ -18,6 +18,8 @@ import type { Preset } from '../lib/Preset.ts';
  */
 export function actionChangePreset(entityID: EntityID, oldPreset: Preset | null, newPreset: Preset | null, skipFieldDefaults?: boolean): Action {
   return (graph: Graph): Graph => {
+    const formulas = graph.context.systems.formulas;   // optional
+
     const entity = graph.entity(entityID) as OsmEntity;
     const geometry = entity.geometry(graph);
     const origTags = { ...entity.tags };  // shallow copy
@@ -30,7 +32,7 @@ export function actionChangePreset(entityID: EntityID, oldPreset: Preset | null,
 
     graph.replace(entity.update({ tags: tags }));
 
-    const crossingKeys = ['crossing', 'crossing_ref', 'crossing:continuous', 'crossing:island', 'crossing:markings', 'crossing:signals'];
+    const crossingKeys = (formulas?.variables.get('crossing_sync_keys')?.asArray() ?? []) as string[];
     if (crossingKeys.some(k => tags[k] !== origTags[k])) {  // `crossing` tag changed?
       graph = actionSyncCrossingTags(entityID)(graph);      // more updates may be necessary..
     }

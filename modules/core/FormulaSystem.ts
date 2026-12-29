@@ -307,6 +307,21 @@ export class FormulaSystem extends AbstractSystem {
 
 
   /**
+   * Removes the prefix from a tag's key that says that it's about the past or the future, if it has
+   * one (`disused:railway` is `railway`).
+   * @param  key - The tag's key
+   * @return The key without it, or the key as it is
+   */
+  public removeLifecyclePrefix(key: string): string {
+    const colonIndex = key.indexOf(':');
+    if (colonIndex === -1) return key;
+
+    const words = this.variables.get('lifecycle_words')?.asSet();
+    return words?.has(key.slice(0, colonIndex)) ? key.slice(colonIndex + 1) : key;
+  }
+
+
+  /**
    * Whether tags say that a feature is a thing of the past or the future (`disused:railway=rail`,
    * `highway=construction`), and it's not in active use as a road, path, cycleway, etc.
    * It's what `pastFuture(tags)` gives in a formula.

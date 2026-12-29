@@ -1651,43 +1651,6 @@ describe('SchemaSystem', () => {
   });
 
 
-  describe('removeLifecyclePrefix', () => {
-    const _schema = new Rapid.SchemaSystem(context);
-
-    beforeAll(() => {
-      _schema.merge({
-        assetID: 'test_lifecycle',
-        scopes: [{
-          scope: 'osm',
-          variables: {
-            lifecycle_words: ['abandoned', 'construction', 'disused', 'was']
-          }
-        }]
-      });
-    });
-
-    it('removes a lifecycle prefix from a tag key', () => {
-      assert.strictEqual(_schema.removeLifecyclePrefix('was:natural'), 'natural');
-    });
-
-    it('removes a recognized prefix', () => {
-      assert.strictEqual(_schema.removeLifecyclePrefix('disused:railway'), 'railway');
-    });
-
-    it('handles keys with multiple colons', () => {
-      assert.strictEqual(_schema.removeLifecyclePrefix('construction:seamark:type'), 'seamark:type');
-    });
-
-    it('ignores unrecognized lifecycle prefixes', () => {
-      assert.strictEqual(_schema.removeLifecyclePrefix('ex:leisure'), 'ex:leisure');
-    });
-
-    it('returns keys without colons unchanged', () => {
-      assert.strictEqual(_schema.removeLifecyclePrefix('highway'), 'highway');
-    });
-  });
-
-
   describe('getDeprecatedTags', () => {
     const deprecated = [
       { old: { highway: 'no' } },

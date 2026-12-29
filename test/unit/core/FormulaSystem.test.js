@@ -280,6 +280,29 @@ describe('FormulaSystem', () => {
   });
 
 
+  describe('removeLifecyclePrefix', () => {
+    beforeEach(() => schema.merge(rapidConfig));
+
+    it('removes a lifecycle prefix from a tag key', () => {
+      assert.strictEqual(formulas.removeLifecyclePrefix('was:natural'), 'natural');
+      assert.strictEqual(formulas.removeLifecyclePrefix('disused:railway'), 'railway');
+    });
+
+    it('handles keys with multiple colons', () => {
+      assert.strictEqual(formulas.removeLifecyclePrefix('construction:seamark:type'), 'seamark:type');
+    });
+
+    it('ignores unrecognized lifecycle prefixes', () => {
+      assert.strictEqual(formulas.removeLifecyclePrefix('ex:leisure'), 'ex:leisure');
+    });
+
+    it('returns keys without colons unchanged', () => {
+      assert.strictEqual(formulas.removeLifecyclePrefix('highway'), 'highway');
+      assert.strictEqual(formulas.removeLifecyclePrefix('disused'), 'disused');
+    });
+  });
+
+
   describe('isPastFuture', () => {
     beforeEach(() => schema.merge(rapidConfig));
 
