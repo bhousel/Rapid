@@ -18,18 +18,18 @@ describe('rapid_datasets', () => {
   it('has rows that parse, and tables that exist', () => {
     for (const [id, ds] of datasets) {
       for (const row of ds.dictionary.transforms) {
-        assert.isNull(ds.dictionary.expression(row.value).error, `${id}: ${row.value}`);
+        assert.isNull(ds.dictionary.expression(row.formula).error, `${id}: ${row.formula}`);
       }
       assert.includeMembers([...tables.keys()], [...ds.dictionary.tablesUsed()], id);
     }
   });
 
   it('has match rules that parse, and a link to a license', () => {
-    const environment = Rapid.Expression.environment({ lists: {}, sameKind: () => true });
+    const environment = Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], lists: {}, sameKind: () => true });
     for (const [id, ds] of datasets) {
       assert.isNotEmpty(ds.conflation.rules, id);
       for (const rule of ds.conflation.rules) {
-        assert.isNull(new Rapid.Expression(rule.formula, { environment: environment, maps: ['source', 'tags', 'candidate'] }).error, `${id}: ${rule.formula}`);
+        assert.isNull(new Rapid.Expression(rule.formula, environment).error, `${id}: ${rule.formula}`);
       }
       assert.match(ds.licenseUrl, /^https:/, id);
     }

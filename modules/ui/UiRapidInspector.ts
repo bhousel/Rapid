@@ -1,17 +1,17 @@
 import { select, selection } from 'd3-selection';
 import { actionNoop, actionRapidAcceptFeature } from '../actions/index.ts';
 import { GeoJSONData, OsmEntity } from '../data/index.ts';
-import { rapidRenderNames, rapidRenderTags } from './rapid_names.ts';
 import { uiIcon } from './icon.ts';
-//import { uiRapidFirstEditDialog } from './rapid_first_edit_dialog.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
+//import { uiRapidFirstEditDialog } from './rapid_first_edit_dialog.ts';
+import { uiRenderNames, uiRenderTags } from './formula/formula_names.ts';
 import { UiTooltip } from './UiTooltip.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
+import type { FormulaName } from './formula/formula_names.ts';
 import type { KeyBindingScope } from '../core/KeyboardSystem.ts';
 import type { RapidAcceptEditProps, RapidIgnoreEditProps } from '../core/RapidSystem.ts';
-import type { RapidName } from './rapid_names.ts';
 
 const ACCEPT_FEATURES_LIMIT = 50;
 
@@ -293,12 +293,12 @@ export class UiRapidInspector {
 
     // OSM-like data has `tags`, GeoJSON-like data has `properties`.
     const source: Record<string, unknown> = datum instanceof OsmEntity ? datum.tags : datum.properties;
-    const names: RapidName[] = [{ name: 'source', render: $body => this._renderSource($body, source) }];
+    const names: FormulaName[] = [{ name: 'source', render: $body => this._renderSource($body, source) }];
 
     const dictionary = ds.dictionary;
     if (dictionary) {
       const tags = dictionary.applyTransforms(source);
-      names.push({ name: 'tags', render: $body => rapidRenderTags(context, $body, tags) });
+      names.push({ name: 'tags', render: $body => uiRenderTags(context, $body, tags) });
     }
 
     // Until the user opens or closes them, only the last one is open: the tags, if there are any to show.
@@ -309,7 +309,7 @@ export class UiRapidInspector {
       .join('div')
       .attr('class', 'feature-data');
 
-    rapidRenderNames(context, $data, names, {
+    uiRenderNames(context, $data, names, {
       isOpen: isOpen,
       onToggle: name => {
         this._openNames.set(name, !isOpen(name));

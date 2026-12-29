@@ -1,22 +1,23 @@
-import { tagsTokens, tagsToText, textToTags } from './UiRapidLookupTableEditor.ts';
-import { uiHighlight, uiHighlightScroll } from './highlight.ts';
-import { UiRapidFormulaEditor } from './UiRapidFormulaEditor.ts';
-import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
-import { utilNoAuto } from '../util/index.ts';
+import { AbstractUiFormulaEditor } from './AbstractUiFormulaEditor.ts';
+import { Expression } from '../../lib/Expression.ts';
+import { MatchFormula } from '../../lib/MatchFormula.ts';
+import { tagsTokens, tagsToText, textToTags } from '../UiRapidLookupTableEditor.ts';
+import { uiHighlight, uiHighlightScroll } from '../highlight.ts';
+import { UiRapidSourceFields } from '../UiRapidSourceFields.ts';
+import { utilNoAuto } from '../../util/index.ts';
 
-import type { Context } from '../Context.ts';
+import type { Context } from '../../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
-import type { Expression } from '../lib/Expression.ts';
-import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
-import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './UiRapidFormulaEditor.ts';
-import type { FormulaStep } from './UiRapidFormulaHelp.ts';
-import type { GeoJSONData } from '../data/GeoJSONData.ts';
-import type { RapidName } from './rapid_names.ts';
-import type { RuleSourceTest, RuleTestResult } from '../core/ConflationSystem.ts';
+import type { ExpressionEnvironment, ExpressionTest } from '../../lib/Expression.ts';
+import type { FieldNode, FormulaSourceOptions } from '../UiRapidSourceFields.ts';
+import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './AbstractUiFormulaEditor.ts';
+import type { FormulaName } from './formula_names.ts';
+import type { FormulaStep } from './UiFormulaHelp.ts';
+import type { GeoJSONData } from '../../data/GeoJSONData.ts';
 
 
 /** What the editor shows: the rule, and what to test it on */
-export interface MatchRuleEditorOptions extends FormulaEditorOptions {
+export interface MatchFormulaEditorOptions extends FormulaEditorOptions {
   /** The source features to test the rule on, one at a time: the dataset's first loaded features of the rule's geometry */
   features: GeoJSONData[];
   /** Every loaded feature of the rule's geometry: the count at the bottom of Test Result tries the rule on them all */
@@ -25,33 +26,31 @@ export interface MatchRuleEditorOptions extends FormulaEditorOptions {
   sampleIndex: number;
   /** Returns a source feature's tags, after the data mapping */
   tagsOf: (feature: GeoJSONData) => Record<string, string>;
-  /** Parses a condition, as the rules are */
-  parse: (text: string) => Expression;
+  /** The environment that the rules' formulas are parsed in (see `ConflationSystem.environment`) */
+  environment: ExpressionEnvironment;
   /** Tests a formula on a source (its fields and tags) and a candidate's tags (see `ConflationSystem.testRule`), or `null` if it can't be tested here */
-  test: ((formula: string, source: { fields: Record<string, unknown>, tags: Record<string, string> }, candidate: Record<string, string>) => RuleTestResult) | null;
+  test: ((formula: string, source: { fields: Record<string, unknown>, tags: Record<string, string> }, candidate: Record<string, string>) => ExpressionTest) | null;
   /**
    * Returns what tests a formula on a source with a candidate's tags, for many sources (see
    * `ConflationSystem.ruleTester`), or `null` if it can't be tested here
    */
   tester: ((formula: string, candidate: Record<string, string>) => ((source: { fields: Record<string, unknown>, tags: Record<string, string> }) => boolean) | null) | null;
-  /** Returns what tests a formula on a source alone (see `ConflationSystem.sourceTester`), or `null` if it can't be tested here */
-  sourceTester: ((formula: string) => ((source: { fields: Record<string, unknown>, tags: Record<string, string> }) => RuleSourceTest) | null) | null;
 }
 
 
 /**
- * `UiRapidMatchRuleEditor` is the formula editor (see `UiRapidFormulaEditor`) of a rule of the
+ * `UiMatchFormulaEditor` is the formula editor (see `AbstractUiFormulaEditor`) of a rule of the
  * Match step: whether, by their tags, a feature of the dataset (the source) and a feature on the
- * map (the candidate) can be the same thing (see `ConflationRule.formula`). On the left, in Source
- * Data, is what it's tested on: `source`, the fields of a feature of the dataset; `tags`, its tags
+ * map (the candidate) can be the same thing (see `ConflationRule.formula`). On the left, in
+ * Environment, is what it's tested on: `source`, the fields of a feature of the dataset; `tags`, its tags
  * after its data mapping; and `candidate`, the candidate's tags, as the user types them (both sets
- * of tags can be changed). On the right, the condition, and whether it holds for them, part by
+ * of tags can be changed). On the right, the formula, and whether it holds for them, part by
  * part. See `UiRapidDatasetMatch`.
  *
  * Events available:
- * - `save`:  Fires when the user presses OK, with the condition
+ * - `save`:  Fires when the user presses OK, with the formula
  */
-export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditorOptions> {
+export class UiMatchFormulaEditor extends AbstractUiFormulaEditor<MatchFormulaEditorOptions> {
   /** The tree of the source features' fields, `source` */
   public SourceFields: UiRapidSourceFields;
 
@@ -61,7 +60,7 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
   protected _sourceText: string | null;
   /** The candidate's tags, as they're typed: they stay as the editor opens for another rule */
   protected _candidateText: string;
-  /** The source features with their tags (see `MatchRuleEditorOptions.tagsOf`), made when they're first counted */
+  /** The source features with their tags (see `MatchFormulaEditorOptions.tagsOf`), made when they're first counted */
   protected _sources: Array<{ fields: Record<string, unknown>, tags: Record<string, string> }> | null;
 
 
@@ -114,20 +113,11 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
    * @return What the rule is tested on: `source`, the source feature's fields (a click puts one in
    *   the rule); `tags`, its tags; and `candidate`, the candidate's tags, as they're typed
    */
-  protected _variables(): RapidName[] {
+  protected _variables(): FormulaName[] {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
-    return [{
-      name: 'source',
-      render: ($parent: D3Selection) => {
-        const $fields: D3Selection = $parent.selectAll('.rule-fields')
-          .data([0])
-          .join('div')
-          .attr('class', 'rule-fields');
-        this.SourceFields.renderTree($fields, this._sourceOptions());
-      }
-    }, {
+    return [this.SourceFields.formulaName(this._sourceOptions()), {
       name: 'tags',
       render: ($parent: D3Selection) => this._renderTagsBox($parent, 'source')
     }, {
@@ -143,17 +133,13 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
    * feature the rule is tested on.
    * @return The options for `UiRapidSourceFields`
    */
-  protected _sourceOptions(): SourceFieldsOptions {
+  protected _sourceOptions(): FormulaSourceOptions {
     const options = this._options!;
     return {
       features: options.features,
       loaded: options.features.length,
       loadState: null,
       sampleIndex: this._sampleIndex,
-      readBy: null,
-      readAll: [],
-      showCounts: false,
-      canInsert: true,
       isLocked: options.isLocked
     };
   }
@@ -296,19 +282,19 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
 
 
   /**
-   * Parses a condition, as the rules are.
-   * @param  value - The condition
+   * Parses a formula, as the rules are.
+   * @param  value - The formula
    * @return The expression
    */
   protected _parse(value: string): Expression {
-    return this._options!.parse(value);
+    return new Expression(value, this._options!.environment);
   }
 
 
   /**
-   * Tests the condition on the tags on the left: whether it holds for them, and whether each of
+   * Tests the formula on the tags on the left: whether it holds for them, and whether each of
    * its parts does. Before there's a candidate, it says whether the rule can apply to the source at all.
-   * @param  expr - The condition, parsed (without an error)
+   * @param  expr - The formula, parsed (without an error)
    * @return Whether it holds, or `null` with nothing to test (the tags can't be read)
    */
   protected _test(expr: Expression): FormulaTestResult | null {
@@ -324,8 +310,7 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
     const sample = this._sample();
     if (!Object.keys(candidate).length) {
       if (!sample && !Object.keys(source).length) return { text: l10n.t(`${prefix}.nothing`), status: 'nothing' };
-      const tested = options.sourceTester?.(expr.text)?.({ fields: sample?.properties ?? {}, tags: source });
-      if (!tested) return null;
+      const tested = new MatchFormula(expr.text, options.environment).testSource({ source: sample?.properties ?? {}, tags: source });
       return {
         text: l10n.t(tested.applies ? `${prefix}.applies` : `${prefix}.not_applies`),
         status: tested.applies ? 'nothing' : 'fails',
@@ -335,21 +320,22 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
 
     const result = options.test(expr.text, { fields: sample?.properties ?? {}, tags: source }, candidate);
     if (result.error) {
-      return { text: result.error, status: 'error' };
+      return { text: l10n.t(`${prefix}.error`, { error: result.error }), status: 'error', parts: result.parts };
+    } else if (result.value === true) {
+      return { text: l10n.t(`${prefix}.holds`), status: 'holds', parts: result.parts };
+    } else if (result.value === false || result.value === null) {
+      return { text: l10n.t(`${prefix}.fails`), status: 'fails', parts: result.parts };
+    } else {
+      return { text: l10n.t(`${prefix}.not_boolean`), status: 'error', parts: result.parts };
     }
-    return {
-      text: result.holds ? l10n.t(`${prefix}.holds`) : l10n.t(`${prefix}.fails`),
-      status: result.holds ? 'holds' : 'fails',
-      parts: (result.parts.length > 1) ? result.parts : []
-    };
   }
 
 
   /**
-   * Returns what tests the condition on every loaded source feature of the rule's geometry, with its
+   * Returns what tests the formula on every loaded source feature of the rule's geometry, with its
    * own fields and tags, and the candidate's tags on the left: how many of them the rule would take
    * to be that candidate. Before there's a candidate, it's how many the rule can apply to.
-   * @param  expr - The condition, parsed (without an error)
+   * @param  expr - The formula, parsed (without an error)
    * @return The counter, or `null` with nothing to count (no features)
    */
   protected _counter(expr: Expression): FormulaCounter | null {
@@ -359,9 +345,9 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
     if (!features.length || !candidate) return null;
 
     const hasCandidate = Object.keys(candidate).length > 0;
-    const testSource = hasCandidate ? null : options.sourceTester?.(expr.text);
+    const formula = new MatchFormula(expr.text, options.environment);
     const test = hasCandidate ? options.tester?.(expr.text, candidate)
-      : testSource && ((source: { fields: Record<string, unknown>, tags: Record<string, string> }) => testSource(source).applies);
+      : (source: { fields: Record<string, unknown>, tags: Record<string, string> }) => formula.meetsSource({ source: source.fields, tags: source.tags });
     if (!test) return null;
 
     // (Each feature's tags are worked out once, the first time they're asked for.)
@@ -383,7 +369,7 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
 
 
   /**
-   * @return The placeholder of an empty condition, localized
+   * @return The placeholder of an empty formula, localized
    */
   protected _placeholder(): string {
     const context = this.context;

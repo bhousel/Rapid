@@ -231,6 +231,8 @@ skill and Rapid disagree, follow Rapid, and don't "fix" these:
   hover or a selection needs (a halo's outline is built in `updateHalo()`, for what's selected).
   Garbage is what brings the half-second collections
   (`design/graphics-system-log.md` section 13).
+- **A point is drawn from zoom 16, unless its layer sets `feature.minZoom`.** The layer knows how much
+  there is to draw, and the feature doesn't: `PixiLayerRapid` sets 0 for a small dataset.
 - **A point that labels should keep clear of gets `feature.labelAvoid = true` from its layer**
   (OSM, Rapid and custom data points do; photo and QA markers don't). It then marks where it's
   drawn in `scene.labelSpace.avoidGrid` at the end of its `update()` (`updateAvoid()`), and unmarks when

@@ -15,8 +15,8 @@ const DATASET = {
         idField: 'id',
         dictionary: {
           transforms: [
-            { order: 0, value: '{"highway": source.highway}' },
-            { order: 1, value: 'source.footway == "sidewalk" ? {"footway": "sidewalk", "surface": "paved"} : {}' }
+            { order: 0, formula: '{"highway": source.highway}' },
+            { order: 1, formula: 'source.footway == "sidewalk" ? {"footway": "sidewalk", "surface": "paved"} : {}' }
           ]
         }
       }
@@ -199,7 +199,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
   // ..and exclude the steps: an exclude rule in CEL, written in the formula editor, which says how
   // many of the loaded features it would
   await panel.getByRole('link', { name: 'Add a new exclude rule' }).click();
-  const conditionEditor = page.locator('.modal-transform-rule');
+  const conditionEditor = page.locator('.modal-exclude-rule');
   await conditionEditor.locator('.rule-expression').fill('source.highway == "steps"');
   await conditionEditor.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(conditionEditor).toHaveCount(0);
@@ -469,5 +469,65 @@ test('adds layers of an ArcGIS server as a dataset, and loads them again after a
   await expect.poll(loaded).toEqual(expected);
   await waitForIdle(page);
 
+  expect(consoleErrors).toEqual([]);
+});
+
+
+test('shows a small dataset however far the map is zoomed out', async ({ page, consoleErrors }) => {
+  const URL = '/test/e2e/data/stations.geojson';   // 3 points, in 3 states
+  const props = { sourceUrl: URL, conflated: false, idField: 'id', dictionary: { transforms: [{ order: 0, formula: 'source' }] } };
+  const STATIONS = {
+    assetID: 'e2e_stations',
+    scopes: [{
+      scope: '*',
+      datasets: {
+        e2e_counted: { ...props, label: 'Counted', extent: [[-90, 39], [-82, 44]], featureCount: 3 },
+        e2e_uncounted: { ...props, label: 'Uncounted' }
+      }
+    }]
+  };
+  const drawn = () => page.evaluate(() => {
+    const layer = rapidContext.systems.gfx.scene.layers.get('rapid');
+    return [...layer.features.values()].filter(f => f.visible).map(f => f.data.dataID).sort();
+  });
+  const zoomTo = zoom => page.evaluate(zoom => {
+    const map = rapidContext.systems.map;
+    map.setMapParams([-85.632, 41.949], zoom, 0, 0);
+  }, zoom);
+  const COUNTED = ['e2e_counted:1', 'e2e_counted:2', 'e2e_counted:3'];
+  const UNCOUNTED = ['e2e_uncounted:1', 'e2e_uncounted:2', 'e2e_uncounted:3'];
+
+  await startRapid(page, 'map=6.00/41.9490/-85.6320');
+  await addDataset(page, STATIONS);
+
+  // One that's known to be small loads and shows; the other waits for the map to zoom in
+  await expect.poll(drawn).toEqual(COUNTED);
+  expect(await page.evaluate(() => rapidContext.systems.rapid.catalog.get('e2e_uncounted').loadState)).toBe('none');
+
+  // Once it has loaded it's known to be small too, right where the map is (its points show from zoom 16 otherwise)
+  await zoomTo(13);
+  await expect.poll(drawn).toEqual(expect.arrayContaining(['e2e_counted:1', 'e2e_uncounted:1']));
+  await zoomTo(6);
+  await expect.poll(drawn).toEqual([...COUNTED, ...UNCOUNTED]);
+  await waitForIdle(page);
+
+  // A point can be selected from out there
+  await page.evaluate(() => rapidContext.systems.rapid.disableDatasets('e2e_uncounted'));
+  await expect.poll(drawn).toEqual(COUNTED);
+  await waitForIdle(page);
+  const point = await locToPage(page, [-82.999, 39.961]);
+  await page.mouse.click(point.x, point.y);
+  await expect.poll(() => page.evaluate(() => rapidContext.selectedIDs())).toEqual(['e2e_counted:2']);
+  await page.keyboard.press('Escape');
+
+  // With too many features, it's hidden out there
+  await page.evaluate(() => {
+    const { gfx, rapid } = rapidContext.systems;
+    rapid.catalog.get('e2e_counted').featureCount = 20001;
+    gfx.immediateRedraw('rapid');
+  });
+  await expect.poll(drawn).toEqual([]);
+
+  await waitForIdle(page);
   expect(consoleErrors).toEqual([]);
 });

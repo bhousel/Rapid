@@ -60,6 +60,11 @@
       "minItems": 2,
       "maxItems": 2
     },
+    "featureCount": {
+      "description": "How many features the data has, for a dataset that Rapid loads from its sourceUrl. A small dataset (up to 20,000) is shown at any zoom, and loads once the map reaches its extent. Left out: it's known once the data has loaded.",
+      "type": "integer",
+      "minimum": 0
+    },
     "sourceUrl": {
       "description": "URL for the data: a file (currently .geojson, .json, .gpx, or .kml), or with serviceID 'esri', a public ArcGIS server (.../FeatureServer or .../MapServer), or with serviceID 'vectortile', a .pmtiles archive of vector tiles.",
       "type": "string"
@@ -287,7 +292,7 @@
           "description": "The order to apply this row.",
           "type": "number"
         },
-        "value": {
+        "formula": {
           "description": "The row's formula, in CEL (see design/transform.md): it gives a map of tags, like {\"surface\": source.SURFACE}, where source holds the feature's fields. The formula 'source' copies every field. A tag it gives null or \"\" is taken away, if an earlier row gave it.",
           "type": "string"
         },

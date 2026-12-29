@@ -21,8 +21,8 @@ for ghost touches), driven from the Mac. Setup: AGENTS.md, "Testing on Other Dev
 - `DRAW_SAME_TICK_MS` and `APP_BUDGET_MS` may one day come from the `FramePacer`; constants for now.
 
 ## Pixi rendering follow-ups
-How the renderer works is in [`design/graphics-system.md`](../design/graphics-system.md), and the
-measurements and plans behind it in [`design/graphics-system-log.md`](../design/graphics-system-log.md)
+How the renderer works is in [`design/graphics-system.md`](../../design/graphics-system.md), and the
+measurements and plans behind it in [`design/graphics-system-log.md`](../../design/graphics-system-log.md)
 (frame stats, partial fills without stencil masks, our own line builder, dashes, GPU time, the cull
 box, frame pacing, the frame's deadline, the pass, garbage, labels): "section N" below means a
 section of the log. Numbers below are Užice at z16 unless
@@ -67,6 +67,10 @@ said otherwise. Biggest or most wanted first.
   `design/filter-system.md` section 4: remember a vertex's answer in the filter, build `entity.key` once.
 - **A filter that decides the level of detail** (`design/filter-system.md` section 6; Bryan, Nov 19):
   leave details out at low zooms instead of broad categories that are in or out. Its own project.
+  Who would do what (importance, the threshold, telling the user) was discussed on Dec 28, and is in
+  that section.
+- **Custom map data's points show only from zoom 16**, though its lines and areas show at any zoom.
+  `PixiLayerCustomData` could set `minZoom`, as `PixiLayerRapid` does for a small dataset (Dec 28).
 - **Following the cull box** is 12 to 24 ms of a zoom frame and 5 to 19 of a pan's, mostly the spatial
   index's answer for the strip the box moved over, every vertex included.
 - **The first pass and the first DRAW after a load** (section 8): `FilterSystem` matches every entity
@@ -106,17 +110,14 @@ said otherwise. Biggest or most wanted first.
   line (five transatlantic cables at Smith Point: 350 ms a zoom; clip to the view before
   `placeRopeLabel()`).
 - **GPU time is mostly fixed costs** (section 6): render without `multiView` (1.5 to 2 ms), which
-  needs the small views on a renderer of their own (the plan is in [`design/scene.md`](../design/scene.md)
+  needs the small views on a renderer of their own (the plan is in [`design/scene.md`](../../design/scene.md)
   section 4); decide whether device pixel ratio 2 needs MSAA (4 ms; compare screenshots).
-- **A scene per view, and the turn restriction editor back** ([`design/scene.md`](../design/scene.md)
+- **A scene per view, and the turn restriction editor back** ([`design/scene.md`](../../design/scene.md)
   section 4): `GraphicsSystem` runs several `PixiScene`s; the minimap becomes one (no more mock
   `gfx`), and the turn restriction editor, missing since the move to Pixi, a third.
 - **Small things from the cull box** (section 8): vertices appear at effective zoom 16, which depends on
   latitude, so a north-south pan across that line shows them up to 256 px late; a held frame during a
   zoom could be drawn at the new zoom in place of the CSS transform.
-- **The footer's count of hidden features is stale.** It's counted in the OSM layer's pass, which pans,
-  zooms, edits and arrivals no longer do. Count it when `UiFilterStatus` renders
-  (`design/filter-system.md` section 4).
 - **Imagery tiles of the old zoom stay after a zoom out** until something else draws a frame:
   `PixiLayerBackgroundTiles` drops them on the first `render()` 3 s later. A request 3 s after the last
   new tile would fix it.
@@ -133,10 +134,10 @@ said otherwise. Biggest or most wanted first.
 - **OSM tiles that fail to load aren't retried until the map moves** (`OsmService.loadTiles()` returns
   early when the view is unchanged). A 429 is handled (the status bar counts down and the view loads
   when it's over); a 500 or a dropped connection still waits.
-- **Profiling pass** ([`design/profiling.md`](../design/profiling.md)): baselines for heap, GPU resources,
+- **Profiling pass** ([`design/profiling.md`](../../design/profiling.md)): baselines for heap, GPU resources,
   the worker heap and listeners, and a `scripts/profile.ts` that cycles load → edit → `resetAsync()` and
   reports what grows.
-- **Scene follow-ups** ([`design/scene.md`](../design/scene.md) section 5): reordering spatial IDs (lift
+- **Scene follow-ups** ([`design/scene.md`](../../design/scene.md) section 5): reordering spatial IDs (lift
   OSM while drawing, or a layer-order UI); snapping by distance instead of by what's drawn on top, so
   it doesn't depend on stroke width and z-order (the OSM layer's features are found through the
   spatial index since Nov 23, with the answer Pixi gave, and every other layer's that draws data
@@ -212,6 +213,6 @@ its harnesses lived in a session's scratch folder and are gone. Make it a suite:
   (graph step 7 measured 5.7 vs 9.4 ms per drag frame where the full pass showed no difference).
 
 ## Performer-inspired statistics display
-- Now frame stats and a rendering info card (`UiRenderingCard`, ⌘⇧F) in [`design/graphics-system.md`](../design/graphics-system.md) ("Frame stats"). The card shows the scheduler's queue, pressure and dropped frames too.
+- Now frame stats and a rendering info card (`UiRenderingCard`, ⌘⇧F) in [`design/graphics-system.md`](../../design/graphics-system.md) ("Frame stats"). The card shows the scheduler's queue, pressure and dropped frames too.
 - Also worth showing: texture usage, vertices per layer.
 - Inspiration: SGI Performer's `pfStats`/`pfFrameStats` system (Chapter 23 of Performer Programmer's Guide)

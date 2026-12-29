@@ -4,6 +4,7 @@ import { cleanCutByStretch, cleanPieceID } from '../geo/clean.ts';
 import { Expression } from '../lib/Expression.ts';
 import { Extent } from '../geo/Extent.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
+import { geojsonExtent, geojsonSingleFeatures } from '../util/util.ts';
 import { projWgs84ToWorld, projWorldToWgs84 } from '../geo/proj.ts';
 import { Tiler } from '../geo/Tiler.ts';
 import { utilHashcode } from '../util/string.ts';
@@ -36,17 +37,10 @@ const WANTED_EXPIRE_MS = 30 * 1000;
 const WANTED_RETRY_MS = 2 * 1000;
 
 
-// The maximum tries we will merge across a given edge
-// This gives features an opportunity to re-enter the merge queue
-// as more parts of the map load.
-// const MAX_MERGE_ATTEMPTS = 4;
-
 /** Convenience type for string identifiers for tile edges (`lowID:highID`) */
 type EdgeID = string;
 /** Convenience type for string property hashes */
 type HashString = string;
-/** Convenience type for string identifiers for tile edges (`tileID:[n,e,s,w]`) */
-// type SearchID = string;
 
 
 /** A box where a polygon's piece reaches (or comes near) a tile edge, and the tile the piece came from (see `VTZoomCache.edges`) */
@@ -150,8 +144,6 @@ export interface VTSource {
   leaveOutTables: TableID[];
   /** Whether a complete line is cut where its values for stretches change (see `VTSourceOptions`) */
   cutByStretch: boolean;
-  /** Human-readable name for this source (hostname or filename) */
-  displayName: string;
   /** URL template for fetching vector tiles (contains {x}, {y}, {z} placeholders) */
   template: string;
   /** Per-source tiler for computing tile coverage (kept per-source so a pmtiles zoom range can't leak across sources) */
@@ -194,19 +186,13 @@ export class VectorTileService extends AbstractSystem {
 
   /** Map of URL templates to their VTSource objects */
   protected _sources: Map<string, VTSource>;
-  /** The datasets that `registerDataset` added, whose tiles are at their `sourceUrl` */
+  /** The datasets that `registerDataset` added, whose tiles are at their `sourceUrl` (if they have one) */
   protected _datasets: Map<DatasetID, RapidDataset>;
   /**
    * `true`: a dataset of this service can leave features out, by its Clean settings'
-   * conditions (`VTSourceOptions.leaveOut`). Its other Clean settings don't apply to tiles.
+   * conditions (`VTSourceOptions.leaveOut`).
    */
   public readonly canLeaveOut: boolean;
-
-  /**
-   * The property that holds a feature's stable ID, for sources whose features have one that doesn't
-   * depend on the tile or the zoom (Overture's `id`, its GERS ID), or `null` if they don't.
-   * A feature with a stable ID is assembled from its pieces by that ID, and named by it.
-   */
 
 
   /**
@@ -227,13 +213,15 @@ export class VectorTileService extends AbstractSystem {
 
   /**
    * Adds a dataset whose data is a PMTiles archive, at its `sourceUrl`: an asset file's, with
-   * `serviceID: 'vectortile'`. `RapidSystem` calls this for each one on the menu. Its tiles are then
-   * loaded and its data read by its datasetID (`loadTiles`, `getData`).
+   * `serviceID: 'vectortile'`, or one of Overture's (see `OvertureService`). `RapidSystem` calls
+   * this for each one on the menu. Its tiles are then loaded and its data read by its datasetID
+   * (`loadTiles`, `getData`). One without a `sourceUrl` has no data: Overture's have none if the
+   * latest release couldn't be found.
    * Without an `idField`, only its points can be told apart after a reload (see `VTSourceOptions.keyPoints`).
-   * @param dataset - The dataset (nothing happens if it's another service's, like one of Overture's)
+   * @param dataset - The dataset (nothing happens if it's another service's)
    */
   public registerDataset(dataset: RapidDataset): void {
-    if (dataset.serviceID !== 'vectortile' || !dataset.sourceUrl) return;
+    if (dataset.serviceID !== this.id) return;
     this._datasets.set(dataset.id, dataset);
   }
 
@@ -373,6 +361,7 @@ export class VectorTileService extends AbstractSystem {
   public loadTiles(template: string, datasetID?: DatasetID, options: VTSourceOptions = {}): void {
     const dataset = this._datasets.get(template);
     if (dataset) {
+      if (!dataset.sourceUrl) return;   // no data
       template = dataset.sourceUrl;
       datasetID = dataset.id;
       options = {
@@ -445,7 +434,6 @@ export class VectorTileService extends AbstractSystem {
 
     if (!source) {  // create it
       const url = new URL(template);
-      const hostname = url.hostname;
       const filename = url.pathname.split('/').at(-1);
 
       source = {
@@ -455,9 +443,8 @@ export class VectorTileService extends AbstractSystem {
         keyPoints:         options.keyPoints ?? false,
         topZoom:           options.topZoom,
         leaveOut:          [...leaveOut],
-        leaveOutTables:    [...new Set<TableID>(leaveOut.flatMap(text => new Expression(text, { environment: Expression.environment({}) }).tables))],
+        leaveOutTables:    [...new Set<TableID>(leaveOut.flatMap(text => new Expression(text, Expression.environment({})).tables))],
         cutByStretch:      cutByStretch,
-        displayName:       hostname,
         template:          template,
         tiler:             (new Tiler().tileSize(512) as Tiler).margin(1) as Tiler,
         isPMTiles:         !!filename && /\.pmtiles$/.test(filename),
@@ -480,7 +467,6 @@ export class VectorTileService extends AbstractSystem {
       // Read the header, in the worker that will read the archive's tiles, so we know more about the source.
       const vtSource = source;
       if (source.isPMTiles) {
-        source.displayName = filename!;
         source.readyPromise = network.fetch<any>(template, {
           requestID: `vt-${source.id}-header`,
           listenerID: 'vectortile:fetchPMTilesHeader',
@@ -1176,7 +1162,7 @@ export class VectorTileService extends AbstractSystem {
 
     // Order the parts by their extents, so the part numbers don't depend on the order of the tiles.
     const parts = results
-      .map(geometry => ({ geometry: geometry, extent: this._calcExtent({ type: 'Feature', properties: {}, geometry: geometry }) }))
+      .map(geometry => ({ geometry: geometry, extent: geojsonExtent({ type: 'Feature', properties: {}, geometry: geometry }) }))
       .filter(part => isFinite(part.extent.min[0]))
       .sort((a, b) => (a.extent.min[0] - b.extent.min[0]) || (a.extent.min[1] - b.extent.min[1]));
 
@@ -1327,7 +1313,7 @@ export class VectorTileService extends AbstractSystem {
    * Record a polygon as a merge candidate if it reaches an edge of its tile, or comes near enough
    * that a piece from the neighbor tile could overlap it (within `reach`). It's queued (`toMerge`),
    * and indexed by those edges, with its box.
-   * Lines aren't stitched for a source without stable IDs, and points are never merged.
+   * Lines aren't joined for a source without stable IDs, and points are never merged.
    *
    * Note that we assume the features in here to be single-part features
    * split by `prepareVTFeatures()`: 'Point', 'LineString', or 'Polygon'.
@@ -1459,7 +1445,7 @@ export class VectorTileService extends AbstractSystem {
    * Pieces are queued (`toMerge`) when a tile loads. Each queued piece is grouped with the pieces from
    * other tiles that it meets at a tile edge (`_mergeGroups`), and each group is unioned once (`_mergePolygons`).
    * With a scheduler, each group is an idle task of its own, so frames are drawn between them: a
-   * group can take a second or more (see "Custom sources: the merge pass" in `design/vector-tiles.md`).
+   * group can take a second or more (see "Custom sources: the merge pass" in `design/vector-tiles-log.md`).
    * Without one, they're all merged now.
    * @param  source - the vector tile source to process
    */
@@ -1590,100 +1576,6 @@ export class VectorTileService extends AbstractSystem {
   }
 
 
-
-//  /**
-//   * Merge candidate features that cross the given tile edge.
-//   * Note that we don't do anything until both tiles have been loaded.
-//   * @param  source - the vector tile source
-//   * @param  cache  - the per-zoom cache
-//   * @param  edgeID - the edge to process
-//   * @return `true` if anything was merged
-//   */
-//  protected _mergeAcrossEdgeOLD(source: VTSource, cache: VTZoomCache, edgeID: EdgeID): boolean {
-//    const spatial = this.context.systems.spatial!;
-//
-//    const dataIDs = cache.toMerge.get(edgeID);
-//    if (!dataIDs || !dataIDs.size) {
-//      cache.toMerge.delete(edgeID);
-//      return false;
-//    }
-//
-//    const [lowID, highID] = edgeID.split(':');
-//    const lowTile = source.loaded.get(lowID);
-//    const highTile = source.loaded.get(highID);
-//    if (!lowTile || !highTile) return false;   // do nothing until both tiles are loaded
-//
-//    // Remove this edge from the queue and increment the merge counter.
-//    cache.toMerge.delete(edgeID);
-//    const mergeCount = cache.mergeCount.get(edgeID) ?? 0;
-//    cache.mergeCount.set(edgeID, mergeCount + 1);
-//
-//    // Gather merge candidates
-//    const polys: GeoJSONData[] = [];
-//    const lines: GeoJSONData[] = [];
-//    for (const dataID of dataIDs) {
-//      const d = spatial.getItem<GeoJSONData>(cache.spatialID, dataID);
-//      if (!d) continue;
-//      const type = d.geoms.parts[0]?.type;
-//      if (type === 'Polygon') {
-//        polys.push(d);
-//      } else if (type === 'LineString') {
-//        lines.push(d);
-//      }
-//    }
-//
-//    let didMerge = false;
-//    // merge polygons that share the same prophash
-//    const polygonGroups = utilArrayGroupBy(polys, (d => d.props.prophash as HashString));
-//    for (const candidates of Object.values(polygonGroups)) {
-//      if (candidates.length < 2) continue;
-//      if (this._mergePolygons(cache, candidates, lowTile, highTile, edgeID)) {
-//        didMerge = true;
-//      }
-//    }
-//
-//    // stitch lines that share the same prophash
-//    const lineGroups = utilArrayGroupBy(lines, (d => d.props.prophash as HashString));
-//    for (const group of Object.values(lineGroups)) {
-//      if (group.length < 2) continue;
-//      if (this._stitchLines(cache, group, edgeID)) {
-//        didMerge = true;
-//      }
-//    }
-//
-//    return didMerge;
-//  }
-
-
-//  /**
-//   * Update any old ids in the merge caches to point to newly merged features.
-//   * Remove any pending merges that are no longer needed.
-//   * @param  cache     - the per-zoom cache
-//   * @param  oldIDs    - ids of the consumed features
-//   * @param  newIDs    - ids of the replacement features
-//   * @param  exceptID  - optional edge to skip (if we are currently merging that edge, don't add it again)
-//   */
-//  protected _updateMergeCaches(cache: VTZoomCache, oldIDs: DataID[], newIDs: DataID[], exceptID?: EdgeID): void {
-//    for (const [edgeID, set] of cache.toMerge) {
-//      let hasOld = false;
-//      for (const oldID of oldIDs) {
-//        if (set.has(oldID)) {
-//          hasOld = true;
-//          set.delete(oldID);
-//        }
-//      }
-//      if (hasOld && edgeID !== exceptID) {
-//        for (const newID of newIDs) {
-//          set.add(newID);
-//        }
-//      }
-//      if (!set.size) {
-//        cache.toMerge.delete(edgeID);
-//      }
-//    }
-//  }
-
-
   /**
    * Merge polygon features that cross an edge and share the same properties.
    * We'll choose the largest-area source feature as the "survivor".
@@ -1751,9 +1643,9 @@ export class VectorTileService extends AbstractSystem {
     };
 
     // Break the MultiPolygon to single Polygon parts.
-    const parts = this._toSingleFeatures(merged)
+    const parts = geojsonSingleFeatures(merged)
       .filter(part => {
-        const extent = this._calcExtent(part);       // sanity check
+        const extent = geojsonExtent(part);       // sanity check
         if (!isFinite(extent.min[0])) return false;  // invalid - no coordinates?
 
         this._dedupePoints(part);  // remove coincident points caused by the union operation
@@ -1846,376 +1738,6 @@ export class VectorTileService extends AbstractSystem {
   }
 
 
-//  /**
-//   * Merge polygon features that cross an edge and share the same properties.
-//   * We'll choose the largest-area source feature as the "survivor".
-//   * Then union all source coordinates together using `Polyclip.union`.
-//   * If the merge results in a single merged polygon, the survivor gains that area.
-//   * If the merge results in multiple new polygons, we replace all old polygons with the new ones.
-//   * @param   cache    - the per-zoom cache holding the features
-//   * @param   features - source features to merge
-//   * @param   lowTile  - the low tile
-//   * @param   highTile - the high tile
-//   * @param   edgeID   - the edge being processed
-//   * @return  `true` if a merge was performed
-//   * @throws  Error if the union unexpectedly produces no geometry
-//   */
-//  protected _mergePolygonsOLD(
-//    cache: VTZoomCache,
-//    features: GeoJSONData[],
-//    lowTile:  Tile,
-//    highTile: Tile,
-//    edgeID: EdgeID
-//  ): boolean {
-//    if (features.length < 2) return false;  // nothing to do
-//
-//    const context = this.context;
-//    const spatial = context.systems.spatial!;
-//
-//    // Pre-check: if no pair of features' world bboxes overlaps in area, the features are
-//    // geometrically separate and won't union.  They just happen to touch the same tile edge
-//    // because of the liberal <=/>= boundary test in `_touchedEdges`.  Features that genuinely
-//    // need merging (tile-split pieces that carry buffer overlap) will always have overlapping
-//    // bboxes, so this correctly separates the two cases without calling the expensive polyclip.
-//    // const bboxes = features.map(d => d.geoms.world!.extent.bbox());
-//    // let anyOverlap = false;
-//    // for (let i = 0; i < bboxes.length && !anyOverlap; i++) {
-//    //   for (let j = i + 1; j < bboxes.length; j++) {
-//    //     const a = bboxes[i], b = bboxes[j];
-//    //     if (a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY) {
-//    //       anyOverlap = true;
-//    //       break;
-//    //     }
-//    //   }
-//    // }
-//    // if (!anyOverlap) return false;
-//
-//    // Note that we assume the features in here to be single-part 'Polygon' features
-//    // generated by `_toSingleFeatures()`, with valid extent and coords confirmed
-//    // by `_considerForMerge()`.
-//    // We will try to retain the largest feature as the survivor.
-//    const sourceCoords: Polyclip.Geom[] = [];
-//    const sourceIDs: DataID[] = [];
-//
-//    let survivor: GeoJSONData | undefined;
-//    let maxArea = -Infinity;
-//
-//    for (const d of features) {
-//      const part = d.geoms.parts[0]!;
-//      const coords = part.orig!.coords as Polyclip.Geom;
-//      const area = part.world!.area as number;
-//      sourceCoords.push(coords);
-//      sourceIDs.push(d.id);
-//
-//      if (area > maxArea) {
-//        survivor = d;
-//        maxArea = area;
-//      }
-//    }
-//    if (!survivor) {
-//      throw new Error(`Failed to merge: no valid source features`);  // shouldn't happen
-//    }
-//
-//    // Union all coordinates together..
-//    // (We pass 2 args because the TypeScript expects `union(geom, ...moreGeoms)`)
-//    const mergedCoords = Polyclip.union(sourceCoords[0], ...sourceCoords.slice(1));
-//    if (!mergedCoords || !mergedCoords.length) {
-//      throw new Error(`Failed to merge: no output coords`);  // shouldn't happen
-//    }
-//
-//    // `Polyclip.union` always returns a MultiPolygon.
-//    const merged: GeoJSON.Feature = {
-//      type: 'Feature',
-//      geometry: {
-//        type: 'MultiPolygon',
-//        coordinates: mergedCoords
-//      },
-//      properties: { ...survivor.properties }   // shallow copy
-//    };
-//
-//    // Break the MultiPolygon to single Polygon parts.
-//    const parts = this._toSingleFeatures(merged)
-//      .filter(part => {
-//        const extent = this._calcExtent(part);       // sanity check
-//        if (!isFinite(extent.min[0])) return false;  // invalid - no coordinates?
-//
-//        this._dedupePoints(part);  // remove coincident points caused by the union operation
-//
-//        // It shouldn't have an id at this point, but we will take no chances.
-//        delete part.id;
-//        delete part.properties?.id;
-//
-//        return true;
-//      });
-//
-//
-//    const toReplace: GeoJSONData[] = [];
-//    let newIDs: DataID[] = [];
-//    let oldIDs: DataID[];
-//
-//    if (parts.length === 0) {
-//      throw new Error(`Failed to merge: no output parts`);  // shouldn't happen
-//
-//    } else if (parts.length === 1) {   // a single new part
-//      // Update survivor in place with the new merged geometry.
-//      survivor.props.geojson = parts[0];
-//      survivor.updateGeometry().touch();
-//      toReplace.push(survivor);
-//      newIDs = [survivor.id];
-//      oldIDs = sourceIDs.filter(id => id !== survivor.id);
-//
-//    } else {    // multiple new parts
-//      // Some merges may have happened, we'll just replace all sources
-//      oldIDs = sourceIDs;
-//      for (const part of parts) {
-//        const props: GeoJSONProps = {
-//          prophash:   survivor.props.prophash,
-//          layerID:    survivor.props.layerID,
-//          origID:     survivor.props.origID,
-//          serviceID:  this.id,
-//          datasetID:  survivor.props.datasetID,
-//          geojson:    part
-//        };
-//        const d = new GeoJSONData(context, props);
-//        toReplace.push(d);
-//        newIDs.push(d.id);
-//      }
-//    }
-//
-//    spatial.removeItems(cache.spatialID, oldIDs);
-//    spatial.replaceData(cache.spatialID, toReplace);
-//    this._updateMergeCaches(cache, oldIDs, newIDs, edgeID);
-//
-//    // The new geometry may need to re-enter the merge queue (but not for the current edgeID)
-//    for (const d of toReplace) {
-//      this._considerForMerge(cache, d, lowTile, edgeID);
-//      this._considerForMerge(cache, d, highTile, edgeID);
-//    }
-//
-//    return true;
-//  }
-
-
-//  /**
-//   * Stitch a property-hash group of LineStrings: cluster pieces that share a coincident segment,
-//   * then rebuild each cluster from its deduplicated segments (trimming tile-buffer stubs).
-//   * @param  cache  - the per-zoom cache holding the lines
-//   * @param  group  - same-property LineString features
-//   * @param  edgeID - the edge being processed (excluded when re-pointing candidacy)
-//   * @return `true` if the feature count dropped
-//   */
-//  protected _stitchLines(cache: VTZoomCache, group: GeoJSONData[], edgeID: EdgeID): boolean {
-//    const context = this.context;
-//    const spatial = context.systems.spatial!;
-//    const SNAP = 1e9;   // ~0.1mm grid; matches identical source vertices across tiles
-//
-//    const keyOf = (p: number[]): string => `${Math.round(p[0] * SNAP)},${Math.round(p[1] * SNAP)}`;
-//    const segKey = (a: string, b: string): string => (a < b ? `${a}\t${b}` : `${b}\t${a}`);
-//
-//    const coordOf = new Map<string, number[]>();
-//    const lineSegs: string[][] = [];          // per line: its segment keys
-//    const segCount = new Map<string, number>();
-//
-//    for (const d of group) {
-//      const coords = d.geoms.parts[0]?.orig?.coords as number[][] | undefined;
-//      if (!coords || coords.length < 2) { lineSegs.push([]); continue; }
-//      const keys = coords.map(p => {
-//        const k = keyOf(p);
-//        if (!coordOf.has(k)) coordOf.set(k, p);
-//        return k;
-//      });
-//      const segs: string[] = [];
-//      for (let i = 0; i < keys.length - 1; i++) {
-//        if (keys[i] === keys[i + 1]) continue;   // skip zero-length
-//        const s = segKey(keys[i], keys[i + 1]);
-//        segs.push(s);
-//        segCount.set(s, (segCount.get(s) ?? 0) + 1);
-//      }
-//      lineSegs.push(segs);
-//    }
-//
-//    // Union-find: connect lines that share a coincident (duplicated) segment.
-//    const n = group.length;
-//    const parent = Array.from({ length: n }, (_, i) => i);
-//    const find = (i: number): number => {
-//      while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; }
-//      return i;
-//    };
-//    const segOwner = new Map<string, number>();
-//    for (let i = 0; i < n; i++) {
-//      for (const s of lineSegs[i]) {
-//        if ((segCount.get(s) ?? 0) < 2) continue;   // only shared segments connect pieces
-//        const j = segOwner.get(s);
-//        if (j === undefined) segOwner.set(s, i);
-//        else parent[find(i)] = find(j);
-//      }
-//    }
-//
-//    const clusters = new Map<number, number[]>();
-//    for (let i = 0; i < n; i++) {
-//      const root = find(i);
-//      let arr = clusters.get(root);
-//      if (!arr) { arr = []; clusters.set(root, arr); }
-//      arr.push(i);
-//    }
-//
-//    let didMerge = false;
-//    for (const idxs of clusters.values()) {
-//      if (idxs.length < 2) continue;
-//
-//      // Build a deduplicated undirected graph of all segments in the cluster.
-//      const adj = new Map<string, Set<string>>();
-//      const link = (a: string, b: string): void => {
-//        let sa = adj.get(a);
-//        if (!sa) { sa = new Set(); adj.set(a, sa); }
-//        let sb = adj.get(b);
-//        if (!sb) { sb = new Set(); adj.set(b, sb); }
-//        sa.add(b);
-//        sb.add(a);
-//      };
-//      const usedSeg = new Set<string>();
-//      for (const li of idxs) {
-//        for (const s of lineSegs[li]) {
-//          if (usedSeg.has(s)) continue;
-//          usedSeg.add(s);
-//          const [a, b] = s.split('\t');
-//          link(a, b);
-//        }
-//      }
-//
-//      // Prune tile-buffer stubs: a leaf (degree-1) vertex whose neighbor is a junction (degree>=3).
-//      let pruned = true;
-//      while (pruned) {
-//        pruned = false;
-//        for (const [v, nbrs] of adj) {
-//          if (nbrs.size !== 1) continue;
-//          const u = nbrs.values().next().value as string;
-//          if ((adj.get(u)?.size ?? 0) >= 3) {
-//            adj.get(u)!.delete(v);
-//            adj.delete(v);
-//            pruned = true;
-//          }
-//        }
-//      }
-//
-//      const polylines = this._walkPolylines(adj, coordOf);
-//      if (!polylines.length || polylines.length >= idxs.length) continue;   // no real reduction
-//
-//      // Replace the cluster's lines with the stitched result.
-//      const oldIDs = idxs.map(i => group[i].id);
-//      spatial.removeItems(cache.spatialID, oldIDs);
-//
-//      const source = group[idxs[0]];
-//      const newFeatures: GeoJSONData[] = [];
-//      for (const coords of polylines) {
-//        const props: GeoJSONProps = {
-//          prophash:   source.props.prophash,
-//          layerID:    source.props.layerID,
-//          origID:     source.props.origID,
-//          datasetID:  source.props,datasetID,
-//          serviceID:  this.id,
-//          geojson: {
-//            type: 'Feature',
-//            properties: { ...source.properties },
-//            geometry: { type: 'LineString', coordinates: coords }
-//          } as GeoJSON.Feature
-//        };
-//        newFeatures.push(new GeoJSONData(context, props));
-//      }
-//      if (newFeatures.length) {
-//        spatial.replaceData(cache.spatialID, newFeatures);
-//        this._updateMergeCaches(cache, oldIDs, newFeatures.map(d => d.id), edgeID);
-//        didMerge = true;
-//      }
-//    }
-//    return didMerge;
-//  }
-
-
-  /**
-   * Extract maximal polylines from an undirected vertex graph by consuming edges.
-   * Junctions split into separate trails; an isolated cycle is walked once.
-   * @param  adj     - vertex key -> set of neighbor keys
-   * @param  coordOf - vertex key -> [x,y]
-   * @return array of coordinate arrays (each a LineString)
-   */
-  protected _walkPolylines(adj: Map<string, Set<string>>, coordOf: Map<string, number[]>): number[][][] {
-    // Work on a mutable copy of the edge sets.
-    const edges = new Map<string, Set<string>>();
-    for (const [v, nbrs] of adj) edges.set(v, new Set(nbrs));
-
-    const nextStart = (): string | undefined => {
-      let any: string | undefined;
-      for (const [v, nbrs] of edges) {
-        if (nbrs.size === 1) return v;       // prefer a real endpoint
-        if (nbrs.size > 0) any = v;
-      }
-      return any;                            // else any vertex on a cycle
-    };
-
-    const result: number[][][] = [];
-    let start: string | undefined;
-    while ((start = nextStart()) !== undefined) {
-      const path = [start];
-      let cur = start;
-      while (true) {
-        const nbrs = edges.get(cur);
-        if (!nbrs || nbrs.size === 0) break;
-        const next = nbrs.values().next().value as string;
-        nbrs.delete(next);
-        edges.get(next)?.delete(cur);
-        path.push(next);
-        cur = next;
-      }
-      if (path.length >= 2) {
-        result.push(path.map(k => coordOf.get(k)!));
-      }
-    }
-    return result;
-  }
-
-
-  /**
-   * Computes the geographic extent covering a GeoJSON feature's geometry.
-   * @param  geojson - a GeoJSON Feature
-   * @return the extent
-   */
-  protected _calcExtent(geojson: GeoJSON.Feature): Extent {
-    const extent = new Extent();
-    const geometry = geojson?.geometry;
-    if (!geojson || !geometry) return extent;
-
-    const type = geometry.type;
-    if (type === 'GeometryCollection') return extent;  // pacify TypeScript
-
-    const coords = geometry.coordinates;
-
-    // Treat single types as multi types to keep the code simple
-    const parts = /^Multi/.test(type) ? coords : [coords];
-
-    if (/Polygon$/.test(type)) {
-      for (const polygon of parts as Vec2[][][]) {
-        const outer = polygon[0];  // No need to iterate over inners
-        for (const point of outer) {
-          extent.extendSelf(point);
-        }
-      }
-    } else if (/LineString$/.test(type)) {
-      for (const line of parts as Vec2[][]) {
-        for (const point of line) {
-          extent.extendSelf(point);
-        }
-      }
-    } else if (/Point$/.test(type)) {
-      for (const point of parts as Vec2[]) {
-        extent.extendSelf(point);
-      }
-    }
-
-    return extent;
-  }
-
-
   /**
    * The union operation often leaves points which are essentially coincident.
    * This will remove them in-place.
@@ -2244,39 +1766,6 @@ export class VectorTileService extends AbstractSystem {
       }
       coords[i] = cleaned;  // replace ring
     }
-  }
-
-
-  /**
-   * Call this to convert a multi feature to an array of single features
-   * (e.g. convert MultiPolygon to array of Polygons)
-   * (If passed a single feature, this will just return the single feature in an array)
-   * @param  geojson - any GeoJSON Feature
-   * @return array of single GeoJSON Features
-   */
-  protected _toSingleFeatures(geojson: GeoJSON.Feature): GeoJSON.Feature[] {
-    const result: GeoJSON.Feature[] = [];
-    const geometry = geojson?.geometry;
-    if (!geojson || !geometry) return result;
-    if (geometry.type === 'GeometryCollection') return result;  // pacify TypeScript
-
-    const type = geometry.type;
-    const coords = geometry.coordinates;
-
-    // Treat single types as multi types to keep the code simple
-    const parts = /^Multi/.test(type) ? coords : [coords];
-
-    for (const part of parts) {
-      result.push({
-        type: 'Feature',
-        geometry: {
-          type: type.replace('Multi', ''),
-          coordinates: part
-        },
-        properties: { ...geojson.properties }   // shallow copy
-      } as GeoJSON.Feature);
-    }
-    return result;
   }
 
 

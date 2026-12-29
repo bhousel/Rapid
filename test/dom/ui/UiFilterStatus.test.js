@@ -51,30 +51,30 @@ describe('UiFilterStatus', () => {
     const entities = [node('a', { shop: 'yes' }), node('b', { shop: 'yes', level: '1', end_date: '1900' }), node('c', { shop: 'yes', level: '1' })];
     filters.setDateRange({ min: '1939', max: '1945' });
     assert.deepEqual(chips(entities), [['features', '1'], ['dates', '1939 – 1945']]);
-    filters.setRange('height', { min: 1, max: 1 });
+    filters.setLevelRange('height', { min: 1, max: 1 });
     assert.deepEqual(chips(entities), [['features', '2'], ['levels', '1'], ['dates', '1939 – 1945']]);
     assert.isTrue($container.select('.chip-levels').selectAll('.icon-pinhead-triangles_up_down').size() === 1);
     assert.isTrue($container.select('.chip-dates').selectAll('.icon-pinhead-calendar').size() === 1);
 
     filters.setDateRange({ min: null, max: null });
-    filters.clearRanges();
+    filters.clearLevels();
     filters.disable('others');   // (no schema is loaded, so that's all of them)
     assert.deepEqual(chips(entities), [['features', '3']]);
   });
 
   it('shows the ranges even if they hide nothing', () => {
-    filters.setRange('height', { min: -1, max: 2 });
+    filters.setLevelRange('height', { min: -1, max: 2 });
     assert.deepEqual(chips(), [['levels', '−1 – 2']]);
     assert.isFalse($container.select('.filter-info').classed('hide'));
   });
 
   it('names the ranges when there is one for layers', () => {
     const t = (...args) => context.systems.l10n.t(...args);   // (no strings are loaded: it gives the key)
-    filters.rangeMode = 'separate';
-    filters.setRange('level', { min: 1, max: 1 });
+    filters.levelMode = 'separate';
+    filters.setLevelRange('level', { min: 1, max: 1 });
     assert.deepEqual(chips(), [['levels', '1']]);
-    filters.setRange('layer', { min: 0, max: 0 });
-    const text = ['level', 'layer'].map(id => t(`filters.levels.status.${id}`, { range: filters.displayRange(id) })).join(', ');
+    filters.setLevelRange('layer', { min: 0, max: 0 });
+    const text = ['level', 'layer'].map(id => t(`filters.levels.status.${id}`, { range: filters.displayLevelRange(id) })).join(', ');
     assert.deepEqual(chips(), [['levels', text]]);
   });
 });

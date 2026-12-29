@@ -1,6 +1,7 @@
 export * from './cards/index.ts';
 export * from './controls/index.ts';
 export * from './fields/index.ts';
+export * from './formula/index.ts';
 // export * from './intro/index.ts';  // no index.ts file here
 export * from './panes/index.ts';
 export * from './sections/index.ts';
@@ -78,17 +79,12 @@ export { UiRapidDatasetSource } from './UiRapidDatasetSource.ts';
 export { UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 export { UiRapidDatasetToggle } from './UiRapidDatasetToggle.ts';
 export { UiRapidDatasetTransform } from './UiRapidDatasetTransform.ts';
-export { UiRapidFilterEditor } from './UiRapidFilterEditor.ts';
 export { UiRapidFirstEditDialog } from './UiRapidFirstEditDialog.ts';
-export { UiRapidFormulaEditor } from './UiRapidFormulaEditor.ts';
-export { UiRapidFormulaHelp } from './UiRapidFormulaHelp.ts';
 export { UiRapidInspector } from './UiRapidInspector.ts';
 export { UiRapidLookupTableEditor } from './UiRapidLookupTableEditor.ts';
-export { UiRapidMatchRuleEditor } from './UiRapidMatchRuleEditor.ts';
 export { UiRapidPowerUserFeatures } from './UiRapidPowerUserFeatures.ts';
 export { UiRapidRulesTable } from './UiRapidRulesTable.ts';
 export { UiRapidSourceFields } from './UiRapidSourceFields.ts';
-export { UiRapidTransformRuleEditor } from './UiRapidTransformRuleEditor.ts';
 export { UiRestore } from './UiRestore.ts';
 export { UiScale } from './UiScale.ts';
 export { UiSelectionInspector } from './UiSelectionInspector.ts';

@@ -2,6 +2,7 @@ import { cleanSettingsEqual } from '../geo/clean.ts';
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { osmEntityID } from '../data/dataID.ts';
 import { RapidDataDictionary } from '../lib/RapidDataDictionary.ts';
+import { UiAreYouSure } from './UiAreYouSure.ts';
 import { uiIcon } from './icon.ts';
 import { UiModal } from './UiModal.ts';
 import { UiRapidDatasetAccept } from './UiRapidDatasetAccept.ts';
@@ -50,8 +51,8 @@ export class UiRapidDatasetSettings extends EventEmitter {
   public Match: UiRapidDatasetMatch;
   public Filter: UiRapidDatasetFilter;
   public Accept: UiRapidDatasetAccept;
+  public AreYouSure: UiAreYouSure;
   public Modal: UiModal | null;
-  public AreYouSureModal: UiModal | null;
 
   /** The dataset being setup */
   protected _dataset: RapidDataset | null;
@@ -78,8 +79,8 @@ export class UiRapidDatasetSettings extends EventEmitter {
     this.Match = new UiRapidDatasetMatch(context);
     this.Filter = new UiRapidDatasetFilter(context);
     this.Accept = new UiRapidDatasetAccept(context);
+    this.AreYouSure = new UiAreYouSure(context);
     this.Modal = null;
-    this.AreYouSureModal = null;
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     // (This is also necessary when using `d3-selection.call`)
@@ -89,14 +90,12 @@ export class UiRapidDatasetSettings extends EventEmitter {
     this.rerender = () => this.render();
     this._clickedOk = this._clickedOk.bind(this);
     this._clickedDelete = this._clickedDelete.bind(this);
-    this._clickedIAmSure = this._clickedIAmSure.bind(this);
     this._done = this._done.bind(this);
 
     this._renderHeading = this._renderHeading.bind(this);
     this._renderFlow = this._renderFlow.bind(this);
     this._renderStep = this._renderStep.bind(this);
     this._renderButtons = this._renderButtons.bind(this);
-    this._renderAreYouSure = this._renderAreYouSure.bind(this);
 
     // Setup event handlers
     // (Rerendering also runs validation.)
@@ -191,7 +190,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
   public close(e?: Event): void {
     e?.preventDefault();
     this.Modal?.close();
-    this.AreYouSureModal?.close();
+    this.AreYouSure.close();
   }
 
 
@@ -205,7 +204,6 @@ export class UiRapidDatasetSettings extends EventEmitter {
 
     this.emit('done');
     this.Modal = null;
-    this.AreYouSureModal = null;
     l10n.off('localechange', this.rerender);
   }
 
@@ -451,9 +449,7 @@ export class UiRapidDatasetSettings extends EventEmitter {
       .text(l10n.t('rapid_dataset_settings.delete.label'));
 
     // relocalize the "are you sure" modal, if it happens to be showing.
-    if (this.AreYouSureModal?.isShown) {
-      this._renderAreYouSure();
-    }
+    this.AreYouSure.render();
   }
 
 
@@ -581,137 +577,25 @@ export class UiRapidDatasetSettings extends EventEmitter {
     const ds = this.dataset;
     if (!ds?.custom) return;   // need a dataset to do anything
 
-    if (this.AreYouSureModal?.isShown) return;  // already showing
-
-    const context = this.context;
-    this.AreYouSureModal = new UiModal(context, true /*isBlocking*/ ).show();
-    this.AreYouSureModal.$modal!
-      .attr('class', 'modal rapid-modal');
-
-    // Cleanup on close
-    this.AreYouSureModal.once('close', () => {
-      this.AreYouSureModal = null;
-    });
-
-    this._renderAreYouSure();
-  }
-
-
-  /**
-   * The user is sure they want to delete the current dataset.
-   * Remove all persisted settings, the dataset, and close all the modals.
-   * @param [e] - the triggering event, if any
-   */
-  protected _clickedIAmSure(e?: Event): void {
-    e?.preventDefault();
-
-    const ds = this.dataset;
-    if (!ds?.custom) return;   // need a dataset to do anything
-
-    const context = this.context;
-    const rapid = context.systems.rapid!;
-
-    rapid.deleteCustomDatasetAsync(ds.id);
-
-    this.AreYouSureModal?.close();
-    this.close();
-  }
-
-
-  /**
-   * Renders the additional "Are you sure?" modal
-   * when the user chooses to delete the dataset.
-   */
-  protected _renderAreYouSure(): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
-
-    if (!this.AreYouSureModal?.isShown) return;
+    const rapid = context.systems.rapid!;
 
     const prefix = 'rapid_dataset_settings.delete';  // prefix for text strings
 
-    const Modal = this.AreYouSureModal;
-    const $content: D3Selection = Modal.$content!;
-
-    /* Heading */
-    let $heading: D3Selection = $content.selectAll('.modal-heading')
-      .data([0]);
-
-    // enter
-    const $$heading: D3EnterSelection = $heading
-      .enter()
-      .append('div')
-      .attr('class', 'modal-section modal-heading');
-
-    $$heading
-      .append('h1')
-      .attr('class', 'modal-heading-text');
-
-    // update
-    $heading = $heading.merge($$heading);
-
-    $heading.selectAll('.modal-heading-text')
-      .text(l10n.t(`${prefix}.heading`));
-
-
-    /* Text section */
-    let $text: D3Selection = $content.selectAll('.modal-text')
-      .data([0]);
-
-    // enter
-    const $$text: D3EnterSelection = $text
-      .enter()
-      .append('div')
-      .attr('class', 'modal-section modal-text');
-
-    // update
-    $text = $text.merge($$text);
-
-    $text
-      .text(l10n.t(`${prefix}.instructions`));
-
-
-    /* Ok/Cancel Buttons */
-    let $buttons: D3Selection = $content.selectAll('.modal-section.buttons')
-      .data([0]);
-
-    // enter
-    const $$buttons: D3EnterSelection = $buttons.enter()
-      .append('div')
-      .attr('class', 'modal-section buttons');
-
-    const $$okButton: D3EnterSelection = $$buttons
-      .append('button')
-      .attr('class', 'button ok-button action danger')
-      .on('click', this._clickedIAmSure);
-
-    $$okButton
-      .call(uiIcon('#fas-trash-can'));
-
-    $$okButton
-      .append('div')
-      .attr('class', 'button-label');
-
-    const $$cancelButton: D3EnterSelection = $$buttons
-      .append('button')
-      .attr('class', 'button cancel-button action')
-      .on('click', () => this.AreYouSureModal!.close());
-
-    $$cancelButton
-      .append('div')
-      .attr('class', 'button-label');
-
-    // focus cancel
-    const node = $$buttons.selectAll('.cancel-button').node() as HTMLElement | null;
-    node?.focus();
-
-    // update
-    $buttons = $buttons.merge($$buttons) as D3Selection;
-
-    $buttons.selectAll('.ok-button .button-label')
-      .text(l10n.t(`${prefix}.ok`));
-
-    $buttons.selectAll('.cancel-button .button-label')
-      .text(l10n.t(`${prefix}.cancel`));
+    this.AreYouSure.show({
+      icon: '#fas-trash-can',
+      text: () => ({
+        heading: l10n.t(`${prefix}.heading`),
+        instructions: l10n.t(`${prefix}.instructions`),
+        ok: l10n.t(`${prefix}.ok`),
+        cancel: l10n.t(`${prefix}.cancel`)
+      }),
+      // Remove all persisted settings, the dataset, and close this modal too.
+      onOK: () => {
+        rapid.deleteCustomDatasetAsync(ds.id);
+        this.close();
+      }
+    });
   }
 }

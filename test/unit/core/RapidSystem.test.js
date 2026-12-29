@@ -930,6 +930,29 @@ describe('RapidSystem', () => {
       assert.isFalse(ds.custom);
     });
 
+    it('brings the rules that Rapid 3.0.0-pre.5 saved up to date, and saves them that way', async () => {
+      const old = [{ source: { geometry: 'line' }, target: { geometry: 'line', props: [{ key: 'foot', op: '!=', value: 'no' }] }, sameKeys: ['highway'], samePreset: true, sameDist: 3 }];
+      const rules = [{ source: { geometry: 'line' }, candidate: { geometry: 'line' }, formula: 'candidate.foot != "no" && same(tags.highway, candidate.highway) && sameKind(tags, candidate)', sameDist: 3 }];
+      await database.put('datasets', { id: 'msBuildings', updatedAt: 1, changes: { conflation: { rules: old } } });
+      await database.put('datasets', { id: 'my-custom', updatedAt: 1, dataset: { ...sample.customDataset, conflation: { rules: old } } });
+
+      const rapid = makeRapid();
+      await rapid.initAsync();
+      rapid._serviceDatasets = [new Rapid.RapidDataset(context, sample.msBuildings)];
+      rapid._rebuildCatalog();
+      rapid._loadDatasetSettings();
+
+      const service = rapid.catalog.get('msBuildings');
+      const custom = rapid.catalog.get('my-custom');
+      assert.deepEqual(service.conflation.rules, rules);
+      assert.deepEqual(custom.conflation.rules, rules);
+
+      await rapid.saveDatasetSettings(service);
+      await rapid.saveDatasetSettings(custom);
+      assert.deepEqual((await database.get('datasets', 'msBuildings')).changes.conflation.rules, rules);
+      assert.deepEqual((await database.get('datasets', 'my-custom')).dataset.conflation.rules, rules);
+    });
+
     it('keeps the changes to a dataset that is not in the catalog now', async () => {
       await database.put('datasets', { id: 'not-loaded', updatedAt: 1, changes: { color: '#123456' } });
 
@@ -1017,7 +1040,7 @@ describe('RapidSystem', () => {
 
       const next = new Rapid.RapidSystem(context);
       await next.initAsync();
-      assert.deepEqual(next.tables.get('road_types').lookup(3), { highway: 'footway', footway: 'sidewalk' });
+      assert.deepEqual(next.tables.get('road_types').rows.get('3'), { highway: 'footway', footway: 'sidewalk' });
     });
 
     it('has Rapid\'s own tables from asset files, which a user\'s table of the same ID takes the place of', async () => {
@@ -1029,15 +1052,15 @@ describe('RapidSystem', () => {
       } }] });
       rapid.merge({ assetID: 'test_tables2', scopes: [{ scope: '*', tables: { 'other': null } }] });
       assert.deepEqual([...rapid.tables.keys()], ['road_types'], 'a later asset can delete one');
-      assert.deepEqual(rapid.tables.get('road_types').lookup('3'), { highway: 'footway' });
+      assert.deepEqual(rapid.tables.get('road_types').rows.get('3'), { highway: 'footway' });
       assert.isFalse(rapid.isUserTable('road_types'));
 
       await rapid.saveTableAsync(new Rapid.RapidLookupTable('road_types', [['3', { highway: 'path' }]]));
-      assert.deepEqual(rapid.tables.get('road_types').lookup('3'), { highway: 'path' });
+      assert.deepEqual(rapid.tables.get('road_types').rows.get('3'), { highway: 'path' });
       assert.isTrue(rapid.isUserTable('road_types'));
 
       await rapid.deleteTableAsync('road_types');
-      assert.deepEqual(rapid.tables.get('road_types').lookup('3'), { highway: 'footway' }, 'Rapid\'s own again');
+      assert.deepEqual(rapid.tables.get('road_types').rows.get('3'), { highway: 'footway' }, 'Rapid\'s own again');
     });
 
     it('deletes a table', async () => {
@@ -1064,7 +1087,7 @@ describe('RapidSystem', () => {
 
       const dictionaryOf = rows => {
         const dict = new Rapid.RapidDataDictionary(context);
-        dict.transforms = rows.map((value, i) => ({ order: i, value: value }));
+        dict.transforms = rows.map((value, i) => ({ order: i, formula: value }));
         return dict;
       };
       const mine = new Rapid.RapidDataset(context, { id: 'my-sidewalks', custom: true, label: 'Mine' });
@@ -1079,15 +1102,15 @@ describe('RapidSystem', () => {
       await rapid.renameTableAsync('road_types', 'path_types');
 
       assert.isFalse(rapid.tables.has('road_types'));
-      assert.deepEqual(rapid.tables.get('path_types').lookup(3), { highway: 'path' });
+      assert.deepEqual(rapid.tables.get('path_types').rows.get('3'), { highway: 'path' });
       assert.isTrue(rapid.isUserTable('path_types'));
       assert.isUndefined(await database.get('tables', 'road_types'));
       assert.deepEqual((await database.get('tables', 'path_types')).rows, { 3: { highway: 'path' } });
       assert.sameMembers(changed, ['road_types', 'path_types']);
 
-      assert.deepEqual(mine.dictionary.transforms.map(row => row.value), ['source', 'lookup( tables.path_types, source.kind )', 'lookup(tables.other, source.kind)']);
-      assert.deepEqual((await database.get('datasets', 'my-sidewalks')).dataset.dictionary.transforms.map(row => row.value), mine.dictionary.transforms.map(row => row.value), 'and saved');
-      assert.deepEqual(service.dictionary.transforms.map(row => row.value), ['lookup(tables.road_types, source.kind)'], 'a service\'s mapping stays as it is');
+      assert.deepEqual(mine.dictionary.transforms.map(row => row.formula), ['source', 'lookup( tables.path_types, source.kind )', 'lookup(tables.other, source.kind)']);
+      assert.deepEqual((await database.get('datasets', 'my-sidewalks')).dataset.dictionary.transforms.map(row => row.formula), mine.dictionary.transforms.map(row => row.formula), 'and saved');
+      assert.deepEqual(service.dictionary.transforms.map(row => row.formula), ['lookup(tables.road_types, source.kind)'], 'a service\'s mapping stays as it is');
 
       // Not to an ID that another table has, Rapid's own too; and only a table of the user's
       await rapid.renameTableAsync('path_types', 'rapids_own');

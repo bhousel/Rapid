@@ -22,7 +22,7 @@
         "dataUsed": ["NAD+"],
         "extent": [[-179.2, 17.6], [-64.5, 71.5]],
         "dictionary": {
-          "transforms": [{"order": 0, "value": "source"}]
+          "transforms": [{"order": 0, "formula": "source"}]
         },
         "conflated": true,
         "conflation": {
@@ -50,8 +50,8 @@
         "extent": [[-179.2, 17.6], [-64.5, 71.5]],
         "dictionary": {
           "transforms": [
-            {"order": 0, "value": "lookup(tables.nhd_line_types, source.fcode)"},
-            {"order": 1, "value": "{'name': source.gnis_name}"}
+            {"order": 0, "formula": "lookup(tables.nhd_line_types, source.fcode)"},
+            {"order": 1, "formula": "{'name': source.gnis_name}"}
           ]
         },
         "conflated": true,
@@ -76,8 +76,8 @@
         "extent": [[-179.2, 17.6], [-64.5, 71.5]],
         "dictionary": {
           "transforms": [
-            {"order": 0, "value": "lookup(tables.nhd_area_types, source.FCODE)"},
-            {"order": 1, "value": "{'name': source.GNIS_NAME}"}
+            {"order": 0, "formula": "lookup(tables.nhd_area_types, source.FCODE)"},
+            {"order": 1, "formula": "{'name': source.GNIS_NAME}"}
           ]
         },
         "conflated": true,
@@ -104,8 +104,8 @@
         "extent": [[-179.2, 17.6], [-64.5, 71.5]],
         "dictionary": {
           "transforms": [
-            {"order": 0, "value": "lookup(tables.tiger_road_types, source.MTFCC)"},
-            {"order": 1, "value": "{'name': source.BASENAME == null ? '' : [lookup(tables.tiger_name_qualifiers, source.PREQUAL, {'name': source.PREQUALABRV}).name, lookup(tables.tiger_name_directions, source.PREDIR, {'name': source.PREDIRABRV}).name, lookup(tables.tiger_name_types, source.PRETYP, {'name': source.PRETYPEABRV}).name, source.BASENAME, lookup(tables.tiger_name_types, source.SUFTYP, {'name': source.SUFTYPEABRV}).name, lookup(tables.tiger_name_directions, source.SUFDIR, {'name': source.SUFDIRABRV}).name, lookup(tables.tiger_name_qualifiers, source.SUFQUAL, {'name': source.SUFQUALABRV}).name].filter(w, w != null && w != '').join(' ')}"}
+            {"order": 0, "formula": "lookup(tables.tiger_road_types, source.MTFCC)"},
+            {"order": 1, "formula": "{'name': source.BASENAME == null ? '' : [lookup(tables.tiger_name_qualifiers, source.PREQUAL, {'name': source.PREQUALABRV}).name, lookup(tables.tiger_name_directions, source.PREDIR, {'name': source.PREDIRABRV}).name, lookup(tables.tiger_name_types, source.PRETYP, {'name': source.PRETYPEABRV}).name, source.BASENAME, lookup(tables.tiger_name_types, source.SUFTYP, {'name': source.SUFTYPEABRV}).name, lookup(tables.tiger_name_directions, source.SUFDIR, {'name': source.SUFDIRABRV}).name, lookup(tables.tiger_name_qualifiers, source.SUFQUAL, {'name': source.SUFQUALABRV}).name].filter(w, w != null && w != '').join(' ')}"}
           ]
         },
         "conflated": true,

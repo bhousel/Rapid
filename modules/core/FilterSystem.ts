@@ -28,23 +28,23 @@ const CATCHALL_ID: FilterID = 'others';
 const DEFAULT_DISABLED = 'boundaries';
 
 /** What hides a feature that's outside the range of levels or layers to show, where a filter's ID says which filter does */
-const RANGE_ID: FilterID = 'level_layer';
+const LEVELS_ID: FilterID = 'level_layer';
 /** The same for a feature that's outside the range of dates */
 const DATES_ID: FilterID = 'dates';
 
 /**
- * What a range is of:
+ * What a range of levels is of:
  * - `height`: `level` and `layer` as one (see `OsmEntity.heightRanges`)
  * - `level`: the floors of a building
  * - `layer`: what's above or below what
  */
-export type RangeID = 'height' | 'level' | 'layer';
+export type LevelID = 'height' | 'level' | 'layer';
 
-/** What a range that hides something is of: a `RangeID`, or dates */
-type ActiveRangeID = RangeID | 'date';
+/** What a range that hides something is of: a `LevelID`, or dates */
+type RangeID = LevelID | 'date';
 
 /** Whether there's one range for `level` and `layer` together, or one for each */
-export type RangeMode = 'combined' | 'separate';
+export type LevelMode = 'combined' | 'separate';
 
 /** A range of levels or layers to show: `null` for an end that's open ("any") */
 export interface FilterRange {
@@ -188,7 +188,7 @@ class Filter {
  *
  * A filter that's off hides everything it matches, whatever else that matches.
  *
- * Besides the filters there's a range of levels and layers to show (`setRange`). It hides what's outside
+ * Besides the filters there's a range of levels and layers to show (`setLevelRange`). It hides what's outside
  * it, whatever the filters say. It's for the place the user is working on, so it isn't saved.
  * A range of dates (`setDateRange`) does the same for what didn't exist then.
  *
@@ -213,16 +213,16 @@ export class FilterSystem extends AbstractSystem {
   protected _hiddenVersion: number;
   /** The saved disabled filters, as this system last read or saved them (to tell a sync from its own save) */
   protected _knownSaved: string;
-  /** The environment that the formulas are parsed in, and the schema's lists it was made with */
-  protected _environment: { lists: Record<string, string[]>, environment: ExpressionEnvironment } | null;
-  /** The range to show of each kind (see `RangeID`) */
-  protected _ranges: Map<RangeID, FilterRange>;
+  /** The environment that the formulas are parsed in, once it's asked for (see `environment`) */
+  protected _environment: ExpressionEnvironment | null;
+  /** The ranges of levels and layers to show (see `LevelID`) */
+  protected _levelRanges: Map<LevelID, FilterRange>;
   /** Whether `level` and `layer` have one range or two */
-  protected _rangeMode: RangeMode;
+  protected _levelMode: LevelMode;
   /** The range of dates to show */
   protected _dateRange: DateRange;
   /** The ranges that hide something, worked out by `_filterChanged()` */
-  protected _activeRanges: Map<ActiveRangeID, FilterRange>;
+  protected _activeRanges: Map<RangeID, FilterRange>;
   /** The entities in the scene that are hidden, and what hides each (without the vertices that have no interesting tags) */
   protected _sceneHidden: Map<EntityID, FilterID>;
   /** Number of those that each filter or range hides */
@@ -245,10 +245,10 @@ export class FilterSystem extends AbstractSystem {
     this._hiddenVersion = 0;
     this._knownSaved = '';
     this._environment = null;
-    this._ranges = new Map<RangeID, FilterRange>();
-    this._rangeMode = 'combined';
+    this._levelRanges = new Map<LevelID, FilterRange>();
+    this._levelMode = 'combined';
     this._dateRange = { min: null, max: null };
-    this._activeRanges = new Map<ActiveRangeID, FilterRange>();
+    this._activeRanges = new Map<RangeID, FilterRange>();
     this._sceneHidden = new Map<EntityID, FilterID>();
     this._sceneCounts = new Map<FilterID, number>();
 
@@ -296,7 +296,7 @@ export class FilterSystem extends AbstractSystem {
         editor.on('merge', this._merged);
         editor.on('stagingchange', this._stagingChanged);
         schema?.on('schemachange', this._schemaChanged);
-        this._rangeMode = (settings?.get('filters.rangeMode') === 'separate') ? 'separate' : 'combined';
+        this._levelMode = (settings?.get('filters.rangeMode') === 'separate') ? 'separate' : 'combined';
         return this._readFiltersAsync();
       });
   }
@@ -353,9 +353,9 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * The environment that the formulas are parsed in: with the schema's lists, as `lists`, and
-   * `pastFuture()`. It's made again when the lists change. (There are no lookup tables: a formula
-   * that names one matches nothing.)
+   * The environment that the formulas are parsed in: they read `tags` and `geometry`, with the
+   * schema's lists, as `lists`, and `pastFuture()`. It's made again when the lists change. (There
+   * are no lookup tables: a formula that names one matches nothing.)
    * @return The environment
    * @readonly
    */
@@ -365,13 +365,14 @@ export class FilterSystem extends AbstractSystem {
 
     const lists = schema?.lists ?? NO_LISTS;
     if (this._environment?.lists !== lists) {
-      const environment = Expression.environment({
+      this._environment = Expression.environment({
+        maps: ['tags'],
+        plainValues: ['geometry'],
         lists: lists,
         pastFuture: tags => this._isPastFuture(tags as OsmTags)
       });
-      this._environment = { lists: lists, environment: environment };
     }
-    return this._environment.environment;
+    return this._environment;
   }
 
 
@@ -596,44 +597,44 @@ export class FilterSystem extends AbstractSystem {
    * Whether `level` and `layer` have one range together (`combined`) or one each (`separate`).
    * @return The mode
    */
-  public get rangeMode(): RangeMode {
-    return this._rangeMode;
+  public get levelMode(): LevelMode {
+    return this._levelMode;
   }
   /**
    * Changes whether `level` and `layer` have one range or two. What was set for levels stays set.
    * @param mode - The new mode
    */
-  public set rangeMode(mode: RangeMode) {
-    if (mode === this._rangeMode) return;
+  public set levelMode(mode: LevelMode) {
+    if (mode === this._levelMode) return;
 
     const context = this.context;
     const settings = context.systems.settings;
 
-    const [fromID, toID]: RangeID[] = (mode === 'separate') ? ['height', 'level'] : ['level', 'height'];
-    const range = this.getRange(fromID);
-    this._ranges.clear();
-    this._ranges.set(toID, range);
-    this._rangeMode = mode;
+    const [fromID, toID]: LevelID[] = (mode === 'separate') ? ['height', 'level'] : ['level', 'height'];
+    const range = this.getLevelRange(fromID);
+    this._levelRanges.clear();
+    this._levelRanges.set(toID, range);
+    this._levelMode = mode;
     settings?.set('filters.rangeMode', mode);
     this._filterChanged();
   }
 
 
   /**
-   * The ranges that there are in the current mode, set or not.
+   * The ranges of levels and layers that there are in the current mode, set or not.
    * @return Their IDs, in the order they're listed
    */
-  public get rangeIDs(): RangeID[] {
-    return (this._rangeMode === 'separate') ? ['level', 'layer'] : ['height'];
+  public get levelIDs(): LevelID[] {
+    return (this._levelMode === 'separate') ? ['level', 'layer'] : ['height'];
   }
 
 
   /**
-   * The ranges that hide something: the ones where the user set an end.
+   * The ranges of levels and layers that hide something: the ones where the user set an end.
    * @return Their IDs, in the order they're listed
    */
-  public get activeRangeIDs(): RangeID[] {
-    return this.rangeIDs.filter(rangeID => this._activeRanges.has(rangeID));
+  public get activeLevelIDs(): LevelID[] {
+    return this.levelIDs.filter(levelID => this._activeRanges.has(levelID));
   }
 
 
@@ -641,29 +642,29 @@ export class FilterSystem extends AbstractSystem {
    * Number of features in the scene that the ranges of levels and layers hide, counted as `getStats()` does for the filters.
    * @return The count
    */
-  public get rangeCount(): number {
-    return this._sceneCounts.get(RANGE_ID) ?? 0;
+  public get levelCount(): number {
+    return this._sceneCounts.get(LEVELS_ID) ?? 0;
   }
 
 
   /**
-   * Returns the range that's shown.
-   * @param rangeID - Which range
+   * Returns the range of levels or layers that's shown.
+   * @param levelID - Which range
    * @return The range (`null` for an end that's open)
    */
-  public getRange(rangeID: RangeID): FilterRange {
-    const range = this._ranges.get(rangeID);
+  public getLevelRange(levelID: LevelID): FilterRange {
+    const range = this._levelRanges.get(levelID);
     return { min: range?.min ?? null, max: range?.max ?? null };
   }
 
 
   /**
-   * Returns a range as a short text, without words: `2`, `0 – 2`, `≥ 1`, `≤ 2`.
-   * @param rangeID - Which range
+   * Returns a range of levels or layers as a short text, without words: `2`, `0 – 2`, `≥ 1`, `≤ 2`.
+   * @param levelID - Which range
    * @return The text, or an empty string if the range is open
    */
-  public displayRange(rangeID: RangeID): string {
-    const { min, max } = this.getRange(rangeID);
+  public displayLevelRange(levelID: LevelID): string {
+    const { min, max } = this.getLevelRange(levelID);
     const text = (val: number | null): string | null => val?.toString().replace('-', '\u2212') ?? null;   // (a minus sign, not a hyphen)
     return this._displayEnds(text(min), text(max));
   }
@@ -694,25 +695,38 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * Changes the range that's shown. If the ends cross, the one that wasn't given moves along.
-   * @param rangeID - Which range
+   * Puts the ends of a range in order, if they cross: the one that wasn't given moves along to the one
+   * that was, and if both were given they trade places.
+   * @param range - The range, with the changes in it (this changes it)
+   * @param changes - The ends that were given
+   * @param values - The range as numbers, to compare its ends (the same range, unless it's one of dates)
+   */
+  protected _uncrossEnds<T>(range: { min: T, max: T }, changes: { min?: T, max?: T }, values: FilterRange): void {
+    const { min, max } = values;
+    if (min === null || max === null || min <= max) return;
+
+    if (changes.min !== undefined && changes.max !== undefined) {
+      [range.min, range.max] = [range.max, range.min];
+    } else if (changes.min !== undefined) {
+      range.max = range.min;
+    } else {
+      range.min = range.max;
+    }
+  }
+
+
+  /**
+   * Changes the range of levels or layers that's shown. If the ends cross, the one that wasn't given moves along.
+   * @param levelID - Which range
    * @param range - The ends to change (`null` to open one)
    */
-  public setRange(rangeID: RangeID, range: Partial<FilterRange>): void {
-    const before = this.getRange(rangeID);
+  public setLevelRange(levelID: LevelID, range: Partial<FilterRange>): void {
+    const before = this.getLevelRange(levelID);
     const after = { ...before, ...range };
-    if (after.min !== null && after.max !== null && after.min > after.max) {
-      if (range.min !== undefined && range.max !== undefined) {
-        [after.min, after.max] = [after.max, after.min];
-      } else if (range.min !== undefined) {
-        after.max = after.min;
-      } else {
-        after.min = after.max;
-      }
-    }
+    this._uncrossEnds(after, range, after);
     if (after.min === before.min && after.max === before.max) return;
 
-    this._ranges.set(rangeID, after);
+    this._levelRanges.set(levelID, after);
     this._filterChanged();
   }
 
@@ -720,31 +734,31 @@ export class FilterSystem extends AbstractSystem {
   /**
    * Moves a range up or down a floor. One that isn't set starts at the ground, 0. It stops at whole
    * numbers, and at the fractions between them that something in the view is on (a mezzanine, at 0.5).
-   * @param rangeID - Which range
+   * @param levelID - Which range
    * @param direction - 1 for up, -1 for down
    */
-  public stepRange(rangeID: RangeID, direction: 1 | -1): void {
-    const { min, max } = this.getRange(rangeID);
+  public stepLevelRange(levelID: LevelID, direction: 1 | -1): void {
+    const { min, max } = this.getLevelRange(levelID);
     const from = (direction > 0) ? (max ?? min) : (min ?? max);
     if (from === null) {
-      this.setRange(rangeID, { min: 0, max: 0 });
+      this.setLevelRange(levelID, { min: 0, max: 0 });
       return;
     }
 
-    const move = this._nextStop(rangeID, from, direction) - from;
+    const move = this._nextStop(levelID, from, direction) - from;
     const moved = (val: number | null): number | null => {
       return (val === null) ? null : Math.round((val + move) * 1000) / 1000;   // (0.1 + 0.2)
     };
-    this.setRange(rangeID, { min: moved(min), max: moved(max) });
+    this.setLevelRange(levelID, { min: moved(min), max: moved(max) });
   }
 
 
   /**
-   * Opens every range, so that all levels and layers are shown.
+   * Opens every range of levels and layers, so that they're all shown.
    */
-  public clearRanges(): void {
-    if (!this.activeRangeIDs.length) return;
-    this._ranges.clear();
+  public clearLevels(): void {
+    if (!this.activeLevelIDs.length) return;
+    this._levelRanges.clear();
     this._filterChanged();
   }
 
@@ -757,10 +771,10 @@ export class FilterSystem extends AbstractSystem {
    */
   public newFeatureTags(): OsmTags {
     const tags: OsmTags = {};
-    for (const rangeID of this.activeRangeIDs) {
-      const { min, max } = this.getRange(rangeID);
+    for (const levelID of this.activeLevelIDs) {
+      const { min, max } = this.getLevelRange(levelID);
       if (min === null || min !== max || min === 0) continue;
-      tags[rangeID === 'layer' ? 'layer' : 'level'] = min.toString();
+      tags[levelID === 'layer' ? 'layer' : 'level'] = min.toString();
     }
     return tags;
   }
@@ -801,16 +815,7 @@ export class FilterSystem extends AbstractSystem {
       }
     }
 
-    const { min, max } = this._readDates(after);
-    if (min !== null && max !== null && min > max) {
-      if (range.min !== undefined && range.max !== undefined) {
-        [after.min, after.max] = [after.max, after.min];
-      } else if (range.min !== undefined) {
-        after.max = after.min;
-      } else {
-        after.min = after.max;
-      }
-    }
+    this._uncrossEnds(after, range, this._readDates(after));
     if (after.min === before.min && after.max === before.max) return;
 
     this._dateRange = after;
@@ -832,13 +837,13 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * Finds where the next step up or down goes (see `stepRange`).
-   * @param rangeID - Which range
+   * Finds where the next step up or down goes (see `stepLevelRange`).
+   * @param levelID - Which range
    * @param from - The number to step from
    * @param direction - 1 for up, -1 for down
    * @return The next number
    */
-  protected _nextStop(rangeID: RangeID, from: number, direction: 1 | -1): number {
+  protected _nextStop(levelID: LevelID, from: number, direction: 1 | -1): number {
     const context = this.context;
     const editor = context.systems.editor!;
     const graph = editor.staging.graph;
@@ -847,7 +852,7 @@ export class FilterSystem extends AbstractSystem {
     for (const entity of editor.intersects(graph)) {
       const own = this._rangesOf(entity);
       if (!own.hasLevel && !own.hasLayer) continue;    // (only tags have fractions)
-      for (const range of (own[rangeID] ?? [])) {
+      for (const range of (own[levelID] ?? [])) {
         for (const val of range) {
           if (direction > 0 ? (val > from && val < stop) : (val < from && val > stop)) {
             stop = val;
@@ -857,44 +862,6 @@ export class FilterSystem extends AbstractSystem {
     }
     return stop;
   }
-
-
-// stats are gathered by `filterScene()` and `filterEntity()` now
-//
-//  /**
-//   * resetStats
-//   * Resets all stats and emits a `filterchange` event
-//   */
-//  resetStats() {
-//    for (const filter of this._filters.values()) {
-//      filter.count = 0;
-//    }
-//    this.emit('filterchange');
-//  }
-
-//  /**
-//   * gatherStats
-//   * Gathers all filter stats for the given scene
-//   * @param   {Array<Entity>  d - Array of entities to test
-//   * @param   {Graph}         graph
-//   */
-//  gatherStats(d, graph) {
-//    const types = utilArrayGroupBy(d, 'type');
-//    const entities = [].concat(types.relation || [], types.way || [], types.node || []);
-//
-//    for (const filter of this._filters.values()) {   // reset stats
-//      filter.count = 0;
-//    }
-//
-//    for (const entity of entities) {
-//      const geometry = entity.geometry(graph);
-//      const matchedKeys = Object.keys(this.getMatches(entity, graph, geometry));
-//      for (const filterID of matchedKeys) {
-//        const filter = this._filters.get(filterID);
-//        filter.count++;
-//      }
-//    }
-//  }
 
 
   /**
@@ -911,17 +878,6 @@ export class FilterSystem extends AbstractSystem {
       };
     }
     return result;
-  }
-
-
-  /**
-   * Clears the cache of entity matches for the given entities
-   * @param entities - Entities to clear cache
-   */
-  public clear(entities: OsmEntity[]): void {
-    for (const entity of entities) {
-      this.clearEntity(entity);
-    }
   }
 
 
@@ -1050,7 +1006,7 @@ export class FilterSystem extends AbstractSystem {
       .replace(/^_+|_+$/g, '') || 'filter';
 
     let filterID = slug;
-    for (let i = 2; this._filters.has(filterID) || BUILTIN_IDS.includes(filterID) || [RANGE_ID, DATES_ID].includes(filterID); i++) {
+    for (let i = 2; this._filters.has(filterID) || BUILTIN_IDS.includes(filterID) || [LEVELS_ID, DATES_ID].includes(filterID); i++) {
       filterID = `${slug}_${i}`;
     }
     return filterID;
@@ -1285,7 +1241,7 @@ export class FilterSystem extends AbstractSystem {
    * @param ranges - The ranges to test
    * @return What hides it (`level_layer` or `dates`), or `null` if it's in all of them
    */
-  protected _isOutOfRange(entity: OsmEntity, graph: Graph, geometry: GeometryType, ranges: Map<ActiveRangeID, FilterRange>): FilterID | null {
+  protected _isOutOfRange(entity: OsmEntity, graph: Graph, geometry: GeometryType, ranges: Map<RangeID, FilterRange>): FilterID | null {
     if (!ranges.size) return null;
     if (!this.canMatch(entity, geometry)) return null;
 
@@ -1304,7 +1260,7 @@ export class FilterSystem extends AbstractSystem {
       if (rangeID !== 'date' && isNew && !own.hasLevel && !own.hasLayer) continue;
       const values = own[rangeID];
       if (values && !this._isInRange(values, range)) {
-        return (rangeID === 'date') ? DATES_ID : RANGE_ID;
+        return (rangeID === 'date') ? DATES_ID : LEVELS_ID;
       }
     }
     return null;
@@ -1365,14 +1321,14 @@ export class FilterSystem extends AbstractSystem {
     let ranges = this._activeRanges;
     if (ranges.size) {
       const own = this._rangesOf(entity);
-      const others = new Map<ActiveRangeID, FilterRange>();
+      const others = new Map<RangeID, FilterRange>();
       for (const [rangeID, range] of ranges) {
         const isOwn = (rangeID === 'date') ? !!own.date :
           (rangeID !== 'layer' && own.hasLevel) || (rangeID !== 'level' && own.hasLayer);
         if (!isOwn) {
           others.set(rangeID, range);
         } else if (!this._isInRange(own[rangeID]!, range)) {
-          return (rangeID === 'date') ? DATES_ID : RANGE_ID;
+          return (rangeID === 'date') ? DATES_ID : LEVELS_ID;
         }
       }
       ranges = others;
@@ -1413,7 +1369,7 @@ export class FilterSystem extends AbstractSystem {
    * @param byFilters - Whether it's hidden with ways that a filter hides
    * @return What hides the first of its ways, or `null` if one is shown (or there are none)
    */
-  protected _areWaysHidden(entity: OsmEntity, graph: Graph, ranges: Map<ActiveRangeID, FilterRange>, byFilters: boolean): FilterID | null {
+  protected _areWaysHidden(entity: OsmEntity, graph: Graph, ranges: Map<RangeID, FilterRange>, byFilters: boolean): FilterID | null {
     if (!ranges.size && !byFilters) return null;
 
     let hidden: FilterID | null = null;
@@ -1827,8 +1783,8 @@ export class FilterSystem extends AbstractSystem {
       }
     }
 
-    this._activeRanges = new Map<ActiveRangeID, FilterRange>();
-    const ranges: [ActiveRangeID, FilterRange][] = this.rangeIDs.map(rangeID => [rangeID, this.getRange(rangeID)]);
+    this._activeRanges = new Map<RangeID, FilterRange>();
+    const ranges: [RangeID, FilterRange][] = this.levelIDs.map(levelID => [levelID, this.getLevelRange(levelID)]);
     ranges.push(['date', this._readDates(this._dateRange)]);
     for (const [rangeID, range] of ranges) {
       if (range.min !== null || range.max !== null) {

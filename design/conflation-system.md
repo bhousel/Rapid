@@ -71,7 +71,7 @@ source line → samples → a status for each → runs, with a cut between two �
 |---|---|
 | **source / candidate** | The dataset's feature / an OSM feature it's compared with, its **match candidate** (`CandidateFeature`: a way, a multipolygon, or a node with tags of its own). A rule's formula reads the candidate's tags as `candidate`. For a point or an area, `ConflationResult.candidates` lists the candidates that some rule allows, with how they measured (`ConflationCandidate`). Until Dec 12 2026 the candidate was the **target**, as the log and Rapid 3.0.0-pre.5's saved rules still say. |
 | **rule** | One row of a dataset's settings, saying when a source and a candidate are the same thing (`ConflationRule`). Its two **sides** are the source and the candidate (`ConflationSide`): a geometry each. Its **formula** (`formula`) is about both features' tags. |
-| **same** | A rule says the source and a candidate are one thing: all of its conditions hold (its geometries, its condition, `sameDist`, `sameAngle`, `minOverlap`). |
+| **same** | A rule says the source and a candidate are one thing: everything in it holds (its geometries, its formula, `sameDist`, `sameAngle`, `minOverlap`). |
 | **sample** | A point along a source line where it's tested (`SampleMatch`, `ConflationResult.samples`). A **query box** is only the box searched in the spatial index. |
 | **status** | What triage says about a sample or a feature: `matched` (already mapped), `unmatched` (new), or `unknown` (OSM isn't loaded there, or the feature isn't complete yet). The UI says Already mapped and New. |
 | **run** | A longest stretch of a line whose samples share a status (`LineRun`). |
@@ -82,7 +82,7 @@ source line → samples → a status for each → runs, with a cut between two �
 | **span** | What's left of a range once the acted ranges are taken out (`subtractRanges`). |
 | **sliver** | A stretch too short to be a run, absorbed into the run beside it (`absorbSlivers`, `SampleMatch.absorbed`). |
 | **acted** | Accepted or ignored by the user (`RapidSystem.actedRanges`, `SampleMatch.acted`). |
-| **kind** | What the presets say a feature is (`sameKind()` in a rule's condition, `_sourceKind`, `sameKindOf`). The almost junction validator's `sameKind` option and `endJoinKind` in `lib/end_join.ts` still use the word for the highway class (path or road) that an end may join: not settled yet. |
+| **kind** | What the presets say a feature is (`sameKind()` in a rule's formula, `_sourceKind`, `sameKindOf`). The almost junction validator's `sameKind` option and `endJoinKind` in `lib/end_join.ts` still use the word for the highway class (path or road) that an end may join: not settled yet. |
 
 ## Guiding use case
 
@@ -268,8 +268,8 @@ compared with. ("Target" was the word until Dec 12 2026: it also means the tags 
 gives, and more.) Keeping the rule in these terms, rather than OSM's, leaves room to match one
 dataset against another later.
 
-**A rule's condition is one CEL formula about both features** (Dec 11 2026), the language of the
-data mapping's rows (see [`transform.md`](transform.md)). `tags` is the source's tags (after its data
+**A rule has one formula, about both features** (Dec 11 2026), in CEL, as the
+data mapping's rows are (see [`transform.md`](transform.md)). `tags` is the source's tags (after its data
 mapping), `source` its source fields (before it), and `candidate` the candidate's tags; it gives `true` or
 `false`:
 
@@ -278,11 +278,11 @@ tags.highway in lists.path_highway_values && candidate.foot != "no" && same(tags
 ```
 
 (From Dec 11 to 12 the rule's formula was `when`, with `source` for the source's tags, and couldn't
-read its fields. Since Dec 12 it's `formula`; see step 7 in [`transform.md`](transform.md).)
+read its fields. Since Dec 12 it's `formula`; see step 7 in [`transform-log.md`](transform-log.md).)
 
 - A tag the feature doesn't have is `null`, so `candidate.tunnel == null` says there's no `tunnel`, and
   `candidate.foot != "no"` holds without one. The schema's lists (the rulesets' variables) are in
-  the map `lists`: `candidate.highway in lists.path_highway_values` (since Dec 21). A condition that can't be parsed, fails (`double(candidate.width) > 2.0` with no
+  the map `lists`: `candidate.highway in lists.path_highway_values` (since Dec 21). A formula that can't be parsed, fails (`double(candidate.width) > 2.0` with no
   `width`), or gives anything but `true` doesn't hold.
 - **`same(a, b)`**: both values are there, and the same; a list (`9;11;13`) is the same as any of its
   items. It's there because `tags.surface == candidate.surface` is also true when neither has a
@@ -293,23 +293,23 @@ read its fields. Since Dec 12 it's `formula`; see step 7 in [`transform.md`](tra
 - **It's checked in three parts**, split at its top-level `&&`s (`Expression.conjuncts`): the parts
   that read only the source feature (`tags`, `source`) are checked once for each source feature (a rule they fail can't say "same"
   for it), the parts that read only `candidate` once for each candidate, and the parts that read both for
-  each pair (`ConflationSystem._testOf`). So a rule costs what the side conditions and `sameKeys` did.
+  each pair (`MatchFormula`). So a rule costs what the side conditions and `sameKeys` did.
 - **Geometries and distances stay numbers.** They aren't a test of a pair: they say which OSM features
   are looked at at all, how far to look, and how far apart to sample a line.
 
 In Rapid 3.0.0-pre.5 a rule had `PropMatcher` conditions on each side (`props`), `sameKeys` and
-`samePreset`, and called the candidate's side `target` (`conflationSettings` reads it as
-`candidate`). A rule like that is read as one formula (`ruleCondition`): a side's conditions are
-written in CEL about that side's map (`PropMatcher.conditionsToCEL`, `tags` or `candidate`), a key
-becomes `same()`, and `samePreset` becomes `sameKind()`. It's saved in the new form when its
-dataset's settings are saved. (CEL side conditions, `when`, came and went between pre.5 and Dec 12:
+`samePreset`, and called the candidate's side `target`. `conflationSettings`, which every dataset's
+settings go through when they're loaded, brings a rule like that up to date, so nothing else has to
+know the old form: a side's conditions are written in CEL about that side's map
+(`PropMatcher.conditionsToCEL`, `tags` or `candidate`), a key becomes `same()`, and `samePreset`
+becomes `sameKind()`. It's saved in the new form when its dataset's settings are saved. (CEL side conditions, `when`, came and went between pre.5 and Dec 12:
 nobody but Bryan had saved one, so they aren't read.)
 On 984 ODOT sidewalks in view, matching them all takes 71 ms with CEL against 65–72 ms before
 `PropMatcher`'s conditions became CEL.
 
 **How the fields combine:**
 1. **Within a rule, every condition must hold (AND)** for "same": the geometry on each side, the
-   condition on their tags, and the distance and angle limits.
+   formula about their tags, and the distance and angle limits.
 2. **Across rules, any one rule saying "same" is enough (OR).** Rules are alternative definitions of
    "the same thing". A dataset with sidewalks and crossings can have a rule for each, and one rule can
    say that the source's `living_street` counts as the candidate's `path`.
@@ -939,7 +939,7 @@ Conflation has to work no matter what the dataset already went through:
     through or within reach of, where reach is the largest `sameDist` of its dataset's rules and a
     meter more. And the change count when it was computed.
   - **It's stale if one of its cells changed since**, which is checked when it's next asked for
-    (`_isStale`). Nothing is visited when a change happens, so a change costs the same however many
+    (`_staleBy`). Nothing is visited when a change happens, so a change costs the same however many
     results are cached.
   - **What the user accepted or ignored of a line** is part of its result too, and an ignore
     changes no OSM data. So a result also remembers the line's acted ranges, and is stale when they
@@ -1002,7 +1002,7 @@ Measured Dec 1 2026 on Albany, with the two ODOT datasets (the tables are in the
 `getResult()` computes a result in the call that asks for it. The Rapid layer asked that way for
 every feature it gathered, so a pass waited for all of them. With Overture's three datasets on in
 downtown Seattle (18,000 features to match), one frame spent 3.6 s matching, and the page didn't
-answer for 4.2 s ("What completing features costs" in [`vector-tiles.md`](vector-tiles.md)).
+answer for 4.2 s (section 8 of [`vector-tiles-log.md`](vector-tiles-log.md)).
 
 So what draws asks with `resultSoon(ds, datum, asker)` (Dec 18 2026):
 
@@ -1427,15 +1427,15 @@ matching, and the steps have a verb each. What this system's settings are, and w
 
 - **Match** (`UiRapidDatasetMatch`): the "Enable matching (conflation)" switch
   (`ds.conflated`), and the table of rules, one row per rule: source → candidate geometry, an f(x)
-  button for its condition, and the "same" distance, angle and overlap. "Add Rule" and "Restore
-  Defaults" below it. The f(x) opens the condition in an editor of its own
-  (`UiRapidMatchRuleEditor`, since Dec 11 2026, the Formula Editor like the Transform step's): it's tested on a feature
+  button for its formula, and the "same" distance, angle and overlap. "Add Rule" and "Restore
+  Defaults" below it. The f(x) opens the formula in an editor of its own
+  (`UiMatchFormulaEditor`, since Dec 11 2026, the Formula Editor like the Transform step's): it's tested on a feature
   of the dataset's (its fields, `source`, and its tags after the data mapping, `tags`, with buttons
   to step through them) and a candidate's tags that the user types (`candidate`). Both can be typed over (the candidate's tags stay as the
   buttons step through the features, and for the next rule). Until Dec 15 2026 the candidate was the
   OSM feature near the source that a rule said was the same thing, but without the map it was hard to
   know what would be there, and for most features there was none, so the box went blank. It
-  says whether the condition holds, part by part (`ConflationSystem.testRule`). Invalid fields are outlined, the step's box in the chart is
+  says whether the formula holds, part by part (`ConflationSystem.testRule`), or that it fails, or gives something other than true or false. Invalid fields are outlined, the step's box in the chart is
   marked, and OK stays disabled until they're fixed.
 - **Filter** (`UiRapidDatasetFilter`): "Show features that are already mapped" (`showMatched`).
 - **Accept** (`UiRapidDatasetAccept`): two switches, "Connect the ends of a new line" (`joinEnds`)
@@ -1443,10 +1443,6 @@ matching, and the steps have a verb each. What this system's settings are, and w
   under it, and then what happens whatever they say (a cut joins the way that matched; an end
   short of a road is left for the Almost Junction issue). It had a Joining table for its first
   hours (see ["Joining"](#joining)).
-- Under each side's geometry, in the Match table (`UiRapidRulesTable`), its condition in CEL:
-  `highway in ["footway", "path"] && foot != "no" && tunnel == null`. One that can't be parsed is
-  outlined in red, and OK waits. (Until Dec 10 2026 it was a short form of `PropMatcher` conditions,
-  `highway=footway,path & foot!=no & !tunnel`, which `PropMatcher.conditionsToText` still writes.)
 - Each panel says what its step is for, and under a table what its columns mean.
 - still to do: a live count of features in each status in the current view, so users can tune
   parameters and see the effect right away (the modal covers the map, see the backlog item about
@@ -1656,7 +1652,7 @@ in `knowledge/backlog/conflation.md`, "Conflation: what JOSM users will ask for"
   `sameKeys` and `samePreset`: one way of saying what makes two features the same, and a rule reads
   as one sentence. The geometries and limits stayed numbers, since they say where to look, not
   whether a pair agrees. The table no longer shows the conditions at a glance; that's on purpose, as
-  with the Transform step. Rules of before are read as one condition (see "Rules"). The earlier
+  with the Transform step. Rules of before are brought up to date when they're loaded (see "Rules"). The earlier
   entries below use the names of before (`sameKeys` is `same()`, `samePreset` is `sameKind()`).
 - **"The same kind of thing" comes from the presets** (`samePreset`, Dec 1 2026), and forms of the
   same preset are the same kind: a sidewalk is a crossing is a footway. The stricter reading (a

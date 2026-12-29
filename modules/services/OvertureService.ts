@@ -5,8 +5,6 @@ import { utilFetchResponse } from '../util/fetch_response.ts';
 import { VectorTileService } from './VectorTileService.ts';
 
 import type { Context } from '../Context.ts';
-import type { Extent } from '../geo/Extent.ts';
-import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
 import type { VTSource } from './VectorTileService.ts';
 
@@ -19,9 +17,6 @@ const STAC_CATALOG_URL = 'https://stac.overturemaps.org/catalog.json';
 
 /** STAC themes to fetch PMTiles URLs for */
 const WANTED_THEMES = new Set(['buildings', 'places', 'transportation']);
-
-/** Minimum zoom level for loading data */
-const MINZOOM = 14;
 
 // A segment's subclass: the last of its `subclass_rules` (a piece cut by stretch has its own, and one
 // for a stretch comes after one for the whole segment), or its `subclass`.
@@ -37,54 +32,47 @@ const SUBCLASS = '(source.subclass_rules != null && size(source.subclass_rules) 
  */
 const MAPPINGS: Record<DatasetID, Array<Omit<RapidDataTransform, 'order'>>> = {
   'overture-buildings': [
-    { value: 'lookup(tables.overture_building_class, source.class, lookup(tables.overture_building_subtype, source.subtype, {"building": "yes"}))' },
-    { value: '{"height": string(round(double(source.height), 2))}' },
-    { value: '{"min_height": string(round(double(source.min_height), 2))}' },
-    { value: '{"building:levels": source.num_floors}' },
-    { value: '{"building:levels:underground": source.num_floors_underground}' },
-    { value: '{"building:min_level": source.min_floor}' },
-    { value: '{"roof:shape": source.roof_shape}' },
-    { value: '{"roof:height": source.roof_height}' },
-    { value: '{"roof:direction": source.roof_direction}' },
-    { value: '{"roof:orientation": source.roof_orientation}' },
-    { value: '{"roof:material": source.roof_material}' },
-    { value: '{"roof:colour": source.roof_color}' },
-    { value: '{"building:material": source.facade_material}' },
-    { value: '{"building:colour": source.facade_color}' },
-    { value: '{"name": source.names.primary}' }
+    { formula: 'lookup(tables.overture_building_class, source.class, lookup(tables.overture_building_subtype, source.subtype, {"building": "yes"}))' },
+    { formula: '{"height": string(round(double(source.height), 2))}' },
+    { formula: '{"min_height": string(round(double(source.min_height), 2))}' },
+    { formula: '{"building:levels": source.num_floors}' },
+    { formula: '{"building:levels:underground": source.num_floors_underground}' },
+    { formula: '{"building:min_level": source.min_floor}' },
+    { formula: '{"roof:shape": source.roof_shape}' },
+    { formula: '{"roof:height": source.roof_height}' },
+    { formula: '{"roof:direction": source.roof_direction}' },
+    { formula: '{"roof:orientation": source.roof_orientation}' },
+    { formula: '{"roof:material": source.roof_material}' },
+    { formula: '{"roof:colour": source.roof_color}' },
+    { formula: '{"building:material": source.facade_material}' },
+    { formula: '{"building:colour": source.facade_color}' },
+    { formula: '{"name": source.names.primary}' }
   ],
   'overture-tomtom-roads': [
-    { value: 'lookup(tables.overture_road_class, source.subtype + "/" + (source.class != null ? source.class : ""))' },
-    { value: `lookup(tables.overture_road_subclass, ${SUBCLASS})` },
-    { value: `${SUBCLASS} == "link" && source.class in ["motorway", "trunk", "primary", "secondary", "tertiary"] ? {"highway": source.class + "_link"} : {}` },
-    { value: '{"name": source.names.primary}' },
-    { value: '{"surface": source.road_surface[size(source.road_surface) - 1].value != "unknown" ? source.road_surface[size(source.road_surface) - 1].value : ""}' },
-    { value: '{"maxspeed": !("when" in source.speed_limits[0]) && "max_speed" in source.speed_limits[0] ? string(source.speed_limits[0].max_speed.value) + (source.speed_limits[0].max_speed.unit == "mph" ? " mph" : "") : ""}' },
-    { value: '{"layer": string(source.level_rules[size(source.level_rules) - 1].value)}' },
-    { value: '{"width": string(source.width_rules[size(source.width_rules) - 1].value)}' },
-    { value: 'source.road_flags.exists(f, "is_bridge" in f.values) ? {"bridge": "yes"} : {}' },
-    { value: 'source.road_flags.exists(f, "is_tunnel" in f.values) ? {"tunnel": "yes"} : {}' },
-    { value: 'source.road_flags.exists(f, "is_covered" in f.values) ? {"covered": "yes"} : {}' },
-    { value: 'source.road_flags.exists(f, "is_indoor" in f.values) ? {"indoor": "yes"} : {}' }
+    { formula: 'lookup(tables.overture_road_class, source.subtype + "/" + (source.class != null ? source.class : ""))' },
+    { formula: `lookup(tables.overture_road_subclass, ${SUBCLASS})` },
+    { formula: `${SUBCLASS} == "link" && source.class in ["motorway", "trunk", "primary", "secondary", "tertiary"] ? {"highway": source.class + "_link"} : {}` },
+    { formula: '{"name": source.names.primary}' },
+    { formula: '{"surface": source.road_surface[size(source.road_surface) - 1].value != "unknown" ? source.road_surface[size(source.road_surface) - 1].value : ""}' },
+    { formula: '{"maxspeed": !("when" in source.speed_limits[0]) && "max_speed" in source.speed_limits[0] ? string(source.speed_limits[0].max_speed.value) + (source.speed_limits[0].max_speed.unit == "mph" ? " mph" : "") : ""}' },
+    { formula: '{"layer": string(source.level_rules[size(source.level_rules) - 1].value)}' },
+    { formula: '{"width": string(source.width_rules[size(source.width_rules) - 1].value)}' },
+    { formula: 'source.road_flags.exists(f, "is_bridge" in f.values) ? {"bridge": "yes"} : {}' },
+    { formula: 'source.road_flags.exists(f, "is_tunnel" in f.values) ? {"tunnel": "yes"} : {}' },
+    { formula: 'source.road_flags.exists(f, "is_covered" in f.values) ? {"covered": "yes"} : {}' },
+    { formula: 'source.road_flags.exists(f, "is_indoor" in f.values) ? {"indoor": "yes"} : {}' }
   ],
   'overture-places': [
-    { value: 'lookup(tables.overture_place_category, source.basic_category)' },
-    { value: '{"name": source.names.primary}' },
-    { value: '{"brand": source.brand.names.primary}' },
-    { value: '{"brand:wikidata": source.brand.wikidata}' },
-    { value: '{"phone": source.phones.filter(p, p != "").join(";")}' },
-    { value: '{"website": source.websites.filter(w, w != "").join(";")}' },
-    { value: '{"email": source.emails[0]}' },
-    { value: '{"addr:postcode": source.addresses[0].postcode}' },
-    { value: '{"addr:city": source.addresses[0].locality}' }
+    { formula: 'lookup(tables.overture_place_category, source.basic_category)' },
+    { formula: '{"name": source.names.primary}' },
+    { formula: '{"brand": source.brand.names.primary}' },
+    { formula: '{"brand:wikidata": source.brand.wikidata}' },
+    { formula: '{"phone": source.phones.filter(p, p != "").join(";")}' },
+    { formula: '{"website": source.websites.filter(w, w != "").join(";")}' },
+    { formula: '{"email": source.emails[0]}' },
+    { formula: '{"addr:postcode": source.addresses[0].postcode}' },
+    { formula: '{"addr:city": source.addresses[0].locality}' }
   ]
-};
-
-/** The theme of the Overture release that each dataset's data comes from */
-const THEMES: Record<DatasetID, string> = {
-  'overture-places': 'places',
-  'overture-buildings': 'buildings',
-  'overture-tomtom-roads': 'transportation'
 };
 
 
@@ -274,55 +262,6 @@ export class OvertureService extends VectorTileService {
    */
   protected override _skipLayers(source: VTSource): string[] {
     return source.datasetID === 'overture-tomtom-roads' ? ['connector'] : [];
-  }
-
-
-  /**
-   * Use the vector tile service to schedule any data requests needed to cover the current map view
-   * @param  datasetID - dataset to load tiles for
-   */
-  public loadTiles(datasetID: DatasetID): void {
-    const context = this.context;
-    const rapid = context.systems.rapid;   // optional
-
-    const zoom = context.viewport.transform.zoom;
-    const theme = THEMES[datasetID];
-    const url = theme && this._pmtilesUrls.get(theme);
-    if (!url) return;
-    if (datasetID !== 'overture-places' && zoom < MINZOOM) return;   // buildings and roads
-
-    const ds = rapid?.datasets.get(datasetID);
-    super.loadTiles(url, datasetID, { idField: ds?.idField ?? 'id', leaveOut: ds?.clean.leaveOut, cutByStretch: ds?.clean.cutByStretch });
-  }
-
-
-
-  /**
-   * Get already loaded data that appears in the current map view
-   * @param  datasetID - datasetID to get data for
-   * @param extent - The part of the world to look in, in world coordinates (by default the view)
-   * @return Array of data
-   */
-  public override getData(datasetID: DatasetID, extent?: Extent): GeoJSONData[] {
-    const context = this.context;
-    const zoom = context.viewport.transform.zoom;
-
-    if (datasetID === 'overture-places') {
-      const url = this._pmtilesUrls.get('places');
-      if (url) return super.getData(url, extent);
-
-    } else if (datasetID === 'overture-buildings') {
-      if (zoom < MINZOOM) return [];
-      const url = this._pmtilesUrls.get('buildings');
-      if (url) return super.getData(url, extent);
-
-    } else if (datasetID === 'overture-tomtom-roads') {
-      if (zoom < MINZOOM) return [];
-      const url = this._pmtilesUrls.get('transportation');
-      if (url) return super.getData(url, extent);
-    }
-
-    return [];
   }
 
 }

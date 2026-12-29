@@ -1,13 +1,13 @@
 import { Expression } from '../lib/Expression.ts';
 import { RapidDataDictionary } from '../lib/RapidDataDictionary.ts';
 import { RapidLookupTable } from '../lib/RapidLookupTable.ts';
-import { rapidAppendMoveActions, rapidMoveRow, rapidUpdateMoveActions } from './UiRapidRulesTable.ts';
 import { select } from 'd3-selection';
+import { uiAppendMoveActions, uiMoveRow, uiUpdateMoveActions } from './UiRapidRulesTable.ts';
 import { uiIcon } from './icon.ts';
 import { rapidManagerName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidLookupTableEditor } from './UiRapidLookupTableEditor.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
-import { UiRapidTransformRuleEditor } from './UiRapidTransformRuleEditor.ts';
+import { UiTransformFormulaEditor } from './formula/UiTransformFormulaEditor.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
@@ -43,14 +43,6 @@ export interface TransformInfo {
   deletedTables: TableID[];
   /* The user's saved lookup tables that were renamed: for each, the ID it's saved under and its new ID */
   renamedTables: Array<[TableID, TableID]>;
-}
-
-/** What a rule gives, for the sample feature and for the features tried (see `_results`) */
-interface RowResult {
-  /** What it gives the sample feature */
-  sample: RapidTransformResult | null;
-  /** How many of the features tried it gives a tag to */
-  given: number;
 }
 
 /** A tag that the rules give the sample feature, and the rule that gave it (the last to set it) */
@@ -90,7 +82,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
   /** The tree of the loaded features' fields, in Source Fields */
   public SourceFields: UiRapidSourceFields;
   /** The editor of a rule's f(x), and the rule it's open for (`null` for a new rule) */
-  public RuleEditor: UiRapidTransformRuleEditor;
+  public RuleEditor: UiTransformFormulaEditor;
   protected _ruleUUID: string | null;
   /** The editor of a lookup table, which also keeps the changes to the tables until they're saved */
   public TableEditor: UiRapidLookupTableEditor;
@@ -106,7 +98,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this._sampleIndex = 0;
 
     this.SourceFields = new UiRapidSourceFields(context);
-    this.RuleEditor = new UiRapidTransformRuleEditor(context);
+    this.RuleEditor = new UiTransformFormulaEditor(context);
     this._ruleUUID = null;
     this.TableEditor = new UiRapidLookupTableEditor(context);
     this._dict.tableOverrides = this.TableEditor.tables;   // (the rules give the tags of the tables as they're changed)
@@ -115,7 +107,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this.SourceFields.on('sample', (index: number) => this._showSample(index));
     this.SourceFields.on('hover', (node: HTMLElement, d: FieldNode | null) => this._highlight(node, d ? { source: d } : null));
     this.SourceFields.on('load', () => this._loadSomeData());
-    this.RuleEditor.on('save', (value: string) => this._saveRule(value));
+    this.RuleEditor.on('save', (formula: string) => this._saveRule(formula));
     this.RuleEditor.on('sample', (index: number) => this._showSample(index));
     this.RuleEditor.on('load', () => this._loadSomeData());
     this.TableEditor.on('change', () => { this.emit('change'); });
@@ -160,12 +152,12 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         row.uuid = crypto.randomUUID().slice(0, 8);
       }
 
-      const value = row.value?.trim();
-      if (!value) continue;
-      if (this._dict.expression(value).error) {
+      const formula = row.formula?.trim();
+      if (!formula) continue;
+      if (this._dict.expression(formula).error) {
         isOk = false;
       }
-      transforms.push({ order: row.order, value: value });
+      transforms.push({ order: row.order, formula: formula });
     }
 
     // Is this a "default" data dictionary (one that copies source attributes directly to target tags)?
@@ -239,7 +231,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     const features = this._triedFeatures();
     if (this._sampleIndex >= features.length) this._sampleIndex = 0;
-    const results = this._results(features);
+    const sample = features[this._sampleIndex];
+    const results = this._results(sample);
 
     let $transform: D3Selection = $parent.selectAll('.dataset-transform')
       .data([0]);
@@ -326,7 +319,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this.SourceFields.renderNav($transform.select('.transform-sources .transform-column-tools'), sourceOptions);
     this.SourceFields.renderTree($sources, sourceOptions);
     this._renderRules($transform.select('.transform-rules .transform-column-body'), results, info, isLocked);
-    this._renderPreview($transform.select('.transform-preview .transform-column-body'), features, results);
+    this._renderPreview($transform.select('.transform-preview .transform-column-body'), sample, results);
     this._renderTableList($transform.select('.transform-tables .transform-column-body'), features, isLocked);
 
     // The editors of a rule's f(x) and of a lookup table show what changed here too.
@@ -344,9 +337,9 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
   protected _readBy(): Map<string, number[]> {
     const readBy = new Map<string, number[]>();
     for (const row of this._transforms) {
-      const value = row.value?.trim();
-      if (!value) continue;
-      for (const field of this._dict.expression(value).fields) {
+      const formula = row.formula?.trim();
+      if (!formula) continue;
+      for (const field of this._dict.expression(formula).reads.source) {
         const orders = readBy.get(field) ?? [];
         orders.push(row.order ?? 0);
         readBy.set(field, orders);
@@ -364,8 +357,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
   protected _readAll(): number[] {
     const orders: number[] = [];
     for (const row of this._transforms) {
-      const value = row.value?.trim();
-      if (value && this._readsAll(value)) orders.push(row.order ?? 0);
+      const formula = row.formula?.trim();
+      if (formula && this._readsAll(formula)) orders.push(row.order ?? 0);
     }
     return orders;
   }
@@ -423,7 +416,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
    * @param info - The rules, as checked
    * @param isLocked - `true` if the rules can't be changed
    */
-  protected _renderRules($parent: D3Selection, results: Map<string, RowResult>, info: TransformInfo, isLocked: boolean): void {
+  protected _renderRules($parent: D3Selection, results: Map<string, RapidTransformResult>, info: TransformInfo, isLocked: boolean): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
@@ -528,7 +521,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .on('click', (e: PointerEvent) => {
         e.preventDefault();
         if (this._transforms.some(row => RapidDataDictionary.isCopy(row))) return;
-        this._transforms.unshift({ order: -1, value: 'source' });   // (first, so the other rules override what it copies)
+        this._transforms.unshift({ order: -1, formula: 'source' });   // (first, so the other rules override what it copies)
         this.emit('change');
       });
 
@@ -602,8 +595,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         .append('div')
         .attr('class', 'rapid-row-actions');
 
-      rapidAppendMoveActions($$actions, (d: PartialDataTransform, by: number) => {
-        this._transforms = rapidMoveRow(this._transforms, d.uuid, by);
+      uiAppendMoveActions($$actions, (d: PartialDataTransform, by: number) => {
+        this._transforms = uiMoveRow(this._transforms, d.uuid, by);
         this._transforms.forEach((row, index) => row.order = index);
         this.emit('change');
       });
@@ -624,13 +617,13 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     $rows = $rows.merge($$rows).order();
 
     const expressionOf = (d: PartialDataTransform): Expression | null => {
-      const value = d.value?.trim();
-      return value ? this._dict.expression(value) : null;
+      const formula = d.formula?.trim();
+      return formula ? this._dict.expression(formula) : null;
     };
-    const errorOf = (d: PartialDataTransform): string | undefined => expressionOf(d)?.error ?? results.get(d.uuid!)?.sample?.error;
+    const errorOf = (d: PartialDataTransform): string | undefined => expressionOf(d)?.error ?? results.get(d.uuid!)?.error;
     const keysOf = (d: PartialDataTransform): string[] => {
       const expr = expressionOf(d);
-      return (expr && !expr.error) ? this._dict.keysOf({ order: 0, value: expr.text }) : [];
+      return (expr && !expr.error) ? this._dict.keysOf({ order: 0, formula: expr.text }) : [];
     };
 
     $rows
@@ -639,11 +632,11 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     $rows.selectAll('.transform-order')
       .text((d: PartialDataTransform) => String(d.order));
 
-    rapidUpdateMoveActions($rows, transforms.length, l10n);
+    uiUpdateMoveActions($rows, transforms.length, l10n);
 
     const readsNothing = (d: PartialDataTransform): boolean => {
       const expr = expressionOf(d);
-      return !!expr && !expr.error && !expr.wholeMaps.has('source') && !expr.fields.length;
+      return !!expr && !expr.error && !expr.wholeMaps.has('source') && !expr.reads.source.length;
     };
 
     $rows.selectAll('.transform-sources')
@@ -652,7 +645,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         const expr = expressionOf(d);
         if (expr && !expr.error && expr.wholeMaps.has('source')) return l10n.t(`${prefix}.fields.sources.every`);
         if (readsNothing(d)) return l10n.t(`${prefix}.fields.sources.none`);
-        return expr?.fields.join(', ') ?? '';
+        return expr?.reads.source.join(', ') ?? '';
       });
 
     const fxLabel = l10n.t(isLocked ? 'rapid_dataset_settings.rules.see_formula' : 'rapid_dataset_settings.rules.edit_formula');
@@ -660,7 +653,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
       .attr('aria-label', fxLabel)
       .attr('title', fxLabel)
       .classed('invalid', (d: PartialDataTransform) => !!errorOf(d))
-      .classed('empty', (d: PartialDataTransform) => !d.value?.trim());
+      .classed('empty', (d: PartialDataTransform) => !d.formula?.trim());
 
     $rows.selectAll('.transform-fx-text')
       .text('f(x)');
@@ -685,17 +678,17 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
     // The fields a rule reads by name (a rule that reads the whole of `source` reads every field)
     const fieldsOf = (row: PartialDataTransform): Set<string> => {
-      const value = row.value?.trim();
-      return new Set<string>(value ? this._dict.expression(value).fields : []);
+      const formula = row.formula?.trim();
+      return new Set<string>(formula ? this._dict.expression(formula).reads.source : []);
     };
     const readsAll = (row: PartialDataTransform): boolean => {
-      const value = row.value?.trim();
-      return !!value && this._readsAll(value);
+      const formula = row.formula?.trim();
+      return !!formula && this._readsAll(formula);
     };
     const reads = (row: PartialDataTransform, d: FieldNode): boolean => {
       if (readsAll(row)) return !d.depth;
       if (!fieldsOf(row).has(d.field)) return false;
-      return !d.depth || !!row.value?.includes(d.path);   // (a field inside JSON: the rule names its path)
+      return !d.depth || !!row.formula?.includes(d.path);   // (a field inside JSON: the rule names its path)
     };
 
     let rows: PartialDataTransform[] = [];
@@ -720,31 +713,21 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
 
   /**
-   * Works out what each rule gives the sample feature, and how many of the features tried it gives
-   * a tag to.
-   * @param  features - The features that the rules are tried on
+   * Works out what each rule gives the sample feature.
+   * @param  sample - The sample feature, if there is one
    * @return What each rule gives, by its uuid (none for a rule the user hasn't filled in)
    */
-  protected _results(features: GeoJSONData[]): Map<string, RowResult> {
-    const results = new Map<string, RowResult>();
+  protected _results(sample: GeoJSONData | undefined): Map<string, RapidTransformResult> {
+    const results = new Map<string, RapidTransformResult>();
     const dict = this._dict;
-    const sample = features[this._sampleIndex];
+    if (!sample) return results;
 
     for (const row of this._transforms) {
-      const value = row.value?.trim();
-      if (!value || dict.expression(value).error) continue;
+      const formula = row.formula?.trim();
+      if (!formula || dict.expression(formula).error) continue;
 
-      const transform: RapidDataTransform = { order: row.order ?? 0, value: value };
-
-      let given = 0;
-      for (const feature of features) {
-        const result = dict.applyRow(transform, feature.properties);
-        if (Object.keys(result.tags).length || result.removes?.length) given++;
-      }
-      results.set(row.uuid!, {
-        sample: sample ? dict.applyRow(transform, sample.properties) : null,
-        given: given
-      });
+      const transform: RapidDataTransform = { order: row.order ?? 0, formula: formula };
+      results.set(row.uuid!, dict.applyRow(transform, sample.properties));
     }
     return results;
   }
@@ -754,21 +737,20 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
    * Renders Preview: the tags that the rules give the feature that Sources shows the values of. A
    * rule that fails for it says so under the tags.
    * @param $parent - Parent D3Selection that this content should render itself into
-   * @param features - The features that the rules are tried on
+   * @param sample - That feature, if there is one
    * @param results - What each rule gives, by its uuid (see `_results`)
    */
-  protected _renderPreview($parent: D3Selection, features: GeoJSONData[], results: Map<string, RowResult>): void {
+  protected _renderPreview($parent: D3Selection, sample: GeoJSONData | undefined, results: Map<string, RapidTransformResult>): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
     const prefix = 'rapid_dataset_settings.transform.preview';  // prefix for text strings
-    const sample = features[this._sampleIndex];
 
     // The tags that come out, each from the last rule that set it, less the ones a later rule took away (as `applyTransforms` does)
     const out = new Map<string, OutTag>();
     const problems: { order: number, text: string }[] = [];
     for (const row of this._transforms) {
-      const result = results.get(row.uuid!)?.sample;
+      const result = results.get(row.uuid!);
       if (!result) continue;
       for (const [k, v] of Object.entries(result.tags)) {
         out.set(k, { key: k, value: v, uuid: row.uuid! });
@@ -859,7 +841,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     this._ruleUUID = row ? uuid : null;
     this.RuleEditor.show({
       subtitle: row ? l10n.t(`${prefix}.heading`, { order: row.order ?? 0 }) : l10n.t(`${prefix}.heading_new`),
-      value: row?.value ?? '',
+      value: row?.formula ?? '',
       isLocked: !!ds.managedBy,
       lockedNote: this._lockedNote(),
       dict: this._dict,
@@ -874,15 +856,15 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
 
   /**
    * Puts the rule written in the f(x) editor in the table.
-   * @param value - Its f(x)
+   * @param formula - Its f(x)
    */
-  protected _saveRule(value: string): void {
+  protected _saveRule(formula: string): void {
     const uuid = this._ruleUUID;
     const row = uuid ? this._transforms.find(row => row.uuid === uuid) : undefined;
     if (row) {
-      row.value = value;
-    } else if (value.trim()) {
-      this._transforms.push({ order: 9999, value: value });
+      row.formula = formula;
+    } else if (formula.trim()) {
+      this._transforms.push({ order: 9999, formula: formula });
     }
     this.emit('change');
   }
@@ -1148,11 +1130,11 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const lookedUpFields = new Set<string>();
     const lookedUpPaths = new Set<string>();
     for (const row of this._transforms) {
-      const value = row.value?.trim();
-      if (!value) continue;
-      for (const lookup of this._dict.expression(value).lookups) {
+      const formula = row.formula?.trim();
+      if (!formula) continue;
+      for (const lookup of this._dict.expression(formula).lookups) {
         lookedUpPaths.add(lookup.value.trim());
-        for (const field of this._dict.expression(lookup.value).fields) lookedUpFields.add(field);
+        for (const field of this._dict.expression(lookup.value).reads.source) lookedUpFields.add(field);
       }
     }
 
@@ -1233,7 +1215,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
    */
   protected _renameTables(oldID: TableID, newID: TableID): void {
     for (const row of this._transforms) {
-      if (row.value) row.value = Expression.renameTables(row.value, oldID, newID);
+      if (row.formula) row.formula = Expression.renameTables(row.formula, oldID, newID);
     }
   }
 
@@ -1264,7 +1246,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const values = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_TABLE_VALUES);
 
     this.TableEditor.addTable(new RapidLookupTable(tableID, values.map(([value]) => [value, {}])));
-    this._transforms.push({ order: 9999, value: `lookup(${Expression.tableReference(tableID)}, ${field.path})` });
+    this._transforms.push({ order: 9999, formula: `lookup(${Expression.tableReference(tableID)}, ${field.path})` });
     return tableID;
   }
 
@@ -1280,9 +1262,9 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     const counts = new Map<string, number>();
     const valueExprs = new Set<string>();
     for (const row of this._transforms) {
-      const value = row.value?.trim();
-      if (!value) continue;
-      for (const lookup of this._dict.expression(value).lookups) {
+      const formula = row.formula?.trim();
+      if (!formula) continue;
+      for (const lookup of this._dict.expression(formula).lookups) {
         if (lookup.table === tableID) valueExprs.add(lookup.value);
       }
     }

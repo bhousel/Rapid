@@ -1,7 +1,6 @@
 import { select } from 'd3-selection';
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { Expression } from '../lib/Expression.ts';
-import { RULE_MAPS, ruleCondition } from '../core/ConflationSystem.ts';
 import { uiIcon } from './icon.ts';
 import { UiCombobox } from './UiCombobox.ts';
 import { utilNoAuto } from '../util/index.ts';
@@ -15,7 +14,7 @@ import type { LocalizationSystem } from '../core/LocalizationSystem.ts';
 
 /**
  * A rule (a conflation rule) in a row of a rules table, as the user is editing it: its two
- * geometries, and its condition. The fields hold what was typed, which may not be valid yet: the
+ * geometries, and its formula. The fields hold what was typed, which may not be valid yet: the
  * table's owner validates them (see `UiRapidRulesTable.checkRow`), and notes what isn't valid in `invalid`.
  */
 export interface RuleRow {
@@ -38,22 +37,18 @@ export interface RuleRow {
 export interface RuleColumn {
   /** The column's name: its cells have the class `rule-<id>` */
   id: string;
-  /** The field of the row that the column edits. For a `side` column, `<field>When` holds its conditions. */
+  /** The field of the row that the column edits */
   field: string;
   /**
    * The kind of input:
    * - `geometry` - a geometry: `point`, `line` or `area`
-   * - `fx` - the rule's condition, behind a button that opens it (the table fires `edit`)
-   * - `text` - free text
-   * - `checkbox` - on or off
+   * - `fx` - the rule's formula, behind a button that opens it (the table fires `edit`)
    * - `number` - a number from 0 up to `max`
    * - `info` - no input: what the owner says of the rule (`info`)
    */
-  type: 'geometry' | 'fx' | 'text' | 'checkbox' | 'number' | 'info';
+  type: 'geometry' | 'fx' | 'number' | 'info';
   /** `number`: the largest value allowed (default: no limit) */
   max?: number;
-  /** Whether the column's input has a placeholder, the string `fields.<id>.placeholder` */
-  hasPlaceholder?: boolean;
   /** `info`: returns what to say of a row, by its uuid (localized), and whether it's a warning */
   info?: (uuid: string) => { text: string, isWarning: boolean };
 }
@@ -79,7 +74,7 @@ export interface RulesTableProps<R extends RuleRow = RuleRow> {
 
 /**
  * `UiRapidRulesTable` is a table of rules that the user can edit, one row per rule. A rule has a
- * source geometry and a candidate geometry, and a condition on the two features' tags (see
+ * source geometry and a candidate geometry, and a formula on the two features' tags (see
  * `ConflationRule` in `ConflationSystem`), which is behind an f(x) button: it's written in an editor
  * of its own. The columns are the owner's: the Match step's, so far.
  *
@@ -88,7 +83,7 @@ export interface RulesTableProps<R extends RuleRow = RuleRow> {
  *
  * Events available:
  * - `change`:  Fires when the user changed, added or removed a row
- * - `edit`:    Fires with a row's uuid, to open the editor of its condition
+ * - `edit`:    Fires with a row's uuid, to open the editor of its formula
  * - `hover`:   Fires with the row's element and its uuid as the pointer comes over a row, and with `null` as it leaves
  */
 export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter {
@@ -259,10 +254,10 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
 
     // Sets a field of the row that an input belongs to, from the input.
     const changed = (field: string) => (e: Event, d: R) => {
-      const input = e.currentTarget as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+      const input = e.currentTarget as HTMLInputElement;
       const row = this.rows.find(row => row.uuid === d.uuid) as Record<string, unknown> | undefined;
       if (row) {
-        row[field] = (input instanceof HTMLInputElement && input.type === 'checkbox') ? input.checked : input.value;
+        row[field] = input.value;
       }
       this.emit('change');
     };
@@ -271,7 +266,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
       .append('td')
       .attr('class', 'rule-order');
 
-    // Each cell holds the input that edits one field of the row. The condition is behind a button:
+    // Each cell holds the input that edits one field of the row. The formula is behind a button:
     // it opens in an editor of its own.
     for (const column of columns) {
       const $$cell: D3EnterSelection = $$rows
@@ -298,11 +293,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
         .call(utilNoAuto)
         .on('change', changed(column.field));
 
-      if (column.type === 'checkbox') {
-        $$input
-          .attr('type', 'checkbox');
-
-      } else if (column.type === 'number') {
+      if (column.type === 'number') {
         $$input
           .attr('type', 'number')
           .attr('min', '0')
@@ -323,8 +314,8 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
       .append('div')
       .attr('class', 'rapid-row-actions');
 
-    rapidAppendMoveActions($$actions, (d: R, by: number) => {
-      this.rows = rapidMoveRow(this.rows, d.uuid, by);
+    uiAppendMoveActions($$actions, (d: R, by: number) => {
+      this.rows = uiMoveRow(this.rows, d.uuid, by);
       this.emit('change');
     });
 
@@ -349,7 +340,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
     $rows.select('.rule-order')
       .text((d: R) => String(this.rows.indexOf(d)));
 
-    rapidUpdateMoveActions($rows, this.rows.length, l10n);
+    uiUpdateMoveActions($rows, this.rows.length, l10n);
 
     for (const column of columns) {
       if (column.type === 'info') {
@@ -370,15 +361,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
         continue;
       }
 
-      if (column.type === 'checkbox') {
-        $inputs.property('checked', valueOf(column.field));
-      } else {
-        $inputs.property('value', valueOf(column.field));
-      }
-
-      if (column.hasPlaceholder) {
-        $inputs.attr('placeholder', l10n.t(`${prefix}.fields.${column.id}.placeholder`));
-      }
+      $inputs.property('value', valueOf(column.field));
     }
   }
 
@@ -399,7 +382,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
 
 
   /**
-   * Returns the fields of a row for a rule: its geometries and its condition.
+   * Returns the fields of a row for a rule: its geometries and its formula.
    * @param rule - The rule
    * @return A row with only those fields: the owner adds its own
    */
@@ -408,19 +391,19 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
       uuid: crypto.randomUUID().slice(0, 8),
       source: rule.source.geometry,
       candidate: rule.candidate.geometry,
-      formula: ruleCondition(rule)
+      formula: rule.formula ?? ''
     };
   }
 
 
   /**
-   * Checks a rule as typed into its row: its geometries, and that its condition can be read. Notes on
+   * Checks a rule as typed into its row: its geometries, and that its formula can be read. Notes on
    * the row what isn't valid. (The owner clears `row.invalid` before it checks a row.)
    * @param row - The row
-   * @param environment - The environment that its condition is parsed in
-   * @return The rule's geometries and condition, or `null` if they aren't valid
+   * @param environment - The environment that its formula is parsed in
+   * @return The rule's geometries and formula, or `null` if they aren't valid
    */
-  public static checkRow(row: RuleRow, environment?: ExpressionEnvironment): Pick<ConflationRule, 'source' | 'candidate' | 'formula'> | null {
+  public static checkRow(row: RuleRow, environment: ExpressionEnvironment): Pick<ConflationRule, 'source' | 'candidate' | 'formula'> | null {
     const invalid = (row.invalid ??= new Set<string>());
     const isGeometry = (s: string): s is ConflationGeometry => (s === 'point' || s === 'line' || s === 'area');
     const source = row.source.trim();
@@ -429,7 +412,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
 
     if (!isGeometry(source)) invalid.add('source');
     if (!isGeometry(candidate)) invalid.add('candidate');
-    if (formula && new Expression(formula, { environment: environment, maps: RULE_MAPS }).error) invalid.add('formula');
+    if (formula && new Expression(formula, environment).error) invalid.add('formula');
     if (!isGeometry(source) || !isGeometry(candidate) || invalid.has('formula')) return null;
 
     return { source: { geometry: source }, candidate: { geometry: candidate }, formula: formula };
@@ -444,7 +427,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
  * @param by - -1 to move it up, 1 to move it down
  * @return The rows in their new order (the same rows if it can't move that way)
  */
-export function rapidMoveRow<T extends { uuid?: string }>(rows: T[], uuid: Nullable<string>, by: number): T[] {
+export function uiMoveRow<T extends { uuid?: string }>(rows: T[], uuid: Nullable<string>, by: number): T[] {
   const i = rows.findIndex(row => row.uuid === uuid);
   const j = i + by;
   if (i === -1 || j < 0 || j >= rows.length) return rows;
@@ -460,7 +443,7 @@ export function rapidMoveRow<T extends { uuid?: string }>(rows: T[], uuid: Nulla
  * @param $$actions - The actions of the new rows (each row's `.rapid-row-actions`)
  * @param onMove - Called with the row's datum, and -1 to move it up or 1 to move it down
  */
-export function rapidAppendMoveActions($$actions: D3EnterSelection, onMove: (d: any, by: number) => void): void {
+export function uiAppendMoveActions($$actions: D3EnterSelection, onMove: (d: any, by: number) => void): void {
   for (const [direction, by] of [['up', -1], ['down', 1]] as const) {
     $$actions
       .append('label')
@@ -487,7 +470,7 @@ export function rapidAppendMoveActions($$actions: D3EnterSelection, onMove: (d: 
  * @param count - How many rows there are
  * @param l10n - The localization system, for the buttons' titles
  */
-export function rapidUpdateMoveActions($rows: D3Selection, count: number, l10n: LocalizationSystem): void {
+export function uiUpdateMoveActions($rows: D3Selection, count: number, l10n: LocalizationSystem): void {
   $rows.select('.rapid-row-move-up')
     .classed('unused', (d: unknown, i: number) => i === 0)
     .attr('title', l10n.t('rapid_dataset_settings.rules.move_up'));

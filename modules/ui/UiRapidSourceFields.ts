@@ -5,6 +5,7 @@ import { uiIcon } from './icon.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
+import type { FormulaName } from './formula/formula_names.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 
 
@@ -38,6 +39,9 @@ export interface FieldNode {
   /** What it holds, by label, in the order they're first seen */
   children: Map<string, FieldNode>;
 }
+
+/** What a formula editor says about the tree, to list it as `source` (see `UiRapidSourceFields.formulaName`) */
+export type FormulaSourceOptions = Pick<SourceFieldsOptions, 'features' | 'loaded' | 'loadState' | 'sampleIndex' | 'isLocked' | 'isMarked'>;
 
 /** What the tree shows, and what its rows can do */
 export interface SourceFieldsOptions {
@@ -77,7 +81,7 @@ const MAX_ITEMS = 50;
  * browser's developer tools show an object: a field that holds JSON opens to show what it holds.
  * Each shows its value in one of the features (buttons step through them), how many of the
  * features have it, and how many different values they have. The Transform step shows it (see `UiRapidDatasetTransform`), and so do the
- * editor of a rule (see `UiRapidTransformRuleEditor`) and the Rapid inspector (see
+ * editors of its formulas (see `formulaName`) and the Rapid inspector (see
  * `UiRapidInspector`), each with a tree of its own.
  *
  * It's handed the selections to render into, with what to show, on each render: its owner renders
@@ -120,9 +124,9 @@ export class UiRapidSourceFields extends EventEmitter {
    * @param $parent - Parent D3Selection that this content should render itself into
    * @param options - What to show
    */
-  public renderNav($parent: D3Selection, options: SourceFieldsOptions): void {
+  public renderNav($parent: D3Selection, options: Pick<SourceFieldsOptions, 'features' | 'loaded' | 'sampleIndex'>): void {
     const nav = { total: options.features.length, loaded: options.loaded, sampleIndex: options.sampleIndex };
-    rapidRenderSampleNav(this.context, $parent, nav, (index: number) => { this.emit('sample', index); });
+    uiRenderSampleNav(this.context, $parent, nav, (index: number) => { this.emit('sample', index); });
   }
 
 
@@ -306,6 +310,38 @@ export class UiRapidSourceFields extends EventEmitter {
         if (d.depth || !readBy) return '';
         return ordersOf(d).join(', ');
       });
+  }
+
+
+  /**
+   * Returns the tree as `source`, one of the names that a formula can use, for the Environment of a
+   * formula editor. A click on a field puts it in the formula. (No counts: the editor has less room.)
+   * @param  options - The features, and which of them the formula is tested on
+   * @return The name, which opens to show the tree
+   */
+  public formulaName(options: FormulaSourceOptions): FormulaName {
+    return {
+      name: 'source',
+      render: ($parent: D3Selection) => {
+        const $fields: D3Selection = $parent.selectAll('.rule-fields')
+          .data([0])
+          .join('div')
+          .attr('class', 'rule-fields');
+        this.renderTree($fields, { ...options, readBy: null, readAll: [], showCounts: false, canInsert: true });
+      }
+    };
+  }
+
+
+  /**
+   * Returns `true` if a formula reads a field (or, inside JSON, names its path).
+   * @param  node - The field
+   * @param  expr - The formula, parsed, or `null` while it's empty or can't be read
+   * @return `true` if it reads it
+   */
+  public static isRead(node: FieldNode, expr: Expression | null): boolean {
+    if (!expr?.reads.source.includes(node.field)) return false;
+    return !node.depth || expr.text.includes(node.path);
   }
 
 
@@ -504,7 +540,7 @@ function visibleNodes(nodes: Iterable<FieldNode>, expanded: Set<string>): FieldN
  *   tried), and which is shown
  * @param onSample - Called with the index of the feature to show, from the buttons
  */
-export function rapidRenderSampleNav(
+export function uiRenderSampleNav(
   context: Context,
   $parent: D3Selection,
   nav: { total: number, loaded: number, sampleIndex: number },

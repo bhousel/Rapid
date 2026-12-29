@@ -26,7 +26,7 @@ describe('UiRapidInspector', () => {
     const ds = new Rapid.RapidDataset(context, { id: 'roads', label: 'Roads', custom: true });
     if (formulas) {
       ds.dictionary = new Rapid.RapidDataDictionary(context);
-      ds.dictionary.transforms = formulas.map((value, i) => ({ order: i, value: value }));
+      ds.dictionary.transforms = formulas.map((value, i) => ({ order: i, formula: value }));
     }
     catalog.set('roads', ds);
   }

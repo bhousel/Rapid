@@ -147,9 +147,9 @@ export class UiFilterStatus {
     const l10n = context.systems.l10n!;
 
     const chips: FilterChip[] = [];
-    const rangeIDs = filters.activeRangeIDs;
-    const levelsLabel = rangeIDs
-      .map(rangeID => l10n.t(`filters.levels.status.${rangeID}`, { range: filters.displayRange(rangeID) }))
+    const levelIDs = filters.activeLevelIDs;
+    const levelsLabel = levelIDs
+      .map(levelID => l10n.t(`filters.levels.status.${levelID}`, { range: filters.displayLevelRange(levelID) }))
       .join(', ');
     const dates = filters.displayDateRange();
     const datesLabel = dates && l10n.t('filters.dates.status', { range: dates });
@@ -157,7 +157,7 @@ export class UiFilterStatus {
     // Gather stats about what features are currently filtered
     const counts: [string, number][] = Object.entries(filters.getStats())
       .map(([filterID, filter]) => [filters.displayName(filterID), filter.count]);
-    counts.push([levelsLabel, filters.rangeCount], [datesLabel, filters.dateCount]);
+    counts.push([levelsLabel, filters.levelCount], [datesLabel, filters.dateCount]);
 
     let total = 0;
     const details: string[] = [];
@@ -180,7 +180,7 @@ export class UiFilterStatus {
       chips.push({
         id: 'levels',
         icon: '#pinhead-triangles_up_down',
-        text: rangeIDs.includes('layer') ? levelsLabel : filters.displayRange(rangeIDs[0]),   // a layer has to say so
+        text: levelIDs.includes('layer') ? levelsLabel : filters.displayLevelRange(levelIDs[0]),   // a layer has to say so
         label: levelsLabel,
         tooltip: utilEscapeHTML(levelsLabel)
       });

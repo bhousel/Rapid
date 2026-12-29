@@ -39,7 +39,7 @@ is done by `ConflationSystem`.
 | 1 | **Source** | Where does the data come from, and who may change its definition? | `RapidSystem` (the catalog), `RapidDataset` | Add Dataset, the catalog, `datasets=` assets; Dataset Settings: Source |
 | 2 | **Load** | What are the features, what is each one called, where is it? | `RapidDataset.setupCustomDatasetAsync()` or the dataset's service; `SpatialSystem` holds the result | (nothing to set: the ID field is picked when the dataset is added, see `rapid-system.md`) |
 | 3 | **Clean** | Is its shape fit to use? Is it too small to keep? | `geoCleanFeature()`, as `RapidDataset._gotData()` loads each feature | Dataset Settings: Clean |
-| 4 | **Transform** | What would this feature's tags be in OSM? | `RapidDataDictionary.applyTransforms()` (where it's heading: [`transform.md`](transform.md)) | Dataset Settings: Transform |
+| 4 | **Transform** | What would this feature's tags be in OSM? | `RapidDataDictionary.applyTransforms()` (see [`transform.md`](transform.md)) | Dataset Settings: Transform |
 | 5 | **Match → Triage** | Is it the same thing as something that's mapped? All of it, or only stretches? | `ConflationSystem` | Dataset Settings: Match |
 | 6 | **Join** | Where does a new piece connect to what's mapped? | `actionRapidAcceptFeature`, with the fixes of two validators: almost junction for its ends, crossing ways for where it crosses. `ConflationSystem` says what a run joins where it was cut from a longer line | Dataset Settings: Accept, a switch for each (`conflation.joinEnds`, `joinCrossings`) |
 | 7 | **Filter** | What does the mapper see and select? | `PixiLayerRapid`, `UiRapidInspector` | Dataset Settings: Filter ("Show features that are already mapped") |
@@ -60,12 +60,12 @@ come back as they were. Nothing after stage 4 is kept with the dataset; it's com
 dataset and the graph, and thrown away when either changes.
 
 **Nothing is transformed in place.** Transform doesn't rewrite the loaded features. The transform is
-applied when a stage needs the tags: at Match (the rules' source conditions, `sameKeys` and the
-preset are all about the transformed tags) and again at Accept (the tags the new way gets).
+applied when a stage needs the tags: at Match (a rule's formula reads the transformed
+tags) and again at Accept (the tags the new way gets).
 (Clean is the other way around: it changes the features' shapes as they're loaded, so changing it
 loads the data again. See [Clean](#clean).) So changing
-the transform changes what matches, without loading the data again. (What that does to features that
-were already accepted is an open question in `rapid-system.md`.)
+the transform changes what matches, without loading the data again. (Features that
+were already accepted keep the tags they got: "When a mapping changes" in [`transform.md`](transform.md).)
 
 **Match and Join are computed in one pass, and Join is carried out at Accept.** Where a line is
 cut depends on what matched, and where the cut joins depends on the way that matched there, so
@@ -265,11 +265,11 @@ Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`)
   accepted or ignored still finds its feature. A line's accepted stretches are fractions of its
   length, which merging changes by millimeters.
 - **Changing the settings loads the data again** (`setupCustomDatasetAsync`, from the screen's OK).
-- **Leaving features out by a condition** (`leaveOut`, Dec 11 2026): conditions on a feature's
-  source fields in CEL, like the Transform step's f(x) (see [`transform.md`](transform.md)). A feature
+- **Exclude rules leave features out** (`leaveOut`, Dec 11 2026): formulas about a feature's
+  source fields (see [`transform.md`](transform.md)). A feature
   that any of them is true for is left out as it loads, after it gets its ID, so the others keep
-  theirs. Each condition says how many of the features loaded now it would leave out, and is
-  written in the Transform step's rule editor.
+  theirs. Each rule says how many of the features loaded now it would leave out, and is
+  written in the Formula Editor (`UiExcludeFormulaEditor`).
 - **The features left out are kept, without their shapes** (`RapidDataset.excludedFeatures`,
   `VectorTileService.excludedFeatures`, Dec 19 2026), and the Clean step tries its rules on them
   too. Without them, a saved rule found nothing to exclude in the data it had excluded already:
@@ -283,13 +283,13 @@ Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`)
   dataset's data and loads it again (`_syncClean`).
 - **A vector tile service's only leaves features out.** A
   vector tile service (Overture) can't merge points or measure sizes, since its tiles cut the shapes
-  up, but it leaves out features by the conditions in the worker that prepares each tile's features:
-  every piece of a feature has all of its properties. When the conditions change, the source starts
+  up, but it applies the exclude rules in the worker that prepares each tile's features:
+  every fragment of a feature has all of its properties. When the rules change, the source starts
   over (`VTSourceOptions.leaveOut`). For Overture's places in downtown Seattle,
-  `double(confidence) < 0.7` and `operating_status == "permanently_closed"` leave out 6,760 of 21,679.
+  `double(source.confidence) < 0.7` and `source.operating_status == "permanently_closed"` leave out 6,760 of 21,679.
 - **Cutting lines by stretch** (`cutByStretch`, Dec 11 2026): fields that give values for stretches of a
-  line (Overture's `subclass_rules`) cut it into pieces, each named by its stretch, with only its own
-  values (see "Step 5" in [`transform.md`](transform.md)). A vector tile source cuts a line once it's
+  line (Overture's `subclass_rules`) cut it into stretches, each a feature with only its own
+  values (see "Cutting lines by stretch" in [`transform.md`](transform.md)). A vector tile source cuts a line once it's
   complete.
 - **MapWithAI's data isn't cleaned:** it arrives as OSM ways that share nodes. The step isn't available for it.
 - **The user may clean a dataset that they don't manage, but not split its lines** (Bryan, Dec 23
@@ -302,7 +302,7 @@ Three settings (`RapidDataset.clean`, `CleanSettings` in `modules/geo/clean.ts`)
 in the order the step does them:
 - **Geometry Cleanups:** the three numbers above. For a dataset from tiles they're locked, with a
   note in the card that says why.
-- **Exclude Rules:** the conditions (`leaveOut`), in a table like the Transform step's rules: the
+- **Exclude Rules:** the formulas (`leaveOut`), in a table like the Transform step's rules: the
   fields each reads, its f(x), and how many of the loaded features it excludes, with links to add
   one or remove them all. The formula editor's test says whether the feature shown is excluded, and
   whether each part of the rule (its top-level `&&`s) holds, in green or red with ✓ and ✗, as the
@@ -440,8 +440,7 @@ switches, two tables of rules, the data mapping table), in an order that wasn't 
 The code is one component for each part: the screen (`UiRapidDatasetSettings`), the chart, a base
 class for a step (`UiRapidDatasetStep`) and the six steps (`UiRapidDatasetSource`, `…Clean`, `…Transform`,
 `…Match`, `…Filter`, `…Accept`), and Match's table of rules
-(`UiRapidRulesTable`). Each of a rule's sides is a geometry and a condition in CEL
-(`highway in ["footway", "path", "steps"] && foot != "no"`).
+(`UiRapidRulesTable`). A rule is a geometry for each side, a formula about both features' tags, and its limits.
 
 **Six boxes fit in one row, without scrolling** (Dec 3, when Clean was added; Bryan didn't want a
 horizontal scroller). The widest words are a box's summary ("Ends, crossings", 89 px), so a box
@@ -471,7 +470,7 @@ features, and nothing said so. Now it has three columns, as Transform does:
   is loaded around them). A tag that a rule reads and the feature doesn't have is listed too, as
   "(no tag)".
 - *Match Rules*: each rule says how many of the loaded features it can apply to (Applies To), from the
-  parts of its formula that don't need a candidate (`ConflationSystem.sourceTester`). If that's none
+  parts of its formula that don't need a candidate (`MatchFormula.testSource`). If that's none
   for every rule, a note says so, and names the tags that no feature has.
 - *Match Preview*: whether the feature is new, mapped, or partly mapped, what it matches, and which parts of
   each rule it passes. It's compared with the map as it is, by the rules as they are on the screen

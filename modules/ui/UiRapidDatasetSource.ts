@@ -237,8 +237,7 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
       .attr('class', 'field-input')
       .call(utilNoAuto)
       .property('disabled', true)
-      .classed('disabled', true)
-      .property('value', rapidServiceName(context, ds.serviceID));
+      .classed('disabled', true);
 
     /* sourceURL */
     const $$sourceUrl: D3EnterSelection = $$wrap
@@ -419,6 +418,8 @@ export class UiRapidDatasetSource extends UiRapidDatasetStep {
 
     $wrap.selectAll('.row-serviceid .field-label')
       .text(l10n.t(`${prefix}.fields.serviceid.label`));
+    $wrap.selectAll(`#serviceid-${uuid}`)
+      .property('value', rapidServiceName(context, ds.serviceID));
     $wrap.selectAll('.row-sourceurl .field-label')
       .text(l10n.t(`${prefix}.fields.sourceurl.label`));
     $wrap.selectAll('.row-sourcelayers .field-label')

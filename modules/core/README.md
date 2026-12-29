@@ -120,7 +120,7 @@ collected, sorted by specificity, and their referenced styles are deep-merged.
 | `AbstractSystem.ts` | Base class for all systems with lifecycle management |
 | `AssetSystem.ts` | Manages loading and caching of assets (images, data files), trying a lost request again |
 | `ConflationSystem.ts` | Matches Rapid dataset features against OSM and triages them (already mapped or new) |
-| `DatabaseSystem.ts` | Durable storage wrapping IndexedDB (`sessions` and `files` stores), with an in-memory fallback |
+| `DatabaseSystem.ts` | Durable storage wrapping IndexedDB (stores for sessions, files, datasets, lookup tables and filters), with an in-memory fallback |
 | `DragAndDropSystem.ts` | Owns file drag-and-drop and routes dropped files to registered consumers |
 | `EditSystem.ts` | Manages edit history, undo/redo, and staging changes; owns the OSM spatial indexes, and searches them for any graph (`entitiesInBox`, `segmentsInBox`) |
 | `FilterSystem.ts` | Controls visibility filtering of map features |

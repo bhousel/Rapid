@@ -4,6 +4,10 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## December 2026
 
+- **Custom filters** (PR #24, merged Dec 28) — every map filter is a formula that users can change or delete, and
+  they can write their own in the Formula Editor; "Restore defaults" brings Rapid's 16 back. Also ranges of levels
+  and layers, and of dates (`start_date`, `end_date`), to show (`design/filter-system.md`, sections 7 to 9). In dense
+  cities, the formulas cost about what the matchers did, and changing a filter costs what a redraw does.
 - **`@rapid-sdk` is back in this repo** (Dec 26) — `math` in `modules/geo` and `util` in `modules/util`,
   with their tests and their history since 2019 (PR #22; why is in `decisions/architecture.md`). The old
   repo is archived, and the `@rapid-sdk/*` and older `@id-sdk/*` packages are deprecated on npm: they still
@@ -138,7 +142,7 @@ The rest, to Dec 5, was PR #19 (`conflation-followups`, merged Dec 5).
   `design/dataset-flow.md`, "The settings screen follows the flow") — boxes Source → Transform →
   Match → Filter → Accept, one panel at a time under them, each with help text, and one component
   per part. Source became a box because the details above the chart left 157 px for the panel in a
-  720 px window. The Match table edits a side's conditions as text (`PropMatcher.conditionsToText`).
+  720 px window. The Match table edits a side's conditions as text.
 - **Matching, from the accept-chain stress test and real lines around Albany** (Nov 30 to Dec 1,
   `design/conflation-system.md`, "Accepting and joining") — the default rule needs the same
   `highway` and the same kind of thing (`samePreset`, from the presets); a target is the same where

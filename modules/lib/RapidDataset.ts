@@ -4,7 +4,7 @@ import { DOMParser } from '@xmldom/xmldom';
 import { Extent } from '../geo/Extent.ts';
 import { featureKey } from '../data/dataID.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
-import { geojsonFeatures, geojsonSingleFeatures } from '../util/util.ts';
+import { geojsonExtent, geojsonFeatures, geojsonSingleFeatures } from '../util/util.ts';
 import { gpx, kml } from '@tmcw/togeojson';
 import { rapidDatasetListeners } from './RapidDataset.worker.ts';
 import { RapidDataDictionary } from './RapidDataDictionary.ts';
@@ -21,6 +21,12 @@ import type { GeoJSONStreamNextResult, GeoJSONStreamOpenResult } from './RapidDa
 import type { Vec2 } from '../geo/types.ts';
 
 const RAPID_MAGENTA = '#da26d3';
+
+/**
+ * A dataset with up to this many features is shown at any zoom (see `RapidDataset.isSmall`): 16,600
+ * points, all in view, panned at 60 frames a second on an M4 (Dec 2026).
+ */
+const SMALL_DATASET_MAX = 20000;
 
 /**
  * `_gotData` makes a dataset's features a slice at a time, each slice as long as what's left of the
@@ -116,6 +122,8 @@ export interface RapidDatasetProps {
    * (see `RapidDataset.loadIfInView`).
    */
   extent: Extent | Vec2[];
+  /** How many features the data has, if it's known, for data that Rapid loads itself (see `RapidDataset.isSmall`) */
+  featureCount: number;
 
   /** URL for the data: a file, or the server that a service loads it from (an Esri `…/FeatureServer`). */
   sourceUrl: string;
@@ -198,6 +206,11 @@ export class RapidDataset {
    * (see `loadIfInView`).
    */
   public extent: Extent | undefined;
+  /**
+   * How many features the data has, if it's known. Like the `extent`, a dataset that Rapid loads itself
+   * learns it when its data loads, and a custom one saves it (see `isSmall`).
+   */
+  public featureCount: number | undefined;
 
   /** URL for the data */
   public sourceUrl: string;
@@ -259,8 +272,10 @@ export class RapidDataset {
   protected _idField: string | undefined;
   /** Whether the data that Rapid loads itself is loaded, being loaded, or failed to load (see `loadIfInView`) */
   protected _loadState: 'none' | 'loading' | 'loaded' | 'failed';
-  /** The extent that the dataset's saved definition has, as far as this session knows (see `_saveExtent`) */
+  /** The extent that the dataset's saved definition has, as far as this session knows (see `_saveLearned`) */
   protected _savedExtent: Extent | undefined;
+  /** The feature count that the dataset's saved definition has, as far as this session knows (see `_saveLearned`) */
+  protected _savedCount: number | undefined;
   /** The features that the exclude rules excluded in the last load, by their properties only (see `excludedFeatures`) */
   protected _excluded: GeoJSONData[];
 
@@ -284,6 +299,7 @@ export class RapidDataset {
     // (A definition in JSON gives `[[minLon, minLat], [maxLon, maxLat]]`.)
     const extent = props.extent;
     this.extent = Array.isArray(extent) ? new Extent(extent[0], extent[1]) : extent;
+    this.featureCount = props.featureCount;
 
     // For custom datasets, we can retrieve them from a URL or a File.
     this.sourceUrl = props.sourceUrl ?? '';
@@ -307,6 +323,7 @@ export class RapidDataset {
     this._idField = props.idField || undefined;
     this._loadState = 'none';
     this._savedExtent = this.extent && new Extent(this.extent);
+    this._savedCount = this.featureCount;
     this._excluded = [];
 
     this.labelStringID = props.labelStringID;
@@ -442,6 +459,7 @@ export class RapidDataset {
     if (this.extent && isFinite(this.extent.min[0])) {
       result.extent = [[...this.extent.min], [...this.extent.max]];
     }
+    if (this.featureCount !== undefined)  result.featureCount = this.featureCount;
     if (this.idField)              result.idField = this.idField;
 
     result.beta = this.beta;
@@ -515,6 +533,7 @@ export class RapidDataset {
 
     const context = this.context;
     const database = context.systems.database;
+    const gfx = context.systems.gfx;   // optional
     const network = context.systems.network!;
     const spatial = context.systems.spatial!;
 
@@ -579,7 +598,8 @@ export class RapidDataset {
       () => {
         if (generation !== this._loadGeneration) return;
         this._loadState = 'loaded';
-        this._saveExtent();
+        this._saveLearned();
+        gfx?.immediateRedraw('rapid');   // (how far out it shows depends on how much there is: `isSmall`)
       },
       (err: Error) => {
         if (generation === this._loadGeneration) {
@@ -594,7 +614,7 @@ export class RapidDataset {
   /**
    * Starts loading the data, if Rapid loads it itself, it isn't loaded or being loaded, and the view
    * reaches the dataset's extent (or the extent isn't known yet). `PixiLayerRapid` calls this on every
-   * frame for each enabled dataset, while the map is zoomed in far enough to show data, the way it asks a
+   * frame for each enabled dataset, while the map is zoomed in far enough to show its data, the way it asks a
    * service for the tiles in view. So a dataset somewhere else, or one that the user has checked but
    * isn't looking at, isn't loaded (Bryan, Dec 4 2026: the Rapid menu had datasets in Lansdale, PA and
    * in Albany, OR, and only the ones near the map are worked with). Once loaded, its data stays.
@@ -626,6 +646,19 @@ export class RapidDataset {
 
 
   /**
+   * Whether the data has few enough features to show at any zoom, like a brand's gas stations in
+   * the whole country: they're too far apart to find when zoomed in. It's only known for data that
+   * Rapid loads itself, which is loaded whole, and once it has loaded (or the definition says how
+   * many features there are). Of a service's data Rapid only has the tiles that were in view.
+   * @return `true` if it's known to be small
+   * @readonly
+   */
+  public get isSmall(): boolean {
+    return !this.serviceID && this.featureCount !== undefined && this.featureCount <= SMALL_DATASET_MAX;
+  }
+
+
+  /**
    * The features of the data that Rapid loads itself that the Clean step's exclude rules excluded
    * as it loaded (`CleanSettings.leaveOut`), with their properties but not their shapes. They aren't
    * on the map, but the Clean step tries its rules on them too: a saved rule then says how many
@@ -639,17 +672,20 @@ export class RapidDataset {
 
 
   /**
-   * Saves the extent that a load learned with a custom dataset's definition, if it's new, so that the
-   * next session knows where the dataset is before loading it (see `loadIfInView`).
+   * Saves the extent and the feature count that a load learned with a custom dataset's definition, if
+   * they're new, so that the next session knows where the dataset is, and how far out to show it,
+   * before loading it (see `loadIfInView` and `isSmall`).
    */
-  protected _saveExtent(): void {
+  protected _saveLearned(): void {
     const context = this.context;
     const rapid = context.systems.rapid;   // optional (not in some tests)
 
     if (!this.custom || rapid?.catalog.get(this.id) !== this) return;   // (a dataset being added is saved by its screen)
     const extent = this.extent;
-    if (!extent || !isFinite(extent.min[0]) || this._savedExtent?.equals(extent)) return;
+    if (!extent || !isFinite(extent.min[0])) return;
+    if (this._savedExtent?.equals(extent) && this._savedCount === this.featureCount) return;
     this._savedExtent = new Extent(extent);
+    this._savedCount = this.featureCount;
     rapid.saveDatasetSettings(this);
   }
 
@@ -925,6 +961,7 @@ export class RapidDataset {
       }
     };
     let made = 0;      // features made so far, in all the batches
+    let featureCount = 0;   // ..and what they became on the map: without the excluded, and each part by itself
     let isFirst = true;
 
     const progress = (): void => {
@@ -1000,7 +1037,7 @@ export class RapidDataset {
           const part = geoCleanFeature(piece.feature, clean);
           if (!part) continue;   // too small
 
-          const extent = this._calcExtent(part);   // sanity check
+          const extent = geojsonExtent(part);   // sanity check
           if (!isFinite(extent.min[0])) continue;  // invalid - no coordinates?
 
           if (isExcluded) {
@@ -1025,6 +1062,7 @@ export class RapidDataset {
 
           const d = new GeoJSONData(this.context, props, true);   // (adopts the part: nothing else holds the parsed data)
           newFeatures.push(d);
+          featureCount++;
           datasetExtent.extendSelf(extent);
         }
 
@@ -1077,6 +1115,7 @@ export class RapidDataset {
     }
 
     this.extent = datasetExtent;
+    this.featureCount = featureCount;
   }
 
 
@@ -1095,47 +1134,6 @@ export class RapidDataset {
     return match?.[0] ?? null;
   }
 
-
-  /**
-   * Computes the geographic extent covering a GeoJSON feature's geometry.
-   * NOTE: CODE COPIED FROM `VectorTileService` !!!
-   * @param  geojson - a GeoJSON Feature
-   * @return the extent
-   */
-  protected _calcExtent(geojson: GeoJSON.Feature): Extent {
-    const extent = new Extent();
-    const geometry = geojson?.geometry;
-    if (!geojson || !geometry) return extent;
-
-    const type = geometry.type;
-    if (type === 'GeometryCollection') return extent;  // pacify TypeScript
-
-    const coords = geometry.coordinates;
-
-    // Treat single types as multi types to keep the code simple
-    const parts = /^Multi/.test(type) ? coords : [coords];
-
-    if (/Polygon$/.test(type)) {
-      for (const polygon of parts as Vec2[][][]) {
-        const outer = polygon[0];  // No need to iterate over inners
-        for (const point of outer) {
-          extent.extendSelf(point);
-        }
-      }
-    } else if (/LineString$/.test(type)) {
-      for (const line of parts as Vec2[][]) {
-        for (const point of line) {
-          extent.extendSelf(point);
-        }
-      }
-    } else if (/Point$/.test(type)) {
-      for (const point of parts as Vec2[]) {
-        extent.extendSelf(point);
-      }
-    }
-
-    return extent;
-  }
 
 }
 

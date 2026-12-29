@@ -36,6 +36,17 @@ optional hooks rather than per-op interfaces, because the menu uses them through
 `CycleHighwayTagOperation`'s module-level `_lastSelectedIDs` stays (a per-click instance can't remember
 the previous cycle); moving it onto a system is in `backlog/follow-ups.md`.
 
+## Formulas: an environment for each kind, an editor for each kind (Dec 2026)
+
+How formulas work is in `design/transform.md`. Choices someone might undo:
+- **What's special to a kind of formula goes in its `ExpressionEnvironment`** (what it can read, its functions), not in a subclass
+  of `Expression`. More features will use CEL, and each adds an environment. `FilterFormula` and `MatchFormula` exist
+  only to check a formula's parts separately, for speed.
+- **The editors are a flat list under one base class** (`AbstractUiFormulaEditor`), named like the cards and fields. Exclude and
+  transform rules look alike, but sharing one class meant asking "which am I?" in five methods.
+- **Levels and dates stay two kinds of range in `FilterSystem`.** One ID for both was considered: they differ too much (whole numbers
+  and steps, against dates). Only `_uncrossEnds()` is shared, and names that are only about levels say so.
+
 ## Network and workers
 
 How it works is in `design/network-system.md` and `design/scheduler-system.md`; these are the rules

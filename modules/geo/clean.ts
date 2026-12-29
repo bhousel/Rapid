@@ -288,7 +288,7 @@ export function cleanPieceID(id: string, range: [number, number]): string {
  * @return The conditions that can be parsed (one that can't leaves nothing out)
  */
 export function cleanConditions(texts: string[], environment: ExpressionEnvironment = Expression.environment({})): Expression[] {
-  return texts.map(text => new Expression(text, { environment: environment })).filter(expr => !expr.error);
+  return texts.map(text => new Expression(text, environment)).filter(expr => !expr.error);
 }
 
 
@@ -302,14 +302,7 @@ export function cleanConditions(texts: string[], environment: ExpressionEnvironm
 export function cleanLeavesOut(conditions: Expression[], properties: Record<string, unknown> | null | undefined): boolean {
   if (!conditions.length) return false;
   const source = properties ?? {};
-  for (const condition of conditions) {
-    try {
-      if (condition.evaluate({ source: source }) === true) return true;
-    } catch {
-      // (it fails for this feature: it doesn't leave it out)
-    }
-  }
-  return false;
+  return conditions.some(condition => condition.holds({ source: source }));
 }
 
 

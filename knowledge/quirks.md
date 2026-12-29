@@ -3,7 +3,7 @@
 Runtime issues, workarounds, and things that will bite you if you don't know about them.
 
 - **Asset loading vs. render loop timing** — `loadStyleAssetsAsync()` / `loadSchemaAssetsAsync()` at runtime: Pixi keeps rendering during async loading. Current hack: `gfx.pause()` / `gfx.resume()` / `gfx.scene.reset()`. Needs a proper solution.
-- **FilterSystem.getMatches** — Skips vertices entirely (returns empty Set). Skips relations unless `tags.type === 'boundary'`. Multipolygon relations get `'area'` geometry, not `'relation'`.
+- **FilterSystem.getMatches** — Skips vertices without interesting tags (returns an empty Set): those are hidden along with their ways. A tagged vertex matches by its own tags only. Skips relations unless `tags.type === 'boundary'`. Multipolygon relations get `'area'` geometry, not `'relation'`.
 - **RapidSystem._datasetsChanged** — Color-assignment logic is acknowledged as "weird" in code comments. Legacy behavior from before Rapid#1642.
 - **ImagerySystem builtins** — `'none'` and `'custom'` sources always exist regardless of merged assets.
 - **Structured clone kills DOM objects in workers** — `utilFetchResponse` parses XML into xmldom `Document` objects. These can't survive `postMessage` (structured clone strips prototype methods like `getAttribute`). Services returning XML must either: (a) use `mainThread: true` on `network.fetch`, or (b) parse in the worker and return plain `ParserResult`. `NetworkSystem.worker.ts` provides `fetchAndParseOsmXml` and `fetchAndParseOsmJson` listeners that use approach (b) — parsing happens in the worker, returning structured `ParserResult`.
@@ -17,4 +17,4 @@ Runtime issues, workarounds, and things that will bite you if you don't know abo
 
 - **`has()` takes a path, not an index** — `has(tags.building)` works, but `has(tags["addr:street"])`
   parses without an error and then fails on every feature ("has() invalid argument"). For a key with
-  a colon, write `tags["addr:street"] != null`. Not fixed (`design/transform.md`, step 3).
+  a colon, write `tags["addr:street"] != null`. Not fixed ("Missing values" in `design/transform.md`).

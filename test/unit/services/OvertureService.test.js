@@ -23,7 +23,7 @@ describe('OvertureService data mappings', () => {
       const dict = await mapping(ds.id);
       assert.isAbove(dict.transforms.length, 0, ds.id);
       for (const row of dict.transforms) {
-        assert.isNull(dict.expression(row.value).error, `${ds.id}: ${row.value}`);
+        assert.isNull(dict.expression(row.formula).error, `${ds.id}: ${row.formula}`);
       }
       assert.includeMembers([...tables.keys()], [...dict.tablesUsed()], `${ds.id}: its tables are Rapid's own`);
     }
@@ -95,5 +95,50 @@ describe('OvertureService data mappings', () => {
     assert.deepEqual(places, Rapid.matchRulesFor('things'));   // (they have no house number or street)
     assert.deepEqual(buildings, Rapid.matchRulesFor('buildings'));
     assert.deepEqual(roads, [...Rapid.matchRulesFor('roads'), ...Rapid.matchRulesFor('footways')]);
+  });
+});
+
+
+describe('OvertureService datasets', () => {
+  const context = new Rapid.MockContext();
+  const URL = 'https://example.com/overture.pmtiles';
+
+  // The service, with its datasets registered as `RapidSystem` does, and the archives found so far
+  function setup(themes) {
+    const service = new Rapid.OvertureService(context);
+    for (const theme of themes) {
+      service._pmtilesUrls.set(theme, `${URL}?${theme}`);
+    }
+    for (const ds of service.getAvailableDatasets()) {
+      service.registerDataset(ds);
+    }
+    const calls = [];
+    service._getSourceAsync = (...args) => {
+      calls.push(args);
+      return new Promise(() => {});
+    };
+    return { service, calls };
+  }
+
+  it('loads each dataset from the archive of its theme, with its ID field and Clean settings', () => {
+    const { service, calls } = setup(['buildings', 'places', 'transportation']);
+    for (const ds of service.getAvailableDatasets()) {
+      service.loadTiles(ds.id);
+    }
+    const LEAVE_OUT = ['double(source.confidence) < 0.7', 'source.operating_status == "permanently_closed"'];
+    assert.deepEqual(calls, [
+      [`${URL}?places`, 'overture-places', { idField: 'id', keyPoints: false, leaveOut: LEAVE_OUT, cutByStretch: false }],
+      [`${URL}?buildings`, 'overture-buildings', { idField: 'id', keyPoints: false, leaveOut: [], cutByStretch: false }],
+      [`${URL}?transportation`, 'overture-tomtom-roads', { idField: 'id', keyPoints: false, leaveOut: [], cutByStretch: true }]
+    ]);
+  });
+
+  it('loads nothing if the release\'s archives weren\'t found', () => {
+    const { service, calls } = setup([]);
+    for (const ds of service.getAvailableDatasets()) {
+      service.loadTiles(ds.id);
+      assert.deepEqual(service.getData(ds.id), []);
+    }
+    assert.isEmpty(calls);
   });
 });

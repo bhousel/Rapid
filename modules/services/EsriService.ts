@@ -578,7 +578,7 @@ export class EsriService extends AbstractSystem {
             if (!f.editable) continue;
             const transform: RapidDataTransform = {
               order: counter++,
-              value: RapidDataDictionary.tagExpression(f.alias, Expression.fieldReference(f.name))
+              formula: RapidDataDictionary.tagExpression(f.alias, Expression.fieldReference(f.name))
             };
             dictionary.transforms.push(transform);
           }

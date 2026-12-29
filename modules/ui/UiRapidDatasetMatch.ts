@@ -1,22 +1,24 @@
-import { matchRulesFor, RULE_MAPS } from '../core/ConflationSystem.ts';
+import { matchRulesFor } from '../core/ConflationSystem.ts';
 import { Expression, NO_LISTS, NO_TABLES } from '../lib/Expression.ts';
-import { rapidRenderNames, rapidRenderTags } from './rapid_names.ts';
-import { rapidRenderRulePart } from './UiRapidFormulaEditor.ts';
+import { MatchFormula } from '../lib/MatchFormula.ts';
 import { select } from 'd3-selection';
+import { UiMatchFormulaEditor } from './formula/UiMatchFormulaEditor.ts';
 import { UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
-import { UiRapidMatchRuleEditor } from './UiRapidMatchRuleEditor.ts';
 import { UiRapidRulesTable } from './UiRapidRulesTable.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
+import { uiRenderNames, uiRenderTags } from './formula/formula_names.ts';
+import { uiRenderRulePart } from './formula/AbstractUiFormulaEditor.ts';
 import { utilNoAuto } from '../util/index.ts';
 
-import type { ConflationGeometry, ConflationResult, ConflationRule, RuleSourceTest } from '../core/ConflationSystem.ts';
+import type { ConflationGeometry, ConflationResult, ConflationRule } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
 import type { ExpressionEnvironment } from '../lib/Expression.ts';
+import type { FormulaName, FormulaTagRow } from './formula/formula_names.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
+import type { MatchSourceTest } from '../lib/MatchFormula.ts';
 import type { RapidDataDictionary } from '../lib/RapidDataDictionary.ts';
-import type { RapidName, RapidTagRow } from './rapid_names.ts';
 import type { RuleRow } from './UiRapidRulesTable.ts';
 import type { SourceFieldsOptions } from './UiRapidSourceFields.ts';
 
@@ -58,8 +60,8 @@ interface PreviewRule {
   applies: boolean;
   /** Why it can't be tested, localized: its formula can't be read, or it's for another geometry */
   note: string | null;
-  /** The parts of its condition, and whether each holds */
-  parts: RuleSourceTest['parts'];
+  /** The parts of its formula, and whether each holds */
+  parts: MatchSourceTest['parts'];
 }
 
 /** Something on the map that the feature shown matches, for the preview */
@@ -70,7 +72,7 @@ interface PreviewMatch {
 }
 
 
-// How many of the dataset's loaded features the step (and the editor of a rule's condition) can show
+// How many of the dataset's loaded features the step (and the editor of a rule's formula) can show
 const MAX_SAMPLES = 1000;
 // How many of the features on the map that the feature shown matches are listed, the best first
 const MAX_MATCHES = 5;
@@ -82,8 +84,8 @@ const GEOJSON_TYPES: Record<ConflationGeometry, string> = { point: 'Point', line
  * `UiRapidDatasetMatch` is the Match step of the Dataset Settings screen: the switch that turns
  * matching on (`RapidDataset.conflated`), and the table of rules that say when a feature of the
  * dataset is the same thing as a feature on the map (`ConflationSettings.rules`). Each rule's
- * condition on the two features' tags is behind an f(x) button, and written in an editor of its
- * own (`UiRapidMatchRuleEditor`).
+ * formula on the two features' tags is behind an f(x) button, and written in an editor of its
+ * own (`UiMatchFormulaEditor`).
  * Every dataset's can be changed, including a dataset from a service.
  *
  * It has three columns, left to right as the data goes, like the Transform step: one of the loaded
@@ -94,7 +96,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
   // Child components
   public RulesTable: UiRapidRulesTable<MatchRow>;
-  public RuleEditor: UiRapidMatchRuleEditor;
+  public RuleEditor: UiMatchFormulaEditor;
   public SourceFields: UiRapidSourceFields;
   /**
    * The data dictionary, as the Transform step has it now (`null` for none). The screen sets this
@@ -102,7 +104,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
    */
   public dictionary: RapidDataDictionary | null | undefined;
 
-  /** The row whose condition the editor is open for */
+  /** The row whose formula the editor is open for */
   protected _ruleUUID: string | null;
 
   /** Whether the dataset is matched against OpenStreetMap, as the user has the switch */
@@ -152,7 +154,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       defaultRows: () => (this.dataset?.defaultConflation?.rules ?? []).map(rule => this._rowFromRule(rule))
     });
 
-    this.RuleEditor = new UiRapidMatchRuleEditor(context);
+    this.RuleEditor = new UiMatchFormulaEditor(context);
     this._ruleUUID = null;
     this.SourceFields = new UiRapidSourceFields(context);
 
@@ -214,11 +216,8 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
         continue;
       }
 
-      // Start from the original rule, so that the parts this table doesn't edit are kept. A rule of
-      // before has its conditions in other fields, which its condition now holds (see `ruleCondition`).
+      // Start from the original rule, so that the parts this table doesn't edit are kept.
       const rule: ConflationRule = structuredClone(row.rule);
-      delete rule.sameKeys;
-      delete rule.samePreset;
       rule.source = checked.source;
       rule.candidate = checked.candidate;
       if (checked.formula) rule.formula = checked.formula; else delete rule.formula;
@@ -443,18 +442,15 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
    * @return How many of the features there are, or `null` if it can't be counted (the rule isn't valid)
    */
   protected _appliesTo(row: MatchRow): number | null {
-    const context = this.context;
-    const conflation = context.systems.conflation;   // optional
-
     const { features, applies } = this._samples();
     const key = `${row.source.trim()} ${row.formula}`;
     let count = applies.get(key);
     if (count === undefined) {
-      const test = conflation?.sourceTester(row.formula);
-      if (!test || row.invalid?.has('source')) return null;
+      const formula = new MatchFormula(row.formula, this._environment());
+      if (formula.error || row.invalid?.has('source')) return null;
       count = features.reduce((n, datum) => {
         if (this._geometryOf(datum) !== row.source.trim()) return n;
-        return n + (test({ fields: datum.properties, tags: this._tagsOf(datum) }).applies ? 1 : 0);
+        return n + (formula.meetsSource({ source: datum.properties, tags: this._tagsOf(datum) }) ? 1 : 0);
       }, 0);
       applies.set(key, count);
     }
@@ -495,7 +491,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
     for (const row of rows) {
       const formula = row.formula.trim();
       if (!formula) continue;
-      const expr = new Expression(formula, { environment: environment, maps: RULE_MAPS });
+      const expr = new Expression(formula, environment);
       for (const key of expr.reads.tags ?? []) keys.add(key);
     }
     return [...keys];
@@ -563,7 +559,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
     const geometry = this._geometryOf(sample);
     const wanted = this._tagsRead(this.RulesTable.rows.filter(row => row.source.trim() === geometry));
-    const names: RapidName[] = [{
+    const names: FormulaName[] = [{
       name: 'source',
       render: ($parent: D3Selection) => {
         this.SourceFields.renderTree($parent, { ...options, features: [sample], loaded: 1, sampleIndex: 0, isOneFeature: true });
@@ -571,14 +567,14 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
     }, {
       name: 'tags',
       render: ($parent: D3Selection) => {
-        rapidRenderTags(context, $parent, this._tagsOf(sample), wanted);
+        uiRenderTags(context, $parent, this._tagsOf(sample), wanted);
         $parent.selectAll('.tree-row')
-          .on('mouseenter', (e: PointerEvent, d: RapidTagRow) => this._highlight(e.currentTarget as HTMLElement, { key: d.key }))
+          .on('mouseenter', (e: PointerEvent, d: FormulaTagRow) => this._highlight(e.currentTarget as HTMLElement, { key: d.key }))
           .on('mouseleave', (e: PointerEvent) => this._highlight(e.currentTarget as HTMLElement, null));
       }
     }];
 
-    rapidRenderNames(context, $names, names, {
+    uiRenderNames(context, $names, names, {
       isOpen: (name: string) => this._openNames.has(name),
       onToggle: (name: string) => {
         if (!this._openNames.delete(name)) this._openNames.add(name);
@@ -707,7 +703,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
         select(nodes[i]).selectAll('li')
           .data(d.parts)
           .join('li')
-          .call(rapidRenderRulePart);
+          .call(uiRenderRulePart);
       });
   }
 
@@ -719,10 +715,10 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
    */
   protected _previewRules(sample: GeoJSONData): PreviewRule[] {
     const context = this.context;
-    const conflation = context.systems.conflation;   // optional
     const l10n = context.systems.l10n!;
 
     const prefix = 'rapid_dataset_settings.match.preview';  // prefix for text strings
+    const environment = this._environment();
     const geometry = this._geometryOf(sample);
 
     return this.RulesTable.rows.map((row, order) => {
@@ -734,8 +730,8 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       if (expected !== geometry) {
         return { ...rule, note: l10n.t(`${prefix}.geometry`, { expected: expected, actual: geometry ?? '?' }) };
       }
-      const tested = conflation?.sourceTester(row.formula)?.({ fields: sample.properties, tags: this._tagsOf(sample) });
-      return tested ? { ...rule, applies: tested.applies, parts: tested.parts } : rule;
+      const tested = new MatchFormula(row.formula, environment).testSource({ source: sample.properties, tags: this._tagsOf(sample) });
+      return { ...rule, applies: tested.applies, parts: tested.parts };
     });
   }
 
@@ -789,13 +785,13 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       .classed('related', (d: MatchRow) => uuids.has(d.uuid));
     $panel.selectAll('.preview-rule')
       .classed('related', (d: PreviewRule) => uuids.has(d.uuid));
-    $panel.selectAll('.rule-name').filter((d: RapidName) => d.name === 'tags').selectAll('.rule-name-body .tree-row')
-      .classed('related', (d: RapidTagRow) => keys.has(d.key));
+    $panel.selectAll('.rule-name').filter((d: FormulaName) => d.name === 'tags').selectAll('.rule-name-body .tree-row')
+      .classed('related', (d: FormulaTagRow) => keys.has(d.key));
   }
 
 
   /**
-   * Returns the environment that rules' conditions are parsed in: the conflation system's, which
+   * Returns the environment that rules' formulas are parsed in: the conflation system's, which
    * knows the schema's lists and `sameKind()` (see `ConflationSystem.environment`).
    * @return The environment, or one with the schema's lists, the lookup tables and a `sameKind()` that's always true if there's no conflation system (in tests)
    */
@@ -806,6 +802,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
     const schema = context.systems.schema;           // optional
 
     return conflation?.environment ?? Expression.environment({
+      maps: ['source', 'tags', 'candidate'],
       lists: schema?.lists ?? NO_LISTS,
       tables: () => rapid?.tableRows ?? NO_TABLES,
       sameKind: () => true
@@ -814,7 +811,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
 
   /**
-   * Opens the editor of a rule's condition, on top of the screen. OK puts the condition in the row.
+   * Opens the editor of a rule's formula, on top of the screen. OK puts the formula in the row.
    * @param uuid - The row's uuid
    */
   protected _openRule(uuid: string): void {
@@ -842,10 +839,9 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       allFeatures: this._loaded().filter(datum => this._geometryOf(datum) === source),
       sampleIndex: features.indexOf(samples[this._sampleIndex]),   // (the one shown here, if the rule is for its geometry)
       tagsOf: (feature: GeoJSONData) => this._tagsOf(feature),
-      parse: (text: string) => new Expression(text, { environment: environment, maps: RULE_MAPS }),
+      environment: environment,
       test: conflation ? (formula, sample, candidateTags) => conflation.testRule(formula, { ...sample, geometry: source }, { tags: candidateTags, geometry: candidate }) : null,
-      tester: conflation ? (formula, candidateTags) => conflation.ruleTester(formula, source, { tags: candidateTags, geometry: candidate }) : null,
-      sourceTester: conflation ? (formula) => conflation.sourceTester(formula) : null
+      tester: conflation ? (formula, candidateTags) => conflation.ruleTester(formula, source, { tags: candidateTags, geometry: candidate }) : null
     });
   }
 

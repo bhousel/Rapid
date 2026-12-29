@@ -185,8 +185,8 @@ export class RapidSystem extends AbstractSystem {
   protected _userTables: Map<TableID, RapidLookupTable>;
   /** Each table's rows, by its ID, as formulas read them (see `tableRows`), until the tables change */
   protected _tableRows: ExpressionTables | null;
-  /** The environment of formulas that need nothing of their own, and the schema's lists it has (see `environment`) */
-  protected _environment: { lists: Record<string, string[]>, environment: ExpressionEnvironment } | null;
+  /** The environment of formulas that need nothing of their own, once it's asked for (see `environment`) */
+  protected _environment: ExpressionEnvironment | null;
   /** IDs of features accepted by the user */
   public readonly acceptIDs = new Set<DataID>();
   /** IDs of features ignored by the user */
@@ -1034,10 +1034,9 @@ export class RapidSystem extends AbstractSystem {
 
     const lists = schema?.lists ?? NO_LISTS;
     if (this._environment?.lists !== lists) {
-      const environment = Expression.environment({ lists: lists, tables: () => this.tableRows });
-      this._environment = { lists: lists, environment: environment };
+      this._environment = Expression.environment({ lists: lists, tables: () => this.tableRows });
     }
-    return this._environment.environment;
+    return this._environment;
   }
 
 

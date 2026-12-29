@@ -253,6 +253,7 @@ export class UiRapidAddDataset extends EventEmitter {
     const context = this.context;
     const database = context.systems.database;
     const esri = context.services.esri;
+    const l10n = context.systems.l10n!;
     const rapid = context.systems.rapid!;
     const spatial = context.systems.spatial!;
 
@@ -364,7 +365,7 @@ export class UiRapidAddDataset extends EventEmitter {
 
         if ((err as Error)?.name === 'AbortError') return;   // ok, the user closed the modal
         console.error(`Dataset setup failed for ${datasetID}: `, err);  // eslint-disable-line no-console
-        this._dsError = (err instanceof EsriServerError) ? this._serverErrorText(err) : 'Error: ' + (err as Error)?.message;
+        this._dsError = (err instanceof EsriServerError) ? this._serverErrorText(err) : l10n.t('rapid_add_dataset.error', { message: (err as Error)?.message });
         this.render();
       });
   }

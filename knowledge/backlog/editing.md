@@ -13,7 +13,7 @@ undoing what they do to both as one edit. Not started. Bryan likes it, and put i
 
 ## Remappable keyboard shortcuts (KeyboardSystem phases 2 & 3)
 Phase 1 (the `KeyboardSystem` conversion + command scaffolding) is done — see
-[`design/keyboard-system.md`](../design/keyboard-system.md) and
+[`design/keyboard-system.md`](../../design/keyboard-system.md) and
 [facebook/Rapid#1076](https://github.com/facebook/Rapid/issues/1076). Remaining phases:
 
 - **Phase 2 — persistence via SettingsSystem.** Make `settings` an optional dependency of
@@ -59,7 +59,7 @@ Discussed Dec 8 2026. Two operations, Simplify first:
   forest (r9152605, traced tree by tree) shows how far the data can go.
 
 ## Custom filters, written as formulas
-- Active on `cel_filters` (`current.md`). For later: a "show only this" action for a filter, since turning the
+- Built (PR #24). For later: a "show only this" action for a filter, since turning the
   others off hides what they match too (`design/filter-system.md` section 7, "Decided").
 
 ## MapRoulette authentication

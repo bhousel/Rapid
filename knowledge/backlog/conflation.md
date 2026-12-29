@@ -37,6 +37,19 @@ The user can add layers of any public ArcGIS server (Dec 22: "The user's own Arc
 - **Another OSM-like API** (`serviceID: 'osm'`), to conflate it against the main OSM API, or an
   OpenStreetMap ↔ OpenHistoricalMap bridge.
 
+## Sparse data, seen from far out: what's left (Dec 28 2026)
+A small dataset that Rapid loads itself shows at any zoom now (`design/rapid-system.md`, "A small dataset
+shows at any zoom"). Left:
+- **A sparse layer of a service** (Esri) has the same problem, but its data loads by tile from zoom 15.
+  An Esri server can say how many features a layer has: a small one could be loaded whole.
+- **Small areas and short lines** can't be seen from far out, at a fraction of a pixel. A dot could stand in
+  for each.
+- **A few bad coordinates make a dataset look worldwide.** 8 of the 16,624 Chevron stations have a
+  longitude or latitude of 0, so the extent passes 100°×100° and the Rapid menu doesn't offer its link
+  that goes to the data. Leave outliers out of the extent, or have Clean point them out.
+- **Accepting from far out** adds a feature where OSM's data isn't loaded, so nobody can see whether it's
+  mapped already. "Add This Feature" could zoom in first.
+
 ## Fotoshi's places as a dataset (an idea, not scheduled)
 Fotoshi (PR #16) is closer to a places dataset with photos as evidence than to a photo layer. Its
 places could be offered in the catalog and reviewed with accept and ignore, like other data:
@@ -65,6 +78,27 @@ the order people are likely to ask:
   `sameKeys`, mutual-best pairing for points and areas.
 - "Needs review" and the review queue were removed (Oct 26). If they come back, a candidate source is
   a `sameKeys` disagreement (same place and direction, different tags).
+
+## Dataset data: simpler (the rest of the Dec 28 sharpen pass)
+Over the work of PR #21 and PR #24. The rest was done. Left:
+- **One function to clean a feature.** `RapidDataset` (a file's) and `EsriService` each do the same steps in the same
+  order: exclude, split into parts, cut by stretch, name, clean. A step added to one has to be added to the other.
+- **Take the unsaved lookup tables out of the dialog.** `UiRapidLookupTableEditor` holds the tables that are changed, renamed and
+  deleted until OK, and `UiRapidDatasetSettings` then makes three kinds of calls, in an order that matters. An object of
+  its own could hold them, with one call to save.
+- **Move the polygon merge out of `VectorTileService`** (`_considerForMerge`, `_performMerges`, `_mergeGroups`, `_mergePolygons`; the file is
+  1,800 lines). Do it along with joining the lines of sources without stable IDs. On its own it would only move code.
+- **Words that the code doesn't follow yet** ("Words" in `design/transform.md`): "piece" for a tile's fragment (`VTPieces`), `CleanPiece`,
+  "sample" for the feature that the settings screen shows, and "condition" for an exclude rule (`cleanConditions`). Change them when working there.
+- **Two stretches of a long line could get the same ID.** `cleanPieceID` always rounds to 4 decimals, which is 1 m on a line of 10 km,
+  and cuts can be 0.5 m apart. Conflation's `pieceID` uses more decimals for a line over 1 km. Not seen in real data. The fix
+  changes the IDs on such lines, so what was accepted or ignored there is forgotten.
+- **A formula that gives `null`** is a plain "no" in the Clean and Match editors, and "has to give true or false" in the filter editor. Pick one.
+- **Lines and areas can be accepted from a vector tile dataset without an ID field.** They're named by a counter (`geojson-12`),
+  so after a reload the accept and ignore records name other features. The Rapid inspector offers accept for any dataset with
+  a data mapping: it could also ask `isStableDataID()`. From reading the code, not tried.
+- **A vector tile source whose header fails to load** may stay broken until a reset: `loadTiles` has no `catch`, and the source keeps
+  the failed promise. From reading the code, not tried.
 
 ## Conflation: simpler (the rest of the Dec 5 sharpen pass)
 Picked and done on Dec 5: see `completed.md`. Left, in the order suggested:
@@ -148,9 +182,9 @@ not worth much time: Bryan expects Meta to shut the roads service down at some p
 - **The hard part: the ways grow as tiles arrive.** The server splits a road into pieces per tile,
   differently each time, and `MapWithAIService._connectSplitWays` pieces them back together, so a
   way's geometry changes as the user pans (meta/Rapid#1579, #1288, #1313, #1426: jaggies where the
-  pieces don't agree). Vector tile datasets will have the same problem.
+  pieces don't agree). Vector tile datasets don't have this problem any more: they wait until a feature is complete.
   - *A grown way's result is worked out again*: it's a new `OsmWay` object, and results are cached
-    by the data object (`CachedResult.datum`), so `_isStale` isn't even asked. That part works.
+    by the data object (`CachedResult.datum`), so `_staleBy` isn't even asked. That part works.
   - *What breaks is what's stored as a fraction of the line*: piece IDs (`…@0.2-0.6`) and the
     ranges the user accepted or ignored (`RapidSystem.actedRanges`). Once nodes are added at the
     start of a way, the same fractions cover another stretch: an ignored stretch comes back, and a

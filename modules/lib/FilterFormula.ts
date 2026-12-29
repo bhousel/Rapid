@@ -1,6 +1,6 @@
 import { Expression } from './Expression.ts';
 
-import type { ExpressionEnvironment, ExpressionOptions } from './Expression.ts';
+import type { ExpressionEnvironment } from './Expression.ts';
 
 
 /** What a filter's formula reads of a feature */
@@ -46,13 +46,12 @@ export class FilterFormula {
    * @param environment - The environment to parse it in (see `FilterSystem.environment`)
    */
   public constructor(text: string, environment: ExpressionEnvironment) {
-    const options: ExpressionOptions = { environment: environment, maps: ['tags'], plainValues: ['geometry'] };
-    this.expression = new Expression(text, options);
+    this.expression = new Expression(text, environment);
     this._exprs = [];
     this._parts = new Map<GeometryType, FormulaPart[] | null>();
     if (this.expression.error) return;
 
-    let exprs = this.expression.conjuncts().map(part => new Expression(part.text, options));
+    let exprs = this.expression.conjuncts().map(part => new Expression(part.text, environment));
     if (exprs.some(expr => expr.error)) {
       exprs = [this.expression];
     }
@@ -87,7 +86,7 @@ export class FilterFormula {
     for (const part of parts) {
       if (part.untagged !== null && !part.expr.reads.tags.some(key => Object.hasOwn(values.tags, key))) {
         if (!part.untagged) return false;
-      } else if (!this._holds(part.expr, values)) {
+      } else if (!part.expr.holds(values)) {
         return false;
       }
     }
@@ -110,7 +109,7 @@ export class FilterFormula {
         parts.push({ expr: expr, untagged: null });
         continue;
       }
-      const untagged = this._holds(expr, { tags: {}, geometry: geometry });
+      const untagged = expr.holds({ tags: {}, geometry: geometry });
       if (expr.reads.tags.length) {
         parts.push({ expr: expr, untagged: untagged });
       } else if (!untagged) {
@@ -118,20 +117,5 @@ export class FilterFormula {
       }
     }
     return parts;
-  }
-
-
-  /**
-   * Returns `true` if a part of the formula gives `true`, and doesn't fail.
-   * @param  expr - The part
-   * @param  values - The feature's values
-   * @return `true` if it holds
-   */
-  protected _holds(expr: Expression, values: FilterFormulaValues): boolean {
-    try {
-      return expr.evaluate({ tags: values.tags, geometry: values.geometry }) === true;
-    } catch {
-      return false;
-    }
   }
 }

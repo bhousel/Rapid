@@ -20,6 +20,13 @@ Small items that don't belong to a bigger topic yet, and what the pre.4 release 
 - **`design/network-system.md` has its original pre-implementation design appended** after "Implementation
   Status" (a second "Problem", "Goals", "Design", about half the 38 KB), some of it stale (`fetchFn` for
   OAuth, where interceptors are used now). Fold what's still true into the first half and delete the rest.
+- **The style schema rejects `var()`.** `data/schema/style.schema.json` only takes an integer for a color, but `Style` also resolves
+  `'var(road_casing_color)'`, and `API.md` shows it. So a valid style file fails validation. Allow it wherever `Style` does.
+- **A filter's strings are named oddly** in `core.yaml`: its name is under `description`, and its description under `tooltip`. A rename
+  loses the translations unless they're moved too.
+- **`filters.rangeMode`** is the saved setting for what the code now calls `levelMode`. Renaming it needs a settings upgrade.
+- **`bun run accept-chain`** doesn't notice when the tab has a backup to restore. It should stop and say so.
+- **agent-practices:** its `/sync` skill still forbids `sed` and scripts for editing, which its `AGENTS.md` allows now.
 
 ## From the pre.4 release check (Nov 2026)
 Not covered by the check: the QA and photo layers.

@@ -131,7 +131,8 @@ what Rapid picks automatically, so taking one of those out goes back to that.)
   _Example:_ `layers=osm,osm-notes,mapillary`<br/>
   _Available layerIDs:_
   `osm`, `osm-notes`, `rapid`, `maproulette`, `keepright`, `osmose`, `geoscribble`,
-  `mapillary`, `mapillary-detections`, `mapillary-signs`, `kartaview`, `streetside` (Microsoft Bing)
+  `mapillary`, `mapillary-detections`, `mapillary-signs`, `kartaview`, `panoramax`, `fotoshi`,
+  `streetside` (Microsoft Bing)
 * __`map`__ - A slash-separated `zoom/latitude/longitude/bearing`.  Bearing is optional and can be
    specified in degrees.  (The map bearing is the compass direction that is "up").<br/>
   _Example:_ `map=18.00/47.62051/-122.34930`, `map=18.00/39.95239/-75.16361/9.5`
@@ -146,7 +147,7 @@ what Rapid picks automatically, so taking one of those out goes back to that.)
   _Available prefixes:_ `mapillary-detections`, `mapillary-signs`
 * __`photo`__ - The layerID and photoID of the photo to show.<br/>
   _Example:_ `photo=mapillary|1157313301398079`<br/>
-  _Available prefixes:_ `streetside`, `mapillary`, `kartaview`
+  _Available prefixes:_ `streetside`, `mapillary`, `kartaview`, `panoramax`, `fotoshi`
 * __`photo_dates`__ - The range of capture dates by which to filter street-level photos.
   Dates are given in YYYY-MM-DD format and separated by `|`. One-sided ranges are supported.<br/>
   _Example:_ `photo_dates=2019-01-01|2020-12-31`<br/>
@@ -456,14 +457,23 @@ URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
 
     // Rulesets: Tag matching rules with include/exclude semantics.
     // A feature matches a ruleset if ANY 'include' rule matches AND NO 'exclude' rule matches.
-    // These are used extensively for filtering and validation.
+    // These are used extensively for styling and validation.
     rulesets: {
-      "filter_paved": {   // add a ruleset for matching tags
+      "my_paved": {       // add a ruleset for matching tags
         include: [
           { key: "surface", op: "in", value: "var(paved_surfaces)" }    // can reference a var()
         ],
         exclude: []
       }
+    },
+
+    // Filters: What each of Rapid's own map filters matches, as a formula in CEL (see design/transform.md).
+    // The user can change these, and add filters of their own, in the Filters pane.
+    filters: {
+      paths: {              // replace a filter's formula
+        formula: 'geometry != "vertex" && tags.highway in lists.path_highway_values'    // a list in `variables`
+      },
+      pistes: null          // a filter without a formula matches nothing
     },
 
     // Defaults: PresetIDs/CategoryIDs that are shown by default for each geometry type.
@@ -586,7 +596,8 @@ them by calling `RapidSystem.merge(…)`.  The `dataset_ids=` URL parameter then
 datasets are enabled.
 
 A dataset without a `serviceID` is loaded by Rapid from its `sourceUrl`, once the user adds it
-to the Rapid menu.  The user can change its color, but not its definition.
+to the Rapid menu.  The user can change its color, which features are left out, and how it's matched
+and accepted, but not its source or its `dictionary`.
 
 #### Dataset data format
 
@@ -609,14 +620,14 @@ to the Rapid menu.  The user can change its color, but not its definition.
         licenseUrl: 'https://example.com/license',
         dataUsed: ['City Open Data'],
 
-        idField: 'OBJECTID',       // the source attribute that identifies features
+        idField: 'OBJECTID',       // the source field that identifies features
 
-        // How the source attributes become OSM tags: rows of formulas in CEL (see design/transform.md).
+        // How the source fields become OSM tags: rows of formulas in CEL (see design/transform.md).
         // Each gives a map of tags.
         dictionary: {
           transforms: [
-            { order: 0, value: '{"highway": "footway", "footway": source.TYPE == "SW" ? "sidewalk" : "crossing"}' },
-            { order: 1, value: 'lookup(tables.my_surfaces, source.SURFACE)' }   // the tags from a table
+            { order: 0, formula: '{"highway": "footway", "footway": source.TYPE == "SW" ? "sidewalk" : "crossing"}' },
+            { order: 1, formula: 'lookup(tables.my_surfaces, source.SURFACE)' }   // the tags from a table
           ]
         },
 
@@ -670,7 +681,7 @@ is in `data/schema/dataset.schema.json`.
 * `sourceUrl` — URL for the data: a file (currently `.geojson`, `.json`, `.gpx`, or `.kml`), or with
   `serviceID: 'esri'`, a public ArcGIS server (`…/FeatureServer` or `…/MapServer`), or with
   `serviceID: 'vectortile'`, a `.pmtiles` archive of vector tiles
-* `idField` — The source attribute that identifies features.  Without one, a file's features and the
+* `idField` — The source field that identifies features.  Without one, a file's features and the
   points of vector tiles are identified by their contents.  Lines and areas of vector tiles need one:
   they come in pieces.
 * `sourceLayers` — Which of the server's layers to load, as `[{ id: 8, name: 'Local Roads' }]`
@@ -683,11 +694,11 @@ is in `data/schema/dataset.schema.json`.
 * `beta`, `featured`, `hidden` — Catalog flags
 * `conflated` — Whether to match the data against OSM using the `conflation` rules (the user can
   turn this off to see the raw data)
-* `dictionary` — How the source attributes become OSM tags: rows of expressions in CEL
+* `dictionary` — How the source fields become OSM tags: rows of formulas in CEL
   (see `design/transform.md`). Rows of before, with `function` (`ignore`, `copy`, `constant`), are
   still read.
-* `clean` — How the features are cleaned as they load: points merged, small ones and those a
-  condition is true for left out, lines cut by stretch
+* `clean` — How the features are cleaned as they load: points merged, small ones and those an
+  exclude rule (`leaveOut`) is true for left out, lines cut by stretch
 * `conflation` — Settings for matching the data against OSM (see `design/conflation-system.md`)
 
 

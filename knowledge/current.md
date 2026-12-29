@@ -1,27 +1,31 @@
 # Current Work
 
+## Sharpening what December built (branch `dec2026sharpen`, not merged)
+Simplifies the code of PRs #21 and #24. When it's merged, move this to `completed.md`.
+- **Formulas:** each kind has an environment that says what it can read. The editors are in `modules/ui/formula/`, and
+  exclude rules have one of their own. A Transform row's `value` is now `formula` (rows saved with `value` aren't read).
+- **Datasets:** a small one shows at any zoom, and Overture's register like any other service's.
+- **Docs:** `design/transform.md`, `filter-system.md` and `vector-tiles.md` say how things work now, each with a log
+  beside it. The words to use are in "Words" in `transform.md`.
+- **Left for later:** "Dataset data: simpler" in `backlog/conflation.md`.
+
 ## Panoramax
 Merged (PR #20, `design/panoramax.md`). To adjust once the ticket in Azure DevOps can be read.
 
 ## Vector tiles, Overture and the data mapping: what's left
 Merged Dec 24 (PR #21; summary in `completed.md`). Designs: [`design/vector-tiles.md`](../design/vector-tiles.md),
 [`design/transform.md`](../design/transform.md) and [`design/rapid-system.md`](../design/rapid-system.md).
-- **Vector tiles:** an ID field and a top zoom for a user's own source (steps 7 and 9), and stitching
-  lines for sources without stable IDs (the `it.failing` test).
+- **Vector tiles:** an ID field and a top zoom for a user's own source (steps 7 and 9), and joining
+  the lines of sources without stable IDs (the `it.failing` test): "Where it's heading" in the design doc.
 - **More datasets for the catalog:** candidates are in `backlog/datasets.md`.
 - **Open:** review the place category table (a first pass by Claude), access and oneway, street
   addresses, a limit on `matches()`. Roads load the OSM data along each whole road, and places
   rarely match ("What completing features costs" in `vector-tiles.md`).
 
-## Active: custom filters, written as formulas (`cel_filters`)
-Every map filter is a formula that users can change or delete, and they can add their own, in the Formula Editor.
-"Restore defaults" brings Rapid's 16 back. A filter that's off hides everything it matches. Design and what's decided:
-[`design/filter-system.md`](../design/filter-system.md) section 7. It's all built (Dec 27).
-Measured in dense cities (Dec 27, "Measured again, as built" there): the formulas cost about what the matchers did.
-Changing a filter no longer draws the whole OSM layer again (Dec 28), so it costs what a redraw does.
-Also ranges of levels and layers, and of dates (`start_date`, `end_date`), to show, each in a section of its own
-(Dec 28, sections 8 and 9 there). What OpenHistoricalMap would need next is in section 9.
-Maybe: a "show only this" action (`backlog/editing.md`).
+## Custom filters: what's left
+Merged Dec 28 (PR #24; summary in `completed.md`). Design: [`design/filter-system.md`](../design/filter-system.md),
+sections 7 to 9. What OpenHistoricalMap would need next is in section 9. Maybe: a "show only this" action
+(`backlog/editing.md`).
 
 ## `main`
 `conflation-system` merged into `main` (PR #7, Nov 16), for testers. The version is 3.0.0-pre.5

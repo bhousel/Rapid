@@ -172,7 +172,7 @@ are already mapped, about 120 look new, and the rest run out of view.
   *now*, then loads the requested dataset assets. Doing this at init means those datasets are already
   in the catalog when the menu lists are set up at startup. (Otherwise `_datasetsChanged()` would
   drop their IDs from `dataset_ids=` as unknown.) At the same time it reads the user's custom datasets
-  from the `DatabaseSystem` `datasets` store (`_readCustomDatasetsAsync()`). The records are kept in
+  from the `DatabaseSystem` `datasets` store (`_readDatasetRecordsAsync()`). The records are kept in
   memory, so the rest of startup stays synchronous.
 - **`startAsync`:** starts the services and gathers their datasets, then:
   1. `_rebuildCatalog()`: services, then the merged asset inputs in order.
@@ -303,8 +303,8 @@ Things to decide when this is built:
   hide datasets that don't apply to its users, the same way it can delete imagery today.
 - **A dataset that Rapid loads itself loads its data only where the map shows it** (Dec 4 2026,
   Bryan: the Rapid menu had datasets in Lansdale, PA and in Albany, OR, and only the ones near the map
-  are worked with). It loads once it's enabled, the map is zoomed in far enough to show data (z12,
-  `PixiLayerRapid`'s `MINZOOM`), and the view reaches its `extent` (`RapidDataset.loadIfInView`, which
+  are worked with). It loads once it's enabled, the map is zoomed in far enough to show its data (z12,
+  `PixiLayerRapid`'s `MINZOOM`, unless it's small: see below), and the view reaches its `extent` (`RapidDataset.loadIfInView`, which
   the layer calls on every frame, the way it asks a service for tiles). Once loaded, its data stays.
   This replaced loading every custom dataset at startup, and an asset file's datasets once added.
   - **Where a dataset is:** a load learns its extent, and a custom dataset saves it with its
@@ -315,6 +315,19 @@ Things to decide when this is built:
   - **Measured at Lansdale:** the county's buildings and trails load, and Albany's ODOT sidewalks and
     crossings don't (they load when the map moves there). Reloaded at z10, nothing loads until the map
     zooms in.
+  - **A small dataset shows at any zoom** (Dec 28 2026). Bryan loaded the 16,624 Chevron stations in the US
+    from All the Places, and couldn't find them: at the zooms where Rapid showed points (16 and up)
+    there's rarely one in view. A dataset that Rapid loads itself, with up to 20,000 features
+    (`RapidDataset.isSmall`), now has no lowest zoom, for its points either (`PixiFeaturePoint.minZoom`).
+    A load learns the `featureCount`, which is saved with the definition like the extent, so the next
+    session loads it while the map is still zoomed out. Until the count is known, z12 applies.
+    All of them in view, at zoom 4.3, pan at 60 fps on the M4 (the longest frame after a move was 0.2 s),
+    also with matching on.
+  - **It goes by the dataset's total,** not by what's in view, so that features don't come and go as
+    the map pans. A service's dataset is never small: Rapid has only the tiles that were in view. It
+    shows from z14 (the numbers are in `vector-tiles-log.md`, section 7).
+  - **OSM's data loads from z15,** so further out nothing is matched: what's already mapped shows too,
+    and can be accepted without seeing what's there.
   - A load that failed isn't tried again this way (until the next session). Changing a dataset's
     settings loads it again only if it was loaded (or loading).
 - **A user dataset whose datasetID an asset also uses** is hidden while that asset is loaded, but

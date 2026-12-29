@@ -1,5 +1,5 @@
 {
-  // What the Formula Help panel of the Formula Editor lists, in order (see `UiRapidFormulaHelp`).
+  // What the Formula Help panel of the Formula Editor lists, in order (see `UiFormulaHelp`).
   //
   // Each item is one of:
   //  - `cel`: a function, a macro or an operator of CEL, as cel.dev describes it, in `data/cel/<locale>.json`
