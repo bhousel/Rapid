@@ -96,15 +96,15 @@ evaluated for each feature.
 - **Rapid adds functions** to CEL's: `round()`, `lookup()`, `same()`, `sameKind()` and `pastFuture()`.
 
 **A yes or no question** is answered by `Expression.holds()` where features are checked, and by `test()` in the
-Formula Editor, which also says why a formula fails and which of its parts hold. Only `true` is a yes, and a formula that fails for a
+Formula Editor, which also says why a formula fails and which of its parts hold. Only `true` is a yes, `null` is a plain no, and a formula that fails for a
 feature is a no. `MatchFormula` and `TagFormula` check a formula's parts separately, to be fast.
 
 ### Missing values
 
 - **A key the feature doesn't have is `null`**: `tags.tunnel == null`, `tags.foot != "no"`.
-- **`has(source.WIDTH)` is true only for a value that's there and isn't `null`.** In plain CEL it's true when the map has the key.
+- **`has(source.WIDTH)` is true only for a value that's there and isn't `null` or `""`.** In plain CEL it's true when the map has the key.
   `Expression` changes cel-js's macro after parsing, and its tests fail if an upgrade changes the macro.
-- **`has()` takes a path only.** For a key in brackets, write `source["addr:street"] != null`. (`has()` with brackets parses, but fails for every feature.)
+- **`has()` takes a field or a tag, also in brackets:** `has(tags["addr:street"])`, which plain CEL doesn't allow. Anything else is an error when the formula is parsed.
 - **A function can't take `null`**, so a field that some features don't have is guarded:
   `{"width": has(source.Width) ? dyn(round(double(source.Width))) : null}`. (`dyn()` because both sides of `? :` must have the same type.)
 - **`exists()` and `size()` don't see the missing keys** that a formula names. `"x" in source` does, if the formula also names
@@ -301,8 +301,8 @@ Each one can be merged by itself.
 3. **`formulas` instead of `rulesets` and `filters`,** in `rapid_config.json5` (it was `osm_rulesets.json5`). `Ruleset` went. Built Dec 29.
 4. **Formulas in style selectors.** `PropMatcher` went, and `matcher.schema.json` with it. Built Dec 29.
 
-**Old files aren't read.** 3.0 isn't released, so a schema file with `rulesets` or `filters`, `schema=osm_rulesets` in a link, and a style file with `match` just
-stop working. So do the conflation rules and the data mapping rows that Rapid 3.0.0-pre.5 saved, which are skipped with a warning in the console. `API.md` says what to write, and the changelog of 3.0 should too.
+**Old files aren't read.** A schema file with `rulesets` or `filters`, `schema=osm_rulesets` in a link, and a style file with `match` just
+stop working. So do the conflation rules and the data mapping rows that Rapid 3.0.0-pre.5 saved, which are skipped with a warning in the console. `API.md` says what to write.
 
 ## Later
 

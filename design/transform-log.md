@@ -733,7 +733,7 @@ See "A side's condition is CEL" in `conflation-system.md`.
 
 Since Dec 14, `has(tags.building)` says "present" (there, and not `null`), so the condition can be
 `has(tags.building) && tags.building != "no"`. `has()` takes a path only, as in CEL: a key that
-can't be in a path is still `tags["addr:street"] != null`, and `has(tags["addr:street"])` fails
+can't be in a path is still `tags["addr:street"] != null` (until Dec 29), and `has(tags["addr:street"])` fails
 when it's evaluated, not when it's parsed (not fixed). The rules that are ready to use and the conditions made
 from old rules (`PropMatcher.toCEL`) still say `!= null`, which works for every key.
 

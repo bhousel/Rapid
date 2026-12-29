@@ -1693,10 +1693,11 @@ en:
             `source.road_type in tables.road_types`
         has:
           title: "`has()`"
-          description: "Whether a field (or a tag) has a value: it's there, and isn't `null`. A function can't take `null`, so `has()` guards a field that some features don't have, and the rule still gives its other tags. (Both sides of `? :` must give the same type, unless one is `dyn()`.)"
+          description: "Whether a field (or a tag) has a value: it's there, and isn't `null` or empty text. A function can't take `null`, so `has()` guards a field that some features don't have, and the rule still gives its other tags. (Both sides of `? :` must give the same type, unless one is `dyn()`.)"
           signatures: "`has(source.FIELD) -> bool`"
           examples: |-
             `has(source.Width)`
+            `has(source["addr:street"])`
             `{"width": has(source.Width) ? dyn(round(double(source.Width))) : null}`
         lookup:
           title: "`lookup()`"

@@ -87,6 +87,13 @@ allows one at a time). Of the flags, only `tile`, `label` and `conflation` draw 
 - Bug-hunt item 35 closed the gap for now: Rapid stays in save mode until the reset, and
   `clearBackup` stops backups until then.
 
+## Formulas: later ideas
+The reasoning is in "Later" in `design/formula-system.md`.
+- **Scopes.** Decide how variables and formulas of another scope would work, such as OpenHistoricalMap's: a formula would have to know its scope.
+- **Lookup tables as variables.** `vars.road_types` works already. `tables` could go once users can make variables of their own.
+- **One file for everything a user sets up** (variables, formulas, styles, datasets and lookup tables), and a way for a user to add one.
+- Elsewhere: refreshing validators on `schemachange` (next section), and a "show only this" action for filters (`editing.md`).
+
 ## Validator class lifecycle
 - Convert validators from factory functions to proper classes
 - Subscribe to `schemachange` events, refresh cached prerequisites on change

@@ -4,7 +4,7 @@
 Design: [`design/formula-system.md`](../design/formula-system.md), all four steps built Dec 29: a `FormulaSystem` that owns what
 formulas can read, `vars` instead of `lists`, `formulas` instead of `rulesets` and `filters`, in `rapid_config.json5` (it was `osm_rulesets.json5`), and
 a `formula` in each style selector instead of `match`. `PropMatcher` and `Ruleset` are gone, and files in the old formats aren't read.
-Next: a PR to `main`. The changelog of 3.0 should mention the formats.
+Next: a PR to `main`.
 
 ## Panoramax
 Merged (PR #20, `design/panoramax.md`). To adjust once the ticket in Azure DevOps can be read.

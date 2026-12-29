@@ -218,7 +218,7 @@ const NO_VALUES: Record<string, unknown> = Object.freeze({}) as Record<string, u
  * It reads its values from maps (see `ExpressionMap`): a source field is `source.SURFACE`, or,
  * if its name can't be a key in a path, `source["addr:street"]`. A value that holds JSON text is
  * read as JSON, so a path can go into it (`source.names.primary`). A value that the feature doesn't
- * have is `null`, and `has(source.WIDTH)` is true only for a value that's there and isn't `null`. A
+ * have is `null`, and `has(source.WIDTH)` is true only for a value that's there and isn't `null` or `""`. A
  * name by itself that isn't a map, a constant or a variable that the expression makes (`SURFACE`) is
  * an error.
  *
@@ -297,7 +297,9 @@ export class Expression {
 
     try {
       this._parsed = environment.cel.parse(text);
-      hasMeansNotNull(this._parsed.ast);
+      if (!hasMeansValue(this._parsed.ast)) {
+        throw new Error(`Write has() with a field or a tag: has(${Expression.fieldReference('name', environment.maps[0])})`);
+      }
       const named = namedFields(this._parsed.ast, environment.maps);
       this.reads = named.keys;
       this.wholeMaps = named.wholeMaps;
@@ -932,42 +934,50 @@ function namedLookups(ast: ASTNode): ExpressionLookup[] {
 
 
 /**
- * Makes each `has()` of an expression mean that the value is there, and isn't `null`. In CEL,
- * `has(source.WIDTH)` is true when the map has the key, whatever its value; but an expression gets
- * `null` for every key it reads that a feature doesn't have (see `evaluate`), so `has()` would always
- * be true. (cel-js doesn't let `has()` be registered again, so its macro is changed in place.)
+ * Makes each `has()` of an expression mean that there's a value: it's there, and isn't `null` or empty
+ * text. In CEL, `has(source.WIDTH)` is true when the map has the key, whatever its value; but an
+ * expression gets `null` for every key it reads that a feature doesn't have (see `evaluate`), so `has()`
+ * would always be true. CEL's also takes only a path, and not `has(tags["addr:street"])`.
+ * (cel-js doesn't let `has()` be registered again, so its macro is changed in place.)
  * @param  ast - The parsed expression
+ * @return `true` if each is given a field or a key (`source.WIDTH`, `tags["addr:street"]`), not something else
  */
-function hasMeansNotNull(ast: ASTNode): void {
+function hasMeansValue(ast: ASTNode): boolean {
   // (the parts of cel-js that its `has()` uses: see `createHasExpander` in its lib/macros.js)
-  interface Evaluator {
-    run: (node: ASTNode, ctx: unknown) => unknown;
-    debugType: (value: unknown) => { fieldLazy: (obj: unknown, key: unknown, node: ASTNode, ev: Evaluator) => unknown };
-  }
   interface Macro {
-    macroHasProps?: ASTNode[];   // the path, last first: `source.a.b` is `.b`, `.a`, `source`
-    evaluate: (ev: Evaluator, macro: Macro, ctx: unknown) => unknown;
+    args: ASTNode[];
+    typeCheck: (checker: { check: (node: ASTNode, ctx: unknown) => unknown, getType: (name: string) => unknown }, macro: Macro, ctx: unknown) => unknown;
+    evaluate: (evaluator: { run: (node: ASTNode, ctx: unknown) => unknown }, macro: Macro, ctx: unknown) => unknown;
   }
 
+  let isValid = true;
   eachNode(ast, node => {
     if (node.op !== 'call' || (node.args as unknown[])[0] !== 'has') return;
     const macro = (node as unknown as { meta?: { macro?: Macro } }).meta?.macro;
     if (!macro) return;
 
-    const isPresent = macro.evaluate;
-    macro.evaluate = (ev, m, ctx) => {
-      const path = m.macroHasProps;
-      if (isPresent(ev, m, ctx) !== true || !path) return false;
+    let root = macro.args[0];
+    while (root.op === '.' || root.op === '[]') {
+      root = (root.args as ASTNode[])[0];
+    }
+    if (root.op !== 'id' || root === macro.args[0]) {
+      isValid = false;
+    }
 
-      // It's there: get its value, as `has()` does
-      let i = path.length;
-      let value = ev.run(path[--i], ctx);
-      while (i--) {
-        value = ev.debugType(value).fieldLazy(value, (path[i].args as unknown[])[1], path[i], ev);
+    macro.typeCheck = (checker, m, ctx) => {
+      checker.check(m.args[0], ctx);
+      return checker.getType('bool');
+    };
+    macro.evaluate = (evaluator, m, ctx) => {
+      try {
+        const value = evaluator.run(m.args[0], ctx);
+        return value !== null && value !== undefined && value !== '';
+      } catch {
+        return false;   // something on the way to it isn't there (`source.names.primary`)
       }
-      return value !== null;
     };
   });
+  return isValid;
 }
 
 

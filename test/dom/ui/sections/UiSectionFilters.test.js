@@ -259,6 +259,13 @@ describe('UiSectionFilters', () => {
       assert.deepEqual(status(), ['error']);
     });
 
+    it('says that a feature doesn\'t match when the formula gives null', () => {
+      context.selectedIDs = () => ['n3'];
+      click($container.select('.add-filter'));
+      type('.rule-expression', 'tags.building');
+      assert.deepEqual(status(), ['fails']);
+    });
+
     it('can write a filter with nothing in the view', () => {
       entities = [];
       click($container.select('.add-filter'));

@@ -279,7 +279,7 @@ export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormula
       return { text: l10n.t(`${prefix}.fails`, { error: result.error }), status: 'error', parts: result.parts };
     } else if (result.value === true) {
       return { text: l10n.t(`${prefix}.matches`), status: 'holds', parts: result.parts };
-    } else if (result.value === false) {
+    } else if (result.value === false || result.value === null) {
       return { text: l10n.t(`${prefix}.not_matches`), status: 'fails', parts: result.parts };
     } else {
       return { text: l10n.t(`${prefix}.not_boolean`), status: 'error', parts: result.parts };

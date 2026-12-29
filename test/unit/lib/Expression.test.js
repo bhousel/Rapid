@@ -95,10 +95,11 @@ describe('Expression', () => {
       assert.deepEqual(tags, { building: 'yes' });
     });
 
-    it('has `has()` mean that a value is there, and isn\'t null', () => {
+    it('has `has()` mean that a value is there, and isn\'t null or empty', () => {
       const has = (text, source) => new Rapid.Expression(text).evaluate({ source: source });
       assert.isTrue(has('has(source.Width)', { Width: 3 }));
-      assert.isTrue(has('has(source.Width)', { Width: '' }), 'empty text is a value');
+      assert.isTrue(has('has(source.Width)', { Width: 0 }));
+      assert.isFalse(has('has(source.Width)', { Width: '' }));
       assert.isFalse(has('has(source.Width)', { Width: null }));
       assert.isFalse(has('has(source.Width)', {}));
       assert.isFalse(has('has(source.names.primary)', { names: '{"primary": null}' }));
@@ -106,11 +107,26 @@ describe('Expression', () => {
       assert.isFalse(has('has(source.names.primary)', { names: '{}' }));
       assert.isFalse(has('[1, 2].exists(x, has(source.Width))', {}), 'inside a macro too');
 
+      // A key that can't be in a path goes in brackets, and so can an item's place in a list
+      assert.isTrue(has('has(source["addr:street"])', { 'addr:street': 'Main St' }));
+      assert.isFalse(has('has(source["addr:street"])', { 'addr:street': '' }));
+      assert.isFalse(has('has(source["addr:street"])', {}));
+      assert.isTrue(has('has(source.names[0])', { names: '["Market"]' }));
+      assert.isFalse(has('has(source.names[1])', { names: '["Market"]' }));
+      assert.deepEqual(new Rapid.Expression('has(source["addr:street"])').reads.source, ['addr:street']);
+
       // So it can guard a value that a function can't take when it's null
       const width = 'has(source.Width) ? dyn(round(double(source.Width))) : null';
       assert.isNull(has(width, { Width: null }));
       assert.isNull(has(width, {}));
+      assert.isNull(has(width, { Width: '' }));
       assert.strictEqual(has(width, { Width: '4.6' }), 5);
+    });
+
+    it('is an error to give `has()` something other than a field or a tag', () => {
+      for (const text of ['has(source)', 'has("Width")', 'has(double(source.Width))', 'has(1)']) {
+        assert.match(new Rapid.Expression(text).error, /has\(source\.name\)/, text);
+      }
     });
 
     it('has Rapid\'s `round()`', () => {

@@ -92,7 +92,6 @@ Over the work of PR #21 and PR #24. The rest was done. Left:
 - **Two stretches of a long line could get the same ID.** `cleanPieceID` always rounds to 4 decimals, which is 1 m on a line of 10 km,
   and cuts can be 0.5 m apart. Conflation's `pieceID` uses more decimals for a line over 1 km. Not seen in real data. The fix
   changes the IDs on such lines, so what was accepted or ignored there is forgotten.
-- **A formula that gives `null`** is a plain "no" in the Clean and Match editors, and "has to give true or false" in the filter editor. Pick one.
 - **Lines and areas can be accepted from a vector tile dataset without an ID field.** They're named by a counter (`geojson-12`),
   so after a reload the accept and ignore records name other features. The Rapid inspector offers accept for any dataset with
   a data mapping: it could also ask `isStableDataID()`. From reading the code, not tried.
