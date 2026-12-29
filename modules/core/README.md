@@ -26,7 +26,7 @@ Three major systems — `SchemaSystem`, `StyleSystem`, and `ImagerySystem` — s
 
 ### Variables and `var()` References
 
-**Variables** (`Variable` class) are named value lists stored per scope. They decouple
+**Variables** (`Variable` class) are named values stored per scope: often lists, but any JSON. They decouple
 shared domain strings from the rules that reference them:
 
 ```json5
@@ -50,7 +50,8 @@ Multiple variable references produce a flat union:
 ```
 
 When data is merged, variables are processed first (since rulesets and selectors may reference them).
-After merging, `_schemaChanged()` / `_styleChanged()` resolves `var()` references in all rulesets/selectors.
+After merging, `_schemaChanged()` / `_styleChanged()` resolves `var()` references in all rulesets/selectors. In a style,
+`var()` can also read the schema's variables; the style's own counts over one with the same name.
 
 ### Rulesets (SchemaSystem)
 
@@ -83,13 +84,13 @@ Consumers access rulesets via: `schema.getScope('osm')?.rulesets.get('surface_pa
 ### Filters (SchemaSystem)
 
 What each map filter matches is a formula in CEL about a feature's `tags` and `geometry`, which can
-read the variables, as `lists`:
+read the variables, as `vars`:
 
 ```json5
 // In osm_rulesets.json5
 filters: {
   paths: {
-    formula: 'geometry != "vertex" && tags.highway in lists.path_highway_values'
+    formula: 'geometry != "vertex" && tags.highway in vars.path_highway_values'
   }
 }
 ```
@@ -124,7 +125,7 @@ collected, sorted by specificity, and their referenced styles are deep-merged.
 | `DragAndDropSystem.ts` | Owns file drag-and-drop and routes dropped files to registered consumers |
 | `EditSystem.ts` | Manages edit history, undo/redo, and staging changes; owns the OSM spatial indexes, and searches them for any graph (`entitiesInBox`, `segmentsInBox`) |
 | `FilterSystem.ts` | Controls visibility filtering of map features |
-| `FormulaSystem.ts` | What formulas (CEL) can read: the environment of each kind, the schema's lists, and the functions Rapid adds (see [`design/formula-system.md`](../../design/formula-system.md)) |
+| `FormulaSystem.ts` | What formulas (CEL) can read: the environment of each kind, the variables, and the functions Rapid adds (see [`design/formula-system.md`](../../design/formula-system.md)) |
 | `GraphicsSystem.ts` | Manages Pixi.js rendering pipeline |
 | `ImagerySystem.ts` | Manages background imagery layers |
 | `KeyboardSystem.ts` | Keyboard shortcuts, dispatched through enable/disable-able binding scopes |

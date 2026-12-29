@@ -5,7 +5,7 @@ import type { Context } from '../../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 
 
-/** A name that a formula can use, with what it holds: `source`, `tags`, `geometry`, `candidate`, `lists` or `tables` */
+/** A name that a formula can use, with what it holds: `source`, `tags`, `geometry`, `candidate`, `vars` or `tables` */
 export interface FormulaName {
   /** Its name in a formula */
   name: string;

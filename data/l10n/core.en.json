@@ -1961,13 +1961,13 @@
             "title": "Formula",
             "description": "A matching rule's formula says whether the two features can be the same thing: a formula that gives `true` or `false`. With no formula, any tags will do.",
             "signatures": "`condition -> bool`",
-            "examples": "`tags.highway == \"footway\" && candidate.foot != \"no\"`\n`candidate.highway in lists.path_highway_values`"
+            "examples": "`tags.highway == \"footway\" && candidate.foot != \"no\"`\n`candidate.highway in vars.path_highway_values`"
           },
           "formula_filter": {
             "title": "Formula",
             "description": "A filter's formula says which features belong to it: a formula that gives `true` or `false`. While the filter is off, every feature it matches is hidden, whichever other filters are on. If it fails for a feature, or gives anything else, the feature doesn't match. Vertices (the points along a line or an area) are tested too, if they have tags. One that no filter matches is hidden with its lines and areas.",
             "signatures": "`condition -> bool`",
-            "examples": "`tags.natural == \"tree\"`\n`geometry == \"point\" && tags.amenity in [\"bench\", \"waste_basket\"]`\n`geometry == \"vertex\" && tags.highway == \"crossing\"`\n`tags.highway in lists.path_highway_values && tags.surface == null`"
+            "examples": "`tags.natural == \"tree\"`\n`geometry == \"point\" && tags.amenity in [\"bench\", \"waste_basket\"]`\n`geometry == \"vertex\" && tags.highway == \"crossing\"`\n`tags.highway in vars.path_highway_values && tags.surface == null`"
           },
           "source": {
             "title": "`source`",
@@ -2005,11 +2005,11 @@
             "signatures": "`candidate.KEY`\n`candidate[\"KEY\"]`",
             "examples": "`candidate.foot != \"no\"`"
           },
-          "lists": {
-            "title": "`lists`",
-            "description": "Lists of values that the schema system loads, from the variables of Rapid's rulesets (`osm_rulesets.json5`), such as the `highway` values of paths and footways. Rapid's validators use the same lists. They're the same for every feature, and every formula can read them. Environment shows each list, with its values.",
-            "signatures": "`lists.NAME`\n`value in lists.NAME`",
-            "examples": "`candidate.highway in lists.path_highway_values`\n`!(tags.building in lists.private_building_values)`"
+          "vars": {
+            "title": "`vars`",
+            "description": "The variables of Rapid's schema and styles, by their names, such as the list of `highway` values of paths and footways. A variable can hold text, a number, `true` or `false`, a list, or a map. They're the same for every feature, and every formula can read them. Rapid's validators use many of the same variables. Environment shows each one, with what it holds.",
+            "signatures": "`vars.NAME`\n`value in vars.NAME`",
+            "examples": "`candidate.highway in vars.path_highway_values`\n`!(tags.building in vars.private_building_values)`"
           },
           "tables": {
             "title": "`tables`",

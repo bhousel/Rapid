@@ -134,15 +134,15 @@ describe('RapidDataDictionary', () => {
   });
 
 
-  describe('lists', () => {
-    it('reads the schema\'s lists, as `lists`, and parses its rows again when they change', () => {
+  describe('vars', () => {
+    it('reads the schema\'s variables, as `vars`, and parses its rows again when they change', () => {
       const ctx = new Rapid.MockContext();
       const schema = ctx.systems.schema = new Rapid.SchemaSystem(ctx);
       ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
       const setPaths = values => schema.merge({ assetID: `test_${values}`, scopes: [{ scope: 'osm', variables: { path_highway_values: values } }] });
       setPaths(['path', 'footway']);
       const dict = new Rapid.RapidDataDictionary(ctx);
-      dict.transforms = [{ order: 0, formula: 'source.highway in lists.path_highway_values ? {"foot": "designated"} : {}' }];
+      dict.transforms = [{ order: 0, formula: 'source.highway in vars.path_highway_values ? {"foot": "designated"} : {}' }];
       assert.deepEqual(dict.applyTransforms({ highway: 'footway' }), { foot: 'designated' });
       assert.deepEqual(dict.applyTransforms({ highway: 'service' }), {});
 

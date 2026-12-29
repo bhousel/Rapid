@@ -1,4 +1,5 @@
 import { matchRulesFor } from '../../../modules/core/ConflationSystem.ts';
+import osmRulesets from '../../../data/osm_rulesets.json5';
 
 describe('UiRapidDatasetSettings', () => {
   const context = new Rapid.MockContext();
@@ -17,6 +18,8 @@ describe('UiRapidDatasetSettings', () => {
 
   afterEach(() => {
     $container.remove();
+    delete context.systems.schema;   // (some tests have one)
+    context.systems.formulas = new Rapid.FormulaSystem(context);
   });
 
   const ANY_LINE = { geometry: 'line' };
@@ -130,6 +133,10 @@ describe('UiRapidDatasetSettings', () => {
       });
 
       it('adds a row, adds rules that are ready to use, and removes a row or all of them from its table', () => {
+        // The rules that are ready to use read the schema's variables
+        const schema = context.systems.schema = new Rapid.SchemaSystem(context);
+        schema.merge(osmRulesets);
+
         const ds = dataset();
         ds.conflation.rules = [];
         const Match = step(Rapid.UiRapidDatasetMatch, ds);
@@ -240,8 +247,8 @@ describe('UiRapidDatasetSettings', () => {
           $container.call(Match.render);
           $container.select('.rule-row .transform-fx').node().dispatchEvent(new Event('click'));
 
-          // Environment has `source`, the feature's fields (closed), `tags` and `candidate` (open), and the schema's `lists` and the lookup `tables` (closed)
-          assert.deepEqual($modals.selectAll('.rule-name-key').nodes().map(node => node.textContent), ['source', 'tags', 'candidate', 'lists', 'tables']);
+          // Environment has `source`, the feature's fields (closed), `tags` and `candidate` (open), and the `vars` and the lookup `tables` (closed)
+          assert.deepEqual($modals.selectAll('.rule-name-key').nodes().map(node => node.textContent), ['source', 'tags', 'candidate', 'vars', 'tables']);
           assert.deepEqual($modals.selectAll('.rule-name-head').nodes().map(node => node.classList.contains('open')), [false, true, true, false, false]);
           assert.deepEqual($modals.selectAll('.rule-fields .tree-key').nodes().map(node => node.textContent), ['highway'], 'the fields are there, closed');
 
@@ -1004,45 +1011,49 @@ describe('UiRapidDatasetSettings', () => {
       });
     });
 
-    it('shows the schema\'s lists in Environment, which the rule can read as `lists`', () => {
+    it('shows the variables in Environment, which the rule can read as `vars`', () => {
       const ds = dataset();
       ds.dictionary.transforms = [];
-      const variables = { path_highway_values: ['path', 'footway'], minor_highway_values: ['service'] };
+      const variables = { path_highway_values: ['path', 'footway'], minor_highway_values: ['service'], max_speeds: { residential: 25, tags: ['a'] }, is_on: true };
+      const NAMES = ['is_on', 'max_speeds', 'minor_highway_values', 'path_highway_values'];
       const schema = context.systems.schema = new Rapid.SchemaSystem(context);
       schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: variables }] });
-      try {
-        withFeatures([{ highway: 'footway' }], () => {
-          const Transform = rendered(ds);
-          click($container, '.transform-add-more');
-          const $lists = $modals.selectAll('.rule-name').filter(d => d.name === 'lists');
-          assert.isTrue($lists.select('.rule-name-body').classed('hide'), 'closed at first');
-          click($lists, '.rule-name-summary');
-          assert.deepEqual(texts($lists, '.rule-lists .tree-key'), ['minor_highway_values', 'path_highway_values'], 'the lists, closed');
-          assert.isTrue($lists.selectAll('.rule-lists .tree-value').nodes().every(node => node.classList.contains('summary')), 'how many items each has');
+      withFeatures([{ highway: 'footway' }], () => {
+        const Transform = rendered(ds);
+        click($container, '.transform-add-more');
+        const $lists = $modals.selectAll('.rule-name').filter(d => d.name === 'vars');
+        assert.isTrue($lists.select('.rule-name-body').classed('hide'), 'closed at first');
+        click($lists, '.rule-name-summary');
+        assert.deepEqual(texts($lists, '.rule-vars .tree-key'), NAMES, 'the variables, closed');
+        assert.deepEqual($lists.selectAll('.rule-vars .tree-value').nodes().map(node => node.classList.contains('summary')), [false, true, true, true], 'how much each holds, or its value');
+        assert.strictEqual(texts($lists, '.rule-vars .tree-value')[0], 'true');
 
-          // A list opens to show its items, one to a line, and closes again
-          const listRow = name => $lists.selectAll('.rule-lists .tree-row').filter(d => d.id === name);
-          click(listRow('path_highway_values'), '.tree-toggle');
-          assert.isTrue(listRow('path_highway_values').classed('open'));
-          assert.deepEqual(texts($lists, '.rule-lists .tree-key'), ['minor_highway_values', 'path_highway_values', '0', '1']);
-          assert.deepEqual(texts($lists, '.rule-lists .tree-row.nested .tree-value'), ['"path"', '"footway"']);
-          click(listRow('path_highway_values'), '.tree-value');
-          assert.deepEqual(texts($lists, '.rule-lists .tree-key'), ['minor_highway_values', 'path_highway_values'], 'closed again');
+        // A list opens to show its items, one to a line, and closes again. So does a map, and what's in it.
+        const listRow = name => $lists.selectAll('.rule-vars .tree-row').filter(d => d.id === `vars.${name}`);
+        click(listRow('path_highway_values'), '.tree-toggle');
+        assert.isTrue(listRow('path_highway_values').classed('open'));
+        assert.deepEqual(texts($lists, '.rule-vars .tree-key'), [...NAMES, '[0]', '[1]']);
+        assert.deepEqual(texts($lists, '.rule-vars .tree-row.nested .tree-value'), ['"path"', '"footway"']);
+        click(listRow('path_highway_values'), '.tree-value');
+        assert.deepEqual(texts($lists, '.rule-vars .tree-key'), NAMES, 'closed again');
+        click(listRow('max_speeds'), '.tree-toggle');
+        click(listRow('max_speeds.tags'), '.tree-toggle');
+        assert.deepEqual(texts($lists, '.rule-vars .tree-row.nested .tree-key'), ['residential', 'tags', '[0]']);
+        assert.strictEqual(texts($lists, '.rule-vars .tree-row.nested .tree-value')[0], '25');
 
-          // A click on a list's name puts it in the formula, which reads it
-          const textarea = $modals.select('.rule-expression').node();
-          textarea.value = '{"foot": source.highway in  ? "designated" : "no"}';
-          textarea.setSelectionRange(27, 27);
-          click(listRow('path_highway_values'), '.tree-key');
-          assert.strictEqual(textarea.value, '{"foot": source.highway in lists.path_highway_values ? "designated" : "no"}');
-          assert.isTrue($modals.select('.rule-error').classed('hide'));
-          assert.match($modals.select('.rule-result').text(), /"foot": "designated"/);
-          Transform.RuleEditor.close();
-        });
-      } finally {
-        delete context.systems.schema;
-        context.systems.formulas = new Rapid.FormulaSystem(context);   // (one without the lists)
-      }
+        // A click on a variable's name puts it in the formula, which reads it, and so does one on what it holds
+        const textarea = $modals.select('.rule-expression').node();
+        textarea.value = '{"foot": source.highway in  ? "designated" : "no"}';
+        textarea.setSelectionRange(27, 27);
+        click(listRow('path_highway_values'), '.tree-key');
+        assert.strictEqual(textarea.value, '{"foot": source.highway in vars.path_highway_values ? "designated" : "no"}');
+        assert.isTrue($modals.select('.rule-error').classed('hide'));
+        assert.match($modals.select('.rule-result').text(), /"foot": "designated"/);
+        textarea.value = '';
+        click(listRow('max_speeds.residential'), '.tree-key');
+        assert.strictEqual(textarea.value, 'vars.max_speeds.residential');
+        Transform.RuleEditor.close();
+      });
     });
 
     it('shows the lookup tables in Environment, which the rule can read as `tables`', () => {
@@ -1059,7 +1070,7 @@ describe('UiRapidDatasetSettings', () => {
           assert.deepEqual(texts($tables, '.rule-tables .tree-key'), ['kinds'], 'the tables, closed');
 
           // A table opens to show its tags for each value
-          const tableRow = name => $tables.selectAll('.rule-tables .tree-row').filter(d => d.id === name);
+          const tableRow = name => $tables.selectAll('.rule-tables .tree-row').filter(d => d.id === `tables.${name}`);
           click(tableRow('kinds'), '.tree-toggle');
           assert.deepEqual(texts($tables, '.rule-tables .tree-row.nested .tree-key'), ['"footway"', '"path"']);
           assert.deepEqual(texts($tables, '.rule-tables .tree-row.nested .tree-value'), ['{ "foot": "designated" }', '{}']);
@@ -1093,8 +1104,8 @@ describe('UiRapidDatasetSettings', () => {
         assert.deepEqual(texts($modals, '.rule-fields .tree-value'), ['"paved"', '"Main St"']);
         assert.isTrue($modals.select('.rule-fields .sources-tree').classed('no-counts'), 'without the counts');
 
-        // Environment has the names the rule can use: here `source`, which holds the fields, and is open, the schema's `lists`, and the lookup `tables`
-        assert.deepEqual(texts($modals, '.rule-name-key'), ['source', 'lists', 'tables']);
+        // Environment has the names the rule can use: here `source`, which holds the fields, and is open, the `vars`, and the lookup `tables`
+        assert.deepEqual(texts($modals, '.rule-name-key'), ['source', 'vars', 'tables']);
         assert.isTrue($modals.select('.rule-name-head').classed('open'));
         assert.strictEqual($modals.select('.rule-name-summary').text(), '{');
         click($modals, '.rule-name-head .tree-toggle');

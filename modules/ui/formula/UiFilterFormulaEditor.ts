@@ -188,7 +188,7 @@ export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormula
   /**
    * @return `tags` and `geometry`, of the feature that the formula is tested on
    */
-  protected _variables(): FormulaName[] {
+  protected _names(): FormulaName[] {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
@@ -209,10 +209,10 @@ export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormula
 
 
   /**
-   * @return The lists only: a filter's formula has no lookup tables (they turn a dataset's fields into tags)
+   * @return The variables only: a filter's formula has no lookup tables (they turn a dataset's fields into tags)
    */
-  protected _groups(): Array<'lists' | 'tables'> {
-    return ['lists'];
+  protected _groups(): Array<'vars' | 'tables'> {
+    return ['vars'];
   }
 
 

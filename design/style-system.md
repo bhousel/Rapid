@@ -213,6 +213,16 @@ type PropMatcherOp =
 { key: 'lanes', op: '>', value: 2 }
 ```
 
+### Variables
+
+A property of a style, or a value in a selector, can be `var(name)`, which is replaced by what the variable holds.
+
+- **It reads the style file's own `variables`, and the schema's.** The style's counts over the schema's (`FormulaSystem.variables`, see "Variables" in
+  [`formula-system.md`](formula-system.md)). None of the styles that come with Rapid have variables of their own yet.
+- **`StyleSystem` resolves them after each merge,** and again on `formulachange`, if the variables aren't the ones it used last.
+- **`FormulaSystem` reads the styles' variables too, so each listens to the other.** `StyleSystem.generation` says whether the styles changed, and `isLoading`
+  whether to wait for them. It ends there because `formulachange` is emitted only if a variable's content is different.
+
 ## Matching Algorithm
 
 When determining the style for a feature, **all matching selectors are applied** (not just the best one). This enables style composition where base selectors provide color and refinement selectors add patterns.

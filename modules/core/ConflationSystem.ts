@@ -96,9 +96,9 @@ const ANNOUNCE_MS = 250;
 /** A building on both sides: `building` present, and not `no` (see `matchRulesFor`) */
 const BOTH_BUILDINGS = 'tags.building != null && tags.building != "no" && candidate.building != null && candidate.building != "no"';
 /** A path on both sides, and one that people may walk on in OSM, or of the same kind of path (see `matchRulesFor`) */
-const BOTH_PATHS = 'tags.highway in lists.path_highway_values && candidate.highway in lists.path_highway_values && (candidate.foot != "no" || same(tags.highway, candidate.highway))';
+const BOTH_PATHS = 'tags.highway in vars.path_highway_values && candidate.highway in vars.path_highway_values && (candidate.foot != "no" || same(tags.highway, candidate.highway))';
 /** A road on both sides, of any class: datasets and OSM often disagree on the class (see `matchRulesFor`) */
-const BOTH_ROADS = '(tags.highway in lists.major_highway_values || tags.highway in lists.minor_highway_values) && (candidate.highway in lists.major_highway_values || candidate.highway in lists.minor_highway_values)';
+const BOTH_ROADS = '(tags.highway in vars.major_highway_values || tags.highway in vars.minor_highway_values) && (candidate.highway in vars.major_highway_values || candidate.highway in vars.minor_highway_values)';
 /** How far to the side a path that's the same one may be, in meters (see `matchRulesFor`). At 3 m, many are missed. */
 const PATH_METERS = 4;
 /**
@@ -168,8 +168,8 @@ export interface ConflationRule {
    * the same thing. `tags` is the source's tags (after the data mapping), `source` its source fields,
    * and `candidate` the candidate's tags. It gives `true` or `false`:
    * `same(tags.highway, candidate.highway) && sameKind(tags, candidate)`.
-   * - A tag the feature doesn't have is `null`, and the schema's lists are in the map `lists`
-   *   (`candidate.highway in lists.path_highway_values`).
+   * - A tag the feature doesn't have is `null`, and the schema's variables are in the map `vars`
+   *   (`candidate.highway in vars.path_highway_values`).
    * - `same(a, b)`: both values are there, and the same. A list (`9;11;13`) is the same as any of
    *   its items: an address `11` is the same as a building's `9;11;13`.
    * - `sameKind(tags, candidate)`: the candidate is the same kind of thing as the source, by the presets
@@ -919,6 +919,8 @@ export class ConflationSystem extends AbstractSystem {
         // A schema change can change what counts as an area, and so which OSM ways are lines to match.
         // It can also change which preset a feature matches, which is what `sameKind()` compares.
         schema?.on('schemachange', () => this.invalidate());
+        // A style can change the variables that rules read, and the schema stays the same.
+        formulas.on('formulachange', () => this.invalidate());
 
         // A changed lookup table changes the tags of the datasets whose mappings use it, and
         // what the rules that name it say.
@@ -1485,7 +1487,7 @@ export class ConflationSystem extends AbstractSystem {
    */
   public invalidate(datasetID?: DatasetID): void {
     // A data mapping may have changed, or the schema: what kind of thing each feature is goes too,
-    // and the lists of the schema's that the rules' conditions name. Rules may have been edited in
+    // and the variables that the rules' conditions name. Rules may have been edited in
     // place, so their conditions are parsed again too (it's cheap).
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     this._formulas = new WeakMap<ConflationRule, MatchFormula>();

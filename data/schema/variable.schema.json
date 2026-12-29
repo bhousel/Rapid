@@ -2,19 +2,6 @@
   "$id": "variable.schema.json",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Variable",
-  "description": "A named reusable value (string, number, or array) that can be referenced via var() syntax in PropMatcher rules and Style properties.",
-  "oneOf": [
-    { "type": "string" },
-    { "type": "number" },
-    {
-      "type": "array",
-      "items": { "type": "string" },
-      "minItems": 1
-    },
-    {
-      "type": "array",
-      "items": { "type": "number" },
-      "minItems": 1
-    }
-  ]
+  "description": "A named reusable value: anything but null, which deletes a variable. Formulas read it from the map `vars` (`tags.highway in vars.path_highway_values`). Text, a number, or a list of those can also be referenced via var() syntax in PropMatcher rules and Style properties.",
+  "type": ["string", "number", "boolean", "array", "object"]
 }

@@ -1,11 +1,14 @@
 import { AbstractSystem } from './AbstractSystem.ts';
-import { Expression, NO_LISTS, NO_TABLES } from '../lib/Expression.ts';
+import { Expression, NO_VARS, NO_TABLES } from '../lib/Expression.ts';
 
 import type { Context } from '../Context.ts';
 import type {
   ExpressionEnvironment, ExpressionFunction, ExpressionMap, ExpressionPlainValue, ExpressionWorkerData
 } from '../lib/Expression.ts';
 import type { OsmTags } from '../data/types.ts';
+import type { SchemaSystem } from './SchemaSystem.ts';
+import type { StyleSystem } from './StyleSystem.ts';
+import type { Variable, VariableValue } from '../lib/Variable.ts';
 
 
 /**
@@ -17,7 +20,7 @@ import type { OsmTags } from '../data/types.ts';
  */
 export type FormulaKind = 'clean' | 'transform' | 'match' | 'filter';
 
-/** What the formulas of a kind can read, besides the schema's lists */
+/** What the formulas of a kind can read, besides the variables */
 interface FormulaReads {
   /** The maps of a feature's values */
   maps: ExpressionMap[];
@@ -43,20 +46,21 @@ const READS: Record<FormulaKind, FormulaReads> = {
 
 /**
  * `FormulaSystem` owns what formulas can read: the environment of each kind of formula, with the
- * schema's lists of values, the lookup tables, and the functions that Rapid adds.
+ * variables of the schema and the styles, the lookup tables, and the functions that Rapid adds.
  * See `design/formula-system.md`.
  *
  * It's about what a formula can say. When a formula is evaluated, on what, and what the answer means
  * is up to the systems that use it (`FilterSystem`, `ConflationSystem`, a dataset's data mapping).
  *
- * It reads the schema and the lookup tables when it's asked for an environment, and waits for no other
+ * It reads the schema, the styles and the lookup tables when it's asked for an environment, and waits for no other
  * system at startup. (`RapidSystem` uses it, and also has the tables.)
  *
  * Properties available:
- * - `lists`  - The schema's lists of values, by their names
+ * - `vars`       - What the variables of the schema and the styles hold, by their names
+ * - `variables`  - Those variables, for a `var()` in a style
  *
  * Events available:
- * - `formulachange`  Fires when the schema's lists, or the formulas that come with it, have changed, and
+ * - `formulachange`  Fires when a variable, or a formula that comes with the schema, has changed, and
  *                    after the schema is loaded again. Not for every `schemachange`: most don't change
  *                    these (Name Suggestion Index's presets, for one). Who keeps what a formula
  *                    answered listens to this. Who only parses them doesn't have to: `environment()` is
@@ -69,11 +73,21 @@ export class FormulaSystem extends AbstractSystem {
   /** The environments, by the kind of formula, once they're asked for */
   protected _environments: Map<FormulaKind, ExpressionEnvironment>;
 
-  /** The schema's lists of values (see `lists`) */
-  protected _lists: Record<string, string[]>;
-  /** The schema's `generation` that was last looked at */
-  protected _generation: number;
-  /** What formulas and their answers depend on in the schema, as JSON, to tell when it changes */
+  /** What the variables hold, by their names (see `vars`) */
+  protected _vars: Record<VariableID, VariableValue>;
+  /** The variables that count, by their names (see `variables`) */
+  protected _variables: Map<VariableID, Variable>;
+  /** The schema's variables, as they were last read (the last of a name counts) */
+  protected _schemaVariables: Array<[VariableID, Variable]>;
+  /** The styles' variables, as they were last read (the last of a name counts) */
+  protected _styleVariables: Array<[VariableID, Variable]>;
+  /** The schema's own formulas, and what `isPastFuture` reads of it, as JSON */
+  protected _schemaFormulas: string;
+  /** The schema's `generation` that was last read */
+  protected _schemaGeneration: number;
+  /** The styles' `generation` that was last read */
+  protected _styleGeneration: number;
+  /** What formulas and their answers depend on, as JSON, to tell when it changes */
   protected _signature: string;
   /** The `_signature` that listeners know about, or `null` if they have to hear of the next one anyway */
   protected _announced: string | null;
@@ -85,17 +99,22 @@ export class FormulaSystem extends AbstractSystem {
   public constructor(context: Context) {
     super(context);
     this.id = 'formulas';
-    this.optionalDependencies = new Set<SystemID>(['rapid', 'schema']);
+    this.optionalDependencies = new Set<SystemID>(['rapid', 'schema', 'styles']);
 
     this._functions = new Map<string, ExpressionFunction>();
     this._environments = new Map<FormulaKind, ExpressionEnvironment>();
-    this._lists = NO_LISTS;
-    this._generation = -1;
+    this._vars = NO_VARS;
+    this._variables = new Map<VariableID, Variable>();
+    this._schemaVariables = [];
+    this._styleVariables = [];
+    this._schemaFormulas = '';
+    this._schemaGeneration = -1;
+    this._styleGeneration = -1;
     this._signature = '';
     this._announced = null;
 
     // Ensure methods used as callbacks always have `this` bound correctly.
-    this._schemaChanged = this._schemaChanged.bind(this);
+    this._sourceChanged = this._sourceChanged.bind(this);
 
     this.registerFunction('pastFuture(map): bool', (tags: OsmTags) => this.isPastFuture(tags));
   }
@@ -110,30 +129,45 @@ export class FormulaSystem extends AbstractSystem {
 
     const context = this.context;
     const schema = context.systems.schema;   // optional
+    const styles = context.systems.styles;   // optional
 
     return this._initPromise = super.initAsync()
       .then(() => {
-        schema?.on('schemachange', this._schemaChanged);
+        schema?.on('schemachange', this._sourceChanged);
+        styles?.on('stylechange', this._sourceChanged);
       });
   }
 
 
   /**
-   * The lists of values that the schema's variables hold (`path_highway_values` and the others, in
-   * `osm_rulesets.json5`), by their names: a formula reads them as `lists.path_highway_values`. A
-   * variable that isn't a list isn't one of them. It's the same object until a list changes.
-   * @return The lists, which may not be changed
+   * What the variables of the schema and the styles hold, by their names: `path_highway_values` and the
+   * others, in `osm_rulesets.json5`. A formula reads them as `vars.path_highway_values`. If two have the
+   * same name, a style's counts over the schema's, and one in the `osm` scope over one in `*`.
+   * It's the same object until one changes.
+   * @return What each variable holds, which may not be changed
    * @readonly
    */
-  public get lists(): Record<string, string[]> {
-    this._readSchema();
-    return this._lists;
+  public get vars(): Record<VariableID, VariableValue> {
+    this._read();
+    return this._vars;
+  }
+
+
+  /**
+   * The variables that `vars` has the values of, for a `var()` in a style (see `StyleSystem`).
+   * It's the same object until one changes.
+   * @return The variables, by their names
+   * @readonly
+   */
+  public get variables(): Map<VariableID, Variable> {
+    this._read();
+    return this._variables;
   }
 
 
   /**
    * Returns the environment to parse a kind of formula in. It's the same object until something changes
-   * what a parsed formula means: the lists, or a function. So who keeps parsed formulas compares
+   * what a parsed formula means: a variable, or a function. So who keeps parsed formulas compares
    * it, and parses them again if it's another one. A lookup table that changes needs nothing
    * parsed again.
    * @param  kind - The kind of formula
@@ -142,7 +176,7 @@ export class FormulaSystem extends AbstractSystem {
   public environment(kind: FormulaKind): ExpressionEnvironment {
     const context = this.context;
 
-    this._readSchema();
+    this._read();
 
     let environment = this._environments.get(kind);
     if (!environment) {
@@ -150,7 +184,7 @@ export class FormulaSystem extends AbstractSystem {
       environment = Expression.environment({
         maps: reads.maps,
         plainValues: reads.plainValues,
-        lists: this._lists,
+        vars: this._vars,
         tables: reads.hasTables ? () => context.systems.rapid?.tableRows ?? NO_TABLES : undefined,
         functions: reads.hasFunctions ? Object.fromEntries(this._functions) : undefined
       });
@@ -181,13 +215,13 @@ export class FormulaSystem extends AbstractSystem {
    * Returns what a worker needs to make the environment of an exclude rule (`clean`), to send along
    * with a task: a worker can't reach this system (see `VectorTileService`).
    * @param  tableIDs - The lookup tables that the rules name
-   * @return The lists and those tables, in plain JSON types
+   * @return The variables and those tables, in plain JSON types
    */
   public workerData(tableIDs: TableID[]): ExpressionWorkerData {
     const context = this.context;
     const rapid = context.systems.rapid;   // optional
 
-    const result: ExpressionWorkerData = { lists: this.lists, tables: {} };
+    const result: ExpressionWorkerData = { vars: this.vars, tables: {} };
     for (const tableID of tableIDs) {
       const table = rapid?.tables.get(tableID);
       if (table) result.tables[tableID] = table.toJSON().rows;
@@ -230,51 +264,63 @@ export class FormulaSystem extends AbstractSystem {
 
 
   /**
-   * Reads what formulas need from the schema, if it changed since the last time. While the schema is
-   * loading, what was read before stays: it's empty at first, and is then merged file by file, and a
-   * formula that names a list that isn't there fails.
+   * Reads what formulas need from the schema and the styles, if they changed since the last time. While
+   * one is loading, what was read of it before stays: it's empty at first, and is then merged file by
+   * file, and a formula that names a variable that isn't there is an error.
    */
-  protected _readSchema(): void {
+  protected _read(): void {
     const context = this.context;
     const schema = context.systems.schema;   // optional
+    const styles = context.systems.styles;   // optional
 
-    if (!schema || schema.isLoading || schema.generation === this._generation) return;
-    this._generation = schema.generation;
+    // Of two variables with the same name, the one in the `osm` scope counts
+    const variablesOf = (system: SchemaSystem | StyleSystem): Array<[VariableID, Variable]> => {
+      return [...system.getScope('*').variables, ...system.getScope('osm').variables];
+    };
 
-    const scope = schema.getScope('osm');
-    const lists: Record<string, string[]> = {};
-    for (const [variableID, variable] of scope.variables) {
-      const value = variable.value;
-      if (Array.isArray(value)) lists[variableID] = value.map(String);
+    let didChange = false;
+    if (schema && !schema.isLoading && schema.generation !== this._schemaGeneration) {
+      this._schemaGeneration = schema.generation;
+      this._schemaVariables = variablesOf(schema);
+      // The formulas that come with the schema (the map filters'), and what `isPastFuture` reads
+      const scope = schema.getScope('osm');
+      this._schemaFormulas = JSON.stringify([[...scope.filters], scope.rulesets.get('connected_highway')?.props ?? null]);
+      didChange = true;
     }
+    if (styles && !styles.isLoading && styles.generation !== this._styleGeneration) {
+      this._styleGeneration = styles.generation;
+      this._styleVariables = variablesOf(styles);
+      didChange = true;
+    }
+    if (!didChange) return;
 
-    // The formulas that come with the schema (the map filters'), and what `isPastFuture` reads
-    const signature = JSON.stringify([lists, [...scope.filters], scope.rulesets.get('connected_highway')?.props ?? null]);
-    if (signature === this._signature) return;
-    this._signature = signature;
-
-    if (JSON.stringify(lists) !== JSON.stringify(this._lists)) {
-      this._lists = lists;
+    // (a style's variable counts over the schema's)
+    const variables = new Map<VariableID, Variable>([...this._schemaVariables, ...this._styleVariables]);
+    const vars = Object.fromEntries([...variables].map(([variableID, variable]) => [variableID, variable.value]));
+    if (JSON.stringify(vars) !== JSON.stringify(this._vars)) {
+      this._variables = variables;
+      this._vars = vars;
       this._environments.clear();
     }
+    this._signature = JSON.stringify([this._vars, this._schemaFormulas]);
   }
 
 
   /**
-   * The schema changed (`SchemaSystem`'s `schemachange`): emits `formulachange` if what formulas read of
-   * it did. (It may have been read already, if someone asked for an environment first.)
-   * After a load it's always emitted: what was answered or read while the schema was empty may be wrong.
+   * The schema or a style changed (`schemachange`, `stylechange`): emits `formulachange` if what formulas
+   * read of it did. (It may have been read already, if someone asked for an environment first.)
+   * After the schema loads it's always emitted: what was answered or read while it was empty may be wrong.
    */
-  protected _schemaChanged(): void {
+  protected _sourceChanged(): void {
     const context = this.context;
-    const schema = context.systems.schema!;
+    const schema = context.systems.schema;   // optional
 
-    if (schema.isLoading) {
+    if (schema?.isLoading) {
       this._announced = null;
       return;
     }
 
-    this._readSchema();
+    this._read();
     if (this._signature !== this._announced) {
       this._announced = this._signature;
       this.emit('formulachange');

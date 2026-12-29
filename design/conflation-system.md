@@ -274,15 +274,15 @@ mapping), `source` its source fields (before it), and `candidate` the candidate'
 `false`:
 
 ```
-tags.highway in lists.path_highway_values && candidate.foot != "no" && same(tags.highway, candidate.highway) && sameKind(tags, candidate)
+tags.highway in vars.path_highway_values && candidate.foot != "no" && same(tags.highway, candidate.highway) && sameKind(tags, candidate)
 ```
 
 (From Dec 11 to 12 the rule's formula was `when`, with `source` for the source's tags, and couldn't
 read its fields. Since Dec 12 it's `formula`; see step 7 in [`transform-log.md`](transform-log.md).)
 
 - A tag the feature doesn't have is `null`, so `candidate.tunnel == null` says there's no `tunnel`, and
-  `candidate.foot != "no"` holds without one. The schema's lists (the rulesets' variables) are in
-  the map `lists`: `candidate.highway in lists.path_highway_values` (since Dec 21). A formula that can't be parsed, fails (`double(candidate.width) > 2.0` with no
+  `candidate.foot != "no"` holds without one. The schema's variables are in
+  the map `vars`: `candidate.highway in vars.path_highway_values` (`lists` from Dec 21 to 29). A formula that can't be parsed, fails (`double(candidate.width) > 2.0` with no
   `width`), or gives anything but `true` doesn't hold.
 - **`same(a, b)`**: both values are there, and the same; a list (`9;11;13`) is the same as any of its
   items. It's there because `tags.surface == candidate.surface` is also true when neither has a
@@ -364,8 +364,8 @@ existed have none for it. Datasets saved with the default rules of before keep t
 | Link | Source → candidate | Formula | Limits |
 |---|---|---|---|
 | addresses | point → point, point → area | the same `addr:housenumber` and `addr:street` (`same()`) | 50 m |
-| footways | line → line | `highway` in `lists.path_highway_values` on both sides, and the candidate isn't `foot=no`, or has the same `highway` | 4 m, 30° |
-| roads | line → line | `highway` in `lists.major_highway_values` or `lists.minor_highway_values`, on both sides | 10 m, 30° |
+| footways | line → line | `highway` in `vars.path_highway_values` on both sides, and the candidate isn't `foot=no`, or has the same `highway` | 4 m, 30° |
+| roads | line → line | `highway` in `vars.major_highway_values` or `vars.minor_highway_values`, on both sides | 10 m, 30° |
 | buildings | area → area | `building` on both sides, and not `no` | 0 m, 50% overlap |
 
 There's one more without a link, `things`: points of the same kind (`sameKind()`), within 3 m of a node or
@@ -1259,7 +1259,7 @@ What may be joined:
 
   Whether a sidewalk drawn along a shared path *is* that path is a matching question, for the
   dataset's rules. A second rule says so: source `highway == "footway"`, candidate
-  `highway in lists.path_highway_values && foot != "no"`, 3 m and 30°, no same tags or kind. It's on the ODOT
+  `highway in vars.path_highway_values && foot != "no"`, 3 m and 30°, no same tags or kind. It's on the ODOT
   sidewalks since Dec 3 2026. No dataset has it from the start: whether a sidewalk beside a shared path
   is that path is the dataset's call. The Match step's footways link adds a rule like it. (The numbers
   are in the log, Dec 2.)

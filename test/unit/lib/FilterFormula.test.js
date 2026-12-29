@@ -8,7 +8,7 @@ describe('FilterFormula', () => {
   const environment = Rapid.Expression.environment({
     maps: ['tags'],
     plainValues: ['geometry'],
-    lists: { path_highway_values: ['footway', 'path'] },
+    vars: { path_highway_values: ['footway', 'path'] },
     functions: { 'pastFuture(map): bool': tags => { seen.push(tags); return 'construction' in tags; } }
   });
   const make = text => new Rapid.FilterFormula(text, environment);
@@ -17,7 +17,7 @@ describe('FilterFormula', () => {
   it('matches a feature by its tags and geometry', () => {
     assert.isTrue(matches('geometry == "point" && tags.natural == "tree"', { natural: 'tree' }));
     assert.isFalse(matches('geometry == "area" && tags.natural == "tree"', { natural: 'tree' }));
-    assert.isTrue(matches('tags.highway in lists.path_highway_values', { highway: 'path' }, 'line'));
+    assert.isTrue(matches('tags.highway in vars.path_highway_values', { highway: 'path' }, 'line'));
   });
 
   it('only matches when the formula gives true, not another value', () => {

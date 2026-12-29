@@ -203,6 +203,12 @@ export class StyleSystem extends AbstractSystem {
   protected _matchCache: Map<string, MatchedStyle>;
   /** For each scope, the tags that can change what `styleMatch` returns (see `_getMatchKeys`) */
   protected _matchKeys: Map<ScopeID, MatchKeys>;
+  /** The shared variables that the `var()`s were resolved with (see `FormulaSystem.variables`) */
+  protected _variables: Map<VariableID, Variable> | null;
+  /** Bumped on every change, see `generation` */
+  protected _generation: number;
+  /** How many style loads are in progress (see `isLoading`) */
+  protected _loadingCount: number;
 
 
   /**
@@ -211,7 +217,7 @@ export class StyleSystem extends AbstractSystem {
   public constructor(context: Context) {
     super(context);
     this.id = 'styles';
-    this.optionalDependencies = new Set<SystemID>(['assets', 'gfx', 'schema', 'urlhash']);
+    this.optionalDependencies = new Set<SystemID>(['assets', 'formulas', 'gfx', 'schema', 'urlhash']);
 
     this._scopes = new Map<ScopeID, StyleScope>();
 
@@ -220,6 +226,9 @@ export class StyleSystem extends AbstractSystem {
     this._requestedAssetIDs = null;
     this._matchCache = new Map<string, MatchedStyle>();
     this._matchKeys = new Map<ScopeID, MatchKeys>();
+    this._variables = null;
+    this._generation = 0;
+    this._loadingCount = 0;
 
     this.styleGroups = new Set<StyleGroup>([
       'base', 'fill', 'casing', 'stroke', 'marker', 'icon',
@@ -237,6 +246,7 @@ export class StyleSystem extends AbstractSystem {
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     this.styleMatch = this.styleMatch.bind(this);
+    this._formulasChanged = this._formulasChanged.bind(this);
     this._hashChanged = this._hashChanged.bind(this);
     this._schemaChanged = this._schemaChanged.bind(this);
     this._styleChanged = this._styleChanged.bind(this);
@@ -275,6 +285,7 @@ export class StyleSystem extends AbstractSystem {
 
     const context = this.context;
     const assets = context.systems.assets;
+    const formulas = context.systems.formulas;
     const schema = context.systems.schema;
     const urlhash = context.systems.urlhash;
 
@@ -289,6 +300,7 @@ export class StyleSystem extends AbstractSystem {
       .then(() => {
         // Setup event handlers..
         urlhash?.on('hashchange', this._hashChanged);
+        formulas?.on('formulachange', this._formulasChanged);
         schema?.on('schemachange', this._schemaChanged);
 
         // If AssetSystem is available, tell it about default style files and load them.
@@ -331,6 +343,10 @@ export class StyleSystem extends AbstractSystem {
     const gfx = context.systems.gfx;
 
     // Clear out whatever was loaded before.
+    // (While the assets load, the variables aren't settled, see `isLoading`.)
+    if (assets) {
+      this._loadingCount++;
+    }
     this.resetAll();
 
     // If AssetSystem is not available, we can't load style files.
@@ -367,10 +383,10 @@ export class StyleSystem extends AbstractSystem {
           console.error(result.reason);  // eslint-disable-line no-console
         }
       }
-
-      this._styleChanged();
     })
     .finally(() => {
+      this._loadingCount--;
+      this._styleChanged();
       unpause?.();  // resume rendering
       gfx?.scene?.reset();  // throw it all away
     });
@@ -388,6 +404,24 @@ export class StyleSystem extends AbstractSystem {
     this._styleChanged();
   }
 
+
+  /**
+   * A number that changes on every style change (every `stylechange` event).
+   * @return  The generation
+   * @readonly
+   */
+  public get generation(): number {
+    return this._generation;
+  }
+
+  /**
+   * Whether a load is in progress: the styles are emptied, and then their files are merged one by one.
+   * @return  `true` while the styles aren't all there
+   * @readonly
+   */
+  public get isLoading(): boolean {
+    return this._loadingCount > 0;
+  }
 
   /**
    * Returns the default assetIDs. These are the style assets that Rapid will load by default.
@@ -848,6 +882,20 @@ export class StyleSystem extends AbstractSystem {
 
 
   /**
+   * The variables may have changed (`FormulaSystem`'s `formulachange`), and a `var()` can read the
+   * schema's: resolve them again if so. (After a change to a style, they have been already.)
+   */
+  protected _formulasChanged(): void {
+    const context = this.context;
+    const formulas = context.systems.formulas!;
+
+    if (formulas.variables !== this._variables) {
+      this._styleChanged();
+    }
+  }
+
+
+  /**
    * Works out which tags can change what `styleMatch` returns for a scope, for its cache key:
    * the keys the scope's selectors read, the keys of the presets that pick an icon (their tags
    * and `addTags`), the keys the overrides read, and the lifecycle prefixes.
@@ -923,20 +971,26 @@ export class StyleSystem extends AbstractSystem {
    * so they get re-styled, triggers a redraw, and emits a 'stylechange' event.
    */
   protected _styleChanged(): void {
-    const gfx = this.context.systems.gfx;
+    const context = this.context;
+    const formulas = context.systems.formulas;
+    const gfx = context.systems.gfx;
 
+    this._generation++;
     this._matchCache.clear();
     this._matchKeys.clear();
 
-    // Resolve var() references in styles and selectors against scope variables
+    // Resolve var() references in styles and selectors against scope variables,
+    // and then those that formulas read, which has the schema's too
+    this._variables = formulas?.variables ?? null;
     for (const scope of this._scopes.values()) {
+      const variables = new Map<VariableID, Variable>([...(this._variables ?? []), ...scope.variables]);
       for (const style of scope.styles.values()) {
         style.reset();
-        style.resolveVariables(scope.variables);
+        style.resolveVariables(variables);
       }
       for (const selector of scope.selectors.values()) {
         selector.reset();
-        selector.resolveVariables(scope.variables);
+        selector.resolveVariables(variables);
       }
     }
 

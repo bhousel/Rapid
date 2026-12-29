@@ -78,7 +78,7 @@ test('a user writes a filter in the Formula Editor, changes it, and deletes it',
   await expect($formula).toBeFocused();
   await expect($editor.locator('.ok-button')).toBeDisabled();
   await expect($editor.locator('.delete-button')).toHaveCount(0);
-  await expect($editor.locator('.rule-names > .rule-name .rule-name-key')).toHaveText(['tags', 'geometry', 'lists']);
+  await expect($editor.locator('.rule-names > .rule-name .rule-name-key')).toHaveText(['tags', 'geometry', 'vars']);
   await expect($editor.locator('.formula-help-item', { hasText: 'pastFuture()' })).toHaveCount(1);
 
   // As it's typed, it says how many of the features in the view it matches

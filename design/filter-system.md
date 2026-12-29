@@ -89,7 +89,7 @@ entity. What makes a record stale, and what clears it:
   entity that arrives in a `merge`.
 - **The hidden filters changed.** `_hiddenVersion` counts those changes, and a `hidden` answer is
   only used for the version it was worked out for. The matches stay.
-- **What the filters match by changed:** a filter's formula, the schema's formulas and lists
+- **What the filters match by changed:** a filter's formula, the schema's formulas and variables
   (`FormulaSystem`'s `formulachange`), or what counts as an area (`SchemaSystem.areaGeneration`). It starts a new cache.
 - **`resetAsync()`** starts a new cache.
 
@@ -212,7 +212,7 @@ Every filter but "Everything Else" is a formula in CEL (`FilterFormula`), the la
 ([`formula-system.md`](formula-system.md)). It reads `tags` and `geometry`, and gives `true` for a feature that belongs to the filter:
 
 ```
-geometry != "vertex" && tags.highway in lists.path_highway_values
+geometry != "vertex" && tags.highway in vars.path_highway_values
 tags.natural == "tree"
 geometry == "point" && tags.amenity in ["bench", "waste_basket", "bicycle_parking"]
 tags["building:levels"] != null && double(tags["building:levels"]) >= 10.0

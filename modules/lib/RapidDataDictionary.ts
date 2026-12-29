@@ -42,7 +42,7 @@ export interface RapidTransformResult {
  * - `idField`    - the ID field that the mapping's source named, for a dataset without one of its own
  *
  * A row's `lookup(tables.road_types, source.road_type)` finds the table in `RapidSystem.tables`
- * (see `RapidLookupTable`), and its `lists.path_highway_values` in `FormulaSystem.lists`.
+ * (see `RapidLookupTable`), and its `vars.path_highway_values` in `FormulaSystem.vars`.
  */
 export class RapidDataDictionary {
 

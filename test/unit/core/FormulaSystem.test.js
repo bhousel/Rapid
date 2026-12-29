@@ -9,7 +9,7 @@ const osmRulesets = JSON5.parse(readFileSync(new URL('../../../data/osm_rulesets
 
 
 describe('FormulaSystem', () => {
-  let context, formulas, schema, changes, merges;
+  let context, formulas, schema, styles, changes, merges;
 
   const merge = props => schema.merge({ assetID: `test_${merges++}`, scopes: [{ scope: 'osm', ...props }] });
   const evaluate = (kind, text, values) => new Rapid.Expression(text, formulas.environment(kind)).evaluate(values);
@@ -17,9 +17,11 @@ describe('FormulaSystem', () => {
   beforeEach(async () => {
     context = new Rapid.MockContext();
     schema = context.systems.schema = new Rapid.SchemaSystem(context);
+    styles = context.systems.styles = new Rapid.StyleSystem(context);
     formulas = context.systems.formulas = new Rapid.FormulaSystem(context);
     schema.requestedAssetIDs = '';
     await schema.initAsync();
+    await styles.initAsync();
     await formulas.initAsync();
     changes = merges = 0;
     formulas.on('formulachange', () => { changes++; });
@@ -37,10 +39,10 @@ describe('FormulaSystem', () => {
       const ctx = new Rapid.MockContext();
       const alone = ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
       await alone.initAsync();
-      assert.deepEqual(alone.lists, {});
+      assert.deepEqual(alone.vars, {});
       assert.isTrue(new Rapid.Expression('tags.a == "b"', alone.environment('filter')).evaluate({ tags: { a: 'b' } }));
       assert.isFalse(alone.isPastFuture({ highway: 'construction' }));
-      assert.deepEqual(alone.workerData(['t']), { lists: {}, tables: {} });
+      assert.deepEqual(alone.workerData(['t']), { vars: {}, tables: {} });
     });
   });
 
@@ -78,7 +80,7 @@ describe('FormulaSystem', () => {
       assert.strictEqual(formulas.environment('filter').tables().size, 0);
     });
 
-    it('is the same object until a list changes', () => {
+    it('is the same object until a variable changes', () => {
       merge({ variables: { path_highway_values: ['path'] } });
       const before = formulas.environment('filter');
       assert.strictEqual(formulas.environment('filter'), before);
@@ -88,7 +90,7 @@ describe('FormulaSystem', () => {
 
       merge({ variables: { path_highway_values: ['path', 'footway'] } });
       assert.notStrictEqual(formulas.environment('filter'), before);
-      assert.isTrue(evaluate('filter', 'tags.highway in lists.path_highway_values', { tags: { highway: 'footway' } }));
+      assert.isTrue(evaluate('filter', 'tags.highway in vars.path_highway_values', { tags: { highway: 'footway' } }));
     });
   });
 
@@ -116,27 +118,40 @@ describe('FormulaSystem', () => {
   });
 
 
-  describe('lists', () => {
-    it('gives the osm scope\'s lists of values, by their names, the same object until one changes', () => {
-      merge({ variables: { path_highway_values: ['path', 'footway'], one_value: 'x' } });
-      const lists = formulas.lists;
-      assert.deepEqual(lists, { path_highway_values: ['path', 'footway'] }, 'a variable that isn\'t a list isn\'t one');
-      assert.strictEqual(formulas.lists, lists);
+  describe('vars', () => {
+    it('gives what the variables hold, by their names, the same object until one changes', () => {
+      merge({ variables: { path_highway_values: ['path', 'footway'], limit: 5, speeds: { residential: 25 } } });
+      const vars = formulas.vars;
+      assert.deepEqual(vars, { path_highway_values: ['path', 'footway'], limit: 5, speeds: { residential: 25 } });
 
-      merge({ variables: { minor_highway_values: ['service'] } });
-      assert.deepEqual(formulas.lists, { path_highway_values: ['path', 'footway'], minor_highway_values: ['service'] });
+      merge({ variables: { limit: 5 } });
+      assert.strictEqual(formulas.vars, vars, 'the same value again');
+
+      merge({ variables: { limit: null, is_on: true } });
+      assert.deepEqual(formulas.vars, { path_highway_values: ['path', 'footway'], speeds: { residential: 25 }, is_on: true });
+    });
+
+    it('has the schema\'s and the styles\'. A style\'s counts over the schema\'s, and `osm` over `*`', () => {
+      const variables = (a, b) => ({ scopes: [{ scope: 'osm', variables: a }, { scope: '*', variables: b }] });
+      schema.merge({ assetID: 'a', ...variables({ a: 'schema', b: 'schema', c: 'schema' }, { a: 'schema *', b: 'schema *', d: 'schema *' }) });
+      assert.deepEqual(formulas.vars, { a: 'schema', b: 'schema', c: 'schema', d: 'schema *' });
+
+      styles.merge({ assetID: 'a', ...variables({ a: 'style' }, { a: 'style *', b: 'style *' }) });
+      assert.deepEqual(formulas.vars, { a: 'style', b: 'style *', c: 'schema', d: 'schema *' });
+      assert.strictEqual(formulas.variables.get('a').value, 'style');
+      assert.isTrue(evaluate('filter', 'tags.x == vars.a', { tags: { x: 'style' } }));
     });
   });
 
 
   describe('workerData', () => {
-    it('gives the lists, and the tables that are asked for, in plain JSON types', () => {
+    it('gives the variables, and the tables that are asked for, in plain JSON types', () => {
       merge({ variables: { path_highway_values: ['path'] } });
       const table = new Rapid.RapidLookupTable('types', [['1', { highway: 'path' }]]);
       context.systems.rapid = { tables: new Map([['types', table], ['other', table]]) };
 
       const data = formulas.workerData(['types', 'nope']);
-      assert.deepEqual(data, { lists: { path_highway_values: ['path'] }, tables: { types: { 1: { highway: 'path' } } } });
+      assert.deepEqual(data, { vars: { path_highway_values: ['path'] }, tables: { types: { 1: { highway: 'path' } } } });
       assert.deepEqual(structuredClone(data), data);
     });
   });
@@ -166,7 +181,7 @@ describe('FormulaSystem', () => {
 
 
   describe('formulachange', () => {
-    it('is emitted when a list or a formula in the schema changes, and not for presets', () => {
+    it('is emitted when a variable or a formula in the schema changes, and not for presets', () => {
       merge({ variables: { path_highway_values: ['path'] } });
       assert.strictEqual(changes, 1);
 
@@ -181,18 +196,18 @@ describe('FormulaSystem', () => {
     it('is emitted when someone read the change first', () => {
       merge({});
       changes = 0;
-      schema.off('schemachange', formulas._schemaChanged);
-      schema.on('schemachange', () => formulas.lists);
-      schema.on('schemachange', formulas._schemaChanged);
+      schema.off('schemachange', formulas._sourceChanged);
+      schema.on('schemachange', () => formulas.vars);
+      schema.on('schemachange', formulas._sourceChanged);
 
       merge({ variables: { path_highway_values: ['path'] } });
       assert.strictEqual(changes, 1);
     });
 
-    it('waits for the schema to load, and keeps the lists until then', async () => {
+    it('waits for the schema to load, and keeps the variables until then', async () => {
       const asset = { assetID: 'test', scopes: [{ scope: 'osm', variables: { path_highway_values: ['path'] } }] };
       schema.merge(asset);
-      const lists = formulas.lists;
+      const vars = formulas.vars;
       const environment = formulas.environment('filter');
       changes = 0;
 
@@ -202,15 +217,44 @@ describe('FormulaSystem', () => {
       const loading = schema.loadSchemaAssetsAsync();
       assert.isTrue(schema.isLoading);
       assert.strictEqual(schema.getScope('osm').variables.size, 0, 'the schema is empty');
-      assert.strictEqual(formulas.lists, lists);
+      assert.strictEqual(formulas.vars, vars);
       assert.strictEqual(formulas.environment('filter'), environment);
       assert.strictEqual(changes, 0);
 
       finish(asset);
       await loading;
       assert.isFalse(schema.isLoading);
-      assert.strictEqual(changes, 1, 'once, though the lists are the same');
+      assert.strictEqual(changes, 1, 'once, though the variables are the same');
       assert.strictEqual(formulas.environment('filter'), environment);
+    });
+
+    it('is emitted when a style\'s variable changes, and not for its styles', () => {
+      styles.merge({ assetID: 'a', scopes: [{ scope: 'osm', variables: { my_values: ['x'] } }] });
+      assert.strictEqual(changes, 1);
+      assert.isTrue(evaluate('filter', 'tags.a in vars.my_values', { tags: { a: 'x' } }));
+
+      styles.merge({ assetID: 'b', scopes: [{ scope: 'osm', styles: { my_style: { stroke: { width: 3 } } } }] });
+      assert.strictEqual(changes, 1);
+    });
+
+    it('waits for the styles to load, and keeps their variables until then', async () => {
+      const asset = { assetID: 'a', scopes: [{ scope: 'osm', variables: { my_values: ['x'] } }] };
+      styles.merge(asset);
+      const vars = formulas.vars;
+      changes = 0;
+
+      let finish;
+      context.systems.assets = { loadAssetAsync: () => new Promise(resolve => { finish = resolve; }) };
+      styles.requestedAssetIDs = 'a';
+      const loading = styles.loadStyleAssetsAsync();
+      assert.isTrue(styles.isLoading);
+      assert.strictEqual(formulas.vars, vars);
+
+      finish(asset);
+      await loading;
+      assert.isFalse(styles.isLoading);
+      assert.strictEqual(formulas.vars, vars);
+      assert.strictEqual(changes, 0, 'nothing is different');
     });
   });
 });

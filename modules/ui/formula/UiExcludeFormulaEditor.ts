@@ -71,7 +71,7 @@ export class UiExcludeFormulaEditor extends AbstractUiFormulaEditor<ExcludeFormu
    * @return `source`: the source fields, as the screen under it shows them, with the values of the
    *   feature the formula is tested on, and those that the rule reads marked
    */
-  protected _variables(): FormulaName[] {
+  protected _names(): FormulaName[] {
     const expr = this._expression();
     const isMarked = (d: FieldNode): boolean => UiRapidSourceFields.isRead(d, expr);
     return [this.SourceFields.formulaName({ ...this._options!, isMarked: isMarked })];

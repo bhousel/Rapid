@@ -691,6 +691,30 @@ describe('StyleSystem', () => {
     });
 
 
+    describe('variables of the schema', () => {
+      it('a `var()` can read them, and is resolved again when they change', async () => {
+        const ctx = new Rapid.MockContext();
+        const schema = ctx.systems.schema = new Rapid.SchemaSystem(ctx);
+        const styles = ctx.systems.styles = new Rapid.StyleSystem(ctx);
+        const formulas = ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
+        schema.requestedAssetIDs = '';
+        await Promise.all([schema.initAsync(), styles.initAsync(), formulas.initAsync()]);
+
+        const merge = (system, assetID, props) => system.merge({ assetID: assetID, scopes: [{ scope: 'osm', ...props }] });
+        const widthOf = () => styles.getScope('osm').styles.get('road').stroke.width;
+        merge(schema, 'a', { variables: { road_width: 3 } });
+        merge(styles, 'a', { styles: { road: { stroke: { width: 'var(road_width)' } } } });
+        assert.strictEqual(widthOf(), 3);
+
+        merge(schema, 'b', { variables: { road_width: 5 } });
+        assert.strictEqual(widthOf(), 5);
+
+        merge(styles, 'b', { variables: { road_width: 7 } });
+        assert.strictEqual(widthOf(), 7, 'the style\'s own counts over it');
+      });
+    });
+
+
     describe('merge variable update/delete', () => {
       beforeAll(() => {
         _styles.merge(sample.variableUpdateData);

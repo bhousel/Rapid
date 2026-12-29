@@ -1594,7 +1594,7 @@ describe('FilterSystem', () => {
     it('reads the geometry, the schema\'s lists, and pastFuture()', async () => {
       await filters.saveFilterAsync({
         id: 'custom-a', name: 'A', enabled: false,
-        formula: 'geometry == "line" && tags.highway in lists.path_highway_values && tags.surface == null'
+        formula: 'geometry == "line" && tags.highway in vars.path_highway_values && tags.surface == null'
       });
       assert.strictEqual(hiddenBy({ highway: 'footway' }, 'line'), 'custom-a');
       assert.isNull(hiddenBy({ highway: 'footway' }, 'area'));
@@ -1638,7 +1638,7 @@ describe('FilterSystem', () => {
       ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
       await schema.initAsync();
       filters = await makeFilters();
-      await filters.saveFilterAsync({ id: 'custom-a', name: 'A', formula: 'tags.highway in lists.path_highway_values', enabled: false });
+      await filters.saveFilterAsync({ id: 'custom-a', name: 'A', formula: 'tags.highway in vars.path_highway_values', enabled: false });
 
       const way = new Rapid.OsmWay(ctx, { id: 'w', tags: { highway: 'footway' }, version: 1 });
       const graph = new Rapid.Graph(ctx, [way]);

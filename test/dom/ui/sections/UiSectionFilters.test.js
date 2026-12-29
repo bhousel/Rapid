@@ -198,7 +198,7 @@ describe('UiSectionFilters', () => {
 
     it('starts on the first that has tags, and steps through them', () => {
       click($container.select('.add-filter'));
-      assert.deepEqual(names(), ['tags', 'geometry', 'lists'], 'no lookup tables');
+      assert.deepEqual(names(), ['tags', 'geometry', 'vars'], 'no lookup tables');
       assert.deepEqual(tagKeys(), ['amenity']);
       assert.strictEqual(editor().select('.rule-name-head.plain .rule-name-summary').text(), '"point"');
 

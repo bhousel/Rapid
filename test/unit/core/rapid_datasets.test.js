@@ -26,7 +26,9 @@ describe('rapid_datasets', () => {
   });
 
   it('has match rules that parse, and a link to a license', () => {
-    const environment = Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], lists: {}, functions: { 'sameKind(map, map): bool': () => true } });
+    // (with the variables that the schema has, so a misspelled one is an error)
+    const vars = JSON5.parse(readFileSync(new URL('../../../data/osm_rulesets.json5', import.meta.url), 'utf8')).scopes[0].variables;
+    const environment = Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], vars: vars, functions: { 'sameKind(map, map): bool': () => true } });
     for (const [id, ds] of datasets) {
       assert.isNotEmpty(ds.conflation.rules, id);
       for (const rule of ds.conflation.rules) {

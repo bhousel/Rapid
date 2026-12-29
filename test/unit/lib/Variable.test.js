@@ -45,6 +45,12 @@ describe('Variable', () => {
       assert.deepEqual(v.value, [12, 14, 16, 18]);
     });
 
+    it('creates a Variable with any other JSON value', () => {
+      for (const value of [true, false, 0, '', [], { a: { b: [1, null] } }, [{ a: 1 }, 'b']]) {
+        assert.deepEqual(new Rapid.Variable(context, { id: 'test', value: value }).value, value);
+      }
+    });
+
     it('stores assetID and scopeID', () => {
       const v = new Rapid.Variable(context, {
         id: 'test',

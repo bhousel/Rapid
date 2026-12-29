@@ -113,7 +113,7 @@ export class UiMatchFormulaEditor extends AbstractUiFormulaEditor<MatchFormulaEd
    * @return What the rule is tested on: `source`, the source feature's fields (a click puts one in
    *   the rule); `tags`, its tags; and `candidate`, the candidate's tags, as they're typed
    */
-  protected _variables(): FormulaName[] {
+  protected _names(): FormulaName[] {
     const context = this.context;
     const l10n = context.systems.l10n!;
 

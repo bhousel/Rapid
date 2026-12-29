@@ -28,7 +28,7 @@
         { "rapid": "tags_filter", "steps": ["filter"], "insert": "tags" },
         { "rapid": "geometry", "steps": ["filter"], "insert": "geometry" },
         { "rapid": "candidate", "steps": ["match"], "insert": "candidate" },
-        { "rapid": "lists", "insert": "lists" },
+        { "rapid": "vars", "insert": "vars" },
         { "rapid": "tables", "steps": ["clean", "transform", "match"], "insert": "tables" }
       ]
     },

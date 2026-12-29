@@ -314,8 +314,8 @@ All of these systems follow the same merge rules:
 
 ### Variables and `var()` References
 
-The `SchemaSystem` and `StyleSystem` both support **variables** — named value lists
-that can be referenced elsewhere using `var()` syntax.
+The `SchemaSystem` and `StyleSystem` both support **variables** — named values that can be used
+elsewhere: with `var()` in styles, selectors and rulesets, and as `vars` in formulas.
 
 Variables are defined per-scope and processed before other data in the same scope.
 This lets styles, selectors, and rulesets reference shared values:
@@ -334,8 +334,18 @@ This lets styles, selectors, and rulesets reference shared values:
 ```
 
 Once defined, `var(paved_surfaces)` in a PropMatcher value resolves to the array
-`["asphalt", "concrete", "paved", "chipseal"]`.  Variable values can be any JSON
-type: string, number, boolean, array, or object.
+`["asphalt", "concrete", "paved", "chipseal"]`.
+
+A formula (in CEL) reads every variable by its name from `vars`:
+`tags.surface in vars.paved_surfaces`.  Naming a variable that doesn't exist is an error.
+
+Variable values can be any JSON type: string, number, boolean, array, or object.  A formula can
+read inside an object, for example `vars.default_speeds.residential`, or
+`vars.default_speeds[tags.highway]`.
+
+Styles and formulas can read the variables of both the schema and the styles.  If two have the same
+name, a style's variable is used over the schema's, and one in the `osm` scope over one in `*`.
+(Rulesets read only the schema's.)
 
 Setting a variable to `null` deletes it (with wildcard support):
 ```javascript
@@ -421,7 +431,7 @@ URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
   scopes: [{
     scope: 'osm',
 
-    // Variables: Named values or lists, reusable via 'var()' syntax
+    // Variables: Named values of any type, for 'var()' and for formulas (`vars`)
     variables: {
       lifecycle_prefixes: ["abandoned", "construction", "disused", "planned", "proposed"]
     },
@@ -471,7 +481,7 @@ URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
     // The user can change these, and add filters of their own, in the Filters pane.
     filters: {
       paths: {              // replace a filter's formula
-        formula: 'geometry != "vertex" && tags.highway in lists.path_highway_values'    // a list in `variables`
+        formula: 'geometry != "vertex" && tags.highway in vars.path_highway_values'    // one of the `variables`
       },
       pistes: null          // a filter without a formula matches nothing
     },
@@ -516,7 +526,7 @@ which assets are loaded using the `style=` URL parameter, or customize them by c
   scopes: [{
     scope: 'osm',
 
-    // Variables: Named values or lists, reusable via 'var()' syntax.
+    // Variables: Named values of any type, for 'var()' and for formulas (`vars`).
     variables: {
       road_casing_color: 0x444444
     },

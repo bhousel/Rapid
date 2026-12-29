@@ -934,7 +934,7 @@ export class FilterSystem extends AbstractSystem {
 
 
   /**
-   * Parses the filters' formulas again, with the schema's formulas and lists as they are now.
+   * Parses the filters' formulas again, with the schema's formulas and the variables as they are now.
    */
   protected _readFormulas(): void {
     for (const filter of this._filters.values()) {
@@ -950,10 +950,12 @@ export class FilterSystem extends AbstractSystem {
   protected _readFormula(filter: Filter): void {
     const context = this.context;
     const formulas = context.systems.formulas!;
+    const schema = context.systems.schema;   // optional
 
     const text = filter.userFormula ?? this._builtinFormula(filter.id);
     filter.formula = new FilterFormula(text, formulas.environment('filter'));
-    if (filter.userFormula === null && text && filter.formula.error) {
+    // (while the schema loads, the variables aren't there yet, and `formulachange` comes after it)
+    if (filter.userFormula === null && text && filter.formula.error && !schema?.isLoading) {
       console.error(`Couldn't read the formula of the filter ${filter.id}:  ${filter.formula.error}`);  // eslint-disable-line no-console
     }
   }

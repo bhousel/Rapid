@@ -313,7 +313,7 @@
     // It's written as in the Formula Editor, where users write their own:
     // - A tag that the feature doesn't have is `null`. `tag=no` mostly means that there's no such thing,
     //   so "has a value" is `!(tags.power in [null, "no"])`.
-    // - `lists` has the lists in "variables", above. `pastFuture(tags)` is true for what's gone or not
+    // - `vars` has the "variables", above. `pastFuture(tags)` is true for what's gone or not
     //   there yet (`disused:railway=rail`, `highway=construction`).
     // - None of them match a vertex: it's hidden with its ways.
     // - What reads only a few tags goes first, and `pastFuture(tags)`, which looks at them all, last.
@@ -328,15 +328,15 @@
       },
 
       traffic_roads: {
-        formula: 'geometry != "vertex" && tags.highway in lists.major_highway_values'
+        formula: 'geometry != "vertex" && tags.highway in vars.major_highway_values'
       },
 
       service_roads: {
-        formula: 'geometry != "vertex" && tags.highway in lists.minor_highway_values'
+        formula: 'geometry != "vertex" && tags.highway in vars.minor_highway_values'
       },
 
       paths: {
-        formula: 'geometry != "vertex" && tags.highway in lists.path_highway_values'
+        formula: 'geometry != "vertex" && tags.highway in vars.path_highway_values'
       },
 
       // Buildings, and parking structures
@@ -416,9 +416,9 @@
         formula: [
           'geometry != "vertex"',
           '&& (!(tags.railway in [null, "no"]) || tags.landuse == "railway")',
-          '&& !(tags.highway in lists.major_highway_values',
-          '  || tags.highway in lists.minor_highway_values',
-          '  || tags.highway in lists.path_highway_values)',
+          '&& !(tags.highway in vars.major_highway_values',
+          '  || tags.highway in vars.minor_highway_values',
+          '  || tags.highway in vars.path_highway_values)',
           '&& !pastFuture(tags)'
         ]
       },

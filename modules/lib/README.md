@@ -24,7 +24,7 @@ This module contains a mix of data structures, schema classes, and utility funct
 | `StyleSelector.ts` | Matching rules that determine when styles apply |
 | `PropMatcher.ts` | Declarative tag/property matching conditions |
 | `Ruleset.ts` | Group of `PropMatcher` rules with include/exclude semantics |
-| `Variable.ts` | Named reusable data (e.g. lists of tag values), referenced from rules via `var()` |
+| `Variable.ts` | Named reusable data (e.g. lists of tag values), referenced from rules via `var()`, and from formulas via `vars` |
 
 ### Data Structures
 
