@@ -107,6 +107,14 @@ describe('lanes', () => {
       assert.strictEqual(m.bothways, 0);
     });
 
+    it('includes all lanes in backward count when another tag says that it runs backward', () => {
+      const w = new Rapid.OsmWay(context, { tags: { highway: 'steps', conveying: 'backward' } });
+      const m = w.lanes().metadata;
+      assert.strictEqual(m.oneway, true);
+      assert.strictEqual(m.forward, 0);
+      assert.strictEqual(m.backward, 1);
+    });
+
     it('disregards `lanes:forward` value when `oneway=yes`', () => {
       const w = new Rapid.OsmWay(context, { tags: { highway: 'trunk', lanes: 2, oneway: 'yes', 'lanes:forward': 1 } });
       const m = w.lanes().metadata;

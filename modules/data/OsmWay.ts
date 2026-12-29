@@ -44,6 +44,9 @@ export interface OsmFeature {
   tags: OsmTags;
 }
 
+/** Which way travel goes along a line, compared with the order of its nodes (see `OsmWay.onewayDirection`) */
+export type OnewayDirection = 'forward' | 'backward' | 'both';
+
 /**
  * Segment data for a way.
  */
@@ -301,7 +304,7 @@ export class OsmWay extends OsmEntity {
         if (k === 'highway') {
           let laneCount = this.tags.lanes && parseInt(this.tags.lanes, 10);
           if (!laneCount) {
-            laneCount = this.isOneWay() ? 1 : 2;
+            laneCount = this.onewayDirection() ? 1 : 2;   // (a reversible one has a single lane)
           }
           return width * laneCount;
         }
@@ -312,29 +315,31 @@ export class OsmWay extends OsmEntity {
   }
 
   /**
-   * Returns whether a line is oneway, given the tags present.
-   * @return `true` if the tags suggest that this is a oneway, `false` if not.
+   * Returns which way travel (or the flow) goes along the line, given the tags present. The direction
+   * can be in several tags (`oneway=-1`, `conveying=backward`, `flow_direction=both`), or be
+   * implied (`junction=roundabout`), so ask here instead of looking at the `oneway` tag.
+   * @return 'forward' for a oneway from its first node to its last, 'backward' for one from its last to its
+   *   first, 'both' for one that changes direction (`oneway=reversible`), or `null` for a line without a direction
    */
-  public isOneWay(): boolean {
+  public onewayDirection(): OnewayDirection | null {
     const context = this.context;
     const formulas = context.systems.formulas;   // optional
 
-    return formulas?.get('oneway_forward')?.matches(this.tags)
-      || formulas?.get('oneway_backward')?.matches(this.tags)
-      || formulas?.get('oneway_bidirectional')?.matches(this.tags)
-      || false;
+    // (In this order: a canal implies 'forward', and its `flow_direction` counts over that.)
+    if (formulas?.get('oneway_bidirectional')?.matches(this.tags)) return 'both';
+    if (formulas?.get('oneway_backward')?.matches(this.tags)) return 'backward';
+    if (formulas?.get('oneway_forward')?.matches(this.tags)) return 'forward';
+    return null;
   }
 
   /**
-   * Returns whether a oneway line runs against the direction it's drawn in, given the tags
-   * present (e.g. `oneway=-1`): travel is from its last node to its first.
-   * @return `true` if the tags suggest that this is a oneway that runs backward, `false` if not.
+   * Returns whether travel (or the flow) only goes one way along the line, given the tags present.
+   * One that changes direction (`oneway=reversible`) can be entered at both ends, so it doesn't count.
+   * @return `true` if the tags suggest that this is a oneway, `false` if not.
    */
-  public isOneWayBackward(): boolean {
-    const context = this.context;
-    const formulas = context.systems.formulas;   // optional
-
-    return formulas?.get('oneway_backward')?.matches(this.tags) || false;
+  public isOneWay(): boolean {
+    const direction = this.onewayDirection();
+    return direction === 'forward' || direction === 'backward';
   }
 
   /**

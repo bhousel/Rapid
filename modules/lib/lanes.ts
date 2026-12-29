@@ -1,4 +1,4 @@
-import type { OsmTags, OsmWay } from '../data/types.ts';
+import type { OnewayDirection, OsmTags, OsmWay } from '../data/types.ts';
 
 /**
  * Valid turn lane values per OSM tagging.
@@ -91,11 +91,12 @@ export function osmLanes(entity: OsmWay): LanesInfo | null {
   if (!entity.tags.highway) return null;
 
   const tags = entity.tags;
-  const isOneWay = entity.isOneWay();
+  const direction = entity.onewayDirection();
+  const isOneWay = (direction !== null);
   const laneCount = getLaneCount(tags, isOneWay);
   const maxspeed = parseMaxspeed(tags);
 
-  const laneDirections = parseLaneDirections(tags, isOneWay, laneCount);
+  const laneDirections = parseLaneDirections(tags, direction, laneCount);
   const forward = laneDirections.forward;
   const backward = laneDirections.backward;
   const bothways = laneDirections.bothways;
@@ -233,18 +234,18 @@ function parseMaxspeed(tags: OsmTags): number | undefined {
 /**
  *
  * @param tags
- * @param isOneWay
+ * @param direction
  * @param laneCount
  */
-function parseLaneDirections(tags: OsmTags, isOneWay: boolean, laneCount: number): LaneDirections {
+function parseLaneDirections(tags: OsmTags, direction: OnewayDirection | null, laneCount: number): LaneDirections {
   let forward = parseInt(tags['lanes:forward'] ?? '', 10);
   let backward = parseInt(tags['lanes:backward'] ?? '', 10);
   const bothways = parseInt(tags['lanes:both_ways'] ?? '', 10) > 0 ? 1 : 0;
 
-  if (parseInt(tags.oneway ?? '', 10) === -1) {
+  if (direction === 'backward') {
     forward = 0;
     backward = laneCount;
-  } else if (isOneWay) {
+  } else if (direction) {
     forward = laneCount;
     backward = 0;
   } else if (isNaN(forward) && isNaN(backward)) {

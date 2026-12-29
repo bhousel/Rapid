@@ -40,16 +40,22 @@ export function validateImpossibleOneway(context: Context): ValidatorFunction {
     if (way.isClosed()) return result;
     if (!typeForWay(way)) return result;
     if (!way.isOneWay()) return result;
-    if (
-      entity.tags.oneway === 'alternating' ||
-      entity.tags.oneway === 'reversible' ||
-      entity.tags.intermittent === 'yes'      // Ignore intermittent waterways - Rapid#1018
-    ) return result;
+    if (entity.tags.intermittent === 'yes') return result;      // Ignore intermittent waterways - Rapid#1018
 
     const firstIssues = issuesForNode(way, way.first()!);
     const lastIssues = issuesForNode(way, way.last()!);
     result.issues = [...firstIssues, ...lastIssues];
     return result;
+
+
+    /**
+     * Returns the node where travel along a oneway starts: its last one if it runs backward (`oneway=-1`).
+     * @param way - The oneway
+     * @returns The nodeID of its head
+     */
+    function headOf(way: OsmWay): EntityID {
+      return (way.onewayDirection() === 'backward') ? way.last()! : way.first()!;
+    }
 
 
     /**
@@ -152,7 +158,7 @@ export function validateImpossibleOneway(context: Context): ValidatorFunction {
      * @returns Array of validation issues detected at this node
      */
     function issuesForNode(way: OsmWay, nodeID: EntityID): ValidationIssue[] {
-      const isHead = (nodeID === way.first() && way.tags.oneway !== '-1');
+      const isHead = (nodeID === headOf(way));
       const isTail = !isHead;
       const wayType = typeForWay(way);
 
@@ -199,8 +205,8 @@ export function validateImpossibleOneway(context: Context): ValidatorFunction {
         // Again, skip checks on self-connected ways
         if (nodeOccursMoreThanOnce(other, nodeID)) return [];
 
-        const otherHead = (other.tags.oneway === '-1') ? other.last() : other.first();
-        const otherTail = (other.tags.oneway === '-1') ? other.first() : other.last();
+        const otherHead = headOf(other);
+        const otherTail = (otherHead === other.first()) ? other.last() : other.first();
         if ((isHead && nodeID !== otherHead) || (isTail && nodeID !== otherTail)) return [];
       }
 

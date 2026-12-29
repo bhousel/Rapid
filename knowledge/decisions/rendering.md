@@ -189,7 +189,7 @@ Step 9 of section 15. Choices someone might undo:
   and use the four dash bytes for the kind, the spacing, and the side of the line.
 - **A marker follows the line around a corner,** where a sprite stuck straight out past it.
   And there's no limit of 100 markers on a segment anymore (it was there for the sprites).
-- **Arrows point back along a way tagged `oneway=-1`** (`OsmWay.isOneWayBackward()`,
+- **Arrows point back along a way tagged `oneway=-1`** (`OsmWay.onewayDirection()`,
   `lineMarker.scale: [-1, 1]`). They pointed along the way it was drawn, whatever the tag:
   wrong for those ways. (The midpoints turned around for them too, which was wrong the other
   way: see the next entry.)

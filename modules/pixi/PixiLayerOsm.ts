@@ -2068,12 +2068,12 @@ export class PixiLayerOsm extends AbstractPixiLayer {
           }
 
           const style = styles.styleMatch(styleTags, styleGeometry, 'osm');
-          if (way.isOneWay()) {
+          const direction = way.onewayDirection();
+          if (direction) {
             style.lineMarker ??= {};
-            const isAlternating = (way.tags.oneway === 'alternating' || way.tags.oneway === 'reversible');
-            style.lineMarker.image = isAlternating ? 'twoway' : 'oneway';
+            style.lineMarker.image = (direction === 'both') ? 'twoway' : 'oneway';
             // (An arrow shows the way of travel: back along a way tagged `oneway=-1`.)
-            if (!isAlternating && way.isOneWayBackward()) {
+            if (direction === 'backward') {
               style.lineMarker.scale = [-1, 1];
             }
           } else {

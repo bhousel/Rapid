@@ -765,7 +765,7 @@ are 16 batches each.
   a line with sides) are a strip in the strokes' batch (`addMarkers()`): a copy of the stroke mesh
   as wide as the markers need, after every stroke of the level. The fragment shader draws each
   shape from the distance along the line and to its side (`LINE_MARKERS` has the spacing). They're
-  left out below zoom 16. A way tagged `oneway=-1` (or `conveying=backward`,
+  left out below zoom 16. `OsmWay.onewayDirection()` says which a line has. A way tagged `oneway=-1` (or `conveying=backward`,
   `flow_direction=backward`) has its marker turned around in its style (`lineMarker.scale`), and
   the shader and the sprites follow it. Midpoints always point the way the line is drawn (Bryan,
   Nov 23).

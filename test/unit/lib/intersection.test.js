@@ -1648,6 +1648,15 @@ describe('osmIntersection', () => {
 
 describe('osmInferRestriction', () => {
   const context = new Rapid.MockContext();
+  context.systems.formulas = new Rapid.FormulaSystem(context);
+  context.systems.schema = new Rapid.SchemaSystem(context);
+
+  beforeAll(() => {
+    const schema = context.systems.schema;
+    schema.requestedAssetIDs = '';
+    return schema.initAsync()
+      .then(() => schema.merge(rapidConfig));
+  });
 
   it('infers the restriction type based on the turn angle', () => {
     //
@@ -1722,6 +1731,29 @@ describe('osmInferRestriction', () => {
       to: { node: 'u', way: 'w2', vertex: '*' }
     });
     assert.strictEqual(r, 'no_u_turn');
+  });
+
+
+  it('infers no_u_turn between roads that are oneway without `oneway=yes`', () => {
+    // (the same shape as above)
+    const inferred = (tags1, tags2) => {
+      const graph = new Rapid.Graph(context, [
+        new Rapid.OsmNode(context, { id: 'u', loc: [0, -5] }),
+        new Rapid.OsmNode(context, { id: '*', loc: [1, 0] }),
+        new Rapid.OsmNode(context, { id: 'x', loc: [2, -5] }),
+        new Rapid.OsmWay(context, { id: 'w1', nodes: ['x', '*'], tags: tags1 }),
+        new Rapid.OsmWay(context, { id: 'w2', nodes: ['*', 'u'], tags: tags2 })
+      ]);
+      return Rapid.osmInferRestriction(graph, {
+        from: { node: 'x', way: 'w1', vertex: '*' },
+        to: { node: 'u', way: 'w2', vertex: '*' }
+      });
+    };
+
+    assert.strictEqual(inferred({ highway: 'motorway' }, { highway: 'motorway' }), 'no_u_turn');
+    assert.strictEqual(inferred({ highway: 'primary', oneway: '1' }, { highway: 'motorway' }), 'no_u_turn');
+    assert.strictEqual(inferred({ highway: 'primary' }, { highway: 'motorway' }), 'no_left_turn');
+    assert.strictEqual(inferred({ highway: 'primary', oneway: 'reversible' }, { highway: 'motorway' }), 'no_left_turn');
   });
 
 

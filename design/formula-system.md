@@ -166,6 +166,8 @@ formulas.get('uninteresting')?.matchesKey('source');      // about a key by itse
   [`filter-system.md`](filter-system.md)). The map filters are `TagFormula`s too, Rapid's own and the user's, and so are the style selectors.
 - **It remembers what a part that reads one tag gave** for each value of that tag (up to 1,000 values): see "What it costs". A part that's an `||` of
   several tags (`oneway_forward` is one of 12) is checked and remembered side by side (`Expression.disjuncts()`).
+- **A question with a few answers is several formulas and one method.** `OsmWay.onewayDirection()` asks the three `oneway_` formulas and gives 'forward', 'backward',
+  'both' or `null`. Everything that depends on which way a line runs asks it, not the `oneway` tag: the arrows, lanes, turn restrictions and `impossible_oneway`.
 - **It doesn't keep a caller's tags.** `Expression.evaluate` remembers a copy of the values with `null` for each missing key, for as long as the
   object it was given lives. For an entity's own `tags` that's as long as the entity, so `TagFormula` gives it a copy.
 - **The filters' names start with `filter_`.** Their formulas have exceptions that only make sense for hiding things: `filter_boundaries` leaves out whatever

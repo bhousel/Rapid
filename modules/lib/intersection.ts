@@ -236,8 +236,8 @@ export function osmIntersection(
 
   // STEP 3:  Force all oneways to be drawn in the forward direction
   for (const w of ways) {
-    const way = vgraph.entity(w.id);
-    if (way.tags.oneway === '-1') {
+    const way = vgraph.entity(w.id) as OsmWay;
+    if (way.onewayDirection() === 'backward') {
       const action = actionReverse(way.id, { reverseOneway: true });
       actions.push(action);
       vgraph = action(vgraph);
@@ -733,8 +733,8 @@ export function osmInferRestriction(graph: Graph, turn: Turn): string {
   const toNode = graph.entity(turn.to.node) as OsmNode;
   const toVertex = graph.entity(turn.to.vertex) as OsmNode;
 
-  const fromOneWay = (fromWay.tags.oneway === 'yes');
-  const toOneWay = (toWay.tags.oneway === 'yes');
+  const fromOneWay = fromWay.isOneWay();
+  const toOneWay = toWay.isOneWay();
 
   let angle = (
     vecAngle(fromVertex.worldCoord()!, fromNode.worldCoord()!) -

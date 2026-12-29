@@ -6,6 +6,7 @@ import { AbstractUiField } from './AbstractUiField.ts';
 import type { Context } from '../../Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { Field } from '../../lib/index.ts';
+import type { OsmWay } from '../../data/types.ts';
 import type { TagChange, Tags } from './types.ts';
 import type { UiFieldOptions } from './AbstractUiField.ts';
 
@@ -189,7 +190,6 @@ export class UiFieldCheck extends AbstractUiField {
   protected _checkImpliedYes(): void {
     const context = this.context;
     const editor = context.systems.editor!;
-    const formulas = context.systems.formulas;   // optional
 
     this._impliedYes = (this.id === 'oneway_yes');
 
@@ -199,11 +199,7 @@ export class UiFieldCheck extends AbstractUiField {
       const graph = editor.staging.graph;
       const entity = graph.entity(this.entityIDs[0]);
 
-      const isImpliedOneway = formulas?.get('oneway_forward')?.matches(entity.tags)
-        || formulas?.get('oneway_backward')?.matches(entity.tags)
-        || formulas?.get('oneway_bidirectional')?.matches(entity.tags);
-
-      if (isImpliedOneway) {
+      if (entity.type === 'way' && (entity as OsmWay).isOneWay()) {
         this._impliedYes = true;
         this._texts[0] = context.systems.l10n!.t('_tagging.presets.fields.oneway_yes.options.undefined');
       }
