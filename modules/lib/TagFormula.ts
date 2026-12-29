@@ -10,7 +10,12 @@ interface FormulaPart {
   expr: Expression;
   /** Whether it holds for a feature that has none of the tags it names, or `null` if it reads the tags as a whole */
   untagged: boolean | null;
+  /** If it reads only one tag: that tag's key, and what the part gave for each value of it */
+  one: { key: string, answers: Map<string, boolean> } | null;
 }
+
+/** How many values of a tag a part remembers its answers for, before it starts over (`name` has a lot of them) */
+const MAX_ANSWERS = 1000;
 
 
 /**
@@ -25,7 +30,8 @@ interface FormulaPart {
  * has a gate: for a feature with none of the tags that the part names, the part gives what it gives
  * for a feature with no tags at all, which is worked out once for each geometry. A part that reads
  * the tags as a whole (`pastFuture(tags)`, `tags.exists(…)`) is always evaluated, and one that doesn't
- * read them (`geometry == "area"`) never again.
+ * read them (`geometry == "area"`) never again. A part that reads one tag (`tags.highway in …`) gives the same
+ * for the same value, so its answers are remembered: a validator asks about each road many times.
  */
 export class TagFormula {
   /** The whole formula, parsed */
@@ -87,6 +93,16 @@ export class TagFormula {
     for (const part of parts) {
       if (part.untagged !== null && !part.expr.reads.tags.some(key => Object.hasOwn(tags, key))) {
         if (!part.untagged) return false;
+      } else if (part.one) {
+        const { key, answers } = part.one;
+        const value = tags[key]!;
+        let answer = answers.get(value);
+        if (answer === undefined) {
+          answer = part.expr.holds({ tags: { [key]: value }, geometry: geometry });
+          if (answers.size >= MAX_ANSWERS) answers.clear();
+          answers.set(value, answer);
+        }
+        if (!answer) return false;
       } else {
         // (a copy of the tags, since what's worked out from them is kept as long as they are: see `Expression.evaluate`)
         values ??= { tags: { ...tags }, geometry: geometry };
@@ -125,12 +141,14 @@ export class TagFormula {
     const parts: FormulaPart[] = [];
     for (const expr of this._exprs) {
       if (expr.wholeMaps.has('tags')) {
-        parts.push({ expr: expr, untagged: null });
+        parts.push({ expr: expr, untagged: null, one: null });
         continue;
       }
       const untagged = expr.holds({ tags: {}, geometry: geometry });
-      if (expr.reads.tags.length) {
-        parts.push({ expr: expr, untagged: untagged });
+      const keys = expr.reads.tags;
+      if (keys.length) {
+        const one = (keys.length === 1) ? { key: keys[0], answers: new Map<string, boolean>() } : null;
+        parts.push({ expr: expr, untagged: untagged, one: one });
       } else if (!untagged) {
         return null;
       }

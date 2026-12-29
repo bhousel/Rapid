@@ -82,6 +82,32 @@ describe('TagFormula', () => {
     assert.strictEqual(count, 1);
   });
 
+  it('works out a part that reads one tag once for each value, and geometry', () => {
+    const formula = make('tags.highway in vars.path_highway_values || (geometry == "area" && tags.highway == "platform")');
+    const evaluated = [];
+    const evaluate = Rapid.Expression.prototype.evaluate;
+    Rapid.Expression.prototype.evaluate = function(values) { evaluated.push(values.tags.highway); return evaluate.call(this, values); };
+    try {
+      for (let i = 0; i < 3; i++) {
+        assert.isTrue(formula.matches({ highway: 'path', name: `${i}` }, 'line'));
+        assert.isFalse(formula.matches({ highway: 'platform' }, 'line'));
+        assert.isTrue(formula.matches({ highway: 'platform' }, 'area'));
+      }
+    } finally {
+      Rapid.Expression.prototype.evaluate = evaluate;
+    }
+    assert.deepEqual(evaluated.filter(value => value !== undefined), ['path', 'platform', 'platform']);
+  });
+
+  it('gives the right answers for more values of a tag than it remembers', () => {
+    const formula = make('tags.name.startsWith("1")');
+    for (let round = 0; round < 2; round++) {
+      for (let i = 0; i < 1500; i++) {
+        assert.strictEqual(formula.matches({ name: `${i}` }), `${i}`.startsWith('1'), `${i}`);
+      }
+    }
+  });
+
   it('works out a part that reads no tags once for each geometry', () => {
     const formula = make('geometry != "vertex" && pastFuture(tags)');
     const evaluated = [];

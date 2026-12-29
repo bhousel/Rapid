@@ -164,6 +164,7 @@ formulas.get('uninteresting')?.matchesKey('source');      // about a key by itse
 - **A long formula is a list of its lines.** `null` deletes one, with wildcards.
 - **`TagFormula` checks a formula's parts separately,** so that most features are ruled out quickly (see "The gate" in
   [`filter-system.md`](filter-system.md)). The map filters are `TagFormula`s too, Rapid's own and the user's, and so are the style selectors.
+- **It remembers what a part that reads one tag gave** for each value of that tag (up to 1,000 values): see "What it costs".
 - **It doesn't keep a caller's tags.** `Expression.evaluate` remembers a copy of the values with `null` for each missing key, for as long as the
   object it was given lives. For an entity's own `tags` that's as long as the entity, so `TagFormula` gives it a copy.
 - **The filters' names start with `filter_`.** Their formulas have exceptions that only make sense for hiding things: `filter_boundaries` leaves out whatever
@@ -253,26 +254,43 @@ ruleset it came from every time,** for those and for 73,000 made-up sets of tags
 
 | Per feature | As a ruleset | As a formula |
 |---|---|---|
-| `path_highway` | 30 ns | 51 ns |
-| `connected_highway` | 28 ns | 80 ns |
-| `surface_paved` | 49 ns | 46 ns |
-| `connected_waterway` | 26 ns | 17 ns |
-| `areakeys_force_true` | 86 ns | 177 ns |
-| `oneway_forward` | 168 ns | 294 ns |
+| `path_highway` | 27 ns | 18 ns |
+| `connected_highway` | 26 ns | 18 ns |
+| `surface_paved` | 28 ns | 37 ns |
+| `connected_waterway` | 15 ns | 13 ns |
+| `areakeys_force_true` | 72 ns | 159 ns |
+| `oneway_forward` | 164 ns | 293 ns |
 | `uninteresting`, all of a feature's tags | 568 ns | 45 ns |
-| All 15 filters, for a line | 966 ns | 1,009 ns (they were formulas already) |
+| All 15 filters, for a line | 966 ns | 812 ns (they were formulas already) |
 
-**Style selectors cost about half again as much as they did, which adds little,** because a style is matched once for each different set of the tags that
-matter (`StyleSystem`'s cache). All 103, for one set of tags, in Chrome on an M4:
+**The validators ask the same few questions a lot,** so `TagFormula` remembers what a part that reads one tag gave for each value of it. Loading downtown
+Seattle asks `connected_highway` 318,000 times about 8,700 features, and Staten Island 649,000 times about 41,000. Before it remembered, each of those
+ran the formula, and loading Seattle took about 130 ms more of the main thread than with rulesets.
+
+**Style selectors cost up to half again as much as they did, which adds little,** because a style is matched once for each different set of the tags that
+matter (`StyleSystem`'s cache). All 103, for one set of tags, in Chrome on an M4 (measured
+before the answers were remembered; in Bun they cost 5% more than `match` since):
 
 | | As `match` | As formulas |
 |---|---|---|
 | The selectors, for one set of tags | 3.4 µs | 4.9 µs |
 | The same, with the processor slowed 6 times | 19 µs | 29 µs |
 
-Loading downtown Seattle has 8,900 features and 841 matches, so that's 1.2 ms more in the whole load, and 8.4 ms with the processor slowed 6 times. It hasn't been
-measured on a slow computer itself. Parsing all of them takes 1.4 ms. They gave the same answers as before for 46,388 different sets of tags from Albany, Seattle, Manhattan and
+Loading downtown Seattle has 8,900 features and 841 matches, so that's 1.2 ms more in the whole load, and 8.4 ms with the processor slowed 6 times. Parsing all of them takes 1.4 ms. They gave the same answers as before for 46,388 different sets of tags from Albany, Seattle, Manhattan and
 Boston, and for 29,592 made-up ones, with every geometry.
+
+**Loading a busy place costs what it did before formulas.** Script time on the main thread, from a tape, in Chrome on an M4 (medians of 1 to 4 loads of each build):
+
+| | With rulesets | With formulas |
+|---|---|---|
+| Seattle | 1,808 ms | 1,854 ms |
+| Seattle, with the processor slowed 6 times | 12.9 s | 13.2 s |
+| Staten Island | 3,937 ms | 3,908 ms |
+| Grant Park | 1,681 ms | 1,540 ms |
+| Užice | 10.9 s | 11.0 s |
+
+The same build varies by 5% or more from one load to the next, so these are ties. Frame times while panning, gliding and zooming are the same too. It hasn't been measured on a slow
+computer itself.
 
 ## Steps
 
