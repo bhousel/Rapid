@@ -565,6 +565,8 @@ Each style can include `fill`, `casing`, and `stroke` property groups:
 * `dash` — dash pattern array, e.g. `[8, 4]`
 * `pattern` — (fill only) pattern ID for fill patterns
 
+Any of these can be a `var()` reference, but not a single item of a `dash` array.
+
 #### Selector matching
 
 Each selector has a `match` property containing an array of `tags` rules.  All rules
