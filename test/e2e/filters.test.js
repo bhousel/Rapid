@@ -343,10 +343,10 @@ test('the footer counts a point that an edit hides, and not after an undo', asyn
   await startRapid(page, TEST_MAP);
   await waitForOsmData(page);
   await waitForIdle(page);
-  await page.evaluate(() => rapidContext.systems.filters.setRange('height', { min: 1, max: 999 }));
+  await page.evaluate(() => rapidContext.systems.filters.setLevelRange('height', { min: 1, max: 999 }));
   await waitForIdle(page);
 
-  const hiddenCount = () => page.evaluate(() => rapidContext.systems.filters.rangeCount);
+  const hiddenCount = () => page.evaluate(() => rapidContext.systems.filters.levelCount);
   await expect(page.locator('.filter-info .chip-features')).toHaveText(String(await hiddenCount()));
 
   // A new point, whose only tag puts it on a level that isn't shown

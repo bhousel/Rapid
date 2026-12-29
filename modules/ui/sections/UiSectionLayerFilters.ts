@@ -3,19 +3,19 @@ import { UiTooltip } from '../UiTooltip.ts';
 
 import type { Context } from '../../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
-import type { FilterRange, RangeID, RangeMode } from '../../core/FilterSystem.ts';
+import type { FilterRange, LevelID, LevelMode } from '../../core/FilterSystem.ts';
 
 
-const RANGE_MODES: RangeMode[] = ['combined', 'separate'];
+const LEVEL_MODES: LevelMode[] = ['combined', 'separate'];
 const RANGE_ENDS: (keyof FilterRange)[] = ['min', 'max'];
-const RANGE_STEPS: (1 | -1)[] = [-1, 1];
+const LEVEL_STEPS: (1 | -1)[] = [-1, 1];
 
 
 /**
  * `UiSectionLayerFilters` is where the user picks which levels and layers to show, so that what's above
  *  and below doesn't clutter the map: one range for `level` and `layer` together, or one for each.
  *  A range has a field for each end (empty is "any"), and buttons that move it down and up.
- *  It lives on the Filters pane. See `FilterSystem.setRange`.
+ *  It lives on the Filters pane. See `FilterSystem.setLevelRange`.
  */
 export class UiSectionLayerFilters extends AbstractUiSection {
   public rerender: () => void;
@@ -96,7 +96,7 @@ export class UiSectionLayerFilters extends AbstractUiSection {
       .attr('href', '#')
       .on('click', (e: PointerEvent) => {
         e.preventDefault();
-        filters.clearRanges();
+        filters.clearLevels();
       });
 
     // Update
@@ -107,7 +107,7 @@ export class UiSectionLayerFilters extends AbstractUiSection {
       .text((d: string) => l10n.t(`filters.range.${d}`));
 
     $container.selectAll('.range-filter-clear')
-      .classed('disabled', !filters.activeRangeIDs.length)
+      .classed('disabled', !filters.activeLevelIDs.length)
       .text(l10n.t('filters.range.show_all'));
 
     $container.selectAll('.level-filter-modes')
@@ -127,16 +127,16 @@ export class UiSectionLayerFilters extends AbstractUiSection {
     const filters = context.systems.filters!;
     const l10n = context.systems.l10n!;
 
-    const isActive = (d: RangeMode): boolean => (d === filters.rangeMode);
+    const isActive = (d: LevelMode): boolean => (d === filters.levelMode);
 
     let $items: D3Selection = $selection.selectAll('li')
-      .data(RANGE_MODES);
+      .data(LEVEL_MODES);
 
     // Enter
     const $$items: D3EnterSelection = $items.enter()
       .append('li')
       .call(new UiTooltip(context)
-        .title((d: RangeMode) => l10n.t(`filters.levels.${d}.tooltip`))
+        .title((d: LevelMode) => l10n.t(`filters.levels.${d}.tooltip`))
         .placement('top')
         .attach
       );
@@ -148,7 +148,7 @@ export class UiSectionLayerFilters extends AbstractUiSection {
       .append('input')
       .attr('type', 'radio')
       .attr('name', 'level_filter_mode')
-      .on('change', (e: Event, d: RangeMode) => { filters.rangeMode = d; });
+      .on('change', (e: Event, d: LevelMode) => { filters.levelMode = d; });
 
     $$label
       .append('span');
@@ -163,7 +163,7 @@ export class UiSectionLayerFilters extends AbstractUiSection {
 
     $items
       .select('label > span')
-      .text((d: RangeMode) => l10n.t(`filters.levels.${d}.title`));
+      .text((d: LevelMode) => l10n.t(`filters.levels.${d}.title`));
   }
 
 
@@ -176,10 +176,10 @@ export class UiSectionLayerFilters extends AbstractUiSection {
     const filters = context.systems.filters!;
     const l10n = context.systems.l10n!;
 
-    const nameOf = (rangeID: RangeID): string => l10n.t(`filters.levels.name.${rangeID}`);
+    const nameOf = (levelID: LevelID): string => l10n.t(`filters.levels.name.${levelID}`);
 
     let $rows: D3Selection = $selection.selectAll('.range-filter-row')
-      .data(filters.rangeIDs, (d: RangeID) => d);
+      .data(filters.levelIDs, (d: LevelID) => d);
 
     // Exit
     $rows.exit()
@@ -188,14 +188,14 @@ export class UiSectionLayerFilters extends AbstractUiSection {
     // Enter
     const $$rows: D3EnterSelection = $rows.enter()
       .append('div')
-      .attr('class', (d: RangeID) => `range-filter-row range-filter-row-${d}`);
+      .attr('class', (d: LevelID) => `range-filter-row range-filter-row-${d}`);
 
     $$rows
       .append('span')
       .attr('class', 'range-filter-name');
 
     $$rows.selectAll('.range-filter-end')
-      .data((d: RangeID) => RANGE_ENDS.map(end => ({ rangeID: d, end: end })))
+      .data((d: LevelID) => RANGE_ENDS.map(end => ({ levelID: d, end: end })))
       .enter()
       .append('input')
       .attr('type', 'number')
@@ -203,18 +203,18 @@ export class UiSectionLayerFilters extends AbstractUiSection {
       .attr('class', (d: any) => `range-filter-end range-filter-${d.end}`)
       .on('change', (e: Event, d: any) => {
         const value = (e.target as HTMLInputElement).value;
-        filters.setRange(d.rangeID, { [d.end]: value === '' ? null : +value });
+        filters.setLevelRange(d.levelID, { [d.end]: value === '' ? null : +value });
         this.renderInner();   // (in case that changed nothing, but the field says something else)
       });
 
     $$rows.selectAll('.range-filter-step')
-      .data((d: RangeID) => RANGE_STEPS.map(step => ({ rangeID: d, step: step })))
+      .data((d: LevelID) => LEVEL_STEPS.map(step => ({ levelID: d, step: step })))
       .enter()
       .append('button')
       .attr('class', (d: any) => `range-filter-step ${d.step > 0 ? 'up' : 'down'}`)
       .on('click', (e: PointerEvent, d: any) => {
         e.preventDefault();
-        filters.stepRange(d.rangeID, d.step);
+        filters.stepLevelRange(d.levelID, d.step);
       });
 
     // Update
@@ -225,11 +225,11 @@ export class UiSectionLayerFilters extends AbstractUiSection {
 
     $rows.selectAll('input.range-filter-end')
       .attr('placeholder', l10n.t('filters.range.any'))
-      .attr('aria-label', (d: any) => `${nameOf(d.rangeID)}: ${l10n.t(`filters.range.${d.end}`)}`)
-      .property('value', (d: any) => filters.getRange(d.rangeID)[d.end as keyof FilterRange] ?? '');
+      .attr('aria-label', (d: any) => `${nameOf(d.levelID)}: ${l10n.t(`filters.range.${d.end}`)}`)
+      .property('value', (d: any) => filters.getLevelRange(d.levelID)[d.end as keyof FilterRange] ?? '');
 
     $rows.selectAll('.range-filter-step')
-      .attr('aria-label', (d: any) => `${nameOf(d.rangeID)}: ${l10n.t(`filters.levels.${d.step > 0 ? 'up' : 'down'}`)}`)
+      .attr('aria-label', (d: any) => `${nameOf(d.levelID)}: ${l10n.t(`filters.levels.${d.step > 0 ? 'up' : 'down'}`)}`)
       .attr('title', (d: any) => l10n.t(`filters.levels.${d.step > 0 ? 'up' : 'down'}`));
   }
 }

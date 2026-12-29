@@ -626,7 +626,7 @@ the ground, also when the tag is missing. In the data for Boston, Seattle and Mi
 
 ### Decided
 
-- **One range for both, or one for each** (`rangeMode`, a setting). A choice at the top of the section, not a "lock" that
+- **One range for both, or one for each** (`levelMode`, a setting). A choice at the top of the section, not a "lock" that
   moves two ranges in step: with the numbers above, that would hide the wrong things.
   - *Together* (the default): a feature has one height (`OsmEntity.heightRanges()`): its `level`, else the floors it has
     if it's a building, else its `layer`. So level 1 hides the streets.

@@ -55,19 +55,19 @@ describe('UiSectionLayerFilters', () => {
     assert.deepEqual([value('.range-filter-min'), value('.range-filter-max')], ['1', '1']);
     click('.range-filter-step.down');
     click('.range-filter-step.down');
-    assert.deepEqual(filters.getRange('height'), { min: -1, max: -1 });
+    assert.deepEqual(filters.getLevelRange('height'), { min: -1, max: -1 });
   });
 
   it('typing in a field sets that end, emptying it opens it, and the link opens both', () => {
     type('.range-filter-max', '3');
-    assert.deepEqual(filters.getRange('height'), { min: null, max: 3 });
+    assert.deepEqual(filters.getLevelRange('height'), { min: null, max: 3 });
     type('.range-filter-min', '5');
     assert.deepEqual([value('.range-filter-min'), value('.range-filter-max')], ['5', '5']);
     type('.range-filter-max', '');
-    assert.deepEqual(filters.getRange('height'), { min: 5, max: null });
+    assert.deepEqual(filters.getLevelRange('height'), { min: 5, max: null });
 
     click('.range-filter-clear');
-    assert.deepEqual(filters.activeRangeIDs, []);
+    assert.deepEqual(filters.activeLevelIDs, []);
     assert.strictEqual(value('.range-filter-min'), '');
   });
 
@@ -79,6 +79,6 @@ describe('UiSectionLayerFilters', () => {
     assert.strictEqual(value('.range-filter-row-level .range-filter-min'), '0', 'what was set stays, for levels');
     assert.strictEqual(value('.range-filter-row-layer .range-filter-min'), '');
     click('.range-filter-row-layer .down');
-    assert.deepEqual(filters.getRange('layer'), { min: 0, max: 0 });
+    assert.deepEqual(filters.getLevelRange('layer'), { min: 0, max: 0 });
   });
 });
