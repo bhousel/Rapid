@@ -63,7 +63,7 @@ export interface AlmostJunctionOptions {
   /**
    * Whether an end only connects to a way of its own kind (default `false`): a way that's
    * walked on to ways that are walked on, and a road to roads, by the highway classes in
-   * `osm_rulesets.json5` (see `endJoinKind`). (Not "the same kind" as the presets have it, which
+   * `rapid_config.json5` (see `endJoinKind`). (Not "the same kind" as the presets have it, which
    * tells a sidewalk from a path: see `sameKind()` in `ConflationRule.formula`. A sidewalk connects to a path.)
    * With it, the end of a sidewalk isn't put on the driveway or the street that it stops short
    * of. That's a call for a mapper to make, so it's a warning by default, and it's left alone
@@ -87,8 +87,8 @@ const WELD_METERS = 0.75;
 export function validateAlmostJunction(context: Context, options: Partial<AlmostJunctionOptions> = {}): ValidatorFunction {
   const type = 'almost_junction' as ValidatorID;
   const editor = context.systems.editor!;
+  const formulas = context.systems.formulas!;
   const l10n = context.systems.l10n!;
-  const schema = context.systems.schema;
 
   const reachDist = options.reachDist ?? END_JOIN_METERS;
   const sameKind = options.sameKind ?? false;
@@ -99,7 +99,7 @@ export function validateAlmostJunction(context: Context, options: Partial<Almost
    */
   function isHighway(entity: OsmEntity): boolean {
     if (entity.type !== 'way') return false;
-    return !!schema!.getScope('osm').rulesets.get('connected_highway')?.match({ highway: entity.tags.highway });
+    return !!formulas.get('connected_highway')?.matches(entity.tags);
   }
 
   /**
@@ -136,7 +136,6 @@ export function validateAlmostJunction(context: Context, options: Partial<Almost
    */
   const validator = function checkAlmostJunction(entity: OsmEntity, graph: Graph): ValidatorResult {
     const result: ValidatorResult = { issues: [] };
-    if (!schema) return result;
     if (!isHighway(entity)) return result;
     if (entity.isDegenerate()) return result;
 
@@ -443,11 +442,10 @@ export function validateAlmostJunction(context: Context, options: Partial<Almost
 
       // How far the end may be from a way and still connect to it: not at all, for a way that it
       // may not connect to (see `mayJoinEnd`).
-      const rulesets = schema!.getScope('osm').rulesets;
       const reachOf = (wayID: EntityID): number => {
         const way2 = graph.hasEntity(wayID) as OsmWay | undefined;
         if (!way2 || way2.geometry(graph) !== 'line') return -1;   // not the edge of an area
-        return mayJoinEnd(way.tags, way2.tags, rulesets, sameKind) ? reachDist : -1;
+        return mayJoinEnd(way.tags, way2.tags, formulas, sameKind) ? reachDist : -1;
       };
 
       // An end may connect to its own way, where the way comes back around to it (a ring that was

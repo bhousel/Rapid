@@ -38,7 +38,7 @@ async function validateJSON(): Promise<void> {
   const toValidate: Array<[string, Schema]> = [
     ['./data/editor_layer_index.json', main],
     ['./data/formula_help.json5', { $ref: 'formula_help.schema.json' }],
-    ['./data/osm_rulesets.json5', main],
+    ['./data/rapid_config.json5', main],
     ['./data/rapid_datasets.json5', main],
     ['./data/rapid_imagery.json5', main],
     ['./data/rapid_schema.json5', main],

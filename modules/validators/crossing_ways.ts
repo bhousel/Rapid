@@ -55,6 +55,7 @@ export interface CrossingWaysOptions {
 export function validateCrossingWays(context: Context, options: Partial<CrossingWaysOptions> = {}): ValidatorFunction {
   const type = 'crossing_ways' as ValidatorID;
   const editor = context.systems.editor!;
+  const formulas = context.systems.formulas!;
   const l10n = context.systems.l10n!;
   const schema = context.systems.schema!;
 
@@ -199,25 +200,19 @@ export function validateCrossingWays(context: Context, options: Partial<Crossing
 
     const tags = entity.tags;
 
-    const rulesets = schema.getScope('osm').rulesets;
     const variables = schema.getScope('osm').variables;
     const lifecyclePrefixes = variables.get('lifecycle_prefixes')?.asSet();
 
-    const routeAero = rulesets.get('connected_aeroway');
-    if (routeAero?.match({ aeroway: tags.aeroway })) return 'aeroway';
+    if (formulas.get('connected_aeroway')?.matches(tags)) return 'aeroway';
     if (hasTag(tags.building) && !lifecyclePrefixes?.has(tags.building)) return 'building';
 
-    const routeHwy = rulesets.get('connected_highway');
-    if (hasTag(tags.highway) && routeHwy?.match({ highway: tags.highway })) return 'highway';
+    if (formulas.get('connected_highway')?.matches(tags)) return 'highway';
 
     // don't check railway or waterway areas
     if (geometry !== 'line') return null;
 
-    const railTrack = rulesets.get('connected_railway');
-    if (hasTag(tags.railway) && railTrack?.match({ railway: tags.railway })) return 'railway';
-
-    const flowWater = rulesets.get('connected_waterway');
-    if (hasTag(tags.waterway) && flowWater?.match({ waterway: tags.waterway })) return 'waterway';
+    if (formulas.get('connected_railway')?.matches(tags)) return 'railway';
+    if (formulas.get('connected_waterway')?.matches(tags)) return 'waterway';
 
     return null;
   }
@@ -289,16 +284,15 @@ export function validateCrossingWays(context: Context, options: Partial<Crossing
     const geometry2 = entity2.geometry(graph);
     const bothLines = geometry1 === 'line' && geometry2 === 'line';
 
-    const rulesets = schema.getScope('osm').rulesets;
-    const pathHighway = rulesets.get('path_highway');
-    const isPathHighway = (val: string | undefined): boolean => !!pathHighway?.match({ highway: val });
+    const pathHighway = formulas.get('path_highway');
+    const isPathHighway = (tags: OsmTags): boolean => !!pathHighway?.matches(tags);
 
     if (crossingType === 'aeroway-aeroway') {
       return {};  // allowed, no tag suggestion
 
     } else if (crossingType === 'aeroway-highway') {
       const isService = entity1.tags.highway === 'service' || entity2.tags.highway === 'service';
-      const isPath = isPathHighway(entity1.tags.highway) || isPathHighway(entity2.tags.highway);
+      const isPath = isPathHighway(entity1.tags) || isPathHighway(entity2.tags);
       // Only significant roads get the `aeroway=aircraft_crossing` tag
       return (isService || isPath) ? {} : { aeroway: 'aircraft_crossing' };
 
@@ -309,8 +303,8 @@ export function validateCrossingWays(context: Context, options: Partial<Crossing
       return null;  // not allowed
 
     } else if (crossingType === 'highway-highway') {
-      const entity1IsPath = isPathHighway(entity1.tags.highway);
-      const entity2IsPath = isPathHighway(entity2.tags.highway);
+      const entity1IsPath = isPathHighway(entity1.tags);
+      const entity2IsPath = isPathHighway(entity2.tags);
 
       // One feature is a path but not both
       if ((entity1IsPath || entity2IsPath) && entity1IsPath !== entity2IsPath) {
@@ -335,7 +329,7 @@ export function validateCrossingWays(context: Context, options: Partial<Crossing
       }
 
       const isTram = entity1.tags.railway === 'tram' || entity2.tags.railway === 'tram';
-      const isPath = isPathHighway(entity1.tags.highway) || isPathHighway(entity2.tags.highway);
+      const isPath = isPathHighway(entity1.tags) || isPathHighway(entity2.tags);
 
       if (isPath) {
         if (isTram) {

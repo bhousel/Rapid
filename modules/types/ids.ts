@@ -40,6 +40,8 @@ export type FileID = string;
 export type FieldID = string;
 /** Filter ID - identifier for a filter (e.g. 'points', 'traffic_roads') */
 export type FilterID = string;
+/** Formula ID - identifier for a formula about tags (e.g. 'surface_paved', 'connected_highway', 'filter_paths') */
+export type FormulaID = string;
 /** Geometry types supported by Rapid */
 export type GeometryType = 'point' | 'vertex' | 'line' | 'area' | 'relation';
 /** Graph ID - identifier for a Graph instance (e.g. 'g-123') */
@@ -76,8 +78,6 @@ export type PhotoType = string;
 export type PresetID = string;
 /** Request ID - identifier for network request (e.g. 'keepright-tile-8647,8192,14') */
 export type RequestID = string;
-/** Ruleset ID - identifier for a tagging ruleset (e.g. 'surface_paved', 'connected_highway') */
-export type RulesetID = string;
 /** Scope ID - identifier for a style/schema scope (e.g. 'osm') */
 export type ScopeID = string;
 /** Script Code - ISO 15924 script code (e.g. 'Latn', 'Cyrl', 'Hans') */
@@ -130,6 +130,7 @@ declare global {
   type FileID = string;
   type FieldID = string;
   type FilterID = string;
+  type FormulaID = string;
   type GeometryType = 'point' | 'vertex' | 'line' | 'area' | 'relation';
   type GraphID = string;
   type GroupID = string;
@@ -148,7 +149,6 @@ declare global {
   type PhotoType = string;
   type PresetID = string;
   type RequestID = string;
-  type RulesetID = string;
   type ScopeID = string;
   type ScriptCode = string;
   type SequenceID = string;

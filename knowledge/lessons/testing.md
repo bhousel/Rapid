@@ -28,7 +28,7 @@ Unit, DOM and e2e tests, and checking things live in a browser.
 - **Check that new code is covered by breaking it.** In a scratch worktree, break each new piece and run the tests; two of ten pieces weren't covered until tests were added. And compare caches and searches with a brute-force scan on real data in the debug Chrome: that's how duplicate RBush items were found.
 - **`_isWater` vs `_isPoint`** — When testing filterScene water counts, use way entities. Point nodes with waterway tags match `_isPoint` first.
 - **Validator tests: create after schema init** — Validators hoist schema prerequisites at construction time. Create the validator inside `beforeAll` after `schema.merge()`.
-- **Inline schema init pattern for tests** — Import `osm_rulesets.json5` directly (Bun native JSON5 import), create real `SchemaSystem`, init + merge in `beforeAll`. Single source of truth.
+- **Inline schema init pattern for tests** — Import `rapid_config.json5` directly (Bun native JSON5 import), create real `SchemaSystem` and `FormulaSystem`, init + merge in `beforeAll`. Single source of truth.
 - **A removed dependency can silently break unrelated tests via a global side effect.** `EditSystem`'s
   unit tests only passed because constructing `utilSessionMutex` polyfilled a global `document`; once
   it was retired, every `select(document).interrupt(...)` threw. Guarding DOM access was the right fix

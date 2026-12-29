@@ -1,11 +1,12 @@
 import { beforeAll, describe, it } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 describe('osmIntersection', () => {
   const context = new Rapid.MockContext();
+  context.systems.formulas = new Rapid.FormulaSystem(context);
   context.systems.schema = new Rapid.SchemaSystem(context);
   const maxDist = Infinity;
 
@@ -13,7 +14,7 @@ describe('osmIntersection', () => {
     const schema = context.systems.schema;
     schema.requestedAssetIDs = '';
     return schema.initAsync()
-      .then(() => schema.merge(osmRulesets));
+      .then(() => schema.merge(rapidConfig));
   });
 
   describe('highways', () => {

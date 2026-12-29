@@ -18,7 +18,7 @@ describe('SchemaSystem', () => {
   // Setup mock asset data that SchemaSystem attempts to load at init time.
   const assets = context.systems.assets;
   assets._loaded.id_tagging_schema = { assetID: 'id_tagging_schema' };
-  assets._loaded.osm_rulesets = { assetID: 'osm_rulesets' };
+  assets._loaded.rapid_config = { assetID: 'rapid_config' };
   assets._loaded.rapid_schema = { assetID: 'rapid_schema' };
   assets._loaded.custom_schema = { assetID: 'custom_schema' };
 
@@ -151,7 +151,7 @@ describe('SchemaSystem', () => {
       });
 
       it('defaultAssetIDs', () => {
-        assert.deepEqual(_schema.defaultAssetIDs, new Set(['id_tagging_schema', 'osm_rulesets', 'rapid_schema']));
+        assert.deepEqual(_schema.defaultAssetIDs, new Set(['id_tagging_schema', 'rapid_config', 'rapid_schema']));
       });
 
       it('loadedAssetIDs', () => {
@@ -523,138 +523,34 @@ describe('SchemaSystem', () => {
       });
 
 
-      describe('merge add rulesets', () => {
-        beforeAll(() => {
-          spySchemaChange.mockClear();
-          _schema.merge(sample.addRulesetData);
-        });
-
-        it('emits schemachange after merging', () => {
-          assert.lengthOf(spySchemaChange.mock.calls, 1);
-        });
-
-        it('adds assetID and assetVersion to loadedAssetIDs Map', () => {
-          const version = _schema.loadedAssetIDs.get('add-ruleset-data');
-          assert.strictEqual(version, '2026-03-01');
-        });
-
-        it('adds a paved ruleset', () => {
-          const scope = _schema.getScope('osm');
-          const paved = scope.rulesets.get('surface_paved');
-          assert.instanceOf(paved, Rapid.Ruleset);
-          assert.strictEqual(paved.id, 'surface_paved');
-        });
-
-        it('paved ruleset has correct rules count', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.lengthOf(paved.include, 2);   // 'in' rule + exact match rule
-        });
-
-        it('paved ruleset matches surface=asphalt', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.isTrue(paved.match({ surface: 'asphalt' }));
-        });
-
-        it('paved ruleset matches tracktype=grade1', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.isTrue(paved.match({ tracktype: 'grade1' }));
-        });
-
-        it('paved ruleset does not match surface=gravel', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.isFalse(paved.match({ surface: 'gravel' }));
-        });
-
-        it('oneway_forward ruleset matches highway=motorway', () => {
-          const forward = _schema.getScope('osm').rulesets.get('oneway_forward');
-          assert.isTrue(forward.match({ highway: 'motorway' }));
-        });
-
-        it('connected_highway ruleset matches highway=trunk', () => {
-          const routable = _schema.getScope('osm').rulesets.get('connected_highway');
-          assert.isTrue(routable.match({ highway: 'trunk' }));
-        });
-
-        it('connected_highway ruleset does not match highway=raceway', () => {
-          const routable = _schema.getScope('osm').rulesets.get('connected_highway');
-          assert.isFalse(routable.match({ highway: 'raceway' }));
-        });
-
-        it('sets assetID on ruleset props', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.strictEqual(paved.props.assetID, 'add-ruleset-data');
-        });
-
-        it('sets scopeID on ruleset props', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.strictEqual(paved.props.scopeID, 'osm');
-        });
-      });
-
-
-      describe('merge update rulesets', () => {
-        beforeAll(() => {
-          spySchemaChange.mockClear();
-          _schema.merge(sample.updateRulesetData);
-        });
-
-        it('replaces the paved ruleset', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.instanceOf(paved, Rapid.Ruleset);
-          assert.strictEqual(paved.props.assetID, 'update-ruleset-data');
-        });
-
-        it('updated paved ruleset matches surface=chipseal', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.isTrue(paved.match({ surface: 'chipseal' }));
-        });
-
-        it('does not affect other rulesets', () => {
-          const forward = _schema.getScope('osm').rulesets.get('oneway_forward');
-          assert.instanceOf(forward, Rapid.Ruleset);
-          assert.strictEqual(forward.props.assetID, 'add-ruleset-data');  // still the original
-        });
-      });
-
-
-      describe('merge delete rulesets', () => {
-        beforeAll(() => {
-          spySchemaChange.mockClear();
-          _schema.merge(sample.deleteRulesetData);
-        });
-
-        it('deletes an exact rulesetID', () => {
-          assert.isUndefined(_schema.getScope('osm').rulesets.get('connected_highway'));
-        });
-
-        it(`deletes wildcard rulesetIDs containing '*'`, () => {
-          assert.isUndefined(_schema.getScope('osm').rulesets.get('oneway_forward'));
-        });
-
-        it('does not delete non-matching rulesets', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.instanceOf(paved, Rapid.Ruleset);
-        });
-      });
-
-
-      describe('merge filters', () => {
-        const filters = () => Object.fromEntries(_schema.getScope('osm').filters);
+      describe('merge formulas', () => {
+        const formulas = () => Object.fromEntries(_schema.getScope('osm').formulas);
         let count = 0;
-        const merge = (props) => _schema.merge({ assetID: `filter-data-${++count}`, scopes: [{ scope: 'osm', filters: props }] });
+        const merge = (props) => _schema.merge({ assetID: `formula-data-${++count}`, scopes: [{ scope: 'osm', formulas: props }] });
 
-        it('adds, replaces and deletes filters', () => {
-          merge({ water: { formula: 'a' }, rail: { formula: 'b' }, road_major: { formula: 'c' }, road_minor: { formula: 'd' } });
-          assert.deepEqual(filters(), { water: { formula: 'a' }, rail: { formula: 'b' }, road_major: { formula: 'c' }, road_minor: { formula: 'd' } });
+        it('adds, replaces and deletes formulas', () => {
+          spySchemaChange.mockClear();
+          merge({ filter_water: 'a', surface_paved: 'b', oneway_forward: 'c', oneway_backward: 'd' });
+          assert.deepEqual(formulas(), { filter_water: 'a', surface_paved: 'b', oneway_forward: 'c', oneway_backward: 'd' });
+          assert.lengthOf(spySchemaChange.mock.calls, 1);
 
-          merge({ water: { formula: 'e' }, rail: null, 'road_*': null });
-          assert.deepEqual(filters(), { water: { formula: 'e' } });
+          merge({ filter_water: 'e', surface_paved: null, 'oneway_*': null });
+          assert.deepEqual(formulas(), { filter_water: 'e' });
 
-          merge({ water: { formula: ['e', '&& f'] } });
-          assert.deepEqual(filters(), { water: { formula: 'e\n&& f' } }, 'a long one is a list of its lines');
+          merge({ filter_water: ['e', '&& f'] });
+          assert.deepEqual(formulas(), { filter_water: 'e\n&& f' }, 'a long one is a list of its lines');
 
-          merge({ water: null });
-          assert.deepEqual(filters(), {});
+          merge({ filter_water: null });
+          assert.deepEqual(formulas(), {});
+        });
+
+        it('says that what counts as an area changed, for the formulas about that', () => {
+          const before = _schema.areaGeneration;
+          merge({ surface_paved: 'tags.surface == "asphalt"' });
+          assert.strictEqual(_schema.areaGeneration, before);
+          merge({ areakeys_force_true: 'tags.highway == "elevator"' });
+          assert.strictEqual(_schema.areaGeneration, before + 1);
+          merge({ surface_paved: null, areakeys_force_true: null });
         });
       });
     });   // merge
@@ -1765,16 +1661,6 @@ describe('SchemaSystem', () => {
           scope: 'osm',
           variables: {
             lifecycle_prefixes: ['abandoned', 'construction', 'disused', 'was']
-          },
-          rulesets: {
-            lifecycle: {
-              include: [
-                { keyOp: '~', key: '^abandoned:' },
-                { keyOp: '~', key: '^construction:' },
-                { keyOp: '~', key: '^disused:' },
-                { keyOp: '~', key: '^was:' }
-              ]
-            }
           }
         }]
       });

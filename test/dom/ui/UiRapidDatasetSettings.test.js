@@ -1,5 +1,5 @@
 import { matchRulesFor } from '../../../modules/core/ConflationSystem.ts';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 describe('UiRapidDatasetSettings', () => {
   const context = new Rapid.MockContext();
@@ -135,7 +135,7 @@ describe('UiRapidDatasetSettings', () => {
       it('adds a row, adds rules that are ready to use, and removes a row or all of them from its table', () => {
         // The rules that are ready to use read the schema's variables
         const schema = context.systems.schema = new Rapid.SchemaSystem(context);
-        schema.merge(osmRulesets);
+        schema.merge(rapidConfig);
 
         const ds = dataset();
         ds.conflation.rules = [];

@@ -17,7 +17,7 @@ presets, imagery definitions, translations, and validation rules.
 - **`intro_rapid_graph.json`** - Rapid-specific tutorial data (suggested features for the walkthrough)
 - **`languages.json`** - Language metadata (generated from CLDR by `bun run build:data`)
 - **`locales.json`** - Supported locales and RTL configurations (generated from Transifex by `bun run translations`)
-- **`osm_rulesets.json5`** - Tag classification rulesets and variables for OSM data
+- **`rapid_config.json5`** - Variables, and formulas (CEL) that classify OSM tags and say what each map filter matches
   (e.g. surface types, highway classifications, lifecycle prefixes)
 - **`phone_formats.json`** - International phone number formats
 - **`qa_data.json5`** - Quality assurance data (error types, icons, localization mappings) for KeepRight and Osmose
@@ -58,7 +58,7 @@ Rapid treats them all equally, but note that classic JSON will load slightly qui
 
 ### JSON Schemas
 
-Rapid's imagery, schema, rulesets, styling, and dataset data files may be validated against
+Rapid's imagery, schema, formulas, styling, and dataset data files may be validated against
 [JSON Schema](http://json-schema.org/draft-07/schema#) definitions located
 in the `data/schema/` directory.  The schemas are organized into a "main"
 datafile schema and component schemas for each domain type:
@@ -70,9 +70,9 @@ datafile schema and component schemas for each domain type:
 | `imagery.schema.json` | Imagery source definitions |
 | `style.schema.json` | Style declarations (`fill`, `casing`, `stroke`, `marker`, `icon`, `label`, etc.) |
 | `selector.schema.json` | Selector rules mapping tag patterns to styles |
-| `matcher.schema.json` | Tag matching rules used by selectors and rulesets |
+| `matcher.schema.json` | Tag matching rules used by selectors |
 | `variable.schema.json` | Variable values (string, number, or arrays thereof) |
-| `ruleset.schema.json` | Include/exclude tag rulesets |
+| `formula.schema.json` | Formulas (CEL) about a feature's tags |
 | `field.schema.json` | Editor field definitions (compatible with id-tagging-schema) |
 | `preset.schema.json` | Preset (feature type) definitions |
 | `category.schema.json` | Preset category groupings |
@@ -84,7 +84,7 @@ The schemas use `$ref` to reference each other — for example, `main.schema.jso
 `imagery.schema.json` for each imagery entry, and `selector.schema.json` references
 `matcher.schema.json` for tag match rules.
 
-To validate the data files (`editor_layer_index.json`, `osm_rulesets.json5`, `rapid_datasets.json5`,
+To validate the data files (`editor_layer_index.json`, `rapid_config.json5`, `rapid_datasets.json5`,
 `rapid_imagery.json5`, `rapid_schema.json5`, and `rapid_style.json5`):
 ```bash
 bun run check:json

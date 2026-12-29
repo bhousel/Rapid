@@ -1,10 +1,9 @@
 # Current Work
 
 ## Formulas in more places (branch `cel_expansion`)
-Design: [`design/formula-system.md`](../design/formula-system.md), agreed Dec 29. Steps 1 and 2 are built: a `FormulaSystem` that owns what
-formulas can read, and `vars` instead of `lists`. Then rulesets, filters and style selectors as formulas, so that `Ruleset` and
-`PropMatcher` can go. Files with `rulesets` or `match` won't be read any more, and
-`osm_rulesets.json5` becomes `rapid_config.json5`. Next: step 3.
+Design: [`design/formula-system.md`](../design/formula-system.md), agreed Dec 29. Steps 1 to 3 are built: a `FormulaSystem` that owns what
+formulas can read, `vars` instead of `lists`, and `formulas` instead of `rulesets` and `filters`, in `rapid_config.json5` (it was `osm_rulesets.json5`).
+Next: step 4, formulas in style selectors, so that `PropMatcher` can go. Files with `rulesets` aren't read any more, and then neither are those with `match`.
 
 ## Panoramax
 Merged (PR #20, `design/panoramax.md`). To adjust once the ticket in Azure DevOps can be read.

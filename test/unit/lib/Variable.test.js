@@ -54,11 +54,11 @@ describe('Variable', () => {
     it('stores assetID and scopeID', () => {
       const v = new Rapid.Variable(context, {
         id: 'test',
-        assetID: 'osm_rulesets',
+        assetID: 'rapid_config',
         scopeID: 'osm',
         value: 'hello'
       });
-      assert.strictEqual(v.props.assetID, 'osm_rulesets');
+      assert.strictEqual(v.props.assetID, 'rapid_config');
       assert.strictEqual(v.props.scopeID, 'osm');
     });
 

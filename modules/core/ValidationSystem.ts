@@ -114,7 +114,7 @@ export class ValidationSystem extends AbstractSystem {
   public constructor(context: Context) {
     super(context);
     this.id = 'validator';
-    this.requiredDependencies = new Set<SystemID>(['editor', 'l10n', 'scheduler', 'schema', 'spatial']);
+    this.requiredDependencies = new Set<SystemID>(['editor', 'formulas', 'l10n', 'scheduler', 'schema', 'spatial']);
     this.optionalDependencies = new Set<SystemID>(['map', 'settings', 'ui', 'urlhash']);
 
     this._validators = new Map<ValidatorID, ValidatorFunction>();

@@ -441,13 +441,13 @@ Both are on by default: accepting a line shouldn't leave a warning that a join c
   and what's at an end (`END_AT_METERS`). The validator goes by them with `sameKind`:
   - *An end joins a line of its own kind, within 3 m* (`endJoinKind`, `END_JOIN_METERS`, and
     `sameKind` in the validator). A line that's walked on joins lines that are walked on (`highway`
-    in `var(path_highway_values)`: a sidewalk joins a path, a cycleway, steps), and a road joins
-    roads (`var(major_highway_values, minor_highway_values)`). **Not the other kind:** a sidewalk's end
+    in `vars.path_highway_values`: a sidewalk joins a path, a cycleway, steps), and a road joins
+    roads (`vars.major_highway_values` and `vars.minor_highway_values`). **Not the other kind:** a sidewalk's end
     doesn't join a road. Around Albany, most sidewalk ends near a road are beside a driveway or along
     a street, not at one (the table in `dataset-flow.md`).
   - *A line that's in neither* (a stream, a power line, a line with no data mapping yet) joins
     nothing: when Rapid doesn't know, it leaves the line alone.
-  - *The kinds are `osm_rulesets.json5`'s*: `path_highway` is a path, and the rest of
+  - *The kinds are `rapid_config.json5`'s formulas*: `path_highway` is a path, and the rest of
     `connected_highway` a road. **Without a schema there are no kinds**, and no end joins anything.
   - *Only on the same level*: a bridge only joins a bridge, a tunnel only a tunnel, and the two have
     the same `layer` and `level` (`mayJoinEnd`).

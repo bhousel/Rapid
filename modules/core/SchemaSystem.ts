@@ -1,5 +1,5 @@
 import { AbstractSystem } from './AbstractSystem.ts';
-import { Category, Field, Preset, Ruleset, Variable } from '../lib/index.ts';
+import { Category, Field, Preset, Variable } from '../lib/index.ts';
 import MiniSearch from 'minisearch';
 import { utilArrayUniq } from '../util/array.ts';
 import { utilCDNPath, utilDependencyVersion } from '../util/dependencies.ts';
@@ -14,7 +14,6 @@ import type { Graph } from '../lib/Graph.ts';
 import type { OneOrMore } from '../util/iterable.ts';
 import type { OsmEntity, OsmNode, OsmTags, TagKeyValueLookup } from '../data/types.ts';
 import type { PresetProps } from '../lib/Preset.ts';
-import type { RulesetProps } from '../lib/Ruleset.ts';
 import type { VariableProps, VariableValue } from '../lib/Variable.ts';
 import type { Vec2 } from '../geo/types.ts';
 
@@ -70,17 +69,6 @@ export interface SchemaInput {
   featureCollection?: GeoJSON.FeatureCollection;
 }
 
-/** What a map filter matches (see `FilterSystem`) */
-export interface SchemaFilter {
-  /** A formula in CEL about a feature's `tags` and `geometry` (see `FilterFormula`) */
-  formula: string;
-}
-
-/** Input format for what a map filter matches: a long formula can be an array of its lines */
-export interface SchemaInputFilter {
-  formula: string | string[];
-}
-
 /**
  * Input format for a single scope of schema data.
  */
@@ -95,10 +83,8 @@ export interface SchemaInputScope {
   presets?: Record<PresetID, Partial<PresetProps> | null>;
   /** Object mapping CategoryID to Category props (or null to delete) */
   categories?: Record<CategoryID, Partial<CategoryProps> | null>;
-  /** Object mapping RulesetID to Ruleset props (or null to delete) */
-  rulesets?: Record<RulesetID, Partial<RulesetProps> | null>;
-  /** Object mapping FilterID to what the filter matches (or null to delete) */
-  filters?: Record<FilterID, SchemaInputFilter | null>;
+  /** Object mapping FormulaID to a formula in CEL, where a long one can be an array of its lines (or null to delete) */
+  formulas?: Record<FormulaID, string | string[] | null>;
   /** Object mapping geometry type to array of default PresetIDs/CategoryIDs */
   defaults?: Record<GeometryType, string[]>;
   /** Array of deprecation rule objects, each represented as `{ old: { … }, replace: { … } }` */
@@ -119,10 +105,8 @@ export interface SchemaScope {
   presets: Map<PresetID, Preset>;
   /** Map of CategoryID to instantiated Categories */
   categories: Map<CategoryID, Category>;
-  /** Map of RulesetIDs to instantiated Rulesets */
-  rulesets: Map<RulesetID, Ruleset>;
-  /** Map of FilterIDs to what each filter matches */
-  filters: Map<FilterID, SchemaFilter>;
+  /** Map of FormulaIDs to the text of each formula (`FormulaSystem` parses them, see `FormulaSystem.get`) */
+  formulas: Map<FormulaID, string>;
 
   /** Default Presets/Categories offered per geometry type when adding a new feature */
   defaults: Map<GeometryType, Set<PresetID | CategoryID>>;
@@ -173,7 +157,7 @@ export interface DeprecationRule {
 
 /**
  * `SchemaSystem` maintains data and indexes of all the Categories, Presets, Fields,
- * Rulesets, and Variables that define how map features are identified and classified.
+ * Variables, and formulas that define how map features are identified and classified.
  * (This used to be called 'presets' or 'PresetSystem')
  *
  * This system is used to identify features in OpenStreetMap based on their tagging,
@@ -183,22 +167,21 @@ export interface DeprecationRule {
  * - A `Field` represents a user interface component for displaying/editing a tag or tags.
  * - A `Preset` represents a set of tags that identify a feature type. A Preset can reference multiple Fields.
  * - A `Category` is a collection of Presets (e.g. "Major Roads", "Buildings", etc).
- * - A `Ruleset` is a named collection of `PropMatcher` rules with include/exclude semantics,
- *   used for tag classification (e.g. "is this surface paved?", "is this a major road?").
- * - A `Variable` is a named value list that can be referenced from Rulesets via `var()` syntax,
+ * - A `Variable` is a named value that formulas can read,
  *   allowing shared data (e.g. lifecycle prefixes, highway values) to be defined once.
- * - A filter is the formula of one of the map filters (see `FilterSystem`), which can read the Variables too.
+ * - A formula is a yes or no question about a feature's tags, in CEL, used for tag classification
+ *   (e.g. "is this surface paved?", "is this a major road?") and by the map filters (see `FilterSystem`).
+ *   The text is kept here. `FormulaSystem` parses it and answers.
  *
  * **Scoped Architecture:**
  * Data is organized into scopes (e.g. 'osm', '*'). Each scope has its own Fields, Presets,
- * Categories, Rulesets, Variables, and filters. The '*' common scope holds fallback presets that are
- * always available. Data is loaded via `merge()`, which accepts scoped input and processes
- * Variables before Rulesets (since rulesets may contain `var()` references).
+ * Categories, Variables, and formulas. The '*' common scope holds fallback presets that are
+ * always available. Data is loaded via `merge()`, which accepts scoped input.
  *
  * **Default assets loaded at init time:**
  * 1. `id_tagging_schema` — Presets, Fields, Categories, Defaults, Deprecated, and Discarded
  *    from the [id-tagging-schema](https://github.com/openstreetmap/id-tagging-schema) project
- * 2. `osm_rulesets` — Tag classification rulesets, variables, and the map filters (from `data/osm_rulesets.json5`)
+ * 2. `rapid_config` — Variables, and formulas for tag classification and the map filters (from `data/rapid_config.json5`)
  * 3. `rapid_schema` — Rapid's customizations merged after (from `data/rapid_schema.json5`)
  *
  * Custom schema data can be merged in to supplement or override the defaults.
@@ -245,7 +228,7 @@ export class SchemaSystem extends AbstractSystem {
   protected _generation: number;
   /** Bumped when what counts as an area changes, see `areaGeneration` */
   protected _areaGeneration: number;
-  /** What decided `areaGeneration` last: the area keys, rulesets and variables, as JSON */
+  /** What decided `areaGeneration` last: the area keys, formulas and variables, as JSON */
   protected _areaSignature: string;
   /** How many schema loads are in progress (what counts as an area isn't settled until they finish) */
   protected _loadingCount: number;
@@ -280,7 +263,7 @@ export class SchemaSystem extends AbstractSystem {
     // The default schema assets.
     // 'id_tagging_schema' is a "bundle" that combines multiple id_tagging_schema files.
     // 'rapid_schema' is Rapid's customizations to merge in after.
-    this._defaultAssetIDs = new Set<AssetID>(['id_tagging_schema', 'osm_rulesets', 'rapid_schema']);
+    this._defaultAssetIDs = new Set<AssetID>(['id_tagging_schema', 'rapid_config', 'rapid_schema']);
     this._loadedAssetIDs = new Map<AssetID, string>();
     this._requestedAssetIDs = null;
     this._recentIDs = null;
@@ -535,7 +518,7 @@ gfx?.scene?.reset();  // throw it all away
 
   /**
    * A number that changes when what counts as an area may have changed: the area keys, the area
-   * rulesets, or the variables they read. It changes only once the schema is settled, not while a
+   * formulas, or the variables they read. It changes only once the schema is settled, not while a
    * load is in progress (that would turn every area into a line and back), and once more after each
    * load, since shapes built during it had no area keys. `EditSystem` rebuilds the shapes of the
    * ways that flipped between line and area when it changes.
@@ -752,7 +735,7 @@ gfx?.scene?.reset();  // throw it all away
         }
       }
 
-      // Merge Variables (before Rulesets, since rulesets may reference variables)
+      // Merge Variables (before Formulas, because formulas may reference variables)
       if (inputScope.variables) {
         for (const [variableID, value] of Object.entries(inputScope.variables)) {
           if (value !== null && value !== undefined) {   // add or replace
@@ -766,27 +749,13 @@ gfx?.scene?.reset();  // throw it all away
         }
       }
 
-      // Merge Rulesets
-      if (inputScope.rulesets) {
-        for (const [rulesetID, props] of Object.entries(inputScope.rulesets)) {
-          if (props) {   // add or replace
-            const setProps = { ...props, id: rulesetID, assetID, assetVersion, scopeID } as Partial<RulesetProps>;
-            const ruleset = new Ruleset(context, setProps);
-            scope.rulesets.set(rulesetID, ruleset);
-
+      // Merge Formulas
+      if (inputScope.formulas) {
+        for (const [formulaID, text] of Object.entries(inputScope.formulas)) {
+          if (text !== null && text !== undefined) {   // add or replace
+            scope.formulas.set(formulaID, [text].flat().join('\n'));
           } else {   // remove
-            utilWildcardDelete(scope.rulesets, rulesetID);
-          }
-        }
-      }
-
-      // Merge Filters
-      if (inputScope.filters) {
-        for (const [filterID, props] of Object.entries(inputScope.filters)) {
-          if (props) {   // add or replace
-            scope.filters.set(filterID, { formula: [props.formula].flat().join('\n') });
-          } else {   // remove
-            utilWildcardDelete(scope.filters, filterID);
+            utilWildcardDelete(scope.formulas, formulaID);
           }
         }
       }
@@ -833,8 +802,7 @@ gfx?.scene?.reset();  // throw it all away
         fields: new Map<FieldID, Field>(),
         presets: new Map<PresetID, Preset>(),
         categories: new Map<CategoryID, Category>(),
-        rulesets: new Map<RulesetID, Ruleset>(),
-        filters: new Map<FilterID, SchemaFilter>(),
+        formulas: new Map<FormulaID, string>(),
         defaults: new Map<GeometryType, Set<PresetID | CategoryID>>(),
         universal: new Map<FieldID, Field>(),
 
@@ -1398,9 +1366,9 @@ gfx?.scene?.reset();  // throw it all away
       }
     });
 
-    // 'osm_rulesets' = tag classification rulesets for OSM data
-    assets.registerAsset('osm_rulesets', {
-      preferred: 'data/osm_rulesets.min.json5'
+    // 'rapid_config' = variables and formulas about OSM tags
+    assets.registerAsset('rapid_config', {
+      preferred: 'data/rapid_config.min.json5'
     });
 
     // 'rapid_schema' = customizations to merge in after the id-tagging-schema
@@ -1639,12 +1607,6 @@ gfx?.scene?.reset();  // throw it all away
     for (const [scopeID, scope] of this._scopes) {
       scope.areaKeys = this.areaKeys(scopeID);
 
-      // Resolve var() references in rulesets against scope variables
-      for (const ruleset of scope.rulesets.values()) {
-        ruleset.reset();
-        ruleset.resolveVariables(scope.variables);
-      }
-
       // Precompute deprecated values by key for this scope
       const dvbk: Record<string, string[]> = {};
       for (const d of scope.deprecated) {
@@ -1681,8 +1643,8 @@ gfx?.scene?.reset();  // throw it all away
     const scope = this._scopes.get('osm');
     const signature = JSON.stringify([
       scope?.areaKeys ?? {},
-      scope?.rulesets.get('areakeys_force_true')?.props ?? null,
-      scope?.rulesets.get('areakeys_force_false')?.props ?? null,
+      scope?.formulas.get('areakeys_force_true') ?? null,
+      scope?.formulas.get('areakeys_force_false') ?? null,
       [...(scope?.variables.values() ?? [])].map(variable => variable.props)
     ]);
 

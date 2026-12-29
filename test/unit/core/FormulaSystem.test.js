@@ -1,11 +1,11 @@
-import { beforeEach, describe, it } from 'bun:test';
+import { beforeEach, describe, it, spyOn } from 'bun:test';
 import { assert } from 'chai';
 import { readFileSync } from 'node:fs';
 import JSON5 from 'json5';
 import * as Rapid from '../../../modules/headless.js';
 
 
-const osmRulesets = JSON5.parse(readFileSync(new URL('../../../data/osm_rulesets.json5', import.meta.url), 'utf8'));
+const rapidConfig = JSON5.parse(readFileSync(new URL('../../../data/rapid_config.json5', import.meta.url), 'utf8'));
 
 
 describe('FormulaSystem', () => {
@@ -40,7 +40,7 @@ describe('FormulaSystem', () => {
       const alone = ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
       await alone.initAsync();
       assert.deepEqual(alone.vars, {});
-      assert.isTrue(new Rapid.Expression('tags.a == "b"', alone.environment('filter')).evaluate({ tags: { a: 'b' } }));
+      assert.isTrue(new Rapid.Expression('tags.a == "b"', alone.environment('tags')).evaluate({ tags: { a: 'b' } }));
       assert.isFalse(alone.isPastFuture({ highway: 'construction' }));
       assert.deepEqual(alone.workerData(['t']), { vars: {}, tables: {} });
     });
@@ -53,7 +53,7 @@ describe('FormulaSystem', () => {
         clean:     ['source.a'],
         transform: ['source.a'],
         match:     ['source.a', 'tags.a', 'candidate.a'],
-        filter:    ['tags.a', 'geometry']
+        tags:      ['tags.a', 'geometry']
       };
       const all = new Set(Object.values(READS).flat());
       for (const [kind, reads] of Object.entries(READS)) {
@@ -68,7 +68,7 @@ describe('FormulaSystem', () => {
       }
     });
 
-    it('has the lookup tables as they are now, except for filters', () => {
+    it('has the lookup tables as they are now, except for the kind `tags`', () => {
       const before = formulas.environment('clean');
       const rows = new Map([['1', { highway: 'path' }]]);
       context.systems.rapid = { tableRows: new Map([['types', rows]]) };
@@ -77,20 +77,20 @@ describe('FormulaSystem', () => {
       for (const kind of ['clean', 'transform', 'match']) {
         assert.deepEqual(evaluate(kind, 'lookup(tables.types, source.t)', { source: { t: '1' } }), { highway: 'path' }, kind);
       }
-      assert.strictEqual(formulas.environment('filter').tables().size, 0);
+      assert.strictEqual(formulas.environment('tags').tables().size, 0);
     });
 
     it('is the same object until a variable changes', () => {
       merge({ variables: { path_highway_values: ['path'] } });
-      const before = formulas.environment('filter');
-      assert.strictEqual(formulas.environment('filter'), before);
+      const before = formulas.environment('tags');
+      assert.strictEqual(formulas.environment('tags'), before);
 
       merge({ presets: { 'highway/path': { name: 'Path', geometry: ['line'], tags: { highway: 'path' } } } });
-      assert.strictEqual(formulas.environment('filter'), before, 'a preset doesn\'t matter');
+      assert.strictEqual(formulas.environment('tags'), before, 'a preset doesn\'t matter');
 
       merge({ variables: { path_highway_values: ['path', 'footway'] } });
-      assert.notStrictEqual(formulas.environment('filter'), before);
-      assert.isTrue(evaluate('filter', 'tags.highway in vars.path_highway_values', { tags: { highway: 'footway' } }));
+      assert.notStrictEqual(formulas.environment('tags'), before);
+      assert.isTrue(evaluate('tags', 'tags.highway in vars.path_highway_values', { tags: { highway: 'footway' } }));
     });
   });
 
@@ -139,7 +139,7 @@ describe('FormulaSystem', () => {
       styles.merge({ assetID: 'a', ...variables({ a: 'style' }, { a: 'style *', b: 'style *' }) });
       assert.deepEqual(formulas.vars, { a: 'style', b: 'style *', c: 'schema', d: 'schema *' });
       assert.strictEqual(formulas.variables.get('a').value, 'style');
-      assert.isTrue(evaluate('filter', 'tags.x == vars.a', { tags: { x: 'style' } }));
+      assert.isTrue(evaluate('tags', 'tags.x == vars.a', { tags: { x: 'style' } }));
     });
   });
 
@@ -157,8 +157,72 @@ describe('FormulaSystem', () => {
   });
 
 
+  describe('get', () => {
+    it('gives the schema\'s formulas by name, the same object until one changes', () => {
+      merge({ variables: { path_highway_values: ['path'] }, formulas: { my_path: 'tags.highway in vars.path_highway_values' } });
+      const path = formulas.get('my_path');
+      assert.instanceOf(path, Rapid.TagFormula);
+      assert.isTrue(path.matches({ highway: 'path' }));
+      assert.isFalse(path.matches({ highway: 'footway' }));
+      assert.isUndefined(formulas.get('nope'));
+
+      merge({ presets: { 'highway/path': { name: 'Path', geometry: ['line'], tags: { highway: 'path' } } } });
+      assert.strictEqual(formulas.get('my_path'), path, 'a preset doesn\'t matter');
+
+      merge({ variables: { path_highway_values: ['footway'] } });
+      assert.isTrue(formulas.get('my_path').matches({ highway: 'footway' }), 'the variable changed');
+
+      merge({ formulas: { my_path: 'tags.highway == "steps"' } });
+      assert.isTrue(formulas.get('my_path').matches({ highway: 'steps' }), 'the formula changed');
+
+      merge({ formulas: { my_path: null } });
+      assert.isUndefined(formulas.get('my_path'));
+    });
+
+    it('counts one in the `osm` scope over one in `*`', () => {
+      schema.merge({ assetID: 'a', scopes: [{ scope: '*', formulas: { a: 'true', b: 'true' } }, { scope: 'osm', formulas: { a: 'false' } }] });
+      assert.isFalse(formulas.get('a').matches({}));
+      assert.isTrue(formulas.get('b').matches({}));
+    });
+
+    it('says once why a formula can\'t be read, and that one matches nothing', () => {
+      const spyError = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        merge({ formulas: { bad: 'tags.highway in vars.nope' } });
+        assert.isFalse(formulas.get('bad').matches({ highway: 'path' }));
+        assert.isFalse(formulas.get('bad').matches({ highway: 'path' }));
+        assert.lengthOf(spyError.mock.calls, 1);
+        assert.match(spyError.mock.calls[0][0], /bad.*nope/);
+      } finally {
+        spyError.mockRestore();
+      }
+    });
+
+    it('has a function that was registered after a formula was read', () => {
+      const spyError = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        merge({ formulas: { long_name: 'tags.name != null && isLong(tags.name)' } });
+        formulas.get('long_name').matches({ name: 'abcdef' });
+      } finally {
+        spyError.mockRestore();
+      }
+      formulas.registerFunction('isLong(string): bool', name => name.length > 5);
+      assert.isTrue(formulas.get('long_name').matches({ name: 'abcdef' }));
+    });
+
+    it('can read every formula in `rapid_config.json5`', () => {
+      schema.merge(rapidConfig);
+      const formulaIDs = Object.keys(rapidConfig.scopes[0].formulas);
+      assert.isAbove(formulaIDs.length, 20);
+      for (const formulaID of formulaIDs) {
+        assert.isNull(formulas.get(formulaID).error, formulaID);
+      }
+    });
+  });
+
+
   describe('isPastFuture', () => {
-    beforeEach(() => schema.merge(osmRulesets));
+    beforeEach(() => schema.merge(rapidConfig));
 
     it('is true for a lifecycle prefix as a key, a value, or a key\'s prefix', () => {
       assert.isTrue(formulas.isPastFuture({ construction: 'yes' }));
@@ -172,7 +236,7 @@ describe('FormulaSystem', () => {
     });
 
     it('is what `pastFuture()` gives, in a filter and in a match rule', () => {
-      for (const kind of ['filter', 'match']) {
+      for (const kind of ['tags', 'match']) {
         assert.isTrue(evaluate(kind, 'pastFuture(tags)', { tags: { highway: 'construction' } }), kind);
         assert.isFalse(evaluate(kind, 'tags.construction == null && pastFuture(tags)', { tags: { highway: 'path' } }), `${kind}: a key it doesn't have`);
       }
@@ -185,7 +249,7 @@ describe('FormulaSystem', () => {
       merge({ variables: { path_highway_values: ['path'] } });
       assert.strictEqual(changes, 1);
 
-      merge({ filters: { paths: { formula: 'tags.highway == "path"' } } });
+      merge({ formulas: { filter_paths: 'tags.highway == "path"' } });
       assert.strictEqual(changes, 2);
 
       merge({ presets: { 'highway/path': { name: 'Path', geometry: ['line'], tags: { highway: 'path' } } } });
@@ -205,10 +269,11 @@ describe('FormulaSystem', () => {
     });
 
     it('waits for the schema to load, and keeps the variables until then', async () => {
-      const asset = { assetID: 'test', scopes: [{ scope: 'osm', variables: { path_highway_values: ['path'] } }] };
+      const asset = { assetID: 'test', scopes: [{ scope: 'osm', variables: { path_highway_values: ['path'] }, formulas: { my_path: 'tags.highway == "path"' } }] };
       schema.merge(asset);
+      const path = formulas.get('my_path');
       const vars = formulas.vars;
-      const environment = formulas.environment('filter');
+      const environment = formulas.environment('tags');
       changes = 0;
 
       let finish;
@@ -217,21 +282,22 @@ describe('FormulaSystem', () => {
       const loading = schema.loadSchemaAssetsAsync();
       assert.isTrue(schema.isLoading);
       assert.strictEqual(schema.getScope('osm').variables.size, 0, 'the schema is empty');
+      assert.strictEqual(formulas.get('my_path'), path);
       assert.strictEqual(formulas.vars, vars);
-      assert.strictEqual(formulas.environment('filter'), environment);
+      assert.strictEqual(formulas.environment('tags'), environment);
       assert.strictEqual(changes, 0);
 
       finish(asset);
       await loading;
       assert.isFalse(schema.isLoading);
       assert.strictEqual(changes, 1, 'once, though the variables are the same');
-      assert.strictEqual(formulas.environment('filter'), environment);
+      assert.strictEqual(formulas.environment('tags'), environment);
     });
 
     it('is emitted when a style\'s variable changes, and not for its styles', () => {
       styles.merge({ assetID: 'a', scopes: [{ scope: 'osm', variables: { my_values: ['x'] } }] });
       assert.strictEqual(changes, 1);
-      assert.isTrue(evaluate('filter', 'tags.a in vars.my_values', { tags: { a: 'x' } }));
+      assert.isTrue(evaluate('tags', 'tags.a in vars.my_values', { tags: { a: 'x' } }));
 
       styles.merge({ assetID: 'b', scopes: [{ scope: 'osm', styles: { my_style: { stroke: { width: 3 } } } }] });
       assert.strictEqual(changes, 1);

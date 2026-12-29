@@ -786,7 +786,7 @@ export class StyleSystem extends AbstractSystem {
    */
   protected _applyStructureOverrides(result: MatchedStyle, tags: OsmTags): void {
     const context = this.context;
-    const schema = context.systems.schema;
+    const formulas = context.systems.formulas;   // optional
 
     const bridge = getTag(tags, 'bridge');
     const cutting = getTag(tags, 'cutting');
@@ -819,11 +819,10 @@ export class StyleSystem extends AbstractSystem {
 
     // Bumpy casing for roads with unpaved surface
     if (surface && highway) {
-      const osmRulesets = schema?.getScope('osm')?.rulesets;
-      const isRoad = osmRulesets?.get('major_vehicular')?.match({ highway }) ||
-                     osmRulesets?.get('minor_vehicular')?.match({ highway });
+      const isRoad = formulas?.get('major_vehicular')?.matches({ highway }) ||
+                     formulas?.get('minor_vehicular')?.matches({ highway });
       if (isRoad) {
-        const isPaved = osmRulesets?.get('surface_paved')?.match({ surface });
+        const isPaved = formulas?.get('surface_paved')?.matches({ surface });
         if (!isPaved) {
           if (!bridge) result.casing.color = 0xcccccc;
           result.casing.cap = 'butt';
@@ -873,7 +872,7 @@ export class StyleSystem extends AbstractSystem {
 
   /**
    * Forget the styles already matched when the schema changes:
-   * a matched style takes its icon, lifecycle prefixes and rulesets from it.
+   * a matched style takes its icon, lifecycle prefixes and formulas from it.
    */
   protected _schemaChanged(): void {
     this._matchCache.clear();

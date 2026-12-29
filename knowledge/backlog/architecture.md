@@ -90,7 +90,7 @@ allows one at a time). Of the flags, only `tile`, `label` and `conflation` draw 
 ## Validator class lifecycle
 - Convert validators from factory functions to proper classes
 - Subscribe to `schemachange` events, refresh cached prerequisites on change
-- Current state: time-of-use lookups for rulesets/variables (done); full class lifecycle (future)
+- Current state: time-of-use lookups for formulas/variables (done); full class lifecycle (future)
 
 ## A contract for validators (discussed Dec 2 2026)
 Three things want the same change to what a validator is. Decide it once, before PR #5's

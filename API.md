@@ -315,10 +315,10 @@ All of these systems follow the same merge rules:
 ### Variables and `var()` References
 
 The `SchemaSystem` and `StyleSystem` both support **variables** — named values that can be used
-elsewhere: with `var()` in styles, selectors and rulesets, and as `vars` in formulas.
+elsewhere: with `var()` in styles and selectors, and as `vars` in formulas.
 
 Variables are defined per-scope and processed before other data in the same scope.
-This lets styles, selectors, and rulesets reference shared values:
+This lets styles, selectors, and formulas reference shared values:
 
 ```javascript
 {
@@ -345,7 +345,6 @@ read inside an object, for example `vars.default_speeds.residential`, or
 
 Styles and formulas can read the variables of both the schema and the styles.  If two have the same
 name, a style's variable is used over the schema's, and one in the `osm` scope over one in `*`.
-(Rulesets read only the schema's.)
 
 Setting a variable to `null` deletes it (with wildcard support):
 ```javascript
@@ -418,7 +417,7 @@ Optional:
 
 Rapid's tagging schema is managed by the `SchemaSystem`.
 
-At init time, Rapid loads default schema assets (`id_tagging_schema`, `osm_rulesets`,
+At init time, Rapid loads default schema assets (`id_tagging_schema`, `rapid_config`,
 and `rapid_schema`).  You can override which assets are loaded using the `schema=`
 URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
 
@@ -465,25 +464,17 @@ URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
       }
     },
 
-    // Rulesets: Tag matching rules with include/exclude semantics.
-    // A feature matches a ruleset if ANY 'include' rule matches AND NO 'exclude' rule matches.
+    // Formulas: Yes or no questions about a feature's `tags` and `geometry`, in CEL (see design/formula-system.md).
     // These are used extensively for styling and validation.
-    rulesets: {
-      "my_paved": {       // add a ruleset for matching tags
-        include: [
-          { key: "surface", op: "in", value: "var(paved_surfaces)" }    // can reference a var()
-        ],
-        exclude: []
-      }
-    },
-
-    // Filters: What each of Rapid's own map filters matches, as a formula in CEL (see design/formula-system.md).
-    // The user can change these, and add filters of their own, in the Filters pane.
-    filters: {
-      paths: {              // replace a filter's formula
-        formula: 'geometry != "vertex" && tags.highway in vars.path_highway_values'    // one of the `variables`
-      },
-      pistes: null          // a filter without a formula matches nothing
+    // The ones named `filter_*` are what each of Rapid's own map filters matches.
+    // (The user can change those, and add filters of their own, in the Filters pane.)
+    formulas: {
+      my_paved: 'tags.surface in vars.paved_surfaces',     // add or replace a formula. It can read the `variables`
+      filter_paths: [                                      // a long one can be a list of its lines
+        'geometry != "vertex"',
+        '&& tags.highway in vars.path_highway_values'
+      ],
+      filter_pistes: null                                  // a filter without a formula matches nothing
     },
 
     // Defaults: PresetIDs/CategoryIDs that are shown by default for each geometry type.
@@ -728,9 +719,9 @@ datafile schema and component schemas for each domain type:
 | `imagery.schema.json` | Imagery source definitions |
 | `style.schema.json` | Style declarations (`fill`, `casing`, `stroke`, `marker`, `icon`, `label`, etc.) |
 | `selector.schema.json` | Selector rules mapping tag patterns to styles |
-| `matcher.schema.json` | Tag matching rules used by selectors and rulesets |
+| `matcher.schema.json` | Tag matching rules used by selectors |
 | `variable.schema.json` | Variable values (string, number, or arrays thereof) |
-| `ruleset.schema.json` | Include/exclude tag rulesets |
+| `formula.schema.json` | Formulas (CEL) about a feature's tags |
 | `field.schema.json` | Editor field definitions (compatible with id-tagging-schema) |
 | `preset.schema.json` | Preset (feature type) definitions |
 | `category.schema.json` | Preset category groupings |

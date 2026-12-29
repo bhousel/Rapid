@@ -1,19 +1,18 @@
 import { AbstractSystem } from './AbstractSystem.ts';
-import { FilterFormula } from '../lib/FilterFormula.ts';
+import { TagFormula } from '../lib/TagFormula.ts';
 import { utilArrayUnion } from '../util/array.ts';
 import { utilDateRange } from '../util/date.ts';
 import { utilExtractValues } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
 import type { Difference } from '../lib/Difference.ts';
-import type { FilterFormulaValues } from '../lib/FilterFormula.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { NumberRange } from '../util/types.ts';
 import type { OsmEntity, OsmRelation, OsmTags, OsmWay } from '../data/index.ts';
 
 
-// The filters that come with Rapid, in the order they're listed. What each matches is in the schema (the
-// `filters` in `osm_rulesets.json5`), and what it's called is in `core.yaml`.
+// The filters that come with Rapid, in the order they're listed. What each matches is a formula of the schema's
+// (`filter_paths` in `rapid_config.json5`, see `FormulaSystem.get`), and what it's called is in `core.yaml`.
 const BUILTIN_IDS: FilterID[] = [
   'points', 'traffic_roads', 'service_roads', 'paths', 'buildings', 'building_parts', 'indoor', 'landuse',
   'boundaries', 'water', 'rail', 'pistes', 'aerialways', 'power', 'past_future', 'others'
@@ -106,7 +105,7 @@ export interface FilterProps {
   name: string;
   /** What it's for: its tooltip in the list of filters */
   description: string;
-  /** Its formula, in CEL: which features belong to it (see `FilterFormula`). `null` for "Everything Else", which has none */
+  /** Its formula, in CEL: which features belong to it (see `TagFormula`). `null` for "Everything Else", which has none */
   formula: string | null;
   /** `true` = shown, `false` = hidden */
   enabled: boolean;
@@ -150,7 +149,7 @@ class Filter {
   /** The formula that the user wrote, or `null` for Rapid's own */
   public userFormula: string | null;
   /** What it matches: what this formula, the user's or Rapid's, gives `true` for (see `_readFormulas`) */
-  public formula: FilterFormula;
+  public formula: TagFormula;
   /** true = shown, false = hidden */
   public enabled: boolean;
   /** When the user added it (ms since epoch) */
@@ -165,7 +164,7 @@ class Filter {
     this.name = null;
     this.description = null;
     this.userFormula = null;
-    this.formula = new FilterFormula('');   // (an empty one matches nothing)
+    this.formula = new TagFormula('');   // (an empty one matches nothing)
     this.enabled = true;
     this.createdAt = 0;
   }
@@ -174,13 +173,13 @@ class Filter {
 
 /**
  * `FilterSystem` maintains matching and filtering rules.
- * Each `Filter` is basically a formula that gives true if an entity matches (see `FilterFormula`).
+ * Each `Filter` is basically a formula that gives true if an entity matches (see `TagFormula`).
  * The code in here is relatively "hot", as it gets run against every entity.
  * See `design/filter-system.md` for how it works, what it costs, and where it's heading.
  *
  * The user can change or delete any filter, and add their own. They're all kept in the
  * `DatabaseSystem` `filters` store, in this browser only. The ones that come with Rapid are put there
- * the first time, and get their formulas from the schema (`filters` in `osm_rulesets.json5`) until the
+ * the first time, and get their formulas from the schema (`filter_*` in `rapid_config.json5`) until the
  * user changes them.
  *
  * A filter that's off hides everything it matches, whatever else that matches.
@@ -419,7 +418,7 @@ export class FilterSystem extends AbstractSystem {
       filter.description = changed(props.description, this._builtinText(filterID, 'tooltip'));
     }
     if (typeof props.formula === 'string' && filterID !== CATCHALL_ID) {
-      filter.userFormula = changed(props.formula, this._builtinFormula(filterID));
+      filter.userFormula = changed(props.formula, this._builtinFormula(filterID)?.expression.text ?? '');
     }
     if (typeof props.createdAt === 'number' && !filter.isBuiltin) {
       filter.createdAt = props.createdAt;
@@ -950,28 +949,24 @@ export class FilterSystem extends AbstractSystem {
   protected _readFormula(filter: Filter): void {
     const context = this.context;
     const formulas = context.systems.formulas!;
-    const schema = context.systems.schema;   // optional
 
-    const text = filter.userFormula ?? this._builtinFormula(filter.id);
-    filter.formula = new FilterFormula(text, formulas.environment('filter'));
-    // (while the schema loads, the variables aren't there yet, and `formulachange` comes after it)
-    if (filter.userFormula === null && text && filter.formula.error && !schema?.isLoading) {
-      console.error(`Couldn't read the formula of the filter ${filter.id}:  ${filter.formula.error}`);  // eslint-disable-line no-console
-    }
+    filter.formula = (filter.userFormula === null)
+      ? this._builtinFormula(filter.id) ?? new TagFormula('')
+      : new TagFormula(filter.userFormula, formulas.environment('tags'));
   }
 
 
   /**
    * Returns the formula that a filter comes with, from the schema.
    * @param filterID - The filter
-   * @return The formula, or an empty string if there's none
+   * @return The formula, or `undefined` if there's none
    */
-  protected _builtinFormula(filterID: FilterID): string {
+  protected _builtinFormula(filterID: FilterID): TagFormula | undefined {
     const context = this.context;
-    const schema = context.systems.schema;   // optional
+    const formulas = context.systems.formulas!;
 
-    if (!BUILTIN_IDS.includes(filterID) || filterID === CATCHALL_ID) return '';
-    return schema?.getScope('osm').filters.get(filterID)?.formula ?? '';
+    if (!BUILTIN_IDS.includes(filterID) || filterID === CATCHALL_ID) return undefined;
+    return formulas.get(`filter_${filterID}`);
   }
 
 
@@ -1105,9 +1100,8 @@ export class FilterSystem extends AbstractSystem {
    */
   protected _matchFormulas(tags: OsmTags, geometry: GeometryType): Set<FilterID> {
     const matches = new Set<FilterID>();
-    const values: FilterFormulaValues = { tags: { ...tags }, geometry: geometry };
     for (const [filterID, filter] of this._filters) {
-      if (filter.formula.matches(values)) {
+      if (filter.formula.matches(tags, geometry)) {
         matches.add(filterID);
       }
     }

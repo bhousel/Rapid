@@ -1,6 +1,6 @@
 import { AbstractUiFormulaEditor } from './AbstractUiFormulaEditor.ts';
 import { Expression } from '../../lib/Expression.ts';
-import { FilterFormula } from '../../lib/FilterFormula.ts';
+import { TagFormula } from '../../lib/TagFormula.ts';
 import { uiIcon } from '../icon.ts';
 import { uiRenderSampleNav } from '../UiRapidSourceFields.ts';
 import { uiRenderTags } from './formula_names.ts';
@@ -88,7 +88,7 @@ export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormula
     let index = this._samples.findIndex(feature => feature.id === options.sampleID);
     if (index === -1 && options.value.trim()) {
       const formula = this._formula(options.value);
-      index = this._samples.findIndex(feature => formula.matches({ tags: { ...feature.tags }, geometry: feature.geometry }));
+      index = this._samples.findIndex(feature => formula.matches(feature.tags, feature.geometry));
     }
     this._sampleIndex = Math.max(0, index);
   }
@@ -240,10 +240,10 @@ export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormula
    * @param  value - The formula
    * @return The filter's formula
    */
-  protected _formula(value: string): FilterFormula {
+  protected _formula(value: string): TagFormula {
     const context = this.context;
     const formulas = context.systems.formulas!;
-    return new FilterFormula(value, formulas.environment('filter'));
+    return new TagFormula(value, formulas.environment('tags'));
   }
 
 
@@ -255,7 +255,7 @@ export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormula
   protected _parse(value: string): Expression {
     const context = this.context;
     const formulas = context.systems.formulas!;
-    return new Expression(value, formulas.environment('filter'));
+    return new Expression(value, formulas.environment('tags'));
   }
 
 

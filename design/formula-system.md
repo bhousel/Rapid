@@ -2,9 +2,9 @@
 
 `FormulaSystem` (`modules/core/FormulaSystem.ts`, `context.systems.formulas`) owns what Rapid's **formulas** can read: the environment of
 each kind of formula, the variables of the schema and the styles, and the functions that Rapid adds. Formulas are written in CEL. They're the rules of a dataset's
-Clean, Transform and Match steps, and the map's filters.
+Clean, Transform and Match steps, the map's filters, and the questions that code asks about tags ("is this a path?").
 
-> **Status:** Agreed Dec 29 2026. Steps 1 and 2 are built: the system, its environments, `formulachange`, and `vars`. Named formulas and style
+> **Status:** Agreed Dec 29 2026. Steps 1 to 3 are built: the system, its environments, `formulachange`, `vars`, and named formulas. Style
 > selectors, below, aren't built yet. See "Steps".
 
 What's special to each kind is in [`dataset-flow.md`](dataset-flow.md) (Clean), [`transform.md`](transform.md) (Transform, and the
@@ -17,23 +17,24 @@ Use these words with these meanings, in code, comments, docs and on the screen. 
 
 | Word | Meaning |
 |---|---|
-| **Formula** | The text in CEL that a user writes: a rule of the Clean, Transform or Match step, or a filter. (Not "condition", "rule definition" or `value`.) |
+| **Formula** | The text in CEL that a user writes: a rule of the Clean, Transform or Match step, a filter, or a named formula. (Not "condition", "rule definition" or `value`.) |
+| **Named formula** | A formula in the schema that code asks for by its `FormulaID`: `path_highway`. (Not "ruleset".) |
 | **Expression** | A formula that's been parsed, and can be evaluated (`Expression`) |
 | **Environment** | What a formula can read, and the functions it can call. Each kind of formula has one. |
-| **Kind** (of formula) | What a formula is for, which says what it can read: `clean`, `transform`, `match` or `filter` (`FormulaKind`). The Formula Editor's help calls it a step. |
+| **Kind** (of formula) | What a formula is for, which says what it can read: `clean`, `transform`, `match` or `tags` (`FormulaKind`). The Formula Editor's help goes by step instead, and calls the last one `filter`. |
 | **Part** (of a formula) | One of the tests in a formula that must all be true: its top-level `&&`s |
 | **Source field** | A property of a feature, as its data has it. (Not "attribute" or "column".) |
 | **Candidate** | A feature on the map that Match compares a source feature with. (Not "target", which for a mapping is the tags it gives.) |
 
 ## Why
 
-**The schema has three ways to say the same thing.** All of these ask "do these tags match?":
+**The schema had three ways to say the same thing,** and still has two. All of these ask "do these tags match?":
 
 - a **filter** is a formula
-- a **ruleset** (`Ruleset`) is a list of `PropMatcher` conditions to include, and one to exclude
+- a **ruleset** was a list of `PropMatcher` conditions to include, and one to exclude (until step 3)
 - a **style selector** (`StyleSelector`) is a geometry and a list of `PropMatcher` conditions
 
-The second and third have their own operators, their own way to read a variable (`var(…)`), and their own schemas and tests.
+The last has its own operators, its own way to read a variable (`var(…)`), and its own schema and tests.
 What someone learns by writing a filter doesn't help them write a style.
 
 **And an environment was made in seven places,** each with its own way to know when to make it again. Step 1 put them in one.
@@ -45,7 +46,7 @@ What someone learns by writing a filter doesn't help them write a style.
 | | Does |
 |---|---|
 | `Expression` (`lib/`) | The language: parsing, evaluating, errors, colors. It knows no systems, so a worker can use it. |
-| **`FormulaSystem`** | What formulas can read now: each kind's environment, the variables, the functions. Later, the named formulas, parsed. It says when they change (`formulachange`). |
+| **`FormulaSystem`** | What formulas can read now: each kind's environment, the variables, the functions. The named formulas, parsed. It says when they change (`formulachange`). |
 | `SchemaSystem`, `StyleSystem` | Load, merge and keep what's in their files, by scope: the variables, and the text of the formulas |
 | `RapidSystem` | Loads and keeps the lookup tables, and the datasets with their rules |
 | `FilterSystem`, `ConflationSystem`, `RapidDataDictionary`, and `StyleSystem` too | When to evaluate a formula, on what, and what the answer means. Their caches are theirs. |
@@ -61,9 +62,9 @@ splits a rule by which side it reads.
 | `clean` | `source` | yes | no | `true` for a feature to leave out |
 | `transform` | `source` | yes | yes | a map of tags |
 | `match` | `source`, `tags`, `candidate` | yes | yes | `true` if the two are the same thing |
-| `filter` | `tags`, `geometry` | no | yes | `true` for a feature that belongs to it |
+| `tags` | `tags`, `geometry` | no | yes | `true` for a feature that matches: a named formula, or a map filter |
 
-Named formulas and style selectors (steps 3 and 4) will read what a filter does.
+Style selectors (step 4) will be of the kind `tags` too.
 
 ```ts
 const environment = formulas.environment('match');
@@ -73,7 +74,7 @@ const expr = new Expression(text, environment);
 - **"Rapid's functions" are those that need the main thread:** `sameKind(tags, candidate)` and `pastFuture(tags)`. An exclude rule doesn't have them, since
   it also runs in a worker, which couldn't call them. So a rule that calls one fails in the Formula Editor too, instead of seeming to work.
   `same()`, `round()` and `lookup()` are part of the language, so every formula has them.
-- **A kind doesn't choose among those functions.** A filter can't read `candidate`, so `sameKind(tags, candidate)` is already an error there.
+- **A kind doesn't choose among those functions.** A formula of the kind `tags` can't read `candidate`, so `sameKind(tags, candidate)` is already an error there.
 - **The environment is the same object until something changes what a parsed formula means** (a variable, or a function). Whoever keeps
   parsed formulas compares it, and parses them again if it's another one. A lookup table that changes needs nothing parsed again, since tables
   are read at each evaluation.
@@ -98,7 +99,7 @@ evaluated for each feature.
 
 **A yes or no question** is answered by `Expression.holds()` where features are checked, and by `test()` in the
 Formula Editor, which also says why a formula fails and which of its parts hold. Only `true` is a yes, and a formula that fails for a
-feature is a no. `MatchFormula` and `FilterFormula` check a formula's parts separately, to be fast.
+feature is a no. `MatchFormula` and `TagFormula` check a formula's parts separately, to be fast.
 
 ### Missing values
 
@@ -122,8 +123,7 @@ tags.highway in vars.path_highway_values
 - **Every variable is in it, for every formula.** If two have the same name, a style's counts over the schema's, and one in the `osm` scope over
   one in `*`. Those are the only two scopes in use, so formulas don't ask for a scope. (`FormulaSystem.vars` has the values, and
   `FormulaSystem.variables` the `Variable`s.)
-- **A `var(…)` in a style or a selector reads the same ones,** so a style can use a variable of the schema. One in a ruleset reads only the
-  schema's, until rulesets go (step 3).
+- **A `var(…)` in a style or a selector reads the same ones,** so a style can use a variable of the schema.
 - **A variable can hold anything that JSON can:** a boolean, an object, a list of objects. A map of speeds is read as
   `vars.speeds[tags.highway]`. Three things to know:
   - A `null` in place of the whole variable deletes it, as it does for everything in these files. Inside an object it's a value.
@@ -140,6 +140,45 @@ tags.highway in vars.path_highway_values
 
 `var(…)` stays for the properties of a style (`color: 'var(road_casing_color)'`), which aren't formulas.
 
+## Named formulas
+
+The schema has formulas of its own, in a block `formulas` keyed by `FormulaID`. Rapid's are in `data/rapid_config.json5`, with its variables:
+
+```json5
+formulas: {
+  surface_paved: 'tags.surface in ["paved", "asphalt", "concrete"] || tags.tracktype == "grade1"',
+  path_highway:  'tags.highway in vars.path_highway_values',
+  filter_paths:  'geometry != "vertex" && tags.highway in vars.path_highway_values'
+}
+```
+
+Code asks one by its name:
+
+```ts
+formulas.get('path_highway')?.matches(way.tags);          // about the tags
+formulas.get('filter_paths')?.matches(way.tags, 'line');  // and the geometry
+formulas.get('uninteresting')?.matchesKey('source');      // about a key by itself
+```
+
+- **`SchemaSystem` keeps the text, by scope (`scope.formulas`), and `FormulaSystem.get()` parses it** the first time it's asked for. The parsed one is
+  a `TagFormula`, and it's the same object until the schema's formulas or the variables change. One in the `osm` scope counts over one in `*`.
+  What counts as an area depends on two of them, so they have to change together with the presets (`SchemaSystem.areaGeneration`).
+- **A long formula is a list of its lines.** `null` deletes one, with wildcards.
+- **`TagFormula` checks a formula's parts separately,** so that most features are ruled out quickly (see "The gate" in
+  [`filter-system.md`](filter-system.md)). The map filters are `TagFormula`s too, Rapid's own and the user's.
+- **It doesn't keep a caller's tags.** `Expression.evaluate` remembers a copy of the values with `null` for each missing key, for as long as the
+  object it was given lives. For an entity's own `tags` that's as long as the entity, so `TagFormula` gives it a copy.
+- **The filters' names start with `filter_`.** Their formulas have exceptions that only make sense for hiding things: `filter_boundaries` leaves out whatever
+  another filter matches. A plain `water` would look like a definition of water. A filter's `FilterID` is without it (`paths`), since users' own filters have one too.
+- **`uninteresting` is asked about one key at a time** (`matchesKey`), and matches patterns of keys, which is slow in CEL. The answer for each key is
+  remembered: 154,800 questions were about 482 keys. So that formula can't go by a tag's value.
+- **`connected_highway` can't ask `pastFuture()`,** because `pastFuture()` asks it.
+- **One that can't be read matches nothing,** and says why in the console, once.
+- **A variable of a style counts here too, but doesn't say that what's an area changed.** The two formulas about areas don't read any.
+
+**Not planned: a formula that asks another one** ("is this `surface_paved`?"). It would need an answer for formulas that ask each other in a
+circle, and it reads the tags as a whole, so the gate can't skip it. A shared list in `vars` does most of the job.
+
 ## Decided
 
 - **It reads the variables and the tables when it's asked, and waits for no system at startup.** `RapidSystem` uses it and also gives it the
@@ -154,7 +193,7 @@ tags.highway in vars.path_highway_values
 
 The schema and the styles can be replaced while Rapid runs (`merge()`, or `schema=` and `style=` in the link), and their variables and formulas with them.
 
-- **`FormulaSystem` listens to `schemachange` and `stylechange`, and emits `formulachange`** only if the variables or the filters' formulas are different. Name
+- **`FormulaSystem` listens to `schemachange` and `stylechange`, and emits `formulachange`** only if the variables or the schema's formulas are different. Name
   Suggestion Index's presets also cause a `schemachange`, and that made every filter's formula be parsed again and every match be forgotten,
   for nothing.
 - **Who keeps answers listens to `formulachange`:** `FilterSystem` (what each feature matches). It also forgets them when what counts as an area
@@ -194,34 +233,6 @@ names are and what each holds, how a formula is read, and what it gives.
   `bun run cel-docs` reads its reference into `data/cel/`. Run it again when cel-js is upgraded. The docs are CC BY 4.0, so
   the panel credits them. What Rapid adds is described in `core.yaml`, and marked with a "*".
 
-## Named formulas instead of rulesets and filters
-
-`rulesets` and `filters` become one block, `formulas`, keyed by `FormulaID` (which takes the place of `RulesetID`). `osm_rulesets.json5`
-becomes **`rapid_config.json5`**, beside Rapid's other files, with the variables and the formulas:
-
-```json5
-formulas: {
-  surface_paved: 'tags.surface in ["paved", "asphalt", "concrete"] || tags.tracktype == "grade1"',
-  path_highway:  'tags.highway in vars.path_highway_values',
-  filter_paths:  'geometry != "vertex" && tags.highway in vars.path_highway_values'
-}
-```
-
-- **`formulas.get('path_highway')?.matches(…)`** takes the place of `schema.getScope('osm').rulesets.get('path_highway')?.match(tags)`.
-- **`FilterFormula` becomes `TagFormula`,** for any formula about `tags` and `geometry`. It has the gate that makes this fast (see "The gate" in
-  [`filter-system.md`](filter-system.md)).
-- **The filters' names start with `filter_`.** Their formulas have exceptions that only make sense for hiding things: `boundaries` leaves out whatever
-  another filter matches. A plain `water` would look like a definition of water. `FilterID` stays, since users' own filters have one too.
-- **`uninteresting` is asked about one key at a time,** and matches patterns of keys, which is slow in CEL. Remembering the answer for each key
-  makes up for it: 154,800 questions were about 482 keys.
-- **A caller's tags aren't kept.** `Expression.evaluate` remembers a copy of the values with `null` for each missing key, for as long as the
-  object it was given lives. For an entity's own `tags` that's as long as the entity, so `TagFormula` gives it a copy.
-- **`lifecycle` and `surface_semipaved` go.** No code uses those rulesets.
-- **`SchemaSystem` still loads the file.** What counts as an area depends on two of its formulas, and that has to change together with the presets.
-
-**Not planned: a formula that asks another one** ("is this `surface_paved`?"). It would need an answer for formulas that ask each other in a
-circle, and it reads the tags as a whole, so the gate can't skip it. A shared list in `vars` does most of the job.
-
 ## Style selectors
 
 A selector's `match` becomes a formula:
@@ -241,26 +252,27 @@ A selector's `match` becomes a formula:
   `matchingSelectors[0]` as the most specific, but the list starts with the *lowest* weight. A line with `railway=abandoned` and
   `boundary=administrative` is drawn as a railway in use.
 
-Then `Ruleset` and `PropMatcher` can go. What's left of `PropMatcher` is its converter to CEL (`conditionsToCEL`, about 110 lines), which reads the
+Then `PropMatcher` can go. What's left of `PropMatcher` is its converter to CEL (`conditionsToCEL`, about 110 lines), which reads the
 conflation rules of Rapid 3.0.0-pre.5. It moves to a file of its own.
 
 ## What it costs
 
-Measured Dec 29 on an M4, with the OSM data around Albany, Oregon: the tags of 42,230 ways and tagged nodes, for each of the 17 rulesets, written
-in CEL by `PropMatcher.toCEL`. For the selectors, 3,000 different sets of tags. **They gave the same answer every time.**
+Measured Dec 29 on an M4, with the OSM data around Albany, Oregon: the tags of 34,717 ways and tagged nodes. **Each formula gave the answer of the
+ruleset it came from every time,** for those and for 73,000 made-up sets of tags (every value that a rule names, on every key).
 
-| | Today | CEL, with the gate | CEL alone |
-|---|---|---|---|
-| `path_highway` | 18 ns | 56 ns | 151 ns |
-| `connected_highway` | 19 ns | 88 ns | 292 ns |
-| `surface_paved` | 42 ns | 54 ns | 216 ns |
-| `areakeys_force_true` | 72 ns | 198 ns | 495 ns |
-| `oneway_forward` | 146 ns | 320 ns | 866 ns |
-| `uninteresting`, all of a feature's tags | 260 ns | 2,969 ns | 2,982 ns |
-| All 103 style selectors, one feature | 1.7 µs | 3.1 µs | |
+| Per feature | As a ruleset | As a formula |
+|---|---|---|
+| `path_highway` | 30 ns | 51 ns |
+| `connected_highway` | 28 ns | 80 ns |
+| `surface_paved` | 49 ns | 46 ns |
+| `connected_waterway` | 26 ns | 17 ns |
+| `areakeys_force_true` | 86 ns | 177 ns |
+| `oneway_forward` | 168 ns | 294 ns |
+| `uninteresting`, all of a feature's tags | 568 ns | 45 ns |
+| All 15 filters, for a line | 966 ns | 1,009 ns (they were formulas already) |
 
-The slowest, `uninteresting`, is the one that will be remembered by key. A style is matched once for each different set of tags
-(`StyleSystem`'s cache). Steps 3 and 4 still need measuring in the app, on a dense place and on a slow computer (`bun run measure`).
+For all 103 style selectors, on 3,000 different sets of tags: 1.7 µs a feature as they are, and 3.1 µs as formulas. A style is matched once for each different set of tags
+(`StyleSystem`'s cache). Step 4 still needs measuring in the app, on a dense place and on a slow computer (`bun run measure`).
 
 ## Steps
 
@@ -268,20 +280,13 @@ Each one can be merged by itself.
 
 1. **`FormulaSystem`, with the environments and `formulachange`.** Built Dec 29.
 2. **`vars` instead of `lists`.** Built Dec 29.
-3. **`formulas` instead of `rulesets` and `filters`,** with `FormulaID` and `TagFormula`, in `rapid_config.json5`. `Ruleset` goes.
+3. **`formulas` instead of `rulesets` and `filters`,** in `rapid_config.json5` (it was `osm_rulesets.json5`). `Ruleset` went. Built Dec 29.
 4. **Formulas in style selectors.** `PropMatcher` goes, and `matcher.schema.json` with it.
 
-Steps 3 and 4 remove about 970 lines of code (`PropMatcher`, `Ruleset`) and 1,200 of their tests, less what's added.
+**Old files aren't read.** 3.0 isn't released, so a schema file with `rulesets` or `filters`, `schema=osm_rulesets` in a link, and (after step 4) a style file with `match` just
+stop working. `API.md` says what to write, and the changelog of 3.0 should too.
 
-**Old files aren't read.** 3.0 isn't released, so a schema file with `rulesets`, a style file with `match`, and `schema=osm_rulesets` in a link just
-stop working. `API.md` and the changelog say what to write.
-
-Docs to bring up to date with each step, besides this one:
-
-| Step | Docs |
-|---|---|
-| 3 | `API.md` ("Tagging Schema", "JSON Schemas"), `data/README.md`, `AGENTS.md` (where domain lists go), `modules/core/README.md` and `modules/lib/README.md`, "Rulesets & Variables" in `knowledge/decisions/data.md`, `knowledge/lessons/testing.md` (how tests load the file) |
-| 4 | `style-system.md`, `API.md` ("Map Styling"), `modules/lib/README.md` |
+Docs to bring up to date with step 4, besides this one: `style-system.md`, `API.md` ("Map Styling"), and `modules/core/README.md` and `modules/lib/README.md`.
 
 ## Later
 

@@ -44,8 +44,8 @@ export interface CloseNodesOptions {
 export function validateCloseNodes(context: Context, options: Partial<CloseNodesOptions> = {}): ValidatorFunction {
   const type = 'close_nodes' as ValidatorID;
   const editor = context.systems.editor!;
+  const formulas = context.systems.formulas!;
   const l10n = context.systems.l10n!;
-  const schema = context.systems.schema;
 
   const pointThresholdMeters = options.pointDist ?? 0.2;
   const indoorThresholdMeters = options.indoorDist ?? 0.01;
@@ -72,7 +72,6 @@ export function validateCloseNodes(context: Context, options: Partial<CloseNodes
    */
   const validator = function checkCloseNodes(entity: OsmEntity, graph: Graph): ValidatorResult {
     const result: ValidatorResult = { issues: [] };
-    if (!schema) return result;
 
     if (entity.type === 'node') {
       const parentWays = graph.parentWays(entity);
@@ -100,8 +99,7 @@ export function validateCloseNodes(context: Context, options: Partial<CloseNodes
       if (hasTag(tags.indoor)) return 'indoor';
       if (hasTag(tags.building) || hasTag(tags['building:part'])) return 'building';
 
-      const pathHighway = schema!.getScope('osm').rulesets.get('path_highway');
-      if (pathHighway?.match({ highway: tags.highway })) return 'path';
+      if (formulas.get('path_highway')?.matches(tags)) return 'path';
 
       const parentRelations = graph.parentRelations(way);
       for (const relation of parentRelations) {

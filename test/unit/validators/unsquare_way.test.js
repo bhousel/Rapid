@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, it } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 describe('validateUnsquareWay', () => {
@@ -11,6 +11,7 @@ describe('validateUnsquareWay', () => {
   context.systems = {
     editor:   new Rapid.EditSystem(context),
     l10n:     new Rapid.LocalizationSystem(context),
+    formulas: new Rapid.FormulaSystem(context),
     schema:   new Rapid.SchemaSystem(context),
     spatial:  new Rapid.SpatialSystem(context),
     storage:  new Rapid.StorageSystem(context)
@@ -21,7 +22,7 @@ describe('validateUnsquareWay', () => {
     const schema = context.systems.schema;
     schema.requestedAssetIDs = '';
     await context.initAsync()
-      .then(() => schema.merge(osmRulesets))
+      .then(() => schema.merge(rapidConfig))
       .then(() => context.startAsync());
 
     // The validator only checks a building where the map is loaded

@@ -1,18 +1,19 @@
 import { beforeAll, describe, it } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 describe('OsmWay', () => {
   const context = new Rapid.MockContext();
+  context.systems.formulas = new Rapid.FormulaSystem(context);
   context.systems.schema = new Rapid.SchemaSystem(context);
 
   beforeAll(async () => {
     const schema = context.systems.schema;
     schema.requestedAssetIDs = '';
     await schema.initAsync();
-    schema.merge(osmRulesets);
+    schema.merge(rapidConfig);
     // Set areaKeys on the mock scope for isArea() tests
     schema.getScope('osm').areaKeys = { building: {} };
   });

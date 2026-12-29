@@ -317,12 +317,11 @@ export class OsmWay extends OsmEntity {
    */
   public isOneWay(): boolean {
     const context = this.context;
-    const schema = context.systems.schema;
-    const rulesets = schema?.getScope('osm')?.rulesets;
+    const formulas = context.systems.formulas;   // optional
 
-    return rulesets?.get('oneway_forward')?.match(this.tags)
-      || rulesets?.get('oneway_backward')?.match(this.tags)
-      || rulesets?.get('oneway_bidirectional')?.match(this.tags)
+    return formulas?.get('oneway_forward')?.matches(this.tags)
+      || formulas?.get('oneway_backward')?.matches(this.tags)
+      || formulas?.get('oneway_bidirectional')?.matches(this.tags)
       || false;
   }
 
@@ -333,10 +332,9 @@ export class OsmWay extends OsmEntity {
    */
   public isOneWayBackward(): boolean {
     const context = this.context;
-    const schema = context.systems.schema;
-    const rulesets = schema?.getScope('osm')?.rulesets;
+    const formulas = context.systems.formulas;   // optional
 
-    return rulesets?.get('oneway_backward')?.match(this.tags) || false;
+    return formulas?.get('oneway_backward')?.matches(this.tags) || false;
   }
 
   /**
@@ -348,20 +346,20 @@ export class OsmWay extends OsmEntity {
    */
   public isSided(): boolean {
     const context = this.context;
+    const formulas = context.systems.formulas;   // optional
     const schema = context.systems.schema;
-    const rulesets = schema?.getScope('osm')?.rulesets;
 
-    const sided = rulesets?.get('sided_right');
+    const sided = formulas?.get('sided_right');
     if (!sided) return false;
 
-    // Build tags with lifecycle prefixes stripped so rulesets can match
+    // Build tags with lifecycle prefixes stripped so the formula can match
     const cleanedTags: Record<string, string> = {};
     for (const realKey in this.tags) {
       const key = schema!.removeLifecyclePrefix(realKey);
       cleanedTags[key] = this.tags[realKey];
     }
 
-    return sided.match(cleanedTags);
+    return sided.matches(cleanedTags);
   }
 
   /**
@@ -413,7 +411,7 @@ export class OsmWay extends OsmEntity {
   /**
    * Returns an Object with the tag that implies that this way is an area (polygon).
    * Checks the preset-derived `areaKeys` lookup, plus `areakeys_force_true` and
-   * `areakeys_force_false` rulesets that override the normal areaKeys lookups.
+   * `areakeys_force_false` formulas that override the normal areaKeys lookups.
    *
    * @param tags - Tags to check (defaults to `this.tags`)
    * @return The tag that indicates the area, or `null`
@@ -423,11 +421,12 @@ export class OsmWay extends OsmEntity {
     if (tags.area === 'yes') return { area: 'yes' };
     if (tags.area === 'no') return null;
 
+    const formulas = this.context.systems.formulas;   // optional
     const schema = this.context.systems.schema;
     const scope = schema?.getScope('osm');
     const areaKeys: TagKeyValueLookup = scope?.areaKeys ?? {};
-    const forceTrue = scope?.rulesets.get('areakeys_force_true');
-    const forceFalse = scope?.rulesets.get('areakeys_force_false');
+    const forceTrue = formulas?.get('areakeys_force_true');
+    const forceFalse = formulas?.get('areakeys_force_false');
 
     const returnTags: OsmTags = {};
     for (const realKey in tags) {
@@ -435,10 +434,10 @@ export class OsmWay extends OsmEntity {
       const kv: OsmTags = { [key]: tags[realKey] };
 
       // Skip tags forced false (e.g. emergency=yes — key is in areaKeys but value is not an area)
-      if (forceFalse?.match(kv)) continue;
+      if (forceFalse?.matches(kv)) continue;
 
       // Include tags forced true (e.g. highway=elevator — key is linear but value is an area)
-      if (forceTrue?.match(kv)) {
+      if (forceTrue?.matches(kv)) {
         returnTags[realKey] = tags[realKey];
         return returnTags;
       }

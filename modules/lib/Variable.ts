@@ -26,10 +26,11 @@ export interface VariableProps {
 /**
  * A `Variable` holds reusable data, anything that JSON can - typically lists of domain-specific strings
  * (e.g. lifecycle prefixes, highway classification values) that are referenced
- * by multiple consumers.  Unlike Rulesets (which are matchers with include/exclude
- * semantics), Variables are just named data — "sometimes a list is just a list."
+ * by multiple consumers.  Unlike formulas (which are questions about a feature),
+ * Variables are just named data — "sometimes a list is just a list."
  *
- * Variables can be referenced from PropMatcher rules using a `var()` syntax:
+ * Formulas read them as `vars.major_highway_values` (see `FormulaSystem`).
+ * They can also be referenced from styles and PropMatcher rules using a `var()` syntax:
  * ```json5
  * { key: "highway", op: "in", value: "var(major_highway_values)" }
  * ```

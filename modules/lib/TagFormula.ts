@@ -1,15 +1,8 @@
 import { Expression } from './Expression.ts';
 
-import type { ExpressionEnvironment } from './Expression.ts';
+import type { ExpressionEnvironment, ExpressionValues } from './Expression.ts';
+import type { OsmTags } from '../data/types.ts';
 
-
-/** What a filter's formula reads of a feature */
-export interface FilterFormulaValues {
-  /** The feature's tags: a copy that's made for this, so that nothing is kept for the feature (see `Expression.evaluate`) */
-  tags: Record<string, string>;
-  /** The feature's geometry type */
-  geometry: GeometryType;
-}
 
 /** A part of a formula that must hold (see `Expression.conjuncts`) */
 interface FormulaPart {
@@ -21,24 +14,29 @@ interface FormulaPart {
 
 
 /**
- * A `FilterFormula` is the formula of a filter the user wrote: it reads `tags` and `geometry`, and
- * gives `true` for a feature that belongs to the filter (see `FilterSystem`, and
- * `design/filter-system.md` section 7).
+ * A `TagFormula` is a formula that reads a feature's `tags` and `geometry`, and gives `true` for one that
+ * matches: a formula that has a name (`path_highway`, see `FormulaSystem.get`), or a map filter's (see
+ * `FilterSystem`).
+ * ```ts
+ * formulas.get('path_highway')?.matches(way.tags);
+ * ```
  *
- * Most features have none of the tags that a filter names, so each part of the formula that must hold
+ * Most features have none of the tags that a formula names, so each part of the formula that must hold
  * has a gate: for a feature with none of the tags that the part names, the part gives what it gives
  * for a feature with no tags at all, which is worked out once for each geometry. A part that reads
  * the tags as a whole (`pastFuture(tags)`, `tags.exists(…)`) is always evaluated, and one that doesn't
  * read them (`geometry == "area"`) never again.
  */
-export class FilterFormula {
+export class TagFormula {
   /** The whole formula, parsed */
   public readonly expression: Expression;
 
   /** Its parts, which must all hold (none if it couldn't be parsed) */
   protected _exprs: Expression[];
   /** The parts to check for a feature of each geometry, or `null` if it can't match one (see `_partsFor`) */
-  protected _parts: Map<GeometryType, FormulaPart[] | null>;
+  protected _parts: Map<GeometryType | undefined, FormulaPart[] | null>;
+  /** What it gave for each key by itself (see `matchesKey`) */
+  protected _keys: Map<string, boolean>;
 
 
   /**
@@ -48,7 +46,8 @@ export class FilterFormula {
   public constructor(text: string, environment?: ExpressionEnvironment) {
     this.expression = new Expression(text, environment);
     this._exprs = [];
-    this._parts = new Map<GeometryType, FormulaPart[] | null>();
+    this._parts = new Map<GeometryType | undefined, FormulaPart[] | null>();
+    this._keys = new Map<string, boolean>();
     if (this.expression.error) return;
 
     let exprs = this.expression.conjuncts().map(part => new Expression(part.text, environment));
@@ -70,27 +69,47 @@ export class FilterFormula {
 
 
   /**
-   * Returns `true` if a feature belongs to the filter. A formula that fails for the feature
-   * (`double(tags.width)` of `"3 m"`) doesn't match it.
-   * @param  values - The feature's values
+   * Returns `true` if a feature matches. A formula that fails for the feature (`double(tags.width)`
+   * of `"3 m"`) doesn't match it.
+   * @param  tags - The feature's tags. They aren't changed, and nothing is kept for them.
+   * @param  geometry - The feature's geometry type. Without one, the formula reads `null`.
    * @return `true` if the formula gives `true`
    */
-  public matches(values: FilterFormulaValues): boolean {
-    let parts = this._parts.get(values.geometry);
+  public matches(tags: OsmTags, geometry?: GeometryType): boolean {
+    let parts = this._parts.get(geometry);
     if (parts === undefined) {
-      parts = this._partsFor(values.geometry);
-      this._parts.set(values.geometry, parts);
+      parts = this._partsFor(geometry);
+      this._parts.set(geometry, parts);
     }
     if (!parts) return false;
 
+    let values: ExpressionValues | undefined;
     for (const part of parts) {
-      if (part.untagged !== null && !part.expr.reads.tags.some(key => Object.hasOwn(values.tags, key))) {
+      if (part.untagged !== null && !part.expr.reads.tags.some(key => Object.hasOwn(tags, key))) {
         if (!part.untagged) return false;
-      } else if (!part.expr.holds(values)) {
-        return false;
+      } else {
+        // (a copy of the tags, since what's worked out from them is kept as long as they are: see `Expression.evaluate`)
+        values ??= { tags: { ...tags }, geometry: geometry };
+        if (!part.expr.holds(values)) return false;
       }
     }
     return true;
+  }
+
+
+  /**
+   * Returns `true` if a tag key by itself matches, whatever its value is. The answer is remembered for
+   * each key: a formula that looks for patterns in keys is slow, and features have few different keys.
+   * @param  key - The key
+   * @return `true` if the formula gives `true` for a feature with only this key
+   */
+  public matchesKey(key: string): boolean {
+    let result = this._keys.get(key);
+    if (result === undefined) {
+      result = this.matches({ [key]: 'yes' });
+      this._keys.set(key, result);
+    }
+    return result;
   }
 
 
@@ -100,7 +119,7 @@ export class FilterFormula {
    * @param  geometry - The geometry
    * @return The parts, in order, or `null` if the formula matches no feature of that geometry
    */
-  protected _partsFor(geometry: GeometryType): FormulaPart[] | null {
+  protected _partsFor(geometry?: GeometryType): FormulaPart[] | null {
     if (!this._exprs.length) return null;
 
     const parts: FormulaPart[] = [];

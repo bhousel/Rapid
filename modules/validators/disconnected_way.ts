@@ -19,9 +19,9 @@ import type { ValidatorFunction, ValidatorResult } from './types.ts';
 export function validateDisconnectedWay(context: Context): ValidatorFunction {
   const type = 'disconnected_way' as ValidatorID;
   const editor = context.systems.editor!;
+  const formulas = context.systems.formulas!;
   const l10n = context.systems.l10n!;
   const map = context.systems.map;
-  const schema = context.systems.schema;
 
 
   /**
@@ -30,7 +30,7 @@ export function validateDisconnectedWay(context: Context): ValidatorFunction {
    * @returns `true` if the entity is tagged as a routable highway
    */
   function isTaggedAsHighway(entity: OsmEntity): boolean {
-    return !!schema!.getScope('osm').rulesets.get('connected_highway')?.match({ highway: entity.tags.highway });
+    return !!formulas.get('connected_highway')?.matches(entity.tags);
   }
 
 
@@ -43,7 +43,6 @@ export function validateDisconnectedWay(context: Context): ValidatorFunction {
    */
   const validator = function checkDisconnectedWay(entity: OsmEntity, graph: Graph): ValidatorResult {
     const result: ValidatorResult = { issues: [] };
-    if (!schema) return result;
 
     const routingIslandEntities = routingIslandForEntity(entity);
     if (!routingIslandEntities) return result;

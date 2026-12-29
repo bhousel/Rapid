@@ -96,12 +96,12 @@ Used when a class resolves references (`var()`, locale strings) in its props:
 - `reset()` = null out the resolved copy
 - Applied to: `Style`, `PropMatcher`. NOT needed for `Preset`/`Field` (localization cached in `_strings` Map).
 
-## Rulesets & Variables
+## Formulas & Variables
 
-- **Separate `osm_rulesets.json5`** — Not inside `rapid_schema.json5`. Load order: id_tagging_schema → osm_rulesets → rapid_schema.
-- **Lookup tables stay as Records** — `areaKeys`/`pointTags`/`vertexTags` are O(1) Record lookups on SchemaScope. Rulesets would be 50-150x slower on these hot paths.
-- **`lifecycle` ruleset as config container** — The Set of prefixes is derived from its key patterns, not used for `match()` directly. `lifecycle_prefixes` variable is the canonical source.
-- **`match()` and excludes subtlety** — `match({k: v})` only sees the key/value pairs you pass. When excludes reference different keys than includes, pass the full tag object.
+- **Separate `rapid_config.json5`** — Not inside `rapid_schema.json5`. Load order: id_tagging_schema → rapid_config → rapid_schema.
+- **Lookup tables stay as Records** — `areaKeys`/`pointTags`/`vertexTags` are O(1) Record lookups on SchemaScope. Formulas would be 50-150x slower on these hot paths.
+- **`lifecycle_prefixes` is a variable, and the only place that has the prefixes.** `pastFuture(tags)` is what asks about them in a formula.
+- **Give `matches()` all of a feature's tags** — it only sees the ones you pass, and a formula can read several (`oneway` as well as `junction`). The gate makes passing them all cheap.
 - **Actions access schema via `graph.context.systems.schema`** — `Graph.context` is always set. This is fine and explicit.
 
 ## The url holds overrides, not state (Nov 2026)

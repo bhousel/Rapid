@@ -3,7 +3,7 @@ import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
 
 
-describe('FilterFormula', () => {
+describe('TagFormula', () => {
   const seen = [];
   const environment = Rapid.Expression.environment({
     maps: ['tags'],
@@ -11,8 +11,8 @@ describe('FilterFormula', () => {
     vars: { path_highway_values: ['footway', 'path'] },
     functions: { 'pastFuture(map): bool': tags => { seen.push(tags); return 'construction' in tags; } }
   });
-  const make = text => new Rapid.FilterFormula(text, environment);
-  const matches = (text, tags, geometry = 'point') => make(text).matches({ tags: { ...tags }, geometry: geometry });
+  const make = text => new Rapid.TagFormula(text, environment);
+  const matches = (text, tags, geometry = 'point') => make(text).matches(tags, geometry);
 
   it('matches a feature by its tags and geometry', () => {
     assert.isTrue(matches('geometry == "point" && tags.natural == "tree"', { natural: 'tree' }));
@@ -61,7 +61,7 @@ describe('FilterFormula', () => {
           } catch {
             expected = false;
           }
-          assert.strictEqual(formula.matches({ tags: { ...tags }, geometry: geometry }), expected, `${text}  ${geometry} ${JSON.stringify(tags)}`);
+          assert.strictEqual(formula.matches(tags, geometry), expected, `${text}  ${geometry} ${JSON.stringify(tags)}`);
         }
       }
     }
@@ -74,7 +74,7 @@ describe('FilterFormula', () => {
     Rapid.Expression.prototype.evaluate = function(...args) { count++; return evaluate.apply(this, args); };
     try {
       for (let i = 0; i < 10; i++) {
-        assert.isFalse(formula.matches({ tags: { building: 'yes' }, geometry: 'area' }));
+        assert.isFalse(formula.matches({ building: 'yes' }, 'area'));
       }
     } finally {
       Rapid.Expression.prototype.evaluate = evaluate;
@@ -89,17 +89,47 @@ describe('FilterFormula', () => {
     Rapid.Expression.prototype.evaluate = function(...args) { evaluated.push(this.text); return evaluate.apply(this, args); };
     try {
       for (let i = 0; i < 3; i++) {
-        assert.isFalse(formula.matches({ tags: { construction: 'yes' }, geometry: 'vertex' }));
+        assert.isFalse(formula.matches({ construction: 'yes' }, 'vertex'));
       }
       assert.deepEqual(evaluated, ['geometry != "vertex"'], 'nothing else is needed for a vertex');
 
       evaluated.length = 0;
       for (let i = 0; i < 2; i++) {
-        assert.isTrue(formula.matches({ tags: { construction: 'yes' }, geometry: 'line' }));
+        assert.isTrue(formula.matches({ construction: 'yes' }, 'line'));
       }
       assert.deepEqual(evaluated, ['geometry != "vertex"', 'pastFuture(tags)', 'pastFuture(tags)']);
     } finally {
       Rapid.Expression.prototype.evaluate = evaluate;
     }
+  });
+
+  it('reads the geometry as null if it isn\'t given one', () => {
+    assert.isTrue(make('tags.natural == "tree"').matches({ natural: 'tree' }));
+    assert.isTrue(make('tags.natural == "tree" && geometry == null').matches({ natural: 'tree' }));
+    assert.isFalse(make('tags.natural == "tree" && geometry == "point"').matches({ natural: 'tree' }));
+  });
+
+  it('doesn\'t change the tags, or keep anything for them', () => {
+    const tags = Object.freeze({ a: 'x' });
+    const formula = make('tags.a == "x" && (tags.a == "y" || tags.b == null)');
+    assert.isTrue(formula.matches(tags));
+
+    const changed = { a: 'x' };
+    assert.isTrue(formula.matches(changed));
+    changed.b = 'z';
+    assert.isFalse(formula.matches(changed), 'the tags as they are now');
+  });
+
+  it('answers about a key by itself, and remembers it', () => {
+    const formula = make('tags.exists(key, key == "source" || key.startsWith("tiger:"))');
+    let count = 0;
+    const matches = formula.matches;
+    formula.matches = function(...args) { count++; return matches.apply(this, args); };
+    for (let i = 0; i < 3; i++) {
+      assert.isTrue(formula.matchesKey('source'));
+      assert.isTrue(formula.matchesKey('tiger:reviewed'));
+      assert.isFalse(formula.matchesKey('highway'));
+    }
+    assert.strictEqual(count, 3);
   });
 });

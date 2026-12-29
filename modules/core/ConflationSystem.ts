@@ -1921,12 +1921,11 @@ export class ConflationSystem extends AbstractSystem {
   ): ConflationResult {
     const context = this.context;
     const editor = context.systems.editor!;
+    const formulas = context.systems.formulas!;
     const rapid = context.systems.rapid!;
-    const schema = context.systems.schema;   // optional
 
     const dataID = datum.dataID;
     const graph = editor.stable.graph!;
-    const rulesets = schema?.getScope('osm').rulesets;
 
     // Rules whose condition on the source alone this feature fails can't say "same" for it.
     const sourceSide = this._sourceSide(datum, sourceTags, 'line', part.orig!.extent.center());
@@ -1937,7 +1936,7 @@ export class ConflationSystem extends AbstractSystem {
     // without a schema there are no kinds to read. (What it joins where it crosses a way isn't
     // found here. The crossing ways validator's fix does that when the line is accepted: see
     // `actionRapidAcceptFeature`.)
-    const endsJoin = joinEnds && !!endJoinKind(sourceTags, rulesets);
+    const endsJoin = joinEnds && !!endJoinKind(sourceTags, formulas);
 
     const loc = part.orig!.extent.center();
     const lat = loc[1];
@@ -2103,7 +2102,7 @@ export class ConflationSystem extends AbstractSystem {
       const entityID = feature.entity.id;
       let reach = joinReaches.get(entityID);
       if (reach === undefined) {
-        reach = (endsJoin && mayJoinEnd(sourceTags, feature.tags, rulesets, true)) ? END_JOIN_METERS : -1;
+        reach = (endsJoin && mayJoinEnd(sourceTags, feature.tags, formulas, true)) ? END_JOIN_METERS : -1;
         joinReaches.set(entityID, reach);
       }
       return reach;

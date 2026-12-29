@@ -1,7 +1,7 @@
 import { beforeAll, describe, it } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 describe('ValidationSystem', () => {
@@ -11,6 +11,7 @@ describe('ValidationSystem', () => {
     editor:     new Rapid.EditSystem(context),
     l10n:       new Rapid.LocalizationSystem(context),
     scheduler:  new Rapid.SchedulerSystem(context),
+    formulas: new Rapid.FormulaSystem(context),
     schema:     new Rapid.SchemaSystem(context),
     spatial:    new Rapid.SpatialSystem(context),
     storage:    new Rapid.StorageSystem(context)
@@ -23,7 +24,7 @@ describe('ValidationSystem', () => {
     return Promise.resolve()
       .then(() => Promise.all([scheduler.initAsync(), schema.initAsync()]))
       .then(() => Promise.all([scheduler.startAsync(), schema.startAsync()]))
-      .then(() => schema.merge(osmRulesets));
+      .then(() => schema.merge(rapidConfig));
   });
 
   // Test construction and startup of the system..

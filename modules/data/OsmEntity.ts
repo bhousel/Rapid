@@ -457,18 +457,18 @@ export class OsmEntity extends AbstractData<OsmEntityProps> {
   /**
    * By convention, some tags are more for storing metadata and can be safely ignored.
    * (For example, `source`, `created_by`, etc).
-   * Checks the 'uninteresting' ruleset from the 'osm' schema scope.
+   * Checks the 'uninteresting' formula (see `FormulaSystem.get`).
    * @param key - The tag key to check
    * @returns `true` if the tag key is "interesting", `false` if it is metadata/uninteresting
    */
   public isInterestingTag(key: string): boolean {
     const context = this.context;
-    const schema = context.systems.schema;
-    const uninteresting = schema?.getScope('osm')?.rulesets?.get('uninteresting');
+    const formulas = context.systems.formulas;   // optional
+    const uninteresting = formulas?.get('uninteresting');
     if (uninteresting) {
-      return !uninteresting.match({ [key]: true });
+      return !uninteresting.matchesKey(key);
     }
-    return true;  // if no ruleset available, assume all tags are interesting
+    return true;  // if no formula available, assume all tags are interesting
   }
 
   /**

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, afterEach, describe, it, mock } from '
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
 import * as sample from './StyleSystem.sample.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 describe('StyleSystem', () => {
@@ -11,6 +11,7 @@ describe('StyleSystem', () => {
   context.systems = {
     assets:  new Rapid.AssetSystem(context),
     network: new Rapid.NetworkSystem(context),
+    formulas: new Rapid.FormulaSystem(context),
     schema:  new Rapid.SchemaSystem(context)
   };
 
@@ -785,7 +786,7 @@ describe('StyleSystem', () => {
       const schema = context.systems.schema;
       schema.requestedAssetIDs = '';
       await schema.initAsync();
-      schema.merge(osmRulesets);
+      schema.merge(rapidConfig);
       _styles = new Rapid.StyleSystem(context);
       context.systems.styles = _styles;
       // Don't init - just create and merge data directly

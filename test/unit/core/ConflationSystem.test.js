@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, it, mock, spyOn } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 // All test data here is synthetic: a small street grid generated in code.
@@ -110,7 +110,7 @@ describe('ConflationSystem', () => {
   }
 
   // The ends of a line join lines of its own kind, and the kinds are lists of the schema's
-  // (see `data/osm_rulesets.json5`): a line that's walked on joins lines that are walked on, a road joins roads.
+  // (see `data/rapid_config.json5`): a line that's walked on joins lines that are walked on, a road joins roads.
   const KIND_LISTS = {
     path_highway_values: ['path', 'footway', 'cycleway', 'steps'],
     major_highway_values: ['residential', 'tertiary'],
@@ -128,7 +128,7 @@ describe('ConflationSystem', () => {
     const schema = context.systems.schema = new Rapid.SchemaSystem(context);
     schema.requestedAssetIDs = '';
     return schema.initAsync()
-      .then(() => schema.merge(osmRulesets))   // the validators that join an accepted line go by these
+      .then(() => schema.merge(rapidConfig))   // the validators that join an accepted line go by these
       .then(() => schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: KIND_LISTS, presets: presets }] }))
       .then(() => conflation.invalidate());
   }

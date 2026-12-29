@@ -1,0 +1,311 @@
+// rapid_config.json5
+// Variables and formulas about OSM tags.
+// The formulas define which tag combinations belong to various categories
+// (e.g. "paved" surfaces, "routable" highways, "one-way" roads), and what each map filter matches.
+{
+  assetID: "rapid_config",
+  scopes: [{
+    scope: "osm",
+
+    // "variables" hold reusable data that can be referenced elsewhere.
+    // See `Variable.ts` for details
+    variables: {
+
+      // OSM lifecycle prefixes that can appear before a tag key (e.g. 'disused:railway').
+      // These indicate that the feature is not in active use.
+      lifecycle_prefixes: [
+        "abandoned", "construction", "demolished", "destroyed", "dismantled",
+        "disused", "intermittent", "obliterated", "planned", "proposed",
+        "razed", "removed", "was"
+      ],
+
+      // ### HIGHWAY CLASSIFICATION
+      // Highway values for major vehicular roads
+      major_highway_values: [
+        "motorway", "trunk", "primary", "secondary", "tertiary",
+        "unclassified", "residential", "living_street", "road",
+        "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"
+      ],
+
+      // Highway values for minor vehicular roads
+      minor_highway_values: [
+        "service", "track", "busway", "bus_guideway"
+      ],
+
+      // Highway values for paths (no motor vehicles)
+      path_highway_values: [
+        "path", "footway", "cycleway", "bridleway", "pedestrian", "corridor",
+        "elevator", "ladder", "steps", "via_ferrata"
+      ],
+
+      // ### CROSSINGS
+      // Tag keys that should be kept in sync between a crossing way and its child
+      // crossing nodes.
+      crossing_sync_keys: [
+        "crossing", "crossing_ref", "crossing:continuous", "crossing:island",
+        "crossing:markings", "crossing:signals"
+      ],
+
+      // A subset of crossing_sync_keys: tags that should be preserved (not deleted)
+      // if they are set in one place but not the other.  They function more as
+      // attribute/note tags than as defining tags.
+      crossing_preserve_keys: [
+        "crossing_ref", "crossing:continuous", "crossing:island"
+      ],
+
+      // ### PRIVATE DATA
+      // Building types that are likely private residences.
+      // Used by the private_data validator to identify buildings that shouldn't
+      // have personal contact info (phone, email, fax).
+      private_building_values: [
+        "detached", "farm", "house", "houseboat", "residential",
+        "semidetached_house", "static_caravan"
+      ],
+
+      // Tag keys whose presence indicates a building is public (not private).
+      // If a building has any of these keys, it's treated as a public feature
+      // and personal data warnings are suppressed.
+      public_feature_keys: [
+        "amenity", "craft", "historic", "leisure", "office", "shop", "tourism"
+      ],
+
+      // Tag keys that may contain personally identifying information.
+      // The private_data validator flags these on private buildings.
+      personal_data_keys: [
+        "contact:email", "contact:fax", "contact:phone", "email", "fax", "phone"
+      ]
+    },
+
+
+    // "formulas" are written in CEL, and give `true` for a feature that matches, from its `tags` and its `geometry`.
+    // Code asks one by its name, for example `formulas.get('surface_paved')?.matches(tags)`. See `FormulaSystem.ts` for details.
+    // They're written as in the Formula Editor:
+    // - A tag that the feature doesn't have is `null`. `tag=no` mostly means that there's no such thing,
+    //   so "has a value" is `!(tags.power in [null, "no"])`.
+    // - `vars` has the "variables", above. `pastFuture(tags)` is true for what's gone or not
+    //   there yet (`disused:railway=rail`, `highway=construction`).
+    // - What reads only a few tags goes first, and what looks at them all (`pastFuture(tags)`), last.
+    //   (The parts between the outer `&&`s are checked in order, and most of them can be skipped for a
+    //   feature that has none of the tags they name: see `TagFormula`.)
+    // - A long one is a list of its lines.
+    formulas: {
+
+      // ### SURFACES
+      // Solid and smooth surfaces akin to the assumed default road surface in OSM
+      surface_paved: [
+        'tags.surface in ["paved", "asphalt", "concrete", "chipseal", "concrete:lanes", "concrete:plates", "tiles"]',
+        '|| tags.tracktype == "grade1"'
+      ],
+
+      // ### ONEWAYS
+      // Tags that imply a way is one-way in the forward direction
+      // Note that the last lines are used here for override, needed when tags combine, like:
+      // `junction=roundabout`+`oneway=no`
+      oneway_forward: [
+        '(tags.aerialway in ["chair_lift", "drag_lift", "j-bar", "magic_carpet",',
+        '    "mixed_lift", "platter", "rope_tow", "t-bar", "zip_line"]',
+        '  || tags.conveying == "forward"',
+        '  || tags.flow_direction == "forward"',
+        '  || tags.golf == "hole"',
+        '  || tags.highway == "motorway"',
+        '  || tags.junction in ["circular", "roundabout"]',
+        '  || tags.man_made in ["goods_conveyor", "piste:halfpipe"]',
+        '  || tags.oneway in ["yes", "1"]',
+        '  || tags["piste:type"] in ["downhill", "sled", "yes"]',
+        '  || tags.roller_coaster == "track"',
+        '  || tags["seamark:type"] in ["two-way_route", "recommended_traffic_lane", "separation_lane", "separation_roundabout"]',
+        '  || tags.waterway in ["canal", "ditch", "drain", "fish_pass", "flowline",',
+        '    "pressurised", "river", "spillway", "stream", "tidal_channel"])',
+        '&& !(tags.oneway in ["no", "0", "unknown"])',
+        '&& !(tags.flow_direction in ["no", "0", "unknown"])'
+      ],
+
+      // Tags that imply a way is one-way in the backward direction
+      oneway_backward: [
+        '(tags.conveying == "backward" || tags.flow_direction == "backward" || tags.oneway == "-1")',
+        '&& !(tags.oneway in ["no", "0", "unknown"])',
+        '&& !(tags.flow_direction in ["no", "0", "unknown"])'
+      ],
+
+      // Tags that imply a way is bidirectional (alternating/reversible)
+      oneway_bidirectional: [
+        '(tags.conveying == "reversible" || tags.oneway in ["alternating", "reversible"] || tags.flow_direction == "both")',
+        '&& !(tags.oneway in ["no", "0", "unknown"])',
+        '&& !(tags.flow_direction in ["no", "0", "unknown"])'
+      ],
+
+      // ### SIDEDNESS
+      // Tags where the right side of a way represents "inside"/"lower" (e.g. cliffs, retaining walls)
+      sided_right: [
+        '(tags.barrier in ["retaining_wall", "kerb", "guard_rail", "city_wall"]',
+        '  || tags.man_made in ["embankment", "quay"]',
+        '  || tags.natural in ["cliff", "coastline"]',
+        '  || tags.waterway in ["dam", "weir"])',
+        '&& tags.two_sided != "yes"'
+      ],
+
+      // ### HIGHWAY CLASSIFICATION
+      // Tags that identify major roads for motor vehicles
+      major_vehicular: 'tags.highway in vars.major_highway_values',
+      // Tags that identify minor roads for motor vehicles
+      minor_vehicular: 'tags.highway in vars.minor_highway_values',
+      // Tags that identify paths, no motor vehicles
+      path_highway: 'tags.highway in vars.path_highway_values',
+
+      // ### CONNECTIVITY
+      // Highway tags that we want to test for connectivity
+      // This should only include the "standard" tags (does not include 'raceway', 'abandoned')
+      // (`pastFuture()` asks this one, so it can't ask `pastFuture()`.)
+      connected_highway: [
+        'tags.highway in vars.major_highway_values',
+        '|| tags.highway in vars.minor_highway_values',
+        '|| tags.highway in vars.path_highway_values'
+      ],
+      // Aeroway tags that we want to test for connectivity
+      connected_aeroway: 'tags.aeroway in ["runway", "taxiway"]',
+      // Railway tags that we want to test for connectivity
+      connected_railway: [
+        'tags.railway in ["rail", "light_rail", "tram", "subway", "monorail", "funicular",',
+        '  "miniature", "narrow_gauge", "disused", "preserved"]'
+      ],
+      // Waterway tags that we want to test for connectivity
+      connected_waterway: [
+        'tags.waterway in ["canal", "ditch", "drain", "fish_pass", "flowline",',
+        '  "river", "stream", "tidal_channel"]'
+      ],
+
+      // ### AREA KEY EXCEPTIONS
+      // These formulas are exceptions to the normal areaKeys lookups that SchemaSystem
+      // derives from the Presets. SchemaSystem.areaKeys() computes a keeplist/discardlist
+      // from presets, but some tags need special treatment:
+      // Used by OsmWay.tagSuggestingArea() to override the preset-derived areaKeys.
+      // It asks them about one tag at a time, so they can't tell what other tags there are.
+
+      // areakeys_force_true:  Tags that should be treated as areas even though their
+      //  primary key is typically linear (e.g. highway=elevator, railway=station).
+      //  These tags are NOT in the preset-derived areaKeys but ARE areas.
+      areakeys_force_true: [
+        'tags.amenity == "bicycle_parking"',
+        '|| tags.highway in ["elevator", "rest_area", "services"]',
+        '|| tags.public_transport == "platform"',
+        '|| tags.railway in ["platform", "roundhouse", "station", "traverser", "turntable", "ventilation_shaft", "wash"]',
+        '|| tags.traffic_calming == "island"',
+        '|| tags.waterway == "dam"'
+      ],
+      // areakeys_force_false: Tags that should NOT be treated as areas even though
+      //  their primary key IS in the preset-derived areaKeys (e.g. emergency=yes
+      //  on a road — emergency is an area key but these values are not areas).
+      areakeys_force_false: 'tags.emergency in ["yes", "no", "private", "designated", "destination", "official"]',
+
+      // ### TAG METADATA
+      // Tag keys that are metadata or import-related (not "interesting" for feature display).
+      // Used by `OsmEntity.isInterestingTag()` to filter out keys like 'source', 'tiger:*', etc.
+      // It asks about one key at a time, and the answer for each key is remembered, so this can't go by the value.
+      uninteresting: [
+        'tags.exists(key,',
+        '  key in ["attribution", "created_by", "import_uuid"]',
+        '  || key.matches("^geobase:(datasetName|uuid)$")',
+        '  || key.matches("^KSJ2:(curve_id|lat|long)$")',
+        '  || key.matches("^lat(itude)?$")',
+        '  || key.matches("^lon(gitude)?$")',
+        '  || key.matches("^odbl(:note)?$")',
+        '  || key.matches("^source(_ref)?(:|$)")',
+        '  || key.startsWith("tiger:"))'
+      ],
+
+
+      // ### FILTERS
+      // The ones named `filter_*` are what each filter in the Filters pane matches (see `FilterSystem`).
+      // They have exceptions that only make sense for hiding things, so they aren't definitions of what they're named after.
+      // - None of them match a vertex: it's hidden with its ways.
+      // - Users can open these in the Formula Editor and change them.
+      // - "Everything Else" (`others`) isn't here: it's whatever no other filter matches.
+      // - The names and descriptions are in `core.yaml`, under `filters`.
+      filter_points: 'geometry == "point"',
+
+      filter_traffic_roads: 'geometry != "vertex" && tags.highway in vars.major_highway_values',
+
+      filter_service_roads: 'geometry != "vertex" && tags.highway in vars.minor_highway_values',
+
+      filter_paths: 'geometry != "vertex" && tags.highway in vars.path_highway_values',
+
+      // Buildings, and parking structures
+      filter_buildings: [
+        'geometry != "vertex"',
+        '&& (!(tags.building in [null, "", "no"])',
+        '  || tags.parking in ["multi-storey", "sheds", "carports", "garage_boxes"])',
+        '&& !pastFuture(tags)'
+      ],
+
+      filter_building_parts: 'geometry != "vertex" && !(tags["building:part"] in [null, "no"])',
+
+      filter_indoor: 'geometry != "vertex" && !(tags.indoor in [null, "no"])',
+
+      // Areas with amenity, landuse, leisure, or natural tags. See also iD#11153, iD#11184
+      filter_landuse: [
+        'geometry == "area"',
+        '&& (!(tags.landuse in [null, "no"])',
+        '  || !(tags.leisure in [null, "no"])',
+        '  || !(tags.natural in [null, "no"])',
+        '  || tags.amenity in ["bicycle_parking", "college", "grave_yard", "hospital", "marketplace",',
+        '    "motorcycle_parking", "parking", "place_of_worship", "prison", "school", "university"])',
+        '&& tags.building in [null, "no"]',
+        '&& tags["building:part"] in [null, "no"]',
+        '&& tags.indoor in [null, "no"]',
+        '&& tags.waterway in [null, "no"]',
+        '&& tags.aerialway in [null, "no"]',
+        '&& !(tags.natural in ["water", "coastline", "bay"])',
+        '&& !(tags.landuse in ["pond", "basin", "reservoir", "salt_pond"])',
+        '&& !pastFuture(tags)'
+      ],
+
+      // Administrative boundaries, but not what's a more specific thing too (highways, waterways, railways, etc.)
+      // It's off by default, and a filter that's off hides all it matches, so this leaves out whatever
+      // another filter matches: a park that's a protected area, or a boundary stone.
+      filter_boundaries: [
+        'geometry in ["line", "area", "relation"]',
+        '&& !(tags.boundary in [null, "no"])',
+        '&& tags.highway in [null, "no"]',
+        '&& tags.waterway in [null, "no"]',
+        '&& tags.railway in [null, "no"]',
+        '&& tags.aerialway in [null, "no"]',
+        '&& tags.landuse in [null, "no"]',
+        '&& tags.natural in [null, "no"]',
+        '&& tags.building in [null, "no"]',
+        '&& tags["building:part"] in [null, "no"]',
+        '&& tags.indoor in [null, "no"]',
+        '&& tags["piste:type"] in [null, "no"]',
+        '&& tags.power in [null, "no"]',
+        '&& (geometry != "area" || (tags.leisure in [null, "no"] && tags.amenity in [null, "no"]))',
+        '&& !pastFuture(tags)'
+      ],
+
+      // Waterways, natural water bodies, water-related land use
+      filter_water: [
+        'geometry != "vertex"',
+        '&& (!(tags.waterway in [null, "no"])',
+        '  || tags.natural in ["water", "coastline", "bay"]',
+        '  || tags.landuse in ["pond", "basin", "reservoir", "salt_pond"])',
+        '&& !pastFuture(tags)'
+      ],
+
+      // Railways and railway land use, but not a road or path that's also a railway (tram tracks in a street)
+      filter_rail: [
+        'geometry != "vertex"',
+        '&& (!(tags.railway in [null, "no"]) || tags.landuse == "railway")',
+        '&& !(tags.highway in vars.major_highway_values',
+        '  || tags.highway in vars.minor_highway_values',
+        '  || tags.highway in vars.path_highway_values)',
+        '&& !pastFuture(tags)'
+      ],
+
+      filter_pistes: 'geometry != "vertex" && !(tags["piste:type"] in [null, "no"])',
+
+      filter_aerialways: 'geometry != "vertex" && !(tags.aerialway in [null, "no", "yes", "station"])',
+
+      filter_power: 'geometry != "vertex" && !(tags.power in [null, "no"]) && !pastFuture(tags)',
+
+      filter_past_future: 'geometry != "vertex" && pastFuture(tags)'
+    }
+  }]
+}

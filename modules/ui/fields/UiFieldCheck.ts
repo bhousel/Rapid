@@ -189,20 +189,19 @@ export class UiFieldCheck extends AbstractUiField {
   protected _checkImpliedYes(): void {
     const context = this.context;
     const editor = context.systems.editor!;
+    const formulas = context.systems.formulas;   // optional
 
     this._impliedYes = (this.id === 'oneway_yes');
 
     // hack: pretend `oneway` field is a `oneway_yes` field
     // where implied oneway tag exists (e.g. `junction=roundabout`) iD#2220, iD#1841
     if (this.id === 'oneway' && this.entityIDs.length) {
-      const schema = context.systems.schema;
-      const rulesets = schema?.getScope('osm')?.rulesets;
       const graph = editor.staging.graph;
       const entity = graph.entity(this.entityIDs[0]);
 
-      const isImpliedOneway = rulesets?.get('oneway_forward')?.match(entity.tags)
-        || rulesets?.get('oneway_backward')?.match(entity.tags)
-        || rulesets?.get('oneway_bidirectional')?.match(entity.tags);
+      const isImpliedOneway = formulas?.get('oneway_forward')?.matches(entity.tags)
+        || formulas?.get('oneway_backward')?.matches(entity.tags)
+        || formulas?.get('oneway_bidirectional')?.matches(entity.tags);
 
       if (isImpliedOneway) {
         this._impliedYes = true;

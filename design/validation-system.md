@@ -298,7 +298,7 @@ shape as the `FooProps` of a data class).
 
 Looked at, and left without options: `short_road` has thresholds but isn't registered; `curb_nodes`
 places a curb a third of the way along a segment (geometry, not a setting); the rest go by tags and
-the schema's lists, with nothing to tune. `disconnected_way`, `impossible_oneway` and `missing_tag`
+the schema's formulas and variables, with nothing to tune. `disconnected_way`, `impossible_oneway` and `missing_tag`
 reach for the map and the UI in their fixes, which is for the three-part split below, not an option.
 
 **Found while testing: the old `almost_junction` reached half as far as it said, straight ahead.**
@@ -326,7 +326,7 @@ Three things want the same change, so it's worth settling once:
 What they point to: a validator in three parts.
 - *detect* `(entity, graph, env)` returns plain findings: type, subtype, entity IDs, a location, a
   hash, and whatever the fix needs. `env` is the little that detection reads: spatial searches for
-  the graph, whether data is loaded at a place, the schema's lists. No `l10n`, no DOM, no editor.
+  the graph, whether data is loaded at a place, the schema's formulas and variables. No `l10n`, no DOM, no editor.
 - *present* (main thread) makes the message, the reference and the fix buttons from a finding.
 - *fix* `(finding, graph)` returns an action, and changes nothing when the graph no longer fits
   (item 3 above). `almost_junction` is nearly this shape already (`ConnectionInfo` and
