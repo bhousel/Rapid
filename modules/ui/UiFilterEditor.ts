@@ -1,17 +1,17 @@
 import { Expression } from '../lib/Expression.ts';
 import { FilterFormula } from '../lib/FilterFormula.ts';
-import { rapidRenderSampleNav } from './UiRapidSourceFields.ts';
-import { rapidRenderTags } from './rapid_names.ts';
+import { UiFormulaEditor } from './UiFormulaEditor.ts';
 import { uiIcon } from './icon.ts';
-import { UiRapidFormulaEditor } from './UiRapidFormulaEditor.ts';
+import { uiRenderSampleNav } from './UiRapidSourceFields.ts';
+import { uiRenderTags } from './formula_names.ts';
 import { utilNoAuto } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
-import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './UiRapidFormulaEditor.ts';
-import type { FormulaStep } from './UiRapidFormulaHelp.ts';
+import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './UiFormulaEditor.ts';
+import type { FormulaName, FormulaTagRow } from './formula_names.ts';
+import type { FormulaStep } from './UiFormulaHelp.ts';
 import type { OsmTags } from '../data/types.ts';
-import type { RapidName, RapidTagRow } from './rapid_names.ts';
 
 
 /** A feature to test a filter on: what its formula reads */
@@ -37,7 +37,7 @@ export interface FilterEditorOptions extends FormulaEditorOptions {
 
 
 /**
- * `UiRapidFilterEditor` is the formula editor (see `UiRapidFormulaEditor`) of a map filter, one that
+ * `UiFilterEditor` is the formula editor (see `UiFormulaEditor`) of a map filter, one that
  * comes with Rapid or the user's own (see `FilterSystem` and `design/filter-system.md` section 7). On the left, in Environment, are
  * the `tags` and `geometry` of a feature in the view (a click puts one in the formula); on the
  * right, the filter's name and description, its formula, and whether the feature belongs to the
@@ -47,7 +47,7 @@ export interface FilterEditorOptions extends FormulaEditorOptions {
  * - `save`:    Fires when the user presses OK, with the filter's `id` (none if it's new), `name`, `description` and `formula`
  * - `delete`:  Fires when the user presses Delete, with the filter's ID. (The editor stays open: `UiSectionFilters` asks first)
  */
-export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOptions> {
+export class UiFilterEditor extends UiFormulaEditor<FilterEditorOptions> {
   /** The filter that's edited, or `null` for a new one */
   protected _filterID: FilterID | null;
   /** The filter's name, as it's typed */
@@ -178,7 +178,7 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
     const context = this.context;
 
     const total = this._samples.length;
-    rapidRenderSampleNav(context, $parent, { total: total, loaded: total, sampleIndex: this._sampleIndex }, (index: number) => {
+    uiRenderSampleNav(context, $parent, { total: total, loaded: total, sampleIndex: this._sampleIndex }, (index: number) => {
       this._sampleIndex = index;
       this.render();
     });
@@ -188,7 +188,7 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
   /**
    * @return `tags` and `geometry`, of the feature that the formula is tested on
    */
-  protected _variables(): RapidName[] {
+  protected _variables(): FormulaName[] {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
@@ -199,7 +199,7 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
       render: ($parent: D3Selection) => {
         if (!sample) return;
         const onInsert = (key: string): void => this._insert(Expression.fieldReference(key, 'tags'));
-        rapidRenderTags(context, $parent, sample.tags, [], this._options?.isLocked ? null : onInsert);
+        uiRenderTags(context, $parent, sample.tags, [], this._options?.isLocked ? null : onInsert);
       }
     }, {
       name: 'geometry',
@@ -231,7 +231,7 @@ export class UiRapidFilterEditor extends UiRapidFormulaEditor<FilterEditorOption
   protected _updateInputs(expr: Expression | null): void {
     const keys = new Set<string>(expr?.reads.tags);
     this.Modal?.$content?.selectAll('.rule-name-body .tree-row.leaf:not(.nested)')
-      .classed('related', (d: RapidTagRow) => keys.has(d.key));
+      .classed('related', (d: FormulaTagRow) => keys.has(d.key));
   }
 
 

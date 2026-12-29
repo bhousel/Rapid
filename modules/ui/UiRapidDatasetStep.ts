@@ -181,7 +181,7 @@ export abstract class UiRapidDatasetStep extends EventEmitter {
    * @param stringIDs - For each term, the string that holds its `term` and its `help`
    */
   protected _renderHelp($parent: D3Selection, className: string, stringIDs: string[]): void {
-    rapidRenderHelp(this.context, $parent, className, stringIDs);
+    uiRenderHelp(this.context, $parent, className, stringIDs);
   }
 
 
@@ -413,7 +413,7 @@ export function rapidManagerName(context: Context, dataset: RapidDataset): strin
  * @param className - A class for the list, which tells one list from another
  * @param stringIDs - For each term, the string that holds its `term` and its `help`
  */
-export function rapidRenderHelp(context: Context, $parent: D3Selection, className: string, stringIDs: string[]): void {
+export function uiRenderHelp(context: Context, $parent: D3Selection, className: string, stringIDs: string[]): void {
   const l10n = context.systems.l10n!;
 
   let $help: D3Selection = $parent.selectAll(`.${className}`)

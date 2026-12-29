@@ -314,8 +314,8 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
       .append('div')
       .attr('class', 'rapid-row-actions');
 
-    rapidAppendMoveActions($$actions, (d: R, by: number) => {
-      this.rows = rapidMoveRow(this.rows, d.uuid, by);
+    uiAppendMoveActions($$actions, (d: R, by: number) => {
+      this.rows = uiMoveRow(this.rows, d.uuid, by);
       this.emit('change');
     });
 
@@ -340,7 +340,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
     $rows.select('.rule-order')
       .text((d: R) => String(this.rows.indexOf(d)));
 
-    rapidUpdateMoveActions($rows, this.rows.length, l10n);
+    uiUpdateMoveActions($rows, this.rows.length, l10n);
 
     for (const column of columns) {
       if (column.type === 'info') {
@@ -427,7 +427,7 @@ export class UiRapidRulesTable<R extends RuleRow = RuleRow> extends EventEmitter
  * @param by - -1 to move it up, 1 to move it down
  * @return The rows in their new order (the same rows if it can't move that way)
  */
-export function rapidMoveRow<T extends { uuid?: string }>(rows: T[], uuid: Nullable<string>, by: number): T[] {
+export function uiMoveRow<T extends { uuid?: string }>(rows: T[], uuid: Nullable<string>, by: number): T[] {
   const i = rows.findIndex(row => row.uuid === uuid);
   const j = i + by;
   if (i === -1 || j < 0 || j >= rows.length) return rows;
@@ -443,7 +443,7 @@ export function rapidMoveRow<T extends { uuid?: string }>(rows: T[], uuid: Nulla
  * @param $$actions - The actions of the new rows (each row's `.rapid-row-actions`)
  * @param onMove - Called with the row's datum, and -1 to move it up or 1 to move it down
  */
-export function rapidAppendMoveActions($$actions: D3EnterSelection, onMove: (d: any, by: number) => void): void {
+export function uiAppendMoveActions($$actions: D3EnterSelection, onMove: (d: any, by: number) => void): void {
   for (const [direction, by] of [['up', -1], ['down', 1]] as const) {
     $$actions
       .append('label')
@@ -470,7 +470,7 @@ export function rapidAppendMoveActions($$actions: D3EnterSelection, onMove: (d: 
  * @param count - How many rows there are
  * @param l10n - The localization system, for the buttons' titles
  */
-export function rapidUpdateMoveActions($rows: D3Selection, count: number, l10n: LocalizationSystem): void {
+export function uiUpdateMoveActions($rows: D3Selection, count: number, l10n: LocalizationSystem): void {
   $rows.select('.rapid-row-move-up')
     .classed('unused', (d: unknown, i: number) => i === 0)
     .attr('title', l10n.t('rapid_dataset_settings.rules.move_up'));

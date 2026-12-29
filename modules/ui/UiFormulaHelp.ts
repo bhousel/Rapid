@@ -102,7 +102,7 @@ function labelHTML(d: ShownItem): string {
 
 
 /**
- * `UiRapidFormulaHelp` is the Formula Help panel of the Formula Editor (see `UiRapidFormulaEditor`):
+ * `UiFormulaHelp` is the Formula Help panel of the Formula Editor (see `UiFormulaEditor`):
  * a list of topics, what a formula can use, grouped, and what the chosen one does. It starts on the
  * first that the step lists, its formula. CEL's functions are
  * described as cel.dev describes them (gathered by `bun run cel-docs`), in the user's language if
@@ -112,7 +112,7 @@ function labelHTML(d: ShownItem): string {
  * Events available:
  * - `insert`:  Fires with some text to put in the formula, at the cursor
  */
-export class UiRapidFormulaHelp extends EventEmitter {
+export class UiFormulaHelp extends EventEmitter {
   public context: Context;
   public $parent: D3Selection | null;
 

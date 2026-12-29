@@ -1,16 +1,16 @@
 import { Expression } from '../lib/Expression.ts';
-import { UiRapidFormulaEditor } from './UiRapidFormulaEditor.ts';
+import { UiFormulaEditor } from './UiFormulaEditor.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3Selection } from 'd3-selection';
 import type { ExpressionEnvironment } from '../lib/Expression.ts';
 import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
-import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './UiRapidFormulaEditor.ts';
-import type { FormulaStep } from './UiRapidFormulaHelp.ts';
+import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './UiFormulaEditor.ts';
+import type { FormulaName } from './formula_names.ts';
+import type { FormulaStep } from './UiFormulaHelp.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { RapidDataDictionary, RapidDataTransform, RapidTransformResult } from '../lib/RapidDataDictionary.ts';
-import type { RapidName } from './rapid_names.ts';
 
 /** What the editor shows: the rule, and what to try it on */
 export interface RuleEditorOptions extends FormulaEditorOptions {
@@ -35,7 +35,7 @@ export interface RuleEditorOptions extends FormulaEditorOptions {
 
 
 /**
- * `UiRapidTransformRuleEditor` is the formula editor (see `UiRapidFormulaEditor`) of a rule of the
+ * `UiRapidTransformRuleEditor` is the formula editor (see `UiFormulaEditor`) of a rule of the
  * Transform step. On the left, in Environment, is `source`: the source fields, as the screen under
  * it shows them, with the values of one feature (a click puts a field in the formula); on the
  * right, the formula, and the tags it gives that feature. See `UiRapidDatasetTransform`.
@@ -49,7 +49,7 @@ export interface RuleEditorOptions extends FormulaEditorOptions {
  * - `sample`:  Fires with the index of the feature to show, from the buttons of the source fields
  * - `load`:    Fires when the user asks to load some data, while there's none
  */
-export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorOptions> {
+export class UiRapidTransformRuleEditor extends UiFormulaEditor<RuleEditorOptions> {
   /** The tree of the loaded features' fields (a tree of its own, with its own fields opened) */
   public SourceFields: UiRapidSourceFields;
 
@@ -86,7 +86,7 @@ export class UiRapidTransformRuleEditor extends UiRapidFormulaEditor<RuleEditorO
    * @return `source`: the source fields, as the screen under it shows them, with the values of the
    *   feature the formula is tested on (a click puts one in the formula)
    */
-  protected _variables(): RapidName[] {
+  protected _variables(): FormulaName[] {
     return [{
       name: 'source',
       render: ($parent: D3Selection) => {

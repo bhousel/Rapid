@@ -122,7 +122,7 @@ export class UiRapidSourceFields extends EventEmitter {
    */
   public renderNav($parent: D3Selection, options: SourceFieldsOptions): void {
     const nav = { total: options.features.length, loaded: options.loaded, sampleIndex: options.sampleIndex };
-    rapidRenderSampleNav(this.context, $parent, nav, (index: number) => { this.emit('sample', index); });
+    uiRenderSampleNav(this.context, $parent, nav, (index: number) => { this.emit('sample', index); });
   }
 
 
@@ -504,7 +504,7 @@ function visibleNodes(nodes: Iterable<FieldNode>, expanded: Set<string>): FieldN
  *   tried), and which is shown
  * @param onSample - Called with the index of the feature to show, from the buttons
  */
-export function rapidRenderSampleNav(
+export function uiRenderSampleNav(
   context: Context,
   $parent: D3Selection,
   nav: { total: number, loaded: number, sampleIndex: number },

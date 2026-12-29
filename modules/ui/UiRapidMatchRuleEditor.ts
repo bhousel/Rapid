@@ -1,8 +1,8 @@
 import { Expression } from '../lib/Expression.ts';
 import { MatchFormula } from '../lib/MatchFormula.ts';
 import { tagsTokens, tagsToText, textToTags } from './UiRapidLookupTableEditor.ts';
+import { UiFormulaEditor } from './UiFormulaEditor.ts';
 import { uiHighlight, uiHighlightScroll } from './highlight.ts';
-import { UiRapidFormulaEditor } from './UiRapidFormulaEditor.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
 import { utilNoAuto } from '../util/index.ts';
 
@@ -10,10 +10,10 @@ import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { ExpressionEnvironment, ExpressionTest } from '../lib/Expression.ts';
 import type { FieldNode, SourceFieldsOptions } from './UiRapidSourceFields.ts';
-import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './UiRapidFormulaEditor.ts';
-import type { FormulaStep } from './UiRapidFormulaHelp.ts';
+import type { FormulaCounter, FormulaEditorOptions, FormulaTestResult } from './UiFormulaEditor.ts';
+import type { FormulaName } from './formula_names.ts';
+import type { FormulaStep } from './UiFormulaHelp.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
-import type { RapidName } from './rapid_names.ts';
 
 
 /** What the editor shows: the rule, and what to test it on */
@@ -39,7 +39,7 @@ export interface MatchRuleEditorOptions extends FormulaEditorOptions {
 
 
 /**
- * `UiRapidMatchRuleEditor` is the formula editor (see `UiRapidFormulaEditor`) of a rule of the
+ * `UiRapidMatchRuleEditor` is the formula editor (see `UiFormulaEditor`) of a rule of the
  * Match step: whether, by their tags, a feature of the dataset (the source) and a feature on the
  * map (the candidate) can be the same thing (see `ConflationRule.formula`). On the left, in Source
  * Data, is what it's tested on: `source`, the fields of a feature of the dataset; `tags`, its tags
@@ -50,7 +50,7 @@ export interface MatchRuleEditorOptions extends FormulaEditorOptions {
  * Events available:
  * - `save`:  Fires when the user presses OK, with the condition
  */
-export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditorOptions> {
+export class UiRapidMatchRuleEditor extends UiFormulaEditor<MatchRuleEditorOptions> {
   /** The tree of the source features' fields, `source` */
   public SourceFields: UiRapidSourceFields;
 
@@ -113,7 +113,7 @@ export class UiRapidMatchRuleEditor extends UiRapidFormulaEditor<MatchRuleEditor
    * @return What the rule is tested on: `source`, the source feature's fields (a click puts one in
    *   the rule); `tags`, its tags; and `candidate`, the candidate's tags, as they're typed
    */
-  protected _variables(): RapidName[] {
+  protected _variables(): FormulaName[] {
     const context = this.context;
     const l10n = context.systems.l10n!;
 

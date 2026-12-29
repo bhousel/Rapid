@@ -1,16 +1,16 @@
 import { EventEmitter } from 'tseep/lib/ee-safe';
 import { Expression } from '../lib/Expression.ts';
-import { rapidRenderNames } from './rapid_names.ts';
+import { UiFormulaHelp } from './UiFormulaHelp.ts';
 import { uiHighlight, uiHighlightScroll } from './highlight.ts';
 import { uiIcon } from './icon.ts';
 import { UiModal } from './UiModal.ts';
-import { UiRapidFormulaHelp } from './UiRapidFormulaHelp.ts';
+import { uiRenderNames } from './formula_names.ts';
 import { utilNoAuto } from '../util/index.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
-import type { FormulaStep } from './UiRapidFormulaHelp.ts';
-import type { RapidName } from './rapid_names.ts';
+import type { FormulaName } from './formula_names.ts';
+import type { FormulaStep } from './UiFormulaHelp.ts';
 
 
 // How much of the room the top part gets, at first, and at least and at most (the bottom part, Formula Help, gets the rest)
@@ -47,7 +47,7 @@ export interface FormulaTestResult {
 
 /**
  * Tries a formula on each of the features it's tested on, one at a time, for the count at the bottom
- * of Test Result (see `UiRapidFormulaEditor._count`).
+ * of Test Result (see `UiFormulaEditor._count`).
  */
 export interface FormulaCounter {
   /**
@@ -95,26 +95,26 @@ interface GroupRow {
 
 
 /**
- * `UiRapidFormulaEditor` is where a formula is written: on top of the Dataset Settings screen, a
+ * `UiFormulaEditor` is where a formula is written: on top of the Dataset Settings screen, a
  * rule of the Transform step, a condition of the Clean step, or a rule of the Match step; or, from
  * the Filters pane, a map filter. It has two
  * parts, one over the other. In the top part, left to right, as the data goes: what the formula is
  * tested on (Environment: each name it can use, which opens to show what it holds), then the
  * formula, and what it gives them. In the bottom part, Formula Help: what a formula can use (see
- * `UiRapidFormulaHelp`).
+ * `UiFormulaHelp`).
  *
  * Its subclasses say what the names are, how a formula is read, and what it gives them (see
- * `UiRapidTransformRuleEditor`, `UiRapidMatchRuleEditor` and `UiRapidFilterEditor`): everything
+ * `UiRapidTransformRuleEditor`, `UiRapidMatchRuleEditor` and `UiFilterEditor`): everything
  * else is the same in each.
  *
  * Events available:
  * - `save`:  Fires when the user presses OK, with the formula
  */
-export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = FormulaEditorOptions> extends EventEmitter {
+export abstract class UiFormulaEditor<O extends FormulaEditorOptions = FormulaEditorOptions> extends EventEmitter {
   public context: Context;
   public Modal: UiModal | null;
   /** What a formula can use, under the formula */
-  public FormulaHelp: UiRapidFormulaHelp;
+  public FormulaHelp: UiFormulaHelp;
 
   /** What the editor shows, while it's open */
   protected _options: O | null;
@@ -149,7 +149,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     this._split = SPLIT_DEFAULT;
     this._drag = null;
     this._countGeneration = 0;
-    this.FormulaHelp = new UiRapidFormulaHelp(context);
+    this.FormulaHelp = new UiFormulaHelp(context);
 
     this.FormulaHelp.on('insert', (text: string) => this._insert(text));
 
@@ -525,7 +525,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
     $content.select('.rule-parts').selectAll('li')
       .data(result?.parts ?? [])
       .join('li')
-      .call(rapidRenderRulePart);
+      .call(uiRenderRulePart);
 
     this._count(isValid ? expr : null);
   }
@@ -736,12 +736,12 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
    */
   protected _renderNames($parent: D3Selection): void {
     const openNames = this._openNames;
-    const names: RapidName[] = [
+    const names: FormulaName[] = [
       ...this._variables(),
       ...this._groups().map(which => ({ name: which, render: ($body: D3Selection) => this._renderGroups($body, which) }))
     ];
 
-    rapidRenderNames(this.context, $parent, names, {
+    uiRenderNames(this.context, $parent, names, {
       isOpen: name => openNames.has(name),
       onToggle: name => {
         if (openNames.has(name)) {
@@ -974,7 +974,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
    * @return The names that the formula can use, as Environment lists them, each with what it holds
    *   (`lists` and `tables` come after them, see `_groups`)
    */
-  protected abstract _variables(): RapidName[];
+  protected abstract _variables(): FormulaName[];
 
   /**
    * Shows on the inputs what the formula, as it's written, does with them (the fields it reads).
@@ -1021,7 +1021,7 @@ export abstract class UiRapidFormulaEditor<O extends FormulaEditorOptions = Form
  * Renders the parts of a condition, each with a mark: whether it holds, doesn't, or isn't known yet.
  * @param $parts - The parts' elements, each with its part as its datum
  */
-export function rapidRenderRulePart($parts: D3Selection): void {
+export function uiRenderRulePart($parts: D3Selection): void {
   type RulePart = NonNullable<FormulaTestResult['parts']>[number];
   const stateOf = (d: RulePart): string => (d.holds === null) ? 'waits' : d.holds ? 'holds' : 'fails';
   const MARKS: Record<string, string> = { holds: '✓', fails: '✗', waits: '…' };

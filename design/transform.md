@@ -122,10 +122,10 @@ left to right as the data goes:
   those values now, and they can't be. It also said how many of the loaded features the rule gives
   a tag to, which the screen under it says.)
 
-  Every formula is written in the same editor, `UiRapidFormulaEditor`: the Transform step's rules
+  Every formula is written in the same editor, `UiFormulaEditor`: the Transform step's rules
   and the Clean step's conditions (`UiRapidTransformRuleEditor`), and the Match step's rules
   (`UiRapidMatchRuleEditor`). So is a filter of the user's own, from the Filters pane
-  (`UiRapidFilterEditor`, Dec 27, `design/filter-system.md` section 7). It has the heading, an f(x) like the rules' buttons with "Formula
+  (`UiFilterEditor`, Dec 27, `design/filter-system.md` section 7). It has the heading, an f(x) like the rules' buttons with "Formula
   Editor" and which formula it is, then two parts, one over the other (since Dec 15): on top, 60%
   of the room, Environment on the left, and on the right the formula and what it gives (Environment
   and Test Result are each in a card); under them, 40%, Formula Help, in blue, since it isn't
@@ -156,7 +156,7 @@ left to right as the data goes:
   0.5 ms for a place, so 1,000 places take half a second the first time. Each source's kind is kept
   for later counts (`ConflationSystem.ruleTester`), and the slices keep typing from waiting for it.
 
-  Formula Help (`UiRapidFormulaHelp`, since Dec 14) lists topics, what the step's formulas can use,
+  Formula Help (`UiFormulaHelp`, since Dec 14) lists topics, what the step's formulas can use,
   by group (a filter counts as a step here, `filter`), and what the chosen one does, with its signatures and examples; "Insert into formula"
   (or a double click) puts it in the formula at the cursor. It starts on the step's Formula topic.
   `data/formula_help.json5` says what's listed, in which order, and in which steps (`lookup()` only
@@ -409,7 +409,7 @@ a line in several parts (a Multi* feature, which is rare).
 - **A place's address is only its postcode and city.** The street address is free text with
   abbreviations (`325 9th Ave`), which OSM spells out, so it's left for later.
 - **The Rapid inspector shows `source` and `tags`** (Dec 22), as the formula editor's Environment does
-  and with the same code (`rapidRenderNames`, `UiRapidSourceFields`): the feature's fields that have a
+  and with the same code (`uiRenderNames`, `UiRapidSourceFields`): the feature's fields that have a
   value, and the tags it gets when it's accepted. `tags` starts open, or `source` if the dataset has no
   Transform, and what the user opens or closes stays so for the next feature. Before, it showed only
   the tags, or the source fields as if they were tags, with a blank for each field that was `null`.

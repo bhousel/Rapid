@@ -1,4 +1,4 @@
-describe('UiRapidFormulaHelp', () => {
+describe('UiFormulaHelp', () => {
   const context = new Rapid.MockContext();
   const assets = new Rapid.AssetSystem(context);
   context.systems = {
@@ -43,7 +43,7 @@ describe('UiRapidFormulaHelp', () => {
 
   // Renders the panel for a step, once what it lists is loaded
   async function render(step, canInsert = true) {
-    const help = new Rapid.UiRapidFormulaHelp(context);
+    const help = new Rapid.UiFormulaHelp(context);
     help.render($container, { step: step, canInsert: canInsert });
     await delay();
     return help;

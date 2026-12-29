@@ -6,7 +6,7 @@ import type { D3EnterSelection, D3Selection } from 'd3-selection';
 
 
 /** A name that a formula can use, with what it holds: `source`, `tags`, `geometry`, `candidate`, `lists` or `tables` */
-export interface RapidName {
+export interface FormulaName {
   /** Its name in a formula */
   name: string;
   /** A hint beside its name, localized, in grey (what to do with it: "Enter test tags here…"), if any */
@@ -17,8 +17,8 @@ export interface RapidName {
   render?: ($parent: D3Selection) => void;
 }
 
-/** What the names do (see `rapidRenderNames`) */
-export interface RapidNamesOptions {
+/** What the names do (see `uiRenderNames`) */
+export interface FormulaNamesOptions {
   /** Returns `true` if a name is open */
   isOpen: (name: string) => boolean;
   /** Called with a name to open or close */
@@ -37,16 +37,16 @@ export interface RapidNamesOptions {
  * @param names - The names, in order
  * @param options - Which are open, and what a click does
  */
-export function rapidRenderNames(context: Context, $parent: D3Selection, names: RapidName[], options: RapidNamesOptions): void {
+export function uiRenderNames(context: Context, $parent: D3Selection, names: FormulaName[], options: FormulaNamesOptions): void {
   const l10n = context.systems.l10n!;
 
   const { onInsert, onToggle } = options;
-  const isPlain = (d: RapidName): boolean => d.value !== undefined;
-  const isOpen = (d: RapidName): boolean => !isPlain(d) && options.isOpen(d.name);
-  const toggle = (_e: PointerEvent, d: RapidName): void => { if (!isPlain(d)) onToggle(d.name); };
+  const isPlain = (d: FormulaName): boolean => d.value !== undefined;
+  const isOpen = (d: FormulaName): boolean => !isPlain(d) && options.isOpen(d.name);
+  const toggle = (_e: PointerEvent, d: FormulaName): void => { if (!isPlain(d)) onToggle(d.name); };
 
   let $names: D3Selection = $parent.selectAll('.rule-name')
-    .data(names, (d: RapidName) => d.name);
+    .data(names, (d: FormulaName) => d.name);
 
   // exit
   $names.exit()
@@ -99,26 +99,26 @@ export function rapidRenderNames(context: Context, $parent: D3Selection, names: 
     .on('click', toggle);
   $names.select('.rule-name-key')
     .attr('title', onInsert ? l10n.t('rapid_dataset_settings.formula.help.insert_title') : null)
-    .text((d: RapidName) => d.name)
-    .on('click', onInsert ? (_e: PointerEvent, d: RapidName) => onInsert(d.name) : toggle);
+    .text((d: FormulaName) => d.name)
+    .on('click', onInsert ? (_e: PointerEvent, d: FormulaName) => onInsert(d.name) : toggle);
   $names.select('.rule-name-summary')
-    .classed('summary', (d: RapidName) => !isPlain(d))
+    .classed('summary', (d: FormulaName) => !isPlain(d))
     .classed('text', isPlain)
-    .text((d: RapidName) => isPlain(d) ? JSON.stringify(d.value) : isOpen(d) ? '{' : '{…}')
+    .text((d: FormulaName) => isPlain(d) ? JSON.stringify(d.value) : isOpen(d) ? '{' : '{…}')
     .on('click', toggle);
   $names.select('.rule-name-hint')
-    .classed('hide', (d: RapidName) => !d.hint)
-    .text((d: RapidName) => d.hint ?? '');
+    .classed('hide', (d: FormulaName) => !d.hint)
+    .text((d: FormulaName) => d.hint ?? '');
   $names.select('.rule-name-end')
-    .classed('hide', (d: RapidName) => !isOpen(d));
+    .classed('hide', (d: FormulaName) => !isOpen(d));
   $names.select('.rule-name-body')
-    .classed('hide', (d: RapidName) => !isOpen(d))
-    .each((d: RapidName, i: number, nodes: ArrayLike<HTMLElement>) => d.render?.(select(nodes[i])));
+    .classed('hide', (d: FormulaName) => !isOpen(d))
+    .each((d: FormulaName, i: number, nodes: ArrayLike<HTMLElement>) => d.render?.(select(nodes[i])));
 }
 
 
-/** A tag to show (see `rapidRenderTags`): `value` is `null` for one that the feature doesn't have */
-export interface RapidTagRow {
+/** A tag to show (see `uiRenderTags`): `value` is `null` for one that the feature doesn't have */
+export interface FormulaTagRow {
   key: string;
   value: string | null;
 }
@@ -133,7 +133,7 @@ export interface RapidTagRow {
  * @param wanted - Keys to show even if the feature has no such tag: those that a rule reads
  * @param onInsert - Called with a key that's clicked, to put it in a formula, or `null` if a click does nothing
  */
-export function rapidRenderTags(
+export function uiRenderTags(
   context: Context,
   $parent: D3Selection,
   tags: Record<string, unknown>,
@@ -142,7 +142,7 @@ export function rapidRenderTags(
 ): void {
   const l10n = context.systems.l10n!;
 
-  const rows: RapidTagRow[] = Object.entries(tags).map(([key, value]) => ({ key: key, value: String(value) }));
+  const rows: FormulaTagRow[] = Object.entries(tags).map(([key, value]) => ({ key: key, value: String(value) }));
   for (const key of wanted) {
     if (!Object.hasOwn(tags, key)) rows.push({ key: key, value: null });
   }
@@ -153,7 +153,7 @@ export function rapidRenderTags(
     .attr('class', 'transform-tree');
 
   let $rows: D3Selection = $tree.selectAll('.tree-row')
-    .data(rows, (d: RapidTagRow) => d.key);
+    .data(rows, (d: FormulaTagRow) => d.key);
 
   // exit
   $rows.exit()
@@ -184,15 +184,15 @@ export function rapidRenderTags(
   $rows = $rows.merge($$rows).order();
 
   $rows
-    .classed('missing', (d: RapidTagRow) => d.value === null)
+    .classed('missing', (d: FormulaTagRow) => d.value === null)
     .classed('insertable', !!onInsert);
   $rows.select('.tree-key')
     .attr('title', onInsert ? l10n.t('rapid_dataset_settings.formula.help.insert_title') : null)
-    .text((d: RapidTagRow) => d.key)
-    .on('click', onInsert ? (_e: PointerEvent, d: RapidTagRow) => onInsert(d.key) : null);
+    .text((d: FormulaTagRow) => d.key)
+    .on('click', onInsert ? (_e: PointerEvent, d: FormulaTagRow) => onInsert(d.key) : null);
   $rows.select('.tree-value')
-    .classed('text', (d: RapidTagRow) => d.value !== null)
-    .text((d: RapidTagRow) => (d.value === null) ? l10n.t('rapid_dataset_settings.transform.result.nothing') : JSON.stringify(d.value));
+    .classed('text', (d: FormulaTagRow) => d.value !== null)
+    .text((d: FormulaTagRow) => (d.value === null) ? l10n.t('rapid_dataset_settings.transform.result.nothing') : JSON.stringify(d.value));
 
   $parent.selectAll('.no-tags')
     .data(rows.length ? [] : [0])

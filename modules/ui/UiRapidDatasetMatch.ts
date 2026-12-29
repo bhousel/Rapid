@@ -1,13 +1,13 @@
 import { matchRulesFor } from '../core/ConflationSystem.ts';
 import { Expression, NO_LISTS, NO_TABLES } from '../lib/Expression.ts';
 import { MatchFormula } from '../lib/MatchFormula.ts';
-import { rapidRenderNames, rapidRenderTags } from './rapid_names.ts';
-import { rapidRenderRulePart } from './UiRapidFormulaEditor.ts';
 import { select } from 'd3-selection';
 import { UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidMatchRuleEditor } from './UiRapidMatchRuleEditor.ts';
 import { UiRapidRulesTable } from './UiRapidRulesTable.ts';
 import { UiRapidSourceFields } from './UiRapidSourceFields.ts';
+import { uiRenderNames, uiRenderTags } from './formula_names.ts';
+import { uiRenderRulePart } from './UiFormulaEditor.ts';
 import { utilNoAuto } from '../util/index.ts';
 
 import type { ConflationGeometry, ConflationResult, ConflationRule } from '../core/ConflationSystem.ts';
@@ -15,10 +15,10 @@ import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
 import type { ExpressionEnvironment } from '../lib/Expression.ts';
+import type { FormulaName, FormulaTagRow } from './formula_names.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { MatchSourceTest } from '../lib/MatchFormula.ts';
 import type { RapidDataDictionary } from '../lib/RapidDataDictionary.ts';
-import type { RapidName, RapidTagRow } from './rapid_names.ts';
 import type { RuleRow } from './UiRapidRulesTable.ts';
 import type { SourceFieldsOptions } from './UiRapidSourceFields.ts';
 
@@ -559,7 +559,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
     const geometry = this._geometryOf(sample);
     const wanted = this._tagsRead(this.RulesTable.rows.filter(row => row.source.trim() === geometry));
-    const names: RapidName[] = [{
+    const names: FormulaName[] = [{
       name: 'source',
       render: ($parent: D3Selection) => {
         this.SourceFields.renderTree($parent, { ...options, features: [sample], loaded: 1, sampleIndex: 0, isOneFeature: true });
@@ -567,14 +567,14 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
     }, {
       name: 'tags',
       render: ($parent: D3Selection) => {
-        rapidRenderTags(context, $parent, this._tagsOf(sample), wanted);
+        uiRenderTags(context, $parent, this._tagsOf(sample), wanted);
         $parent.selectAll('.tree-row')
-          .on('mouseenter', (e: PointerEvent, d: RapidTagRow) => this._highlight(e.currentTarget as HTMLElement, { key: d.key }))
+          .on('mouseenter', (e: PointerEvent, d: FormulaTagRow) => this._highlight(e.currentTarget as HTMLElement, { key: d.key }))
           .on('mouseleave', (e: PointerEvent) => this._highlight(e.currentTarget as HTMLElement, null));
       }
     }];
 
-    rapidRenderNames(context, $names, names, {
+    uiRenderNames(context, $names, names, {
       isOpen: (name: string) => this._openNames.has(name),
       onToggle: (name: string) => {
         if (!this._openNames.delete(name)) this._openNames.add(name);
@@ -703,7 +703,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
         select(nodes[i]).selectAll('li')
           .data(d.parts)
           .join('li')
-          .call(rapidRenderRulePart);
+          .call(uiRenderRulePart);
       });
   }
 
@@ -785,8 +785,8 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       .classed('related', (d: MatchRow) => uuids.has(d.uuid));
     $panel.selectAll('.preview-rule')
       .classed('related', (d: PreviewRule) => uuids.has(d.uuid));
-    $panel.selectAll('.rule-name').filter((d: RapidName) => d.name === 'tags').selectAll('.rule-name-body .tree-row')
-      .classed('related', (d: RapidTagRow) => keys.has(d.key));
+    $panel.selectAll('.rule-name').filter((d: FormulaName) => d.name === 'tags').selectAll('.rule-name-body .tree-row')
+      .classed('related', (d: FormulaTagRow) => keys.has(d.key));
   }
 
 

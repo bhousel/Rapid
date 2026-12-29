@@ -1,8 +1,8 @@
 import { Expression } from '../lib/Expression.ts';
 import { RapidDataDictionary } from '../lib/RapidDataDictionary.ts';
 import { RapidLookupTable } from '../lib/RapidLookupTable.ts';
-import { rapidAppendMoveActions, rapidMoveRow, rapidUpdateMoveActions } from './UiRapidRulesTable.ts';
 import { select } from 'd3-selection';
+import { uiAppendMoveActions, uiMoveRow, uiUpdateMoveActions } from './UiRapidRulesTable.ts';
 import { uiIcon } from './icon.ts';
 import { rapidManagerName, UiRapidDatasetStep } from './UiRapidDatasetStep.ts';
 import { UiRapidLookupTableEditor } from './UiRapidLookupTableEditor.ts';
@@ -595,8 +595,8 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
         .append('div')
         .attr('class', 'rapid-row-actions');
 
-      rapidAppendMoveActions($$actions, (d: PartialDataTransform, by: number) => {
-        this._transforms = rapidMoveRow(this._transforms, d.uuid, by);
+      uiAppendMoveActions($$actions, (d: PartialDataTransform, by: number) => {
+        this._transforms = uiMoveRow(this._transforms, d.uuid, by);
         this._transforms.forEach((row, index) => row.order = index);
         this.emit('change');
       });
@@ -632,7 +632,7 @@ export class UiRapidDatasetTransform extends UiRapidDatasetStep {
     $rows.selectAll('.transform-order')
       .text((d: PartialDataTransform) => String(d.order));
 
-    rapidUpdateMoveActions($rows, transforms.length, l10n);
+    uiUpdateMoveActions($rows, transforms.length, l10n);
 
     const readsNothing = (d: PartialDataTransform): boolean => {
       const expr = expressionOf(d);
