@@ -75,7 +75,8 @@ Formulas are in [CEL](https://cel.dev) (`@marcbachmann/cel-js`). It can't loop, 
 someone else wrote is safe to run. (`matches()` is the exception, see "Not done yet".) An `Expression` is parsed once and
 evaluated for each feature.
 
-**Each kind of formula has an environment, not a class of its own** (`ExpressionEnvironment`):
+**Each kind of formula has an environment, not a class of its own** (`ExpressionEnvironment`). A `FormulaSystem` that owns them all
+is next, see [`formula-system.md`](formula-system.md).
 
 | Formula | Reads | Also has | Gives |
 |---|---|---|---|

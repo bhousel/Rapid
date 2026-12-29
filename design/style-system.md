@@ -411,28 +411,10 @@ The goal is to be simpler than MapCSS while supporting the most useful subset of
 
 1. ~~**Pattern handling**: Should patterns move into `fill.pattern` in declarations, or stay as separate pattern selectors?~~ **Resolved**: Patterns are now in `fill.pattern` and composed via multi-selector matching.
 2. **Lifecycle styles**: How do `new`, `modified`, `deleted` states interact with selectors? Currently handled via tag scanning after style match.
-3. **Caching**: Should we cache selector matches per feature, or is matching fast enough?
+3. ~~**Caching**: Should we cache selector matches per feature, or is matching fast enough?~~ **Resolved**: matches are cached by scope, geometry and tags (see "Matching Algorithm").
 4. ~~**matchScore**: If specificity alone isn't sufficient, we could add an optional `matchScore` property (like Preset) to weight specific selectors.~~ **Resolved**: Added `weight` property to StyleSelector.
 
-## Future: PropMatcher as Side Project
+## Next: formulas in selectors
 
-The `PropMatcher` class may eventually be spun out into its own library (similar to `location-conflation` for geographic location sets). This would enable:
-
-**Registry/Cache Pattern**
-- Validate matchers at load time, fail fast on invalid patterns
-- Generate canonical `PropMatcherID` as a stable hash of properties (e.g., `"highway=motorway"` → `"hw_mot_abc123"`)
-- Share instances across selectors that use the same condition
-- Pre-compile regexes once, reuse everywhere
-
-**Validation API**
-```typescript
-PropMatcher.validate(props)  // throws or returns normalized props + ID
-```
-
-**Composite Matchers** (potential future syntax)
-```json5
-{ "any": [{ "key": "highway" }, { "key": "railway" }] }  // OR logic
-{ "not": { "key": "abandoned" } }  // negation
-```
-
-For now, the current design is simple and works. The registry pattern becomes valuable if we find ourselves loading hundreds of selectors with duplicate tag conditions.
+A selector will say what it matches as a formula in CEL (`geometry == "line" && tags.highway == "footway"`), as the map's filters do, and `PropMatcher` will
+go: "Style selectors" in [`formula-system.md`](formula-system.md). (An older idea was to make `PropMatcher` a library of its own.)

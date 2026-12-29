@@ -1,13 +1,10 @@
 # Current Work
 
-## Sharpening what December built (branch `dec2026sharpen`, not merged)
-Simplifies the code of PRs #21 and #24. When it's merged, move this to `completed.md`.
-- **Formulas:** each kind has an environment that says what it can read. The editors are in `modules/ui/formula/`, and
-  exclude rules have one of their own. A Transform row's `value` is now `formula` (rows saved with `value` aren't read).
-- **Datasets:** a small one shows at any zoom, and Overture's register like any other service's.
-- **Docs:** `design/transform.md`, `filter-system.md` and `vector-tiles.md` say how things work now, each with a log
-  beside it. The words to use are in "Words" in `transform.md`.
-- **Left for later:** "Dataset data: simpler" in `backlog/conflation.md`.
+## Formulas in more places (branch `cel_expansion`)
+Design: [`design/formula-system.md`](../design/formula-system.md), agreed Dec 29. A `FormulaSystem` to own what formulas can read,
+then `vars` instead of `lists`, then rulesets, filters and style selectors as formulas, so that `Ruleset` and
+`PropMatcher` can go. Files with `rulesets` or `match` won't be read any more, and
+`osm_rulesets.json5` becomes `rapid_config.json5`. Next: step 1.
 
 ## Panoramax
 Merged (PR #20, `design/panoramax.md`). To adjust once the ticket in Azure DevOps can be read.

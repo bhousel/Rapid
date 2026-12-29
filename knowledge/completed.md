@@ -4,6 +4,11 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## December 2026
 
+- **Sharpening formulas, filters and datasets** (PR #25, merged Dec 29) — simpler code after PRs #21 and #24. Each kind of
+  formula has an environment that says what it can read, the editors are in `modules/ui/formula/`, and a Transform row's
+  `value` is now `formula` (rows saved with `value` aren't read). A small dataset shows at any zoom, and Overture's
+  register like any other service's. `design/transform.md`, `filter-system.md` and `vector-tiles.md` say only how things
+  work now, each with a log beside it. What's left is "Dataset data: simpler" in `backlog/conflation.md`.
 - **Custom filters** (PR #24, merged Dec 28) — every map filter is a formula that users can change or delete, and
   they can write their own in the Formula Editor; "Restore defaults" brings Rapid's 16 back. Also ranges of levels
   and layers, and of dates (`start_date`, `end_date`), to show (`design/filter-system.md`, sections 7 to 9). In dense
