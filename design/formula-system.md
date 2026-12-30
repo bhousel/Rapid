@@ -308,8 +308,13 @@ The same build varies by 3% to 5% from one load to the next, so these are ties. 
 changed takes 28 ms with rulesets and 26 ms with formulas, a pan 6.4 and 6.5 ms, the first frame after a zoom 45 and 43 ms, and a glide draws 44 and 47 frames a
 second. Turning the buildings filter off and on costs the same.
 
-**Where the time goes** (a CPU profile of the Staten Island load on the M4): asking formulas is about 150 ms of the load's script time, 100 in `TagFormula` and 50 in
-`FormulaSystem.get()`, which is asked about a million times. Most of it is reading the tags themselves. Rulesets and `PropMatcher` took about 70 ms, and the tests that validators wrote by hand, which formulas replaced, about 40 more. That was 4% of the load, and it's 6% now that the load is shorter (Dec 29: preset matching and deprecated tags got faster, see `completed.md`).
+**Where the time goes** (a CPU profile of the Staten Island load on the M4): asking formulas is about 90 ms of the load's script time, 60 in `TagFormula` and 30 in
+`FormulaSystem.get()`, which is asked about a million times. Most of it is reading the tags themselves. Rulesets and `PropMatcher` took about 70 ms, and the tests that
+validators wrote by hand, which formulas replaced, about 40 more. That's 5% of a load, which takes less than half the script time it did (Dec 29: see `completed.md`).
+
+**The loops that ask are plain ones.** `TagFormula.matches()` and `FormulaSystem.get()` make nothing on the way: no `for…of`, no callback, no object to hold a result.
+Chrome doesn't always optimize those away in code this hot, and what's left over is garbage for every one of a few million calls. Asking `oneway_forward`
+300,000 times took 34 ms with indexed loops and 55 ms with `for…of` (the lint rule `prefer-for-of` is switched off for those two loops).
 
 ## Steps
 

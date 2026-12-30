@@ -103,6 +103,8 @@ export interface GeometryPartLocalData {
   poi?: Vec2;
   /** How far the pole of inaccessability is from the polygon's edge: the widest circle that fits inside has this radius */
   inradius?: number;
+  /** Whether a polygon has somewhere further than `distance` from its edge: `distance < inradius + precision`, mostly without finding the `inradius` */
+  hasMiddle?: (distance: number, precision: number) => boolean;
   /** Local area (unsigned magnitude) */
   area?: number;
   /** Winding direction of the outer ring: +1 = CCW, -1 = CW (in y-up math space) */
@@ -381,6 +383,60 @@ class LocalFrame implements GeometryPartLocalData {
       this._inradius = inradius;
     }
     return this._inradius;
+  }
+
+  /**
+   * Whether the polygon has a middle: somewhere further than a distance from its edge, which a
+   * band of that width along the edge leaves empty. It gives what `distance < inradius + precision`
+   * gives, mostly without finding the `inradius`, which is a search:
+   * - A circle in the polygon fits in the polygon's box, and is no larger than its outer ring, so
+   *   a narrow or a small polygon has no middle.
+   * - If the center of the box is in the polygon, the circle around it that touches the nearest
+   *   edge fits, so a polygon that's wide there has one.
+   * @param distance - The distance from the edge, in this frame's coordinates
+   * @param precision - How much the `inradius` may be short of the truth (it's found to within 1)
+   * @return `true` if it has a middle
+   */
+  public hasMiddle(distance: number, precision: number): boolean {
+    if (this._inradius !== UNSET) return distance < this._inradius + precision;
+    if (this.poiIsCentroid) return distance < precision;   // (its `inradius` is 0)
+
+    // No circle in it is larger than these
+    const extent = this.extent;
+    const boxRadius = Math.min(extent.max[0] - extent.min[0], extent.max[1] - extent.min[1]) / 2;
+    if (distance >= boxRadius + precision) return false;
+    const areaRadius = Math.sqrt(Math.abs(this._shoelaceSum) / 2 / Math.PI);
+    if (distance >= areaRadius + precision) return false;
+
+    // The circle around the center of the box, if that's inside: how far is the nearest edge?
+    const px = (extent.min[0] + extent.max[0]) / 2;
+    const py = (extent.min[1] + extent.max[1]) / 2;
+    let nearest = Infinity;   // squared
+    let isInside = false;
+    for (const ring of this.flat) {
+      for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+        const ax = ring[j];
+        const ay = ring[j + 1];
+        const bx = ring[i];
+        const by = ring[i + 1];
+        if ((ay > py) !== (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax) {
+          isInside = !isInside;   // (a ray from the center crosses this edge)
+        }
+        const dx = bx - ax;
+        const dy = by - ay;
+        const length2 = dx * dx + dy * dy;
+        let t = (length2 > 0) ? ((px - ax) * dx + (py - ay) * dy) / length2 : 0;
+        if (t < 0) t = 0;
+        if (t > 1) t = 1;
+        const ex = px - ax - t * dx;
+        const ey = py - ay - t * dy;
+        const distance2 = ex * ex + ey * ey;
+        if (distance2 < nearest) nearest = distance2;
+      }
+    }
+    if (isInside && distance < Math.sqrt(nearest)) return true;
+
+    return distance < this.inradius + precision;
   }
 
   /** Surrounding rectangle (only meaningful for rings). */

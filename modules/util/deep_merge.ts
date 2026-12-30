@@ -13,7 +13,9 @@ export function utilDeepMerge<T extends object>(target: T, ...sources: object[])
   for (const source of sources) {
     if (source === null || source === undefined) continue;
 
-    for (const [key, srcVal] of Object.entries(source)) {
+    for (const key in source) {
+      if (!Object.hasOwn(source, key)) continue;
+      const srcVal = (source as Record<string, unknown>)[key];
       if (srcVal === undefined) continue;
 
       const tgtVal = (target as Record<string, unknown>)[key];

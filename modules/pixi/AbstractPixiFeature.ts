@@ -1,7 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { containerHit, drawHalo } from './helpers.ts';
-import { utilDeepMerge } from '../util/deep_merge.ts';
-import { styleDefaults } from '../lib/Style.ts';
+import { styleDefaults, styleWithDefaults } from '../lib/Style.ts';
 
 import type { AbstractData } from '../data/AbstractData.ts';
 import type { AbstractPixiLayer } from './AbstractPixiLayer.ts';
@@ -595,7 +594,7 @@ export class AbstractPixiFeature {
    */
   public set style(props: Partial<StyleProps>) {
     // result: defaults ← props
-    this._style = utilDeepMerge({}, styleDefaults, props) as MinimalStyleProps;
+    this._style = styleWithDefaults(props);
     this._styleDirty = true;
     this._needsStyle = false;
     this._transformOnly = false;

@@ -930,9 +930,9 @@ export class PixiFeaturePolygon extends AbstractPixiFeature {
    * It's kept from one draw to the next, while the polygon and the width are the same: a hover
    * or a restyle draws again without either changing. A zoom changes the width.
    *
-   * Most polygons have no middle at that distance, and are filled whole. The polygon's
-   * `inradius` (the widest circle that fits in it) says so without working anything out, for
-   * all but the ones that are close to having one.
+   * Most polygons have no middle at that distance, and are filled whole. The polygon
+   * says so (`hasMiddle`) without working anything out, for all but the ones that are close
+   * to having one.
    *
    * @param width - The band's width, in the polygon's coordinates
    * @return The band's polygons, or `null` if the band is the whole polygon
@@ -943,7 +943,8 @@ export class PixiFeaturePolygon extends AbstractPixiFeature {
 
     const local = part.local!;
     let band: BandPolygon[] | null = null;
-    if (width < (local.inradius ?? 0) + INRADIUS_PRECISION) {
+
+    if (local.hasMiddle?.(width, INRADIUS_PRECISION) ?? (width < (local.inradius ?? 0) + INRADIUS_PRECISION)) {
       band = geomAreaBand(local.flat as number[][], width);
       if (band?.length === 0) band = null;   // (nothing to shrink: fill what there is)
     }

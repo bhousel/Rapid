@@ -351,24 +351,26 @@ export class FormulaSystem extends AbstractSystem {
     const schema = context.systems.schema;   // optional
     const styles = context.systems.styles;   // optional
 
+    // (This is asked each time a formula is, a million times as a busy place loads. So the usual answer
+    // comes first, and nothing is made to give it.)
+    const readSchema = !!schema && schema.generation !== this._schemaGeneration && !schema.isLoading;
+    const readStyles = !!styles && styles.generation !== this._styleGeneration && !styles.isLoading;
+    if (!readSchema && !readStyles) return;
+
     // Of two variables (or formulas) with the same name, the one in the `osm` scope counts
     const variablesOf = (system: SchemaSystem | StyleSystem): Array<[VariableID, Variable]> => {
       return [...system.getScope('*').variables, ...system.getScope('osm').variables];
     };
 
-    let didChange = false;
-    if (schema && !schema.isLoading && schema.generation !== this._schemaGeneration) {
+    if (readSchema) {
       this._schemaGeneration = schema.generation;
       this._schemaVariables = variablesOf(schema);
       this._schemaFormulas = new Map<FormulaID, string>([...schema.getScope('*').formulas, ...schema.getScope('osm').formulas]);
-      didChange = true;
     }
-    if (styles && !styles.isLoading && styles.generation !== this._styleGeneration) {
+    if (readStyles) {
       this._styleGeneration = styles.generation;
       this._styleVariables = variablesOf(styles);
-      didChange = true;
     }
-    if (!didChange) return;
 
     // (a style's variable counts over the schema's)
     const variables = new Map<VariableID, Variable>([...this._schemaVariables, ...this._styleVariables]);

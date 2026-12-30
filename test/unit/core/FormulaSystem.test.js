@@ -247,13 +247,13 @@ describe('FormulaSystem', () => {
       }
     };
 
-    for (const [formulaID, { yes, no }] of Object.entries(CASES)) {
-      it(`${formulaID} matches what it should`, () => {
+    it('each matches what it should', () => {
+      for (const [formulaID, { yes, no }] of Object.entries(CASES)) {
         const formula = formulas.get(formulaID);
-        for (const tags of yes) assert.isTrue(formula.matches(tags), JSON.stringify(tags));
-        for (const tags of no) assert.isFalse(formula.matches(tags), JSON.stringify(tags));
-      });
-    }
+        for (const tags of yes) assert.isTrue(formula.matches(tags), `${formulaID} ${JSON.stringify(tags)}`);
+        for (const tags of no) assert.isFalse(formula.matches(tags), `${formulaID} ${JSON.stringify(tags)}`);
+      }
+    });
   });
 
 

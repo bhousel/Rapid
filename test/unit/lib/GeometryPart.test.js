@@ -481,6 +481,34 @@ describe('GeometryPart', () => {
       assert.closeTo(slitted.local.inradius, side * (0.0023 / 0.004) / 2, 1);
     });
 
+    it('says whether a polygon has a middle as its inradius does, mostly without finding it', () => {
+      const polygon = coordinates => {
+        const part = new Rapid.GeometryPart(context);
+        part.setData({ type: 'Polygon', coordinates: coordinates });
+        return part.local;
+      };
+      const rectangle = [[[0, 0], [0.004, 0], [0.004, 0.002], [0, 0.002], [0, 0]]];
+      const height = polygon(rectangle).extent.dimensions()[1];
+
+      // Narrower than the band on both sides, or far wider: its box, or the circle at its center, says so
+      for (const distance of [height, height * 0.6, height * 0.3, height * 0.1]) {
+        const local = polygon(rectangle);
+        const polylabel = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(local), 'poi').get;
+        let searched = false;
+        Object.defineProperty(local, 'poi', { get() { searched = true; return polylabel.call(local); } });
+        assert.strictEqual(local.hasMiddle(distance, 1), distance < polygon(rectangle).inradius + 1, `${distance / height}`);
+        assert.isFalse(searched, `${distance / height}`);
+      }
+
+      // An L: the center of its box is outside it, so the widest circle has to be found
+      const side = 0.004;
+      const ell = [[[0, 0], [side, 0], [side, side * 0.3], [side * 0.3, side * 0.3], [side * 0.3, side], [0, side], [0, 0]]];
+      const width = polygon(ell).extent.dimensions()[0];
+      for (const f of [0.05, 0.14, 0.16, 0.2, 0.4]) {
+        assert.strictEqual(polygon(ell).hasMiddle(width * f, 1), width * f < polygon(ell).inradius + 1, `${f}`);
+      }
+    });
+
     it('gives a line no inradius', () => {
       const part = new Rapid.GeometryPart(context);
       part.setData({ type: 'LineString', coordinates: [[0, 0], [0.001, 0.001], [0.002, 0]] });
