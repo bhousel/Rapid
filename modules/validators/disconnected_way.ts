@@ -34,6 +34,43 @@ export function validateDisconnectedWay(context: Context): ValidatorFunction {
   }
 
 
+  // The ways that are known to reach the wider network, in a graph as it is now (see `connectedWaysOf`)
+  let connectedWays = new Set<EntityID>();
+  let connectedGraph: Graph | null = null;
+  let connectedVersion = -1;
+  let connectedBase = -1;
+  let connectedTileCount = -1;
+  let connectedEntrance: unknown = null;
+
+
+  /**
+   * Returns the ways that are known to reach the wider network, in a graph as it is now.
+   * Every way of a road network reaches the same places, so once one way's search has found a
+   * link (an entrance, or data that isn't loaded yet), every way that the search went through has
+   * it too, and the next way's search can stop when it meets one of them. Without this, each way
+   * of a loaded network is searched from again, as far as the nearest link.
+   * They're forgotten when anything that the answer depends on changes: the graph, the data
+   * and the tiles that are merged, or what counts as an entrance.
+   * @param graph - The graph being validated
+   * @returns The IDs of those ways, to add to
+   */
+  function connectedWaysOf(graph: Graph): Set<EntityID> {
+    const tileCount = context.services.osm ? editor.mergedTileCount : 0;   // (as `isConnectedVertex` asks)
+    const entrance = formulas.get('entrance');
+    if (graph !== connectedGraph || graph.v !== connectedVersion || graph.baseGeneration !== connectedBase ||
+      tileCount !== connectedTileCount || entrance !== connectedEntrance
+    ) {
+      connectedWays = new Set<EntityID>();
+      connectedGraph = graph;
+      connectedVersion = graph.v;
+      connectedBase = graph.baseGeneration;
+      connectedTileCount = tileCount;
+      connectedEntrance = entrance;
+    }
+    return connectedWays;
+  }
+
+
   /**
    * Checks whether a routable entity belongs to a routing island — a group
    * of interconnected routable features with no connection to the wider network.
@@ -132,8 +169,16 @@ export function validateDisconnectedWay(context: Context): ValidatorFunction {
      * @returns Set of island entities, or `null` if connected
      */
     function routingIslandForEntity(entity: OsmEntity): Set<OsmEntity> | null {
+      const isWay = (entity.type === 'way' && isRoutableWay(entity as OsmWay, true));
+      const isNode = (entity.type === 'node' && isRoutableNode(entity as OsmNode));
+      if (!isWay && !isNode) return null;   // this feature isn't routable, cannot be a routing island
+
+      const connected = connectedWaysOf(graph);
+      if (isWay && connected.has(entity.id)) return null;   // known to reach the wider network
+
       const routingIsland = new Set<OsmEntity>();  // the interconnected routable features
       const waysToCheck: OsmWay[] = [];           // the queue of remaining routable ways to traverse
+      let reachesConnected = false;
 
       /**
        * Queues parent ways of the node for traversal.
@@ -142,22 +187,28 @@ export function validateDisconnectedWay(context: Context): ValidatorFunction {
       function queueParentWays(node: OsmNode): void {
         for (const parentWay of graph.parentWays(node)) {
           if (!routingIsland.has(parentWay) && isRoutableWay(parentWay, false)) {
+            if (connected.has(parentWay.id)) reachesConnected = true;
             routingIsland.add(parentWay);
             waysToCheck.push(parentWay);
           }
         }
       }
 
-      if (entity.type === 'way' && isRoutableWay(entity as OsmWay, true)) {
+      // Whatever is reached from here reaches the wider network too, once anything does
+      const noteConnected = (): null => {
+        for (const member of routingIsland) {
+          if (member.type === 'way') connected.add(member.id);
+        }
+        return null;
+      };
+
+      if (isWay) {
         routingIsland.add(entity);
         waysToCheck.push(entity as OsmWay);
-
-      } else if (entity.type === 'node' && isRoutableNode(entity as OsmNode)) {
+      } else {
         routingIsland.add(entity);
         queueParentWays(entity as OsmNode);
-
-      } else {    // this feature isn't routable, cannot be a routing island
-        return null;
+        if (reachesConnected) return noteConnected();
       }
 
 
@@ -165,7 +216,7 @@ export function validateDisconnectedWay(context: Context): ValidatorFunction {
         const way = waysToCheck.pop();
         for (const vertex of graph.childNodes(way!)) {
           if (isConnectedVertex(vertex)) {
-            return null;  // found a link to the wider network, not a routing island
+            return noteConnected();  // found a link to the wider network, not a routing island
           }
 
           if (isRoutableNode(vertex)) {
@@ -173,6 +224,7 @@ export function validateDisconnectedWay(context: Context): ValidatorFunction {
           }
 
           queueParentWays(vertex);
+          if (reachesConnected) return noteConnected();   // a way that's known to reach it
         }
       }
 

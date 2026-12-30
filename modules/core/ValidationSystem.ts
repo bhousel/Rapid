@@ -885,6 +885,37 @@ export class ValidationSystem extends AbstractSystem {
 
 
   /**
+   * If there are any override rules that match the issue type/subtype,
+   * adjust severity (or disable it) and keep/discard as quickly as possible.
+   * @param issue - The issue
+   * @return `true` to keep the issue, `false` to discard it
+   */
+  protected _applySeverityOverrides(issue: ValidationIssue): boolean {
+    const type = issue.type;
+    const subtype = issue.subtype ?? '';
+
+    for (const error of this._errorOverrides) {
+      if (error.type.test(type) && error.subtype.test(subtype)) {
+        issue.severity = 'error';
+        return true;
+      }
+    }
+    for (const warning of this._warningOverrides) {
+      if (warning.type.test(type) && warning.subtype.test(subtype)) {
+        issue.severity = 'warning';
+        return true;
+      }
+    }
+    for (const disable of this._disableOverrides) {
+      if (disable.type.test(type) && disable.subtype.test(subtype)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+
+  /**
    * Runs all active validators against a single entity.
    * Some things to note:
    *  - Graph is passed in from whenever the validation was started.  Validators shouldn't use
@@ -903,38 +934,12 @@ export class ValidationSystem extends AbstractSystem {
    */
   protected _validateEntity(entity: OsmEntity, graph: Graph): ValidatorResult {
 
-    // If there are any override rules that match the issue type/subtype,
-    // adjust severity (or disable it) and keep/discard as quickly as possible.
-    const applySeverityOverrides = (issue: ValidationIssue): boolean => {
-      const type = issue.type;
-      const subtype = issue.subtype ?? '';
-
-      for (const error of this._errorOverrides) {
-        if (error.type.test(type) && error.subtype.test(subtype)) {
-          issue.severity = 'error';
-          return true;
-        }
-      }
-      for (const warning of this._warningOverrides) {
-        if (warning.type.test(type) && warning.subtype.test(subtype)) {
-          issue.severity = 'warning';
-          return true;
-        }
-      }
-      for (const disable of this._disableOverrides) {
-        if (disable.type.test(type) && disable.subtype.test(subtype)) {
-          return false;
-        }
-      }
-      return true;
-    };
-
-
     const result: ValidatorResult = { issues: [], provisional: false };
-    for (const [validatorID, validator] of this._validators) {   // run all validators
+    // (`forEach`, not `for…of`: that can leave an array for each validator to collect, for every entity)
+    this._validators.forEach((validator, validatorID) => {   // run all validators
       if (typeof validator !== 'function') {
         console.error(`ValidationSystem: no such validatorID = ${validatorID}`);  // eslint-disable-line no-console
-        continue;
+        return;
       }
       // One validator failing shouldn't lose the issues the others find.
       // (Not provisional: a validator that always fails on this entity would be retried forever.)
@@ -943,18 +948,20 @@ export class ValidationSystem extends AbstractSystem {
         detected = validator(entity, graph);
       } catch (err) {
         console.error(`ValidationSystem: validator '${validatorID}' failed on ${entity.id}`, err);  // eslint-disable-line no-console
-        continue;
+        return;
       }
       if (detected.provisional) {   // this validation should be run again later
         result.provisional = true;
       }
 
-      const filtered = detected.issues.filter(applySeverityOverrides);
-      for (const issue of filtered) {
+      if (!detected.issues.length) return;   // (as for most validators, of most entities)
+
+      for (const issue of detected.issues) {
+        if (!this._applySeverityOverrides(issue)) continue;
         issue.foundOnID = entity.id;
+        result.issues.push(issue);
       }
-      result.issues = result.issues.concat(filtered);
-    }
+    });
 
     return result;
   }

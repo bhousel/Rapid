@@ -52,6 +52,7 @@ export function validateCloseNodes(context: Context, options: Partial<CloseNodes
   const buildingThresholdMeters = options.buildingDist ?? 0.05;
   const pathThresholdMeters = options.pathDist ?? 0.1;
   const wayThresholdMeters = options.wayDist ?? 0.2;
+  const maxWayThresholdMeters = Math.max(indoorThresholdMeters, buildingThresholdMeters, pathThresholdMeters, wayThresholdMeters);
 
   // helpers
   /**
@@ -182,10 +183,18 @@ export function validateCloseNodes(context: Context, options: Partial<CloseNodes
       for (const parentWay of parentWays) {
         if (!shouldCheckWay(parentWay)) continue;
 
-        for (const nextID of parentWay.adjacentNodeIDs(node.id, 'after')) {
+        // The nodes after and before it, wherever it is in the way (in one pass: a way can be long)
+        const nodeIDs = parentWay.nodes;
+        const after = new Set<EntityID>();
+        const before = new Set<EntityID>();
+        for (let i = nodeIDs.indexOf(node.id); i !== -1; i = nodeIDs.indexOf(node.id, i + 1)) {
+          if (i < nodeIDs.length - 1) after.add(nodeIDs[i + 1]);
+          if (i > 0) before.add(nodeIDs[i - 1]);
+        }
+        for (const nextID of after) {
           checkForCloseness(node, graph.entity(nextID) as OsmNode, parentWay);
         }
-        for (const prevID of parentWay.adjacentNodeIDs(node.id, 'before')) {
+        for (const prevID of before) {
           checkForCloseness(graph.entity(prevID) as OsmNode, node, parentWay);
         }
       }
@@ -336,12 +345,15 @@ export function validateCloseNodes(context: Context, options: Partial<CloseNodes
       }
 
       if (node1.loc !== node2.loc) {
+        // Nearly every pair is further apart than any way's threshold: no need to find which one applies.
+        const distance = geoSphericalDistance(node1.loc!, node2.loc!);
+        if (distance > maxWayThresholdMeters) return null;
+
         const parentWays1 = graph.parentWays(node1);
         const parentWays2 = new Set<OsmWay>(graph.parentWays(node2));
         const sharedWays = parentWays1.filter(parentWay => parentWays2.has(parentWay));
         const thresholds = sharedWays.map(parentWay => thresholdMetersForWay(parentWay));
         const threshold = Math.min(...thresholds);
-        const distance = geoSphericalDistance(node1.loc!, node2.loc!);
         if (distance > threshold) return null;
       }
 

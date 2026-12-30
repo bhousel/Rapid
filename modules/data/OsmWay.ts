@@ -512,8 +512,7 @@ export class OsmWay extends OsmEntity {
   public adjacentNodeIDs(nodeID: EntityID, which: 'both' | 'before' | 'after' = 'both'): Set<EntityID> {
     const nodes = this.nodes;
     const results = new Set<EntityID>();
-    for (let i = 0; i < nodes.length; i++) {
-      if (nodes[i] !== nodeID) continue;
+    for (let i = nodes.indexOf(nodeID); i !== -1; i = nodes.indexOf(nodeID, i + 1)) {
       if (which !== 'after' && i > 0) results.add(nodes[i - 1]);
       if (which !== 'before' && i < nodes.length - 1) results.add(nodes[i + 1]);
     }
@@ -545,9 +544,7 @@ export class OsmWay extends OsmEntity {
    * @return 'area' or 'line'
    */
   public geometry(graph: Graph): 'area' | 'line' {
-    return this.memo(null, 'geometry', () => {
-      return this.isArea() ? 'area' : 'line';
-    });
+    return this.isArea() ? 'area' : 'line';   // (`isArea` keeps its answer)
   }
 
   /**

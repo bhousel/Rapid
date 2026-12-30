@@ -367,6 +367,9 @@ export function validateCrossingWays(context: Context, options: Partial<Crossing
     // It's the crossing whose segments sort first, so validating either way reports the same one.
     const firstCrossings = new Map<EntityID, { key: string, crossing: CrossingInfo }>();   // by way2 ID
 
+    // What each other way is, worked out once: the segments around a long way are mostly the same few ways'.
+    const others = new Map<EntityID, { tags: OsmTags, type: string | null }>();   // by way2 ID
+
     for (let i = 0; i < way1Nodes.length - 1; i++) {
       const n1 = way1Nodes[i];
       const n2 = way1Nodes[i + 1];
@@ -382,19 +385,25 @@ export function validateCrossingWays(context: Context, options: Partial<Crossing
         // Don't check for self-intersection in this validation
         if (segment.wayID === way1.id) continue;
 
-        const way2 = graph.hasEntity(segment.wayID) as OsmWay | undefined;
-        if (!way2) continue;
-
-        const entity2 = getTaggedEntityForWay(way2, graph);
-        const type2 = getFeatureType(entity2, graph);
-        const tags2 = entity2.tags;
-        if (type2 === null || isLegitCrossing(tags1, type1, tags2, type2)) continue;
-
         const nAId = segment.edge[0];
         const nBId = segment.edge[1];
 
         // n1 or n2 is a connection node; skip
+        // (First: it's most of what a search around a segment finds, and it costs nothing to tell.)
         if (nAId === n1.id || nAId === n2.id || nBId === n1.id || nBId === n2.id) continue;
+
+        const way2 = graph.hasEntity(segment.wayID) as OsmWay | undefined;
+        if (!way2) continue;
+
+        let other = others.get(way2.id);
+        if (!other) {
+          const entity2 = getTaggedEntityForWay(way2, graph);
+          other = { tags: entity2.tags, type: getFeatureType(entity2, graph) };
+          others.set(way2.id, other);
+        }
+        const type2 = other.type;
+        const tags2 = other.tags;
+        if (type2 === null || isLegitCrossing(tags1, type1, tags2, type2)) continue;
 
         const nA = graph.hasEntity(nAId);
         const nB = graph.hasEntity(nBId);

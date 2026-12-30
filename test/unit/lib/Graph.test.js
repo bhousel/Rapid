@@ -77,6 +77,20 @@ describe('Graph', () => {
   });
 
 
+  describe('baseGeneration', () => {
+    it('goes up when data is merged into the base, for every graph of the lineage', () => {
+      const base = new Rapid.Graph(context);
+      const derived = new Rapid.Graph(base);
+      const before = derived.baseGeneration;
+      const v = derived.v;
+
+      base.rebase([new Rapid.OsmNode(context, { id: 'n1', loc: [0, 0] })], [base, derived]);
+      assert.isAbove(derived.baseGeneration, before);
+      assert.strictEqual(base.baseGeneration, derived.baseGeneration);
+      assert.strictEqual(derived.v, v, 'the graph itself is as it was');
+    });
+  });
+
   describe('touch', () => {
     it('updates v in place', () => {
       const g = new Rapid.Graph(context);

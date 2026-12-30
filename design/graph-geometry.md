@@ -24,7 +24,8 @@ keeping versions. It gives Rapid one way to ask for anything's geometry: `graph.
 - **Commit** (`graph.commit()`): recompute what changed since the last commit. This is about the
   graph's caches, not `editor.commit()`, which adds an edit to the history.
 - **Rebase** (`graph.rebase()`): add downloaded entities to the base, as if every graph had them all
-  along.
+  along. It doesn't change a graph's `v`. `graph.baseGeneration` counts the rebases, for whoever keeps an
+  answer that more or newer base entities can change (`disconnected_way`).
 - **L**: the number of entities a graph has changed from base. It grows with the session's edits.
 - **Lineage** (new): one data source's base, plus what all of that source's graphs share.
 - **Record** (new): what one graph says differently from base about one ID.

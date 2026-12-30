@@ -357,6 +357,53 @@ describe('ValidationCache', () => {
       assert.strictEqual(result.size, 0);
     });
 
+    it('gives what looking each node up in each of its ways gives, for any ways and any given entities', () => {
+      // The slow way that it replaces: the parent ways of each node, and the nodes next to a
+      // connection or to a given node, found by going through each parent way for the node.
+      const reference = (graph, entityIDs) => {
+        const results = new Set(entityIDs);
+        for (const entityID of entityIDs) {
+          const entity = graph.hasEntity(entityID);
+          if (!entity) continue;
+          const checkNodes = (entity.type === 'way') ? graph.childNodes(entity) : [entity];
+          for (const node of checkNodes) {
+            const parentWays = graph.parentWays(node);
+            for (const parentWay of parentWays) results.add(parentWay.id);
+            if (node.id !== entityID && parentWays.length < 2) continue;
+            for (const parentWay of parentWays) {
+              for (const nodeID of parentWay.adjacentNodeIDs(node.id)) results.add(nodeID);
+            }
+          }
+        }
+        return results;
+      };
+
+      let seed = 42;
+      const random = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+
+      for (let round = 0; round < 200; round++) {
+        const nodeCount = 4 + random(20);
+        const entities = [];
+        for (let i = 0; i < nodeCount; i++) {
+          entities.push(new Rapid.OsmNode(context, { id: `n${i}`, loc: [i * 0.001, random(10) * 0.001] }));
+        }
+        const wayCount = 1 + random(6);
+        for (let w = 0; w < wayCount; w++) {
+          const nodeIDs = [];
+          for (let k = 2 + random(8); k > 0; k--) nodeIDs.push(`n${random(nodeCount)}`);   // (a node may be in it twice)
+          if (random(4) === 0) nodeIDs.push(nodeIDs[0]);   // closed
+          entities.push(new Rapid.OsmWay(context, { id: `w${w}`, nodes: nodeIDs }));
+        }
+        cache.graph = new Rapid.Graph(context, entities);
+
+        const given = entities.filter(() => random(3) === 0).map(entity => entity.id);
+        if (random(5) === 0) given.push('n999');   // one that isn't there
+        const expected = [...reference(cache.graph, given)].sort();
+        assert.deepEqual([...cache.withAllRelatedEntities(given)].sort(), expected, `round ${round}, an Array`);
+        assert.deepEqual([...cache.withAllRelatedEntities(new Set(given))].sort(), expected, `round ${round}, a Set`);
+      }
+    });
+
     it('returns only input entityIDs when graph is null', () => {
       cache.graph = null;
       const result = cache.withAllRelatedEntities(['n1']);

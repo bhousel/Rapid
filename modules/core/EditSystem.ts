@@ -404,6 +404,8 @@ export class EditSystem extends AbstractSystem {
   protected _backupGeneration: number;
   /** Bumped on a reset, so that what `mergeAsync` had left to merge is dropped */
   protected _mergeGeneration: number;
+  /** The merged tile that the last place asked about was on (see `isDataMergedAt`): the next one is mostly on it too */
+  protected _lastMergedTile: BBox | null;
   /** What `mergeAsync` expects merging an entity to cost (ms), from its recent slices */
   protected _mergeMsEach: number;
   /** Cache key used to detect when `stable` has changed and a new backup is needed */
@@ -460,6 +462,7 @@ export class EditSystem extends AbstractSystem {
     this._backupChanges = new WeakMap<Edit, BackupChanges>();
     this._backupGeneration = 0;
     this._mergeGeneration = 0;
+    this._lastMergedTile = null;
     this._mergeMsEach = 0.02;
     this._stableKey = null;
     this._emittedStable = null!;
@@ -620,6 +623,7 @@ export class EditSystem extends AbstractSystem {
     const baseGraph = new Graph(this.context);
     const base = new Edit(this.context, baseGraph);
     this._mergeGeneration++;    // (what `mergeAsync` has left was for the old base)
+    this._lastMergedTile = null;
     this._history = [ base ];
     this._index = 0;
 
@@ -1233,23 +1237,34 @@ export class EditSystem extends AbstractSystem {
    * @return `true` if the data is merged at all of them (and if there are none)
    */
   public isDataMergedAt(coords: Vec2[]): boolean {
-    const spatial = this.context.systems.spatial!;
-    if (!coords.length) return true;
-
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const [x, y] of coords) {
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
+    for (const coord of coords) {
+      if (!this._isDataMergedAt(coord[0], coord[1])) return false;
     }
-    const tiles = spatial.getItemsAtBox(MERGED_TILES, { minX: minX, minY: minY, maxX: maxX, maxY: maxY });
-    if (!tiles.length) return false;
+    return true;
+  }
 
-    return coords.every(([x, y]) => tiles.some(tile => x >= tile.minX && x <= tile.maxX && y >= tile.minY && y <= tile.maxY));
+
+  /**
+   * Whether the downloaded data at one place has been merged into the base graph (see `isDataMergedAt`).
+   * The validators ask this for each node they look at, a million times as a busy place loads, and
+   * mostly about the tile they asked about last. So that tile is kept, and nothing is made to answer.
+   * @param x - The place's x, in world coordinates
+   * @param y - The place's y, in world coordinates
+   * @return `true` if the data there is merged
+   */
+  protected _isDataMergedAt(x: number, y: number): boolean {
+    const last = this._lastMergedTile;
+    if (last && x >= last.minX && x <= last.maxX && y >= last.minY && y <= last.maxY) return true;
+
+    const spatial = this.context.systems.spatial!;
+    const tiles = spatial.getItemsAtBox(MERGED_TILES, { minX: x, minY: y, maxX: x, maxY: y });
+    for (const tile of tiles) {
+      if (x >= tile.minX && x <= tile.maxX && y >= tile.minY && y <= tile.maxY) {
+        this._lastMergedTile = tile;
+        return true;
+      }
+    }
+    return false;
   }
 
 
@@ -1260,7 +1275,8 @@ export class EditSystem extends AbstractSystem {
    * @return `true` if the data there is merged
    */
   public isDataMergedAtLoc(loc: Vec2): boolean {
-    return this.isDataMergedAt([projWgs84ToWorld(loc)]);
+    const coord = projWgs84ToWorld(loc);
+    return this._isDataMergedAt(coord[0], coord[1]);
   }
 
 

@@ -186,6 +186,7 @@ export class ValidationCache {
 
     const spatial = this.context.systems.spatial!;
     const relatedIssueIDs = new Set<IssueID>();
+    const given = (entityIDs instanceof Set) ? entityIDs as Set<EntityID> : new Set<EntityID>(entityIDs);
 
     for (const entityID of entityIDs) {
       const entity: OsmEntity | undefined = graph.hasEntity(entityID);
@@ -207,19 +208,37 @@ export class ValidationCache {
         }
 
         // Gather other Entities connected to this Entity..
-        const checkNodes: OsmNode[] = entity.type === 'way'
-          ? graph.childNodes(entity as OsmWay)
-          : [entity as OsmNode];
-        for (const node of checkNodes) {
-          const parentWays = graph.parentWays(node);
-          for (const parentWay of parentWays) {
-            results.add(parentWay.id);
+        // ..and the nodes next to a connection, or to a given node.
+        // (A way that's given adds the nodes next to its own, as it's gone through here. Looking
+        // a node up in each of its ways costs the length of the way, for each node.)
+        if (entity.type === 'way') {
+          const nodeIDs = (entity as OsmWay).nodes;
+          for (let i = 0; i < nodeIDs.length; i++) {
+            const node = graph.entity(nodeIDs[i]) as OsmNode;
+            const parentWays = graph.parentWays(node);
+            for (const parentWay of parentWays) {
+              results.add(parentWay.id);
+            }
+
+            const isConnection = parentWays.length > 1;
+            if (!isConnection && !given.has(node.id)) continue;
+            if (i > 0) results.add(nodeIDs[i - 1]);
+            if (i < nodeIDs.length - 1) results.add(nodeIDs[i + 1]);
+            if (!isConnection) continue;
+
+            for (const parentWay of parentWays) {
+              if (parentWay.id === entityID || given.has(parentWay.id)) continue;   // it adds its own
+              for (const nodeID of parentWay.adjacentNodeIDs(node.id)) {
+                results.add(nodeID);
+              }
+            }
           }
 
-          // ..and the nodes next to a connection, or to a given node
-          if (node.id !== entityID && parentWays.length < 2) continue;
-          for (const parentWay of parentWays) {
-            for (const nodeID of parentWay.adjacentNodeIDs(node.id)) {
+        } else {
+          for (const parentWay of graph.parentWays(entity)) {
+            results.add(parentWay.id);
+            if (given.has(parentWay.id)) continue;   // it adds the nodes next to this one
+            for (const nodeID of parentWay.adjacentNodeIDs(entity.id)) {
               results.add(nodeID);
             }
           }

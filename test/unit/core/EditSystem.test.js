@@ -505,6 +505,20 @@ describe('EditSystem', () => {
         assert.isTrue(_editor.isDataMergedAt([world(0.001), world(0.03)]));
       });
 
+      it('answers for another tile after one, and forgets them on a reset', async () => {
+        await _editor.mergeAsync([], tile('tile-a', -0.001, 0.021));
+        await _editor.mergeAsync([], tile('tile-b', 0.021, 0.041));
+        assert.isTrue(_editor.isDataMergedAt([world(0.01)]));
+        assert.isTrue(_editor.isDataMergedAt([world(0.03)]));
+        assert.isTrue(_editor.isDataMergedAt([world(0.01)]));
+        assert.isFalse(_editor.isDataMergedAt([world(0.05)]));
+        assert.isTrue(_editor.isDataMergedAtLoc([0.03, 0]));
+
+        await _editor.resetAsync();
+        assert.isFalse(_editor.isDataMergedAt([world(0.03)]));
+        assert.isFalse(_editor.isDataMergedAtLoc([0.01, 0]));
+      });
+
       it('a tile is not recorded when the editor is reset before its merge is done', async () => {
         const merging = _editor.mergeAsync(tileData(), tile());
         await Promise.resolve();
