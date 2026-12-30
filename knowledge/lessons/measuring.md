@@ -68,6 +68,14 @@ How to measure frames, memory and garbage without fooling yourself. See also "Me
 - **Compare times with the production build and no profiler.** With the dev build and the CPU profiler on, the Surface said formulas cost 18% more than rulesets;
   the production builds tied. Use the profile for where the time goes: the dev bundle has a `// modules/…` line before each module, so a frame's line number
   gives its source file, and a node's `positionTicks` its hot lines.
+- **Sample allocations too, but don't expect less garbage to mean less collecting.** `HeapProfiler.startSampling` (with the collected objects included) names what
+  a load allocates, by function. It found real work: `for…of`, callbacks, destructured `Map` entries and inner function declarations each leave an object for every call in
+  code that Chrome hasn't fully optimized, and a validator runs a few million times. But halving the load's allocations (3.4 GB to 1.8 GB) left the collector's time where it
+  was: that goes with what survives. Fix an allocation when its CPU profile line is hot too.
+- **Check a speedup by the answers, on real data, with the old code beside the new.** Copy the old file next to the new one in a scratch script and compare every
+  answer: 733,000 preset matches with the 43,000 real presets, 53,000 tag sets for deprecated tags, every feature of four places in the browser. The tie between two presets
+  with the same score only showed up in 79 of those.
+- **`structuredClone` is slow for small objects** (2.5 µs for a preset's props, against 0.2 µs for a plain copy): `utilObjectClone` for data that JSON can hold.
 - **To compare startup with an older build on another device, serve both side by side and alternate.**
   Build the old commit in a scratch worktree, copy its `dist/` to `dist/before/` for the session, and
   reload the two in turn (Dec 4, the Surface: four each). Throw out the first runs of a device that has

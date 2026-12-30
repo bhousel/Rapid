@@ -38,6 +38,11 @@ were disturbed: one froze for 24 s, one started at 18 s). In the clean ones:
 - November's numbers (UI 10.6 s, first view 18.2 s, at Seattle, measured differently) can't be
   compared directly.
 
+**Measured again Dec 29** (the Surface, a reload until everything is quiet, production build): 8.5 s of script before the day's changes and 7.25 s after, the UI
+at 5.7 s and 4.3 s, quiet at 15.5 s and 12.3 s. On the M4: 1.6 s of script and 1.4 s. What's left, from a CPU profile on the Surface (11 s busy with the profiler on):
+the name suggestions' own setup 2.1 s, location sets resolved with polygon unions 1.8 s (`polyclip`, `BigNumber`), the search index 1.3 s (`minisearch`, in slices),
+garbage collection 1.0 s, the NSI files arriving from the worker 0.5 s, making the WebGL context twice 0.45 s (Pixi tries one to see whether WebGL works), and parsing the icon sheets 0.4 s.
+
 **The long tasks left** (reloads of the dev build on the M4):
 - `Matcher.buildMatchIndex` (name-suggestion-index) is one pass over all 50,394 items, 0.3 to 0.7 s.
   It can't be split from outside (it returns early once built); NSI's `Matcher` would need a way to
@@ -57,17 +62,26 @@ good. Since Dec 4, assets are tried again and a failed startup says so (`complet
 possible: a request that hangs takes 30 s before its first retry, and only assets retry.
 
 ## A place's load: what's still slow (Dec 29 2026)
-From CPU profiles of loading Seattle and Staten Island from a tape, after startup is quiet (M4: 1.4 s and 2.5 s of script; Surface: 6.3 s and 11.2 s).
-- **Preset matching scores every preset that shares a tag with the feature.** With the name suggestions loaded, `amenity=bank` lists 1,421 presets and
-  `education=school` 3,740. At Seattle 44,000 matches made 4.35 million scores, and 98% of them were no match: 90 ms of 1.4 s on the M4, about 0.8 s on the
-  Surface. Filing each preset under its rarest tag only would visit a few. Ties have to break as now: by the feature's first tag that the preset has, a value before
-  `*`, then the presets' order. `matchCandidates` in `matchTags` is never read.
-- **Garbage collection** is 18% of the script time on both.
-- **`OsmWay.adjacentNodeIDs` scans the whole way for one node**, for each node (`ValidationCache.withAllRelatedEntities`, `close_nodes`): 72 ms of 2.5 s.
-- **A feature's style is deep-merged when it's set** (`AbstractPixiFeature`): 59 ms of 2.5 s.
-- **Formulas, 150 ms of 2.5 s.** Validators ask `formulas.get()` for each feature, a million times in a load; one that asked once for a run would save about 45 ms.
-- **`almost_junction` names either of two ways that are equally near**, by the order the data arrived: two loads of one build differ in 1 of 4,928 issues at Užice.
-- On the Surface, linking shaders (`getProgramParameter`) blocks for 0.6 s during the first load.
+From CPU and allocation profiles of loading Seattle and Staten Island from a tape, after startup is quiet (M4: 0.75 s and 1.6 s of script; Surface: 4.8 s and 8.3 s),
+once the day's changes were in (`completed.md`). Biggest first.
+- **Garbage collection: 14% of the script time on the M4, 24% on the Surface.** Halving what a load allocates (3.4 GB to 1.8 GB at Staten Island) didn't
+  shorten it: the time goes with what stays, not with what's thrown away. What stays is the data itself: entities, their geometry, and an item in the
+  spatial index for every segment of every way.
+- **The index of way segments** (`editor_base-segments`): building it is 90 ms of 1.9 s at Staten Island and searching it 60 ms (`segmentsInBox`, for `crossing_ways`
+  and `almost_junction`); `rbush` is 5% of the load on the Surface. Its items are much of what the collector keeps copying. An index of ways, with a way's
+  segments tested when it's found, would be far smaller.
+- **Looking up location sets, in the libraries.** `name-suggestion-index`'s `Matcher.match()` asks for every location set at the feature's place for
+  each name it tries, before it knows whether it has a hit: 160 ms of 8 s at Seattle on the Surface. It could ask when a hit has a location set, as `matchTags` does now.
+  And `location-conflation`'s `locationSetsAt()` builds a Map of thousands of sets each time: the answer is the same for every place inside the same regions,
+  so it could keep one for each set of regions.
+- **Where the rest goes** (Staten Island, M4, of 1.9 s): validating 0.5 s (`crossing_ways` 0.2 s, `close_nodes` 0.08 s), drawing 0.45 s (polygons 0.23 s), merging 0.28 s.
+- **Formulas, 90 ms of 1.9 s.** Mostly reading the tags. A validator that asked for its formulas once for a run, not once for each entity, would save about 30 ms.
+- **Each validator's inner functions are made on every call** (see "What keeps the pass over a tile's data short" in `design/validation-system.md`).
+- **`polylabel`, 35 ms of 1.9 s**: the widest circle in a polygon over 69 pixels, to tell whether a partial fill leaves its middle empty, and where an area's pin goes.
+  `hasMiddle()` answers the first without it when the center of the polygon's box is inside it and far from an edge, but at Staten Island's zoom few polygons are that wide.
+- **`almost_junction` names either of two ways that are equally near**, by the order the data arrived, and a `disconnected_way` issue lists an island's ways in the
+  order they were found: two loads of one build differ in an issue or two of 4,928 at Užice.
+- On the Surface, linking shaders (`getProgramParameter`) blocks for 0.15 to 0.6 s during the first load.
 
 ## Debugging loop
 `bun run start:chrome` and `bun run cdp` are done (documented in `AGENTS.md`, "Testing in a Real
