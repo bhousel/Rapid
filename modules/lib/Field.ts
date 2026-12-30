@@ -1,3 +1,4 @@
+import { utilObjectClone } from '../util/object.ts';
 import { utilSafeString } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
@@ -120,10 +121,10 @@ export class Field {
 
   /** Pre-localized display strings keyed by locale code */
   protected _strings: Map<LocaleCode, FieldStrings>;
-  /** The locale code in effect when `_currStrings` was last computed */
+  /** The locale code that `_currStrings` are for */
   protected _currLocaleCode: LocaleCode | null;
-  /** Display strings for the current locale (label, terms, placeholder) */
-  protected _currStrings: FieldStrings;
+  /** Display strings for the current locale, or `null` until they're read (see `_currStrings`) */
+  protected _localized: FieldStrings | null;
 
 
   /**
@@ -143,10 +144,10 @@ export class Field {
 
     this._strings = new Map<LocaleCode, FieldStrings>();   // pre-localized text strings
     this._currLocaleCode = null;  // The current locale code
-    this._currStrings = {} as FieldStrings;  // The current strings
+    this._localized = null;  // The current strings, once they're read
 
     // Preserve properties and assign some defaults
-    this.props = structuredClone(props) as FieldProps;
+    this.props = utilObjectClone(props) as FieldProps;
     this.props.autoSuggestions ??= true;
     this.props.caseSensitive ??= false;
     this.props.customValues ??= true;
@@ -181,23 +182,42 @@ export class Field {
   public reset(): void {
     const l10n = this.context.systems.l10n;
 
-    // Invalidate any cached string localizations and redo for the current locale.
+    // Invalidate any cached string localizations. They're redone for the current locale when they're read.
     this._strings.clear();
     this.setLocale(l10n?.localeCode || 'en-US');
   }
 
 
   /**
-   * Changes the locale and re-localizes the strings.
+   * Changes the locale. The strings are re-localized when they're next read.
    * This should happen whenever LocalizationSystem changes the locale.
-   * Note that unlike with Presets and Categories, we don't need to index these strings,
-   *  but it is worth pre-localizing them for performance.
    * @param localeCode - the locale code to switch to (defaults to 'en-US')
    */
   public setLocale(localeCode: LocaleCode = 'en-US'): void {
     this._currLocaleCode = localeCode;
-    if (this._strings.has(localeCode)) return;  // done already
+    this._localized = this._strings.get(localeCode) ?? null;
+  }
 
+
+  /**
+   * Display strings for the current locale (label, terms, placeholder).
+   * They're made the first time they're read after a `reset` or a change of locale, and kept (as
+   * a Preset's are: see `Preset`).
+   * @return The strings
+   * @readonly
+   */
+  protected get _currStrings(): FieldStrings {
+    return this._localized ?? this._localize();
+  }
+
+
+  /**
+   * Localizes the strings for the current locale, and keeps them.
+   * Note that unlike with Presets and Categories, we don't need to index these strings,
+   *  but it is worth pre-localizing them for performance.
+   * @return The strings
+   */
+  protected _localize(): FieldStrings {
     const l10n = this.context.systems.l10n;
 
     // Some Fields may reference the values from another Field.
@@ -227,14 +247,16 @@ export class Field {
 
     const termsArr = termsStr.split(',').map((s: string) => s.trim()).filter(Boolean);   // Arrayify string
 
-    this._currStrings = {
+    const strings: FieldStrings = {
       id: this.id,
       label: labelStr.trim(),
       terms: termsArr,
       placeholder: placeholderStr.trim()
     };
 
-    this._strings.set(this._currLocaleCode, this._currStrings);
+    this._localized = strings;
+    this._strings.set(this._currLocaleCode ?? 'en-US', strings);
+    return strings;
   }
 
 

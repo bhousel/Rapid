@@ -1,6 +1,7 @@
 import { compareEntities, completeFrom } from './Difference.ts';
 import { Geometry } from './Geometry.ts';
 import { utilIterable } from '../util/iterable.ts';
+import { utilObjectClone } from '../util/object.ts';
 import { vectorDiff, vectorEmpty, vectorForEach, vectorGet, vectorSet } from './PersistentVector.ts';
 
 import type { Context } from '../Context.ts';
@@ -223,7 +224,7 @@ export class Graph {
 
     } else {
       const props = propsOrEntities;
-      Object.assign(this.props, structuredClone(props));  // override with passed in props
+      Object.assign(this.props, utilObjectClone(props));  // override with passed in props
     }
 
     if (!this.props.id) {  // no ID provided - generate one

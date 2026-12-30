@@ -65,8 +65,9 @@ describe('Field', () => {
     });
 
     describe('strings (normal)', () => {
-      it('has a Map to hold prelocalized strings', () => {
+      it('has a Map to hold prelocalized strings, made when they are first read', () => {
         assert.instanceOf(_one._strings, Map);
+        assert.isString(_one.label);
         assert.hasAllKeys(_one._strings, ['en-US']);
       });
 

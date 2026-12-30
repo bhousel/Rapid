@@ -646,6 +646,28 @@ describe('ImagerySystem', () => {
         assert.isFalse(ids.includes('nj-2020'));
       });
 
+      it('checks only the sources that could be shown against the blocklists', () => {
+        setViewport([-74.75, 40.25], 10);   // New Jersey
+        const tested = new Set();
+        const everything = /.*/;
+        everything.test = template => { tested.add(template); return false; };
+        context.services.osm.imageryBlocklists = [everything];
+
+        const visible = _imagery.visibleSources();
+        const base = _imagery.baseLayerSource();
+        for (const source of visible) {
+          if (source !== base) assert.isTrue(tested.has(source.template), source.id);
+        }
+        assert.isFalse(tested.has(_imagery.source('ca-imagery').template), 'not one for somewhere else');
+
+        // ..and each of them once, until the blocklists change
+        const count = tested.size;
+        tested.clear();
+        _imagery.visibleSources();
+        assert.strictEqual(tested.size, 0);
+        assert.isAbove(count, 0);
+      });
+
       it('rechecks blocked sources when blocklists change', () => {
         setViewport([0, 0], 10);   // Null Island
 

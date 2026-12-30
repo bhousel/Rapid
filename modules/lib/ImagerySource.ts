@@ -3,6 +3,7 @@ import { geoArea, geoMercatorRaw } from 'd3-geo';
 import { geoSphericalDistance } from '../geo/geo.ts';
 import { utilAesDecrypt } from '../util/aes.ts';
 import { utilDateString } from '../util/date.ts';
+import { utilObjectClone } from '../util/object.ts';
 import { utilQsString, utilStringQs, utilSafeString } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
@@ -141,7 +142,7 @@ export class ImagerySource {
     }
 
     // Preserve properties and assign some defaults
-    this.props = structuredClone(props) as ImagerySourceProps;
+    this.props = utilObjectClone(props) as ImagerySourceProps;
     this.props.alpha ||= 1;
     this.props.best ||= false;
     this.props.overlay ||= false;

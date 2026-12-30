@@ -376,6 +376,25 @@ describe('LocalizationSystem', () => {
 
 
   // `locale` and `rtl` override what Rapid picks automatically, and aren't rewritten.
+  describe('pluralRule', () => {
+    it('gives the plural form of a number in a locale, making the locale\'s rules once', () => {
+      const l10n = new Rapid.LocalizationSystem(context);
+      const PluralRules = Intl.PluralRules;
+      let made = 0;
+      Intl.PluralRules = function(locale) { made++; return new PluralRules(locale); };
+      try {
+        assert.strictEqual(l10n.pluralRule(1, 'en-US'), 'one');
+        assert.strictEqual(l10n.pluralRule(2, 'en-US'), 'other');
+        assert.strictEqual(l10n.pluralRule(2, 'pl'), 'few');
+        assert.strictEqual(l10n.pluralRule(5, 'pl'), 'many');
+        assert.strictEqual(made, 2, 'one for each locale');
+      } finally {
+        Intl.PluralRules = PluralRules;
+      }
+    });
+  });
+
+
   describe('`rtl` in the url', () => {
     it('overrides the text direction without rewriting the url, until it goes away', () => {
       const urlParams = new Map([['rtl', ' TRUE ']]);

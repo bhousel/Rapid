@@ -1,7 +1,7 @@
 import diacritics from 'diacritics';
 import { utilArrayUniq } from '../util/array.ts';
 import { utilGatherTokens } from '../util/string.ts';
-import { utilObjectOmit } from '../util/object.ts';
+import { utilObjectClone, utilObjectOmit } from '../util/object.ts';
 import { utilSafeString } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
@@ -125,10 +125,10 @@ export class Preset {
 
   /** Pre-localized display strings keyed by locale code */
   protected _strings: Map<LocaleCode, PresetStrings>;
-  /** The locale code in effect when `_currStrings` was last computed */
+  /** The locale code that `_currStrings` are for */
   protected _currLocaleCode: LocaleCode | null;
-  /** Display strings for the current locale (name, terms, aliases, search tokens) */
-  protected _currStrings: PresetStrings;
+  /** Display strings for the current locale, or `null` until they're read (see `_currStrings`) */
+  protected _localized: PresetStrings | null;
   /** Cached resolved `Field` instances; invalidated on `reset()` */
   protected _resolved: ResolvedFields;
 
@@ -151,11 +151,11 @@ export class Preset {
 
     this._strings = new Map<LocaleCode, PresetStrings>();   // pre-localized text strings
     this._currLocaleCode = null;  // The current locale code
-    this._currStrings = {} as PresetStrings;  // The current strings
+    this._localized = null;  // The current strings, once they're read
     this._resolved = { fields: null, moreFields: null };
 
     // Preserve properties and assign some defaults
-    this.props = structuredClone(props) as PresetProps;
+    this.props = utilObjectClone(props) as PresetProps;
     this.props.aliases ??= [];
     this.props.fields ??= [];
     this.props.geometry ??= [];
@@ -201,22 +201,41 @@ export class Preset {
 
     this._resolved = { fields: null, moreFields: null };
 
-    // Invalidate any cached string localizations and redo for the current locale.
+    // Invalidate any cached string localizations. They're redone for the current locale when they're read.
     this._strings.clear();
     this.setLocale(l10n?.localeCode || 'en-US');
   }
 
 
   /**
-   * Changes the locale and re-localizes the strings.
+   * Changes the locale. The strings are re-localized when they're next read.
    * This should happen whenever LocalizationSystem changes the locale.
-   * This is done early because we need the strings indexed by the SchemaSystem for searching.
    * @param localeCode - the locale code to switch to (defaults to 'en-US')
    */
   public setLocale(localeCode: LocaleCode = 'en-US'): void {
     this._currLocaleCode = localeCode;
-    if (this._strings.has(localeCode)) return;  // done already
+    this._localized = this._strings.get(localeCode) ?? null;
+  }
 
+
+  /**
+   * Display strings for the current locale (name, terms, aliases, search tokens).
+   * They're made the first time they're read after a `reset` or a change of locale, and kept: every
+   * merge into the SchemaSystem resets every Preset, several times as Rapid starts, and most
+   * Presets aren't shown before the next one. The search index reads them all, a slice at a time.
+   * @return The strings
+   * @readonly
+   */
+  protected get _currStrings(): PresetStrings {
+    return this._localized ?? this._localize();
+  }
+
+
+  /**
+   * Localizes the strings for the current locale, and keeps them.
+   * @return The strings
+   */
+  protected _localize(): PresetStrings {
     const l10n = this.context.systems.l10n;
 
     const primary = new Set<string>();
@@ -279,7 +298,7 @@ export class Preset {
       aliasesArr = aliasesStr.split(/\s*[\r\n]+\s*/).map((s: string) => s.trim()).filter(Boolean);  // Arrayify string
     }
 
-    this._currStrings = {
+    const strings: PresetStrings = {
       id: this.id,
       type: this.type,
       suggestion: this.props.suggestion,
@@ -290,7 +309,9 @@ export class Preset {
       alternate: [...alternate].join()   // Alternate search terms (aliases, tags, etc)
     };
 
-    this._strings.set(this._currLocaleCode, this._currStrings);
+    this._localized = strings;
+    this._strings.set(this._currLocaleCode ?? 'en-US', strings);
+    return strings;
   }
 
   /**

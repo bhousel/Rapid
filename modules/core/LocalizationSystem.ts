@@ -103,6 +103,8 @@ export class LocalizationSystem extends AbstractSystem {
   protected _currLocaleCode: LocaleCode;
   /** Active locale code followed by fallback codes (most specific first) */
   protected _currLocaleCodes: LocaleCode[];
+  /** The plural rules of each locale that was asked about (see `pluralRule`), or `null` where there's no `Intl.PluralRules` */
+  protected _pluralRules: Map<string, Intl.PluralRules | null>;
   /** Two-letter language code for the current locale (e.g. 'en', 'de') */
   protected _currLanguageCode: LanguageCode;
   /** Text direction for the current locale: 'ltr' or 'rtl' */
@@ -139,6 +141,7 @@ export class LocalizationSystem extends AbstractSystem {
 
     // A few defaults:
     this._currLocaleCode = 'en-US';            // The current locale
+    this._pluralRules = new Map<string, Intl.PluralRules | null>();
     this._currLocaleCodes = ['en-US', 'en'];   // Must contain `_currLocaleCode` first, followed by fallbacks
     this._currLanguageCode = 'en';
     this._currTextDirection = 'ltr';
@@ -496,7 +499,12 @@ export class LocalizationSystem extends AbstractSystem {
    */
   public pluralRule(num: number, locale: string = this._currLocaleCode): Intl.LDMLPluralRule {
     // modern browsers have this functionality built-in
-    const rules = 'Intl' in globalThis && Intl.PluralRules && new Intl.PluralRules(locale);
+    // (The rules of a locale are kept: making them costs far more than asking them.)
+    let rules = this._pluralRules.get(locale);
+    if (rules === undefined) {
+      rules = ('Intl' in globalThis && Intl.PluralRules) ? new Intl.PluralRules(locale) : null;
+      this._pluralRules.set(locale, rules);
+    }
     if (rules) {
       return rules.select(num);
     }
@@ -532,7 +540,7 @@ export class LocalizationSystem extends AbstractSystem {
       }
     };
 
-    const isTestEnvironment = (!('window' in globalThis)) || ('assert' in globalThis) || ('expect' in globalThis);
+    const isTestEnvironment = (): boolean => (!('window' in globalThis)) || ('assert' in globalThis) || ('expect' in globalThis);
 
     if (!Array.isArray(searchLocales)) {
       searchLocales = this._currLocaleCodes.slice();  // copy
@@ -544,7 +552,7 @@ export class LocalizationSystem extends AbstractSystem {
         return { text: replacements.default, locale: null };
       }
       const missing = `Missing translation: ${origStringID}`;
-      if (!isTestEnvironment) {
+      if (!isTestEnvironment()) {
         console.error(missing);  // eslint-disable-line
       }
       return { text: missing, locale: 'en' };
@@ -636,7 +644,7 @@ export class LocalizationSystem extends AbstractSystem {
     }
 
     const missing = `Missing ${locale} translation: ${origStringID}`;
-    if (!isTestEnvironment) {
+    if (!isTestEnvironment()) {
       console.error(missing);  // eslint-disable-line
     }
 
