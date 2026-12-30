@@ -4,6 +4,8 @@
 Design: [`design/formula-system.md`](../design/formula-system.md), all four steps built Dec 29: a `FormulaSystem` that owns what
 formulas can read, `vars` instead of `lists`, `formulas` instead of `rulesets` and `filters`, in `rapid_config.json5` (it was `osm_rulesets.json5`), and
 a `formula` in each style selector instead of `match`. `PropMatcher` and `Ruleset` are gone, and files in the old formats aren't read.
+Since then on the branch: `OsmWay.onewayDirection()`, shared formulas (`road_highway`, `crossing_way`, `building`, `entrance`), variables read through `FormulaSystem`, and prerequisite
+fields. Measured Dec 29 on the M4 and the Surface: loads and frames cost what they did with rulesets ("What it costs" in the design doc).
 Next: a PR to `main`.
 
 ## Panoramax

@@ -56,6 +56,19 @@ were disturbed: one froze for 24 s, one started at 18 s). In the clean ones:
 good. Since Dec 4, assets are tried again and a failed startup says so (`completed.md`). Still
 possible: a request that hangs takes 30 s before its first retry, and only assets retry.
 
+## A place's load: what's still slow (Dec 29 2026)
+From CPU profiles of loading Seattle and Staten Island from a tape, after startup is quiet (M4: 1.4 s and 2.5 s of script; Surface: 6.3 s and 11.2 s).
+- **Preset matching scores every preset that shares a tag with the feature.** With the name suggestions loaded, `amenity=bank` lists 1,421 presets and
+  `education=school` 3,740. At Seattle 44,000 matches made 4.35 million scores, and 98% of them were no match: 90 ms of 1.4 s on the M4, about 0.8 s on the
+  Surface. Filing each preset under its rarest tag only would visit a few. Ties have to break as now: by the feature's first tag that the preset has, a value before
+  `*`, then the presets' order. `matchCandidates` in `matchTags` is never read.
+- **Garbage collection** is 18% of the script time on both.
+- **`OsmWay.adjacentNodeIDs` scans the whole way for one node**, for each node (`ValidationCache.withAllRelatedEntities`, `close_nodes`): 72 ms of 2.5 s.
+- **A feature's style is deep-merged when it's set** (`AbstractPixiFeature`): 59 ms of 2.5 s.
+- **Formulas, 150 ms of 2.5 s.** Validators ask `formulas.get()` for each feature, a million times in a load; one that asked once for a run would save about 45 ms.
+- **`almost_junction` names either of two ways that are equally near**, by the order the data arrived: two loads of one build differ in 1 of 4,928 issues at Užice.
+- On the Surface, linking shaders (`getProgramParameter`) blocks for 0.6 s during the first load.
+
 ## Debugging loop
 `bun run start:chrome` and `bun run cdp` are done (documented in `AGENTS.md`, "Testing in a Real
 Browser"). Still to do: one command that also starts the server, and maybe a project skill for the

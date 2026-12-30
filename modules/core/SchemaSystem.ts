@@ -123,6 +123,8 @@ export interface SchemaScope {
 
   /** Tag deprecation rules: `{ old: { key: value }, replace: { key: value } }` */
   deprecated: DeprecationRule[];
+  /** Where to find the rules that can match a tag key (see `getDeprecatedTags`), or `null` until it's asked for */
+  deprecatedIndex: DeprecationIndex | null;
   /** Keys considered discardable (stripped on upload) */
   discarded: Record<string, true>;
 
@@ -152,6 +154,19 @@ export interface DeprecationRule {
   old: Record<string, string>;
   /** Optional replacement tags */
   replace?: Record<string, string>;
+}
+
+/**
+ * The deprecation rules by tag key. A rule only matches tags that have all of its `old` keys,
+ * so each rule is filed under the first of them.
+ */
+interface DeprecationIndex {
+  /** The rules that this was made from (a merge replaces them) */
+  rules: DeprecationRule[];
+  /** For each key, where its rules are in `rules`, in order */
+  byKey: Map<string, number[]>;
+  /** Where the rules without an `old` key are in `rules`: they match any tags */
+  always: number[];
 }
 
 
@@ -812,6 +827,7 @@ gfx?.scene?.reset();  // throw it all away
         searchBuild: null,
 
         deprecated: [],
+        deprecatedIndex: null,
         discarded: {},
         areaKeys: {},
         deprecatedValues: {}
@@ -976,8 +992,9 @@ gfx?.scene?.reset();  // throw it all away
     const keyIndex = scope.matchIndex.get(geometry);
     if (!keyIndex) return null;  // invalid geometry option?
 
-    // If we care about location, gather the locationSets allowed at this location
-    const validHere = Array.isArray(loc) ? locations?.locationSetsAt(loc) : null;
+    // If we care about location, gather the locationSets allowed at this location.
+    // (Only when a candidate asks: it's a lookup of thousands of sets, and few candidates are for a location.)
+    let validHere: Map<string, number> | null | undefined;
 
     let bestScore = -1;
     let bestMatch: Preset | null = null;
@@ -1001,7 +1018,12 @@ gfx?.scene?.reset();  // throw it all away
 
         // Exclude candidate if it is scoped to a location not valid here
         const locID = candidate.props.locationSetID;
-        if (validHere && locID && !validHere.has(locID)) continue;
+        if (locID) {
+          if (validHere === undefined) {
+            validHere = (Array.isArray(loc) ? locations?.locationSetsAt(loc) : null) ?? null;
+          }
+          if (validHere && !validHere.has(locID)) continue;
+        }
 
         matchCandidates.push({ score, candidate });
 
@@ -1119,7 +1141,31 @@ gfx?.scene?.reset();  // throw it all away
     // if there are no tags, none can be deprecated
     if (Object.keys(tags).length === 0) return results;
 
-    for (const d of scope.deprecated) {
+    // Only the rules about a key that the tags have can match: a few of the hundreds there are.
+    let index = scope.deprecatedIndex;
+    if (index?.rules !== scope.deprecated) {
+      index = scope.deprecatedIndex = { rules: scope.deprecated, byKey: new Map<string, number[]>(), always: [] };
+      for (let i = 0; i < index.rules.length; i++) {
+        const firstKey = Object.keys(index.rules[i].old)[0];
+        if (firstKey === undefined) {
+          index.always.push(i);
+        } else {
+          let found = index.byKey.get(firstKey);
+          if (!found) index.byKey.set(firstKey, found = []);
+          found.push(i);
+        }
+      }
+    }
+
+    const candidates = [...index.always];
+    for (const key in tags) {
+      const found = index.byKey.get(key);
+      if (found) candidates.push(...found);
+    }
+    candidates.sort((a, b) => a - b);   // in the rules' own order
+
+    for (const i of candidates) {
+      const d = index.rules[i];
       const oldKeys = Object.keys(d.old);
       if (d.replace) {
         const replace = d.replace;  // capture for callback

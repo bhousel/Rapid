@@ -63,6 +63,11 @@ How to measure frames, memory and garbage without fooling yourself. See also "Me
   loaded data and the code under it both change. Take the switch out once the new way matches.
   A table with a column per piece, each added to the ones before, showed which piece fixed or
   broke what (`design/conflation-system.md`, "Step 3, as measured").
+- **Wait for startup to finish before timing a place's load.** On the Surface the name suggestions are still being set up 10 s after the UI starts: a "load" of
+  Seattle measured 12.7 s when it started too early, and 5.6 s after `nsi.status` was `ok` and the scheduler had been quiet for a second (Dec 29).
+- **Compare times with the production build and no profiler.** With the dev build and the CPU profiler on, the Surface said formulas cost 18% more than rulesets;
+  the production builds tied. Use the profile for where the time goes: the dev bundle has a `// modules/…` line before each module, so a frame's line number
+  gives its source file, and a node's `positionTicks` its hot lines.
 - **To compare startup with an older build on another device, serve both side by side and alternate.**
   Build the old commit in a scratch worktree, copy its `dist/` to `dist/before/` for the session, and
   reload the two in turn (Dec 4, the Surface: four each). Throw out the first runs of a device that has

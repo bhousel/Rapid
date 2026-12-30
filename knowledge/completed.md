@@ -4,6 +4,10 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## December 2026
 
+- **A place loads with a third less script time** (Dec 29, measured while checking what formulas cost) — Seattle 1.6 s to 1.0 s and Staten Island 3.5 s to 2.2 s
+  on the M4, 9.9 s to 6.3 s and 19.4 s to 11.2 s on the Surface. Matching a preset looked up every location set at the feature's place, for every
+  feature, and now only when a preset that matches is for a location. Deprecated tags are found through an index by key, not by trying all 499 rules. Same presets,
+  deprecated tags and issues for 112,000 features at four places. What's left is "A place's load: what's still slow" in `backlog/architecture.md`.
 - **Sharpening formulas, filters and datasets** (PR #25, merged Dec 29) — simpler code after PRs #21 and #24. Each kind of
   formula has an environment that says what it can read, the editors are in `modules/ui/formula/`, and a Transform row's
   `value` is now `formula` (rows saved with `value` aren't read). A small dataset shows at any zoom, and Overture's

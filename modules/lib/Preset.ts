@@ -347,12 +347,10 @@ export class Preset {
    */
   public matchScore(matchTags: OsmTags): number {
     const tags = this.tags;
-    const seen: Record<string, boolean> = {};
     let score = 0;
 
     // match on tags
     for (const k in tags) {
-      seen[k] = true;
       if (matchTags[k] === tags[k]) {
         score += this.props.matchScore;
       } else if (tags[k] === '*' && k in matchTags) {
@@ -365,7 +363,7 @@ export class Preset {
     // boost score for additional matches in addTags - iD#6802
     const addTags = this.addTags;
     for (const k in addTags) {
-      if (!seen[k] && matchTags[k] === addTags[k]) {
+      if (!Object.hasOwn(tags, k) && matchTags[k] === addTags[k]) {
         score += this.props.matchScore;
       }
     }

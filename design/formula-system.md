@@ -291,18 +291,25 @@ before the answers were remembered; in Bun they cost 5% more than `match` since)
 Loading downtown Seattle has 8,900 features and 841 matches, so that's 1.2 ms more in the whole load, and 8.4 ms with the processor slowed 6 times. Parsing all of them takes 1.4 ms. They gave the same answers as before for 46,388 different sets of tags from Albany, Seattle, Manhattan and
 Boston, and for 29,592 made-up ones, with every geometry.
 
-**Loading a busy place costs what it did before formulas.** Script time on the main thread, from a tape, in Chrome on an M4 (medians of 1 to 4 loads of each build):
+**Loading a busy place costs what it did before formulas, on a fast computer and a slow one.** Script time on the main thread while a place loads from a tape,
+in Chrome, `main` against this branch (production builds, served side by side and loaded in turns; medians of 2 to 4 loads each). The Surface is a Surface Pro 4
+(Core m3, 4 GB):
 
 | | With rulesets | With formulas |
 |---|---|---|
-| Seattle | 1,808 ms | 1,854 ms |
-| Seattle, with the processor slowed 6 times | 12.9 s | 13.2 s |
-| Staten Island | 3,937 ms | 3,908 ms |
-| Grant Park | 1,681 ms | 1,540 ms |
-| Užice | 10.9 s | 11.0 s |
+| M4: Seattle | 1,763 ms | 1,742 ms |
+| M4: Seattle, with the processor slowed 6 times | 11.6 s | 11.4 s |
+| M4: Staten Island | 3,709 ms | 3,742 ms |
+| Surface: Seattle | 5.6 s | 5.6 s |
+| Surface: Staten Island | 18.6 s | 18.8 s |
+| Surface: starting Rapid, until it's quiet | 8.4 s | 8.6 s |
 
-The same build varies by 5% or more from one load to the next, so these are ties. Frame times while panning, gliding and zooming are the same too. It hasn't been measured on a slow
-computer itself.
+The same build varies by 3% to 5% from one load to the next, so these are ties. **Frames cost the same too,** on both: on the Surface at Seattle a frame where nothing
+changed takes 28 ms with rulesets and 26 ms with formulas, a pan 6.4 and 6.5 ms, the first frame after a zoom 45 and 43 ms, and a glide draws 44 and 47 frames a
+second. Turning the buildings filter off and on costs the same.
+
+**Where the time goes** (a CPU profile of the Staten Island load on the M4): asking formulas is about 150 ms of the load's script time, 100 in `TagFormula` and 50 in
+`FormulaSystem.get()`, which is asked about a million times. Most of it is reading the tags themselves. Rulesets and `PropMatcher` took about 70 ms, and the tests that validators wrote by hand, which formulas replaced, about 40 more. That was 4% of the load, and it's 6% now that the load is shorter (Dec 29: preset matching and deprecated tags got faster, see `completed.md`).
 
 ## Steps
 

@@ -1651,6 +1651,49 @@ describe('SchemaSystem', () => {
   });
 
 
+  describe('matchTags', () => {
+    const _schema = new Rapid.SchemaSystem(context);
+    const NEW_YORK = [-74, 40.7];
+    const PARIS = [2.35, 48.85];
+
+    beforeAll(() => {
+      _schema.merge({
+        assetID: 'test_match_locations',
+        scopes: [{
+          scope: 'osm',
+          presets: {
+            park: { tags: { leisure: 'park' }, geometry: ['point'] },
+            shop: { tags: { shop: '*' }, geometry: ['point'] },
+            'shop/deli_us': { tags: { shop: 'deli' }, geometry: ['point'], locationSet: { include: ['us'] } }
+          }
+        }]
+      });
+    });
+
+    it('matches a preset that is for a location only there', () => {
+      assert.strictEqual(_schema.matchTags({ shop: 'deli' }, 'point', NEW_YORK).id, 'shop/deli_us');
+      assert.strictEqual(_schema.matchTags({ shop: 'deli' }, 'point', PARIS).id, 'shop');
+      assert.strictEqual(_schema.matchTags({ shop: 'deli' }, 'point').id, 'shop/deli_us', 'anywhere, without a location');
+    });
+
+    it('looks up the location only when a preset that matches the tags is for a location', () => {
+      const locations = context.systems.locations;
+      const locationSetsAt = locations.locationSetsAt;
+      let lookups = 0;
+      locations.locationSetsAt = loc => { lookups++; return locationSetsAt.call(locations, loc); };
+      try {
+        assert.strictEqual(_schema.matchTags({ leisure: 'park' }, 'point', NEW_YORK).id, 'park');
+        assert.strictEqual(_schema.matchTags({ shop: 'bakery' }, 'point', NEW_YORK).id, 'shop');
+        assert.strictEqual(lookups, 0);
+        assert.strictEqual(_schema.matchTags({ shop: 'deli' }, 'point', NEW_YORK).id, 'shop/deli_us');
+        assert.strictEqual(lookups, 1);
+      } finally {
+        locations.locationSetsAt = locationSetsAt;
+      }
+    });
+  });
+
+
   describe('getDeprecatedTags', () => {
     const deprecated = [
       { old: { highway: 'no' } },
@@ -1667,6 +1710,24 @@ describe('SchemaSystem', () => {
         assetID: 'test_deprecated',
         scopes: [{ scope: 'osm', deprecated }]
       });
+    });
+
+    it('returns the rules that match in their own order, whichever tag comes first', () => {
+      const tags = { gambling: 'casino', speedlimit: '50', amenity: 'gambling', highway: 'no' };
+      assert.deepEqual(_schema.getDeprecatedTags(tags), [deprecated[0], deprecated[2], deprecated[4]]);
+    });
+
+    it('needs every old tag of a rule', () => {
+      assert.deepEqual(_schema.getDeprecatedTags({ gambling: 'casino' }), []);
+      assert.deepEqual(_schema.getDeprecatedTags({ amenity: 'gambling' }), []);
+    });
+
+    it('uses the rules of the last merge', () => {
+      const schema = new Rapid.SchemaSystem(context);
+      schema.merge({ assetID: 'test_deprecated_1', scopes: [{ scope: 'osm', deprecated: [{ old: { highway: 'no' } }] }] });
+      assert.lengthOf(schema.getDeprecatedTags({ highway: 'no', amenity: 'toilet' }), 1);
+      schema.merge({ assetID: 'test_deprecated_2', scopes: [{ scope: 'osm', deprecated: [{ old: { amenity: 'toilet' } }, { old: {} }] }] });
+      assert.deepEqual(schema.getDeprecatedTags({ highway: 'no', amenity: 'toilet' }), [{ old: { amenity: 'toilet' } }, { old: {} }]);
     });
 
     it('returns none if entity has no tags', () => {
