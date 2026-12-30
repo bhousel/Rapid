@@ -915,12 +915,11 @@ export class StyleSystem extends AbstractSystem {
     // `schema.matchTags()` looks up presets by key, and scores them on their `addTags` too
     const osmScope = schema?.getScope('osm');
     const presets = new Set<Preset>();
-    for (const keyIndex of osmScope?.matchIndex.values() ?? []) {
-      for (const [k, valueIndex] of Object.entries(keyIndex)) {
+    for (const preset of osmScope?.presets.values() ?? []) {
+      if (preset.isFallback()) continue;   // (it isn't matched by its tags)
+      for (const k in preset.tags) {
         keys.add(k);
-        for (const indexed of Object.values(valueIndex)) {
-          for (const preset of indexed) presets.add(preset);
-        }
+        presets.add(preset);
       }
     }
     const genericKeys = new Set<string>();

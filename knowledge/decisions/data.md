@@ -105,6 +105,10 @@ Used when a class resolves references (`var()`, locale strings) in its props:
 - **`building=construction` is a thing of the future, not a building** (Bryan, Dec 2026). The formula `building` says no, like the Buildings filter, so `unsquare_way` and `close_nodes` don't treat it as one, and roads may cross it. The conflation rule for buildings still counts it: a dataset's building is most likely the one being built, and without a match it would be offered on top.
 - **`tracktype=grade1` only implies a paved surface when there's no `surface`** (Bryan, Dec 2026): `surface=gravel` settles it.
 - **A reversible road isn't a oneway** (`OsmWay.isOneWay()`, Dec 2026): it can be entered at both ends, so it takes turn restrictions like a two-way road, and `impossible_oneway` lets a road lead to it. It still counts as one lane wide. `onewayDirection()` gives 'both' for it.
+- **A preset is filed under one of its tags for matching, the one that the fewest presets have** (Dec 2026, `SchemaScope.matchIndex`): `brand:wikidata=Q38076`, not
+  `amenity=fast_food`, which 1,016 presets have with the name suggestions loaded. A preset only matches a feature that has all of its tags, so one is enough to find it by.
+  Between presets that score the same, the choice is what it was when each preset was filed under every tag (`_matchesBefore`): the feature's first tag that
+  a preset has, a value before `*`, then the presets' own order. Checked against the old index on 733,000 matches with the real presets.
 - **Actions access schema via `graph.context.systems.schema`** — `Graph.context` is always set. This is fine and explicit.
 
 ## The url holds overrides, not state (Nov 2026)

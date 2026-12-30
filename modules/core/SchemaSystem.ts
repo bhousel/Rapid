@@ -112,8 +112,10 @@ export interface SchemaScope {
   defaults: Map<GeometryType, Set<PresetID | CategoryID>>;
   /** Fields with `universal: true` — shown for all features regardless of preset */
   universal: Map<FieldID, Field>;
-  /** Per-geometry match index for fast preset lookup by tag key/value */
-  matchIndex: Map<GeometryType, Record<string, Record<string, Preset[]>>>;
+  /** The presets that a feature of each geometry can match, by tag key and value (see `PresetMatchIndex`) */
+  matchIndex: Map<GeometryType, PresetMatchIndex>;
+  /** Where each preset comes among the scope's presets, to choose between two that score the same (see `matchTags`) */
+  matchOrder: Map<Preset, number>;
   /** Full-text search indexes cached per locale */
   searchIndexes: Map<LocaleCode, MiniSearch>;
   /** Currently active full-text search index for the active locale (`null` until it's built) */
@@ -157,16 +159,34 @@ export interface DeprecationRule {
 }
 
 /**
- * The deprecation rules by tag key. A rule only matches tags that have all of its `old` keys,
+ * The presets that a feature can match, by tag key and then value (`*` for a preset that takes any value
+ * of the key). A preset only matches a feature that has all of its tags, so each preset is filed under
+ * one of them, the one that the fewest presets have: `brand:wikidata=Q38076`, not `amenity=fast_food`.
+ * A feature then looks at a handful of presets, not at every brand of fast food.
+ */
+type PresetMatchIndex = Map<string, Map<string, Preset[]>>;
+
+/**
+ * The deprecation rules by tag. A rule only matches tags that have all of its `old` tags,
  * so each rule is filed under the first of them.
  */
 interface DeprecationIndex {
   /** The rules that this was made from (a merge replaces them) */
   rules: DeprecationRule[];
-  /** For each key, where its rules are in `rules`, in order */
-  byKey: Map<string, number[]>;
+  /** For each key, where its rules are in `rules` */
+  byKey: Map<string, DeprecationKeyIndex>;
   /** Where the rules without an `old` key are in `rules`: they match any tags */
   always: number[];
+}
+
+/** The deprecation rules filed under one key (see `DeprecationIndex`), each list in the rules' order */
+interface DeprecationKeyIndex {
+  /** The rules for a value of the key */
+  byValue: Map<string, number[]>;
+  /** The rules for any value of the key (`*`) */
+  anyValue: number[];
+  /** All of the key's rules, for a tag with several values (`a;b`): any of them may be a rule's */
+  all: number[];
 }
 
 
@@ -821,7 +841,8 @@ gfx?.scene?.reset();  // throw it all away
         defaults: new Map<GeometryType, Set<PresetID | CategoryID>>(),
         universal: new Map<FieldID, Field>(),
 
-        matchIndex: new Map<GeometryType, Record<string, Record<string, Preset[]>>>(),
+        matchIndex: new Map<GeometryType, PresetMatchIndex>(),
+        matchOrder: new Map<Preset, number>(),
         searchIndexes: new Map<LocaleCode, MiniSearch>(),
         currSearchIndex: null,
         searchBuild: null,
@@ -836,7 +857,7 @@ gfx?.scene?.reset();  // throw it all away
       // Initialize per-geometry caches
       for (const geometry of this.geometryTypes) {
         scope.defaults.set(geometry, new Set<PresetID | CategoryID>());
-        scope.matchIndex.set(geometry, {});
+        scope.matchIndex.set(geometry, new Map<string, Map<string, Preset[]>>());
       }
 
       this._scopes.set(scopeID, scope);
@@ -964,7 +985,8 @@ gfx?.scene?.reset();  // throw it all away
       geometry = 'point';
     }
 
-    const matches = entity.memo(null, 'presetMatch', () => new Map<GeometryType, Preset | null>());
+    const matches = entity.memoized<Map<GeometryType, Preset | null>>(null, 'presetMatch')
+      ?? entity.memo(null, 'presetMatch', () => new Map<GeometryType, Preset | null>());
     let preset = matches.get(geometry);
     if (preset === undefined) {
       const entityExtent = graph.extent(entity);
@@ -998,53 +1020,80 @@ gfx?.scene?.reset();  // throw it all away
 
     let bestScore = -1;
     let bestMatch: Preset | null = null;
-    const matchCandidates: Array<{ score: number; candidate: Preset }> = [];
 
     for (const k in tags) {
-      const valueIndex = keyIndex[k];
+      const valueIndex = keyIndex.get(k);
       if (!valueIndex) continue;
 
-      const indexMatches = [];
-      const keyValueMatches = valueIndex[tags[k]];
-      if (keyValueMatches) indexMatches.push(...keyValueMatches);
-      const keyStarMatches = valueIndex['*'];
-      if (keyStarMatches) indexMatches.push(...keyStarMatches);
+      // The presets with this tag, then the ones that take any value of the key
+      const v = tags[k];
+      for (let pass = 0; pass < 2; pass++) {
+        const candidates = (pass === 0) ? valueIndex.get(v) : (v === '*') ? undefined : valueIndex.get('*');
+        if (!candidates) continue;
 
-      if (indexMatches.length === 0) continue;
+        for (const candidate of candidates) {
+          if (candidate === bestMatch) continue;
+          const score = candidate.matchScore(tags);
+          if (score === -1 || score < bestScore) continue;
 
-      for (const candidate of indexMatches) {
-        const score = candidate.matchScore(tags);
-        if (score === -1) continue;
-
-        // Exclude candidate if it is scoped to a location not valid here
-        const locID = candidate.props.locationSetID;
-        if (locID) {
-          if (validHere === undefined) {
-            validHere = (Array.isArray(loc) ? locations?.locationSetsAt(loc) : null) ?? null;
+          // Exclude candidate if it is scoped to a location not valid here
+          const locID = candidate.props.locationSetID;
+          if (locID) {
+            if (validHere === undefined) {
+              validHere = (Array.isArray(loc) ? locations?.locationSetsAt(loc) : null) ?? null;
+            }
+            if (validHere && !validHere.has(locID)) continue;
           }
-          if (validHere && !validHere.has(locID)) continue;
-        }
 
-        matchCandidates.push({ score, candidate });
-
-        if (score > bestScore) {
-          bestScore = score;
-          bestMatch = candidate;
+          if (score > bestScore || this._matchesBefore(candidate, bestMatch!, tags, scope)) {
+            bestScore = score;
+            bestMatch = candidate;
+          }
         }
       }
     }
 
     // If any part of an address is present, allow fallback to "Address" preset - iD#4353
     if (!bestMatch || bestMatch.isFallback()) {
-      for (const k in tags) {
-        if (/^addr:/.test(k) && keyIndex['addr:*'] && keyIndex['addr:*']['*']) {
-          bestMatch = keyIndex['addr:*']['*'][0];
-          break;
+      const address = keyIndex.get('addr:*')?.get('*')?.[0];
+      if (address) {
+        for (const k in tags) {
+          if (/^addr:/.test(k)) {
+            bestMatch = address;
+            break;
+          }
         }
       }
     }
 
     return bestMatch || this.getFallback(geometry, scopeID) || null;
+  }
+
+
+  /**
+   * Chooses between two presets that match a feature with the same score: the one that comes first when
+   * the feature's tags are gone through in order, looking for each at the presets with that tag, then
+   * at the ones that take any value of its key, each in the presets' own order.
+   * (It's the order that `matchTags` found them in when every preset was filed under each of its tags.)
+   * @param   a - A preset that matches the tags
+   * @param   b - Another one, with the same score
+   * @param   tags - The feature's tags
+   * @param   scope - The scope that the presets are in
+   * @return  `true` if `a` comes before `b`
+   */
+  protected _matchesBefore(a: Preset, b: Preset, tags: OsmTags, scope: SchemaScope): boolean {
+    for (const k in tags) {
+      const aValue = Object.hasOwn(a.tags, k) ? a.tags[k] : undefined;
+      const bValue = Object.hasOwn(b.tags, k) ? b.tags[k] : undefined;
+      if (aValue === undefined && bValue === undefined) continue;   // neither has this tag
+      if (aValue === undefined) return false;
+      if (bValue === undefined) return true;
+
+      const v = tags[k];
+      if ((aValue === v) !== (bValue === v)) return aValue === v;   // one has the tag, the other takes any value
+      break;
+    }
+    return (scope.matchOrder.get(a) ?? Infinity) < (scope.matchOrder.get(b) ?? Infinity);
   }
 
 
@@ -1144,24 +1193,46 @@ gfx?.scene?.reset();  // throw it all away
     // Only the rules about a key that the tags have can match: a few of the hundreds there are.
     let index = scope.deprecatedIndex;
     if (index?.rules !== scope.deprecated) {
-      index = scope.deprecatedIndex = { rules: scope.deprecated, byKey: new Map<string, number[]>(), always: [] };
+      index = scope.deprecatedIndex = { rules: scope.deprecated, byKey: new Map<string, DeprecationKeyIndex>(), always: [] };
       for (let i = 0; i < index.rules.length; i++) {
-        const firstKey = Object.keys(index.rules[i].old)[0];
+        const old = index.rules[i].old;
+        const firstKey = Object.keys(old)[0];
         if (firstKey === undefined) {
           index.always.push(i);
+          continue;
+        }
+        let keyIndex = index.byKey.get(firstKey);
+        if (!keyIndex) index.byKey.set(firstKey, keyIndex = { byValue: new Map<string, number[]>(), anyValue: [], all: [] });
+        keyIndex.all.push(i);
+        const value = old[firstKey];
+        if (value === '*') {
+          keyIndex.anyValue.push(i);
         } else {
-          let found = index.byKey.get(firstKey);
-          if (!found) index.byKey.set(firstKey, found = []);
-          found.push(i);
+          const found = keyIndex.byValue.get(value);
+          if (found) {
+            found.push(i);
+          } else {
+            keyIndex.byValue.set(value, [i]);
+          }
         }
       }
     }
 
-    const candidates = [...index.always];
+    let candidates: number[] | null = index.always.length ? [...index.always] : null;
     for (const key in tags) {
-      const found = index.byKey.get(key);
-      if (found) candidates.push(...found);
+      const keyIndex = index.byKey.get(key);
+      if (!keyIndex) continue;
+
+      const value = tags[key];
+      if (value.includes(';')) {
+        (candidates ??= []).push(...keyIndex.all);
+      } else {
+        const found = keyIndex.byValue.get(value);
+        if (found) (candidates ??= []).push(...found);
+        if (keyIndex.anyValue.length) (candidates ??= []).push(...keyIndex.anyValue);
+      }
     }
+    if (!candidates) return results;
     candidates.sort((a, b) => a - b);   // in the rules' own order
 
     for (const i of candidates) {
@@ -1184,6 +1255,7 @@ gfx?.scene?.reset();  // throw it all away
         if (d.old[oldKey] === '*') return true;
         if (d.old[oldKey] === tags[oldKey]) return true;
 
+        if (!tags[oldKey].includes(';')) return false;   // one value, and it isn't the rule's
         const vals = tags[oldKey].split(';').filter(Boolean);
         if (vals.length === 0) {
           return false;
@@ -1604,24 +1676,7 @@ gfx?.scene?.reset();  // throw it all away
         }
       }
 
-      // Rebuild geometry match index
-      scope.matchIndex.clear();
-      for (const geometry of this.geometryTypes) {
-        scope.matchIndex.set(geometry, {});
-      }
-      for (const preset of scope.presets.values()) {
-        if (preset.isFallback()) continue;   // skip these ones
-
-        for (const geometry of preset.geometries) {
-          const obj = scope.matchIndex.get(geometry);
-          if (!obj) continue;
-          const tags = preset.tags || {};
-          for (const [k, v] of Object.entries(tags)) {
-            obj[k] ||= {};
-            (obj[k][v] = obj[k][v] || []).push(preset);
-          }
-        }
-      }
+      this._rebuildMatchIndex(scope);
     }
 
     // Prepare search indexes
@@ -1656,6 +1711,66 @@ gfx?.scene?.reset();  // throw it all away
 
     gfx?.immediateRedraw();
     this.emit('schemachange');
+  }
+
+
+  /**
+   * Files each of a scope's presets in its match index, under the tag of the preset that the fewest
+   * presets have (see `PresetMatchIndex`).
+   * @param  scope - The scope
+   */
+  protected _rebuildMatchIndex(scope: SchemaScope): void {
+    scope.matchIndex.clear();
+    scope.matchOrder.clear();
+    for (const geometry of this.geometryTypes) {
+      scope.matchIndex.set(geometry, new Map<string, Map<string, Preset[]>>());
+    }
+
+    // How many presets have each tag
+    const counts = new Map<string, Map<string, number>>();
+    for (const preset of scope.presets.values()) {
+      if (preset.isFallback()) continue;   // skip these ones
+      for (const k in preset.tags) {
+        let valueCounts = counts.get(k);
+        if (!valueCounts) counts.set(k, valueCounts = new Map<string, number>());
+        const v = preset.tags[k];
+        valueCounts.set(v, (valueCounts.get(v) ?? 0) + 1);
+      }
+    }
+
+    for (const preset of scope.presets.values()) {
+      if (preset.isFallback()) continue;   // skip these ones
+      scope.matchOrder.set(preset, scope.matchOrder.size);
+
+      // The rarest of its tags. Of two that are as rare, one with a value: every feature
+      // with the key looks at the presets that take any value of it.
+      let key: string | undefined;
+      let value = '';
+      let least = Infinity;
+      for (const k in preset.tags) {
+        const v = preset.tags[k];
+        const count = counts.get(k)!.get(v)!;
+        if (count < least || (count === least && value === '*' && v !== '*')) {
+          key = k;
+          value = v;
+          least = count;
+        }
+      }
+      if (key === undefined) continue;   // no tags to match by
+
+      for (const geometry of preset.geometries) {
+        const keyIndex = scope.matchIndex.get(geometry);
+        if (!keyIndex) continue;
+        let valueIndex = keyIndex.get(key);
+        if (!valueIndex) keyIndex.set(key, valueIndex = new Map<string, Preset[]>());
+        const indexed = valueIndex.get(value);
+        if (indexed) {
+          indexed.push(preset);
+        } else {
+          valueIndex.set(value, [preset]);
+        }
+      }
+    }
   }
 
 

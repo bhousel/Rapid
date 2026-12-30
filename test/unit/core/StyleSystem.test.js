@@ -906,12 +906,13 @@ describe('StyleSystem', () => {
       const styles = new Rapid.StyleSystem(context);
       styles.resetAll();
       styles.merge(sample.styleMatchData);
-      const generic = { props: { suggestion: false }, tags: { amenity: 'cafe' }, addTags: { amenity: 'cafe' } };
-      const brand = { props: { suggestion: true }, tags: { amenity: 'cafe', 'brand:wikidata': 'Q1' }, addTags: { amenity: 'cafe', 'brand:wikidata': 'Q1', name: 'Brand' } };
+      const isFallback = () => false;
+      const generic = { props: { suggestion: false }, tags: { amenity: 'cafe' }, addTags: { amenity: 'cafe' }, isFallback };
+      const brand = { props: { suggestion: true }, tags: { amenity: 'cafe', 'brand:wikidata': 'Q1' }, addTags: { amenity: 'cafe', 'brand:wikidata': 'Q1', name: 'Brand' }, isFallback };
       const schema = context.systems.schema;
       const getScope = schema.getScope;
       schema.getScope = () => ({
-        matchIndex: new Map([['point', { amenity: { cafe: [generic, brand] }, 'brand:wikidata': { Q1: [brand] } }]]),
+        presets: new Map([['generic', generic], ['brand', brand]]),
         variables: new Map()
       });
       try {

@@ -233,6 +233,18 @@ describe('OsmEntity', () => {
     });
   });
 
+  describe('memoized', () => {
+    it('returns what memo has kept, or undefined', () => {
+      const a = new Rapid.OsmEntity(context);
+      assert.isUndefined(a.memoized(null, 'test'));
+      a.memo(null, 'test', () => 5);
+      assert.strictEqual(a.memoized(null, 'test'), 5);
+      assert.isUndefined(a.memoized(null, 'other'));
+      a.clearMemos();
+      assert.isUndefined(a.memoized(null, 'test'));
+    });
+  });
+
   describe('memo', () => {
     it('memoizes a value', () => {
       const a = new Rapid.OsmEntity(context);
