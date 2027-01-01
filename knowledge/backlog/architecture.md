@@ -49,7 +49,10 @@ The name suggestions' setup and the location sets are much quicker since Jan 1 2
 7.1 s of script before and 5.65 s after, the UI at 4.3 s and 3.9 s, NSI ready at 10.1 s and 8.5 s, and long tasks of 8.3 s and 5.4 s in all. What's left, in the dev build:
 - The longest task is the same in both, 1.35 s (1.4 to 1.6 s in the dev build). It starts 1.1 s into the load, before the UI: running the script, making the systems, and starting
   Pixi, one after another. From light CPU profiles of five starts (a trace slows the GPU process, and makes its waits look several times longer):
-  - *Waiting for the GPU to link Pixi's first shaders*, about 0.43 s, when `PixiTextures` draws its first symbol (`generateProgram` asks for the result at once). In one start of five it was 0.02 s.
+  - *Waiting for the GPU process*, 0.25 to 0.45 s, in about a third of the starts. It lands on whichever WebGL call waits for an answer first: making one of the three contexts
+    (Pixi makes two to test with), or asking whether a program linked, so a profile blames the shaders. **They aren't the cause:** linking Pixi's first program takes 3 ms from
+    Chrome's shader cache, and 35 ms without it, so linking sooner has nothing to gain. Tried on the Surface, no help: making a context when the page starts to load, and
+    sharing Pixi's test context and not losing it. What the GPU process is busy with isn't known.
   - *Installing the labels' bitmap font*, 0.16 s (`label-normal`). Half of it is kerning: Pixi 8.23's `_applyKerning` measures each pair of characters twice in the same order
     (the second should be the other way round), some 18,000 calls of `measureText`. The debug font took as long, and is made when it's needed since Jan 1.
     Without it, the longest task is 1.13 s, not 1.32, and the UI is there at 3.5 s, not 3.9 (medians of nine starts each, in turns).
