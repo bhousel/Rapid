@@ -24,6 +24,8 @@ Small items that don't belong to a bigger topic yet, and what the pre.4 release 
   loses the translations unless they're moved too.
 - **`filters.rangeMode`** is the saved setting for what the code now calls `levelMode`. Renaming it needs a settings upgrade.
 - **`bun run accept-chain`** doesn't notice when the tab has a backup to restore. It should stop and say so.
+- **A dataset is asked for data far outside its area.** With a TIGERweb dataset on, Rapid asks that US server for Serbia
+  and China too, and some of those requests take 30 s to fail (Jan 1). Its extent could say not to.
 - **agent-practices:** its `/sync` skill still forbids `sed` and scripts for editing, which its `AGENTS.md` allows now.
 
 ## From the pre.4 release check (Nov 2026)

@@ -34,6 +34,9 @@ the numbers, and what they say. Then change `graphics-system.md` to say what's t
 | 18 | The other layers follow the cull box, and cull later (Nov 24) |
 | 19 | Data that arrives, from `SpatialSystem` (Nov 24) |
 | 20 | What culling leaves for the collector (Nov 24) |
+| 21 | The minimap draws again (Nov 24) |
+| 22 | A weak machine: a Surface Pro 4 (Nov 27 and 28) |
+| 23 | All the places on both machines, with Pixi 8.24 and Clipper 3 (Jan 1) |
 
 ## 1. How a frame is made
 
@@ -4142,3 +4145,80 @@ what tiles share), which cost next to nothing: the estimate could fall far enoug
 122 and 136 slices (271 to 358 in 60 to 70 before), the longest 13 and 25 ms (18 to 85), 51 fps.
 With 150 edits in the history first: 367 ms in 164 slices, still 51 fps (each merge does some work
 for each graph of the history, and slices multiply it).
+
+
+## 23. All the places on both machines, with Pixi 8.24 and Clipper 3 (Jan 1)
+
+Commit `3f7e136cd`. One run each of `measure --fresh` (9 frames a mode) for every place in
+`scripts/places.ts`, from tapes, with the window at 1368×785@2x on both machines and no Rapid data.
+Times in ms unless they say otherwise; "long" is ticks over 25 ms of 240.
+
+The Surface Pro 4 (Chrome 159):
+
+| | load | shown | APP | GPU | pan APP / GPU | cull APP | glide fps / long | restyle APP | restyle done |
+|---|---|---|---|---|---|---|---|---|---|
+| seattle | 14.4 s | 6,114 | 24.5 | 11.08 | 6.3 / 11.43 | 21.5 | 43.6 / 3 | 45.6 | 284 |
+| staten-island | 20.9 s | 19,249 | 87.7 | 14.74 | 5.3 / 11.18 | 19.8 | 46 / 6 | 91.5 | 453 |
+| grant-park | 12.7 s | 4,187 | 12.9 | 9.43 | 4.6 / 8.94 | 20.8 | 52.7 / 2 | 35.2 | 159 |
+| bochum | 13.8 s | 4,518 | 20.1 | 9.8 | 6.2 / 10.55 | 13.8 | 48.7 / 5 | 37.3 | 195 |
+| miami-dade | 11.4 s | 4,452 | 16.6 | 7.43 | 1.9 / 7.75 | 17.2 | 55.1 / 0 | 29.3 | 142 |
+| smith-point | 16.0 s | 880 | 5.2 | 6.09 | 2.2 / 7.06 | 7.4 | 55.8 / 0 | 3592.4 | 3,737 |
+| heybridge | 11.3 s | 1,252 | 6.9 | 5.38 | 0.9 / 4.79 | 7.2 | 54.8 / 1 | 16.9 | 71 |
+| nuevo-leon | 13.5 s | 6,473 | 20.9 | 7.97 | 5.4 / 7.65 | 17.8 | 53.7 / 2 | 39 | 197 |
+| dekalb | 12.9 s | 4,669 | 17.7 | 6.98 | 1.7 / 7.56 | 8.5 | 52.2 / 2 | 25.7 | 142 |
+| golmud | 15.8 s | 19,725 | 50.8 | 15.55 | 1.4 / 12.56 | 26 | 43.6 / 6 | 62.4 | 315 |
+| jiangsu | 10.6 s | 425 | 4.1 | 4.29 | 2 / 3.95 | 3.3 | 55.7 / 0 | 8.3 | 53 |
+| uzice | 60.3 s! | 79,848 | 379 | 50.3 | 10.5 / 37.9 | 52.8 | 14.8 / 138 | 618.6 | 2,400 |
+
+The M4 Mac (Chrome 162), its window set to the Surface's size:
+
+| | load | shown | APP | GPU | pan APP / GPU | cull APP | glide fps / long | restyle APP | restyle done |
+|---|---|---|---|---|---|---|---|---|---|
+| seattle | 3.6 s | 6,114 | 10.8 | 1.2 | 3.6 / 1.24 | 10.5 | 57.4 / 0 | 18.3 | 83 |
+| staten-island | 4.6 s | 19,248 | 18.8 | 1.84 | 0.4 / 1.51 | 8.9 | 57.8 / 0 | 31.5 | 133 |
+| grant-park | 3.5 s | 4,197 | 6.8 | 1.02 | 2.8 / 0.99 | 14.6 | 58.8 / 0 | 17.7 | 83 |
+| bochum | 4.6 s | 4,522 | 12 | 1.19 | 5 / 1.21 | 10.5 | 58.7 / 0 | 17.1 | 83 |
+| miami-dade | 3.5 s | 4,454 | 8.5 | 0.7 | 0.8 / 0.84 | 16.1 | 58.7 / 0 | 19.9 | 83 |
+| smith-point | 4.5 s | 881 | 5.3 | 0.81 | 1.1 / 0.85 | 9 | 59.9 / 0 | 500.4 | 556 |
+| heybridge | 2.6 s | 1,252 | 8.5 | 0.64 | 0.8 / 0.58 | 8.6 | 59.4 / 0 | 14.2 | 67 |
+| nuevo-leon | 2.8 s | 6,476 | 11 | 0.93 | 0.3 / 0.75 | 6.9 | 58.8 / 0 | 18.9 | 100 |
+| dekalb | 3.5 s | 4,670 | 6.5 | 0.79 | 1 / 0.94 | 10.2 | 58.3 / 0 | 17.7 | 83 |
+| golmud | 3.3 s | 19,725 | 17.6 | 1.25 | 0.5 / 1.46 | 16.2 | 58.3 / 0 | 23.1 | 100 |
+| jiangsu | 3.6 s | 425 | 4.5 | 0.63 | 1 / 0.6 | 2.4 | 60 / 0 | 8.8 | 50 |
+| uzice | 10.4 s | 79,847 | 118.3 | 5.59 | 6 / 5.48 | 24.5 | 55.8 / 2 | 153.4 | 567 |
+
+- **Užice on the Surface was still loading after a minute**, so its other numbers are of a map that
+  was still taking in data.
+- The Mac's Seattle again, at the end: APP 11.8 (10.8 before), GPU 1.03 (1.2). Differences of that
+  size between two runs say nothing.
+- On the Surface, 11 of the 12 places glide at 43 to 56 fps, and a frame that only moves the view
+  takes 4 to 13 ms of GPU. Užice is the one that doesn't fit, at 38 ms.
+
+**Smith Point's restyle stops the Surface for 3.6 s**, and it's nearly all `placeRopeLabel()`,
+placing labels along transatlantic cables that run millions of pixels past the screen. Section 2 has
+it at 394 ms on the M4, and it was 500 to 709 in these runs. It isn't from these upgrades or from the
+label work of Jan 1: the build before both (`b15ba1c26`) takes as long.
+
+**Pixi 8.24 is no slower than 8.23.** The same code built with each, in turn in one session, at
+Seattle. The range of the rounds' median GPU times (3 rounds of 100 frames on the Mac, in its own
+window of 1799×1145@2x, and 2 on the Surface):
+
+| | 8.23 | 8.24 |
+|---|---|---|
+| Mac, redraw | 2.08 to 2.23 | 1.92 to 2.13 |
+| Mac, view moving | 2.14 to 2.18 | 1.88 to 2.08 |
+| Surface, redraw | 10.45 to 10.99 | 9.31 to 10.21 |
+| Surface, view moving | 9.08 to 10.03 | 8.60 to 9.73 |
+
+Both make the same number of WebGL calls in a frame. The message of commit `dd3b09726` says that a full
+redraw at Seattle went from about 1.9 to 2.3 ms: that was noise, from too few frames.
+
+**Holes like a line, looked at on both machines** (partial fill, Staten Island). They look the same on
+both. In 8 places, 16 of 436 multipolygons have such a hole at some zoom, mostly the long narrow islands
+of parking lots; 22 more multipolygons in 4 other places have none. Among islands that are
+nearly alike, side by side, the straight ones have no band and the slightly curved ones do, which looks
+uneven (19/40.611815/-74.176531). It stays so (Bryan, Jan 1): it doesn't stand out on the map.
+
+**Measuring: what the Mac's Chrome had on.** A first run there hid the trees (a filter of the
+developer's own), and showed 2,491 features at Grant Park where the Surface showed 4,197. Loads
+before that waited up to 30 s for TIGERweb, from a dataset that was on. This run had both out of the way.
