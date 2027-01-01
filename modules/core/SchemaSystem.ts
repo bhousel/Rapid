@@ -1015,8 +1015,8 @@ gfx?.scene?.reset();  // throw it all away
     if (!keyIndex) return null;  // invalid geometry option?
 
     // If we care about location, gather the locationSets allowed at this location.
-    // (Only when a candidate asks: it's a lookup of thousands of sets, and few candidates are for a location.)
-    let validHere: Map<string, number> | null | undefined;
+    // (Only when a candidate asks: few candidates are for a location.)
+    let validHere: ReadonlyMap<LocationSetID, number> | null | undefined;
 
     let bestScore = -1;
     let bestMatch: Preset | null = null;

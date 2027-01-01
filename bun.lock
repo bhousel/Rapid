@@ -11,8 +11,8 @@
         "@mapbox/vector-tile": "^3.0.0",
         "@marcbachmann/cel-js": "^8.0.0",
         "@openstreetmap/id-tagging-schema": "^7.3.0",
-        "@rapideditor/country-coder": "^6.0.0",
-        "@rapideditor/location-conflation": "^4.0.0",
+        "@rapideditor/country-coder": "^6.1.0",
+        "@rapideditor/location-conflation": "^5.0.0",
         "@tmcw/togeojson": "^7.1.4",
         "@xmldom/xmldom": "^0.9.12",
         "aes-js": "^3.1.2",
@@ -27,7 +27,7 @@
         "maplibre-gl": "^6.21.0",
         "marked": "^18.4.0",
         "minisearch": "^7.2.0",
-        "name-suggestion-index": "~9.0.20261121",
+        "name-suggestion-index": "~9.1.20261231",
         "node-diff3": "^4.0.0",
         "osm-auth": "~4.0.0",
         "osm-community-index": "~7.0.0",
@@ -170,9 +170,9 @@
 
     "@playwright/test": ["@playwright/test@1.65.2", "", { "dependencies": { "playwright": "1.65.2" }, "bin": { "playwright": "cli.js" } }, "sha512-YCNiTHPXCL7V3SOXfjAW27WcmwhqtInvsSbz8by1nRKZ7n6/GGgZfXtEx2ALLs+yUpiMptPFCT9V4HskTVw8Tg=="],
 
-    "@rapideditor/country-coder": ["@rapideditor/country-coder@6.0.0", "", { "dependencies": { "@types/geojson": "^7946.0.16", "which-polygon": "^2.2.1" } }, "sha512-5AzNEtAG0kYZ+BY7Pj5oWMMw3DoVUQhPmGXnspD7CGoHpXPJQ89LHLaFY7eVLuJmPdZfuEnx4DkfA5P3ZIqXAA=="],
+    "@rapideditor/country-coder": ["@rapideditor/country-coder@6.1.0", "", { "dependencies": { "@types/geojson": "^7946.0.16", "which-polygon": "^2.2.1" } }, "sha512-4yCNIFyLrTkmNad+nheG8T5T52n9FuNKXGA0sozOc6bAdZv8LVVV0G16YEmF74k/Nx4qSkrKISZIIkkJgTGLhw=="],
 
-    "@rapideditor/location-conflation": ["@rapideditor/location-conflation@4.0.0", "", { "dependencies": { "@mapbox/geojson-area": "^0.3.0", "@rapideditor/country-coder": "^6.0.0", "@types/geojson": "^7946.0.16", "circle-to-polygon": "^2.2.0", "geojson-precision": "^1.0.0", "json-stringify-pretty-compact": "^4.0.0", "polyclip-ts": "~0.16.8", "which-polygon": "^2.2.1" } }, "sha512-CT92DVLQKSRIGHkEHVDfN8GgUiIpU/aNmXXAj7JDdvK0QKzBW5y0jWV8FC/OnJhtRPczAOwYTtW823104DE74g=="],
+    "@rapideditor/location-conflation": ["@rapideditor/location-conflation@5.0.0", "", { "dependencies": { "@mapbox/geojson-area": "^0.3.0", "@rapideditor/country-coder": "^6.1.0", "@types/geojson": "^7946.0.16", "circle-to-polygon": "^2.2.0", "json-stringify-pretty-compact": "^4.0.0", "polyclip-ts": "~0.16.8", "which-polygon": "^2.2.1" } }, "sha512-OTH8uxXDszJZdYaKT9MXXoFIUkvGKlo2csxHwDZP4P99Kf4C3O4TXPx4esUo3lGBN3cpfBDDhc20qNEZK/9S1A=="],
 
     "@rapideditor/mapillary_sprite_source": ["@rapideditor/mapillary_sprite_source@1.8.0", "", {}, "sha512-Fro7ycy8SENT5wFHvZPYVoYbgQA1eFP4EBdoAXKu++TD+ZB7I8KRPSkHwg47C5wGnQDg8kYDq+6lbGYXltXPGA=="],
 
@@ -572,7 +572,7 @@
 
     "fast-deep-equal": ["fast-deep-equal@3.1.3", "", {}, "sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q=="],
 
-    "fast-xml-builder": ["fast-xml-builder@1.3.2", "", { "dependencies": { "path-expression-matcher": "^1.6.2", "xml-naming": "^0.3.0" } }, "sha512-OX91VSlShLPDgRZV7tk/YQ4l8tT75QziF5Ixg8g4PFbCVPjuTWwN+yQfAxLJ0dufJpprdOd6HlM74Jhd39TcBQ=="],
+    "fast-xml-builder": ["fast-xml-builder@1.3.4", "", { "dependencies": { "path-expression-matcher": "^1.6.2", "xml-naming": "^0.3.0" } }, "sha512-BKUAe8H4sxOXpBILAojILqaAyQnqHvBRajhRAO+in9Qojq/4Moq4X3r8e29XcU+0rbyohDkflx7K4QZHtB9gpg=="],
 
     "fecha": ["fecha@4.2.3", "", {}, "sha512-OP2IUU6HeYKJi3i0z4A19kHMQoLVs4Hc+DPqqxI2h/DPZHTm/vjsfC6P0b4jCMy14XizLBqvndQ+UilD7707Jw=="],
 
@@ -692,7 +692,7 @@
 
     "mustache": ["mustache@4.2.0", "", { "bin": { "mustache": "bin/mustache" } }, "sha512-71ippSywq5Yb7/tVYyGbkBggbU8H3u5Rz56fH60jGFgr8uHwxs+aSKeqmluIVzM0m0kB7xQjKS6qPfd0b2ZoqQ=="],
 
-    "name-suggestion-index": ["name-suggestion-index@9.0.20261121", "", { "dependencies": { "@rapideditor/location-conflation": "^4.0.0", "diacritics": "^1.3.0", "fast-xml-builder": "^1.3.2" } }, "sha512-Bn17m+wo3JC3K3x/nq7y1stgc28BjWOl3OUDi1o3nOEF/xiD+/dIxn6elunBlzU80utU+5ma/PVkB7iGHFUMMw=="],
+    "name-suggestion-index": ["name-suggestion-index@9.1.20261231", "", { "dependencies": { "@rapideditor/location-conflation": "^5.0.0", "diacritics": "^1.3.0", "fast-xml-builder": "^1.3.4" } }, "sha512-tX8+hgbuF+w3hrOwOEhnkuOhEPGo81c5Hpg+7T0yun5Nh9rnGZBttIz3lIT9BwML1coU8MYFgUHUqEA8RCFz2Q=="],
 
     "nanoid": ["nanoid@3.3.20", "", { "bin": { "nanoid": "bin/nanoid.cjs" } }, "sha512-uKdg2G3GNCKQn9byYOpxbGqrT2fGO5KRt5J/8b3pok8rT6qxGWF6hxMyJiEYtAf+FVyYuD9hRaDqX5uPFYJ4ZQ=="],
 
@@ -935,6 +935,8 @@
     "maplibre-gl/earcut": ["earcut@3.2.4", "", {}, "sha512-FHc6yNpnTORB0tM5kmZ03iD2mDuNakDE2lvf4Hw1XkfxtEHIGVi01B/GqUSwx+NcC1WGjidAfpTXzeALtPtfpg=="],
 
     "maplibre-gl/tinyqueue": ["tinyqueue@3.0.0", "", {}, "sha512-gRa9gwYU3ECmQYv3lslts5hxuIa90veaEcxDYuu3QGOIAEM2mOZkVHp48ANJuu1CURtRdHKUBY5Lm1tHV+sD4g=="],
+
+    "osm-community-index/@rapideditor/location-conflation": ["@rapideditor/location-conflation@4.0.0", "", { "dependencies": { "@mapbox/geojson-area": "^0.3.0", "@rapideditor/country-coder": "^6.0.0", "@types/geojson": "^7946.0.16", "circle-to-polygon": "^2.2.0", "geojson-precision": "^1.0.0", "json-stringify-pretty-compact": "^4.0.0", "polyclip-ts": "~0.16.8", "which-polygon": "^2.2.1" } }, "sha512-CT92DVLQKSRIGHkEHVDfN8GgUiIpU/aNmXXAj7JDdvK0QKzBW5y0jWV8FC/OnJhtRPczAOwYTtW823104DE74g=="],
 
     "pixi.js/@types/earcut": ["@types/earcut@3.0.0", "", {}, "sha512-k/9fOUGO39yd2sCjrbAJvGDEQvRwRnQIZlBz43roGwUZo5SHAmyVvSFyaVVZkicRVCaDXPKlbxrUcBuJoSWunQ=="],
 

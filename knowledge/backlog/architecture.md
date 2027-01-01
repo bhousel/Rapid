@@ -43,14 +43,10 @@ at 5.7 s and 4.3 s, quiet at 15.5 s and 12.3 s. On the M4: 1.6 s of script and 1
 the name suggestions' own setup 2.1 s, location sets resolved with polygon unions 1.8 s (`polyclip`, `BigNumber`), the search index 1.3 s (`minisearch`, in slices),
 garbage collection 1.0 s, the NSI files arriving from the worker 0.5 s, making the WebGL context twice 0.45 s (Pixi tries one to see whether WebGL works), and parsing the icon sheets 0.4 s.
 
+The name suggestions' setup and the location sets are much quicker since Jan 1 2027 (`completed.md`); not measured on the Surface yet.
+
 **The long tasks left** (reloads of the dev build on the M4):
-- `Matcher.buildMatchIndex` (name-suggestion-index) is one pass over all 50,394 items, 0.3 to 0.7 s.
-  It can't be split from outside (it returns early once built); NSI's `Matcher` would need a way to
-  add categories to the index a batch at a time. osmlab/name-suggestion-index#13266.
-- Location sets: every locationSet is resolved as it's registered, with polygon unions (polyclip,
-  BigNumber): 0.13 s for the core presets, about 0.3 s in `buildLocationIndex` and more in NSI's
-  `schema.merge`. Resolving them only to get their areas is the cost: rapideditor/location-conflation#89.
-- NSI's `schema.merge` is still 0.43 s (constructing 41,333 presets, `_schemaChanged`).
+- NSI's `schema.merge` is 0.12 s, and making its presets (`buildIDPresets`) 0.17 s: 0.6 s and 0.9 s with the CPU slowed 6 times (Jan 1 2027).
 - The core schema merge, 0.2 to 0.3 s, and the NSI files arriving from the worker (structured clone
   of about 22 MB of JSON), 0.3 to 0.55 s.
 - A big dataset's garbage collector pauses (0.2 to 0.9 s while 440k buildings loaded at 1.13 GB)
@@ -70,10 +66,6 @@ once the day's changes were in (`completed.md`). Biggest first.
 - **The index of way segments** (`editor_base-segments`): building it is 90 ms of 1.9 s at Staten Island and searching it 60 ms (`segmentsInBox`, for `crossing_ways`
   and `almost_junction`); `rbush` is 5% of the load on the Surface. Its items are much of what the collector keeps copying. An index of ways, with a way's
   segments tested when it's found, would be far smaller.
-- **Looking up location sets, in the libraries.** `name-suggestion-index`'s `Matcher.match()` asks for every location set at the feature's place for
-  each name it tries, before it knows whether it has a hit: 160 ms of 8 s at Seattle on the Surface. It could ask when a hit has a location set, as `matchTags` does now.
-  And `location-conflation`'s `locationSetsAt()` builds a Map of thousands of sets each time: the answer is the same for every place inside the same regions,
-  so it could keep one for each set of regions.
 - **Where the rest goes** (Staten Island, M4, of 1.9 s): validating 0.5 s (`crossing_ways` 0.2 s, `close_nodes` 0.08 s), drawing 0.45 s (polygons 0.23 s), merging 0.28 s.
 - **Formulas, 90 ms of 1.9 s.** Mostly reading the tags. A validator that asked for its formulas once for a run, not once for each entity, would save about 30 ms.
 - **Each validator's inner functions are made on every call** (see "What keeps the pass over a tile's data short" in `design/validation-system.md`).

@@ -96,6 +96,14 @@ interface KVNTuple {
 }
 
 
+/**
+ * The matcher's name index is built a slice at a time, each slice as long as what's left of the tick
+ * allows, within these many milliseconds. (Built in one go, it's one task of 0.13 s on an M4, and
+ * 0.7 s with its CPU slowed 6 times, Jan 2027.)
+ */
+const INDEX_SLICE_MIN_MS = 4;
+const INDEX_SLICE_MAX_MS = 12;
+
 /** Preset IDs for buildings that can be upgraded from generic `building=yes` tagging */
 const buildingPreset: Record<string, boolean> = {
   'building/commercial': true,
@@ -568,7 +576,8 @@ export class NsiService extends AbstractSystem {
 
   /**
    * Loads the NSI-related assets, then indexes them: its lookup tables, then the matcher's name
-   * index, then its location index, each in a task of its own (see `_runStepAsync`).
+   * index, then its location index, each in a task of its own (see `_runStepAsync`), or in
+   * several for the name index (see `_buildMatcherAsync`).
    * @return Promise fulfilled when the other data have been downloaded and processed
    */
   protected _loadNsiDataAsync(): Promise<void> {
@@ -631,16 +640,42 @@ export class NsiService extends AbstractSystem {
           }
         }
       }))
-      .then(() => this._runStepAsync(() => {
-        const matcher = this._nsi.matcher = new Matcher();
-        matcher.buildMatchIndex(this._nsi.data!);
-      }))
+      .then(() => this._buildMatcherAsync())
       .then(() => this._runStepAsync(() => {
         // Share Rapid's LocationConflation instance so the matcher and the rest of the app
         // use a single registry and spatial index (no duplicate resolution or indexing).
         this._nsi.matcher!.buildLocationIndex(this._nsi.data!, locations.resolver());
       }))
     );
+  }
+
+
+  /**
+   * Makes the matcher and builds its name index, a few categories at a time, in idle tasks (or all
+   * at once, without a scheduler). The matcher can't be used until the index is complete.
+   * @return Promise fulfilled when the matcher's name index is complete
+   */
+  protected _buildMatcherAsync(): Promise<void> {
+    const context = this.context;
+    const scheduler = context.systems.scheduler;   // optional
+
+    const matcher = new Matcher();
+    const categories = Object.entries(this._nsi.data!) as [NsiPath, NsiData[NsiPath]][];
+    let next = 0;
+
+    const slice = (): void => {
+      const ms = scheduler ? Math.min(INDEX_SLICE_MAX_MS, Math.max(INDEX_SLICE_MIN_MS, scheduler.timeRemaining())) : Infinity;
+      const deadline = performance.now() + ms;
+      while (next < categories.length) {
+        const [tkv, category] = categories[next++];
+        matcher.addToMatchIndex({ [tkv]: category });
+        if (performance.now() >= deadline) break;
+      }
+    };
+
+    const go = (): Promise<void> => this._runStepAsync(slice)
+      .then(() => (next < categories.length) ? go() : undefined);
+    return go().then(() => { this._nsi.matcher = matcher; });
   }
 
 

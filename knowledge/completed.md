@@ -2,8 +2,19 @@
 
 Newest first, by month. Details live in git history and the design docs; these are breadcrumbs.
 
+## January 2027
+
+- **location-conflation 5, name-suggestion-index 9.1 and country-coder 6.1** (Jan 1) — location sets are registered without resolving their geometry, the
+  matcher's name index is smaller and is built over several idle tasks (`NsiService._buildMatcherAsync`), and places covered by the same regions share one
+  `locationSetsAt()` result, now a `ReadonlyMap`. On the M4, starting takes 1.05 s of script, not 1.37, with half the time in long tasks and 28 MB less memory.
+  With the CPU slowed 6 times, it's 6.1 s, not 8.3. Loading Seattle takes about 8% less script. The three go together: location-conflation 5 needs
+  country-coder 6.1, and with 6.0 in `package.json` both copies are bundled (610 KB more).
+
 ## December 2026
 
+- **Named formulas** (PR #26, merged Jan 1) — a `FormulaSystem` owns what formulas can read. `rapid_config.json5` (it was `osm_rulesets.json5`) has `vars` and
+  `formulas` instead of `lists`, `rulesets` and `filters`, and each style selector has a `formula` instead of `match`. `PropMatcher` and `Ruleset` are gone, and
+  files in the old formats aren't read. Loads and frames cost what they did with rulesets (`design/formula-system.md`).
 - **A place loads in less than half the script time, and Rapid starts sooner** (Dec 29, found while measuring what formulas cost) — Seattle 1.8 s to 0.75 s,
   Staten Island 3.7 s to 1.6 s and Užice 10.9 s to 5.3 s on the M4; Seattle 9.9 s to 4.8 s and Staten Island 19.4 s to 8.3 s on the Surface. Starting takes about 15% less script
   on both, and the UI is there at 4.3 s on the Surface, not 5.7 s. The same presets, deprecated tags and issues for 112,000 features at four places. What changed:

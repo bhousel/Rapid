@@ -206,7 +206,7 @@ export class LocationSystem extends AbstractSystem {
    * @param loc - `[lon,lat]` location to query, e.g. `[-74.4813, 40.7967]`
    * @return Result locationSetIDs valid at given location
    */
-  public locationSetsAt(loc: Vec2): Map<LocationSetID, number> {
+  public locationSetsAt(loc: Vec2): ReadonlyMap<LocationSetID, number> {
     return this._resolver.locationSetsAt(loc);
   }
 

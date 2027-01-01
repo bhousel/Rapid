@@ -1,14 +1,5 @@
 # Current Work
 
-## Formulas in more places (branch `cel_expansion`)
-Design: [`design/formula-system.md`](../design/formula-system.md), all four steps built Dec 29: a `FormulaSystem` that owns what
-formulas can read, `vars` instead of `lists`, `formulas` instead of `rulesets` and `filters`, in `rapid_config.json5` (it was `osm_rulesets.json5`), and
-a `formula` in each style selector instead of `match`. `PropMatcher` and `Ruleset` are gone, and files in the old formats aren't read.
-Since then on the branch: `OsmWay.onewayDirection()`, shared formulas (`road_highway`, `crossing_way`, `building`, `entrance`), variables read through `FormulaSystem`, and prerequisite
-fields. Measured Dec 29 on the M4 and the Surface: loads and frames cost what they did with rulesets ("What it costs" in the design doc). Then the
-profiles' other findings were fixed: a place loads in less than half the script time (`completed.md`).
-Next: a PR to `main`.
-
 ## Panoramax
 Merged (PR #20, `design/panoramax.md`). To adjust once the ticket in Azure DevOps can be read.
 
@@ -66,7 +57,8 @@ what's left is under "Weak hardware: what's left" and "Pixi rendering follow-ups
 
 ## Dependencies, still to do (from the Nov checkups)
 - **`bunfig.toml`'s `minimumReleaseAgeExcludes`**: country-coder, location-conflation and
-  name-suggestion-index are past the 3-day window and can come off the list.
+  name-suggestion-index can come off the list once the Dec 31 releases are 3 days old (Jan 4).
+- **osm-community-index 7.1** uses location-conflation 5 too. Until then a second copy (4.0) is installed, but not bundled.
 - **Road fields that are `directionalCombo`** in tagging schema 6.19 (`sidewalk`, `cycleway`,
   parking) are dropped, on purpose (`decisions/tooling.md`, "id-tagging-schema at the minimum").
 - **Hold:** cldr 49 (drops 109 locales' native names in `languages.json`).
