@@ -975,6 +975,10 @@ Seattle's draw calls.
   every zoom. It takes 30 to 40 ms now, at any zoom. Its small clearings, which simplify to nothing,
   are their extreme points, so the band still goes around them. Zooming in and out there went from
   56 frames in 10 s, the worst 1 s, to 589, the worst 67 ms.
+- **A hole that's like a line has no band around it** (Bryan, Jan 1 2027): one that simplifies to
+  nothing, and is more than about 16 times as long as it's wide (`LINE_RATIO`). It's still cut out
+  of the band of another edge. Clipper 3 doesn't grow a hole with no width, as 2.0.1-19 did, and a
+  band up to 32 pixels either side of a line says too much about it.
 
 **`LineMesh`** draws one stroke mesh at a width, for the lines that aren't in a batch: the lasso, and
 a line whose dashes a batch can't draw. `setStroke()` works out a new width in the array it has; dashes are a

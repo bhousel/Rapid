@@ -4,6 +4,8 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## January 2027
 
+- **pixi.js 8.24 and clipper2-ts 3** (Jan 1) — Clipper's bands and overlaps are about 10% quicker to work out.
+  A hole that's like a line has no band around it now (`design/graphics-system.md`, "The partial-fill band").
 - **id-tagging-schema 7.4 and Pinhead 16** (Jan 1) — the two go together: schema 7.4 uses icon names that Pinhead 15 doesn't have, and it doesn't say
   which version it needs. `build:data` now prints an error for a preset icon that's missing from the installed icon packages.
 - **NSI's presets are made and merged in idle slices** (Jan 1) — `NsiService` calls `buildIDPresets` with up to 250 items at a time, and the new

@@ -32,7 +32,8 @@ A partial fill fills the part of an area within 32 pixels of its edge. That was 
 stencil mask (a stroke along the inside of the edge); it's now the band itself, as polygons
 (`geomAreaBand()`): the area minus the area shrunk by 32 pixels. Chosen for the shrinking and its
 cleanup: `clipper2-ts`, a TypeScript port of Clipper2 (18 KB gzipped, BSL-1.0, pinned to an exact
-version: its versions look like prereleases). Measured on every partial fill of three dense views
+version: a new one can change the shapes it makes, so run `BAND_SEEDS=6000 bun test
+test/unit/geo/band.test.js` with it). Measured on every partial fill of three dense views
 (`design/graphics-system-log.md` section 15, step 5).
 Rejected: `clipper2-wasm` (twice as fast, but 96 KB, an asynchronous start, and it needs
 `'wasm-unsafe-eval'` in our CSP), `clipper-lib` (Clipper 1, unmaintained since 2019), `clipper2-js`

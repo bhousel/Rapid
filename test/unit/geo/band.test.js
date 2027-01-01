@@ -53,6 +53,20 @@ function distanceToRings(px, py, rings) {
   return best;
 }
 
+// Whether any part of a hole that isn't thin is within a distance of a point. A hole (or a part of
+// one) finer than the detail that the band follows may have no band beside it, if it's like a line.
+function isNearThickHole(px, py, hole, distance, width) {
+  const [minX, minY, maxX, maxY] = boxOf(hole);
+  const step = width / 32;
+  for (let x = Math.max(minX, px - distance); x <= Math.min(maxX, px + distance); x += step) {
+    for (let y = Math.max(minY, py - distance); y <= Math.min(maxY, py + distance); y += step) {
+      if (Math.hypot(x - px, y - py) > distance) continue;
+      if (insideRing(x, y, hole) && distanceToRings(x, y, [hole]) > width / 16) return true;
+    }
+  }
+  return false;
+}
+
 // The area inside a ring, positive whichever way it goes around.
 function ringArea(ring) {
   let area = 0;
@@ -213,6 +227,38 @@ describe('geomAreaBand', () => {
       }
     });
 
+    it('has no band of its own if it is like a line, whichever way it lies and wherever its ring starts', () => {
+      const outer = rect(0, 0, 400, 400);
+      const flat = [[150, 200], [200, 200], [210, 200], [210, 202], [150, 202]];           // 60 long and 2 wide
+      const diagonal = [[150, 150], [200, 200], [250, 250], [249, 251], [149, 151]];
+      for (const hole of [flat, diagonal]) {
+        for (let i = 0; i < hole.length; i++) {
+          const ring = [...hole.slice(i), ...hole.slice(0, i)].flat();
+          const band = Rapid.geomAreaBand([outer, ring], 32);
+          assert.equal(band.length, 1, `from point ${i}`);
+          assert.equal(bandArea(band), 400 * 400 - 336 * 336, 'the band is the outer edge\'s alone');
+        }
+      }
+    });
+
+    it('is still cut out of the band if it is like a line', () => {
+      const hole = [20, 200, 120, 200, 120, 202, 20, 202];      // starts in the outer edge's band
+      const band = Rapid.geomAreaBand([rect(0, 0, 400, 400), hole], 32);
+      assert.equal(countIn(25, 201, band), 0, 'in the hole');
+      assert.equal(countIn(25, 190, band), 1, 'beside it, along the outer edge');
+      assert.equal(countIn(100, 190, band), 0, 'beside it, in the middle');
+    });
+
+    it('has a band of its own if it is small and compact, or long and wider than the detail', () => {
+      const small = [200, 200, 203, 203, 202.5, 200.5];         // a triangle, on the diagonal
+      const middle = [206, 200, 212, 200, 212, 201, 200, 201, 200, 200];   // 12 long and 1 wide, from the middle of a side
+      const long = [100, 200, 300, 200, 300, 206, 100, 206];    // 200 long and 6 wide
+      for (const [hole, x, y] of [[small, 200, 185], [middle, 206, 185], [long, 200, 185]]) {
+        const band = Rapid.geomAreaBand([rect(0, 0, 400, 400), hole], 32);
+        assert.equal(countIn(x, y, band), 1, 'beside the hole');
+      }
+    });
+
     it('has no middle where the holes leave none', () => {
       const band = Rapid.geomAreaBand([rect(0, 0, 100, 100), rect(30, 30, 70, 70)], 20);
       assert.equal(band, null);
@@ -289,6 +335,8 @@ describe('geomAreaBand', () => {
           if (!inArea) {
             assert.equal(count, 0, `${message}: ${x},${y} is outside the area, and in the band`);
           } else if (fromEdge < width - inside) {
+            if (!count && rings[1] && distanceToRings(x, y, [rings[0]]) >= width - inside &&
+              !isNearThickHole(x, y, rings[1], width - inside, width)) continue;    // (only a thin hole is near)
             assert.equal(count, 1, `${message}: ${x},${y} is ${fromEdge} from the edge, and not in the band`);
           } else if (fromEdge > width + inside) {
             assert.equal(count, 0, `${message}: ${x},${y} is ${fromEdge} from the edge, and in the band`);

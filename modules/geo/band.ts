@@ -34,6 +34,12 @@ const ARC_TOLERANCE = 1 / 128;
 // in Denmark, r9152605), and takes 8 ms without its detail.
 const SIMPLIFY_TOLERANCE = 1 / 8;
 
+// A hole finer than that detail is like a line if it's no wider than this share of its length. Its
+// width is measured across the line between its two ends, so it's twice the width of a rectangle:
+// one of 16 by 1 is the shortest that's like a line. It has no band around it, which would be up to
+// 32 pixels either side of what looks like a line. (Clipper 3 doesn't grow a hole with no width.)
+const LINE_RATIO = 1 / 8;
+
 
 /**
  * Turns rings into Clipper's paths, in whole numbers.
@@ -86,6 +92,27 @@ function segmentDistanceSq(p: Point64, a: Point64, b: Point64): number {
 
 
 /**
+ * Finds the point of a ring that's furthest from one of its points.
+ * @param path - The ring
+ * @param from - The index of the point to measure from
+ * @return The index of the furthest point
+ */
+function furthest(path: Path64, from: number): number {
+  const { x, y } = path[from];
+  let far = from;
+  let farthest = 0;
+  for (let i = 0; i < path.length; i++) {
+    const d = (path[i].x - x) ** 2 + (path[i].y - y) ** 2;
+    if (d > farthest) {
+      farthest = d;
+      far = i;
+    }
+  }
+  return far;
+}
+
+
+/**
  * Leaves out the points of a ring that are within a distance of the segment between the points
  * kept either side of them (Douglas-Peucker). Every point left out is that near the ring that's
  * left, and every point of the ring that's left is that near the ring.
@@ -97,24 +124,17 @@ function segmentDistanceSq(p: Point64, a: Point64, b: Point64): number {
  */
 function simplifyRing(path: Path64, epsilon: number): Path64 {
   const n = path.length;
-  if (n < 4) return path;
+  if (n < 3) return path;
 
-  // The ring is two lines: from its first point to the point furthest from it, and back.
-  const first = path[0];
-  let far = 0;
-  let farthest = -1;
-  for (let i = 1; i < n; i++) {
-    const d = (path[i].x - first.x) ** 2 + (path[i].y - first.y) ** 2;
-    if (d > farthest) {
-      farthest = d;
-      far = i;
-    }
-  }
+  // The ring is two lines: from a point at one end of it to the point furthest from that, and back.
+  // (Started from a point between its ends, a thin ring could fold flat and still have three points.)
+  const origin = furthest(path, 0);
+  const far = (furthest(path, origin) - origin + n) % n;
 
   const epsilonSq = epsilon * epsilon;
   const keep = new Uint8Array(n + 1);   // (the last is the first point again, closing the ring)
   keep[0] = keep[far] = keep[n] = 1;
-  const at = (i: number): Point64 => path[i % n];
+  const at = (i: number): Point64 => path[(origin + i) % n];
   const stack = [0, far, far, n];
   while (stack.length) {
     const end = stack.pop()!;
@@ -136,29 +156,39 @@ function simplifyRing(path: Path64, epsilon: number): Path64 {
 
   const ring: Path64 = [];
   for (let i = 0; i < n; i++) {
-    if (keep[i]) ring.push(path[i]);
+    if (keep[i]) ring.push(at(i));
   }
   return ring;
 }
 
 
 /**
- * The points of a ring that are furthest left, up, right and down, in the ring's order. They go
- * around the same way as the ring, and the shape they make never crosses itself (the corners of
- * the convex hull come in the same order along the ring).
+ * The points of a ring that are furthest forward, back and to either side, along the line between
+ * its two ends, in the ring's order. They go around the same way as the ring, and the shape they
+ * make never crosses itself (the corners of the convex hull come in the same order along the ring).
  * @param path - The ring
- * @return Its extreme points (fewer than four where one point is extreme two ways)
+ * @return Its extreme points, or none if the ring is like a line (see `LINE_RATIO`)
  */
 function extremes(path: Path64): Path64 {
-  let minX = 0, minY = 0, maxX = 0, maxY = 0;
+  const origin = furthest(path, 0);
+  const first = path[origin];
+  const last = path[furthest(path, origin)];
+  const ux = last.x - first.x;
+  const uy = last.y - first.y;
+
+  // how far each point is along that line, and to the side of it (both times the line's length)
+  const along = path.map(p => (p.x - first.x) * ux + (p.y - first.y) * uy);
+  const aside = path.map(p => (p.y - first.y) * ux - (p.x - first.x) * uy);
+  let back = 0, front = 0, right = 0, left = 0;
   for (let i = 1; i < path.length; i++) {
-    const p = path[i];
-    if (p.x < path[minX].x) minX = i;
-    if (p.y < path[minY].y) minY = i;
-    if (p.x > path[maxX].x) maxX = i;
-    if (p.y > path[maxY].y) maxY = i;
+    if (along[i] < along[back]) back = i;
+    if (along[i] > along[front]) front = i;
+    if (aside[i] < aside[right]) right = i;
+    if (aside[i] > aside[left]) left = i;
   }
-  return [...new Set([minX, minY, maxX, maxY])].sort((a, b) => a - b).map(i => path[i]);
+  if (aside[left] - aside[right] <= (along[front] - along[back]) * LINE_RATIO) return [];
+
+  return [...new Set([back, front, right, left])].sort((a, b) => a - b).map(i => path[i]);
 }
 
 
@@ -222,7 +252,8 @@ function gatherPolygons(node: PolyPath64, scale: number, polygons: BandPolygon[]
  *
  * The band's outside edge is the area's edge, exactly. Its inside edge doesn't follow detail of
  * the outline that's finer than an eighth of the width (`SIMPLIFY_TOLERANCE`), so it can be up
- * to that much nearer the edge, or further from it.
+ * to that much nearer the edge, or further from it. A hole finer than that has a band around it
+ * too, unless it's like a line (`LINE_RATIO`). It's cut out of the band either way.
  *
  * @param rings - The area's rings, each as `[x, y, x, y, …]`: the outer ring, then its holes.
  *   A ring's last point may repeat its first, and it may go around either way. A hole counts
@@ -246,11 +277,13 @@ export function geomAreaBand(rings: FlatRing[], width: number): BandPolygon[] | 
 
   // (A ring that's all within the tolerance of a line, like a small or thin hole, is its extreme
   // points: left out, it would have no band around it, and kept whole, a forest's clearings cost
-  // as much as the rest of it.)
-  const outline = area.map(path => {
-    const simplified = simplifyRing(path, width * scale * SIMPLIFY_TOLERANCE);
-    return simplified.length >= 3 ? simplified : extremes(path);
-  });
+  // as much as the rest of it. One that's like a line itself is left out.)
+  const outline: Paths64 = [];
+  for (const path of area) {
+    let ring = simplifyRing(path, width * scale * SIMPLIFY_TOLERANCE);
+    if (ring.length < 3) ring = extremes(path);
+    if (ring.length >= 3) outline.push(ring);
+  }
   const middle = inflatePaths(outline, -width * scale, JoinType.Round, EndType.Polygon, 2, width * scale * ARC_TOLERANCE);
   if (!middle.length) return null;
 

@@ -16,12 +16,6 @@ describe('utilDependencyVersion', () => {
     assert.strictEqual(Rapid.utilDependencyVersion('@openstreetmap/id-tagging-schema'), expected);
   });
 
-  it('keeps a prerelease suffix', () => {
-    const expected = dependencies['clipper2-ts'].replace(/^[\^~]/, '');
-    assert.strictEqual(Rapid.utilDependencyVersion('clipper2-ts'), expected);
-    assert.match(expected, /-/);
-  });
-
   it('returns undefined for a specifier that is not a plain version', () => {
     assert.match(dependencies['editor-layer-index'], /^github:/);
     assert.isUndefined(Rapid.utilDependencyVersion('editor-layer-index'));
