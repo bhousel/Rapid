@@ -4,7 +4,7 @@ How `GraphicsSystem` and the Pixi scene under it draw the map: what owns what, h
 and paced, how layers keep the work of a frame small, how features are drawn in batches with
 shaders of our own, and the decisions behind it.
 
-> **Status:** Built (Nov 2026), merged with PRs #10 to #13. Pixi 8.23 is the GPU runtime: it
+> **Status:** Built (Nov 2026), merged with PRs #10 to #13. Pixi 8.24 is the GPU runtime: it
 > owns the WebGL and WebGPU state, textures, render groups and the draw calls. The frame loop, the
 > cull box, pacing, the frame's deadline, label placement, the batches and their shaders, the hit
 > test and the line builder are ours. What's left is under "Where it's heading", below, and in
