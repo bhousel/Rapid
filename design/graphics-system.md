@@ -204,7 +204,8 @@ Where the time goes:
   `RenderStats` (the one place that reads Pixi's internals). [`lib/README.md`](../modules/pixi/lib/README.md)
   has a line for each.
 - **`PixiTextures`**: the atlases. Icons, markers and glows are in the symbol atlas, area patterns
-  in an atlas of their own, imagery tiles and label text in theirs.
+  in an atlas of their own, imagery tiles in theirs, and so are the labels that are drawn whole. An
+  atlas takes 64 MB on the GPU and is made when it's first needed, so most places have none for labels.
 - **`modules/geo/`**: the line builder (`stroke.ts`) and the partial-fill band (`band.ts`), plain
   geometry with no Pixi in it.
 - **`SchedulerSystem`** runs the loop and gives its own tasks a share of every tick.
@@ -612,8 +613,21 @@ section 12 has the larger checks made in Užice when this was built.
 
 Labels are placed around what's drawn, so what's drawn has to be there first (Bryan, Nov 20).
 Placement is arithmetic and lookups, with no drawing. Showing the labels that are in view is a
-separate, cheap step. Labels' textures are made by the scheduler between frames: rendering a
-texture inside `render()` corrupts the render in progress.
+separate, cheap step.
+
+**Labels are drawn character by character,** from a bitmap font that holds each character once
+(`LabelFont`): a point's label is a `PIXI.BitmapText`, and a label along a line or inside an area is
+a `TextRope`, a rectangle per character turned to the line under it. A new label then has no texture to
+make. The normal font starts with the ASCII characters; the italic one (the labels of large areas)
+is made when it's first needed; both get other characters as labels bring them, 1 to 2 ms each on the
+Surface. A font's texture is 1024 px, and holds about 300 characters (240 italic ones)
+before it gets another.
+
+**Some labels have to be laid out whole** (`LabelFont.canDraw()` says no): letters that join, such as
+Arabic and the Indic scripts, text from right to left, combining marks, emoji. Chinese, Japanese and
+Korean are drawn whole too, because a font never lets go of a character and they have thousands. These
+get a texture each in the text atlas, on a `Sprite` or a `MeshRope`. The scheduler makes those
+between frames: rendering a texture inside `render()` corrupts the render in progress.
 
 - **Avoid:** a place where no label may go, because something is drawn there that a label would
   cover: a pin, a vertex.

@@ -6,6 +6,7 @@ import { numWrap } from '../geo/number.ts';
 import { vecAdd, vecAngle, vecScale, vecSubtract } from '../geo/vector.ts';
 import { PixiFeatureLabel } from './PixiFeatureLabel.ts';
 import { getDebugBBox } from './helpers.ts';
+import { LabelFont } from './lib/LabelFont.ts';
 import { geomLineSegments, geomStrokeOutline } from '../geo/index.ts';
 
 import type { AbstractPixiFeature } from './AbstractPixiFeature.ts';
@@ -28,10 +29,12 @@ const POLYGON_LABEL_INSET = 12;   // how far inside a polygon's outer ring its l
 const SPATIAL_LABELS = 'labels';
 const SPATIAL_DEBUG = 'labels-debug';
 
+const FONTSIZE = 12;
+
 const TEXTSTYLE_NORMAL: PIXI.TextStyleOptions = {
   fill: { color: 0x333333 },
   fontFamily: 'Arial, Helvetica, sans-serif',
-  fontSize: 12,
+  fontSize: FONTSIZE,
   fontWeight: '600',
   stroke: { color: 0xffffff, width: 3, join: 'round' }
 };
@@ -39,7 +42,7 @@ const TEXTSTYLE_NORMAL: PIXI.TextStyleOptions = {
 const TEXTSTYLE_ITALIC: PIXI.TextStyleOptions = {
   fill: { color: 0x333333 },
   fontFamily: 'Arial, Helvetica, sans-serif',
-  fontSize: 12,
+  fontSize: FONTSIZE,
   fontStyle: 'italic',
   fontWeight: '600',
   stroke: { color: 0xffffff, width: 3, join: 'round' }
@@ -134,10 +137,8 @@ export class PixiLayerLabels extends AbstractPixiLayer {
   /** Mapping of Pixi object id to PIXI.Sprite */
   protected _debugSprites: Map<string, PIXI.Sprite>;
 
-  /** The bitmap font for labels that are plain ASCII */
-  protected _bitmapFont: PIXI.DynamicBitmapFont;
-  /** Pairs of characters (e.g. "To") whose kerning is in the bitmap font already */
-  protected _kernedPairs: Set<string>;
+  /** The fonts for labels that are drawn character by character (see `getLabelFont`) */
+  protected _labelFonts: Map<'normal' | 'italic', LabelFont>;
 
   /** Queue of label textures awaiting rasterization (drained lazily to avoid frame spikes) */
   protected _pendingRasters: Map<TextureID, { str: string; style: 'normal' | 'italic' }>;
@@ -232,15 +233,10 @@ export class PixiLayerLabels extends AbstractPixiLayer {
     this._isOff = false;
     this._debugAvoids = new Map<FeatureID, { sprite: PIXI.Sprite, cells: CellRect }>();
 
-    // For ASCII-only labels, we can use PIXI.BitmapText to avoid generating label textures
-    // (Pixi would measure every pair of these characters for their kerning, see `kernText()`.)
-    this._bitmapFont = PIXI.BitmapFontManager.install({
-      name: 'label-normal',
-      style: TEXTSTYLE_NORMAL,
-      skipKerning: true
-    }) as unknown as PIXI.DynamicBitmapFont;
-    this._kernedPairs = new Set<string>();
-    // PIXI.BitmapFont.install({ name: 'label-italic', style: TEXTSTYLE_ITALIC });  // not currently used
+    // Most labels are drawn character by character from a bitmap font, to avoid generating label textures.
+    this._labelFonts = new Map([
+      ['normal', new LabelFont('label-normal', TEXTSTYLE_NORMAL, FONTSIZE, PIXI.BitmapFontManager.ASCII)]
+    ]);
 
     // For all other labels, generate it on the fly in a PIXI.Text or PIXI.Sprite
     this._textStyleNormal = new PIXI.TextStyle(TEXTSTYLE_NORMAL);
@@ -622,33 +618,21 @@ export class PixiLayerLabels extends AbstractPixiLayer {
 
 
   /**
-   * Put the kerning that a text needs in the bitmap font. Call this before making a `BitmapText`.
-   *
-   * Pixi would do it for all pairs of the font's 95 characters when the font is installed. That's half
-   * of the time that takes, and labels use few of the pairs, so here a pair is measured when a label
-   * first has it. (Pixi 8.23 also gives some pairs the kerning of the reverse pair, pixijs/pixijs#12655.)
-   *
+   * The font to draw a label with, character by character.
+   * The italic one is made when a label first needs it: only the labels of large areas are in italics.
    * @param str - The label text
+   * @param style - 'normal' or 'italic'
+   * @return The font, or `null` if the label needs a texture of its own (see `resolveLabelTexture`)
    */
-  public kernText(str: string): void {
-    const { baseMeasurementFontSize, chars, pages } = this._bitmapFont;
-    const context = pages[0].canvasAndContext!.context;   // has the label's font set
-    const scale = TEXTSTYLE_NORMAL.fontSize as number / baseMeasurementFontSize;
+  public getLabelFont(str: string, style: 'normal' | 'italic'): LabelFont | null {
+    if (!LabelFont.canDraw(str)) return null;
 
-    for (let i = 1; i < str.length; i++) {
-      const pair = str.slice(i - 1, i + 1);
-      if (this._kernedPairs.has(pair)) continue;
-      this._kernedPairs.add(pair);
-
-      const prev = chars[pair[0]];
-      const curr = chars[pair[1]];
-      if (!prev || !curr) continue;
-
-      const kerning = context.measureText(pair).width / scale - prev.xAdvance - curr.xAdvance;
-      if (Math.abs(kerning) > 0.001) {   // (otherwise it's what rounding left)
-        curr.kerning[pair[0]] = kerning;
-      }
+    let font = this._labelFonts.get(style);
+    if (!font) {
+      font = new LabelFont('label-italic', TEXTSTYLE_ITALIC, FONTSIZE, ' ');   // gets its characters from the labels
+      this._labelFonts.set(style, font);
     }
+    return font;
   }
 
 

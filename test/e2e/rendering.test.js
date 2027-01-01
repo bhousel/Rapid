@@ -1498,3 +1498,43 @@ test('turns antialiasing off at a pixel ratio of 2, and makes the renderer again
 
   expect(consoleErrors).toEqual([]);
 });
+
+
+// Labels along lines and areas are drawn from the characters of the label fonts (`TextRope`), and a label
+// gets a texture of its own only when it has to be laid out as a whole. The atlas for those textures
+// takes 64 MB on the GPU, so it shouldn't be made for a place that has no such label.
+test('draws the labels of lines by character, and only a label that needs it from a texture of its own', async ({ page, consoleErrors }) => {
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+  await waitForIdle(page);
+
+  const ropeLabels = () => page.evaluate(() => {
+    const gfx = rapidContext.systems.gfx;
+    const ropes = [...gfx.scene.layers.get('labels').features.values()].filter(feature => feature.props.kind === 'rope');
+    return {
+      featureIDs: ropes.map(feature => feature.id),
+      byCharacter: [...new Set(ropes.filter(feature => feature.display?.children.length).map(feature => feature.props.str))],
+      byTexture: [...new Set(ropes.filter(feature => feature.display instanceof PIXI.MeshRope).map(feature => feature.props.str))],
+      textAtlases: gfx.textureManager._atlas.text.slabs.length
+    };
+  });
+
+  const before = await ropeLabels();
+  expect(before.byCharacter.length).toBeGreaterThan(0);
+  expect(before.byTexture).toEqual([]);
+  expect(before.textAtlases).toBe(0);
+
+  // Give one of those lines a name in letters that join.
+  const name = 'شارع الملك';
+  const wayID = before.featureIDs.map(id => id.match(/^osm-(w\d+)-/)?.[1]).find(Boolean);
+  await page.evaluate(({ wayID, name }) => {
+    const editor = rapidContext.systems.editor;
+    const way = editor.staging.graph.entity(wayID);
+    editor.perform(Rapid.actionChangeTags(wayID, { ...way.tags, name: name }));
+    editor.commit({ annotation: 'test', selectedIDs: [] });
+  }, { wayID, name });
+  await expect.poll(async () => (await ropeLabels()).byTexture).toEqual([name]);
+  expect((await ropeLabels()).textAtlases).toBe(1);
+
+  expect(consoleErrors).toEqual([]);
+});

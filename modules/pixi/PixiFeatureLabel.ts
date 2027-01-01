@@ -1,8 +1,10 @@
 import * as PIXI from 'pixi.js';
 import { AbstractPixiFeature } from './AbstractPixiFeature.ts';
+import { TextRope } from './lib/TextRope.ts';
 
 import type { PixiFeatureProps } from './AbstractPixiFeature.ts';
 import type { PixiLayerLabels } from './PixiLayerLabels.ts';
+import type { Vec2 } from '../geo/types.ts';
 import type { Viewport } from '../geo/Viewport.ts';
 
 
@@ -31,7 +33,7 @@ export interface RopeLabelProps extends PixiFeatureProps {
   width: number;
   height: number;
   /** Polyline vertices (label-coord space) the rope follows. */
-  coords: number[][];
+  coords: Vec2[];
   tint: number;
 }
 
@@ -48,7 +50,7 @@ export type PixiFeatureLabelProps = TextLabelProps | RopeLabelProps;
  * comes into view (mirrors how other managed-feature layers like
  * `PixiLayerKeepRight` create their features on demand inside `render()`).
  *
- * The feature owns its child display object (Sprite, BitmapText, or MeshRope)
+ * The feature owns its child display object (BitmapText or Sprite, TextRope or MeshRope)
  * and materializes / styles it on `update()`.
  *
  * Lifecycle (typical):
@@ -56,8 +58,9 @@ export type PixiFeatureLabelProps = TextLabelProps | RopeLabelProps;
  *   2. On the first frame the placeholder is in view, the layer creates a
  *      `PixiFeatureLabel(this, labelID)`, assigns `parentContainer` and `props`,
  *      then calls `update()` and `retainFeature()`.
- *   3. `update()` looks up the label texture (or queues it) and adds the
- *      display object as a child of `container` once ready.
+ *   3. `update()` adds the display object as a child of `container`. Most labels are drawn by
+ *      character from a bitmap font. For the others it looks up the label texture (or queues it),
+ *      and adds the display object once that's ready.
  *   4. When the placeholder scrolls out of view, `AbstractPixiLayer.cull()`
  *      eventually destroys the feature; the placeholder remains in `_placeholders`
  *      and can rebuild a feature if it comes back into view.
@@ -66,7 +69,7 @@ export type PixiFeatureLabelProps = TextLabelProps | RopeLabelProps;
  *
  * Properties available:
  * - `props`   - The label generation properties (text or rope) including its placement
- * - `display` - The child display object (Sprite, BitmapText, or MeshRope), or null until built
+ * - `display` - The child display object (BitmapText, Sprite, TextRope, or MeshRope), or null until built
  * - (also all properties inherited from `AbstractPixiFeature`)
  */
 export class PixiFeatureLabel extends AbstractPixiFeature {
@@ -75,7 +78,7 @@ export class PixiFeatureLabel extends AbstractPixiFeature {
   public declare layer: PixiLayerLabels;
   /** Narrows the inherited `PixiFeatureProps` props to `PixiFeatureLabelProps` */
   public declare props: PixiFeatureLabelProps;
-  /** The child display object — Sprite, BitmapText, or MeshRope (null until built) */
+  /** The child display object — BitmapText, Sprite, TextRope, or MeshRope (null until built) */
   public display: PIXI.Container | null;
 
 
@@ -139,23 +142,16 @@ export class PixiFeatureLabel extends AbstractPixiFeature {
 
   /**
    * Build or restyle a text label.
-   * If the text only uses plain ASCII characters, use `PIXI.BitmapText` for speed.
+   * If a `LabelFont` can draw it character by character, use `PIXI.BitmapText` for speed.
    * Otherwise generate a label texture and make a `PIXI.Sprite`.
    * @param props   The properties for the Text Label to create
    */
   protected _updateText(props: TextLabelProps): void {
     if (!this.display) {
-      // Is it in the printable ASCII range?  If so, `Pixi.BitmapText` should be faster..
-      const useBitmap = /^[\x20-\x7E]*$/.test(props.str);
-      if (useBitmap) {
-        this.layer.kernText(props.str);
-        const bitmap = new PIXI.BitmapText({
-          text: props.str,
-          style: {
-            fontFamily: 'label-normal',
-            fontSize: 12
-          }
-        });
+      const font = this.layer.getLabelFont(props.str, props.style);
+      if (font) {
+        font.prepare(props.str);
+        const bitmap = new PIXI.BitmapText({ text: props.str, style: font.textStyle });
         bitmap.label = props.str;
         bitmap.anchor.set(0.5, 0.5);   // middle, middle
         bitmap.position.set(props.x, props.y);
@@ -180,20 +176,31 @@ export class PixiFeatureLabel extends AbstractPixiFeature {
 
   /**
    * Build or restyle a rope label.
-   * @param props
+   * If a `LabelFont` can draw it character by character, use a `TextRope`.
+   * Otherwise generate a label texture and make a `PIXI.MeshRope`.
+   * @param props   The properties for the Rope Label to create
    */
   protected _updateRope(props: RopeLabelProps): void {
     if (!this.display) {
-      const texture = this.layer.resolveLabelTexture(props.str, props.style);
-      if (!texture) return;   // not ready — stay dirty
+      const font = this.layer.getLabelFont(props.str, props.style);
+      if (font) {
+        font.prepare(props.str);
+        const rope = new TextRope({ text: props.str, style: font.textStyle, coords: props.coords });
+        rope.label = this.id;
+        this.display = rope;
 
-      const points = props.coords.map(([x, y]) => new PIXI.Point(x, y));
-      const rope = new PIXI.MeshRope({ texture, points });
-      rope.label = this.id;
-      rope.autoUpdate = false;
-      rope.sortableChildren = false;
-      this.display = rope;
-      this.container.addChild(rope);
+      } else {
+        const texture = this.layer.resolveLabelTexture(props.str, props.style);
+        if (!texture) return;   // not ready — stay dirty
+
+        const points = props.coords.map(([x, y]) => new PIXI.Point(x, y));
+        const rope = new PIXI.MeshRope({ texture, points });
+        rope.label = this.id;
+        rope.autoUpdate = false;
+        rope.sortableChildren = false;
+        this.display = rope;
+      }
+      this.container.addChild(this.display);
     }
 
     this.display.tint = props.tint || 0xffffff;

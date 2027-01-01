@@ -21,6 +21,8 @@ These are utility classes that extend Pixi.js functionality for Rapid's specific
 | `GuillotineAllocator.ts` | Guillotine bin-packing algorithm for atlas regions |
 | `AvoidGrid.ts` | A grid over label space that counts what covers each cell: what labels must avoid, and the labels placed (no Pixi in it; `LabelSpace` owns one) |
 | `LabelSpace.ts` | What the labels layer needs from the rest of the scene: the space labels are placed in (`update()`, `worldToLabel()`), the avoid grid, and word of what changed (`featureChanged()`, `avoidHit()`, `avoidFreed()`). `PixiScene` owns one (`scene.labelSpace`) |
+| `LabelFont.ts` | A bitmap font that labels are drawn from, character by character. It gets its characters and their kerning from the labels (`prepare()`), and says which texts it can draw (`canDraw()`) |
+| `TextRope.ts` | A text along a line, drawn from the characters of a bitmap font: to a `PIXI.MeshRope` what a `BitmapText` is to a `Text` |
 | `LineHitArea.ts` | The hit area of a line or a polygon's ring: a point within a distance of it (`geomStrokeContains()`), with no shape to build. Gives its edge for a halo |
 | `FramePacer.ts` | Decides how long a frame that does a pass waits after the last one (no Pixi in it; `GraphicsSystem` asks it on each tick) |
 | `AnimationPacer.ts` | Decides when the scene is drawn again only because something in it moves by itself (a glow, a halo's dashes): 20 times a second at most, less on a machine that doesn't keep up, and not for long after the last change (no Pixi in it either) |

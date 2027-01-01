@@ -54,7 +54,7 @@ The name suggestions' setup and the location sets are much quicker since Jan 1 2
     Chrome's shader cache, and 35 ms without it, so linking sooner has nothing to gain. Tried on the Surface, no help: making a context when the page starts to load, and
     sharing Pixi's test context and not losing it. What the GPU process is busy with isn't known.
   - *Installing the labels' bitmap font*, 0.06 s since Jan 1 (`label-normal`). It was 0.13 to 0.16 s, half of it kerning: Pixi measures every pair of 95 characters, twice. Now
-    `PixiLayerLabels.kernText()` measures a pair when a label first has it (4,864 names from four places use 1,629 pairs, 12 ms in all). In starts without the wait above, the longest
+    `LabelFont.prepare()` measures a pair when a label first has it (4,864 names from four places use 1,629 pairs, 12 ms in all). In starts without the wait above, the longest
     task went from 1.10 s to 1.03. The debug font took as long as this one, and is made when it's needed since Jan 1.
   - *Running the script itself*, 0.23 s. *Reading back the 29 symbols* from the GPU, 0.08 s. *Joining the two shapes of the blocked region* (`LocationSystem._resolveBlock`), 0.07 s.
 - 4 of 32 starts weren't quiet until 20 to 68 s, in old and new builds. In the one that was looked at, one task waited in the scheduler for 9 s, with no pressure and nothing
