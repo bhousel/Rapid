@@ -4,6 +4,9 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## January 2027
 
+- **An ArcGIS server isn't asked for tiles where it has nothing** (Jan 1) — TIGERweb was asked for US roads in Serbia and China. `EsriService` skips tiles
+  outside of each layer's own box, and once a tile is empty it asks whether there's anything in the 5.6° around it
+  ("The user's own ArcGIS server" in `design/rapid-system.md`).
 - **Markers and dashes are right far along a line** (Jan 1) — on a submarine cable or a long ferry route they were ragged from zoom 19 and gone at 23,
   because 32 bits are too few for the distance. A long line counts it in sections now (`STROKE_SECTION`). The old plan to place marker sprites only in
   view is dropped: the shader draws them, whatever the line's length (log section 25).

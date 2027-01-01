@@ -233,7 +233,7 @@ describe('EsriService', () => {
       }
 
       function mockLayers(layers) {
-        fetchMock.route(`${url}/layers?f=json`, { layers: layers });
+        fetchMock.route(`${url}/layers?f=json`, { layers: layers }, 'layers');
       }
 
       function mockSample(id, rows) {
@@ -503,6 +503,153 @@ describe('EsriService', () => {
         _esri.loadTiles('user-roads');
         assert.isNull(ds._layersPromise);
         assert.lengthOf(fetchMock.callHistory.calls(), 1);
+      });
+
+      describe('where a layer has data', () => {
+        const world = { xmin: -20000000, ymin: -10000000, xmax: 20000000, ymax: 10000000, spatialReference: { wkid: 102100, latestWkid: 3857 } };
+        const isPartitionCall = /returnGeometry=false/;
+        const isTileCall = /f=geojson/;
+        const count = (pattern) => fetchMock.callHistory.calls().filter(call => pattern.test(call.url)).length;
+
+        // Waits for a condition, without a fixed delay
+        async function until(test) {
+          const end = Date.now() + 4000;
+          while (!test()) {
+            if (Date.now() > end) assert.fail('Timed out');
+            await new Promise(resolve => { setTimeout(resolve, 5); });
+          }
+        }
+
+        // Adds a dataset with one layer, puts the map somewhere, and returns the dataset once its layer is known
+        async function setup(layer, loc = [21, 44]) {
+          mockLayers([serverLayer(2, layer)]);
+          _esri.registerDataset(dataset({ sourceLayers: [{ id: 2 }] }));
+          const ds = _esri._datasets.get('user-roads');
+          await _esri._loadDatasetLayersAsync(ds);
+          moveTo(loc);
+          return ds;
+        }
+
+        function moveTo(loc) {
+          const viewport = context.viewport;
+          viewport.dimensions = [200, 200];
+          const [x, y] = new Rapid.Viewport({ z: 16 }).project(loc);
+          viewport.transform = { x: 100 - x, y: 100 - y, z: 16 };
+        }
+
+        const statuses = (ds) => [...ds.layers[0]._cache.partitions.values()];
+
+        it('asks for nothing outside of the box that the layer says', async () => {
+          const ds = await setup({});   // (from 90° W to 0°, north of the equator)
+          _esri.loadTiles('user-roads');
+          assert.isEmpty(statuses(ds));
+          assert.lengthOf(fetchMock.callHistory.calls(), 1);   // (its layers)
+        });
+
+        it('asks about the partition once a tile has nothing, and loads no more tiles there if it has nothing either', async () => {
+          fetchMock.route(isPartitionCall, { features: [] });
+          fetchMock.route(isTileCall, { type: 'FeatureCollection', features: [] });
+          const ds = await setup({ extent: world });
+          _esri.loadTiles('user-roads');
+          assert.strictEqual(count(isPartitionCall), 0);   // (the tiles don't wait for it)
+          const before = count(isTileCall);
+          assert.isAbove(before, 0);
+          await until(() => statuses(ds)[0] === 'empty');
+
+          moveTo([21.5, 44.5]);   // in the same partition
+          _esri.loadTiles('user-roads');
+          assert.strictEqual(count(isTileCall), before);
+          assert.strictEqual(count(isPartitionCall), 1);
+
+          moveTo([30, 44]);   // in another
+          _esri.loadTiles('user-roads');
+          assert.isAbove(count(isTileCall), before);
+        });
+
+        it('doesn\'t ask about the partition if the tiles have something', async () => {
+          fetchMock.route(isTileCall, { type: 'FeatureCollection', features: [road({ OBJECTID: 1, OID: 'a' })] });
+          const ds = await setup({ extent: world });
+          _esri.loadTiles('user-roads');
+          await until(() => !context.systems.network.numInflight);
+          assert.deepEqual(statuses(ds), ['load']);
+          assert.strictEqual(count(isPartitionCall), 0);
+        });
+
+        it('goes on loading tiles if the partition has something, or the server answers with an error', async () => {
+          const answers = [
+            { features: [{ attributes: { OBJECTID: 1 } }], exceededTransferLimit: true },
+            { error: { code: 500, message: 'Timed out' } },
+            500
+          ];
+          fetchMock.route(isTileCall, { type: 'FeatureCollection', features: [] });
+          for (const answer of answers) {
+            fetchMock.route(isPartitionCall, answer, 'partition');
+            const ds = await setup({ extent: world });
+            _esri.loadTiles('user-roads');
+            await until(() => statuses(ds)[0] === 'load');
+
+            const before = count(isTileCall);
+            moveTo([21.5, 44.5]);
+            _esri.loadTiles('user-roads');
+            assert.isAbove(count(isTileCall), before);
+            _esri.removeDataset('user-roads');
+            fetchMock.removeRoutes({ names: ['layers', 'partition'] });
+          }
+        });
+
+        it('doesn\'t ask about partitions if the layer is small, or can\'t give one row at a time', async () => {
+          const small = { xmin: 20, ymin: 43, xmax: 22, ymax: 45, spatialReference: { wkid: 4326 } };
+          fetchMock.route(isTileCall, { type: 'FeatureCollection', features: [] });
+          for (const layer of [{ extent: small }, { extent: world, advancedQueryCapabilities: { supportsPagination: false } }]) {
+            const ds = await setup(layer);
+            _esri.loadTiles('user-roads');
+            await until(() => statuses(ds)[0] === 'load');
+            assert.strictEqual(count(isPartitionCall), 0);
+            _esri.removeDataset('user-roads');
+            fetchMock.removeRoutes({ names: ['layers'] });
+          }
+        });
+
+        it('loads the tiles if the layer\'s box doesn\'t tell where it is', async () => {
+          const unknown = { ...world, spatialReference: { wkid: 2227 } };
+          const point = { ...world, xmin: 0, ymin: 0, xmax: 0, ymax: 0 };
+          for (const extent of [undefined, unknown, point]) {
+            assert.isNull(_esri._layerLimits({ extent }));
+          }
+          fetchMock.route(/query/, { features: [] });
+          await setup({ extent: unknown });
+          _esri.loadTiles('user-roads');
+          assert.isAbove(count(isTileCall), 0);
+        });
+
+        it('forgets the answers when the data is cleared, and ignores one that comes after that', async () => {
+          let answer;
+          fetchMock.route(isPartitionCall, new Promise(resolve => { answer = resolve; }));
+          fetchMock.route(isTileCall, { type: 'FeatureCollection', features: [] });
+          const ds = await setup({ extent: world });
+          _esri.loadTiles('user-roads');
+          await until(() => statuses(ds)[0] === 'asking');
+          await _esri.resetAsync();
+          answer({ features: [] });
+          await new Promise(resolve => { setTimeout(resolve, 20); });
+          assert.isEmpty(statuses(ds));
+        });
+
+        it('asks about a box a little larger than the partition, in degrees', async () => {
+          const ds = await setup({ extent: world });
+          const params = new URL(_esri._partitionURL(ds, ds.layers[0], [35, 23, 6])).searchParams;
+          const [minX, minY, maxX, maxY] = params.get('geometry').split(',').map(Number);
+          assert.closeTo(minX, 16.775, 1e-6);
+          assert.closeTo(minY, 40.8799, 1e-3);
+          assert.closeTo(maxX, 22.6, 1e-6);
+          assert.closeTo(maxY, 45.189, 1e-3);
+          assert.strictEqual(params.get('inSR'), '4326');
+          assert.strictEqual(params.get('outFields'), 'OBJECTID');
+          assert.strictEqual(params.get('resultRecordCount'), '1');
+
+          const edge = new URL(_esri._partitionURL(ds, ds.layers[0], [0, 23, 6])).searchParams.get('geometry');
+          assert.match(edge, /^-180,/);
+        });
       });
 
       it('keeps a dataset it has, replaces one whose layers are different, and leaves its own alone', () => {

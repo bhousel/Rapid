@@ -114,6 +114,19 @@ datasets. The first one tried was the Census Bureau's TIGERweb.
   smaller scales. A layer's `maxScale` tells: past 1:18,056 (about zoom 15) it's no use for editing.
 - **What a MapServer needs that a hosted FeatureServer doesn't:** `inSR=4326`, or it finds nothing in
   the box. The ArcGIS group's datasets give the same answer with or without it.
+- **A server isn't asked for tiles where it has nothing** (Jan 1 2027). TIGERweb has the roads of the United
+  States, and it was asked for them in Serbia too. No dataset or server says where its data is in a way that
+  settles it, so there are two checks (`EsriService._isWorthLoading`), for each layer:
+  - **The box that the layer says it has** rules out the tiles outside of it. For 195 layers in the ArcGIS
+    group, none of these boxes was too small, but 143 were far too big. One in a projection that Rapid
+    doesn't know is ignored.
+  - **Once a tile has nothing, the server is asked about its partition**, the tile at zoom 6 (5.6° wide) that
+    holds it: is there even one feature there? If not, no more tiles are loaded in that partition, until the
+    data is cleared. An error, or no answer in 10 s, rules nothing out.
+  - **The tiles don't wait for that answer.** Asking first was tried, and it held up real data: a large box
+    can take a server much longer than a tile (over 6 s and 0.2 s, for the buildings of Chester County, PA).
+    Of 168 such questions where there is data, 25 took more than a second. This way, they aren't asked there
+    unless a tile is empty.
 - **Errors come with a status of 200** and an `error` in the body. The screen says what's wrong (a
   login, an old server without GeoJSON, no layers, no answer). While the map is in use, a server that
   fails is asked again after 30 s, not on every frame.

@@ -13,7 +13,7 @@ import type { CleanSettings } from '../geo/clean.ts';
 import type { ConflationRule } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
-import type { Tile, Vec2 } from '../geo/types.ts';
+import type { Tile, Vec2, Vec3 } from '../geo/types.ts';
 
 
 /** ArcGIS group ID for the OpenStreetMap community datasets */
@@ -38,6 +38,19 @@ const LAYERS_RETRY_MS = 30_000;
  */
 const EXTENT_TIMEOUT_MS = 3_000;
 const SAMPLE_TIMEOUT_MS = 10_000;
+/**
+ * The zoom of the large tiles ("partitions") that a layer is asked about where it seems to have no data
+ * (see `_askAboutPartition`). At zoom 6 they're 5.6° wide, and each holds 65,536 of the tiles at `TILEZOOM`.
+ */
+const PARTITION_ZOOM = 6;
+/** How long the server has to answer about a partition, in milliseconds */
+const PARTITION_TIMEOUT_MS = 10_000;
+/**
+ * How much farther to look than the box of a layer or a partition, in degrees. A server may turn a partition's
+ * box into the layer's own projection by its corners alone, and there its long sides can be curves: at
+ * 45° north, one that's 5.6° long bends by 0.03°.
+ */
+const BOX_MARGIN = 0.1;
 /** How long to wait for a server to describe itself, in milliseconds */
 const ABOUT_TIMEOUT_MS = 3_000;
 /** How many features `loadSampleAsync` loads, from all of a dataset's layers together */
@@ -123,7 +136,17 @@ interface EsriDataCache {
   usedKeys: Set<string>;
   /** Next page of data to load for a given tile */
   nextPage: Map<TileID, number>;
+  /** What's known about each partition that a tile was loaded in, by the partition's tile ID */
+  partitions: Map<TileID, EsriPartitionStatus>;
 }
+
+/**
+ * What's known about a partition (see `_askAboutPartition`). Only the tiles of an `empty` one aren't loaded.
+ * - `asking`: a tile there had nothing, and the server was asked whether the partition has anything
+ * - `empty`: the server has nothing there
+ * - `load`: the server has something there, or there's no telling
+ */
+type EsriPartitionStatus = 'asking' | 'empty' | 'load';
 
 /**
  * Internal structure for a single Esri dataset, including its metadata
@@ -203,6 +226,8 @@ interface EsriLayer {
 // TODO: remove - RapidDataDictionary replaces this!
 //  /** Our internal mapping from Esri field names to OSM tag keys */
 //  _tagmap: Record<string, string>;
+  /** Where its features are at most, from its `extent`, or `null` if there's no telling (see `_layerLimits`) */
+  _limits: Extent | null;
   /** Our internal cache of state for this layer */
   _cache: EsriDataCache;
 }
@@ -686,9 +711,78 @@ export class EsriService extends AbstractSystem {
       });
 
       for (const tile of tiles) {
-        this._loadTileNextPage(ds, layer, tile);
+        if (this._isWorthLoading(layer, tile)) {
+          this._loadTileNextPage(ds, layer, tile);
+        }
       }
     }
+  }
+
+
+  /**
+   * Whether a layer may have data on a tile, so that a server isn't asked for tile after tile where it
+   * has nothing (TIGERweb has the roads of the United States, and the map may be in Serbia).
+   * The layer's own box can rule a tile out. But one feature far away makes that box far too big, so
+   * what the server said about the partition around the tile can too (see `_askAboutPartition`).
+   * @param layer - The layer
+   * @param tile - The tile
+   * @return `false` if there's nothing to load
+   */
+  protected _isWorthLoading(layer: EsriLayer, tile: Tile): boolean {
+    if (layer._limits && !layer._limits.intersects(tile.wgs84Extent)) return false;
+    return layer._cache.partitions.get(this._partitionXYZ(tile).join()) !== 'empty';
+  }
+
+
+  /**
+   * Returns the partition that a tile is in: the tile at `PARTITION_ZOOM` that holds it.
+   * @param tile - The tile
+   * @return The partition's tile coordinates
+   */
+  protected _partitionXYZ(tile: Tile): Vec3 {
+    const [x, y, z] = tile.xyz;
+    const scale = 2 ** (z - PARTITION_ZOOM);
+    return [Math.floor(x / scale), Math.floor(y / scale), PARTITION_ZOOM];
+  }
+
+
+  /**
+   * Asks the server whether a layer has anything at all in the partition around a tile, and remembers the
+   * answer. This is called once a tile there turns out to have nothing, and the tiles don't wait for
+   * it: a large box can take a server much longer than a tile (for the buildings of Chester County,
+   * PA, more than 6 s and 0.2 s), so asking first would hold up the data where there is some.
+   * Only a clear "nothing" keeps the partition's other tiles from loading. An error doesn't, or no answer.
+   * @param ds - The dataset
+   * @param layer - The layer within the dataset
+   * @param tile - The tile that has nothing
+   */
+  protected _askAboutPartition(ds: EsriDataset, layer: EsriLayer, tile: Tile): void {
+    const network = this.context.systems.network!;
+
+    const partition = this._partitionXYZ(tile);
+    const partitionID = partition.join();
+    const partitions = layer._cache.partitions;
+    if (partitions.has(partitionID)) return;
+
+    // The answer is no help for a layer that's no bigger than a partition.
+    // And a server that can't give one row at a time might answer with a lot of them.
+    const partitionSize = 360 / (2 ** PARTITION_ZOOM);
+    const isSmall = layer._limits && Math.max(...layer._limits.dimensions()) <= partitionSize;
+    if (isSmall || !this._hasPages(layer)) {
+      partitions.set(partitionID, 'load');
+      return;
+    }
+
+    partitions.set(partitionID, 'asking');
+    const requestID = `esri-${ds.id}-${layer.id}-partition-${partitionID}`;
+    network.fetch<any>(this._partitionURL(ds, layer, partition), { requestID, timeout: PARTITION_TIMEOUT_MS })
+      .then(json => {
+        const isEmpty = Array.isArray(json?.features) && !json.features.length && !json.exceededTransferLimit;
+        partitions.set(partitionID, isEmpty ? 'empty' : 'load');   // (an ArcGIS server's errors come with a status of 200)
+      })
+      .catch(() => {
+        partitions.set(partitionID, 'load');
+      });
   }
 
 
@@ -733,6 +827,12 @@ export class EsriService extends AbstractSystem {
         if (!this._isCurrent(ds)) return;   // removed while this was loading
 
         this._gotTile(ds, layer, geojson);
+
+        if (geojson.features?.length) {
+          cache.partitions.set(this._partitionXYZ(tile).join(), 'load');
+        } else if (page === 0) {
+          this._askAboutPartition(ds, layer, tile);
+        }
 
         // Recursively fetch more pages of data, if needed (assumption: it's a small number)
         const hasMorePages = geojson.properties?.exceededTransferLimit ?? geojson.exceededTransferLimit;
@@ -991,11 +1091,14 @@ export class EsriService extends AbstractSystem {
 //            }
 //            layer._tagmap = tagmap;
 
+            layer._limits = this._layerLimits(layer);
+
             // `_cache`: cache of seen data and loaded pages
             layer._cache = {
               seenIDs: new Set<string>(),
               usedKeys: new Set<string>(),
-              nextPage: new Map<TileID, number>()
+              nextPage: new Map<TileID, number>(),
+              partitions: new Map<TileID, EsriPartitionStatus>()
             };
           }
         })
@@ -1029,6 +1132,7 @@ export class EsriService extends AbstractSystem {
       cache.seenIDs.clear();
       cache.usedKeys.clear();
       cache.nextPage.clear();
+      cache.partitions = new Map<TileID, EsriPartitionStatus>();   // (a new one, so that a late answer is ignored)
     }
   }
 
@@ -1195,31 +1299,47 @@ export class EsriService extends AbstractSystem {
   protected _layerExtentAsync(url: string, layer: EsriLayer): Promise<Extent | undefined> {
     const params = { f: 'json', where: '1=1', returnExtentOnly: true, outSR: 4326 };
     return this._fetchServerAsync(`${url}/${layer.id}/query?` + utilQsString(params, false), EXTENT_TIMEOUT_MS)
-      .then(json => toExtent(json.extent) ?? toExtent(layer.extent))
-      .catch(() => toExtent(layer.extent));
+      .then(json => this._toExtent(json.extent) ?? this._toExtent(layer.extent))
+      .catch(() => this._toExtent(layer.extent));
+  }
 
 
-    /**
-     * @param e - The extent that the server gave
-     * @return The extent in degrees, or `undefined` if it's empty, or in a spatial reference that Rapid doesn't know
-     */
-    function toExtent(e: EsriExtent | undefined): Extent | undefined {
-      if (!e || ![e.xmin, e.ymin, e.xmax, e.ymax].every(Number.isFinite)) return undefined;
+  /**
+   * Converts an extent that an ArcGIS server gave.
+   * @param e - The extent that the server gave
+   * @return The extent in degrees, or `undefined` if it's empty, or in a spatial reference that Rapid doesn't know
+   */
+  protected _toExtent(e: EsriExtent | undefined): Extent | undefined {
+    if (!e || ![e.xmin, e.ymin, e.xmax, e.ymax].every(Number.isFinite)) return undefined;
 
-      const wkid = e.spatialReference?.latestWkid ?? e.spatialReference?.wkid;
-      if (wkid === 4326 || wkid === 4269) {   // WGS84, NAD83 (they're within a few meters)
-        return new Extent([e.xmin, e.ymin], [e.xmax, e.ymax]);
-      }
-      if (wkid === 3857 || wkid === 102100) {
-        const R = 6378137;
-        const toLoc = (x: number, y: number): Vec2 => [
-          (x / R) * (180 / Math.PI),
-          (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) * (180 / Math.PI)
-        ];
-        return new Extent(toLoc(e.xmin, e.ymin), toLoc(e.xmax, e.ymax));
-      }
-      return undefined;
+    const wkid = e.spatialReference?.latestWkid ?? e.spatialReference?.wkid;
+    if (wkid === 4326 || wkid === 4269) {   // WGS84, NAD83 (they're within a few meters)
+      return new Extent([e.xmin, e.ymin], [e.xmax, e.ymax]);
     }
+    if (wkid === 3857 || wkid === 102100) {
+      const R = 6378137;
+      const toLoc = (x: number, y: number): Vec2 => [
+        (x / R) * (180 / Math.PI),
+        (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) * (180 / Math.PI)
+      ];
+      return new Extent(toLoc(e.xmin, e.ymin), toLoc(e.xmax, e.ymax));
+    }
+    return undefined;
+  }
+
+
+  /**
+   * Returns the box that a layer's features can't be outside of, with a margin.
+   * @param layer - The layer
+   * @return The box, or `null` if the layer's extent doesn't tell (there's none, or it has no size)
+   */
+  protected _layerLimits(layer: EsriLayer): Extent | null {
+    const extent = this._toExtent(layer.extent);
+    if (!extent) return null;
+
+    const { min, max } = extent;
+    if (min[0] >= max[0] || min[1] >= max[1]) return null;
+    return new Extent([min[0] - BOX_MARGIN, min[1] - BOX_MARGIN], [max[0] + BOX_MARGIN, max[1] + BOX_MARGIN]);
   }
 
 
@@ -1272,6 +1392,38 @@ export class EsriService extends AbstractSystem {
       geometry: extent.toParam(),
       inSR: 4326,   // (a hosted FeatureServer assumes this, but a MapServer finds nothing without it)
       ...(this._hasPages(layer) ? { resultOffset: resultOffset, resultRecordCount: maxRecordCount } : {})
+    };
+    return `${ds.url}/${layer.id}/query?` + utilQsString(params, false);
+  }
+
+
+  /**
+   * Returns the URL used to ask whether a layer has anything in a partition: for one row, without its shape.
+   * @param ds - The dataset
+   * @param layer - The layer within the dataset
+   * @param partition - The partition's tile coordinates
+   * @return The url to fetch the answer
+   */
+  protected _partitionURL(ds: EsriDataset, layer: EsriLayer, partition: Vec3): string {
+    const [x, y, z] = partition;
+    const count = 2 ** z;
+    const toLon = (tileX: number): number => (tileX / count) * 360 - 180;
+    const toLat = (tileY: number): number => Math.atan(Math.sinh(Math.PI * (1 - 2 * tileY / count))) * (180 / Math.PI);
+    const extent = new Extent(
+      [Math.max(toLon(x) - BOX_MARGIN, -180), toLat(y + 1) - BOX_MARGIN],
+      [Math.min(toLon(x + 1) + BOX_MARGIN, 180), toLat(y) + BOX_MARGIN]
+    );
+    const rowField = this._objectIDField(layer);
+
+    const params = {
+      f: 'json',
+      where: '1=1',
+      ...(rowField ? { outFields: rowField } : {}),
+      returnGeometry: false,
+      geometryType: 'esriGeometryEnvelope',
+      geometry: extent.toParam(),
+      inSR: 4326,
+      resultRecordCount: 1
     };
     return `${ds.url}/${layer.id}/query?` + utilQsString(params, false);
   }
