@@ -4,6 +4,9 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## January 2027
 
+- **NSI's presets are made in idle slices** (Jan 1) — `NsiService` calls `buildIDPresets` with up to 250 items at a time, then merges all the presets
+  at once, so the schema still rebuilds its indexes once. On the Surface this was one task of 0.9 s. Long tasks while starting add up to 4.3 s, not 5.2,
+  and the name suggestions are ready 0.9 s later (8.7 s, not 7.8), because the slices wait for idle time.
 - **location-conflation 5, name-suggestion-index 9.1 and country-coder 6.1** (Jan 1) — location sets are registered without resolving their geometry, the
   matcher's name index is smaller and is built over several idle tasks (`NsiService._buildMatcherAsync`), and places covered by the same regions share one
   `locationSetsAt()` result, now a `ReadonlyMap`. On the M4, starting takes 1.05 s of script, not 1.37, with half the time in long tasks and 28 MB less memory.

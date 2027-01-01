@@ -97,12 +97,19 @@ interface KVNTuple {
 
 
 /**
- * The matcher's name index is built a slice at a time, each slice as long as what's left of the tick
- * allows, within these many milliseconds. (Built in one go, it's one task of 0.13 s on an M4, and
- * 0.7 s with its CPU slowed 6 times, Jan 2027.)
+ * The matcher's name index and the presets are built a slice at a time, each slice as long as what's
+ * left of the tick allows, within these many milliseconds. (Built in one go, the name index is one
+ * task of 0.13 s on an M4, and 0.7 s with its CPU slowed 6 times. The presets are one of 0.2 s on
+ * an M4, and 1 s on a Surface tablet, Jan 2027.)
  */
-const INDEX_SLICE_MIN_MS = 4;
-const INDEX_SLICE_MAX_MS = 12;
+const SLICE_MIN_MS = 4;
+const SLICE_MAX_MS = 12;
+
+/**
+ * The most items to make presets from in one call. Most categories have fewer, but the largest has
+ * about 4,000, which is too many for a slice.
+ */
+const PRESET_BATCH_ITEMS = 250;
 
 /** Preset IDs for buildings that can be upgraded from generic `building=yes` tagging */
 const buildingPreset: Record<string, boolean> = {
@@ -522,7 +529,8 @@ export class NsiService extends AbstractSystem {
    *
    * Generating presets locally avoids downloading the ~20MB `nsi-id-presets.min.json` file
    * that NSI used to ship.
-   * Making the presets and merging them are a task each (see `_runStepAsync`).
+   * The presets are made a few categories at a time (see `_runSlicesAsync`). They're merged all at
+   * once, in a task of its own, because each merge makes the schema rebuild its indexes.
    *
    * @return Promise fulfilled when the generated presets have been merged into Rapid.
    */
@@ -531,25 +539,43 @@ export class NsiService extends AbstractSystem {
     const assets = context.systems.assets!;
     const schema = context.systems.schema!;
 
-    let result: ReturnType<typeof buildIDPresets>;
+    const presets: Record<string, IDPreset> = {};
 
     return (
       assets.loadAssetAsync('id_tagging_schema')
-      .then((val: any) => this._runStepAsync(() => {
-        // Generate the NSI presets from data already in hand.
-        result = buildIDPresets(this._nsi.data!, {
+      .then((val: any) => {
+        const data = this._nsi.data!;
+        const options = {
           sourcePresets:  val.presets as Record<string, IDPreset>,
           wikidata:       this._nsi.wikidata,
           dissolved:      this._nsi.dissolved
-        });
-      }))
-      .then(() => this._runStepAsync(() => {
-        // Add `suggestion=true` to all the generated presets.
-        // The preset json schema doesn't include it, but the Rapid code still uses it.
-        for (const preset of Object.values(result.presets)) {
-          (preset as IDPreset & { suggestion?: boolean }).suggestion = true;
+        };
+
+        // `buildIDPresets()` goes through the categories in this order. Keep to it, because the
+        // schema breaks ties between presets by the order that they were merged in.
+        const paths = (Object.keys(data) as NsiPath[]).sort(new Intl.Collator('en-US').compare);
+
+        const batches: NsiData[] = [];
+        for (const tkv of paths) {
+          const category = data[tkv];
+          const items = category.items ?? [];
+          for (let i = 0; i < items.length; i += PRESET_BATCH_ITEMS) {
+            batches.push({ [tkv]: { ...category, items: items.slice(i, i + PRESET_BATCH_ITEMS) } });
+          }
         }
 
+        // Generate the NSI presets from data already in hand.
+        return this._runSlicesAsync(batches, batch => {
+          const result = buildIDPresets(batch, options);
+          for (const [presetID, preset] of Object.entries(result.presets)) {
+            // Add `suggestion=true` to all the generated presets.
+            // The preset json schema doesn't include it, but the Rapid code still uses it.
+            (preset as IDPreset & { suggestion?: boolean }).suggestion = true;
+            presets[presetID] = preset;
+          }
+        });
+      })
+      .then(() => this._runStepAsync(() => {
         // The version we tag the schema with is the NSI library/data version we built against.
         // (The data's `_meta` may not survive loading, but the CDN path is pinned to the package version.)
         const nsiMeta = (this._nsi.data as unknown as { _meta?: { version?: string } })._meta;
@@ -565,7 +591,7 @@ export class NsiService extends AbstractSystem {
           assetID: `name-suggestion-index@${nsiVersion}`,
           scopes: [{
             scope: 'osm',
-            presets: result.presets as unknown as Record<PresetID, Partial<PresetProps>>,
+            presets: presets as unknown as Record<PresetID, Partial<PresetProps>>,
           }],
           featureCollection: this._nsi.features
         });
@@ -577,7 +603,7 @@ export class NsiService extends AbstractSystem {
   /**
    * Loads the NSI-related assets, then indexes them: its lookup tables, then the matcher's name
    * index, then its location index, each in a task of its own (see `_runStepAsync`), or in
-   * several for the name index (see `_buildMatcherAsync`).
+   * several for the name index (see `_runSlicesAsync`).
    * @return Promise fulfilled when the other data have been downloaded and processed
    */
   protected _loadNsiDataAsync(): Promise<void> {
@@ -656,26 +682,41 @@ export class NsiService extends AbstractSystem {
    * @return Promise fulfilled when the matcher's name index is complete
    */
   protected _buildMatcherAsync(): Promise<void> {
+    const matcher = new Matcher();
+    const categories = Object.entries(this._nsi.data!) as [NsiPath, NsiData[NsiPath]][];
+
+    return this._runSlicesAsync(categories, ([tkv, category]) => {
+      matcher.addToMatchIndex({ [tkv]: category });
+    })
+    .then(() => { this._nsi.matcher = matcher; });
+  }
+
+
+  /**
+   * Calls a function for each of some items in order, a few at a time, in idle tasks (or all at
+   * once, without a scheduler). See `SLICE_MAX_MS`.
+   * @param items - The items
+   * @param fn - Called with each item
+   * @return Promise fulfilled when all the items are done, or rejected if `fn` throws
+   */
+  protected _runSlicesAsync<T>(items: T[], fn: (item: T) => void): Promise<void> {
     const context = this.context;
     const scheduler = context.systems.scheduler;   // optional
 
-    const matcher = new Matcher();
-    const categories = Object.entries(this._nsi.data!) as [NsiPath, NsiData[NsiPath]][];
     let next = 0;
 
     const slice = (): void => {
-      const ms = scheduler ? Math.min(INDEX_SLICE_MAX_MS, Math.max(INDEX_SLICE_MIN_MS, scheduler.timeRemaining())) : Infinity;
+      const ms = scheduler ? Math.min(SLICE_MAX_MS, Math.max(SLICE_MIN_MS, scheduler.timeRemaining())) : Infinity;
       const deadline = performance.now() + ms;
-      while (next < categories.length) {
-        const [tkv, category] = categories[next++];
-        matcher.addToMatchIndex({ [tkv]: category });
+      while (next < items.length) {
+        fn(items[next++]);
         if (performance.now() >= deadline) break;
       }
     };
 
     const go = (): Promise<void> => this._runStepAsync(slice)
-      .then(() => (next < categories.length) ? go() : undefined);
-    return go().then(() => { this._nsi.matcher = matcher; });
+      .then(() => (next < items.length) ? go() : undefined);
+    return go();
   }
 
 
