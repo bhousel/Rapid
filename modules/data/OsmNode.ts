@@ -167,7 +167,7 @@ export class OsmNode extends OsmEntity {
    * @returns 'point' or 'vertex'
    */
   public geometry(graph: Graph): 'point' | 'vertex' {
-    return this.memo(graph, 'geometry', () => {
+    return this.memoized<'point' | 'vertex'>(graph, 'geometry') ?? this.memo(graph, 'geometry', () => {
       const parents = graph.parentWays(this);
       return parents.length === 0 ? 'point' : 'vertex';
     });

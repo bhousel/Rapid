@@ -1,6 +1,6 @@
 import { AbstractUiFormulaEditor } from './AbstractUiFormulaEditor.ts';
 import { Expression } from '../../lib/Expression.ts';
-import { FilterFormula } from '../../lib/FilterFormula.ts';
+import { TagFormula } from '../../lib/TagFormula.ts';
 import { uiIcon } from '../icon.ts';
 import { uiRenderSampleNav } from '../UiRapidSourceFields.ts';
 import { uiRenderTags } from './formula_names.ts';
@@ -88,7 +88,7 @@ export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormula
     let index = this._samples.findIndex(feature => feature.id === options.sampleID);
     if (index === -1 && options.value.trim()) {
       const formula = this._formula(options.value);
-      index = this._samples.findIndex(feature => formula.matches({ tags: { ...feature.tags }, geometry: feature.geometry }));
+      index = this._samples.findIndex(feature => formula.matches(feature.tags, feature.geometry));
     }
     this._sampleIndex = Math.max(0, index);
   }
@@ -188,7 +188,7 @@ export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormula
   /**
    * @return `tags` and `geometry`, of the feature that the formula is tested on
    */
-  protected _variables(): FormulaName[] {
+  protected _names(): FormulaName[] {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
@@ -209,10 +209,10 @@ export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormula
 
 
   /**
-   * @return The lists only: a filter's formula has no lookup tables (they turn a dataset's fields into tags)
+   * @return The variables only: a filter's formula has no lookup tables (they turn a dataset's fields into tags)
    */
-  protected _groups(): Array<'lists' | 'tables'> {
-    return ['lists'];
+  protected _groups(): Array<'vars' | 'tables'> {
+    return ['vars'];
   }
 
 
@@ -240,10 +240,10 @@ export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormula
    * @param  value - The formula
    * @return The filter's formula
    */
-  protected _formula(value: string): FilterFormula {
+  protected _formula(value: string): TagFormula {
     const context = this.context;
-    const filters = context.systems.filters!;
-    return new FilterFormula(value, filters.environment);
+    const formulas = context.systems.formulas!;
+    return new TagFormula(value, formulas.environment('tags'));
   }
 
 
@@ -254,8 +254,8 @@ export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormula
    */
   protected _parse(value: string): Expression {
     const context = this.context;
-    const filters = context.systems.filters!;
-    return new Expression(value, filters.environment);
+    const formulas = context.systems.formulas!;
+    return new Expression(value, formulas.environment('tags'));
   }
 
 
@@ -279,7 +279,7 @@ export class UiFilterFormulaEditor extends AbstractUiFormulaEditor<FilterFormula
       return { text: l10n.t(`${prefix}.fails`, { error: result.error }), status: 'error', parts: result.parts };
     } else if (result.value === true) {
       return { text: l10n.t(`${prefix}.matches`), status: 'holds', parts: result.parts };
-    } else if (result.value === false) {
+    } else if (result.value === false || result.value === null) {
       return { text: l10n.t(`${prefix}.not_matches`), status: 'fails', parts: result.parts };
     } else {
       return { text: l10n.t(`${prefix}.not_boolean`), status: 'error', parts: result.parts };

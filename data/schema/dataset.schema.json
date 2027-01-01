@@ -129,7 +129,7 @@
       "$ref": "#/definitions/clean"
     },
     "idField": {
-      "description": "The source attribute that identifies features: Rapid remembers what the user accepted or ignored by its values. It's picked when the dataset is added, and doesn't change. A definition without one takes the dictionary's isID attribute.",
+      "description": "The source attribute that identifies features: Rapid remembers what the user accepted or ignored by its values. It's picked when the dataset is added, and doesn't change. A definition without one takes the dictionary's idField.",
       "type": "string"
     },
     "dictionary": {
@@ -212,22 +212,9 @@
           "description": "The geometry of the match candidates, the OpenStreetMap features this rule compares them with.",
           "$ref": "#/definitions/conflationSide"
         },
-        "target": {
-          "description": "Deprecated (Rapid 3.0.0-pre.5), read as 'candidate'.",
-          "$ref": "#/definitions/conflationSide"
-        },
         "formula": {
-          "description": "The rule's formula, in CEL (see design/conflation-system.md): whether the two features can be the same thing. tags is the source's tags (after the data mapping), source its source fields, and candidate the match candidate's tags. It gives true or false, like 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)'. same(a, b): both values are there and the same (a list `9;11;13` agrees with any of its items). sameKind(tags, candidate): the presets their tags match are the same kind. A tag or field a feature doesn't have is null; the schema's lists are in lists, like 'candidate.highway in lists.path_highway_values'. Without one, any tags.",
+          "description": "The rule's formula, in CEL (see design/conflation-system.md): whether the two features can be the same thing. tags is the source's tags (after the data mapping), source its source fields, and candidate the match candidate's tags. It gives true or false, like 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)'. same(a, b): both values are there and the same (a list `9;11;13` agrees with any of its items). sameKind(tags, candidate): the presets their tags match are the same kind. A tag or field a feature doesn't have is null; the schema's variables are in vars, like 'candidate.highway in vars.path_highway_values'. Without one, any tags.",
           "type": "string"
-        },
-        "sameKeys": {
-          "description": "Deprecated (Rapid 3.0.0-pre.5), read as same() in 'formula': tag keys whose values must be the same on both features.",
-          "type": "array",
-          "items": { "type": "string" }
-        },
-        "samePreset": {
-          "description": "Deprecated (Rapid 3.0.0-pre.5), read as sameKind() in 'formula': whether both features must be the same kind of thing.",
-          "type": "boolean"
         },
         "sameDist": {
           "description": "Distance in meters within which the features are the same.",
@@ -258,11 +245,6 @@
           "description": "The geometry type on this side.",
           "type": "string",
           "enum": ["point", "line", "area"]
-        },
-        "props": {
-          "description": "Deprecated (Rapid 3.0.0-pre.5), read as part of the rule's 'formula': property conditions on this side. All must match.",
-          "type": "array",
-          "items": { "$ref": "matcher.schema.json" }
         }
       },
       "required": ["geometry"],
@@ -295,30 +277,9 @@
         "formula": {
           "description": "The row's formula, in CEL (see design/transform.md): it gives a map of tags, like {\"surface\": source.SURFACE}, where source holds the feature's fields. The formula 'source' copies every field. A tag it gives null or \"\" is taken away, if an earlier row gave it.",
           "type": "string"
-        },
-        "target": {
-          "description": "Deprecated (Rapid 3.0.0-pre.5): of a 'copy' or 'constant' row, the tag it gives.",
-          "type": "string"
-        },
-        "function": {
-          "description": "Deprecated (Rapid 3.0.0-pre.5), read as a formula: 'copy' copies the source attribute to the target tag, 'constant' sets the target tag to params, 'ignore' makes no row.",
-          "type": "string",
-          "enum": ["ignore", "copy", "constant"]
-        },
-        "source": {
-          "description": "Deprecated: the source attribute of a 'copy' or 'ignore' row ('*' for every attribute).",
-          "type": "string"
-        },
-        "params": {
-          "description": "Deprecated: the value of a 'constant' row.",
-          "type": "string"
-        },
-        "isID": {
-          "description": "Deprecated: whether this source attribute identifies the feature. The dataset's idField takes its place: a definition without an idField takes this attribute as its idField.",
-          "type": "boolean"
         }
       },
-      "required": ["order"],
+      "required": ["order", "formula"],
       "additionalProperties": false
     }
   }

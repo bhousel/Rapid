@@ -3,6 +3,7 @@ describe('UiRapidInspector', () => {
   let catalog, inspector, $container;
 
   context.systems = {
+    formulas: new Rapid.FormulaSystem(context),
     l10n: new Rapid.LocalizationSystem(context),
     rapid: { acceptIDs: new Set(), isPoweruser: () => false }
   };

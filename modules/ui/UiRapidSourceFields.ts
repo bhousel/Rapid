@@ -147,7 +147,7 @@ export class UiRapidSourceFields extends EventEmitter {
     const features = options.features;
     const nodes = (options.isOneFeature && features.length) ? UiRapidSourceFields.valueTree(features[0].properties)
       : UiRapidSourceFields.fieldTree(features);
-    const shown = visibleNodes(nodes.values(), expanded);
+    const shown = uiVisibleNodes(nodes.values(), expanded);
     const readBy = options.readBy;
     const readAll = options.readAll;
     const isInsert = options.canInsert;
@@ -479,36 +479,50 @@ export class UiRapidSourceFields extends EventEmitter {
   public static valueTree(properties: Record<string, unknown>): Map<string, FieldNode> {
     const values = Expression.sourceValues(properties);
 
-    const make = (label: string, path: string, field: string, tag: string, val: unknown, depth: number): FieldNode => {
-      const kind = Array.isArray(val) ? 'list' : (val !== null && typeof val === 'object') ? 'object' : 'value';
-      const node: FieldNode = {
-        path: path, field: field, tag: tag, label: label, depth: depth, kind: kind,
-        example: (kind === 'value') ? String(val) : '', isText: (typeof val === 'string'), size: 0, count: 1,
-        distinct: (kind === 'value') ? 1 : 0, children: new Map()
-      };
-      if (Array.isArray(val)) {
-        node.size = val.length;
-        val.slice(0, MAX_ITEMS).forEach((item, i) => {
-          node.children.set(`[${i}]`, make(`[${i}]`, `${path}[${i}]`, field, tag, item, depth + 1));
-        });
-      } else if (kind === 'object') {
-        const entries = Object.entries(val as Record<string, unknown>);
-        node.size = entries.length;
-        for (const [k, v] of entries) {
-          const step = Expression.isIdentifier(k) ? `.${k}` : `[${JSON.stringify(k)}]`;
-          node.children.set(k, make(k, path + step, field, k, v, depth + 1));
-        }
-      }
-      return node;
-    };
-
     const roots = new Map<string, FieldNode>();
     for (const [k, v] of Object.entries(values)) {
       if (v === null || v === undefined || v === '') continue;
-      roots.set(k, make(k, Expression.fieldReference(k), k, k, v, 0));
+      roots.set(k, uiValueNode(k, Expression.fieldReference(k), v, MAX_ITEMS));
     }
     return roots;
   }
+}
+
+
+/**
+ * Returns a value as a node of a tree, holding what's inside it: each value as it is, and the items of
+ * each list. (Source Fields shows a feature's fields this way, and the Formula Editor the variables.)
+ * @param  name - What the tree calls it
+ * @param  path - How an expression names it, like `source.SURFACE`
+ * @param  value - The value
+ * @param  maxItems - How many items of a list it has, at most
+ * @return The node
+ */
+export function uiValueNode(name: string, path: string, value: unknown, maxItems = Infinity): FieldNode {
+  const make = (label: string, path: string, tag: string, val: unknown, depth: number): FieldNode => {
+    const kind = Array.isArray(val) ? 'list' : (val !== null && typeof val === 'object') ? 'object' : 'value';
+    const node: FieldNode = {
+      path: path, field: name, tag: tag, label: label, depth: depth, kind: kind,
+      example: (kind === 'value') ? String(val) : '', isText: (typeof val === 'string'), size: 0, count: 1,
+      distinct: (kind === 'value') ? 1 : 0, children: new Map()
+    };
+    if (Array.isArray(val)) {
+      node.size = val.length;
+      val.slice(0, maxItems).forEach((item, i) => {
+        node.children.set(`[${i}]`, make(`[${i}]`, `${path}[${i}]`, tag, item, depth + 1));
+      });
+    } else if (kind === 'object') {
+      const entries = Object.entries(val as Record<string, unknown>);
+      node.size = entries.length;
+      for (const [k, v] of entries) {
+        const step = Expression.isIdentifier(k) ? `.${k}` : `[${JSON.stringify(k)}]`;
+        node.children.set(k, make(k, path + step, k, v, depth + 1));
+      }
+    }
+    return node;
+  };
+
+  return make(name, path, name, value, 0);
 }
 
 
@@ -518,7 +532,7 @@ export class UiRapidSourceFields extends EventEmitter {
  * @param  expanded - The paths of the nodes that are open
  * @return The nodes, in the order they're shown
  */
-function visibleNodes(nodes: Iterable<FieldNode>, expanded: Set<string>): FieldNode[] {
+export function uiVisibleNodes(nodes: Iterable<FieldNode>, expanded: Set<string>): FieldNode[] {
   const result: FieldNode[] = [];
   const visit = (node: FieldNode): void => {
     result.push(node);

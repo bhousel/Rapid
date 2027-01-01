@@ -4,6 +4,23 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## December 2026
 
+- **A place loads in less than half the script time, and Rapid starts sooner** (Dec 29, found while measuring what formulas cost) — Seattle 1.8 s to 0.75 s,
+  Staten Island 3.7 s to 1.6 s and Užice 10.9 s to 5.3 s on the M4; Seattle 9.9 s to 4.8 s and Staten Island 19.4 s to 8.3 s on the Surface. Starting takes about 15% less script
+  on both, and the UI is there at 4.3 s on the Surface, not 5.7 s. The same presets, deprecated tags and issues for 112,000 features at four places. What changed:
+  - *Presets:* matching looked up every location set at the feature's place and scored every preset that shares a tag with it (4.35 million scores for 44,000
+    matches at Seattle). Now each preset is filed under its rarest tag, and the place is looked up only for a preset that's for one (`decisions/data.md`).
+  - *Deprecated tags* are found through an index by key and value, not by trying all 499 rules.
+  - *Validators:* `close_nodes` measures the distance first, `disconnected_way` remembers which ways reach the wider network, and what they ask of the
+    editor and the graph makes less (`design/validation-system.md`, "What keeps the pass over a tile's data short").
+  - *Starting:* presets, fields and imagery sources copy their props with `utilObjectClone`, not `structuredClone` (14 times quicker for 43,000 presets); their
+    strings are made when they're read, not at each of the merges; an imagery source is checked against the blocklists when it could be shown, not all
+    4,000 when the lists arrive (that was one task of 0.2 s on the M4).
+  - What's left is "A place's load: what's still slow" and "Startup" in `backlog/architecture.md`.
+- **Sharpening formulas, filters and datasets** (PR #25, merged Dec 29) — simpler code after PRs #21 and #24. Each kind of
+  formula has an environment that says what it can read, the editors are in `modules/ui/formula/`, and a Transform row's
+  `value` is now `formula` (rows saved with `value` aren't read). A small dataset shows at any zoom, and Overture's
+  register like any other service's. `design/transform.md`, `filter-system.md` and `vector-tiles.md` say only how things
+  work now, each with a log beside it. What's left is "Dataset data: simpler" in `backlog/conflation.md`.
 - **Custom filters** (PR #24, merged Dec 28) — every map filter is a formula that users can change or delete, and
   they can write their own in the Formula Editor; "Restore defaults" brings Rapid's 16 back. Also ranges of levels
   and layers, and of dates (`start_date`, `end_date`), to show (`design/filter-system.md`, sections 7 to 9). In dense

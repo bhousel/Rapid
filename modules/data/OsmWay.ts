@@ -44,6 +44,9 @@ export interface OsmFeature {
   tags: OsmTags;
 }
 
+/** Which way travel goes along a line, compared with the order of its nodes (see `OsmWay.onewayDirection`) */
+export type OnewayDirection = 'forward' | 'backward' | 'both';
+
 /**
  * Segment data for a way.
  */
@@ -301,7 +304,7 @@ export class OsmWay extends OsmEntity {
         if (k === 'highway') {
           let laneCount = this.tags.lanes && parseInt(this.tags.lanes, 10);
           if (!laneCount) {
-            laneCount = this.isOneWay() ? 1 : 2;
+            laneCount = this.onewayDirection() ? 1 : 2;   // (a reversible one has a single lane)
           }
           return width * laneCount;
         }
@@ -312,31 +315,31 @@ export class OsmWay extends OsmEntity {
   }
 
   /**
-   * Returns whether a line is oneway, given the tags present.
-   * @return `true` if the tags suggest that this is a oneway, `false` if not.
+   * Returns which way travel (or the flow) goes along the line, given the tags present. The direction
+   * can be in several tags (`oneway=-1`, `conveying=backward`, `flow_direction=both`), or be
+   * implied (`junction=roundabout`), so ask here instead of looking at the `oneway` tag.
+   * @return 'forward' for a oneway from its first node to its last, 'backward' for one from its last to its
+   *   first, 'both' for one that changes direction (`oneway=reversible`), or `null` for a line without a direction
    */
-  public isOneWay(): boolean {
+  public onewayDirection(): OnewayDirection | null {
     const context = this.context;
-    const schema = context.systems.schema;
-    const rulesets = schema?.getScope('osm')?.rulesets;
+    const formulas = context.systems.formulas;   // optional
 
-    return rulesets?.get('oneway_forward')?.match(this.tags)
-      || rulesets?.get('oneway_backward')?.match(this.tags)
-      || rulesets?.get('oneway_bidirectional')?.match(this.tags)
-      || false;
+    // (In this order: a canal implies 'forward', and its `flow_direction` counts over that.)
+    if (formulas?.get('oneway_bidirectional')?.matches(this.tags)) return 'both';
+    if (formulas?.get('oneway_backward')?.matches(this.tags)) return 'backward';
+    if (formulas?.get('oneway_forward')?.matches(this.tags)) return 'forward';
+    return null;
   }
 
   /**
-   * Returns whether a oneway line runs against the direction it's drawn in, given the tags
-   * present (e.g. `oneway=-1`): travel is from its last node to its first.
-   * @return `true` if the tags suggest that this is a oneway that runs backward, `false` if not.
+   * Returns whether travel (or the flow) only goes one way along the line, given the tags present.
+   * One that changes direction (`oneway=reversible`) can be entered at both ends, so it doesn't count.
+   * @return `true` if the tags suggest that this is a oneway, `false` if not.
    */
-  public isOneWayBackward(): boolean {
-    const context = this.context;
-    const schema = context.systems.schema;
-    const rulesets = schema?.getScope('osm')?.rulesets;
-
-    return rulesets?.get('oneway_backward')?.match(this.tags) || false;
+  public isOneWay(): boolean {
+    const direction = this.onewayDirection();
+    return direction === 'forward' || direction === 'backward';
   }
 
   /**
@@ -348,20 +351,19 @@ export class OsmWay extends OsmEntity {
    */
   public isSided(): boolean {
     const context = this.context;
-    const schema = context.systems.schema;
-    const rulesets = schema?.getScope('osm')?.rulesets;
+    const formulas = context.systems.formulas;   // optional
 
-    const sided = rulesets?.get('sided_right');
-    if (!sided) return false;
+    const sided = formulas?.get('sided_right');
+    if (!formulas || !sided) return false;
 
-    // Build tags with lifecycle prefixes stripped so rulesets can match
+    // Build tags with lifecycle prefixes stripped so the formula can match
     const cleanedTags: Record<string, string> = {};
     for (const realKey in this.tags) {
-      const key = schema!.removeLifecyclePrefix(realKey);
+      const key = formulas.removeLifecyclePrefix(realKey);
       cleanedTags[key] = this.tags[realKey];
     }
 
-    return sided.match(cleanedTags);
+    return sided.matches(cleanedTags);
   }
 
   /**
@@ -413,7 +415,7 @@ export class OsmWay extends OsmEntity {
   /**
    * Returns an Object with the tag that implies that this way is an area (polygon).
    * Checks the preset-derived `areaKeys` lookup, plus `areakeys_force_true` and
-   * `areakeys_force_false` rulesets that override the normal areaKeys lookups.
+   * `areakeys_force_false` formulas that override the normal areaKeys lookups.
    *
    * @param tags - Tags to check (defaults to `this.tags`)
    * @return The tag that indicates the area, or `null`
@@ -423,22 +425,23 @@ export class OsmWay extends OsmEntity {
     if (tags.area === 'yes') return { area: 'yes' };
     if (tags.area === 'no') return null;
 
+    const formulas = this.context.systems.formulas;   // optional
     const schema = this.context.systems.schema;
     const scope = schema?.getScope('osm');
     const areaKeys: TagKeyValueLookup = scope?.areaKeys ?? {};
-    const forceTrue = scope?.rulesets.get('areakeys_force_true');
-    const forceFalse = scope?.rulesets.get('areakeys_force_false');
+    const forceTrue = formulas?.get('areakeys_force_true');
+    const forceFalse = formulas?.get('areakeys_force_false');
 
     const returnTags: OsmTags = {};
     for (const realKey in tags) {
-      const key = schema?.removeLifecyclePrefix(realKey) ?? realKey;
+      const key = formulas?.removeLifecyclePrefix(realKey) ?? realKey;
       const kv: OsmTags = { [key]: tags[realKey] };
 
       // Skip tags forced false (e.g. emergency=yes — key is in areaKeys but value is not an area)
-      if (forceFalse?.match(kv)) continue;
+      if (forceFalse?.matches(kv)) continue;
 
       // Include tags forced true (e.g. highway=elevator — key is linear but value is an area)
-      if (forceTrue?.match(kv)) {
+      if (forceTrue?.matches(kv)) {
         returnTags[realKey] = tags[realKey];
         return returnTags;
       }
@@ -509,8 +512,7 @@ export class OsmWay extends OsmEntity {
   public adjacentNodeIDs(nodeID: EntityID, which: 'both' | 'before' | 'after' = 'both'): Set<EntityID> {
     const nodes = this.nodes;
     const results = new Set<EntityID>();
-    for (let i = 0; i < nodes.length; i++) {
-      if (nodes[i] !== nodeID) continue;
+    for (let i = nodes.indexOf(nodeID); i !== -1; i = nodes.indexOf(nodeID, i + 1)) {
       if (which !== 'after' && i > 0) results.add(nodes[i - 1]);
       if (which !== 'before' && i < nodes.length - 1) results.add(nodes[i + 1]);
     }
@@ -542,9 +544,7 @@ export class OsmWay extends OsmEntity {
    * @return 'area' or 'line'
    */
   public geometry(graph: Graph): 'area' | 'line' {
-    return this.memo(null, 'geometry', () => {
-      return this.isArea() ? 'area' : 'line';
-    });
+    return this.isArea() ? 'area' : 'line';   // (`isArea` keeps its answer)
   }
 
   /**

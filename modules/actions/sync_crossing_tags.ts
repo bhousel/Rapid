@@ -1,6 +1,7 @@
 import deepEqual from 'fast-deep-equal';
 
 import type { Action } from './types.ts';
+import type { FormulaSystem } from '../core/FormulaSystem.ts';
 import type { Graph } from '../lib/Graph.ts';
 import type { OsmNode, OsmTags, OsmWay } from '../data/types.ts';
 
@@ -24,23 +25,18 @@ import type { OsmNode, OsmTags, OsmWay } from '../data/types.ts';
  */
 export function actionSyncCrossingTags(entityID: EntityID): Action {
 
-  // Highway/crossing tags populated from schema at runtime.
+  // Formulas and crossing tags populated from schema at runtime.
   // Using outer-scope lets so all inner helper closures can share them.
-  let roadVals = new Set<string>();
-  let pathVals = new Set<string>();
+  let formulas: FormulaSystem | undefined;
   let crossingKeys = new Set<string>();
   let crossingPreserveKeys = new Set<string>();
 
   return function action(graph: Graph): Graph {
-    const schema = graph.context.systems.schema;
-    const variables = schema?.getScope('osm')?.variables;
-    if (!variables) return graph;
+    formulas = graph.context.systems.formulas;
+    if (!formulas) return graph;
 
-    // Resolve highway/crossing tags from schema.
-    const majorVals = (variables.get('major_highway_values')?.asSet() ?? new Set()) as Set<string>;
-    const minorVals = (variables.get('minor_highway_values')?.asSet() ?? new Set()) as Set<string>;
-    roadVals = new Set([...majorVals, ...minorVals]);
-    pathVals = (variables.get('path_highway_values')?.asSet() ?? new Set()) as Set<string>;
+    // Resolve crossing tags from schema.
+    const variables = formulas.variables;
     crossingKeys = (variables.get('crossing_sync_keys')?.asSet() ?? new Set()) as Set<string>;
     crossingPreserveKeys = (variables.get('crossing_preserve_keys')?.asSet() ?? new Set()) as Set<string>;
 
@@ -64,12 +60,7 @@ export function actionSyncCrossingTags(entityID: EntityID): Action {
    * @return  `true` if the way is tagged as a crossing
    */
   function _isHighwayCrossingWay(tags: OsmTags): boolean {
-    for (const k of pathVals) {
-      if (tags.highway === k && tags[k] === 'crossing') {
-        return true;
-      }
-    }
-    return false;
+    return !!formulas?.get('crossing_way')?.matches(tags);
   }
 
 
@@ -79,7 +70,7 @@ export function actionSyncCrossingTags(entityID: EntityID): Action {
    * @return  `true` if the way is tagged as a crossing
    */
   function _isCrossableWay(tags: OsmTags): boolean {
-    return roadVals.has(tags.highway) || pathVals.has(tags.highway) || !!tags.railway || !!tags.crossing;
+    return !!formulas?.get('connected_highway')?.matches(tags) || !!tags.railway || !!tags.crossing;
   }
 
 
@@ -91,7 +82,7 @@ export function actionSyncCrossingTags(entityID: EntityID): Action {
 //   * @return  {boolean}  true if the way is considered a path (with or without crossing tags)
 //   */
 //  function _isPathWay(tags) {
-//    return pathVals.has(tags.highway);
+//    return formulas?.get('path_highway')?.matches(tags);
 //  }
 
 
@@ -161,7 +152,7 @@ export function actionSyncCrossingTags(entityID: EntityID): Action {
         let isCandidate = false;
         for (const other of graph.parentWays(node)) {
           if (other.id === parent.id) continue;  // ignore self
-          if (roadVals.has(other.tags.highway)) {  // other is an actual road
+          if (formulas?.get('road_highway')?.matches(other.tags)) {  // other is an actual road
             isCandidate = true;
             break;
           }

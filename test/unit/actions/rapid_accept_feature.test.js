@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, it } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 describe('actionRapidAcceptFeature', () => {
@@ -20,6 +20,7 @@ describe('actionRapidAcceptFeature', () => {
 
   const context = new Rapid.MockContext();
   context.systems = {
+    formulas: new Rapid.FormulaSystem(context),
     rapid: new Rapid.RapidSystem(context)
   };
   context.services = {
@@ -137,6 +138,7 @@ describe('actionRapidAcceptFeature, joining what it adds', () => {
   context.systems = {
     conflation: new MockConflation(context),
     editor:   new Rapid.EditSystem(context),
+    formulas:   new Rapid.FormulaSystem(context),
     l10n:     new Rapid.LocalizationSystem(context),
     rapid:    new MockRapid(context),
     schema:   new Rapid.SchemaSystem(context),
@@ -155,7 +157,7 @@ describe('actionRapidAcceptFeature, joining what it adds', () => {
     const schema = context.systems.schema;
     schema.requestedAssetIDs = '';
     await context.initAsync()
-      .then(() => schema.merge(osmRulesets))
+      .then(() => schema.merge(rapidConfig))
       .then(() => context.startAsync());
 
     const mockDataset = new Rapid.RapidDataset(context, { id: 'mock', serviceID: 'mock' });

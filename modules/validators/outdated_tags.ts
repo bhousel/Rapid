@@ -27,25 +27,9 @@ import type { ValidatorFunction, ValidatorResult } from './types.ts';
 export function validateOutdatedTags(context: Context): ValidatorFunction {
   const type = 'outdated_tags' as ValidatorID;
   const editor = context.systems.editor!;
+  const formulas = context.systems.formulas!;
   const l10n = context.systems.l10n!;
   const schema = context.systems.schema;
-
-
-  /**
-   * Tests whether the way is tagged as a crossing
-   * (e.g. `highway=footway` + `footway=crossing`).
-   * @param tags - The tags to check
-   * @returns `true` if the way has crossing tags
-   */
-  function _isCrossingWay(tags: OsmTags): boolean {
-    const pathVals = schema!.getScope('osm').variables.get('path_highway_values')?.asSet();
-    for (const k of pathVals ?? []) {
-      if (tags.highway === k && tags[k] === 'crossing') {
-        return true;
-      }
-    }
-    return false;
-  }
 
 
   /**
@@ -62,9 +46,6 @@ export function validateOutdatedTags(context: Context): ValidatorFunction {
 
     let preset = schema.match(entity, graph);
     if (!preset) return result;
-
-    // make a copy
-    graph = new Graph(graph);
 
     // Crossings are special, see Rapid#1260
     // This validator can perform preset upgrades on standalone crossing nodes
@@ -83,7 +64,7 @@ export function validateOutdatedTags(context: Context): ValidatorFunction {
         if (osm && !editor.isDataMergedAtLoc((entity as OsmNode).loc!)) return result;
 
         const parents = graph.parentWays(entity);
-        const hasParentCrossing = parents.some(parent => _isCrossingWay(parent.tags));
+        const hasParentCrossing = parents.some(parent => formulas.get('crossing_way')?.matches(parent.tags));
         if (hasParentCrossing) return result;
       }
     }
@@ -93,6 +74,7 @@ export function validateOutdatedTags(context: Context): ValidatorFunction {
 
     // Note: We are going to modify `graph` and `entity` locally in here, but these things will not change.
     // It's just a working graph where we can apply changes in order to determine the final tag diff.
+    // (A copy of the graph, made only where there's something to change: most entities need nothing.)
 
     // Upgrade preset, if a replacement is available..
     if (preset.props.replacement) {
@@ -101,7 +83,7 @@ export function validateOutdatedTags(context: Context): ValidatorFunction {
         console.warn(`validationOutdatedTags: warning "${preset.id}" wants replacement "${preset.props.replacement}" not found`);  // eslint-disable-line no-console
         return result;
       }
-      graph = actionChangePreset(entity.id, preset, newPreset, true /* skip field defaults */)(graph);
+      graph = actionChangePreset(entity.id, preset, newPreset, true /* skip field defaults */)(new Graph(graph));   // (a copy)
       entity = graph.entity(entity.id);
       preset = newPreset;
     }
@@ -109,7 +91,7 @@ export function validateOutdatedTags(context: Context): ValidatorFunction {
     // Upgrade deprecated tags..
     const deprecatedTags = schema.getDeprecatedTags(entity.tags);
     for (const tag of deprecatedTags) {
-      graph = actionUpgradeTags(entity.id, tag.old, tag.replace)(graph);
+      graph = actionUpgradeTags(entity.id, tag.old, tag.replace)(new Graph(graph));   // (a copy)
       entity = graph.entity(entity.id);
     }
 

@@ -30,10 +30,10 @@ describe('Variable', () => {
 
     it('creates a Variable with a string array value', () => {
       const v = new Rapid.Variable(context, {
-        id: 'lifecycle_prefixes',
+        id: 'lifecycle_words',
         value: ['abandoned', 'construction', 'disused']
       });
-      assert.strictEqual(v.id, 'lifecycle_prefixes');
+      assert.strictEqual(v.id, 'lifecycle_words');
       assert.deepEqual(v.value, ['abandoned', 'construction', 'disused']);
     });
 
@@ -45,14 +45,20 @@ describe('Variable', () => {
       assert.deepEqual(v.value, [12, 14, 16, 18]);
     });
 
+    it('creates a Variable with any other JSON value', () => {
+      for (const value of [true, false, 0, '', [], { a: { b: [1, null] } }, [{ a: 1 }, 'b']]) {
+        assert.deepEqual(new Rapid.Variable(context, { id: 'test', value: value }).value, value);
+      }
+    });
+
     it('stores assetID and scopeID', () => {
       const v = new Rapid.Variable(context, {
         id: 'test',
-        assetID: 'osm_rulesets',
+        assetID: 'rapid_config',
         scopeID: 'osm',
         value: 'hello'
       });
-      assert.strictEqual(v.props.assetID, 'osm_rulesets');
+      assert.strictEqual(v.props.assetID, 'rapid_config');
       assert.strictEqual(v.props.scopeID, 'osm');
     });
 
@@ -139,12 +145,12 @@ describe('Variable', () => {
   describe('#toJSON', () => {
     it('returns a JSON-serializable object', () => {
       const v = new Rapid.Variable(context, {
-        id: 'lifecycle_prefixes',
+        id: 'lifecycle_words',
         value: ['abandoned', 'disused']
       });
       const json = v.toJSON();
       assert.deepEqual(json, {
-        id: 'lifecycle_prefixes',
+        id: 'lifecycle_words',
         value: ['abandoned', 'disused']
       });
     });
@@ -165,10 +171,10 @@ describe('Variable', () => {
   describe('#toString', () => {
     it('shows id and item count for arrays', () => {
       const v = new Rapid.Variable(context, {
-        id: 'lifecycle_prefixes',
+        id: 'lifecycle_words',
         value: ['abandoned', 'disused']
       });
-      assert.strictEqual(v.toString(), 'Variable(lifecycle_prefixes, [2 items])');
+      assert.strictEqual(v.toString(), 'Variable(lifecycle_words, [2 items])');
     });
 
     it('shows id and value for scalars', () => {
@@ -181,7 +187,7 @@ describe('Variable', () => {
 
 describe('isVarRef', () => {
   it('returns true for var() references', () => {
-    assert.isTrue(Rapid.isVarRef('var(lifecycle_prefixes)'));
+    assert.isTrue(Rapid.isVarRef('var(lifecycle_words)'));
     assert.isTrue(Rapid.isVarRef('var(a, b, c)'));
     assert.isTrue(Rapid.isVarRef('var(a)'));
   });

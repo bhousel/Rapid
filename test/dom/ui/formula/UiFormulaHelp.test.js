@@ -85,7 +85,7 @@ describe('UiFormulaHelp', () => {
     });
 
     it('lists only functions that a formula can call', () => {
-      const environment = Rapid.Expression.environment({ lookup: () => ({}), sameKind: () => true, pastFuture: () => false });
+      const environment = Rapid.Expression.environment({ functions: { 'sameKind(map, map): bool': () => true, 'pastFuture(map): bool': () => false } });
       const names = new Set();
       for (const fn of environment.cel.getDefinitions().functions) {
         names.add(fn.receiverType === 'CelNamespace' ? `cel.${fn.name}` : fn.name);
@@ -114,11 +114,11 @@ describe('UiFormulaHelp', () => {
       assert.notInclude(names, 'candidate');
 
       await render('match');
-      assert.includeMembers(itemNames(), ['tags', 'candidate', 'same()*', 'sameKind()*', 'lists', 'tables', 'lookup()*'], 'every step\'s formulas can read the lists and the tables');
+      assert.includeMembers(itemNames(), ['tags', 'candidate', 'same()*', 'sameKind()*', 'pastFuture()*', 'vars', 'tables', 'lookup()*'], 'every step\'s formulas can read the lists and the tables');
 
       await render('filter');   // (a filter of the user's own, from the Filters pane)
       const filterNames = itemNames();
-      assert.includeMembers(filterNames, ['Formula', 'tags', 'geometry', 'lists', 'pastFuture()*', 'has()*', 'contains()']);
+      assert.includeMembers(filterNames, ['Formula', 'tags', 'geometry', 'vars', 'pastFuture()*', 'has()*', 'contains()']);
       for (const name of ['source', 'candidate', 'tables', 'lookup()*', 'same()*']) {
         assert.notInclude(filterNames, name);
       }

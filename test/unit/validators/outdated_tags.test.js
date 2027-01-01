@@ -1,7 +1,7 @@
 import { beforeAll, describe, it } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 describe('validateOutdatedTags', () => {
@@ -10,6 +10,7 @@ describe('validateOutdatedTags', () => {
   context.systems = {
     l10n:       new Rapid.LocalizationSystem(context),
     locations:  new Rapid.LocationSystem(context),
+    formulas: new Rapid.FormulaSystem(context),
     schema:     new Rapid.SchemaSystem(context)
   };
 
@@ -19,7 +20,7 @@ describe('validateOutdatedTags', () => {
     schema.requestedAssetIDs = '';
     await context.initAsync()
       .then(() => {
-        schema.merge(osmRulesets);
+        schema.merge(rapidConfig);
 
         const deprecated = [{ old: { highway: 'no' } }, { old: { highway: 'ford' }, replace: { ford: '*' } }];
         schema.merge({

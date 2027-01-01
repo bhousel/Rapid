@@ -13,6 +13,7 @@ import type { DatabaseSystem } from './DatabaseSystem.ts';
 import type { DragAndDropSystem } from './DragAndDropSystem.ts';
 import type { EditSystem } from './EditSystem.ts';
 import type { FilterSystem } from './FilterSystem.ts';
+import type { FormulaSystem } from './FormulaSystem.ts';
 import type { GraphicsSystem } from './GraphicsSystem.ts';
 import type { ImagerySystem } from './ImagerySystem.ts';
 import type { KeyboardSystem } from './KeyboardSystem.ts';
@@ -55,6 +56,7 @@ export interface Systems {
   dragdrop?: DragAndDropSystem;
   editor?: EditSystem;
   filters?: FilterSystem;
+  formulas?: FormulaSystem;
   gfx?: GraphicsSystem;
   imagery?: ImagerySystem;
   keyboard?: KeyboardSystem;

@@ -99,6 +99,8 @@ export class ImagerySystem extends AbstractSystem {
   protected _overlayLayers: Map<ImagerySourceID, ImagerySource>;
   /** Blocklist URL patterns that have already been checked and applied */
   protected _checkedBlocklists: string[];
+  /** The sources that have been checked against `_checkedBlocklists`: their `isBlocked` is up to date */
+  protected _checkedSourceIDs: Set<ImagerySourceID>;
   /** Whether the current base layer URL is valid (not blocked) */
   protected _isValid: boolean;  // todo, find a new way to check this, no d3 enter/update render anymore
   /** Spatial index for matching a lat/lon to imagery coverage polygons */
@@ -146,6 +148,7 @@ export class ImagerySystem extends AbstractSystem {
     this._baseLayer = null;
     this._overlayLayers = new Map<ImagerySourceID, ImagerySource>();
     this._checkedBlocklists = [];
+    this._checkedSourceIDs = new Set<ImagerySourceID>();
     this._isValid = true;
     this._whichPolygon = null;
 
@@ -563,18 +566,28 @@ export class ImagerySystem extends AbstractSystem {
       blocklists.some((regex, index) => String(regex) !== this._checkedBlocklists[index]);
 
     if (blocklistChanged) {
-      for (const source of sources) {
-        source.props.isBlocked = blocklists.some(regex => regex.test(source.template));
-      }
+      this._checkedSourceIDs.clear();
       this._checkedBlocklists = blocklists.map(regex => String(regex));
     }
 
+    // A source is checked against the blocklists when it's first one that could be shown, not all
+    // 4,000 of them when the lists arrive: the patterns are slow on a long url, and most
+    // sources are for somewhere else.
+    const isBlocked = (source: ImagerySource): boolean => {
+      if (!this._checkedSourceIDs.has(source.id)) {
+        this._checkedSourceIDs.add(source.id);
+        source.props.isBlocked = blocklists.some(regex => regex.test(source.template));
+      }
+      return source.props.isBlocked;
+    };
+
     return sources.filter(source => {
       if (currSource === source) return true;    // always include the current imagery
-      if (source.props.isBlocked) return false;  // even default sources may be blocked - iD#7905
-      if (!source.props.feature) return true;    // always include imagery with worldwide coverage
-      if (zoom && zoom < 6) return false;        // optionally exclude local imagery at low zooms
-      return visible.has(source.id);             // include imagery visible in given extent
+      if (source.props.feature) {                // always include imagery with worldwide coverage..
+        if (zoom && zoom < 6) return false;        // ..optionally exclude local imagery at low zooms
+        if (!visible.has(source.id)) return false;   // ..and include imagery visible in given extent
+      }
+      return !isBlocked(source);   // even default sources may be blocked - iD#7905
     });
   }
 
@@ -904,6 +917,7 @@ export class ImagerySystem extends AbstractSystem {
 
     // Reset the blocklist check so it re-runs
     this._checkedBlocklists = [];
+    this._checkedSourceIDs.clear();
 
     // Emit the imagerychange event
     this._imageryChanged();

@@ -2,6 +2,7 @@ import { Environment, serialize } from '@marcbachmann/cel-js';
 import { RapidLookupTable } from './RapidLookupTable.ts';
 
 import type { ASTNode, ParseResult } from '@marcbachmann/cel-js';
+import type { VariableValue } from './Variable.ts';
 
 
 /** A use of a lookup table in an expression: `lookup(tables.road_types, source.road_type)` */
@@ -18,9 +19,24 @@ export interface ExpressionLookup {
  */
 export type ExpressionTables = Map<TableID, Map<string, Record<string, string>>>;
 
+/** A function that expressions can call, from outside them. It's given CEL's values: a map is an object, an int a bigint */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type ExpressionFunction = (...args: any[]) => unknown;
+
+/**
+ * What a worker needs to make an environment (see `FormulaSystem.workerData`), in plain JSON types:
+ * a worker can't be sent functions.
+ */
+export interface ExpressionWorkerData {
+  /** The variables of the schema and the styles, by their names */
+  vars: Record<VariableID, VariableValue>;
+  /** The lookup tables: each one's tags for each value, by its ID */
+  tables: Record<TableID, Record<string, Record<string, string>>>;
+}
+
 /** What an environment has: what its expressions can read, and the functions that come from outside them (see `Expression.environment`) */
 export interface ExpressionEnvironmentOptions {
-  /** The maps that its expressions can read, besides `lists` and `tables` (default `source`) */
+  /** The maps that its expressions can read, besides `vars` and `tables` (default `source`) */
   maps?: ExpressionMap[];
   /** The plain values that they can read (default none) */
   plainValues?: ExpressionPlainValue[];
@@ -31,43 +47,38 @@ export interface ExpressionEnvironmentOptions {
    */
   tables?: () => ExpressionTables;
   /**
-   * The schema's lists of values, by their names (see `SchemaSystem.lists`): an expression reads
-   * them from the map `lists`, as `candidate.highway in lists.path_highway_values`.
+   * The variables of the schema and the styles, by their names (see `FormulaSystem.vars`): an
+   * expression reads them from the map `vars`, as `candidate.highway in vars.path_highway_values`.
    */
-  lists?: Record<string, string[]>;
+  vars?: Record<VariableID, VariableValue>;
   /**
-   * Returns `true` if two features are the same kind of thing: what `sameKind(tags, candidate)`
-   * gives, in a conflation rule (see `ConflationSystem`). It's handed the two maps of tags.
+   * Functions that need something from outside the expressions, by their signatures in CEL:
+   * `{ 'pastFuture(map): bool': tags => … }` (see `FormulaSystem`).
    */
-  sameKind?: (source: unknown, candidate: unknown) => boolean;
-  /**
-   * Returns `true` if a feature is a thing of the past or the future (`disused:railway=rail`,
-   * `highway=construction`): what `pastFuture(tags)` gives, in a filter (see `FilterSystem`).
-   */
-  pastFuture?: (tags: unknown) => boolean;
+  functions?: Record<string, ExpressionFunction>;
 }
 
 /**
  * What an expression is parsed in: the language, with Rapid's functions, what it can read, and what
  * is the same for every feature. Each kind of formula has one: an exclude rule or a transform rule reads
  * `source`, a match rule `source`, `tags` and `candidate`, and a filter `tags` and `geometry`
- * (see `Expression.environment`).
+ * (see `FormulaSystem.environment`).
  */
 export interface ExpressionEnvironment {
   /** The language: cel-js's environment, with Rapid's functions */
   cel: Environment;
-  /** The maps that it can read, besides `lists` and `tables` */
+  /** The maps that it can read, besides `vars` and `tables` */
   maps: ExpressionMap[];
   /** The plain values that it can read */
   plainValues: ExpressionPlainValue[];
-  /** The schema's lists of values, which it reads as `lists` */
-  lists: Record<string, string[]>;
+  /** The variables of the schema and the styles, which it reads as `vars` */
+  vars: Record<VariableID, VariableValue>;
   /** Returns the lookup tables as they are now, which it reads as `tables` */
   tables: () => ExpressionTables;
 }
 
 /**
- * A map of values that an expression reads (see `design/transform.md`). Which ones it can read
+ * A map of values that an expression reads (see `design/formula-system.md`). Which ones it can read
  * depends on the step of the dataset's flow:
  * - `source`: a feature's source fields, as its data has them (Clean, Transform, and the steps after).
  *   A value that holds JSON text is read as JSON.
@@ -87,8 +98,8 @@ export type ExpressionPlainValue = 'geometry';
 export type ExpressionValues = Partial<Record<ExpressionMap, Record<string | symbol, unknown>>> &
   Partial<Record<ExpressionPlainValue, unknown>>;
 
-/** A part of an expression that must hold: one of its top-level `&&`s (see `Expression.conjuncts`) */
-export interface ExpressionConjunct {
+/** A part of an expression: one of its top-level `&&`s or `||`s (see `Expression.conjuncts` and `disjuncts`) */
+export interface ExpressionPart {
   /** The part, as it's written */
   text: string;
   /** The maps that it reads */
@@ -122,7 +133,7 @@ export interface ExpressionToken {
 
 
 // The language that expressions are written in: CEL, with the functions that Rapid adds
-// (see `design/transform.md`). It holds no state, so one is shared.
+// (see `design/formula-system.md`). It holds no state, so one is shared.
 const CEL = new Environment({
   unlistedVariablesAreDyn: true,         // (a name that isn't a map is found by `Expression`, see `names`)
   homogeneousAggregateLiterals: false    // a group of tags can mix strings and numbers
@@ -159,11 +170,11 @@ const MAPS = new Set<string>(['source', 'tags', 'candidate']);
 // Every plain value (see `ExpressionPlainValue`)
 const PLAIN_VALUES = new Set<string>(['geometry']);
 
-// The map of the schema's lists of values (see `ExpressionEnvironmentOptions.lists`): the same for every feature
-const LISTS = 'lists';
+// The map of the variables (see `ExpressionEnvironmentOptions.vars`): the same for every feature
+const VARS = 'vars';
 
-/** No lists, for an environment where there's no schema (one object, so what's made from it can be kept) */
-export const NO_LISTS: Record<string, string[]> = Object.freeze({}) as Record<string, string[]>;
+/** No variables, for an environment where there's no schema */
+export const NO_VARS: Record<VariableID, VariableValue> = Object.freeze({});
 
 // The map of the lookup tables (see `ExpressionEnvironmentOptions.tables`): the same for every feature
 const TABLES = 'tables';
@@ -171,8 +182,8 @@ const TABLES = 'tables';
 /** No tables, for an environment that isn't given any */
 export const NO_TABLES: ExpressionTables = new Map();
 
-// The environment of an expression that isn't given one: it reads `source`, and has no `lists` or `tables` to name
-const DEFAULT_ENVIRONMENT: ExpressionEnvironment = { cel: CEL, maps: ['source'], plainValues: [], lists: NO_LISTS, tables: () => NO_TABLES };
+// The environment of an expression that isn't given one: it reads `source`, and has no `vars` or `tables` to name
+const DEFAULT_ENVIRONMENT: ExpressionEnvironment = { cel: CEL, maps: ['source'], plainValues: [], vars: NO_VARS, tables: () => NO_TABLES };
 
 // CEL's reserved words: a key in a path can't be one (`source.in`), so it's written in brackets (`source["in"]`)
 const RESERVED = new Set<string>([
@@ -200,20 +211,20 @@ const NO_VALUES: Record<string, unknown> = Object.freeze({}) as Record<string, u
 
 /**
  * An `Expression` is a formula: a little bit of code that computes a value from a feature's values,
- * such as the f(x) of a row of a data mapping (see `RapidDataDictionary` and `design/transform.md`).
+ * such as the f(x) of a row of a data mapping (see `RapidDataDictionary` and `design/formula-system.md`).
  * It's written in CEL, which can't loop or reach anything but the values it's given, so an
  * expression someone else wrote is safe to run. It's parsed once, and evaluated for each feature.
  *
  * It reads its values from maps (see `ExpressionMap`): a source field is `source.SURFACE`, or,
  * if its name can't be a key in a path, `source["addr:street"]`. A value that holds JSON text is
  * read as JSON, so a path can go into it (`source.names.primary`). A value that the feature doesn't
- * have is `null`, and `has(source.WIDTH)` is true only for a value that's there and isn't `null`. A
+ * have is `null`, and `has(source.WIDTH)` is true only for a value that's there and isn't `null` or `""`. A
  * name by itself that isn't a map, a constant or a variable that the expression makes (`SURFACE`) is
  * an error.
  *
- * The schema's lists of values are in the map `lists`, and the lookup tables in the map `tables`,
- * the same for every feature: `candidate.highway in lists.path_highway_values`. They're there in an
- * environment made with `Expression.environment`.
+ * The variables of the schema and the styles are in the map `vars`, and the lookup tables in the map
+ * `tables`, the same for every feature: `candidate.highway in vars.path_highway_values`. They're there
+ * in an environment made with `Expression.environment`. Naming a variable there isn't (`vars.nope`) is an error.
  *
  * `lookup(tables.road_types, source.road_type)` gives the tags of a lookup table for a value (see
  * `RapidLookupTable`), and `lookup(tables.road_types, source.road_type, {"highway": "road"})` gives
@@ -286,14 +297,16 @@ export class Expression {
 
     try {
       this._parsed = environment.cel.parse(text);
-      hasMeansNotNull(this._parsed.ast);
+      if (!hasMeansValue(this._parsed.ast)) {
+        throw new Error(`Write has() with a field or a tag: has(${Expression.fieldReference('name', environment.maps[0])})`);
+      }
       const named = namedFields(this._parsed.ast, environment.maps);
       this.reads = named.keys;
       this.wholeMaps = named.wholeMaps;
       const plainValues = new Set<string>(environment.plainValues);
       this.names = named.names.filter(name => !plainValues.has(name) && !TYPES.has(name) && !environment.cel.hasVariable(name));   // (not a constant)
       this.lookups = namedLookups(this._parsed.ast);
-      this.tables = namedTables(this._parsed.ast);
+      this.tables = namedKeys(this._parsed.ast, TABLES);
       if (named.names.includes(TABLES)) {
         this._tables = environment.tables;
       }
@@ -323,16 +336,23 @@ export class Expression {
       return;
     }
 
-    // A name by itself that stands for nothing: a key not in quotes, a list without `lists.`, or a field written as it was before (Dec 2026)
+    // A name by itself that stands for nothing: a key not in quotes, a variable without `vars.`, or a field written as it was before (Dec 2026)
     const name = this.names[0];
     if (name !== undefined) {
       if (this.unquotedKeys.includes(name)) {
         this.error = `Unknown name ${name}: write the key in quotes, {"${name}": …}`;
-      } else if (Object.hasOwn(environment.lists, name)) {
-        this.error = `Unknown name ${name}: write ${Expression.listReference(name)}`;
+      } else if (Object.hasOwn(environment.vars, name)) {
+        this.error = `Unknown name ${name}: write ${Expression.variableReference(name)}`;
       } else {
         this.error = `Unknown name ${name}: write ${environment.maps.map(map => Expression.fieldReference(name, map)).join(' or ')}`;
       }
+      return;
+    }
+
+    // A variable that there isn't: it would fail for every feature
+    const unknown = namedKeys(this._parsed.ast, VARS).find(name => !Object.hasOwn(environment.vars, name));
+    if (unknown !== undefined) {
+      this.error = `There is no variable "${unknown}"`;
     }
   }
 
@@ -353,7 +373,7 @@ export class Expression {
       throw new Error(this.error ?? 'Error');
     }
 
-    const vars: Record<string, unknown> = {};
+    const read: Record<string, unknown> = {};
     for (const map of this.environment.maps) {
       const given = values[map] ?? NO_VALUES;
       let mapValues = (map === 'source') ? Expression.sourceValues(given) : given;
@@ -377,10 +397,10 @@ export class Expression {
         }
         mapValues = filled;
       }
-      vars[map] = mapValues;
+      read[map] = mapValues;
     }
     for (const name of this.environment.plainValues) {
-      vars[name] = values[name] ?? null;
+      read[name] = values[name] ?? null;
     }
     if (this._tables) {
       const tables = this._tables();
@@ -388,9 +408,9 @@ export class Expression {
       if (missing !== undefined) {
         throw new Error(`There is no table "${missing}"`);
       }
-      vars[TABLES] = tables;
+      read[TABLES] = tables;
     }
-    return this._parsed(vars);
+    return this._parsed(read);
   }
 
 
@@ -441,7 +461,27 @@ export class Expression {
    * reads only the candidate once for each candidate.
    * @return The parts, in order (none if it couldn't be parsed)
    */
-  public conjuncts(): ExpressionConjunct[] {
+  public conjuncts(): ExpressionPart[] {
+    return this._split('&&');
+  }
+
+
+  /**
+   * Returns the parts of the expression that one of must hold: its top-level `||`s, each as it's
+   * written (`a || (b && c)` is `a` and `b && c`), and which maps each reads.
+   * @return The parts, in order: only the expression itself if it isn't an `||` (none if it couldn't be parsed)
+   */
+  public disjuncts(): ExpressionPart[] {
+    return this._split('||');
+  }
+
+
+  /**
+   * Cuts the expression at its top-level `&&`s or `||`s.
+   * @param  op - The operator to cut it at
+   * @return The parts, in order (none if it couldn't be parsed)
+   */
+  protected _split(op: '&&' | '||'): ExpressionPart[] {
     if (!this._parsed) return [];
 
     // Where each piece of the text starts, to find a part's brackets by (see `withBrackets`)
@@ -452,9 +492,9 @@ export class Expression {
       pos += token.text.length;
     }
 
-    const parts: ExpressionConjunct[] = [];
+    const parts: ExpressionPart[] = [];
     const visit = (node: ASTNode): void => {
-      if (node.op === '&&') {
+      if (node.op === op) {
         for (const arg of node.args as ASTNode[]) visit(arg);
         return;
       }
@@ -471,29 +511,24 @@ export class Expression {
 
   /**
    * Returns an environment to parse expressions in: what they can read of a feature, and what comes
-   * from outside them: Rapid's data, and the functions that need it. It always has `lists`, the
-   * schema's lists of values, and `tables`, the lookup tables (each empty if it isn't given).
+   * from outside them: Rapid's data, and the functions that need it. It always has `vars`, the
+   * variables of the schema and the styles, and `tables`, the lookup tables (each empty if it isn't given).
    * @param  options - What it has
    * @return The environment
    */
   public static environment(options: ExpressionEnvironmentOptions): ExpressionEnvironment {
     const cel = CEL.clone();
-    const sameKind = options.sameKind;
-    if (sameKind) {
-      cel.registerFunction('sameKind(map, map): bool', (source: unknown, candidate: unknown) => sameKind(source, candidate));
+    for (const [signature, fn] of Object.entries(options.functions ?? {})) {
+      cel.registerFunction(signature, fn);
     }
-    const pastFuture = options.pastFuture;
-    if (pastFuture) {
-      cel.registerFunction('pastFuture(map): bool', (tags: unknown) => pastFuture(tags));
-    }
-    const lists = options.lists ?? NO_LISTS;
-    cel.registerConstant(LISTS, 'map<string, list<string>>', lists);
+    const vars = options.vars ?? NO_VARS;
+    cel.registerConstant(VARS, 'map<string, dyn>', vars);
     cel.registerVariable(TABLES, 'map<string, map<string, map<string, string>>>');
     return {
       cel: cel,
       maps: options.maps ?? ['source'],
       plainValues: options.plainValues ?? [],
-      lists: lists,
+      vars: vars,
       tables: options.tables ?? (() => NO_TABLES)
     };
   }
@@ -511,13 +546,13 @@ export class Expression {
 
 
   /**
-   * Returns how an expression reads one of the schema's lists: as a key in a path of `lists` if CEL
-   * allows the name, else in brackets.
-   * @param  name - The list's name
-   * @return The expression that gives the list, like `lists.path_highway_values`
+   * Returns how an expression reads a variable: as a key in a path of `vars` if CEL allows the name,
+   * else in brackets.
+   * @param  name - The variable's name
+   * @return The expression that gives its value, like `vars.path_highway_values`
    */
-  public static listReference(name: string): string {
-    return Expression.isIdentifier(name) ? `${LISTS}.${name}` : `${LISTS}[${JSON.stringify(name)}]`;
+  public static variableReference(name: VariableID): string {
+    return Expression.isIdentifier(name) ? `${VARS}.${name}` : `${VARS}[${JSON.stringify(name)}]`;
   }
 
 
@@ -582,7 +617,7 @@ export class Expression {
           token.kind = 'constant';
         } else if (token.text === 'in') {
           token.kind = 'keyword';
-        } else if (MAPS.has(token.text) || PLAIN_VALUES.has(token.text) || token.text === LISTS || token.text === TABLES) {
+        } else if (MAPS.has(token.text) || PLAIN_VALUES.has(token.text) || token.text === VARS || token.text === TABLES) {
           token.kind = 'map';
         }
 
@@ -854,7 +889,7 @@ function resultMaps(ast: ASTNode): { maps: ASTNode[], tables: TableID[] } {
       visit(node.args[2][2]);
     } else if (node.op === 'call' && node.args[0] === 'lookup') {
       const [table, , otherwise] = node.args[1];
-      const tableID = tableOf(table);
+      const tableID = keyOf(table, TABLES);
       if (tableID !== undefined) tables.push(tableID);
       visit(otherwise);
     }
@@ -866,14 +901,16 @@ function resultMaps(ast: ASTNode): { maps: ASTNode[], tables: TableID[] } {
 
 
 /**
- * Returns the table that a node names by a constant name: `tables.road_types`, `tables["road-types"]`.
+ * Returns the key of a map that a node names by a constant name: `road_types` in `tables.road_types`
+ * and `tables["road_types"]`.
  * @param  node - The node
- * @return The table's ID, or `undefined` if the node isn't one of those
+ * @param  map - The map's name
+ * @return The key, or `undefined` if the node isn't one of those
  */
-function tableOf(node: ASTNode | undefined): TableID | undefined {
+function keyOf(node: ASTNode | undefined, map: string): string | undefined {
   if (node?.op !== '.' && node?.op !== '[]') return undefined;
   const [obj, key] = node.args as [ASTNode | undefined, unknown];
-  if (obj?.op !== 'id' || obj.args !== TABLES) return undefined;
+  if (obj?.op !== 'id' || obj.args !== map) return undefined;
   if (node.op === '.' && typeof key === 'string') return key;
   if (node.op === '[]' && (key as ASTNode)?.op === 'value' && typeof (key as ASTNode).args === 'string') return (key as ASTNode).args as string;
   return undefined;
@@ -881,15 +918,16 @@ function tableOf(node: ASTNode | undefined): TableID | undefined {
 
 
 /**
- * Returns the lookup tables that an expression names by a constant name, wherever it names them.
+ * Returns the keys of a map that an expression names by a constant name, wherever it names them.
  * @param  ast - The parsed expression
- * @return The tables' IDs, sorted
+ * @param  map - The map's name: `tables` or `vars`
+ * @return The keys (the IDs of the tables, or the variables), sorted
  */
-function namedTables(ast: ASTNode): TableID[] {
-  const found = new Set<TableID>();
+function namedKeys(ast: ASTNode, map: string): string[] {
+  const found = new Set<string>();
   eachNode(ast, node => {
-    const tableID = tableOf(node);
-    if (tableID !== undefined) found.add(tableID);
+    const key = keyOf(node, map);
+    if (key !== undefined) found.add(key);
   });
   return [...found].sort();
 }
@@ -906,7 +944,7 @@ function namedLookups(ast: ASTNode): ExpressionLookup[] {
   eachNode(ast, node => {
     if (node.op !== 'call' || node.args[0] !== 'lookup') return;
     const [table, value] = node.args[1];
-    const tableID = tableOf(table);
+    const tableID = keyOf(table, TABLES);
     if (tableID !== undefined && value) {
       found.push({ table: tableID, value: serialize(value) });
     }
@@ -916,42 +954,50 @@ function namedLookups(ast: ASTNode): ExpressionLookup[] {
 
 
 /**
- * Makes each `has()` of an expression mean that the value is there, and isn't `null`. In CEL,
- * `has(source.WIDTH)` is true when the map has the key, whatever its value; but an expression gets
- * `null` for every key it reads that a feature doesn't have (see `evaluate`), so `has()` would always
- * be true. (cel-js doesn't let `has()` be registered again, so its macro is changed in place.)
+ * Makes each `has()` of an expression mean that there's a value: it's there, and isn't `null` or empty
+ * text. In CEL, `has(source.WIDTH)` is true when the map has the key, whatever its value; but an
+ * expression gets `null` for every key it reads that a feature doesn't have (see `evaluate`), so `has()`
+ * would always be true. CEL's also takes only a path, and not `has(tags["addr:street"])`.
+ * (cel-js doesn't let `has()` be registered again, so its macro is changed in place.)
  * @param  ast - The parsed expression
+ * @return `true` if each is given a field or a key (`source.WIDTH`, `tags["addr:street"]`), not something else
  */
-function hasMeansNotNull(ast: ASTNode): void {
+function hasMeansValue(ast: ASTNode): boolean {
   // (the parts of cel-js that its `has()` uses: see `createHasExpander` in its lib/macros.js)
-  interface Evaluator {
-    run: (node: ASTNode, ctx: unknown) => unknown;
-    debugType: (value: unknown) => { fieldLazy: (obj: unknown, key: unknown, node: ASTNode, ev: Evaluator) => unknown };
-  }
   interface Macro {
-    macroHasProps?: ASTNode[];   // the path, last first: `source.a.b` is `.b`, `.a`, `source`
-    evaluate: (ev: Evaluator, macro: Macro, ctx: unknown) => unknown;
+    args: ASTNode[];
+    typeCheck: (checker: { check: (node: ASTNode, ctx: unknown) => unknown, getType: (name: string) => unknown }, macro: Macro, ctx: unknown) => unknown;
+    evaluate: (evaluator: { run: (node: ASTNode, ctx: unknown) => unknown }, macro: Macro, ctx: unknown) => unknown;
   }
 
+  let isValid = true;
   eachNode(ast, node => {
     if (node.op !== 'call' || (node.args as unknown[])[0] !== 'has') return;
     const macro = (node as unknown as { meta?: { macro?: Macro } }).meta?.macro;
     if (!macro) return;
 
-    const isPresent = macro.evaluate;
-    macro.evaluate = (ev, m, ctx) => {
-      const path = m.macroHasProps;
-      if (isPresent(ev, m, ctx) !== true || !path) return false;
+    let root = macro.args[0];
+    while (root.op === '.' || root.op === '[]') {
+      root = (root.args as ASTNode[])[0];
+    }
+    if (root.op !== 'id' || root === macro.args[0]) {
+      isValid = false;
+    }
 
-      // It's there: get its value, as `has()` does
-      let i = path.length;
-      let value = ev.run(path[--i], ctx);
-      while (i--) {
-        value = ev.debugType(value).fieldLazy(value, (path[i].args as unknown[])[1], path[i], ev);
+    macro.typeCheck = (checker, m, ctx) => {
+      checker.check(m.args[0], ctx);
+      return checker.getType('bool');
+    };
+    macro.evaluate = (evaluator, m, ctx) => {
+      try {
+        const value = evaluator.run(m.args[0], ctx);
+        return value !== null && value !== undefined && value !== '';
+      } catch {
+        return false;   // something on the way to it isn't there (`source.names.primary`)
       }
-      return value !== null;
     };
   });
+  return isValid;
 }
 
 

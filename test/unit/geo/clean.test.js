@@ -47,12 +47,12 @@ describe('cleanLeavesOut', () => {
     assert.isFalse(Rapid.cleanLeavesOut([], { confidence: 0 }));
   });
 
-  it('can read the schema\'s lists and the lookup tables, as `lists` and `tables`, in the environment it\'s given', () => {
+  it('can read the variables and the lookup tables, as `vars` and `tables`, in the environment it\'s given', () => {
     const environment = Rapid.Expression.environment({
-      lists: { path_highway_values: ['footway'] },
+      vars: { path_highway_values: ['footway'] },
       tables: () => new Map([['closed', new Map([['permanently_closed', { closed: 'yes' }]])]])
     });
-    const conditions = Rapid.cleanConditions(['source.class in lists.path_highway_values', 'lookup(tables.closed, source.status).closed == "yes"'], environment);
+    const conditions = Rapid.cleanConditions(['source.class in vars.path_highway_values', 'lookup(tables.closed, source.status).closed == "yes"'], environment);
     assert.lengthOf(conditions, 2);
     assert.isTrue(Rapid.cleanLeavesOut(conditions, { class: 'footway' }));
     assert.isTrue(Rapid.cleanLeavesOut(conditions, { class: 'motorway', status: 'permanently_closed' }));

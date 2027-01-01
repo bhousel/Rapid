@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, it } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 describe('validateImpossibleOneway', () => {
@@ -9,6 +9,7 @@ describe('validateImpossibleOneway', () => {
   context.systems = {
     editor:   new Rapid.EditSystem(context),
     l10n:     new Rapid.LocalizationSystem(context),
+    formulas: new Rapid.FormulaSystem(context),
     schema:   new Rapid.SchemaSystem(context),
     spatial:  new Rapid.SpatialSystem(context),
     storage:  new Rapid.StorageSystem(context)
@@ -23,7 +24,7 @@ describe('validateImpossibleOneway', () => {
     const schema = context.systems.schema;
     schema.requestedAssetIDs = '';
     await context.initAsync()
-      .then(() => schema.merge(osmRulesets))
+      .then(() => schema.merge(rapidConfig))
       .then(() => context.startAsync());
 
     context.services = { osm: {} };   // after starting, it's only a stub: there's an OSM service
@@ -65,6 +66,54 @@ describe('validateImpossibleOneway', () => {
     const issue = loadTailToTail();
     assert.strictEqual(issue.type, 'impossible_oneway');
     assert.deepEqual(issue.entityIds, ['w1', 'n2']);
+  });
+
+  // Loads ways that meet at `n2`: `w1` is drawn from `n1` to `n2`, and `w2` from `n3` to `n2`.
+  // Returns where `w1` has issues, as 'nodeID start' or 'nodeID end'.
+  function issuesOf(tags1, tags2) {
+    const editor = context.systems.editor;
+    editor.merge([
+      new Rapid.OsmNode(context, { id: 'n1', loc: [-0.001, 0], version: '1' }),
+      new Rapid.OsmNode(context, { id: 'n2', loc: [0, 0], version: '1' }),
+      new Rapid.OsmNode(context, { id: 'n3', loc: [0.001, 0], version: '1' }),
+      new Rapid.OsmWay(context, { id: 'w1', nodes: ['n1', 'n2'], tags: tags1, version: '1' }),
+      new Rapid.OsmWay(context, { id: 'w2', nodes: ['n3', 'n2'], tags: tags2, version: '1' })
+    ]);
+    const graph = editor.staging.graph;
+    return validator(graph.entity('w1'), graph).issues.map(issue => {
+      const fix = continueFix(issue);
+      return `${issue.entityIds[1]} ${fix.icon.endsWith('-left') ? 'start' : 'end'}`;
+    });
+  }
+
+  it('finds the start of a road that runs backward at its last node', () => {
+    const backward = { highway: 'residential', oneway: '-1' };
+    assert.deepEqual(issuesOf(backward, { highway: 'residential' }), ['n1 end']);
+  });
+
+  it('flags roads that both start at the same node, where they run backward', () => {
+    const backward = { highway: 'residential', oneway: '-1' };
+    assert.deepEqual(issuesOf(backward, backward), ['n1 end', 'n2 start']);
+  });
+
+  it('accepts a road that runs backward from the end of another', () => {
+    assert.deepEqual(issuesOf({ highway: 'residential', oneway: '-1' }, { highway: 'residential', oneway: 'yes' }), ['n1 end']);
+  });
+
+  it('accepts a road that leads to one that changes direction', () => {
+    assert.deepEqual(issuesOf({ highway: 'residential', oneway: 'yes' }, { highway: 'residential', oneway: 'reversible' }), ['n1 start']);
+  });
+
+  it('flags a canal that flows against another', () => {
+    assert.deepEqual(issuesOf({ waterway: 'canal' }, { waterway: 'canal' }), ['n2 end']);
+  });
+
+  it('accepts a canal that flows both ways', () => {
+    assert.deepEqual(issuesOf({ waterway: 'canal', flow_direction: 'both' }, { waterway: 'canal' }), []);
+  });
+
+  it('accepts a canal that flows away from the end of another', () => {
+    assert.deepEqual(issuesOf({ waterway: 'canal', flow_direction: 'backward' }, { waterway: 'canal' }), []);
   });
 
   it('continues drawing the road from its end', () => {

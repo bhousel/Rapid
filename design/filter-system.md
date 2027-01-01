@@ -28,8 +28,8 @@ Layer") and of dates (`UiSectionDateFilters`), and the **"N hidden features"** n
 ## 1. The rules
 
 - **Tags and geometry decide, through formulas.** What each filter matches is a formula in
-  `data/osm_rulesets.json5` (`filters`; section 7, "Rapid's own"), or the user's. `points`
-  tests the geometry type only, and `others` takes what no other filter matched. Several leave out features with a lifecycle prefix
+  `data/rapid_config.json5` (`filter_*`; section 7, "Rapid's own"), or the user's. `points`
+  tests the geometry type only, and `others` takes what no other filter matched. Several leave out features with a lifecycle word in their tags
   (`construction`, `disused:…`), which `past_future` matches unless the feature is a road or path
   in use.
 - **A filter that's off hides everything it matches,** whatever else that matches.
@@ -89,8 +89,8 @@ entity. What makes a record stale, and what clears it:
   entity that arrives in a `merge`.
 - **The hidden filters changed.** `_hiddenVersion` counts those changes, and a `hidden` answer is
   only used for the version it was worked out for. The matches stay.
-- **What the filters match by changed:** a filter's formula, or the schema's rulesets and lists
-  (`schemachange`). It starts a new cache.
+- **What the filters match by changed:** a filter's formula, the schema's formulas and variables
+  (`FormulaSystem`'s `formulachange`), or what counts as an area (`SchemaSystem.areaGeneration`). It starts a new cache.
 - **`resetAsync()`** starts a new cache.
 
 Vertices have no remembered answer: each asks its parent ways, whose answers are remembered. (What a
@@ -175,7 +175,7 @@ cluttered it is, that sets a threshold, and what's less important than the thres
 - **Importance is a number: the lowest zoom at which a feature is shown.** `PixiFeaturePoint.minZoom`
   is that number for points, and today a layer sets it: 0 for the points of a small Rapid dataset
   (`RapidDataset.isSmall`), 16 for the rest. Something smarter can work it out later.
-- **`SchemaSystem` ranks.** It depends mostly on a feature's tags, so it can be a ruleset, worked out
+- **`SchemaSystem` ranks.** It depends mostly on a feature's tags, so it can be a formula, worked out
   once for each entity.
 - **`PixiScene` measures** how much is in view, and only reports it.
 - **`FilterSystem` picks the threshold, and tells the user.** It already counts what's hidden. It
@@ -187,7 +187,7 @@ cluttered it is, that sets a threshold, and what's less important than the thres
 
 Questions to answer first:
 
-- **What ranks a feature?** Its tags (through rulesets, as today), its size on screen, its
+- **What ranks a feature?** Its tags (through formulas, as today), its size on screen, its
   preset, how much else is near it, or a mix. Buildings in a dense city and solar panels in a
   field are both "many small areas", and a mapper wants them at different zooms.
 - **Hidden by the user and left out for now are different things.** A hidden feature is protected
@@ -208,11 +208,11 @@ Questions to answer first:
 
 ## 7. Filters as formulas
 
-Every filter but "Everything Else" is a formula in CEL (`FilterFormula`), the language of the Transform and Match rules
-([`transform.md`](transform.md)). It reads `tags` and `geometry`, and gives `true` for a feature that belongs to the filter:
+Every filter but "Everything Else" is a formula in CEL (`TagFormula`), the language of the Transform and Match rules
+([`formula-system.md`](formula-system.md)). It reads `tags` and `geometry`, and gives `true` for a feature that belongs to the filter:
 
 ```
-geometry != "vertex" && tags.highway in lists.path_highway_values
+geometry != "vertex" && tags.highway in vars.path_highway_values
 tags.natural == "tree"
 geometry == "point" && tags.amenity in ["bench", "waste_basket", "bicycle_parking"]
 tags["building:levels"] != null && double(tags["building:levels"]) >= 10.0
@@ -247,8 +247,8 @@ tags.exists(k, k.startsWith("addr:"))
 
 ### Rapid's own
 
-They're in `filters` in `data/osm_rulesets.json5`, and `SchemaSystem` holds them (`scope.filters`), so an asset that's merged later can
-replace a formula, or delete one with `null`. `FilterSystem` keeps their list and order (`BUILTIN_IDS`).
+They're in `formulas` in `data/rapid_config.json5`, named `filter_*`, so an asset that's merged later can
+replace one, or delete it with `null`. `FilterSystem` gets them from `FormulaSystem` (see "Named formulas" in [`formula-system.md`](formula-system.md)). `FilterSystem` keeps their list and order (`BUILTIN_IDS`).
 
 - **`tag=no` counts as not having the tag,** so they say `!(tags.power in [null, "no"])` where a user would write `tags.power != null`.
 - **Each says which geometry it's about.** Most start with `geometry != "vertex"`, so a vertex matches none of them.
@@ -288,6 +288,7 @@ that, and it makes the formulas about as fast as functions written by hand. It w
 - A part that reads no tags (`geometry != "vertex"`) is the same for every feature of a geometry. It's
   left out where it holds, and where it doesn't, the formula matches nothing of that geometry.
 - A part that reads the tags as a whole (`pastFuture(tags)`, `tags.exists(…)`) is always evaluated.
+- A part that's an `||` and reads several tags is cut into its sides, and each is checked the same way.
 
 Of the 15.4 parts that Rapid's own formulas have for a feature in Seattle, 2.7 are evaluated.
 
@@ -295,7 +296,7 @@ Of the 15.4 parts that Rapid's own formulas have for a feature in Seattle, 2.7 a
 
 - **The list** (`UiSectionFilters`) has for each an f(x) button that opens it and an X that deletes it, and links under them to add
   one and to restore the defaults. Deleting and restoring ask first (`UiAreYouSure`).
-- **The editor** (`UiFilterFormulaEditor`, see "The Formula Editor" in [`transform.md`](transform.md)) also has the filter's name and
+- **The editor** (`UiFilterFormulaEditor`, see "The Formula Editor" in [`formula-system.md`](formula-system.md)) also has the filter's name and
   description. Its Environment steps through the tagged features in the view, and starts on the selected one, or else the first that the filter
   matches. Test Result counts the features in view that match, hidden or not. It tests a feature's own tags, so it doesn't count a
   plain member that takes its relation's matches.
@@ -391,6 +392,6 @@ one reads the dates: 133 and 168).
 
 - `test/unit/core/FilterSystem.test.js`: the formulas of Rapid's own, changing, deleting and restoring them, the rules in section 1, the
   cache, the settings, and the ranges. How tags are read for them is in `OsmEntity.test.js`, and dates in `date.test.js`.
-- `test/unit/lib/FilterFormula.test.js`: the gate gives what the whole formula does.
+- `test/unit/lib/TagFormula.test.js`: the gate gives what the whole formula does.
 - `test/dom/ui/sections/`: the list and the editor (`UiSectionFilters`), and the ranges (`UiSectionLayerFilters`, `UiSectionDateFilters`).
 - `test/e2e/filters.test.js`: what's drawn on the map, and what survives a reload.

@@ -26,92 +26,60 @@ Three major systems — `SchemaSystem`, `StyleSystem`, and `ImagerySystem` — s
 
 ### Variables and `var()` References
 
-**Variables** (`Variable` class) are named value lists stored per scope. They decouple
+**Variables** (`Variable` class) are named values stored per scope: often lists, but any JSON. They decouple
 shared domain strings from the rules that reference them:
 
 ```json5
-// In osm_rulesets.json5
+// In rapid_config.json5
 variables: {
-  lifecycle_prefixes: ["abandoned", "construction", "demolished", "disused", "proposed"],
+  lifecycle_words: ["abandoned", "construction", "demolished", "disused", "proposed"],
   major_highway_values: ["motorway", "trunk", "primary", "secondary", "tertiary"],
 }
 ```
 
-Variables can be referenced from `PropMatcher` rules and `Style` properties using `var()` syntax:
+Formulas read them from `vars` (see below), and `Style` properties using `var()` syntax:
 
 ```json5
-{ key: "highway", op: "in", value: "var(major_highway_values)" }
+stroke: { color: "var(road_color)" }
 ```
 
-Multiple variable references produce a flat union:
+When data is merged, variables are processed first (since styles may reference them).
+After merging, `_styleChanged()` resolves `var()` references in all styles.
+`var()` can also read the schema's variables; the style's own counts over one with the same name.
+
+### Formulas (SchemaSystem and FormulaSystem)
+
+**Formulas** are yes or no questions about a feature's `tags` and `geometry`, in CEL, used for tag classification and by
+the map filters (the ones named `filter_*`). They read the variables, as `vars`:
 
 ```json5
-{ key: "highway", op: "in", value: "var(major_highway_values, minor_highway_values)" }
-```
-
-When data is merged, variables are processed first (since rulesets and selectors may reference them).
-After merging, `_schemaChanged()` / `_styleChanged()` resolves `var()` references in all rulesets/selectors.
-
-### Rulesets (SchemaSystem)
-
-**Rulesets** (`Ruleset` class) are named collections of `PropMatcher` rules with include/exclude
-semantics, used for tag classification:
-
-```json5
-// In osm_rulesets.json5
-rulesets: {
-  surface_paved: {
-    include: [
-      { key: "surface", value: "asphalt" },
-      { key: "surface", value: "concrete" },
-    ]
-  },
-  sided_right: {
-    include: [
-      { key: "natural", op: "in", value: ["cliff", "coastline"] },
-    ],
-    exclude: [
-      { key: "two_sided", value: "yes" }
-    ]
-  }
+// In rapid_config.json5
+formulas: {
+  surface_paved: 'tags.surface in ["asphalt", "concrete"]',
+  sided_right:   'tags.natural in ["cliff", "coastline"] && tags.two_sided != "yes"',
+  filter_paths:  'geometry != "vertex" && tags.highway in vars.path_highway_values'
 }
 ```
 
-Matching logic: ANY include matches AND NO exclude matches.
-Consumers access rulesets via: `schema.getScope('osm')?.rulesets.get('surface_paved')?.match(tags)`
-
-### Filters (SchemaSystem)
-
-What each map filter matches is a formula in CEL about a feature's `tags` and `geometry`, which can
-read the variables, as `lists`:
-
-```json5
-// In osm_rulesets.json5
-filters: {
-  paths: {
-    formula: 'geometry != "vertex" && tags.highway in lists.path_highway_values'
-  }
-}
-```
-
-`FilterSystem` reads them from `schema.getScope('osm').filters`. See [`design/filter-system.md`](../../design/filter-system.md).
+`SchemaSystem` keeps the text, and `FormulaSystem` parses it and says what a formula can read.
+Consumers ask one by its name: `formulas.get('surface_paved')?.matches(tags)`.
+See [`design/formula-system.md`](../../design/formula-system.md) and [`design/filter-system.md`](../../design/filter-system.md).
 
 ### Style Selectors (StyleSystem)
 
-**StyleSelectors** (`StyleSelector` class) map tag conditions to visual styles:
+**StyleSelectors** (`StyleSelector` class) say which features get which visual styles, with a formula:
 
 ```json5
 // In rapid_style.json5
 selectors: {
   "highway-motorway": {
     styleIDs: ["motorway"],
-    match: { tags: [{ key: "highway", value: "motorway" }] }
+    formula: 'tags.highway == "motorway"'
   }
 }
 ```
 
-Matching logic: ALL tag conditions must match (AND semantics). Multiple matching selectors are
-collected, sorted by specificity, and their referenced styles are deep-merged.
+All matching selectors are collected, sorted by `weight`, and their referenced styles are deep-merged.
 
 ## Key Files
 
@@ -124,6 +92,7 @@ collected, sorted by specificity, and their referenced styles are deep-merged.
 | `DragAndDropSystem.ts` | Owns file drag-and-drop and routes dropped files to registered consumers |
 | `EditSystem.ts` | Manages edit history, undo/redo, and staging changes; owns the OSM spatial indexes, and searches them for any graph (`entitiesInBox`, `segmentsInBox`) |
 | `FilterSystem.ts` | Controls visibility filtering of map features |
+| `FormulaSystem.ts` | What formulas (CEL) can read: the environment of each kind, the variables, and the functions Rapid adds (see [`design/formula-system.md`](../../design/formula-system.md)) |
 | `GraphicsSystem.ts` | Manages Pixi.js rendering pipeline |
 | `ImagerySystem.ts` | Manages background imagery layers |
 | `KeyboardSystem.ts` | Keyboard shortcuts, dispatched through enable/disable-able binding scopes |
@@ -136,7 +105,7 @@ collected, sorted by specificity, and their referenced styles are deep-merged.
 | `PhotoSystem.ts` | Manages street-level photo integration |
 | `RapidSystem.ts` | Manages Rapid AI features and datasets |
 | `SchedulerSystem.ts` | Game-loop, task queues, timers, and backpressure for deferred work |
-| `SchemaSystem.ts` | Loads and provides access to presets, fields, rulesets, and variables |
+| `SchemaSystem.ts` | Loads and provides access to presets, fields, variables, and the text of the formulas |
 | `SettingsSystem.ts` | Durable user preferences, stored as a tree of string settings |
 | `SpatialSystem.ts` | Data-agnostic spatial caches (RBush) for fast geographic queries |
 | `StorageSystem.ts` | Small synchronous storage (localStorage wrapper) |

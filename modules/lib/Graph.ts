@@ -1,6 +1,7 @@
 import { compareEntities, completeFrom } from './Difference.ts';
 import { Geometry } from './Geometry.ts';
 import { utilIterable } from '../util/iterable.ts';
+import { utilObjectClone } from '../util/object.ts';
 import { vectorDiff, vectorEmpty, vectorForEach, vectorGet, vectorSet } from './PersistentVector.ts';
 
 import type { Context } from '../Context.ts';
@@ -26,6 +27,8 @@ interface GraphLineage {
   topologyChanged: Set<EntityID>;
   /** Counts the base changes that other Graphs may need to catch up with (`syncWithBase`) */
   changeCount: number;
+  /** Counts the rebases (see `baseGeneration`) */
+  rebaseCount: number;
   /** IDs whose base shape changed near something a Graph has written, with the last `changeCount` that did */
   baseChanged: Map<EntityID, number>;
   /** The `changeCount` of the last schema change that changed what counts as an area */
@@ -195,6 +198,7 @@ export class Graph {
         baseGraph: this,
         topologyChanged: new Set<EntityID>(),
         changeCount: 0,
+        rebaseCount: 0,
         baseChanged: new Map<EntityID, number>(),
         areaCheckCount: 0,
         slots: new Map<EntityID, number>(),
@@ -223,7 +227,7 @@ export class Graph {
 
     } else {
       const props = propsOrEntities;
-      Object.assign(this.props, structuredClone(props));  // override with passed in props
+      Object.assign(this.props, utilObjectClone(props));  // override with passed in props
     }
 
     if (!this.props.id) {  // no ID provided - generate one
@@ -277,6 +281,17 @@ export class Graph {
    */
   public get key(): string {
     return `${this.id}v${this.v}`;
+  }
+
+  /**
+   * A number that goes up each time data is merged into the base (a rebase): the base has more
+   * entities after it, or newer ones. A rebase doesn't change a Graph's `v`, so whoever keeps an
+   * answer about a Graph that the base's entities can change compares this too.
+   * @return  The count of rebases
+   * @readonly
+   */
+  public get baseGeneration(): number {
+    return this._lineage.rebaseCount;
   }
 
   /**
@@ -789,6 +804,7 @@ export class Graph {
     const replaced: OsmEntity[] = [];   // older copies a forced rebase replaced
     const arrivedWays: OsmWay[] = [];
 
+    this._lineage.rebaseCount++;
     const arr = [...utilIterable(entities)].sort(this._nodesFirst);
     for (const entity of arr) {
       if (!entity.visible || (!force && base.entities.has(entity.id))) continue;

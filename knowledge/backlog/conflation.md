@@ -15,15 +15,14 @@ Rapid datasets, the Dataset Settings screen, matching against OSM, and joining w
   The info cards are an early version of that. The Match step's preview covers part of it until then.
 
 ## Stable IDs for external data: follow-ups
-Done (Oct 22): `${datasetID}:${isID value ?? content hash}:${partIndex}` for features, `${dataID}@${start}-${end}`
+Done (Oct 22): `${datasetID}:${ID field's value ?? content hash}:${partIndex}` for features, `${dataID}@${start}-${end}`
 for pieces of lines, and acted ranges. See "Feature IDs" in `design/rapid-system.md`. Still to do:
 - ✅ **The ID field doesn't change** (Dec 4): it's the dataset's own `idField`, picked when it's added
   (a field whose values are all there and unique in the first 1,000 features), then read-only, so
   earlier accepts can't be orphaned under new IDs. "Decided: the ID field doesn't change" in
   `design/rapid-system.md`.
 - **Restore the selection after a restart**, now that the IDs are stable.
-- The `isID` row (now the `idField`'s row, ticked for it) should normally use `ignore`, not `copy`, so the source ID
-  isn't copied into OSM tags on accept. The settings UI could warn about `copy` + `isID`.
+- The source ID shouldn't normally be copied into OSM tags on accept. The settings UI could warn about a mapping that copies the `idField`.
 - Service datasets (Esri, Overture, MapWithAI) bring their own IDs; check that they're stable too.
 
 ## Custom datasets backed by a service
@@ -93,7 +92,6 @@ Over the work of PR #21 and PR #24. The rest was done. Left:
 - **Two stretches of a long line could get the same ID.** `cleanPieceID` always rounds to 4 decimals, which is 1 m on a line of 10 km,
   and cuts can be 0.5 m apart. Conflation's `pieceID` uses more decimals for a line over 1 km. Not seen in real data. The fix
   changes the IDs on such lines, so what was accepted or ignored there is forgotten.
-- **A formula that gives `null`** is a plain "no" in the Clean and Match editors, and "has to give true or false" in the filter editor. Pick one.
 - **Lines and areas can be accepted from a vector tile dataset without an ID field.** They're named by a counter (`geojson-12`),
   so after a reload the accept and ignore records name other features. The Rapid inspector offers accept for any dataset with
   a data mapping: it could also ask `isStableDataID()`. From reading the code, not tried.

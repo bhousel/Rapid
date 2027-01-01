@@ -112,8 +112,8 @@
         "conflation": {
           "rules": [
             // TIGER's roads can be far from where they are: 20 m finds more of them than the 10 m for other roads
-            {"source": {"geometry": "line"}, "candidate": {"geometry": "line"}, "sameDist": 20, "sameAngle": 30, "formula": "(tags.highway in lists.major_highway_values || tags.highway in lists.minor_highway_values) && (candidate.highway in lists.major_highway_values || candidate.highway in lists.minor_highway_values)"},
-            {"source": {"geometry": "line"}, "candidate": {"geometry": "line"}, "sameDist": 10, "sameAngle": 30, "formula": "tags.highway in lists.path_highway_values && candidate.highway in lists.path_highway_values"}
+            {"source": {"geometry": "line"}, "candidate": {"geometry": "line"}, "sameDist": 20, "sameAngle": 30, "formula": "(tags.highway in vars.major_highway_values || tags.highway in vars.minor_highway_values) && (candidate.highway in vars.major_highway_values || candidate.highway in vars.minor_highway_values)"},
+            {"source": {"geometry": "line"}, "candidate": {"geometry": "line"}, "sameDist": 10, "sameAngle": 30, "formula": "tags.highway in vars.path_highway_values && candidate.highway in vars.path_highway_values"}
           ]
         }
       }

@@ -1,18 +1,19 @@
 import { beforeAll, describe, it } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 describe('OsmWay', () => {
   const context = new Rapid.MockContext();
+  context.systems.formulas = new Rapid.FormulaSystem(context);
   context.systems.schema = new Rapid.SchemaSystem(context);
 
   beforeAll(async () => {
     const schema = context.systems.schema;
     schema.requestedAssetIDs = '';
     await schema.initAsync();
-    schema.merge(osmRulesets);
+    schema.merge(rapidConfig);
     // Set areaKeys on the mock scope for isArea() tests
     schema.getScope('osm').areaKeys = { building: {} };
   });
@@ -454,6 +455,11 @@ describe('OsmWay', () => {
       assert.strictEqual(w.impliedLineWidthMeters(), 8);
     });
 
+    it('returns the width of one lane for a highway that changes direction', () => {
+      const w = new Rapid.OsmWay(context, { tags: { highway: 'primary', oneway: 'reversible' } });
+      assert.strictEqual(w.impliedLineWidthMeters(), 4);
+    });
+
     it('returns a value for highways with lane tag', () => {
       const w = new Rapid.OsmWay(context, { tags: { highway: 'primary', lanes: '3' } });
       assert.strictEqual(w.impliedLineWidthMeters(), 12);
@@ -461,28 +467,31 @@ describe('OsmWay', () => {
   });
 
 
-  describe('isOneWayBackward', () => {
-    it('returns true when the way has a tag in the oneway_backward list', () => {
-      let way = new Rapid.OsmWay(context, { tags: { highway: 'residential', oneway: '-1' } });
-      assert.isTrue(way.isOneWayBackward(), 'oneway=-1');
-      way = new Rapid.OsmWay(context, { tags: { conveying: 'backward' } });
-      assert.isTrue(way.isOneWayBackward(), 'conveying=backward');
-      way = new Rapid.OsmWay(context, { tags: { flow_direction: 'backward' } });
-      assert.isTrue(way.isOneWayBackward(), 'flow_direction=backward');
-    });
+  describe('onewayDirection', () => {
+    const CASES = [
+      ['forward', { oneway: 'yes' }],
+      ['forward', { highway: 'motorway' }],
+      ['forward', { junction: 'roundabout' }],
+      ['forward', { waterway: 'canal' }],
+      ['backward', { highway: 'residential', oneway: '-1' }],
+      ['backward', { highway: 'motorway', oneway: '-1' }],
+      ['backward', { conveying: 'backward' }],
+      ['backward', { waterway: 'canal', flow_direction: 'backward' }],
+      ['both', { highway: 'motorway', oneway: 'reversible' }],
+      ['both', { oneway: 'alternating' }],
+      ['both', { conveying: 'reversible' }],
+      ['both', { waterway: 'canal', flow_direction: 'both' }],
+      [null, {}],
+      [null, { highway: 'residential' }],
+      [null, { junction: 'roundabout', oneway: 'no' }]
+    ];
 
-    it('returns false for a oneway that runs forward, either way, or not at all', () => {
-      let way = new Rapid.OsmWay(context, { tags: { oneway: 'yes' } });
-      assert.isFalse(way.isOneWayBackward(), 'oneway=yes');
-      way = new Rapid.OsmWay(context, { tags: { highway: 'motorway' } });
-      assert.isFalse(way.isOneWayBackward(), 'highway=motorway');
-      way = new Rapid.OsmWay(context, { tags: { oneway: 'reversible' } });
-      assert.isFalse(way.isOneWayBackward(), 'oneway=reversible');
-      way = new Rapid.OsmWay(context, { tags: { highway: 'residential' } });
-      assert.isFalse(way.isOneWayBackward(), 'highway=residential');
-      way = new Rapid.OsmWay(context);
-      assert.isFalse(way.isOneWayBackward(), 'no tags');
-    });
+    for (const [expected, tags] of CASES) {
+      it(`returns ${expected} for ${JSON.stringify(tags)}`, () => {
+        const way = new Rapid.OsmWay(context, { tags: tags });
+        assert.strictEqual(way.onewayDirection(), expected);
+      });
+    }
   });
 
 
@@ -527,15 +536,15 @@ describe('OsmWay', () => {
       assert.isTrue(way.isOneWay(), 'flow_direction=backward');
     });
 
-    it('returns true when the way has a tag in the oneway_bidirectional list', () => {
+    it('returns false when the way has a tag in the oneway_bidirectional list', () => {
       let way = new Rapid.OsmWay(context, { tags: { oneway: 'alternating' } });
-      assert.isTrue(way.isOneWay(), 'oneway=alternating');
+      assert.isFalse(way.isOneWay(), 'oneway=alternating');
       way = new Rapid.OsmWay(context, { tags: { oneway: 'reversible' } });
-      assert.isTrue(way.isOneWay(), 'oneway=reversible');
+      assert.isFalse(way.isOneWay(), 'oneway=reversible');
       way = new Rapid.OsmWay(context, { tags: { conveying: 'reversible' } });
-      assert.isTrue(way.isOneWay(), 'conveying=reversible');
+      assert.isFalse(way.isOneWay(), 'conveying=reversible');
       way = new Rapid.OsmWay(context, { tags: { flow_direction: 'both' } });
-      assert.isTrue(way.isOneWay(), 'flow_direction=both');
+      assert.isFalse(way.isOneWay(), 'flow_direction=both');
     });
 
     it('returns false when the way has a oneway excluded tag', () => {

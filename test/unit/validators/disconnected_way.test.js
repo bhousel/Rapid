@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, it } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 describe('validateDisconnectedWay', () => {
@@ -16,6 +16,7 @@ describe('validateDisconnectedWay', () => {
   context.systems = {
     // editor:   new MockEditSystem(context),
     l10n:     new Rapid.LocalizationSystem(context),
+    formulas: new Rapid.FormulaSystem(context),
     schema:   new Rapid.SchemaSystem(context),
     spatial:  new Rapid.SpatialSystem(context)
   };
@@ -25,7 +26,7 @@ describe('validateDisconnectedWay', () => {
     const schema = context.systems.schema;
     schema.requestedAssetIDs = '';
     await context.initAsync()
-      .then(() => schema.merge(osmRulesets))
+      .then(() => schema.merge(rapidConfig))
       .then(() => context.startAsync());
 
     validator = Rapid.validateDisconnectedWay(context);
@@ -173,6 +174,39 @@ describe('validateDisconnectedWay', () => {
     });
     const issues = validate();
     assert.deepEqual(issues, []);
+  });
+
+  //
+  //  n1--n2--n3--n4--n5      w1: [n1, n2], w2: [n2, n3], w3: [n3, n4], w4: [n4, n5]
+  //
+  function createChain(n1tags = {}) {
+    const nodes = [1, 2, 3, 4, 5].map(i => new Rapid.OsmNode(context, { id: `n${i}`, loc: [i, 0], tags: (i === 1) ? n1tags : {} }));
+    const ways = [1, 2, 3, 4].map(i => new Rapid.OsmWay(context, { id: `w${i}`, nodes: [`n${i}`, `n${i + 1}`], tags: { highway: 'unclassified' } }));
+    graph = new Rapid.Graph(context, [...nodes, ...ways]);
+  }
+
+  it('ignores every way of a network that one way links to an entrance', () => {
+    createChain({ entrance: 'yes' });
+    assert.deepEqual(validate(), []);
+    assert.deepEqual(validator(graph.entity('w4'), graph).issues, [], 'asked again, from the far end');
+  });
+
+  it('flags the network again once the entrance is gone from the same graph', () => {
+    createChain({ entrance: 'yes' });
+    assert.deepEqual(validate(), []);
+
+    // A newer copy of the node, without the tag, merged into the base
+    graph.rebase([new Rapid.OsmNode(context, { id: 'n1', loc: [1, 0], tags: {} })], [graph], true);
+    const issues = validator(graph.entity('w4'), graph).issues;
+    assert.lengthOf(issues, 1);
+    assert.sameMembers(issues[0].entityIds, ['w1', 'w2', 'w3', 'w4']);
+  });
+
+  it('flags a network after one that had an entrance, in another graph', () => {
+    createChain({ entrance: 'yes' });
+    assert.deepEqual(validate(), []);
+    createChain();
+    assert.lengthOf(validator(graph.entity('w2'), graph).issues, 1);
   });
 
   it('ignores highway connected to parking entrance vertex', () => {

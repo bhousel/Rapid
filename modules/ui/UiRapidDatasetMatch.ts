@@ -1,5 +1,5 @@
 import { matchRulesFor } from '../core/ConflationSystem.ts';
-import { Expression, NO_LISTS, NO_TABLES } from '../lib/Expression.ts';
+import { Expression } from '../lib/Expression.ts';
 import { MatchFormula } from '../lib/MatchFormula.ts';
 import { select } from 'd3-selection';
 import { UiMatchFormulaEditor } from './formula/UiMatchFormulaEditor.ts';
@@ -14,7 +14,6 @@ import type { ConflationGeometry, ConflationResult, ConflationRule } from '../co
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
 import type { DatasetStepStatus } from './UiRapidDatasetStep.ts';
-import type { ExpressionEnvironment } from '../lib/Expression.ts';
 import type { FormulaName, FormulaTagRow } from './formula/formula_names.ts';
 import type { GeoJSONData } from '../data/GeoJSONData.ts';
 import type { MatchSourceTest } from '../lib/MatchFormula.ts';
@@ -196,6 +195,9 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
    * @return a MatchInfo result set
    */
   public check(): MatchInfo {
+    const context = this.context;
+    const formulas = context.systems.formulas!;
+
     const result: MatchInfo = { isOk: true, conflated: this._conflated, rules: [] };
 
     const isNumber = (s: string, max: number): boolean => {
@@ -203,7 +205,7 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
       return s.trim() !== '' && Number.isFinite(n) && n >= 0 && n <= max;
     };
 
-    const environment = this._environment();
+    const environment = formulas.environment('match');
     for (const row of this.RulesTable.rows) {
       row.invalid = new Set<string>();
       const checked = UiRapidRulesTable.checkRow(row, environment);
@@ -442,11 +444,14 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
    * @return How many of the features there are, or `null` if it can't be counted (the rule isn't valid)
    */
   protected _appliesTo(row: MatchRow): number | null {
+    const context = this.context;
+    const formulas = context.systems.formulas!;
+
     const { features, applies } = this._samples();
     const key = `${row.source.trim()} ${row.formula}`;
     let count = applies.get(key);
     if (count === undefined) {
-      const formula = new MatchFormula(row.formula, this._environment());
+      const formula = new MatchFormula(row.formula, formulas.environment('match'));
       if (formula.error || row.invalid?.has('source')) return null;
       count = features.reduce((n, datum) => {
         if (this._geometryOf(datum) !== row.source.trim()) return n;
@@ -486,7 +491,10 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
    * @return The keys
    */
   protected _tagsRead(rows: MatchRow[]): string[] {
-    const environment = this._environment();
+    const context = this.context;
+    const formulas = context.systems.formulas!;
+
+    const environment = formulas.environment('match');
     const keys = new Set<string>();
     for (const row of rows) {
       const formula = row.formula.trim();
@@ -715,10 +723,11 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
    */
   protected _previewRules(sample: GeoJSONData): PreviewRule[] {
     const context = this.context;
+    const formulas = context.systems.formulas!;
     const l10n = context.systems.l10n!;
 
     const prefix = 'rapid_dataset_settings.match.preview';  // prefix for text strings
-    const environment = this._environment();
+    const environment = formulas.environment('match');
     const geometry = this._geometryOf(sample);
 
     return this.RulesTable.rows.map((row, order) => {
@@ -791,39 +800,20 @@ export class UiRapidDatasetMatch extends UiRapidDatasetStep {
 
 
   /**
-   * Returns the environment that rules' formulas are parsed in: the conflation system's, which
-   * knows the schema's lists and `sameKind()` (see `ConflationSystem.environment`).
-   * @return The environment, or one with the schema's lists, the lookup tables and a `sameKind()` that's always true if there's no conflation system (in tests)
-   */
-  protected _environment(): ExpressionEnvironment {
-    const context = this.context;
-    const conflation = context.systems.conflation;   // optional
-    const rapid = context.systems.rapid;             // (not in every test)
-    const schema = context.systems.schema;           // optional
-
-    return conflation?.environment ?? Expression.environment({
-      maps: ['source', 'tags', 'candidate'],
-      lists: schema?.lists ?? NO_LISTS,
-      tables: () => rapid?.tableRows ?? NO_TABLES,
-      sameKind: () => true
-    });
-  }
-
-
-  /**
    * Opens the editor of a rule's formula, on top of the screen. OK puts the formula in the row.
    * @param uuid - The row's uuid
    */
   protected _openRule(uuid: string): void {
     const context = this.context;
     const conflation = context.systems.conflation;   // optional
+    const formulas = context.systems.formulas!;
     const l10n = context.systems.l10n!;
 
     const rows = this.RulesTable.rows;
     const row = rows.find(row => row.uuid === uuid);
     if (!row) return;
 
-    const environment = this._environment();
+    const environment = formulas.environment('match');
     const source = (row.source.trim() || 'line') as ConflationGeometry;
     const candidate = (row.candidate.trim() || 'line') as ConflationGeometry;
     const samples = this._samples().features;

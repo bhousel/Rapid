@@ -189,7 +189,7 @@ Step 9 of section 15. Choices someone might undo:
   and use the four dash bytes for the kind, the spacing, and the side of the line.
 - **A marker follows the line around a corner,** where a sprite stuck straight out past it.
   And there's no limit of 100 markers on a segment anymore (it was there for the sprites).
-- **Arrows point back along a way tagged `oneway=-1`** (`OsmWay.isOneWayBackward()`,
+- **Arrows point back along a way tagged `oneway=-1`** (`OsmWay.onewayDirection()`,
   `lineMarker.scale: [-1, 1]`). They pointed along the way it was drawn, whatever the tag:
   wrong for those ways. (The midpoints turned around for them too, which was wrong the other
   way: see the next entry.)
@@ -317,6 +317,7 @@ on color alone, with frames at regular intervals). Choices someone might undo:
 - **`weight` replaces auto-computed `specificity`** — The old specificity scoring (geometry +50, each tag matcher +10) couldn't express "building always overrides amenity" because both had 1 tag condition = same score. Adding more tag matchers to artificially increase specificity was fragile. `weight` gives the data author explicit control over cascade order, consistent with how presets use `matchScore`.
 - **Default weight is 1** — Existing selectors with no `weight` all get weight=1, meaning equal-weight selectors preserve insertion order (stable sort). This keeps current behavior for the vast majority of selectors that don't need explicit ordering.
 - **Sort ascending, iterate forward** — `findAll()` returns selectors sorted by weight ascending. `styleMatch()` iterates forward with `deepMerge`, so the last (highest-weight) selector wins. This is simpler than the old pattern of sorting descending then iterating in reverse.
+- **What's there now is styled over what was there or will be** — A live selector that gives a color leaves out those that go by a lifecycle tag, whatever their weight (Bryan, Dec 29). Picking one selector to decide on the dashes (the heaviest, the first, the last) got the dashes right but not the style: a cycleway where a railway was razed still looked like a railway. See "Lifecycle tags" in `design/style-system.md`.
 
 ## Style Resolution
 

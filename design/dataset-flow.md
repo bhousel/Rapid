@@ -368,8 +368,8 @@ interface ConflationSettings {
 }
 ```
 
-- **Ends join their own network**, from the highway classes in `osm_rulesets.json5`: a path-like
-  line joins path-like lines (`highway` in `var(path_highway_values)`), and a road joins roads (the
+- **Ends join their own network**, from the highway classes in `rapid_config.json5`: a path-like
+  line joins path-like lines (`highway` in `vars.path_highway_values`), and a road joins roads (the
   major and minor values), within 3 m. A source that's neither (a stream, a power line, a line with
   no mapping yet) joins nothing. The almost junction validator's fix makes these when the line is
   accepted (since Dec 2; `ConflationSystem` found them before).

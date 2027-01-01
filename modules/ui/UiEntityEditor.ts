@@ -40,7 +40,6 @@ export class UiEntityEditor extends EventEmitter {
   // D3 Selections
   public $parent: D3Selection | null;
 
-  protected _crossingKeys: Set<string | number>;
   // sections have heterogeneous APIs (entityIDs/presets/tags/state), so keep loose
   protected _sections: any[];
   protected _state: string;          // can be 'hide', 'hover', or 'select'
@@ -59,9 +58,6 @@ export class UiEntityEditor extends EventEmitter {
     this.context = context;
 
     const editor = context.systems.editor!;
-    const schema = context.systems.schema;
-    // Crossings.. :-(  If touching any of these, call the sync action.  Rapid#1260
-    this._crossingKeys = schema?.getScope('osm')?.variables.get('crossing_sync_keys')?.asSet() ?? new Set();
 
     // D3 Selections
     this.$parent = null;
@@ -316,7 +312,10 @@ export class UiEntityEditor extends EventEmitter {
   protected _changeTags(entityIDs: EntityID[], changed: Record<string, string | undefined>, onInput?: boolean, wasRawTagEditor = false): void {
     const context = this.context;
     const editor = context.systems.editor!;
-    const crossingKeys = this._crossingKeys;
+    const formulas = context.systems.formulas;   // optional
+
+    // Crossings.. :-(  If touching any of these, call the sync action.  Rapid#1260
+    const crossingKeys = formulas?.variables.get('crossing_sync_keys')?.asSet();
 
     // same selection as before?
     const isSameSelection = utilArrayIdentical(this._entityIDs, _wasSelectedIDs);
@@ -334,7 +333,7 @@ export class UiEntityEditor extends EventEmitter {
 
       for (const [k, v] of Object.entries(changed) as [string, string | undefined][]) {
         if (!k) continue;
-        if (crossingKeys.has(k)) {
+        if (crossingKeys?.has(k)) {
           involvesCrossing = true;
         }
 
@@ -379,7 +378,10 @@ export class UiEntityEditor extends EventEmitter {
   protected _revertTags(keys: string[]): void {
     const context = this.context;
     const editor = context.systems.editor!;
-    const crossingKeys = this._crossingKeys;
+    const formulas = context.systems.formulas;   // optional
+
+    // Crossings.. :-(  If touching any of these, call the sync action.  Rapid#1260
+    const crossingKeys = formulas?.variables.get('crossing_sync_keys')?.asSet();
 
     // same selection as before?
     const isSameSelection = utilArrayIdentical(this._entityIDs, _wasSelectedIDs);
@@ -403,7 +405,7 @@ export class UiEntityEditor extends EventEmitter {
       for (const [k, v] of Object.entries(changed) as [string, string | undefined][]) {
         if (!k) continue;
 
-        if (crossingKeys.has(k)) {
+        if (crossingKeys?.has(k)) {
           involvesCrossing = true;
         }
 

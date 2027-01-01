@@ -295,15 +295,15 @@ const ROADS = {
         label: 'E2E roads',
         color: '#00ffff',
         sourceUrl: '/test/e2e/data/roads.geojson',   // made absolute in the page
+        idField: 'id',
         conflated: true,
         conflation: {
           rules: [{ source: { geometry: 'line' }, candidate: { geometry: 'line' }, formula: 'same(tags.highway, candidate.highway) && sameKind(tags, candidate)', sameDist: 3, sameAngle: 30 }]
         },
         dictionary: {
           transforms: [
-            { order: 0, function: 'ignore', source: 'id', isID: true },
-            { order: 1, function: 'copy', source: 'highway', target: 'highway' },
-            { order: 2, function: 'copy', source: 'name', target: 'name' }
+            { order: 1, formula: '{"highway": source.highway}' },
+            { order: 2, formula: '{"name": source.name}' }
           ]
         }
       }

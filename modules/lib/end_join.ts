@@ -1,11 +1,11 @@
 import { geomLineDistances, geomPathLength, geomPositionAlong } from '../geo/geom.ts';
 import { vecAngle, vecDot, vecEqual, vecLength, vecProject, vecSubtract } from '../geo/vector.ts';
 
+import type { FormulaSystem } from '../core/FormulaSystem.ts';
 import type { Graph } from './Graph.ts';
 import type { OsmNode } from '../data/OsmNode.ts';
 import type { OsmWay } from '../data/OsmWay.ts';
-import type { Ruleset } from './Ruleset.ts';
-import type { Segment } from '../data/types.ts';
+import type { OsmTags, Segment } from '../data/types.ts';
 import type { Vec2 } from '../geo/types.ts';
 
 //
@@ -95,16 +95,17 @@ export interface EndJoinQuery {
 
 /**
  * Returns the kind of line that a line with these tags is, for what its end may join: a way that's
- * walked on, or a road, by the highway classes in `osm_rulesets.json5` (`path_highway`, and
- * `connected_highway` for the rest).
+ * walked on, or a road, by the highway classes in `rapid_config.json5` (`path_highway` and
+ * `road_highway`).
  * @param tags - The line's tags (a dataset's, after the data mapping, or a way's)
- * @param rulesets - The `osm` scope's rulesets
- * @return The kind, or `undefined` for a line that's neither (a stream, a raceway), or with no rulesets to read
+ * @param formulas - The `FormulaSystem`, which has those formulas
+ * @return The kind, or `undefined` for a line that's neither (a stream, a raceway), or with no formulas to ask
  */
-export function endJoinKind(tags: Record<string, unknown>, rulesets?: Map<RulesetID, Ruleset>): EndJoinKind | undefined {
-  const highway = { highway: tags.highway };
-  if (!rulesets?.get('connected_highway')?.match(highway)) return undefined;
-  return rulesets.get('path_highway')?.match(highway) ? 'path' : 'road';
+export function endJoinKind(tags: Record<string, unknown>, formulas?: FormulaSystem): EndJoinKind | undefined {
+  const osmTags = tags as OsmTags;
+  if (formulas?.get('path_highway')?.matches(osmTags)) return 'path';
+  if (formulas?.get('road_highway')?.matches(osmTags)) return 'road';
+  return undefined;
 }
 
 
@@ -114,13 +115,13 @@ export function endJoinKind(tags: Record<string, unknown>, rulesets?: Map<Rulese
  * levels are the same), and, with `sameKind`, of the same kind.
  * @param lineTags - The line's tags
  * @param wayTags - The way's tags
- * @param rulesets - The `osm` scope's rulesets
+ * @param formulas - The `FormulaSystem`, which has those formulas
  * @param sameKind - Whether the two must be of the same kind (the almost junction validator's option)
  * @return `true` if the end may join the way
  */
-export function mayJoinEnd(lineTags: Record<string, unknown>, wayTags: Record<string, unknown>, rulesets: Map<RulesetID, Ruleset> | undefined, sameKind: boolean): boolean {
-  const lineKind = endJoinKind(lineTags, rulesets);
-  const wayKind = endJoinKind(wayTags, rulesets);
+export function mayJoinEnd(lineTags: Record<string, unknown>, wayTags: Record<string, unknown>, formulas: FormulaSystem | undefined, sameKind: boolean): boolean {
+  const lineKind = endJoinKind(lineTags, formulas);
+  const wayKind = endJoinKind(wayTags, formulas);
   if (!lineKind || !wayKind) return false;
   if (sameKind && lineKind !== wayKind) return false;
 

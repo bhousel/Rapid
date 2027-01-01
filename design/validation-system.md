@@ -51,6 +51,21 @@ the rest back: a whole chunk took up to 130 ms on a Surface Pro 4 while new data
   would keep that empty result (Dec 2026). A merge that isn't part of a tile (an entity loaded on
   its own) is validated on its `merge` event.
 
+**What keeps the pass over a tile's data short** (Dec 29 2026: it's most of the script time while a place loads, and every entity goes through every validator):
+- **A validator rules an entity out before it works anything out.** `close_nodes` measures the distance between two nodes before it finds which
+  threshold applies to their ways (nearly every pair is further apart than any of them). `outdated_tags` copies the graph only when there's a tag to upgrade.
+  `disconnected_way` makes nothing for an entity that isn't routable.
+- **`disconnected_way` remembers which ways reach the wider network.** Every way of a road network reaches the same places, so once a search from one way finds
+  a link (an entrance, or data that isn't merged yet), each way it went through has one too, and a search from the next way stops when it meets one of them.
+  It's the first validator that keeps something between calls. It forgets when what the answer depends on changes: the graph (`graph.v`), the data merged into its
+  base (`graph.baseGeneration`), the tiles that are merged (`editor.mergedTileCount`), or the `entrance` formula.
+- **`editor.isDataMergedAt()` remembers the tile it found last,** and answers from it without a search or an array: the validators ask it for each node, mostly about the same tile.
+- **`withAllRelatedEntities` doesn't look a node up in its ways.** A way that's among the given entities adds the nodes next to its own connections and
+  given nodes as it's gone through, by position. Only a way that isn't given is searched for the node (`adjacentNodeIDs`), which costs the way's length.
+- **`ValidationSystem._validateEntity` makes nothing for a validator that found nothing,** which is nearly all of them, for nearly every entity.
+- Not done: each validator's inner functions (`function wayTypeFor…` inside `checkCloseNodes`) are made again on every call, a few hundred bytes for each
+  entity and validator. Moving them out is a change to all 22, and belongs with the contract below.
+
 Validators also run outside `ValidationSystem`:
 - **Accepting a line of a Rapid dataset** (`actions/rapid_accept_feature.ts`) runs two
   validators inside the accept action, and applies their autofixes, whether or not the dataset is
@@ -298,7 +313,7 @@ shape as the `FooProps` of a data class).
 
 Looked at, and left without options: `short_road` has thresholds but isn't registered; `curb_nodes`
 places a curb a third of the way along a segment (geometry, not a setting); the rest go by tags and
-the schema's lists, with nothing to tune. `disconnected_way`, `impossible_oneway` and `missing_tag`
+the schema's formulas and variables, with nothing to tune. `disconnected_way`, `impossible_oneway` and `missing_tag`
 reach for the map and the UI in their fixes, which is for the three-part split below, not an option.
 
 **Found while testing: the old `almost_junction` reached half as far as it said, straight ahead.**
@@ -326,7 +341,7 @@ Three things want the same change, so it's worth settling once:
 What they point to: a validator in three parts.
 - *detect* `(entity, graph, env)` returns plain findings: type, subtype, entity IDs, a location, a
   hash, and whatever the fix needs. `env` is the little that detection reads: spatial searches for
-  the graph, whether data is loaded at a place, the schema's lists. No `l10n`, no DOM, no editor.
+  the graph, whether data is loaded at a place, the schema's formulas and variables. No `l10n`, no DOM, no editor.
 - *present* (main thread) makes the message, the reference and the fix buttons from a finding.
 - *fix* `(finding, graph)` returns an action, and changes nothing when the graph no longer fits
   (item 3 above). `almost_junction` is nearly this shape already (`ConnectionInfo` and

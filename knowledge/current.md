@@ -1,13 +1,13 @@
 # Current Work
 
-## Sharpening what December built (branch `dec2026sharpen`, not merged)
-Simplifies the code of PRs #21 and #24. When it's merged, move this to `completed.md`.
-- **Formulas:** each kind has an environment that says what it can read. The editors are in `modules/ui/formula/`, and
-  exclude rules have one of their own. A Transform row's `value` is now `formula` (rows saved with `value` aren't read).
-- **Datasets:** a small one shows at any zoom, and Overture's register like any other service's.
-- **Docs:** `design/transform.md`, `filter-system.md` and `vector-tiles.md` say how things work now, each with a log
-  beside it. The words to use are in "Words" in `transform.md`.
-- **Left for later:** "Dataset data: simpler" in `backlog/conflation.md`.
+## Formulas in more places (branch `cel_expansion`)
+Design: [`design/formula-system.md`](../design/formula-system.md), all four steps built Dec 29: a `FormulaSystem` that owns what
+formulas can read, `vars` instead of `lists`, `formulas` instead of `rulesets` and `filters`, in `rapid_config.json5` (it was `osm_rulesets.json5`), and
+a `formula` in each style selector instead of `match`. `PropMatcher` and `Ruleset` are gone, and files in the old formats aren't read.
+Since then on the branch: `OsmWay.onewayDirection()`, shared formulas (`road_highway`, `crossing_way`, `building`, `entrance`), variables read through `FormulaSystem`, and prerequisite
+fields. Measured Dec 29 on the M4 and the Surface: loads and frames cost what they did with rulesets ("What it costs" in the design doc). Then the
+profiles' other findings were fixed: a place loads in less than half the script time (`completed.md`).
+Next: a PR to `main`.
 
 ## Panoramax
 Merged (PR #20, `design/panoramax.md`). To adjust once the ticket in Azure DevOps can be read.

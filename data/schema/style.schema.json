@@ -2,7 +2,7 @@
   "$id": "style.schema.json",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Style",
-  "description": "A style definition for rendering map features. Can contain any combination of fill, line, point, viewfield, and label properties.",
+  "description": "A style definition for rendering map features. Can contain any combination of fill, line, point, viewfield, and label properties. Any property can be a var() reference.",
   "type": "object",
   "properties": {
     "base":        { "$ref": "#/definitions/baseStyle" },
@@ -19,21 +19,59 @@
   "additionalProperties": false,
 
   "definitions": {
+    "varRef": {
+      "description": "A reference to a variable, e.g. 'var(road_casing_color)'. It can be the whole value of any property, but not an item of an array.",
+      "type": "string",
+      "pattern": "^var\\(.+\\)$"
+    },
+    "color": {
+      "description": "A color as an integer (e.g. 0xcf2081 in JSON5, 13565057 in JSON), or a var() reference.",
+      "anyOf": [
+        { "type": "integer", "minimum": 0, "maximum": 16777215 },
+        { "$ref": "#/definitions/varRef" }
+      ]
+    },
+    "opacity": {
+      "description": "An opacity (0 = transparent, 1 = opaque), or a var() reference.",
+      "anyOf": [
+        { "type": "number", "minimum": 0, "maximum": 1 },
+        { "$ref": "#/definitions/varRef" }
+      ]
+    },
+    "pixels": {
+      "description": "A size in pixels, or a var() reference.",
+      "anyOf": [
+        { "type": "number", "minimum": 0 },
+        { "$ref": "#/definitions/varRef" }
+      ]
+    },
+    "anchor": {
+      "description": "A position [x, y], or a var() reference.",
+      "anyOf": [
+        { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+        { "$ref": "#/definitions/varRef" }
+      ]
+    },
+    "scale": {
+      "description": "A uniform number, a per-axis [x, y], or a var() reference.",
+      "anyOf": [
+        { "type": "number" },
+        { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+        { "$ref": "#/definitions/varRef" }
+      ]
+    },
+
     "baseStyle": {
       "description": "Base properties (fallback color/opacity for other groups).",
       "type": "object",
       "properties": {
         "color": {
           "description": "Base color as an integer (e.g. 0xcf2081 in JSON5, 13565057 in JSON).",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 16777215
+          "$ref": "#/definitions/color"
         },
         "opacity": {
           "description": "Base opacity (0 = transparent, 1 = opaque).",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
+          "$ref": "#/definitions/opacity"
         }
       },
       "additionalProperties": false
@@ -44,20 +82,15 @@
       "properties": {
         "color": {
           "description": "Fill color as an integer.",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 16777215
+          "$ref": "#/definitions/color"
         },
         "opacity": {
           "description": "Fill opacity (0 = transparent, 1 = opaque).",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
+          "$ref": "#/definitions/opacity"
         },
         "width": {
           "description": "Width of the fill outline in pixels.",
-          "type": "number",
-          "minimum": 0
+          "$ref": "#/definitions/pixels"
         },
         "pattern": {
           "description": "Fill pattern name (see dist/img/pattern/* for available patterns).",
@@ -65,8 +98,10 @@
         },
         "type": {
           "description": "Fill type.",
-          "type": "string",
-          "enum": ["full", "partial"]
+          "anyOf": [
+            { "enum": ["full", "partial"] },
+            { "$ref": "#/definitions/varRef" }
+          ]
         }
       },
       "additionalProperties": false
@@ -77,36 +112,36 @@
       "properties": {
         "color": {
           "description": "Line color as an integer.",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 16777215
+          "$ref": "#/definitions/color"
         },
         "opacity": {
           "description": "Line opacity (0 = transparent, 1 = opaque).",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
+          "$ref": "#/definitions/opacity"
         },
         "width": {
           "description": "Line width in pixels.",
-          "type": "number",
-          "minimum": 0
+          "$ref": "#/definitions/pixels"
         },
         "cap": {
           "description": "Line cap style.",
-          "type": "string",
-          "enum": ["butt", "round", "square"]
+          "anyOf": [
+            { "enum": ["butt", "round", "square"] },
+            { "$ref": "#/definitions/varRef" }
+          ]
         },
         "join": {
           "description": "Line join style.",
-          "type": "string",
-          "enum": ["bevel", "miter", "round"]
+          "anyOf": [
+            { "enum": ["bevel", "miter", "round"] },
+            { "$ref": "#/definitions/varRef" }
+          ]
         },
         "dash": {
           "description": "Dash pattern as array of pixel lengths (on/off alternating).",
-          "type": "array",
-          "items": { "type": "number", "minimum": 0 },
-          "minItems": 2
+          "anyOf": [
+            { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2 },
+            { "$ref": "#/definitions/varRef" }
+          ]
         }
       },
       "additionalProperties": false
@@ -117,15 +152,11 @@
       "properties": {
         "color": {
           "description": "Display color as an integer.",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 16777215
+          "$ref": "#/definitions/color"
         },
         "opacity": {
           "description": "Opacity (0 = transparent, 1 = opaque).",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
+          "$ref": "#/definitions/opacity"
         },
         "image": {
           "description": "Image identifier - a symbol name from the spritesheet.",
@@ -133,27 +164,15 @@
         },
         "size": {
           "description": "Size in pixels.",
-          "type": "number",
-          "minimum": 0
+          "$ref": "#/definitions/pixels"
         },
         "anchor": {
           "description": "Anchor position [x, y] where [0.5, 0.5] = centered.",
-          "type": "array",
-          "items": { "type": "number" },
-          "minItems": 2,
-          "maxItems": 2
+          "$ref": "#/definitions/anchor"
         },
         "scale": {
           "description": "Scale multiplier: uniform number or per-axis [x, y].",
-          "oneOf": [
-            { "type": "number" },
-            {
-              "type": "array",
-              "items": { "type": "number" },
-              "minItems": 2,
-              "maxItems": 2
-            }
-          ]
+          "$ref": "#/definitions/scale"
         }
       },
       "additionalProperties": false
@@ -164,15 +183,11 @@
       "properties": {
         "color": {
           "description": "Display color as an integer.",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 16777215
+          "$ref": "#/definitions/color"
         },
         "opacity": {
           "description": "Opacity (0 = transparent, 1 = opaque).",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
+          "$ref": "#/definitions/opacity"
         },
         "image": {
           "description": "Image identifier - a symbol name from the spritesheet.",
@@ -180,32 +195,22 @@
         },
         "size": {
           "description": "Size in pixels.",
-          "type": "number",
-          "minimum": 0
+          "$ref": "#/definitions/pixels"
         },
         "anchor": {
           "description": "Anchor position [x, y] where [0.5, 0.5] = centered.",
-          "type": "array",
-          "items": { "type": "number" },
-          "minItems": 2,
-          "maxItems": 2
+          "$ref": "#/definitions/anchor"
         },
         "scale": {
           "description": "Scale multiplier: uniform number or per-axis [x, y].",
-          "oneOf": [
-            { "type": "number" },
-            {
-              "type": "array",
-              "items": { "type": "number" },
-              "minItems": 2,
-              "maxItems": 2
-            }
-          ]
+          "$ref": "#/definitions/scale"
         },
         "angles": {
           "description": "Angles (in degrees) that the viewfields should extend out from the point.",
-          "type": "array",
-          "items": { "type": "number" }
+          "anyOf": [
+            { "type": "array", "items": { "type": "number" } },
+            { "$ref": "#/definitions/varRef" }
+          ]
         }
       },
       "additionalProperties": false
@@ -216,20 +221,15 @@
       "properties": {
         "color": {
           "description": "Label color as an integer.",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 16777215
+          "$ref": "#/definitions/color"
         },
         "opacity": {
           "description": "Label opacity (0 = transparent, 1 = opaque).",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
+          "$ref": "#/definitions/opacity"
         },
         "size": {
           "description": "Label size in pixels.",
-          "type": "number",
-          "minimum": 0
+          "$ref": "#/definitions/pixels"
         }
       },
       "additionalProperties": false

@@ -5,7 +5,7 @@ import { DeleteOperation } from '../../../modules/operations/DeleteOperation.ts'
 import { ExtractOperation } from '../../../modules/operations/ExtractOperation.ts';
 import { MergeOperation } from '../../../modules/operations/MergeOperation.ts';
 import { SplitOperation } from '../../../modules/operations/SplitOperation.ts';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 // An edit's `selectionAfter` is what redo selects, so it has to be what the operation selects next,
@@ -54,8 +54,9 @@ describe('operations commit with what they select next', () => {
     const schema = new Rapid.SchemaSystem(context);
     schema.requestedAssetIDs = '';
     context.systems.schema = schema;
+    context.systems.formulas = new Rapid.FormulaSystem(context);
     await schema.initAsync();
-    schema.merge(osmRulesets);
+    schema.merge(rapidConfig);
     schema.match = () => ({ geometries: new Set(['point', 'area']) });   // a preset that can be a point
 
     editor.merge([

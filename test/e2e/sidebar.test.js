@@ -78,3 +78,44 @@ test('keeps the upload form when saving with the pointer over a feature', async 
   await expect(page.locator('.sidebar .save-section')).toBeVisible();
   expect(consoleErrors).toEqual([]);
 });
+
+
+test('keeps the tags of a crossing and its node the same when a field changes', async ({ page, consoleErrors }) => {
+  // The inspector asks taginfo what values the crossing's fields can have
+  await page.route(/^https:\/\/taginfo\.openstreetmap\.org\//, route => route.fulfill({ json: { data: [] } }));
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+  await waitForIdle(page);
+
+  // Draw a crossing over East Bennett Street, and select it
+  await page.evaluate(() => {
+    const { editor } = rapidContext.systems;
+    const { actionAddEntity, OsmNode, OsmWay } = Rapid;
+    const graph = editor.staging.graph;
+    const road = editor.intersects().find(entity => entity.type === 'way' && entity.tags.name === 'East Bennett Street');
+    const [a, b] = road.nodes.slice(0, 2).map(nodeID => graph.entity(nodeID).loc);
+    const x = (a[0] + b[0]) / 2;
+    const y = (a[1] + b[1]) / 2;
+
+    const node = (id, loc, tags = {}) => actionAddEntity(new OsmNode(rapidContext, { id: id, loc: loc, tags: tags }));
+    editor.perform(
+      node('n-1001', [x, y - 0.0001]),
+      node('n-1002', [x, y], { highway: 'crossing' }),
+      node('n-1003', [x, y + 0.0001]),
+      actionAddEntity(road.addNode('n-1002', 1)),
+      actionAddEntity(new OsmWay(rapidContext, { id: 'w-1001', nodes: ['n-1001', 'n-1002', 'n-1003'], tags: { highway: 'footway', footway: 'crossing' } }))
+    );
+    editor.commit({ annotation: 'drew a crossing', selectionAfter: ['w-1001'] });
+    rapidContext.enter('select', { selection: ['w-1001'] });
+  });
+
+  const islands = () => page.evaluate(() => {
+    const graph = rapidContext.systems.editor.staging.graph;
+    return ['w-1001', 'n-1002'].map(entityID => graph.entity(entityID).tags['crossing:island'] ?? null);
+  });
+
+  expect(await islands()).toEqual([null, null]);
+  await page.locator('.form-field-crossing_island .form-field-input-check').click();
+  await expect.poll(islands).toEqual(['yes', 'yes']);
+  expect(consoleErrors).toEqual([]);
+});

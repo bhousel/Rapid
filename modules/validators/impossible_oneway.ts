@@ -21,8 +21,8 @@ import type { ValidatorFunction, ValidatorResult } from './types.ts';
 export function validateImpossibleOneway(context: Context): ValidatorFunction {
   const type = 'impossible_oneway' as ValidatorID;
   const editor = context.systems.editor!;
+  const formulas = context.systems.formulas!;
   const l10n = context.systems.l10n!;
-  const schema = context.systems.schema;
 
 
   /**
@@ -34,23 +34,28 @@ export function validateImpossibleOneway(context: Context): ValidatorFunction {
   const validator = function checkImpossibleOneway(entity: OsmEntity, graph: Graph): ValidatorResult {
     const result: ValidatorResult = { issues: [] };
 
-    if (!schema) return result;
     if (entity.type !== 'way' || entity.geometry(graph) !== 'line') return result;
 
     const way = entity as OsmWay;
     if (way.isClosed()) return result;
     if (!typeForWay(way)) return result;
     if (!way.isOneWay()) return result;
-    if (
-      entity.tags.oneway === 'alternating' ||
-      entity.tags.oneway === 'reversible' ||
-      entity.tags.intermittent === 'yes'      // Ignore intermittent waterways - Rapid#1018
-    ) return result;
+    if (entity.tags.intermittent === 'yes') return result;      // Ignore intermittent waterways - Rapid#1018
 
     const firstIssues = issuesForNode(way, way.first()!);
     const lastIssues = issuesForNode(way, way.last()!);
     result.issues = [...firstIssues, ...lastIssues];
     return result;
+
+
+    /**
+     * Returns the node where travel along a oneway starts: its last one if it runs backward (`oneway=-1`).
+     * @param way - The oneway
+     * @returns The nodeID of its head
+     */
+    function headOf(way: OsmWay): EntityID {
+      return (way.onewayDirection() === 'backward') ? way.last()! : way.first()!;
+    }
 
 
     /**
@@ -61,15 +66,11 @@ export function validateImpossibleOneway(context: Context): ValidatorFunction {
     function typeForWay(way: OsmWay): 'highway' | 'waterway' | null {
       if (way.geometry(graph) !== 'line') return null;
 
-      const rulesets = schema!.getScope('osm').rulesets;
-
-      const routable = rulesets.get('connected_highway');
-      if (routable?.match({ highway: way.tags.highway })) {
+      if (formulas.get('connected_highway')?.matches(way.tags)) {
         return 'highway';
       }
 
-      const flowing = rulesets.get('connected_waterway');
-      if (flowing?.match({ waterway: way.tags.waterway })) {
+      if (formulas.get('connected_waterway')?.matches(way.tags)) {
         return 'waterway';
       }
 
@@ -109,8 +110,7 @@ export function validateImpossibleOneway(context: Context): ValidatorFunction {
 
       if (wayType === 'highway') {
         // entrances are considered connected
-        if (node.tags.entrance && node.tags.entrance !== 'no') return true;
-        if (node.tags.amenity === 'parking_entrance') return true;
+        if (formulas.get('entrance')?.matches(node.tags)) return true;
 
       } else if (wayType === 'waterway') {
         if (isHead) {
@@ -126,17 +126,17 @@ export function validateImpossibleOneway(context: Context): ValidatorFunction {
         if (parentWay.id === way.id) return false;
 
         if (wayType === 'highway') {
-          const routable = schema!.getScope('osm').rulesets.get('connected_highway');
+          const routable = formulas.get('connected_highway');
 
           // allow connections to highway areas
-          if (parentWay.geometry(graph) === 'area' && routable?.match({ highway: parentWay.tags.highway })) return true;
+          if (parentWay.geometry(graph) === 'area' && routable?.matches(parentWay.tags)) return true;
           // consider connections to ferry routes as connected
           if (parentWay.tags.route === 'ferry') return true;
 
           return graph.parentRelations(parentWay).some(parentRelation => {
             if (parentRelation.tags.type === 'route' && parentRelation.tags.route === 'ferry') return true;
             // allow connections to highway multipolygons
-            return parentRelation.isMultipolygon() && routable?.match({ highway: parentRelation.tags.highway });
+            return parentRelation.isMultipolygon() && routable?.matches(parentRelation.tags);
           });
         } else if (wayType === 'waterway') {
           // multiple waterways may start or end at a water body at the same node
@@ -157,7 +157,7 @@ export function validateImpossibleOneway(context: Context): ValidatorFunction {
      * @returns Array of validation issues detected at this node
      */
     function issuesForNode(way: OsmWay, nodeID: EntityID): ValidationIssue[] {
-      const isHead = (nodeID === way.first() && way.tags.oneway !== '-1');
+      const isHead = (nodeID === headOf(way));
       const isTail = !isHead;
       const wayType = typeForWay(way);
 
@@ -204,8 +204,8 @@ export function validateImpossibleOneway(context: Context): ValidatorFunction {
         // Again, skip checks on self-connected ways
         if (nodeOccursMoreThanOnce(other, nodeID)) return [];
 
-        const otherHead = (other.tags.oneway === '-1') ? other.last() : other.first();
-        const otherTail = (other.tags.oneway === '-1') ? other.first() : other.last();
+        const otherHead = headOf(other);
+        const otherTail = (otherHead === other.first()) ? other.last() : other.first();
         if ((isHead && nodeID !== otherHead) || (isTail && nodeID !== otherTail)) return [];
       }
 

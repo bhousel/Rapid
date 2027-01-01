@@ -3,6 +3,7 @@ describe('UiFilterStatus', () => {
   let $container, filters, status;
 
   context.systems = {
+    formulas: new Rapid.FormulaSystem(context),
     gfx:  { on: () => {}, immediateRedraw: () => {} },
     l10n: new Rapid.LocalizationSystem(context)
   };

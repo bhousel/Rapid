@@ -18,7 +18,7 @@ describe('SchemaSystem', () => {
   // Setup mock asset data that SchemaSystem attempts to load at init time.
   const assets = context.systems.assets;
   assets._loaded.id_tagging_schema = { assetID: 'id_tagging_schema' };
-  assets._loaded.osm_rulesets = { assetID: 'osm_rulesets' };
+  assets._loaded.rapid_config = { assetID: 'rapid_config' };
   assets._loaded.rapid_schema = { assetID: 'rapid_schema' };
   assets._loaded.custom_schema = { assetID: 'custom_schema' };
 
@@ -151,7 +151,7 @@ describe('SchemaSystem', () => {
       });
 
       it('defaultAssetIDs', () => {
-        assert.deepEqual(_schema.defaultAssetIDs, new Set(['id_tagging_schema', 'osm_rulesets', 'rapid_schema']));
+        assert.deepEqual(_schema.defaultAssetIDs, new Set(['id_tagging_schema', 'rapid_config', 'rapid_schema']));
       });
 
       it('loadedAssetIDs', () => {
@@ -523,138 +523,34 @@ describe('SchemaSystem', () => {
       });
 
 
-      describe('merge add rulesets', () => {
-        beforeAll(() => {
-          spySchemaChange.mockClear();
-          _schema.merge(sample.addRulesetData);
-        });
-
-        it('emits schemachange after merging', () => {
-          assert.lengthOf(spySchemaChange.mock.calls, 1);
-        });
-
-        it('adds assetID and assetVersion to loadedAssetIDs Map', () => {
-          const version = _schema.loadedAssetIDs.get('add-ruleset-data');
-          assert.strictEqual(version, '2026-03-01');
-        });
-
-        it('adds a paved ruleset', () => {
-          const scope = _schema.getScope('osm');
-          const paved = scope.rulesets.get('surface_paved');
-          assert.instanceOf(paved, Rapid.Ruleset);
-          assert.strictEqual(paved.id, 'surface_paved');
-        });
-
-        it('paved ruleset has correct rules count', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.lengthOf(paved.include, 2);   // 'in' rule + exact match rule
-        });
-
-        it('paved ruleset matches surface=asphalt', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.isTrue(paved.match({ surface: 'asphalt' }));
-        });
-
-        it('paved ruleset matches tracktype=grade1', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.isTrue(paved.match({ tracktype: 'grade1' }));
-        });
-
-        it('paved ruleset does not match surface=gravel', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.isFalse(paved.match({ surface: 'gravel' }));
-        });
-
-        it('oneway_forward ruleset matches highway=motorway', () => {
-          const forward = _schema.getScope('osm').rulesets.get('oneway_forward');
-          assert.isTrue(forward.match({ highway: 'motorway' }));
-        });
-
-        it('connected_highway ruleset matches highway=trunk', () => {
-          const routable = _schema.getScope('osm').rulesets.get('connected_highway');
-          assert.isTrue(routable.match({ highway: 'trunk' }));
-        });
-
-        it('connected_highway ruleset does not match highway=raceway', () => {
-          const routable = _schema.getScope('osm').rulesets.get('connected_highway');
-          assert.isFalse(routable.match({ highway: 'raceway' }));
-        });
-
-        it('sets assetID on ruleset props', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.strictEqual(paved.props.assetID, 'add-ruleset-data');
-        });
-
-        it('sets scopeID on ruleset props', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.strictEqual(paved.props.scopeID, 'osm');
-        });
-      });
-
-
-      describe('merge update rulesets', () => {
-        beforeAll(() => {
-          spySchemaChange.mockClear();
-          _schema.merge(sample.updateRulesetData);
-        });
-
-        it('replaces the paved ruleset', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.instanceOf(paved, Rapid.Ruleset);
-          assert.strictEqual(paved.props.assetID, 'update-ruleset-data');
-        });
-
-        it('updated paved ruleset matches surface=chipseal', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.isTrue(paved.match({ surface: 'chipseal' }));
-        });
-
-        it('does not affect other rulesets', () => {
-          const forward = _schema.getScope('osm').rulesets.get('oneway_forward');
-          assert.instanceOf(forward, Rapid.Ruleset);
-          assert.strictEqual(forward.props.assetID, 'add-ruleset-data');  // still the original
-        });
-      });
-
-
-      describe('merge delete rulesets', () => {
-        beforeAll(() => {
-          spySchemaChange.mockClear();
-          _schema.merge(sample.deleteRulesetData);
-        });
-
-        it('deletes an exact rulesetID', () => {
-          assert.isUndefined(_schema.getScope('osm').rulesets.get('connected_highway'));
-        });
-
-        it(`deletes wildcard rulesetIDs containing '*'`, () => {
-          assert.isUndefined(_schema.getScope('osm').rulesets.get('oneway_forward'));
-        });
-
-        it('does not delete non-matching rulesets', () => {
-          const paved = _schema.getScope('osm').rulesets.get('surface_paved');
-          assert.instanceOf(paved, Rapid.Ruleset);
-        });
-      });
-
-
-      describe('merge filters', () => {
-        const filters = () => Object.fromEntries(_schema.getScope('osm').filters);
+      describe('merge formulas', () => {
+        const formulas = () => Object.fromEntries(_schema.getScope('osm').formulas);
         let count = 0;
-        const merge = (props) => _schema.merge({ assetID: `filter-data-${++count}`, scopes: [{ scope: 'osm', filters: props }] });
+        const merge = (props) => _schema.merge({ assetID: `formula-data-${++count}`, scopes: [{ scope: 'osm', formulas: props }] });
 
-        it('adds, replaces and deletes filters', () => {
-          merge({ water: { formula: 'a' }, rail: { formula: 'b' }, road_major: { formula: 'c' }, road_minor: { formula: 'd' } });
-          assert.deepEqual(filters(), { water: { formula: 'a' }, rail: { formula: 'b' }, road_major: { formula: 'c' }, road_minor: { formula: 'd' } });
+        it('adds, replaces and deletes formulas', () => {
+          spySchemaChange.mockClear();
+          merge({ filter_water: 'a', surface_paved: 'b', oneway_forward: 'c', oneway_backward: 'd' });
+          assert.deepEqual(formulas(), { filter_water: 'a', surface_paved: 'b', oneway_forward: 'c', oneway_backward: 'd' });
+          assert.lengthOf(spySchemaChange.mock.calls, 1);
 
-          merge({ water: { formula: 'e' }, rail: null, 'road_*': null });
-          assert.deepEqual(filters(), { water: { formula: 'e' } });
+          merge({ filter_water: 'e', surface_paved: null, 'oneway_*': null });
+          assert.deepEqual(formulas(), { filter_water: 'e' });
 
-          merge({ water: { formula: ['e', '&& f'] } });
-          assert.deepEqual(filters(), { water: { formula: 'e\n&& f' } }, 'a long one is a list of its lines');
+          merge({ filter_water: ['e', '&& f'] });
+          assert.deepEqual(formulas(), { filter_water: 'e\n&& f' }, 'a long one is a list of its lines');
 
-          merge({ water: null });
-          assert.deepEqual(filters(), {});
+          merge({ filter_water: null });
+          assert.deepEqual(formulas(), {});
+        });
+
+        it('says that what counts as an area changed, for the formulas about that', () => {
+          const before = _schema.areaGeneration;
+          merge({ surface_paved: 'tags.surface == "asphalt"' });
+          assert.strictEqual(_schema.areaGeneration, before);
+          merge({ areakeys_force_true: 'tags.highway == "elevator"' });
+          assert.strictEqual(_schema.areaGeneration, before + 1);
+          merge({ surface_paved: null, areakeys_force_true: null });
         });
       });
     });   // merge
@@ -1755,64 +1651,118 @@ describe('SchemaSystem', () => {
   });
 
 
-  describe('lists', () => {
-    it('gives the osm scope\'s lists of values, by their names, the same object until the schema changes', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      schema.merge({ assetID: 'test_lists', scopes: [{ scope: 'osm', variables: { path_highway_values: ['path', 'footway'], one_value: 'x' } }] });
-      const lists = schema.lists;
-      assert.deepEqual(lists, { path_highway_values: ['path', 'footway'] }, 'a variable that isn\'t a list isn\'t one');
-      assert.strictEqual(schema.lists, lists);
-
-      schema.merge({ assetID: 'test_lists_2', scopes: [{ scope: 'osm', variables: { minor_highway_values: ['service'] } }] });
-      assert.notStrictEqual(schema.lists, lists);
-      assert.deepEqual(schema.lists, { path_highway_values: ['path', 'footway'], minor_highway_values: ['service'] });
-    });
-  });
-
-
-  describe('removeLifecyclePrefix', () => {
+  describe('matchTags', () => {
     const _schema = new Rapid.SchemaSystem(context);
+    const NEW_YORK = [-74, 40.7];
+    const PARIS = [2.35, 48.85];
 
     beforeAll(() => {
       _schema.merge({
-        assetID: 'test_lifecycle',
+        assetID: 'test_match_locations',
         scopes: [{
           scope: 'osm',
-          variables: {
-            lifecycle_prefixes: ['abandoned', 'construction', 'disused', 'was']
-          },
-          rulesets: {
-            lifecycle: {
-              include: [
-                { keyOp: '~', key: '^abandoned:' },
-                { keyOp: '~', key: '^construction:' },
-                { keyOp: '~', key: '^disused:' },
-                { keyOp: '~', key: '^was:' }
-              ]
-            }
+          presets: {
+            park: { tags: { leisure: 'park' }, geometry: ['point'] },
+            shop: { tags: { shop: '*' }, geometry: ['point'] },
+            'shop/deli_us': { tags: { shop: 'deli' }, geometry: ['point'], locationSet: { include: ['us'] } }
           }
         }]
       });
     });
 
-    it('removes a lifecycle prefix from a tag key', () => {
-      assert.strictEqual(_schema.removeLifecyclePrefix('was:natural'), 'natural');
+    it('matches a preset that is for a location only there', () => {
+      assert.strictEqual(_schema.matchTags({ shop: 'deli' }, 'point', NEW_YORK).id, 'shop/deli_us');
+      assert.strictEqual(_schema.matchTags({ shop: 'deli' }, 'point', PARIS).id, 'shop');
+      assert.strictEqual(_schema.matchTags({ shop: 'deli' }, 'point').id, 'shop/deli_us', 'anywhere, without a location');
     });
 
-    it('removes a recognized prefix', () => {
-      assert.strictEqual(_schema.removeLifecyclePrefix('disused:railway'), 'railway');
+    it('looks up the location only when a preset that matches the tags is for a location', () => {
+      const locations = context.systems.locations;
+      const locationSetsAt = locations.locationSetsAt;
+      let lookups = 0;
+      locations.locationSetsAt = loc => { lookups++; return locationSetsAt.call(locations, loc); };
+      try {
+        assert.strictEqual(_schema.matchTags({ leisure: 'park' }, 'point', NEW_YORK).id, 'park');
+        assert.strictEqual(_schema.matchTags({ shop: 'bakery' }, 'point', NEW_YORK).id, 'shop');
+        assert.strictEqual(lookups, 0);
+        assert.strictEqual(_schema.matchTags({ shop: 'deli' }, 'point', NEW_YORK).id, 'shop/deli_us');
+        assert.strictEqual(lookups, 1);
+      } finally {
+        locations.locationSetsAt = locationSetsAt;
+      }
+    });
+  });
+
+
+  describe('matchTags, with many presets that share a tag', () => {
+    const _schema = new Rapid.SchemaSystem(context);
+    const presets = { bank: { tags: { amenity: 'bank' }, geometry: ['point'] } };
+    for (let i = 0; i < 50; i++) {
+      presets[`bank/brand${i}`] = { tags: { amenity: 'bank', 'brand:wikidata': `Q${i}` }, geometry: ['point'], matchScore: 2 };
+    }
+
+    beforeAll(() => {
+      _schema.merge({ assetID: 'test_match_brands', scopes: [{ scope: 'osm', presets: presets }] });
     });
 
-    it('handles keys with multiple colons', () => {
-      assert.strictEqual(_schema.removeLifecyclePrefix('construction:seamark:type'), 'seamark:type');
+    // Counts the presets that a match scores
+    function scored(tags) {
+      const matchScore = Rapid.Preset.prototype.matchScore;
+      let count = 0;
+      Rapid.Preset.prototype.matchScore = function(...args) { count++; return matchScore.apply(this, args); };
+      try {
+        return [_schema.matchTags(tags, 'point')?.id ?? null, count];
+      } finally {
+        Rapid.Preset.prototype.matchScore = matchScore;
+      }
+    }
+
+    it('files each preset under the tag that the fewest presets have', () => {
+      const keyIndex = _schema.getScope('osm').matchIndex.get('point');
+      assert.deepEqual(keyIndex.get('amenity').get('bank').map(preset => preset.id), ['bank']);
+      assert.deepEqual(keyIndex.get('brand:wikidata').get('Q7').map(preset => preset.id), ['bank/brand7']);
     });
 
-    it('ignores unrecognized lifecycle prefixes', () => {
-      assert.strictEqual(_schema.removeLifecyclePrefix('ex:leisure'), 'ex:leisure');
+    it('scores only the presets that a feature can match', () => {
+      assert.deepEqual(scored({ amenity: 'bank', name: 'A Bank' }), ['bank', 1]);
+      assert.deepEqual(scored({ amenity: 'bank', 'brand:wikidata': 'Q7' }), ['bank/brand7', 2]);
+      assert.deepEqual(scored({ 'brand:wikidata': 'Q7' }), [null, 1], 'the brand alone matches nothing');
+    });
+  });
+
+
+  describe('matchTags, between presets that score the same', () => {
+    // The presets, in this order, matched against the tags, in theirs
+    function match(presets, tags) {
+      const schema = new Rapid.SchemaSystem(context);
+      for (const preset of Object.values(presets)) preset.geometry = ['point'];
+      schema.merge({ assetID: 'test_match_ties', scopes: [{ scope: 'osm', presets: presets }] });
+      return schema.matchTags(tags, 'point').id;
+    }
+
+    it('chooses the preset that has the feature\'s first tag', () => {
+      const presets = () => ({ a: { tags: { amenity: 'cafe' } }, b: { tags: { shop: 'bakery' } } });
+      assert.strictEqual(match(presets(), { amenity: 'cafe', shop: 'bakery' }), 'a');
+      assert.strictEqual(match(presets(), { shop: 'bakery', amenity: 'cafe' }), 'b');
     });
 
-    it('returns keys without colons unchanged', () => {
-      assert.strictEqual(_schema.removeLifecyclePrefix('highway'), 'highway');
+    it('chooses the preset that has that tag\'s value over one that takes any value', () => {
+      // (`shop=*` scores half, so it scores on two tags here)
+      const presets = () => ({ any: { tags: { shop: '*', organic: 'only' }, matchScore: 1 }, bakery: { tags: { shop: 'bakery' }, matchScore: 1.5 } });
+      assert.strictEqual(match(presets(), { shop: 'bakery', organic: 'only' }), 'bakery');
+    });
+
+    it('chooses the first of the presets, where the tags don\'t say', () => {
+      const first = { tags: { amenity: 'cafe' } };
+      const second = { tags: { amenity: 'cafe' }, addTags: { amenity: 'cafe', cuisine: 'coffee_shop' } };
+      assert.strictEqual(match({ first: { ...first }, second: { ...second } }, { amenity: 'cafe' }), 'first');
+      assert.strictEqual(match({ second: { ...second }, first: { ...first } }, { amenity: 'cafe' }), 'second');
+    });
+
+    it('chooses by the tags, however the presets are filed', () => {
+      // `b` is filed under its rarer tag, the feature's second: `a` still comes first, by the feature's first
+      const presets = { a: { tags: { amenity: 'cafe' }, matchScore: 2 }, b: { tags: { amenity: 'cafe', diet: 'x' } }, c: { tags: { amenity: 'cafe', diet: 'y' } } };
+      assert.strictEqual(match(presets, { amenity: 'cafe', diet: 'x' }), 'a');
     });
   });
 
@@ -1833,6 +1783,30 @@ describe('SchemaSystem', () => {
         assetID: 'test_deprecated',
         scopes: [{ scope: 'osm', deprecated }]
       });
+    });
+
+    it('returns the rules that match in their own order, whichever tag comes first', () => {
+      const tags = { gambling: 'casino', speedlimit: '50', amenity: 'gambling', highway: 'no' };
+      assert.deepEqual(_schema.getDeprecatedTags(tags), [deprecated[0], deprecated[2], deprecated[4]]);
+    });
+
+    it('needs every old tag of a rule', () => {
+      assert.deepEqual(_schema.getDeprecatedTags({ gambling: 'casino' }), []);
+      assert.deepEqual(_schema.getDeprecatedTags({ amenity: 'gambling' }), []);
+    });
+
+    it('finds a rule by one of several values of a tag, and a rule for any value', () => {
+      assert.deepEqual(_schema.getDeprecatedTags({ highway: 'primary;no' }), [deprecated[0]]);
+      assert.deepEqual(_schema.getDeprecatedTags({ highway: 'no;' }), [], 'one value, after all');
+      assert.deepEqual(_schema.getDeprecatedTags({ speedlimit: '30;50' }), [deprecated[2]]);
+    });
+
+    it('uses the rules of the last merge', () => {
+      const schema = new Rapid.SchemaSystem(context);
+      schema.merge({ assetID: 'test_deprecated_1', scopes: [{ scope: 'osm', deprecated: [{ old: { highway: 'no' } }] }] });
+      assert.lengthOf(schema.getDeprecatedTags({ highway: 'no', amenity: 'toilet' }), 1);
+      schema.merge({ assetID: 'test_deprecated_2', scopes: [{ scope: 'osm', deprecated: [{ old: { amenity: 'toilet' } }, { old: {} }] }] });
+      assert.deepEqual(schema.getDeprecatedTags({ highway: 'no', amenity: 'toilet' }), [{ old: { amenity: 'toilet' } }, { old: {} }]);
     });
 
     it('returns none if entity has no tags', () => {

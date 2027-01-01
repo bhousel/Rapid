@@ -44,14 +44,15 @@ export interface CloseNodesOptions {
 export function validateCloseNodes(context: Context, options: Partial<CloseNodesOptions> = {}): ValidatorFunction {
   const type = 'close_nodes' as ValidatorID;
   const editor = context.systems.editor!;
+  const formulas = context.systems.formulas!;
   const l10n = context.systems.l10n!;
-  const schema = context.systems.schema;
 
   const pointThresholdMeters = options.pointDist ?? 0.2;
   const indoorThresholdMeters = options.indoorDist ?? 0.01;
   const buildingThresholdMeters = options.buildingDist ?? 0.05;
   const pathThresholdMeters = options.pathDist ?? 0.1;
   const wayThresholdMeters = options.wayDist ?? 0.2;
+  const maxWayThresholdMeters = Math.max(indoorThresholdMeters, buildingThresholdMeters, pathThresholdMeters, wayThresholdMeters);
 
   // helpers
   /**
@@ -72,7 +73,6 @@ export function validateCloseNodes(context: Context, options: Partial<CloseNodes
    */
   const validator = function checkCloseNodes(entity: OsmEntity, graph: Graph): ValidatorResult {
     const result: ValidatorResult = { issues: [] };
-    if (!schema) return result;
 
     if (entity.type === 'node') {
       const parentWays = graph.parentWays(entity);
@@ -94,21 +94,21 @@ export function validateCloseNodes(context: Context, options: Partial<CloseNodes
      * @returns The way type category
      */
     function wayTypeFor(way: OsmWay): WayType {
+      const building = formulas.get('building');
       const tags = way.tags;
 
       if (hasTag(tags.boundary)) return 'boundary';
       if (hasTag(tags.indoor)) return 'indoor';
-      if (hasTag(tags.building) || hasTag(tags['building:part'])) return 'building';
+      if (building?.matches(tags) || hasTag(tags['building:part'])) return 'building';
 
-      const pathHighway = schema!.getScope('osm').rulesets.get('path_highway');
-      if (pathHighway?.match({ highway: tags.highway })) return 'path';
+      if (formulas.get('path_highway')?.matches(tags)) return 'path';
 
       const parentRelations = graph.parentRelations(way);
       for (const relation of parentRelations) {
         if (relation.tags.type === 'boundary') return 'boundary';
         if (relation.isMultipolygon()) {
           if (hasTag(relation.tags.indoor)) return 'indoor';
-          if (hasTag(relation.tags.building) || hasTag(relation.tags['building:part'])) return 'building';
+          if (building?.matches(relation.tags) || hasTag(relation.tags['building:part'])) return 'building';
         }
       }
 
@@ -183,10 +183,18 @@ export function validateCloseNodes(context: Context, options: Partial<CloseNodes
       for (const parentWay of parentWays) {
         if (!shouldCheckWay(parentWay)) continue;
 
-        for (const nextID of parentWay.adjacentNodeIDs(node.id, 'after')) {
+        // The nodes after and before it, wherever it is in the way (in one pass: a way can be long)
+        const nodeIDs = parentWay.nodes;
+        const after = new Set<EntityID>();
+        const before = new Set<EntityID>();
+        for (let i = nodeIDs.indexOf(node.id); i !== -1; i = nodeIDs.indexOf(node.id, i + 1)) {
+          if (i < nodeIDs.length - 1) after.add(nodeIDs[i + 1]);
+          if (i > 0) before.add(nodeIDs[i - 1]);
+        }
+        for (const nextID of after) {
           checkForCloseness(node, graph.entity(nextID) as OsmNode, parentWay);
         }
-        for (const prevID of parentWay.adjacentNodeIDs(node.id, 'before')) {
+        for (const prevID of before) {
           checkForCloseness(graph.entity(prevID) as OsmNode, node, parentWay);
         }
       }
@@ -337,12 +345,15 @@ export function validateCloseNodes(context: Context, options: Partial<CloseNodes
       }
 
       if (node1.loc !== node2.loc) {
+        // Nearly every pair is further apart than any way's threshold: no need to find which one applies.
+        const distance = geoSphericalDistance(node1.loc!, node2.loc!);
+        if (distance > maxWayThresholdMeters) return null;
+
         const parentWays1 = graph.parentWays(node1);
         const parentWays2 = new Set<OsmWay>(graph.parentWays(node2));
         const sharedWays = parentWays1.filter(parentWay => parentWays2.has(parentWay));
         const thresholds = sharedWays.map(parentWay => thresholdMetersForWay(parentWay));
         const threshold = Math.min(...thresholds);
-        const distance = geoSphericalDistance(node1.loc!, node2.loc!);
         if (distance > threshold) return null;
       }
 

@@ -444,7 +444,7 @@ export function uiMoveRow<T extends { uuid?: string }>(rows: T[], uuid: Nullable
  * @param onMove - Called with the row's datum, and -1 to move it up or 1 to move it down
  */
 export function uiAppendMoveActions($$actions: D3EnterSelection, onMove: (d: any, by: number) => void): void {
-  for (const [direction, by] of [['up', -1], ['down', 1]] as const) {
+  for (const [direction, by, icon] of [['up', -1, '#fas-arrow-up'], ['down', 1, '#fas-arrow-down']] as const) {
     $$actions
       .append('label')
       .attr('class', `rapid-row-move-${direction} rapid-row-action`)
@@ -459,7 +459,7 @@ export function uiAppendMoveActions($$actions: D3EnterSelection, onMove: (d: any
         e.preventDefault();
         onMove(d, by);
       })
-      .call(uiIcon(`#fas-arrow-${direction}`));
+      .call(uiIcon(icon));
   }
 }
 

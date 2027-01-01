@@ -314,11 +314,11 @@ All of these systems follow the same merge rules:
 
 ### Variables and `var()` References
 
-The `SchemaSystem` and `StyleSystem` both support **variables** — named value lists
-that can be referenced elsewhere using `var()` syntax.
+The `SchemaSystem` and `StyleSystem` both support **variables** — named values that can be used
+elsewhere: with `var()` in styles, and as `vars` in formulas, which style selectors have too.
 
 Variables are defined per-scope and processed before other data in the same scope.
-This lets styles, selectors, and rulesets reference shared values:
+This lets styles, selectors, and formulas reference shared values:
 
 ```javascript
 {
@@ -333,9 +333,17 @@ This lets styles, selectors, and rulesets reference shared values:
 }
 ```
 
-Once defined, `var(paved_surfaces)` in a PropMatcher value resolves to the array
-`["asphalt", "concrete", "paved", "chipseal"]`.  Variable values can be any JSON
-type: string, number, boolean, array, or object.
+Once defined, `var(major_road_color)` as the value of a style's property resolves to `0xcf2081`.
+
+A formula (in CEL) reads every variable by its name from `vars`:
+`tags.surface in vars.paved_surfaces`.  Naming a variable that doesn't exist is an error.
+
+Variable values can be any JSON type: string, number, boolean, array, or object.  A formula can
+read inside an object, for example `vars.default_speeds.residential`, or
+`vars.default_speeds[tags.highway]`.
+
+Styles and formulas can read the variables of both the schema and the styles.  If two have the same
+name, a style's variable is used over the schema's, and one in the `osm` scope over one in `*`.
 
 Setting a variable to `null` deletes it (with wildcard support):
 ```javascript
@@ -408,7 +416,7 @@ Optional:
 
 Rapid's tagging schema is managed by the `SchemaSystem`.
 
-At init time, Rapid loads default schema assets (`id_tagging_schema`, `osm_rulesets`,
+At init time, Rapid loads default schema assets (`id_tagging_schema`, `rapid_config`,
 and `rapid_schema`).  You can override which assets are loaded using the `schema=`
 URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
 
@@ -421,9 +429,9 @@ URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
   scopes: [{
     scope: 'osm',
 
-    // Variables: Named values or lists, reusable via 'var()' syntax
+    // Variables: Named values of any type, for 'var()' and for formulas (`vars`)
     variables: {
-      lifecycle_prefixes: ["abandoned", "construction", "disused", "planned", "proposed"]
+      lifecycle_words: ["abandoned", "construction", "disused", "planned", "proposed"]
     },
 
     // Fields: Controls shown in the user interface when editing a feature.
@@ -455,25 +463,17 @@ URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
       }
     },
 
-    // Rulesets: Tag matching rules with include/exclude semantics.
-    // A feature matches a ruleset if ANY 'include' rule matches AND NO 'exclude' rule matches.
+    // Formulas: Yes or no questions about a feature's `tags` and `geometry`, in CEL (see design/formula-system.md).
     // These are used extensively for styling and validation.
-    rulesets: {
-      "my_paved": {       // add a ruleset for matching tags
-        include: [
-          { key: "surface", op: "in", value: "var(paved_surfaces)" }    // can reference a var()
-        ],
-        exclude: []
-      }
-    },
-
-    // Filters: What each of Rapid's own map filters matches, as a formula in CEL (see design/transform.md).
-    // The user can change these, and add filters of their own, in the Filters pane.
-    filters: {
-      paths: {              // replace a filter's formula
-        formula: 'geometry != "vertex" && tags.highway in lists.path_highway_values'    // a list in `variables`
-      },
-      pistes: null          // a filter without a formula matches nothing
+    // The ones named `filter_*` are what each of Rapid's own map filters matches.
+    // (The user can change those, and add filters of their own, in the Filters pane.)
+    formulas: {
+      my_paved: 'tags.surface in vars.paved_surfaces',     // add or replace a formula. It can read the `variables`
+      filter_paths: [                                      // a long one can be a list of its lines
+        'geometry != "vertex"',
+        '&& tags.highway in vars.path_highway_values'
+      ],
+      filter_pistes: null                                  // a filter without a formula matches nothing
     },
 
     // Defaults: PresetIDs/CategoryIDs that are shown by default for each geometry type.
@@ -516,7 +516,7 @@ which assets are loaded using the `style=` URL parameter, or customize them by c
   scopes: [{
     scope: 'osm',
 
-    // Variables: Named values or lists, reusable via 'var()' syntax.
+    // Variables: Named values of any type, for 'var()' and for formulas (`vars`).
     variables: {
       road_casing_color: 0x444444
     },
@@ -533,17 +533,17 @@ which assets are loaded using the `style=` URL parameter, or customize them by c
       }
     },
 
-    // Selectors:  Map of tag matching patterns to Styles.
-    // ALL matching selectors are applied, merged in specificity order (most specific wins).
+    // Selectors:  Which features the Styles apply to.
+    // ALL matching selectors are applied, in order of increasing `weight` (default 1, the highest wins).
     // Multiple styleIDs within a selector are merged in order (later overrides earlier).
     selectors: {
       "highway-motorway": {
         styleIDs: ["my_red_highway"],
-        match: { tags: [{ key: "highway", value: "motorway" }] }
+        formula: 'tags.highway == "motorway"'
       },
       "landuse-forest": {
         styleIDs: ["green", "forest"],
-        match: { tags: [{ key: "landuse", value: "forest" }] }
+        formula: 'tags.landuse == "forest"'
       }
     }
   }]
@@ -565,17 +565,25 @@ Each style can include `fill`, `casing`, and `stroke` property groups:
 * `dash` — dash pattern array, e.g. `[8, 4]`
 * `pattern` — (fill only) pattern ID for fill patterns
 
+Any of these can be a `var()` reference, but not a single item of a `dash` array.
+
 #### Selector matching
 
-Each selector has a `match` property containing an array of `tags` rules.  All rules
-in a selector must match (AND semantics).  A rule can specify:
-* `key` — tag key to match (exact match by default)
-* `value` — tag value to match
-* `op` — comparison operator: `'='`, `'!='`, `'exists'`, `'!exists'`, `'~'`, `'!~'`,
-  `'in'`, `'!in'`, `'>'`, `'>='`, `'<'`, `'<='`
-* `keyOp` — key matching mode: `'='` (exact, default) or `'~'` (regex)
+Each selector has a `formula`, in [CEL](https://cel.dev), that gives `true` for a feature that matches.
+It reads the feature's `tags` and `geometry` (`point`, `vertex`, `line`, `area`, `relation`), and
+the variables (`vars`).  A long one can be a list of its lines:
 
-Values can reference variables using `var()` syntax, e.g. `value: "var(paved_surfaces)"`.
+| Formula | Matches |
+|---------|---------|
+| `tags.highway == "motorway"` | a value |
+| `tags.natural in ["bay", "water"]` | one of several values |
+| `tags.surface in vars.paved_surfaces` | one of the values in a variable |
+| `!(tags.building in [null, "no"])` | any value but `no` (a tag that isn't there is `null`) |
+| `geometry == "line" && tags["crossing:markings"] != null` | lines that have the tag |
+| `true` | every feature |
+
+A selector whose formula is missing or can't be read matches nothing, and the console says why.
+See `design/formula-system.md` for what else a formula can say.
 
 
 ### Rapid Datasets
@@ -695,8 +703,7 @@ is in `data/schema/dataset.schema.json`.
 * `conflated` — Whether to match the data against OSM using the `conflation` rules (the user can
   turn this off to see the raw data)
 * `dictionary` — How the source fields become OSM tags: rows of formulas in CEL
-  (see `design/transform.md`). Rows of before, with `function` (`ignore`, `copy`, `constant`), are
-  still read.
+  (see `design/transform.md`)
 * `clean` — How the features are cleaned as they load: points merged, small ones and those an
   exclude rule (`leaveOut`) is true for left out, lines cut by stretch
 * `conflation` — Settings for matching the data against OSM (see `design/conflation-system.md`)
@@ -715,10 +722,9 @@ datafile schema and component schemas for each domain type:
 | `dataset.schema.json` | Rapid dataset definitions, with their data dictionary and conflation settings |
 | `imagery.schema.json` | Imagery source definitions |
 | `style.schema.json` | Style declarations (`fill`, `casing`, `stroke`, `marker`, `icon`, `label`, etc.) |
-| `selector.schema.json` | Selector rules mapping tag patterns to styles |
-| `matcher.schema.json` | Tag matching rules used by selectors and rulesets |
+| `selector.schema.json` | Selectors: a formula about tags, and the styles for the features that match |
 | `variable.schema.json` | Variable values (string, number, or arrays thereof) |
-| `ruleset.schema.json` | Include/exclude tag rulesets |
+| `formula.schema.json` | Formulas (CEL) about a feature's tags |
 | `field.schema.json` | Editor field definitions (compatible with id-tagging-schema) |
 | `preset.schema.json` | Preset (feature type) definitions |
 | `category.schema.json` | Preset category groupings |
@@ -728,7 +734,7 @@ datafile schema and component schemas for each domain type:
 
 The schemas use `$ref` to reference each other — for example, `main.schema.json` references
 `imagery.schema.json` for each imagery entry, and `selector.schema.json` references
-`matcher.schema.json` for tag match rules.
+`formula.schema.json` for its formula.
 
 To validate all data files against the schemas:
 ```bash

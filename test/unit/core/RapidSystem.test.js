@@ -31,6 +31,7 @@ describe('RapidSystem', () => {
   // Setup context..
   const context = new Rapid.MockContext();
   context.systems = {
+    formulas: new Rapid.FormulaSystem(context),
     network:  new Rapid.NetworkSystem(context),
     settings: new Rapid.SettingsSystem(context),
     spatial:  new Rapid.SpatialSystem(context),
@@ -562,7 +563,7 @@ describe('RapidSystem', () => {
             categories: ['footways'],
             sourceUrl: 'https://example.com/data/trees.geojson',
             extent: [[9, -1], [11, 1]],
-            dictionary: { transforms: [{ order: 0, function: 'copy', source: 'highway', target: 'highway' }] }
+            dictionary: { transforms: [{ order: 0, formula: '{"highway": source.highway}' }] }
           }
         }
       }]
@@ -928,29 +929,6 @@ describe('RapidSystem', () => {
       assert.strictEqual(ds.conflation.rules[0].sameDist, 7);
       assert.deepEqual(ds.defaultConflation.rules, [], 'what the service gave it, not what was saved');
       assert.isFalse(ds.custom);
-    });
-
-    it('brings the rules that Rapid 3.0.0-pre.5 saved up to date, and saves them that way', async () => {
-      const old = [{ source: { geometry: 'line' }, target: { geometry: 'line', props: [{ key: 'foot', op: '!=', value: 'no' }] }, sameKeys: ['highway'], samePreset: true, sameDist: 3 }];
-      const rules = [{ source: { geometry: 'line' }, candidate: { geometry: 'line' }, formula: 'candidate.foot != "no" && same(tags.highway, candidate.highway) && sameKind(tags, candidate)', sameDist: 3 }];
-      await database.put('datasets', { id: 'msBuildings', updatedAt: 1, changes: { conflation: { rules: old } } });
-      await database.put('datasets', { id: 'my-custom', updatedAt: 1, dataset: { ...sample.customDataset, conflation: { rules: old } } });
-
-      const rapid = makeRapid();
-      await rapid.initAsync();
-      rapid._serviceDatasets = [new Rapid.RapidDataset(context, sample.msBuildings)];
-      rapid._rebuildCatalog();
-      rapid._loadDatasetSettings();
-
-      const service = rapid.catalog.get('msBuildings');
-      const custom = rapid.catalog.get('my-custom');
-      assert.deepEqual(service.conflation.rules, rules);
-      assert.deepEqual(custom.conflation.rules, rules);
-
-      await rapid.saveDatasetSettings(service);
-      await rapid.saveDatasetSettings(custom);
-      assert.deepEqual((await database.get('datasets', 'msBuildings')).changes.conflation.rules, rules);
-      assert.deepEqual((await database.get('datasets', 'my-custom')).dataset.conflation.rules, rules);
     });
 
     it('keeps the changes to a dataset that is not in the catalog now', async () => {

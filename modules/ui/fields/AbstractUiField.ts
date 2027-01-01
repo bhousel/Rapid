@@ -487,6 +487,12 @@ export class AbstractUiField extends EventEmitter {
           if (prerequisiteTag.value) {
             return prerequisiteTag.value === value;
           }
+          if (prerequisiteTag.valuesNot) {
+            return !prerequisiteTag.valuesNot.includes(value);
+          }
+          if (prerequisiteTag.values) {
+            return prerequisiteTag.values.includes(value);
+          }
         } else if (prerequisiteTag.keyNot) {
           if (entity.tags[prerequisiteTag.keyNot]) return false;
         }

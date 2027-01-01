@@ -24,7 +24,8 @@ keeping versions. It gives Rapid one way to ask for anything's geometry: `graph.
 - **Commit** (`graph.commit()`): recompute what changed since the last commit. This is about the
   graph's caches, not `editor.commit()`, which adds an edit to the history.
 - **Rebase** (`graph.rebase()`): add downloaded entities to the base, as if every graph had them all
-  along.
+  along. It doesn't change a graph's `v`. `graph.baseGeneration` counts the rebases, for whoever keeps an
+  answer that more or newer base entities can change (`disconnected_way`).
 - **L**: the number of entities a graph has changed from base. It grows with the session's edits.
 - **Lineage** (new): one data source's base, plus what all of that source's graphs share.
 - **Record** (new): what one graph says differently from base about one ID.
@@ -334,7 +335,7 @@ today's `_updateRebased` alone takes 57-74 ms per merge.
 - Every `schemachange` bumps a schema generation. Memoized answers that read the schema recompute when
   they see a newer one.
 - Geometry is checked only after a schema load finishes. `resetAll`'s emit with an empty schema is
-  ignored, and the check is skipped when the area keys and area rulesets didn't change. NSI's merge
+  ignored, and the check is skipped when the area keys and area formulas didn't change. NSI's merge
   can't change area keys (`areaKeys()` skips suggestion presets), so it costs only the generation bump.
   A full recompute would take about 0.6 s in central Paris.
 - The check compares each way's stored type (line or area) with the new answer. That catches geometry
@@ -345,7 +346,7 @@ today's `_updateRebased` alone takes 57-74 ms per merge.
   the other graphs `EditSystem` keeps when they become current, and only on committed graphs.
 - `SchemaSystem`'s hack goes.
 - As built (step 8): `SchemaSystem.areaGeneration` changes when a JSON signature of the area keys, the
-  two area rulesets and the scope's variables changes, but not while a load is in progress; and once
+  two area formulas and the scope's variables changes, but not while a load is in progress; and once
   more when a load finishes, since shapes built during it had no area keys. `EditSystem` listens to
   `schemachange` and, when the area generation moved, runs `base.checkAreas()` (base ways that flipped,
   and what contains them) and `syncWithBase()` on stable and staging, which also check their own

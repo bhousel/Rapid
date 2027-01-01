@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, it } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 describe('validateAmbiguousCrossingTags', () => {
@@ -16,6 +16,7 @@ describe('validateAmbiguousCrossingTags', () => {
     editor:     new MockEditSystem(context),
     l10n:       new Rapid.LocalizationSystem(context),
     locations:  new Rapid.LocationSystem(context),
+    formulas: new Rapid.FormulaSystem(context),
     schema:     new Rapid.SchemaSystem(context),
     spatial:    new Rapid.SpatialSystem(context)
   };
@@ -25,7 +26,7 @@ describe('validateAmbiguousCrossingTags', () => {
     const schema = context.systems.schema;
     schema.requestedAssetIDs = '';
     await context.initAsync()
-      .then(() => schema.merge(osmRulesets))
+      .then(() => schema.merge(rapidConfig))
       .then(() => context.startAsync());
 
     validator = Rapid.validateAmbiguousCrossingTags(context);

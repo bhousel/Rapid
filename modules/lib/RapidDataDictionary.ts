@@ -1,4 +1,4 @@
-import { Expression, NO_LISTS, NO_TABLES } from './Expression.ts';
+import { Expression, NO_TABLES } from './Expression.ts';
 import { TreeStore } from '../lib/TreeStore.ts';
 
 import type { Context } from '../Context.ts';
@@ -42,7 +42,7 @@ export interface RapidTransformResult {
  * - `idField`    - the ID field that the mapping's source named, for a dataset without one of its own
  *
  * A row's `lookup(tables.road_types, source.road_type)` finds the table in `RapidSystem.tables`
- * (see `RapidLookupTable`), and its `lists.path_highway_values` in `SchemaSystem.lists`.
+ * (see `RapidLookupTable`), and its `vars.path_highway_values` in `FormulaSystem.vars`.
  */
 export class RapidDataDictionary {
 
@@ -52,8 +52,8 @@ export class RapidDataDictionary {
   public transforms: RapidDataTransform[];
   /**
    * The source field that identifies features, as the mapping's source named it: an Esri layer's
-   * `objectIdField`, or the `isID` row of a mapping from before rows were expressions. It's only
-   * for a dataset that doesn't have an ID field of its own (see `RapidDataset.idField`).
+   * `objectIdField`. It's only for a dataset that doesn't have an ID field of its own (see
+   * `RapidDataset.idField`).
    */
   public idField: string | undefined;
   /**
@@ -64,8 +64,8 @@ export class RapidDataDictionary {
 
   /** The rows' expressions, parsed, by their text */
   protected _parsed: Map<string, Expression>;
-  /** The environment that the rows' expressions are parsed in, with `lookup()` and the schema's lists (see `_currentEnvironment`) */
-  protected _environment: ExpressionEnvironment | null;
+  /** The environment that the rows' expressions are parsed in, and the one it was made from (see `_currentEnvironment`) */
+  protected _environment: { base: ExpressionEnvironment, environment: ExpressionEnvironment } | null;
   /** The tables that the rows read, with `tableOverrides` in place of the saved ones, and what they were made from (see `_tableRows`) */
   protected _rows: { saved: ExpressionTables, overrides: RapidLookupTable[], rows: ExpressionTables } | null;
 
@@ -107,12 +107,7 @@ export class RapidDataDictionary {
   /**
    * Reconstructs a `RapidDataDictionary` from its JSON form (see `toJSON`), or from a
    * data dictionary in an asset file.
-   * A row of before CEL (Rapid 3.0.0-pre.5) is read as a row of today:
-   * - `copy` from a field to a tag gives the tag the field's value (`{"surface": source.SURFACE}`),
-   *   and `copy` from `*` to `*` copies every field (`source`).
-   * - `constant` gives the tag a string (`{"highway": "footway"}`).
-   * - `ignore` makes no row: a field that no row reads is left out anyway.
-   * - The source of the `isID` row is kept as `idField`.
+   * A row without a formula gives nothing, and is left out.
    * @param context - Global shared application context
    * @param json - The data dictionary, in plain JSON types
    * @return A new `RapidDataDictionary`
@@ -131,27 +126,11 @@ export class RapidDataDictionary {
         const order: unknown = t.order;
         if (typeof order !== 'number' || !Number.isFinite(order)) continue;
 
-        const source = (typeof t.source === 'string') ? t.source : '';
-        const target = (typeof t.target === 'string') ? t.target : '';
-        const isID: unknown = t.isID;
-        if (isID === true && source && source !== '*') {
-          dict.idField ??= source;
-        }
-
-        let item: RapidDataTransform | null = null;
         if (typeof t.formula === 'string') {
-          item = { order: order, formula: t.formula };
-        } else if (t.function === 'copy' && source) {
-          if (source === '*') {
-            item = { order: order, formula: COPY };
-          } else {
-            item = { order: order, formula: RapidDataDictionary.tagExpression(target || source, Expression.fieldReference(source)) };
-          }
-        } else if (t.function === 'constant' && target && typeof t.params === 'string') {
-          item = { order: order, formula: RapidDataDictionary.tagExpression(target, JSON.stringify(t.params)) };
+          dict.transforms.push({ order: order, formula: t.formula });
+        } else {
+          console.warn('Data mapping: skipped a row without a formula', t);  // eslint-disable-line no-console
         }
-
-        if (item) dict.transforms.push(item);
       }
     }
     return dict;
@@ -196,24 +175,21 @@ export class RapidDataDictionary {
 
 
   /**
-   * Returns the environment that the rows' expressions are parsed in, with the schema's lists and
-   * the lookup tables. It's made again when the lists change (the schema loaded, or changed), and
-   * the expressions are parsed again in it. (A table that changes needs nothing parsed again.)
+   * Returns the environment that the rows' expressions are parsed in: the one of a `transform` formula
+   * (see `FormulaSystem.environment`), with this dictionary's lookup tables (see `_tableRows`). When
+   * that's another one, the expressions are parsed again in it.
    * @return The environment
    */
   protected _currentEnvironment(): ExpressionEnvironment {
     const context = this.context;
-    const schema = context.systems.schema;   // optional
+    const formulas = context.systems.formulas!;
 
-    const lists = schema?.lists ?? NO_LISTS;
-    if (this._environment?.lists !== lists) {
-      this._environment = Expression.environment({
-        lists: lists,
-        tables: () => this._tableRows()
-      });
+    const base = formulas.environment('transform');
+    if (this._environment?.base !== base) {
+      this._environment = { base: base, environment: { ...base, tables: () => this._tableRows() } };
       this._parsed.clear();
     }
-    return this._environment;
+    return this._environment.environment;
   }
 
 

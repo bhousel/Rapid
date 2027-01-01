@@ -9,7 +9,6 @@ import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
 import type { Context } from '../Context.ts';
 import type { OsmTags } from '../data/types.ts';
 import type { Preset } from '../lib/Preset.ts';
-import type { PropMatcher } from '../lib/PropMatcher.ts';
 import type { StyleProps, FillStyleProps, LineStyleProps, PointStyleProps, LabelStyleProps, ViewfieldStyleProps } from '../lib/Style.ts';
 import type { StyleSelectorProps } from '../lib/StyleSelector.ts';
 import type { VariableValue, VariableProps } from '../lib/Variable.ts';
@@ -100,9 +99,9 @@ const STRUCTURE_KEYS = ['bridge', 'building', 'cutting', 'embankment', 'highway'
 interface MatchKeys {
   /** Keys that the scope's selectors, the presets (for the icon) or the overrides read */
   keys: Set<string>;
-  /** The selectors' matchers that match keys by a pattern */
-  patterns: PropMatcher[];
-  /** Lifecycle prefixes: they matter as a key, a key's prefix, or a value (see `_hasLifecycleTag`) */
+  /** Whether a selector reads the tags as a whole (`tags.exists(…)`), so that any tag can matter */
+  hasWholeTags: boolean;
+  /** Lifecycle words: they matter as a key, a key's prefix, or a value (see `FormulaSystem.lifecycleOf`) */
   lifecycle: Set<string | number>;
   /**
    * Keys that only suggestion presets match on (`brand:wikidata`): only a feature with one of these
@@ -145,17 +144,16 @@ function cloneMatchedStyle(style: MatchedStyle): MatchedStyle {
  *
  * The style system uses a `Style` + `StyleSelector` architecture:
  * - A `Style` defines visual properties (fill color, stroke width, dash patterns, etc.)
- * - A `StyleSelector` defines *when* a style applies, using tag-matching conditions
- *   with AND semantics (all conditions must match). Each selector references one or more
- *   `styleIDs` to apply.
- * - A `Variable` is a named value list that can be referenced from Styles and Selectors
- *   via `var()` syntax, allowing shared values to be defined once.
+ * - A `StyleSelector` defines *when* a style applies, with a formula about a feature's tags
+ *   and geometry (see `FormulaSystem`). Each selector references one or more `styleIDs` to apply.
+ * - A `Variable` is a named value, allowing shared values to be defined once. Styles reference it
+ *   via `var()` syntax, and the selectors' formulas read it from `vars`.
  *
  * **Scoped Architecture:**
  * Data is organized into scopes (e.g. 'osm', '*'). Each scope has its own Styles,
  * Selectors, and Variables. When matching, the system falls back from the requested scope
  * to the '*' common scope. Data is loaded via `merge()`, which accepts scoped input and
- * processes Variables before Styles/Selectors (since they may contain `var()` references).
+ * processes Variables before Styles (since they may contain `var()` references).
  *
  * **Style Matching (`styleMatch`):**
  * All matching selectors are collected and sorted by weight.
@@ -203,6 +201,12 @@ export class StyleSystem extends AbstractSystem {
   protected _matchCache: Map<string, MatchedStyle>;
   /** For each scope, the tags that can change what `styleMatch` returns (see `_getMatchKeys`) */
   protected _matchKeys: Map<ScopeID, MatchKeys>;
+  /** The shared variables that the `var()`s were resolved with (see `FormulaSystem.variables`) */
+  protected _variables: Map<VariableID, Variable> | null;
+  /** Bumped on every change, see `generation` */
+  protected _generation: number;
+  /** How many style loads are in progress (see `isLoading`) */
+  protected _loadingCount: number;
 
 
   /**
@@ -211,6 +215,7 @@ export class StyleSystem extends AbstractSystem {
   public constructor(context: Context) {
     super(context);
     this.id = 'styles';
+    this.requiredDependencies = new Set<SystemID>(['formulas']);
     this.optionalDependencies = new Set<SystemID>(['assets', 'gfx', 'schema', 'urlhash']);
 
     this._scopes = new Map<ScopeID, StyleScope>();
@@ -220,6 +225,9 @@ export class StyleSystem extends AbstractSystem {
     this._requestedAssetIDs = null;
     this._matchCache = new Map<string, MatchedStyle>();
     this._matchKeys = new Map<ScopeID, MatchKeys>();
+    this._variables = null;
+    this._generation = 0;
+    this._loadingCount = 0;
 
     this.styleGroups = new Set<StyleGroup>([
       'base', 'fill', 'casing', 'stroke', 'marker', 'icon',
@@ -237,6 +245,7 @@ export class StyleSystem extends AbstractSystem {
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     this.styleMatch = this.styleMatch.bind(this);
+    this._formulasChanged = this._formulasChanged.bind(this);
     this._hashChanged = this._hashChanged.bind(this);
     this._schemaChanged = this._schemaChanged.bind(this);
     this._styleChanged = this._styleChanged.bind(this);
@@ -275,6 +284,7 @@ export class StyleSystem extends AbstractSystem {
 
     const context = this.context;
     const assets = context.systems.assets;
+    const formulas = context.systems.formulas!;
     const schema = context.systems.schema;
     const urlhash = context.systems.urlhash;
 
@@ -289,6 +299,7 @@ export class StyleSystem extends AbstractSystem {
       .then(() => {
         // Setup event handlers..
         urlhash?.on('hashchange', this._hashChanged);
+        formulas.on('formulachange', this._formulasChanged);
         schema?.on('schemachange', this._schemaChanged);
 
         // If AssetSystem is available, tell it about default style files and load them.
@@ -331,6 +342,10 @@ export class StyleSystem extends AbstractSystem {
     const gfx = context.systems.gfx;
 
     // Clear out whatever was loaded before.
+    // (While the assets load, the variables aren't settled, see `isLoading`.)
+    if (assets) {
+      this._loadingCount++;
+    }
     this.resetAll();
 
     // If AssetSystem is not available, we can't load style files.
@@ -367,10 +382,10 @@ export class StyleSystem extends AbstractSystem {
           console.error(result.reason);  // eslint-disable-line no-console
         }
       }
-
-      this._styleChanged();
     })
     .finally(() => {
+      this._loadingCount--;
+      this._styleChanged();
       unpause?.();  // resume rendering
       gfx?.scene?.reset();  // throw it all away
     });
@@ -388,6 +403,24 @@ export class StyleSystem extends AbstractSystem {
     this._styleChanged();
   }
 
+
+  /**
+   * A number that changes on every style change (every `stylechange` event).
+   * @return  The generation
+   * @readonly
+   */
+  public get generation(): number {
+    return this._generation;
+  }
+
+  /**
+   * Whether a load is in progress: the styles are emptied, and then their files are merged one by one.
+   * @return  `true` while the styles aren't all there
+   * @readonly
+   */
+  public get isLoading(): boolean {
+    return this._loadingCount > 0;
+  }
 
   /**
    * Returns the default assetIDs. These are the style assets that Rapid will load by default.
@@ -495,7 +528,7 @@ export class StyleSystem extends AbstractSystem {
       // Get or create a data cache for this scopeID
       const scope = this.getScope(scopeID);
 
-      // Merge Variables (before Styles/Selectors, since selectors may reference variables)
+      // Merge Variables (before Styles, since styles may reference variables)
       if (inputScope.variables) {
         for (const [variableID, value] of Object.entries(inputScope.variables)) {
           if (value !== null && value !== undefined) {   // add or replace
@@ -590,6 +623,7 @@ export class StyleSystem extends AbstractSystem {
    */
   public styleMatch(tags: OsmTags, geometry?: GeometryType, scopeID: ScopeID = 'osm'): MatchedStyle {
     const context = this.context;
+    const formulas = context.systems.formulas!;
     const schema = context.systems.schema;
 
     // Many features have the same tags (sidewalks, trees, untagged vertices), and matching costs
@@ -607,7 +641,7 @@ export class StyleSystem extends AbstractSystem {
       const v = tags[k];
       const colon = k.indexOf(':');
       if (keys.has(k) || (gated && matchKeys.gatedKeys.has(k)) || lifecycle.has(v) || lifecycle.has(k) ||
-        (colon !== -1 && lifecycle.has(k.slice(0, colon))) || matchKeys.patterns.some(m => m.looksAt(k))
+        (colon !== -1 && lifecycle.has(k.slice(0, colon))) || matchKeys.hasWholeTags
       ) {
         cacheKey += `\0${k}\0${v}`;
       } else if (k.startsWith('addr:')) {
@@ -632,8 +666,24 @@ export class StyleSystem extends AbstractSystem {
     }
 
     // Find all matching selectors, ordered by weight increasing (higher overrides lower)
-    const matchInfo = { tags, geometry };
-    const matchingSelectors = StyleSelector.findAll(scopeSelectors.values(), matchInfo);
+    let matchingSelectors = StyleSelector.findAll(scopeSelectors.values(), tags, geometry);
+
+    // What's there now counts over what was there or will be: `highway=cycleway` + `railway=razed` is a cycleway.
+    // So if a live selector gives a color, leave out those that go by a tag of the past or the future.
+    // One that gives only a pattern (`surface=grass`) or a width doesn't say what the feature is.
+    const liveSelectors = matchingSelectors.filter(selector => {
+      return !selector.formula.expression.reads.tags.some(k => {
+        const form = formulas.lifecycleOf(k, tags[k]);
+        return form === 'value' || form === 'prefix';
+      });
+    });
+    const isLive = liveSelectors.some(selector => selector.styleIDs.some(styleID => {
+      const props = scopeStyles.get(styleID)?.resolved;
+      return [props?.base, props?.fill, props?.casing, props?.stroke, props?.marker].some(group => group?.color !== undefined);
+    }));
+    if (isLive) {
+      matchingSelectors = liveSelectors;
+    }
 
     // Start with an empty style and apply matching selectors in order of increasing weight.
     // (note that `defaults` gets applied later, only to fill in missing values)
@@ -649,17 +699,6 @@ export class StyleSystem extends AbstractSystem {
         } else {
           console.error(`invalid styleID: ${styleID}`);  // eslint-disable-line
         }
-      }
-    }
-
-    // Extract styleKey from most specific selector (for lifecycle handling)
-    let styleKey: string | undefined;
-    if (matchingSelectors.length > 0) {
-      const bestSelector = matchingSelectors[0];
-      const tagMatchers = bestSelector.tagMatchers;
-      if (tagMatchers.length > 0) {
-        const k = tagMatchers[0].key;
-        styleKey = Array.isArray(k) ? k[0] : k;
       }
     }
 
@@ -692,7 +731,7 @@ export class StyleSystem extends AbstractSystem {
     this._applyStructureOverrides(result, tags);
 
     // Apply lifecycle overrides if applicable
-    const hasLifecycleTag = this._hasLifecycleTag(tags, styleKey);
+    const hasLifecycleTag = this._hasLifecycleTag(tags, isLive);
     if (hasLifecycleTag) {
       this._applyLifecycleOverrides(result, scopeStyles);
     }
@@ -712,33 +751,26 @@ export class StyleSystem extends AbstractSystem {
   /**
    * Scan tags for lifecycle keywords in any of their various forms.
    * @param tags - OSM tags to scan
-   * @param styleKey - The primary style key (e.g. 'highway'), if any
+   * @param isLive - Whether the style is of something that's there now (e.g. `highway=cycleway`)
    * @return True if a lifecycle tag is found
    * @see Rapid#1312, Rapid#1199, Rapid#791, Rapid#535
    */
-  protected _hasLifecycleTag(tags: OsmTags, styleKey: string | undefined): boolean {
-    const schema = this.context.systems.schema;
-    const lifecyclePrefixes = schema?.getScope('osm')?.variables?.get('lifecycle_prefixes')?.asSet();
-    if (!lifecyclePrefixes?.size) return false;
+  protected _hasLifecycleTag(tags: OsmTags, isLive: boolean): boolean {
+    const context = this.context;
+    const formulas = context.systems.formulas!;
 
     for (const [k, v] of Object.entries(tags)) {
+      const form = formulas.lifecycleOf(k, v);
+
       // Lifecycle key, e.g. `demolished=yes`
-      // (applies to all tags, styleKey doesn't matter)
-      if (lifecyclePrefixes.has(k) && v !== 'no') {
+      // (applies to the whole feature, live or not)
+      if (form === 'key') {
         return true;
 
-      // Lifecycle value, e.g. `railway=demolished`
-      // (applies only if `k` is styleKey or there is no styleKey controlling styling)
-      } else if ((!styleKey || k === styleKey) && lifecyclePrefixes.has(v)) {
+      // Lifecycle value, e.g. `railway=demolished`, or key prefix, e.g. `demolished:railway=rail`
+      // (applies only if nothing live is controlling the styling)
+      } else if (form && !isLive) {
         return true;
-
-      // Lifecycle key prefix, e.g. `demolished:railway=rail`
-      // (applies only if there is no styleKey controlling the styling)
-      } else if (!styleKey && v !== 'no') {
-        const colonIdx = k.indexOf(':');
-        if (colonIdx !== -1 && lifecyclePrefixes.has(k.substring(0, colonIdx))) {
-          return true;
-        }
       }
     }
     return false;
@@ -752,20 +784,14 @@ export class StyleSystem extends AbstractSystem {
    */
   protected _applyStructureOverrides(result: MatchedStyle, tags: OsmTags): void {
     const context = this.context;
-    const schema = context.systems.schema;
+    const formulas = context.systems.formulas!;
 
     const bridge = getTag(tags, 'bridge');
     const cutting = getTag(tags, 'cutting');
     const embankment = getTag(tags, 'embankment');
     const highway = getTag(tags, 'highway');
-    const tracktype = getTag(tags, 'tracktype');
     const tunnel = getTag(tags, 'tunnel');
-    let surface = getTag(tags, 'surface');
-
-    // Assume unimproved (non-grade1) tracks have 'dirt' surface
-    if (highway === 'track' && tracktype !== 'grade1') {
-      surface = surface || 'dirt';
-    }
+    const surface = getTag(tags, 'surface');
 
     // Bridge/embankment/cutting: wider black casing
     if (bridge || embankment || cutting) {
@@ -784,17 +810,13 @@ export class StyleSystem extends AbstractSystem {
     }
 
     // Bumpy casing for roads with unpaved surface
-    if (surface && highway) {
-      const osmRulesets = schema?.getScope('osm')?.rulesets;
-      const isRoad = osmRulesets?.get('major_vehicular')?.match({ highway }) ||
-                     osmRulesets?.get('minor_vehicular')?.match({ highway });
-      if (isRoad) {
-        const isPaved = osmRulesets?.get('surface_paved')?.match({ surface });
-        if (!isPaved) {
-          if (!bridge) result.casing.color = 0xcccccc;
-          result.casing.cap = 'butt';
-          result.casing.dash = [4, 4];
-        }
+    // (Without a `surface`, assume that a road is paved, but a track isn't unless it's `tracktype=grade1`)
+    if ((surface || highway === 'track') && formulas.get('road_highway')?.matches(tags)) {
+      const isPaved = formulas.get('surface_paved')?.matches(tags);
+      if (!isPaved) {
+        if (!bridge) result.casing.color = 0xcccccc;
+        result.casing.cap = 'butt';
+        result.casing.dash = [4, 4];
       }
     }
   }
@@ -839,7 +861,7 @@ export class StyleSystem extends AbstractSystem {
 
   /**
    * Forget the styles already matched when the schema changes:
-   * a matched style takes its icon, lifecycle prefixes and rulesets from it.
+   * a matched style takes its icon, lifecycle words and formulas from it.
    */
   protected _schemaChanged(): void {
     this._matchCache.clear();
@@ -848,9 +870,23 @@ export class StyleSystem extends AbstractSystem {
 
 
   /**
+   * The variables may have changed (`FormulaSystem`'s `formulachange`), and a `var()` or a selector's formula
+   * can read the schema's: resolve them again if so. (After a change to a style, they have been already.)
+   */
+  protected _formulasChanged(): void {
+    const context = this.context;
+    const formulas = context.systems.formulas!;
+
+    if (formulas.variables !== this._variables) {
+      this._styleChanged();
+    }
+  }
+
+
+  /**
    * Works out which tags can change what `styleMatch` returns for a scope, for its cache key:
    * the keys the scope's selectors read, the keys of the presets that pick an icon (their tags
-   * and `addTags`), the keys the overrides read, and the lifecycle prefixes.
+   * and `addTags`), the keys the overrides read, and the lifecycle words.
    * The 41,000 suggestion presets (brands, operators) score on `name` and `brand` in their
    * `addTags`, but only a feature with their `brand:wikidata` (or the like) can match one: those
    * keys count only for such a feature.
@@ -862,32 +898,28 @@ export class StyleSystem extends AbstractSystem {
     if (cached) return cached;
 
     const context = this.context;
+    const formulas = context.systems.formulas!;
     const schema = context.systems.schema;
 
     const keys = new Set<string>(STRUCTURE_KEYS);
-    const patterns: PropMatcher[] = [];
+    let hasWholeTags = false;
 
     const scope = this.getScope(scopeID);
     const selectors = scope.selectors.size ? scope.selectors : this.getScope('*').selectors;
     for (const selector of selectors.values()) {
-      for (const matcher of selector.tagMatchers) {
-        if (matcher.keyOp === '~') {
-          patterns.push(matcher);
-        } else {
-          for (const k of (Array.isArray(matcher.key) ? matcher.key : [matcher.key])) keys.add(k);
-        }
-      }
+      const expression = selector.formula.expression;
+      for (const k of expression.reads.tags) keys.add(k);
+      hasWholeTags ||= expression.wholeMaps.has('tags');
     }
 
     // `schema.matchTags()` looks up presets by key, and scores them on their `addTags` too
     const osmScope = schema?.getScope('osm');
     const presets = new Set<Preset>();
-    for (const keyIndex of osmScope?.matchIndex.values() ?? []) {
-      for (const [k, valueIndex] of Object.entries(keyIndex)) {
+    for (const preset of osmScope?.presets.values() ?? []) {
+      if (preset.isFallback()) continue;   // (it isn't matched by its tags)
+      for (const k in preset.tags) {
         keys.add(k);
-        for (const indexed of Object.values(valueIndex)) {
-          for (const preset of indexed) presets.add(preset);
-        }
+        presets.add(preset);
       }
     }
     const genericKeys = new Set<string>();
@@ -910,8 +942,8 @@ export class StyleSystem extends AbstractSystem {
       }
     }
 
-    const lifecycle = osmScope?.variables?.get('lifecycle_prefixes')?.asSet() ?? new Set<string>();
-    const result: MatchKeys = { keys, patterns, lifecycle, gateKeys, gatedKeys };
+    const lifecycle = formulas.variables.get('lifecycle_words')?.asSet() ?? new Set<string>();
+    const result: MatchKeys = { keys, hasWholeTags, lifecycle, gateKeys, gatedKeys };
     this._matchKeys.set(scopeID, result);
     return result;
   }
@@ -919,24 +951,29 @@ export class StyleSystem extends AbstractSystem {
 
   /**
    * Called whenever the style changes.
-   * Resolves `var()` references in styles and selectors, then dirties all features
+   * Resolves `var()` references in styles, and forgets the selectors' parsed formulas, then dirties all features
    * so they get re-styled, triggers a redraw, and emits a 'stylechange' event.
    */
   protected _styleChanged(): void {
-    const gfx = this.context.systems.gfx;
+    const context = this.context;
+    const formulas = context.systems.formulas!;
+    const gfx = context.systems.gfx;
 
+    this._generation++;
     this._matchCache.clear();
     this._matchKeys.clear();
 
-    // Resolve var() references in styles and selectors against scope variables
+    // Resolve var() references in styles against scope variables,
+    // and then those that formulas read, which has the schema's too
+    this._variables = formulas.variables;
     for (const scope of this._scopes.values()) {
+      const variables = new Map<VariableID, Variable>([...this._variables, ...scope.variables]);
       for (const style of scope.styles.values()) {
         style.reset();
-        style.resolveVariables(scope.variables);
+        style.resolveVariables(variables);
       }
       for (const selector of scope.selectors.values()) {
         selector.reset();
-        selector.resolveVariables(scope.variables);
       }
     }
 

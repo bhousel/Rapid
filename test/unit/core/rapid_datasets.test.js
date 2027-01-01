@@ -10,6 +10,7 @@ describe('rapid_datasets', () => {
   const context = new Rapid.MockContext();
   const asset = JSON5.parse(readFileSync(new URL('../../../data/rapid_datasets.json5', import.meta.url), 'utf8'));
   const tables = new Map(Object.entries(asset.scopes[0].tables).map(([id, props]) => [id, Rapid.RapidLookupTable.fromJSON({ ...props, id: id })]));
+  context.systems.formulas = new Rapid.FormulaSystem(context);
   context.systems.rapid = { tables: tables, tableRows: new Map([...tables].map(([id, table]) => [id, table.rows])) };
 
   const datasets = new Map(Object.entries(asset.scopes[0].datasets).map(([id, props]) => [id, Rapid.RapidDataset.fromJSON(context, { ...props, id: id })]));
@@ -25,7 +26,9 @@ describe('rapid_datasets', () => {
   });
 
   it('has match rules that parse, and a link to a license', () => {
-    const environment = Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], lists: {}, sameKind: () => true });
+    // (with the variables that the schema has, so a misspelled one is an error)
+    const vars = JSON5.parse(readFileSync(new URL('../../../data/rapid_config.json5', import.meta.url), 'utf8')).scopes[0].variables;
+    const environment = Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], vars: vars, functions: { 'sameKind(map, map): bool': () => true } });
     for (const [id, ds] of datasets) {
       assert.isNotEmpty(ds.conflation.rules, id);
       for (const rule of ds.conflation.rules) {

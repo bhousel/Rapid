@@ -57,8 +57,8 @@ export function validateYShapedConnection(context: Context, options: Partial<YSh
 
   const type = 'y_shaped_connection' as ValidatorID;
   const editor = context.systems.editor!;
+  const formulas = context.systems.formulas!;
   const l10n = context.systems.l10n!;
-  const schema = context.systems.schema!;
 
   const SHORT_EDGE_THD_METERS = options.shortEdgeDist ?? 12;       // (THD means "threshold")
   const NON_FLAT_ANGLE_THD_DEGREES = options.flatAngle ?? 5;
@@ -71,12 +71,8 @@ export function validateYShapedConnection(context: Context, options: Partial<YSh
    * @returns Array of highway parent ways
    */
   function getRelatedHighwayParents(node: OsmNode, graph: Graph): OsmWay[] {
-    const variables = schema.getScope('osm').variables;
-    const majorVals = variables.get('major_highway_values')?.asSet();
-    const minorVals = variables.get('minor_highway_values')?.asSet();
-
-    const parentWays = graph.parentWays(node);
-    return parentWays.filter(way => majorVals?.has(way.tags.highway) || minorVals?.has(way.tags.highway));
+    const road = formulas.get('road_highway');
+    return graph.parentWays(node).filter(way => road?.matches(way.tags));
   }
 
   /**
@@ -211,7 +207,6 @@ export function validateYShapedConnection(context: Context, options: Partial<YSh
    */
   const validator = function checkYShapedConnection(entity: OsmEntity, graph: Graph): ValidatorResult {
     const result: ValidatorResult = { issues: [] };
-    if (!schema) return result;
 
     if (entity.type !== 'node') return result;
     const node = entity as OsmNode;

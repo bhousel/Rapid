@@ -284,7 +284,7 @@ export function cleanPieceID(id: string, range: [number, number]): string {
 /**
  * Parses the conditions that leave features out (see `CleanSettings.leaveOut`).
  * @param texts - The conditions, in CEL
- * @param environment - The environment to parse them in, with the schema's lists and the lookup tables (see `RapidSystem.environment`)
+ * @param environment - The environment to parse them in, with the variables and the lookup tables (see `FormulaSystem.environment`)
  * @return The conditions that can be parsed (one that can't leaves nothing out)
  */
 export function cleanConditions(texts: string[], environment: ExpressionEnvironment = Expression.environment({})): Expression[] {

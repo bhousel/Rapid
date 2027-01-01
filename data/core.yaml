@@ -1615,7 +1615,7 @@ en:
           signatures: "`condition -> bool`"
           examples: |-
             `tags.highway == "footway" && candidate.foot != "no"`
-            `candidate.highway in lists.path_highway_values`
+            `candidate.highway in vars.path_highway_values`
         formula_filter:
           title: Formula
           description: "A filter's formula says which features belong to it: a formula that gives `true` or `false`. While the filter is off, every feature it matches is hidden, whichever other filters are on. If it fails for a feature, or gives anything else, the feature doesn't match. Vertices (the points along a line or an area) are tested too, if they have tags. One that no filter matches is hidden with its lines and areas."
@@ -1624,7 +1624,7 @@ en:
             `tags.natural == "tree"`
             `geometry == "point" && tags.amenity in ["bench", "waste_basket"]`
             `geometry == "vertex" && tags.highway == "crossing"`
-            `tags.highway in lists.path_highway_values && tags.surface == null`
+            `tags.highway in vars.path_highway_values && tags.surface == null`
         source:
           title: "`source`"
           description: "The feature's source fields, as its data has them (before the Transform step). A field the feature doesn't have is `null`. A field with characters other than letters, digits and `_` in its name is written in brackets. A field that holds JSON text is read as JSON."
@@ -1673,15 +1673,15 @@ en:
             `candidate.KEY`
             `candidate["KEY"]`
           examples: "`candidate.foot != \"no\"`"
-        lists:
-          title: "`lists`"
-          description: "Lists of values that the schema system loads, from the variables of Rapid's rulesets (`osm_rulesets.json5`), such as the `highway` values of paths and footways. Rapid's validators use the same lists. They're the same for every feature, and every formula can read them. Environment shows each list, with its values."
+        vars:
+          title: "`vars`"
+          description: "The variables of Rapid's schema and styles, by their names, such as the list of `highway` values of paths and footways. A variable can hold text, a number, `true` or `false`, a list, or a map. They're the same for every feature, and every formula can read them. Rapid's validators use many of the same variables. Environment shows each one, with what it holds."
           signatures: |-
-            `lists.NAME`
-            `value in lists.NAME`
+            `vars.NAME`
+            `value in vars.NAME`
           examples: |-
-            `candidate.highway in lists.path_highway_values`
-            `!(tags.building in lists.private_building_values)`
+            `candidate.highway in vars.path_highway_values`
+            `!(tags.building in vars.private_building_values)`
         tables:
           title: "`tables`"
           description: "The lookup tables, by their names: each gives a group of tags for each value of a field. The Transform step makes them and changes them, and they're shared: every dataset's formulas can read them, in every step. `lookup()` gives a table's tags for a value. Environment shows each table, with its values and their tags."
@@ -1693,10 +1693,11 @@ en:
             `source.road_type in tables.road_types`
         has:
           title: "`has()`"
-          description: "Whether a field (or a tag) has a value: it's there, and isn't `null`. A function can't take `null`, so `has()` guards a field that some features don't have, and the rule still gives its other tags. (Both sides of `? :` must give the same type, unless one is `dyn()`.)"
+          description: "Whether a field (or a tag) has a value: it's there, and isn't `null` or empty text. A function can't take `null`, so `has()` guards a field that some features don't have, and the rule still gives its other tags. (Both sides of `? :` must give the same type, unless one is `dyn()`.)"
           signatures: "`has(source.FIELD) -> bool`"
           examples: |-
             `has(source.Width)`
+            `has(source["addr:street"])`
             `{"width": has(source.Width) ? dyn(round(double(source.Width))) : null}`
         lookup:
           title: "`lookup()`"

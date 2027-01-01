@@ -192,6 +192,56 @@ export const styleDefaults: MinimalStyleProps = {
 
 
 /**
+ * Returns a style with `styleDefaults` for whatever it doesn't say: what
+ * `utilDeepMerge({}, styleDefaults, props)` gives. Every feature gets its style this way, so it
+ * goes by what a style is, to be quick: groups of properties, with the defaults' groups first.
+ * (It relies on `styleDefaults` having no objects inside its groups.)
+ * @param props - The style: any of the groups, with any of their properties
+ * @return A new style, with every group of `styleDefaults`
+ */
+export function styleWithDefaults(props: Partial<StyleProps>): MinimalStyleProps {
+  const defaults = styleDefaults as unknown as Record<string, Record<string, unknown>>;
+  const given = props as Record<string, unknown>;
+  const result: Record<string, unknown> = {};
+
+  for (const group in defaults) {
+    const value = given[group];
+    if (isGroup(value)) {
+      const merged = { ...defaults[group] };
+      for (const k in value) {
+        const v = value[k];
+        if (v !== undefined) merged[k] = isGroup(v) ? utilDeepMerge({}, v) : v;
+      }
+      result[group] = merged;
+    } else if (value !== undefined) {
+      result[group] = value;
+    } else {
+      result[group] = { ...defaults[group] };
+    }
+  }
+
+  for (const group in given) {   // whatever has no defaults
+    if (Object.hasOwn(defaults, group) || !Object.hasOwn(given, group)) continue;
+    const value = given[group];
+    if (value !== undefined) result[group] = isGroup(value) ? utilDeepMerge({}, value) : value;
+  }
+  return result as unknown as MinimalStyleProps;
+}
+
+
+/**
+ * Whether a value is a plain object: a group of a style's properties, which is merged, not replaced.
+ * @param value - The value
+ * @return `true` if it is
+ */
+function isGroup(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+
+/**
  * A `Style` describes *what a feature should look like*.
  *
  * Properties available:

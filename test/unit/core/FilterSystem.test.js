@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, it, mock, spyOn } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 describe('FilterSystem', () => {
@@ -16,6 +16,7 @@ describe('FilterSystem', () => {
   const context = new Rapid.MockContext();
   context.systems = {
     editor:  new MockEditSystem(context),
+    formulas: new Rapid.FormulaSystem(context),
     schema:  new Rapid.SchemaSystem(context)
   };
 
@@ -23,7 +24,7 @@ describe('FilterSystem', () => {
     const schema = context.systems.schema;
     schema.requestedAssetIDs = '';
     return schema.initAsync()
-      .then(() => schema.merge(osmRulesets));
+      .then(() => schema.merge(rapidConfig));
   });
 
 
@@ -1405,10 +1406,10 @@ describe('FilterSystem', () => {
     beforeEach(async () => {
       ctx = new Rapid.MockContext();
       schema = new Rapid.SchemaSystem(ctx);
-      ctx.systems = { editor: new MockEditSystem(ctx), schema: schema };
+      ctx.systems = { editor: new MockEditSystem(ctx), formulas: new Rapid.FormulaSystem(ctx), schema: schema };
       schema.requestedAssetIDs = '';
       await schema.initAsync();
-      schema.merge(osmRulesets);
+      schema.merge(rapidConfig);
       filters = new Rapid.FilterSystem(ctx);
       await filters.initAsync();
     });
@@ -1420,7 +1421,8 @@ describe('FilterSystem', () => {
     };
 
     it('has one for each filter but "Everything Else", and they can all be read', () => {
-      assert.sameMembers([...schema.getScope('osm').filters.keys(), 'others'], filters.keys);
+      const names = [...schema.getScope('osm').formulas.keys()].filter(formulaID => formulaID.startsWith('filter_'));
+      assert.sameMembers([...names.map(formulaID => formulaID.replace('filter_', '')), 'others'], filters.keys);
       for (const [filterID, filter] of filters._filters) {
         if (filterID === 'others') continue;
         assert.isNull(filter.formula.error, filterID);
@@ -1435,7 +1437,7 @@ describe('FilterSystem', () => {
       };
       for (const [key, value] of Object.entries(TAGS)) {
         for (const [filterID, filter] of filters._filters) {
-          assert.isFalse(filter.formula.matches({ tags: { [key]: value }, geometry: 'vertex' }), `${filterID} ${key}=${value}`);
+          assert.isFalse(filter.formula.matches({ [key]: value }, 'vertex'), `${filterID} ${key}=${value}`);
         }
       }
     });
@@ -1459,7 +1461,7 @@ describe('FilterSystem', () => {
       schema.merge({ assetID: 'test', scopes: [{
         scope: 'osm',
         variables: { path_highway_values: ['footway'] },
-        filters: { power: { formula: ['geometry == "line"', '&& tags.power == "cable"'] }, points: null }
+        formulas: { filter_power: ['geometry == "line"', '&& tags.power == "cable"'], filter_points: null }
       }]});
       assert.deepEqual([...filters.getMatches(node, graph, 'line')], ['others'], 'a new list, and a new formula');
       assert.deepEqual([...filters.getMatches(node, graph, 'point')], ['others']);
@@ -1472,7 +1474,7 @@ describe('FilterSystem', () => {
     it('match nothing if they can\'t be read, and the others still work', () => {
       const spyError = spyOn(console, 'error').mockImplementation(() => {});
       try {
-        schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', filters: { water: { formula: 'tags.waterway ==' } } }] });
+        schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', formulas: { filter_water: 'tags.waterway ==' } }] });
         assert.lengthOf(spyError.mock.calls, 1);
         assert.match(spyError.mock.calls[0][0], /water/);
       } finally {
@@ -1502,6 +1504,7 @@ describe('FilterSystem', () => {
 
     it('match nothing without a schema, so everything is "Everything Else"', async () => {
       delete ctx.systems.schema;
+      ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
       filters = new Rapid.FilterSystem(ctx);
       await filters.initAsync();
       assert.deepEqual(matched({ waterway: 'river' }, 'line'), ['others']);
@@ -1536,6 +1539,7 @@ describe('FilterSystem', () => {
       ctx.systems = {
         database: new Rapid.DatabaseSystem(ctx),
         editor:   new MockEditSystem(ctx),
+        formulas: new Rapid.FormulaSystem(ctx),
         schema:   context.systems.schema
       };
       database = ctx.systems.database;
@@ -1592,7 +1596,7 @@ describe('FilterSystem', () => {
     it('reads the geometry, the schema\'s lists, and pastFuture()', async () => {
       await filters.saveFilterAsync({
         id: 'custom-a', name: 'A', enabled: false,
-        formula: 'geometry == "line" && tags.highway in lists.path_highway_values && tags.surface == null'
+        formula: 'geometry == "line" && tags.highway in vars.path_highway_values && tags.surface == null'
       });
       assert.strictEqual(hiddenBy({ highway: 'footway' }, 'line'), 'custom-a');
       assert.isNull(hiddenBy({ highway: 'footway' }, 'area'));
@@ -1633,16 +1637,17 @@ describe('FilterSystem', () => {
       const schema = new Rapid.SchemaSystem(ctx);
       schema.requestedAssetIDs = '';
       ctx.systems.schema = schema;
+      ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
       await schema.initAsync();
       filters = await makeFilters();
-      await filters.saveFilterAsync({ id: 'custom-a', name: 'A', formula: 'tags.highway in lists.path_highway_values', enabled: false });
+      await filters.saveFilterAsync({ id: 'custom-a', name: 'A', formula: 'tags.highway in vars.path_highway_values', enabled: false });
 
       const way = new Rapid.OsmWay(ctx, { id: 'w', tags: { highway: 'footway' }, version: 1 });
       const graph = new Rapid.Graph(ctx, [way]);
       assert.isNull(filters.isHidden(way, graph, 'line'), 'no lists yet');
       assert.notInclude([...filters.getMatches(way, graph, 'line')], 'paths');
 
-      schema.merge(osmRulesets);
+      schema.merge(rapidConfig);
       assert.strictEqual(filters.isHidden(way, graph, 'line'), 'custom-a');
       assert.include([...filters.getMatches(way, graph, 'line')], 'paths');
     });
@@ -1866,6 +1871,7 @@ describe('FilterSystem', () => {
       ctx.systems = {
         database: new Rapid.DatabaseSystem(ctx),
         editor:   new MockEditSystem(ctx),
+        formulas: new Rapid.FormulaSystem(ctx),
         l10n:     { t: key => key.replace(/^filters\./, 'en ') },
         schema:   context.systems.schema,
         settings: { initAsync: () => Promise.resolve(), registerSync: () => {}, on: () => {}, get: () => saved, set: (k, v) => { saved = v; } }
@@ -1988,7 +1994,7 @@ describe('FilterSystem', () => {
     beforeEach(async () => {
       ctx = new Rapid.MockContext();
       editor = new Rapid.MockSystem(ctx);
-      ctx.systems = { editor: editor };
+      ctx.systems = { editor: editor, formulas: new Rapid.FormulaSystem(ctx) };
       filters = new Rapid.FilterSystem(ctx);
       n1 = new Rapid.OsmNode(ctx, { id: 'n1', loc: [0, 0], tags: { amenity: 'bench' } });
       graph = new Rapid.Graph(ctx, [n1]);
@@ -2036,6 +2042,7 @@ describe('FilterSystem', () => {
       const ctx = new Rapid.MockContext();
       ctx.systems = {
         editor:   new MockEditSystem(ctx),
+        formulas: new Rapid.FormulaSystem(ctx),
         settings: new Rapid.SettingsSystem(ctx),
         storage:  new Rapid.StorageSystem(ctx),
         urlhash:  new MockUrlHashSystem(ctx, params)

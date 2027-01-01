@@ -89,8 +89,9 @@ describe('Preset', () => {
     });
 
     describe('strings (normal preset)', () => {
-      it('has a Map to hold prelocalized strings', () => {
+      it('has a Map to hold prelocalized strings, made when they are first read', () => {
         assert.instanceOf(_thrift._strings, Map);
+        assert.isString(_thrift.name);
         assert.hasAllKeys(_thrift._strings, ['en-US']);
       });
 
@@ -106,9 +107,33 @@ describe('Preset', () => {
       });
     });
 
+    describe('strings, after a reset', () => {
+      it('makes them again when they are next read, not at the reset', () => {
+        const before = _thrift._currStrings;
+        _thrift.reset();
+        assert.strictEqual(_thrift._strings.size, 0, 'nothing is made yet');
+
+        const strings = _thrift._currStrings;
+        assert.notStrictEqual(strings, before);
+        assert.deepEqual(strings, before);
+        assert.strictEqual(_thrift._strings.get('en-US'), strings);
+        assert.strictEqual(_thrift._currStrings, strings, 'they are kept');
+        assert.strictEqual(_thrift.name, strings.name);
+      });
+
+      it('keeps the strings of a locale when the locale changes and comes back', () => {
+        const strings = _thrift._currStrings;
+        _thrift.setLocale('de');
+        assert.notStrictEqual(_thrift._currStrings, strings);
+        _thrift.setLocale('en-US');
+        assert.strictEqual(_thrift._currStrings, strings);
+      });
+    });
+
     describe('strings (suggestion preset)', () => {
-      it('has a Map to hold prelocalized strings', () => {
+      it('has a Map to hold prelocalized strings, made when they are first read', () => {
         assert.instanceOf(_starbucks._strings, Map);
+        assert.isString(_starbucks.name);
         assert.hasAllKeys(_starbucks._strings, ['en-US']);
       });
 

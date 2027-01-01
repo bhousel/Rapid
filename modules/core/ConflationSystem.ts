@@ -9,16 +9,15 @@ import { projWorldToWgs84 } from '../geo/proj.ts';
 import { vecAngle, vecEqual, vecInterp, vecLength, vecProject } from '../geo/vector.ts';
 import { distanceBeside, END_AT_METERS, END_JOIN_METERS, endJoinKind, findEndJoin, headingDiff, isPastEndOfWay, joinPointOnWay, JOIN_SNAP_METERS, mayJoinEnd, openWayCoords, trimDistance } from '../lib/end_join.ts';
 import { makeDataID, splitDataID } from '../data/dataID.ts';
-import { Expression, NO_LISTS } from '../lib/Expression.ts';
+import { Expression } from '../lib/Expression.ts';
 import { MatchFormula } from '../lib/MatchFormula.ts';
 import { OsmEntity } from '../data/OsmEntity.ts';
-import { PropMatcher } from '../lib/PropMatcher.ts';
 
 import type { AbstractData } from '../data/AbstractData.ts';
 import type { Context } from '../Context.ts';
 import type { Difference } from '../lib/Difference.ts';
 import type { EndJoinQuery, JoinPoint } from '../lib/end_join.ts';
-import type { ExpressionEnvironment, ExpressionTest, ExpressionValues } from '../lib/Expression.ts';
+import type { ExpressionTest, ExpressionValues } from '../lib/Expression.ts';
 import type { LinePosition } from '../geo/geom.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
 import type { GeometryPart } from '../lib/GeometryPart.ts';
@@ -28,7 +27,6 @@ import type { OsmNode } from '../data/OsmNode.ts';
 import type { OsmRelation } from '../data/OsmRelation.ts';
 import type { OsmTags } from '../data/types.ts';
 import type { Preset } from '../lib/Preset.ts';
-import type { PropMatcherProps } from '../lib/PropMatcher.ts';
 import type { RapidDataset } from '../lib/RapidDataset.ts';
 import type { SpatialChange } from './SpatialSystem.ts';
 import type { Vec2 } from '../geo/types.ts';
@@ -96,9 +94,9 @@ const ANNOUNCE_MS = 250;
 /** A building on both sides: `building` present, and not `no` (see `matchRulesFor`) */
 const BOTH_BUILDINGS = 'tags.building != null && tags.building != "no" && candidate.building != null && candidate.building != "no"';
 /** A path on both sides, and one that people may walk on in OSM, or of the same kind of path (see `matchRulesFor`) */
-const BOTH_PATHS = 'tags.highway in lists.path_highway_values && candidate.highway in lists.path_highway_values && (candidate.foot != "no" || same(tags.highway, candidate.highway))';
+const BOTH_PATHS = 'tags.highway in vars.path_highway_values && candidate.highway in vars.path_highway_values && (candidate.foot != "no" || same(tags.highway, candidate.highway))';
 /** A road on both sides, of any class: datasets and OSM often disagree on the class (see `matchRulesFor`) */
-const BOTH_ROADS = '(tags.highway in lists.major_highway_values || tags.highway in lists.minor_highway_values) && (candidate.highway in lists.major_highway_values || candidate.highway in lists.minor_highway_values)';
+const BOTH_ROADS = '(tags.highway in vars.major_highway_values || tags.highway in vars.minor_highway_values) && (candidate.highway in vars.major_highway_values || candidate.highway in vars.minor_highway_values)';
 /** How far to the side a path that's the same one may be, in meters (see `matchRulesFor`). At 3 m, many are missed. */
 const PATH_METERS = 4;
 /**
@@ -168,8 +166,8 @@ export interface ConflationRule {
    * the same thing. `tags` is the source's tags (after the data mapping), `source` its source fields,
    * and `candidate` the candidate's tags. It gives `true` or `false`:
    * `same(tags.highway, candidate.highway) && sameKind(tags, candidate)`.
-   * - A tag the feature doesn't have is `null`, and the schema's lists are in the map `lists`
-   *   (`candidate.highway in lists.path_highway_values`).
+   * - A tag the feature doesn't have is `null`, and the schema's variables are in the map `vars`
+   *   (`candidate.highway in vars.path_highway_values`).
    * - `same(a, b)`: both values are there, and the same. A list (`9;11;13`) is the same as any of
    *   its items: an address `11` is the same as a building's `9;11;13`.
    * - `sameKind(tags, candidate)`: the candidate is the same kind of thing as the source, by the presets
@@ -195,20 +193,6 @@ export interface ConflationRule {
    * is a building around a shed that OSM has (see `_conflateArea`).
    */
   minOverlap?: number;
-}
-
-/** What a rule of Rapid 3.0.0-pre.5 or before may have, which is brought up to date when it's loaded (see `upgradeRule`) */
-interface OldConflationRule {
-  /** The source's side, with conditions on its tags */
-  source?: { props?: PropMatcherProps[] };
-  /** The candidate's side, with conditions on its tags */
-  candidate?: { props?: PropMatcherProps[] };
-  /** What `candidate` was called */
-  target?: ConflationSide & { props?: PropMatcherProps[] };
-  /** Keys whose values must be the same on both sides */
-  sameKeys?: string[];
-  /** Whether the two must be the same kind of thing */
-  samePreset?: boolean;
 }
 
 /**
@@ -706,73 +690,21 @@ function candidateOf(entity: OsmEntity, graph: Graph): CandidateFeature | undefi
 
 
 /**
- * Brings a rule up to date, in place. A rule of Rapid 3.0.0-pre.5 calls the candidate's side `target`,
- * and has conditions on each side (`props`), `sameKeys` and `samePreset` instead of a `formula`:
- * `highway=footway` on the source becomes `tags.highway == "footway"`, a key `highway` becomes
- * `same(tags.highway, candidate.highway)`, and `samePreset` becomes `sameKind(tags, candidate)`.
- * A rule of today is left as it is.
- * @param rule - The rule
- */
-function upgradeRule(rule: ConflationRule): void {
-  const old = rule as ConflationRule & OldConflationRule;
-  if (old.target) {
-    rule.candidate ??= old.target;
-  }
-  if (rule.formula === undefined) {
-    const formula = oldRuleFormula(old);
-    if (formula) rule.formula = formula;
-  }
-
-  // (The "near" band was dropped Oct 26 2026.)
-  for (const key of ['target', 'sameKeys', 'samePreset', 'nearDist', 'nearAngle']) {
-    Reflect.deleteProperty(rule, key);
-  }
-  for (const side of [rule.source, rule.candidate]) {
-    if (side) Reflect.deleteProperty(side, 'props');
-  }
-}
-
-
-/**
- * Returns the formula that says what the conditions of a rule of Rapid 3.0.0-pre.5 do (see `upgradeRule`).
- * @param rule - The rule
- * @return The formula, or an empty string for any tags
- */
-function oldRuleFormula(rule: OldConflationRule): string {
-  const parts: string[] = [];
-  const wrap = (text: string): string => /\|\||\?/.test(text) ? `(${text})` : text;
-
-  for (const side of ['source', 'candidate'] as const) {
-    for (const props of rule[side]?.props ?? []) {
-      try {
-        parts.push(wrap(PropMatcher.conditionsToCEL([props], (side === 'source') ? 'tags' : 'candidate')));
-      } catch {   // not a condition (it has no key, or a pattern that can't be read): the rule matches nothing
-        parts.push('false');
-      }
-    }
-  }
-  for (const key of rule.sameKeys ?? []) {
-    parts.push(`same(${Expression.fieldReference(key, 'tags')}, ${Expression.fieldReference(key, 'candidate')})`);
-  }
-  if (rule.samePreset) {
-    parts.push('sameKind(tags, candidate)');
-  }
-  return parts.join(' && ');
-}
-
-
-/**
  * Returns conflation settings with nothing left out: what's given, over the defaults.
  * Settings saved before a setting existed, or written by hand in a dataset's definition, can be
- * missing some. Old rules are brought up to date (see `upgradeRule`), so nothing else has to know them.
+ * missing some. A rule that doesn't say which geometries it's for can't be used, and is left out.
  * @param settings - Some conflation settings, or none
  * @return Complete settings (a copy)
  */
 export function conflationSettings(settings?: Partial<ConflationSettings> | null): ConflationSettings {
   const result = { ...conflationDefaults(), ...structuredClone(settings ?? {}) };
-  for (const rule of result.rules) {
-    upgradeRule(rule);
-  }
+  const isGeometry = (side?: ConflationSide): boolean => !!side && Object.hasOwn(CANDIDATE_GEOMETRY, side.geometry);
+
+  result.rules = (result.rules ?? []).filter(rule => {
+    if (isGeometry(rule.source) && isGeometry(rule.candidate)) return true;
+    console.warn('Conflation: skipped a rule without a source or candidate geometry', rule);  // eslint-disable-line no-console
+    return false;
+  });
   return result;
 }
 
@@ -820,8 +752,6 @@ export class ConflationSystem extends AbstractSystem {
   protected _formulas: WeakMap<ConflationRule, MatchFormula>;
   /** Each candidate's side of a rule: its tags, and the way to find what kind of thing it is (see `_candidateSide`) */
   protected _candidateSides: WeakMap<OsmEntity, Record<string | symbol, unknown>>;
-  /** The environment that conditions are parsed in, with the schema's lists (made when it's needed) */
-  protected _environment: ExpressionEnvironment | null;
   /**
    * What kind of thing each source feature is (see `_sourceKind`), for the features that were asked.
    * It depends on the feature, its dataset's data mapping and the schema, and not on OSM data, so it
@@ -861,7 +791,7 @@ export class ConflationSystem extends AbstractSystem {
   public constructor(context: Context) {
     super(context);
     this.id = 'conflation';
-    this.requiredDependencies = new Set<SystemID>(['editor', 'rapid', 'spatial']);
+    this.requiredDependencies = new Set<SystemID>(['editor', 'formulas', 'rapid', 'spatial']);
     this.optionalDependencies = new Set<SystemID>(['scheduler', 'schema']);
 
     this._results = new Map<DatasetID, Map<DataID, CachedResult>>();
@@ -870,7 +800,6 @@ export class ConflationSystem extends AbstractSystem {
     this._arrived = new WeakMap<OsmEntity, number>();
     this._formulas = new WeakMap<ConflationRule, MatchFormula>();
     this._candidateSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
-    this._environment = null;
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     this._cellEdits = new Map<number, number>();
     this._lastEdit = 0;
@@ -895,6 +824,7 @@ export class ConflationSystem extends AbstractSystem {
 
     const context = this.context;
     const editor = context.systems.editor!;
+    const formulas = context.systems.formulas!;
     const rapid = context.systems.rapid!;
     const scheduler = context.systems.scheduler;   // optional
     const schema = context.systems.schema;   // optional
@@ -903,6 +833,8 @@ export class ConflationSystem extends AbstractSystem {
     return this._initPromise = super.initAsync()
       .then(() => editor.initAsync())
       .then(() => {
+        formulas.registerFunction('sameKind(map, map): bool', sameKindOf);
+
         // Each tick may do a little matching at once (see `resultSoon`).
         scheduler?.addTickCallback('conflation', () => { this._nowMs = 0; });
 
@@ -919,6 +851,8 @@ export class ConflationSystem extends AbstractSystem {
         // A schema change can change what counts as an area, and so which OSM ways are lines to match.
         // It can also change which preset a feature matches, which is what `sameKind()` compares.
         schema?.on('schemachange', () => this.invalidate());
+        // A style can change the variables that rules read, and the schema stays the same.
+        formulas.on('formulachange', () => this.invalidate());
 
         // A changed lookup table changes the tags of the datasets whose mappings use it, and
         // what the rules that name it say.
@@ -959,7 +893,6 @@ export class ConflationSystem extends AbstractSystem {
     spatial.clearMatching(spatialID => spatialID.endsWith(PIECES_SUFFIX));
     this._formulas = new WeakMap<ConflationRule, MatchFormula>();
     this._candidateSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
-    this._environment = null;
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     return Promise.resolve();
   }
@@ -1486,12 +1419,11 @@ export class ConflationSystem extends AbstractSystem {
    */
   public invalidate(datasetID?: DatasetID): void {
     // A data mapping may have changed, or the schema: what kind of thing each feature is goes too,
-    // and the lists of the schema's that the rules' conditions name. Rules may have been edited in
+    // and the variables that the rules' conditions name. Rules may have been edited in
     // place, so their conditions are parsed again too (it's cheap).
     this._kinds = new WeakMap<AbstractData, Nullable<Preset>>();
     this._formulas = new WeakMap<ConflationRule, MatchFormula>();
     this._candidateSides = new WeakMap<OsmEntity, Record<string | symbol, unknown>>();
-    this._environment = null;
     this._flush(datasetID);
   }
 
@@ -1600,31 +1532,6 @@ export class ConflationSystem extends AbstractSystem {
 
 
   /**
-   * The environment that rules' conditions are parsed in: they read the source's fields and tags, and
-   * the candidate's tags (`source`, `tags`, `candidate`), with the schema's lists
-   * (`candidate.highway in lists.path_highway_values`, see `SchemaSystem.lists`), the lookup tables
-   * (`tables`, see `RapidSystem.tableRows`), and `sameKind()`. Without a schema there's no list, and
-   * a condition that names one holds for nothing.
-   * @return The environment (made when it's first needed, and again after `invalidate`)
-   */
-  public get environment(): ExpressionEnvironment {
-    const context = this.context;
-    const rapid = context.systems.rapid!;
-    const schema = context.systems.schema;   // optional
-
-    if (!this._environment) {
-      this._environment = Expression.environment({
-        maps: ['source', 'tags', 'candidate'],
-        lists: schema?.lists ?? NO_LISTS,
-        tables: () => rapid.tableRows,
-        sameKind: sameKindOf
-      });
-    }
-    return this._environment;
-  }
-
-
-  /**
    * Returns `true` if a dataset's rules name a lookup table (`tables.road_types`), so what they say
    * changes with it.
    * @param  ds - The dataset
@@ -1643,9 +1550,12 @@ export class ConflationSystem extends AbstractSystem {
    * @return The formula (cached until the rules may have changed, see `invalidate`)
    */
   protected _formulaOf(rule: ConflationRule): MatchFormula {
+    const context = this.context;
+    const formulas = context.systems.formulas!;
+
     let formula = this._formulas.get(rule);
     if (!formula) {
-      formula = new MatchFormula(rule.formula ?? '', this.environment);
+      formula = new MatchFormula(rule.formula ?? '', formulas.environment('match'));
       this._formulas.set(rule, formula);
     }
     return formula;
@@ -1721,12 +1631,15 @@ export class ConflationSystem extends AbstractSystem {
     source: { tags: Record<string, string>, fields: Record<string, unknown>, geometry: ConflationGeometry },
     candidate: { tags: Record<string, string>, geometry: ConflationGeometry }
   ): ExpressionTest {
+    const context = this.context;
+    const formulas = context.systems.formulas!;
+
     const text = formula.trim();
     if (!text) return { value: true, error: null, parts: [] };
 
     const sourceSide = this._testSide(source.tags, source.geometry);
     const candidateSide = this._testSide(candidate.tags, candidate.geometry);
-    const expr = new Expression(text, this.environment);
+    const expr = new Expression(text, formulas.environment('match'));
     return expr.test({ source: source.fields, tags: sourceSide, candidate: candidateSide });
   }
 
@@ -1747,10 +1660,13 @@ export class ConflationSystem extends AbstractSystem {
     sourceGeometry: ConflationGeometry,
     candidate: { tags: Record<string, string>, geometry: ConflationGeometry }
   ): ((source: { tags: Record<string, string>, fields: Record<string, unknown> }) => boolean) | null {
+    const context = this.context;
+    const formulas = context.systems.formulas!;
+
     const text = formula.trim();
     if (!text) return () => true;
 
-    const expr = new Expression(text, this.environment);
+    const expr = new Expression(text, formulas.environment('match'));
     if (expr.error) return null;
 
     const candidateSide = this._testSide(candidate.tags, candidate.geometry);
@@ -1937,12 +1853,11 @@ export class ConflationSystem extends AbstractSystem {
   ): ConflationResult {
     const context = this.context;
     const editor = context.systems.editor!;
+    const formulas = context.systems.formulas!;
     const rapid = context.systems.rapid!;
-    const schema = context.systems.schema;   // optional
 
     const dataID = datum.dataID;
     const graph = editor.stable.graph!;
-    const rulesets = schema?.getScope('osm').rulesets;
 
     // Rules whose condition on the source alone this feature fails can't say "same" for it.
     const sourceSide = this._sourceSide(datum, sourceTags, 'line', part.orig!.extent.center());
@@ -1953,7 +1868,7 @@ export class ConflationSystem extends AbstractSystem {
     // without a schema there are no kinds to read. (What it joins where it crosses a way isn't
     // found here. The crossing ways validator's fix does that when the line is accepted: see
     // `actionRapidAcceptFeature`.)
-    const endsJoin = joinEnds && !!endJoinKind(sourceTags, rulesets);
+    const endsJoin = joinEnds && !!endJoinKind(sourceTags, formulas);
 
     const loc = part.orig!.extent.center();
     const lat = loc[1];
@@ -2119,7 +2034,7 @@ export class ConflationSystem extends AbstractSystem {
       const entityID = feature.entity.id;
       let reach = joinReaches.get(entityID);
       if (reach === undefined) {
-        reach = (endsJoin && mayJoinEnd(sourceTags, feature.tags, rulesets, true)) ? END_JOIN_METERS : -1;
+        reach = (endsJoin && mayJoinEnd(sourceTags, feature.tags, formulas, true)) ? END_JOIN_METERS : -1;
         joinReaches.set(entityID, reach);
       }
       return reach;

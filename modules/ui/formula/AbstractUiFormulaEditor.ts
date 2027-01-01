@@ -5,6 +5,7 @@ import { uiHighlight, uiHighlightScroll } from '../highlight.ts';
 import { uiIcon } from '../icon.ts';
 import { UiModal } from '../UiModal.ts';
 import { uiRenderNames } from './formula_names.ts';
+import { uiValueNode, uiVisibleNodes } from '../UiRapidSourceFields.ts';
 import { utilNoAuto } from '../../util/index.ts';
 
 import type { Context } from '../../Context.ts';
@@ -81,16 +82,20 @@ const COUNT_SLICE_MAX_MS = 12;
 /** A count starts once the formula hasn't changed for this long (ms): not on every key */
 const COUNT_WAIT_MS = 150;
 
-/** A row of `lists` or `tables` in Environment: a list or a table, or an item of an open one */
+/** A row of `vars` or `tables` in Environment: a variable or a table, or something inside an open one */
 interface GroupRow {
-  /** The row's key: the list's or table's name, or the item's, `path_highway_values[0]` */
+  /** The row's key, and what says that it's open: how a formula reads it, or for what's in a table, its place in it */
   id: string;
-  /** The list's or table's name */
-  name: string;
-  /** The item's key (a list's index, a table's value), shown as it's written, or `null` for the list or table itself */
-  key: string | null;
-  /** What's shown beside the key: the item, or how many items there are */
+  /** What it's called: its name, its place in a list (`[0]`), or a table's value */
+  label: string;
+  /** What's shown beside it: its value, or how many things it holds */
   value: string;
+  /** How deep it is (a variable or a table is 0) */
+  depth: number;
+  /** `true` if it holds something, so it opens */
+  isGroup: boolean;
+  /** What a click on it puts in the formula, or `null` if nothing */
+  reference: string | null;
 }
 
 
@@ -123,7 +128,7 @@ export abstract class AbstractUiFormulaEditor<O extends FormulaEditorOptions = F
   protected _modalClass: string;
   /** The names in Environment that are open (they stay open for the next formula) */
   protected _openNames: Set<string>;
-  /** The lists and tables in Environment that are open, to show their items, as `lists/name` and `tables/name` (they stay open too) */
+  /** What's open in `vars` and `tables`, by how a formula reads it: `vars.path_highway_values`, `tables.road_types` (they stay open too) */
   protected _openGroups: Set<string>;
   /** How much of the room the top part gets, as it's dragged (kept in `ui.formulaEditor.split` too, if there are settings) */
   protected _split: number;
@@ -736,7 +741,7 @@ export abstract class AbstractUiFormulaEditor<O extends FormulaEditorOptions = F
   protected _renderNames($parent: D3Selection): void {
     const openNames = this._openNames;
     const names: FormulaName[] = [
-      ...this._variables(),
+      ...this._names(),
       ...this._groups().map(which => ({ name: which, render: ($body: D3Selection) => this._renderGroups($body, which) }))
     ];
 
@@ -756,15 +761,15 @@ export abstract class AbstractUiFormulaEditor<O extends FormulaEditorOptions = F
 
 
   /**
-   * Renders what `lists` or `tables` holds, in Environment, as the formula's environment has them
-   * (see `ExpressionEnvironment`): the schema's lists of values, or the lookup tables. Each starts
-   * closed, with how many items it has, and opens to show them, one to a line: a list's items, or a
+   * Renders what `vars` or `tables` holds, in Environment, as the formula's environment has them
+   * (see `ExpressionEnvironment`): the variables, or the lookup tables. What holds something starts
+   * closed, with how much it has, and opens to show it: a list's items, one to a line, or a
    * table's tags for each value. A click on a name puts it in the formula
-   * (`lists.path_highway_values`, `tables.road_types`).
+   * (`vars.path_highway_values`, `tables.road_types`).
    * @param $parent - Parent D3Selection that this content should render itself into
-   * @param which - `lists` or `tables`
+   * @param which - `vars` or `tables`
    */
-  protected _renderGroups($parent: D3Selection, which: 'lists' | 'tables'): void {
+  protected _renderGroups($parent: D3Selection, which: 'vars' | 'tables'): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
 
@@ -776,37 +781,43 @@ export abstract class AbstractUiFormulaEditor<O extends FormulaEditorOptions = F
     const isLocked = !!this._options?.isLocked;
     const environment = this._parse('').environment;
     const openGroups = this._openGroups;
-    const isOpen = (name: string): boolean => openGroups.has(`${which}/${name}`);
 
-    // A row for each list or table, and one for each item of the open ones
+    // A row for each variable or table, and one for each thing in the open ones
     const rows: GroupRow[] = [];
-    if (which === 'lists') {
-      const lists = environment.lists;
-      for (const name of Object.keys(lists).sort()) {
-        const items = lists[name];
-        rows.push({ id: name, name: name, key: null, value: l10n.t('rapid_dataset_settings.transform.sources.list', { n: items.length }) });
-        if (!isOpen(name)) continue;
-        items.forEach((item, i) => rows.push({ id: `${name}[${i}]`, name: name, key: String(i), value: JSON.stringify(item) }));
+    if (which === 'vars') {
+      const nodes = Object.keys(environment.vars).sort()
+        .map(name => uiValueNode(name, Expression.variableReference(name), environment.vars[name]));
+      for (const node of uiVisibleNodes(nodes, openGroups)) {
+        const summary = (node.kind === 'list') ? 'list' : 'group';
+        const text = node.isText ? JSON.stringify(node.example) : node.example;
+        rows.push({
+          id: node.path, label: node.label, depth: node.depth, isGroup: node.kind !== 'value', reference: node.path,
+          value: (node.kind === 'value') ? text : l10n.t(`rapid_dataset_settings.transform.sources.${summary}`, { n: node.size })
+        });
       }
     } else {
       const tables = environment.tables();
       for (const name of [...tables.keys()].sort()) {
         const table = tables.get(name)!;
-        rows.push({ id: name, name: name, key: null, value: l10n.t('rapid_dataset_settings.formula.table_values', { n: table.size }) });
-        if (!isOpen(name)) continue;
+        const path = Expression.tableReference(name);
+        rows.push({
+          id: path, label: name, depth: 0, isGroup: true, reference: path,
+          value: l10n.t('rapid_dataset_settings.formula.table_values', { n: table.size })
+        });
+        if (!openGroups.has(path)) continue;
         for (const [value, tags] of table) {
-          rows.push({ id: `${name}[${JSON.stringify(value)}]`, name: name, key: JSON.stringify(value), value: tagsText(tags) });
+          const label = JSON.stringify(value);
+          rows.push({ id: `${path}[${label}]`, label: label, depth: 1, isGroup: false, reference: null, value: tagsText(tags) });
         }
       }
     }
-    const reference = (name: string): string => (which === 'lists') ? Expression.listReference(name) : Expression.tableReference(name);
 
     const toggle = (d: GroupRow): void => {
-      const id = `${which}/${d.name}`;
-      if (openGroups.has(id)) {
-        openGroups.delete(id);
+      if (!d.isGroup) return;
+      if (openGroups.has(d.id)) {
+        openGroups.delete(d.id);
       } else {
-        openGroups.add(id);
+        openGroups.add(d.id);
       }
       this.render();
     };
@@ -828,9 +839,6 @@ export abstract class AbstractUiFormulaEditor<O extends FormulaEditorOptions = F
       .enter()
       .append('div')
       .attr('class', 'tree-row')
-      .classed('leaf', (d: GroupRow) => d.key !== null)
-      .classed('nested', (d: GroupRow) => d.key !== null)
-      .style('--tree-depth', (d: GroupRow) => (d.key !== null) ? 1 : 0);
 
     const $$name: D3EnterSelection = $$rows
       .append('div')
@@ -839,41 +847,43 @@ export abstract class AbstractUiFormulaEditor<O extends FormulaEditorOptions = F
     $$name
       .append('span')
       .attr('class', 'tree-toggle')
-      .on('click', (_e: PointerEvent, d: GroupRow) => { if (d.key === null) toggle(d); })
+      .on('click', (_e: PointerEvent, d: GroupRow) => toggle(d))
       .call(uiIcon('#fas-caret-right'));
 
-    // (a list's or table's name goes in the formula; while it's locked, it opens and closes it)
+    // (a variable's or table's name goes in the formula; while it's locked, it opens and closes it)
     $$name
       .append('span')
       .attr('class', 'tree-key')
       .on('click', (_e: PointerEvent, d: GroupRow) => {
-        if (d.key !== null) return;
         if (this._options?.isLocked) {
           toggle(d);
-        } else {
-          this._insert(reference(d.name));
+        } else if (d.reference !== null) {
+          this._insert(d.reference);
         }
       });
 
     $$name
       .append('span')
       .attr('class', 'tree-value')
-      .on('click', (_e: PointerEvent, d: GroupRow) => { if (d.key === null) toggle(d); });
+      .on('click', (_e: PointerEvent, d: GroupRow) => toggle(d));
 
     // update
     $rows = $rows.merge($$rows).order();
 
-    const isGroup = (d: GroupRow): boolean => d.key === null;
+    const isInsertable = (d: GroupRow): boolean => d.reference !== null && !isLocked;
 
     $rows
-      .classed('open', (d: GroupRow) => isGroup(d) && isOpen(d.name))
-      .classed('insertable', (d: GroupRow) => isGroup(d) && !isLocked);
+      .classed('leaf', (d: GroupRow) => !d.isGroup)
+      .classed('nested', (d: GroupRow) => d.depth > 0)
+      .classed('open', (d: GroupRow) => d.isGroup && openGroups.has(d.id))
+      .classed('insertable', isInsertable)
+      .style('--tree-depth', (d: GroupRow) => d.depth);
     $rows.select('.tree-key')
-      .attr('title', (d: GroupRow) => (isGroup(d) && !isLocked) ? l10n.t('rapid_dataset_settings.formula.help.insert_title') : null)
-      .text((d: GroupRow) => d.key ?? d.name);
+      .attr('title', (d: GroupRow) => isInsertable(d) ? l10n.t('rapid_dataset_settings.formula.help.insert_title') : null)
+      .text((d: GroupRow) => d.label);
     $rows.select('.tree-value')
-      .classed('summary', isGroup)
-      .classed('text', (d: GroupRow) => !isGroup(d))
+      .classed('summary', (d: GroupRow) => d.isGroup)
+      .classed('text', (d: GroupRow) => !d.isGroup)
       .text((d: GroupRow) => d.value);
   }
 
@@ -965,10 +975,10 @@ export abstract class AbstractUiFormulaEditor<O extends FormulaEditorOptions = F
 
 
   /**
-   * @return What comes after the variables in Environment: the schema's lists, and the lookup tables
+   * @return What comes after `_names` in Environment: the variables, and the lookup tables
    */
-  protected _groups(): Array<'lists' | 'tables'> {
-    return ['lists', 'tables'];
+  protected _groups(): Array<'vars' | 'tables'> {
+    return ['vars', 'tables'];
   }
 
 
@@ -981,9 +991,9 @@ export abstract class AbstractUiFormulaEditor<O extends FormulaEditorOptions = F
 
   /**
    * @return The names that the formula can use, as Environment lists them, each with what it holds
-   *   (`lists` and `tables` come after them, see `_groups`)
+   *   (`vars` and `tables` come after them, see `_groups`)
    */
-  protected abstract _variables(): FormulaName[];
+  protected abstract _names(): FormulaName[];
 
   /**
    * Shows on the inputs what the formula, as it's written, does with them (the fields it reads).

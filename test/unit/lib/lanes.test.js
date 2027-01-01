@@ -1,18 +1,19 @@
 import { beforeAll, describe, it } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 describe('lanes', () => {
   const context = new Rapid.MockContext();
+  context.systems.formulas = new Rapid.FormulaSystem(context);
   context.systems.schema = new Rapid.SchemaSystem(context);
 
   beforeAll(() => {
     const schema = context.systems.schema;
     schema.requestedAssetIDs = '';
     return schema.initAsync()
-      .then(() => schema.merge(osmRulesets));
+      .then(() => schema.merge(rapidConfig));
   });
 
   describe('default lane tags', () => {
@@ -104,6 +105,14 @@ describe('lanes', () => {
       assert.strictEqual(m.forward, 0);
       assert.strictEqual(m.backward, 4);
       assert.strictEqual(m.bothways, 0);
+    });
+
+    it('includes all lanes in backward count when another tag says that it runs backward', () => {
+      const w = new Rapid.OsmWay(context, { tags: { highway: 'steps', conveying: 'backward' } });
+      const m = w.lanes().metadata;
+      assert.strictEqual(m.oneway, true);
+      assert.strictEqual(m.forward, 0);
+      assert.strictEqual(m.backward, 1);
     });
 
     it('disregards `lanes:forward` value when `oneway=yes`', () => {

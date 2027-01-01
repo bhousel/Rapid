@@ -1,13 +1,14 @@
 import { beforeAll, describe, it } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import osmRulesets from '../../../data/osm_rulesets.json5';
+import rapidConfig from '../../../data/rapid_config.json5';
 
 
 describe('validateMissingTag', () => {
   const context = new Rapid.MockContext();
   context.systems = {
     l10n:    new Rapid.LocalizationSystem(context),
+    formulas: new Rapid.FormulaSystem(context),
     schema:  new Rapid.SchemaSystem(context)
   };
 
@@ -16,7 +17,7 @@ describe('validateMissingTag', () => {
     const schema = context.systems.schema;
     schema.requestedAssetIDs = '';
     await context.initAsync()
-      .then(() => schema.merge(osmRulesets))
+      .then(() => schema.merge(rapidConfig))
       .then(() => context.startAsync());
 
     validator = Rapid.validateMissingTag(context);

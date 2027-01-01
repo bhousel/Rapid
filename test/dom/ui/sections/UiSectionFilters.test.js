@@ -3,6 +3,7 @@ describe('UiSectionFilters', () => {
   let $container, filters, entities, section;
 
   context.systems = {
+    formulas: new Rapid.FormulaSystem(context),
     l10n: new Rapid.LocalizationSystem(context)
   };
 
@@ -197,7 +198,7 @@ describe('UiSectionFilters', () => {
 
     it('starts on the first that has tags, and steps through them', () => {
       click($container.select('.add-filter'));
-      assert.deepEqual(names(), ['tags', 'geometry', 'lists'], 'no lookup tables');
+      assert.deepEqual(names(), ['tags', 'geometry', 'vars'], 'no lookup tables');
       assert.deepEqual(tagKeys(), ['amenity']);
       assert.strictEqual(editor().select('.rule-name-head.plain .rule-name-summary').text(), '"point"');
 
@@ -256,6 +257,13 @@ describe('UiSectionFilters', () => {
       assert.deepEqual(status(), ['error']);
       type('.rule-expression', 'tags.natural');
       assert.deepEqual(status(), ['error']);
+    });
+
+    it('says that a feature doesn\'t match when the formula gives null', () => {
+      context.selectedIDs = () => ['n3'];
+      click($container.select('.add-filter'));
+      type('.rule-expression', 'tags.building');
+      assert.deepEqual(status(), ['fails']);
     });
 
     it('can write a filter with nothing in the view', () => {

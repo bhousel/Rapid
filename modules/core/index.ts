@@ -10,6 +10,7 @@ import { DatabaseSystem } from './DatabaseSystem.ts';
 import { DragAndDropSystem } from './DragAndDropSystem.ts';
 import { EditSystem } from './EditSystem.ts';
 import { FilterSystem } from './FilterSystem.ts';
+import { FormulaSystem } from './FormulaSystem.ts';
 import { GraphicsSystem } from './GraphicsSystem.ts';
 import { ImagerySystem } from './ImagerySystem.ts';
 import { KeyboardSystem } from './KeyboardSystem.ts';
@@ -40,6 +41,7 @@ export {
   DragAndDropSystem,
   EditSystem,
   FilterSystem,
+  FormulaSystem,
   GraphicsSystem,
   ImagerySystem,
   KeyboardSystem,
@@ -91,6 +93,7 @@ systems.available.set('database', DatabaseSystem);
 systems.available.set('dragdrop', DragAndDropSystem);
 systems.available.set('editor', EditSystem);
 systems.available.set('filters', FilterSystem);
+systems.available.set('formulas', FormulaSystem);
 systems.available.set('gfx', GraphicsSystem);
 systems.available.set('imagery', ImagerySystem);
 systems.available.set('keyboard', KeyboardSystem);

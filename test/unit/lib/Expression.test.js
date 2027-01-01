@@ -95,10 +95,11 @@ describe('Expression', () => {
       assert.deepEqual(tags, { building: 'yes' });
     });
 
-    it('has `has()` mean that a value is there, and isn\'t null', () => {
+    it('has `has()` mean that a value is there, and isn\'t null or empty', () => {
       const has = (text, source) => new Rapid.Expression(text).evaluate({ source: source });
       assert.isTrue(has('has(source.Width)', { Width: 3 }));
-      assert.isTrue(has('has(source.Width)', { Width: '' }), 'empty text is a value');
+      assert.isTrue(has('has(source.Width)', { Width: 0 }));
+      assert.isFalse(has('has(source.Width)', { Width: '' }));
       assert.isFalse(has('has(source.Width)', { Width: null }));
       assert.isFalse(has('has(source.Width)', {}));
       assert.isFalse(has('has(source.names.primary)', { names: '{"primary": null}' }));
@@ -106,11 +107,26 @@ describe('Expression', () => {
       assert.isFalse(has('has(source.names.primary)', { names: '{}' }));
       assert.isFalse(has('[1, 2].exists(x, has(source.Width))', {}), 'inside a macro too');
 
+      // A key that can't be in a path goes in brackets, and so can an item's place in a list
+      assert.isTrue(has('has(source["addr:street"])', { 'addr:street': 'Main St' }));
+      assert.isFalse(has('has(source["addr:street"])', { 'addr:street': '' }));
+      assert.isFalse(has('has(source["addr:street"])', {}));
+      assert.isTrue(has('has(source.names[0])', { names: '["Market"]' }));
+      assert.isFalse(has('has(source.names[1])', { names: '["Market"]' }));
+      assert.deepEqual(new Rapid.Expression('has(source["addr:street"])').reads.source, ['addr:street']);
+
       // So it can guard a value that a function can't take when it's null
       const width = 'has(source.Width) ? dyn(round(double(source.Width))) : null';
       assert.isNull(has(width, { Width: null }));
       assert.isNull(has(width, {}));
+      assert.isNull(has(width, { Width: '' }));
       assert.strictEqual(has(width, { Width: '4.6' }), 5);
+    });
+
+    it('is an error to give `has()` something other than a field or a tag', () => {
+      for (const text of ['has(source)', 'has("Width")', 'has(double(source.Width))', 'has(1)']) {
+        assert.match(new Rapid.Expression(text).error, /has\(source\.name\)/, text);
+      }
     });
 
     it('has Rapid\'s `round()`', () => {
@@ -170,53 +186,76 @@ describe('Expression', () => {
       assert.strictEqual(Rapid.Expression.tableReference('odd-name'), 'tables["odd-name"]');
     });
 
-    it('an environment has the tables and lists it was made with, or none', () => {
+    it('an environment has the tables and variables it was made with, or none', () => {
       assert.strictEqual(environment.tables().get('road_types'), ROAD_TYPES);
       assert.strictEqual(Rapid.Expression.environment({}).tables().size, 0);
-      assert.deepEqual(Rapid.Expression.environment({ lists: { a: ['b'] } }).lists, { a: ['b'] });
+      assert.deepEqual(Rapid.Expression.environment({ vars: { a: ['b'] } }).vars, { a: ['b'] });
     });
   });
 
 
-  describe('lists', () => {
-    const LISTS = { path_highway_values: ['path', 'footway'], 'odd-name': ['x'] };
+  describe('vars', () => {
+    const VARS = { path_highway_values: ['path', 'footway'], 'odd-name': ['x'] };
 
-    it('reads the schema\'s lists from `lists`, the same for every feature', () => {
-      const environment = Rapid.Expression.environment({ lists: LISTS });
-      const expr = new Rapid.Expression('source.highway in lists.path_highway_values && "x" in lists["odd-name"]', environment);
+    it('reads the variables from `vars`, the same for every feature', () => {
+      const environment = Rapid.Expression.environment({ vars: VARS });
+      const expr = new Rapid.Expression('source.highway in vars.path_highway_values && "x" in vars["odd-name"]', environment);
       assert.isNull(expr.error);
-      assert.deepEqual(expr.names, [], '`lists` isn\'t an unknown name');
+      assert.deepEqual(expr.names, [], '`vars` isn\'t an unknown name');
       assert.isTrue(expr.evaluate({ source: { highway: 'footway' } }));
       assert.isFalse(expr.evaluate({ source: { highway: 'service' } }));
     });
 
-    it('has `lists` in every environment it makes, empty if it isn\'t given any', () => {
+    it('has `vars` in every environment it makes, empty if it isn\'t given any', () => {
       const environment = Rapid.Expression.environment({});
-      const expr = new Rapid.Expression('size(lists) == 0', environment);
+      const expr = new Rapid.Expression('size(vars) == 0', environment);
       assert.isNull(expr.error);
       assert.isTrue(expr.evaluate({}));
     });
 
-    it('says to write a list of the schema\'s in `lists`', () => {
-      const environment = Rapid.Expression.environment({ lists: LISTS });
-      assert.match(new Rapid.Expression('source.highway in path_highway_values', environment).error, /write lists\.path_highway_values$/);
-      assert.match(new Rapid.Expression('source.highway in odd', environment).error, /write source\.odd$/, 'a name that isn\'t a list');
+    it('says to write a variable in `vars`', () => {
+      const environment = Rapid.Expression.environment({ vars: VARS });
+      assert.match(new Rapid.Expression('source.highway in path_highway_values', environment).error, /write vars\.path_highway_values$/);
+      assert.match(new Rapid.Expression('source.highway in odd', environment).error, /write source\.odd$/, 'a name that isn\'t a variable');
     });
 
-    it('doesn\'t count `lists` as a map that a part reads', () => {
-      const environment = Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], lists: LISTS });
-      const expr = new Rapid.Expression('candidate.highway in lists.path_highway_values && same(tags.highway, candidate.highway)', environment);
+    it('says when there\'s no such variable', () => {
+      const environment = Rapid.Expression.environment({ vars: VARS });
+      for (const text of ['source.highway in vars.path_values', 'source.highway in vars["path_values"]', 'has(vars.path_values)']) {
+        assert.strictEqual(new Rapid.Expression(text, environment).error, 'There is no variable "path_values"', text);
+      }
+      assert.isNull(new Rapid.Expression('vars[source.x] == 1', environment).error, 'a name that isn\'t known until it\'s evaluated');
+    });
+
+    it('reads a variable that holds anything JSON can', () => {
+      const vars = {
+        is_on: true, limit: 5, name: 'x', mixed: ['a', 1, null], speeds: { residential: 25, none: null },
+        roads: [{ id: 'a', tags: { highway: 'path' } }]
+      };
+      const environment = Rapid.Expression.environment({ vars: vars });
+      const evaluate = text => new Rapid.Expression(text, environment).evaluate({ source: { highway: 'residential' } });
+      assert.isTrue(evaluate('vars.is_on && vars.limit > 3 && vars.name == "x"'));
+      assert.isTrue(evaluate('"a" in vars.mixed && 1 in vars.mixed && null in vars.mixed'));
+      assert.isTrue(evaluate('source.highway in vars.speeds && vars.speeds[source.highway] == 25'));
+      assert.isTrue(evaluate('vars.speeds.none == null'));
+      assert.isTrue(evaluate('vars.roads.exists(road, road.tags.highway == "path")'));
+      assert.throws(() => evaluate('vars.speeds.nope'), /No such key/);
+    });
+
+    it('doesn\'t count `vars` as a map that a part reads', () => {
+      const environment = Rapid.Expression.environment({ maps: ['source', 'tags', 'candidate'], vars: VARS });
+      const expr = new Rapid.Expression('candidate.highway in vars.path_highway_values && same(tags.highway, candidate.highway)', environment);
       assert.deepEqual(expr.conjuncts().map(part => [...part.reads]), [['candidate'], ['tags', 'candidate']]);
     });
 
-    it('names a list by a path if CEL allows it, else in brackets', () => {
-      assert.strictEqual(Rapid.Expression.listReference('path_highway_values'), 'lists.path_highway_values');
-      assert.strictEqual(Rapid.Expression.listReference('odd-name'), 'lists["odd-name"]');
+    it('names a variable by a path if CEL allows it, else in brackets', () => {
+      assert.strictEqual(Rapid.Expression.variableReference('path_highway_values'), 'vars.path_highway_values');
+      assert.strictEqual(Rapid.Expression.variableReference('odd-name'), 'vars["odd-name"]');
     });
 
-    it('colors `lists` as a map', () => {
-      const kinds = Rapid.Expression.tokens('candidate.highway in lists.path_highway_values').filter(t => t.kind !== 'space').map(t => `${t.kind}:${t.text}`);
-      assert.includeMembers(kinds, ['map:candidate', 'map:lists', 'field:path_highway_values']);
+    it('colors `vars` as a map', () => {
+      const kinds = Rapid.Expression.tokens('candidate.highway in vars.path_highway_values').filter(t => t.kind !== 'space').map(t => `${t.kind}:${t.text}`);
+      assert.includeMembers(kinds, ['map:candidate', 'map:vars', 'field:path_highway_values']);
     });
   });
 
@@ -251,6 +290,14 @@ describe('Expression', () => {
         ['source.e != null', ['source']],
         ['true', []]
       ]);
+    });
+
+    it('splits into its top-level ||s', () => {
+      const parts = text => new Rapid.Expression(text, ALL).disjuncts().map(part => part.text);
+      assert.deepEqual(parts('tags.a == "x" || (candidate.b && candidate.c) || !(tags.d || tags.e)'), ['tags.a == "x"', 'candidate.b && candidate.c', '!(tags.d || tags.e)']);
+      assert.deepEqual(parts('(tags.a || tags.b) || tags.c'), ['tags.a', 'tags.b', 'tags.c']);
+      assert.deepEqual(parts('(tags.a || tags.b) && tags.c'), ['(tags.a || tags.b) && tags.c']);
+      assert.deepEqual(parts('tags.a =='), []);
     });
 
     it('gives each part with its own brackets, so that it can be parsed by itself', () => {
@@ -346,14 +393,16 @@ describe('Expression', () => {
   });
 
 
-  describe('pastFuture', () => {
+  describe('functions', () => {
     it('is handed the tags, without the keys that the feature doesn\'t have', () => {
       const seen = [];
       const environment = Rapid.Expression.environment({
         maps: ['tags'],
-        pastFuture: tags => {
-          seen.push(Object.keys(tags));
-          return Object.keys(tags).includes('construction');
+        functions: {
+          'pastFuture(map): bool': tags => {
+            seen.push(Object.keys(tags));
+            return Object.keys(tags).includes('construction');
+          }
         }
       });
       const expr = new Rapid.Expression('tags.construction == null && !pastFuture(tags)', environment);

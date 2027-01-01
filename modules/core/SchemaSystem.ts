@@ -1,5 +1,5 @@
 import { AbstractSystem } from './AbstractSystem.ts';
-import { Category, Field, Preset, Ruleset, Variable } from '../lib/index.ts';
+import { Category, Field, Preset, Variable } from '../lib/index.ts';
 import MiniSearch from 'minisearch';
 import { utilArrayUniq } from '../util/array.ts';
 import { utilCDNPath, utilDependencyVersion } from '../util/dependencies.ts';
@@ -14,7 +14,6 @@ import type { Graph } from '../lib/Graph.ts';
 import type { OneOrMore } from '../util/iterable.ts';
 import type { OsmEntity, OsmNode, OsmTags, TagKeyValueLookup } from '../data/types.ts';
 import type { PresetProps } from '../lib/Preset.ts';
-import type { RulesetProps } from '../lib/Ruleset.ts';
 import type { VariableProps, VariableValue } from '../lib/Variable.ts';
 import type { Vec2 } from '../geo/types.ts';
 
@@ -70,17 +69,6 @@ export interface SchemaInput {
   featureCollection?: GeoJSON.FeatureCollection;
 }
 
-/** What a map filter matches (see `FilterSystem`) */
-export interface SchemaFilter {
-  /** A formula in CEL about a feature's `tags` and `geometry` (see `FilterFormula`) */
-  formula: string;
-}
-
-/** Input format for what a map filter matches: a long formula can be an array of its lines */
-export interface SchemaInputFilter {
-  formula: string | string[];
-}
-
 /**
  * Input format for a single scope of schema data.
  */
@@ -95,10 +83,8 @@ export interface SchemaInputScope {
   presets?: Record<PresetID, Partial<PresetProps> | null>;
   /** Object mapping CategoryID to Category props (or null to delete) */
   categories?: Record<CategoryID, Partial<CategoryProps> | null>;
-  /** Object mapping RulesetID to Ruleset props (or null to delete) */
-  rulesets?: Record<RulesetID, Partial<RulesetProps> | null>;
-  /** Object mapping FilterID to what the filter matches (or null to delete) */
-  filters?: Record<FilterID, SchemaInputFilter | null>;
+  /** Object mapping FormulaID to a formula in CEL, where a long one can be an array of its lines (or null to delete) */
+  formulas?: Record<FormulaID, string | string[] | null>;
   /** Object mapping geometry type to array of default PresetIDs/CategoryIDs */
   defaults?: Record<GeometryType, string[]>;
   /** Array of deprecation rule objects, each represented as `{ old: { … }, replace: { … } }` */
@@ -119,17 +105,17 @@ export interface SchemaScope {
   presets: Map<PresetID, Preset>;
   /** Map of CategoryID to instantiated Categories */
   categories: Map<CategoryID, Category>;
-  /** Map of RulesetIDs to instantiated Rulesets */
-  rulesets: Map<RulesetID, Ruleset>;
-  /** Map of FilterIDs to what each filter matches */
-  filters: Map<FilterID, SchemaFilter>;
+  /** Map of FormulaIDs to the text of each formula (`FormulaSystem` parses them, see `FormulaSystem.get`) */
+  formulas: Map<FormulaID, string>;
 
   /** Default Presets/Categories offered per geometry type when adding a new feature */
   defaults: Map<GeometryType, Set<PresetID | CategoryID>>;
   /** Fields with `universal: true` — shown for all features regardless of preset */
   universal: Map<FieldID, Field>;
-  /** Per-geometry match index for fast preset lookup by tag key/value */
-  matchIndex: Map<GeometryType, Record<string, Record<string, Preset[]>>>;
+  /** The presets that a feature of each geometry can match, by tag key and value (see `PresetMatchIndex`) */
+  matchIndex: Map<GeometryType, PresetMatchIndex>;
+  /** Where each preset comes among the scope's presets, to choose between two that score the same (see `matchTags`) */
+  matchOrder: Map<Preset, number>;
   /** Full-text search indexes cached per locale */
   searchIndexes: Map<LocaleCode, MiniSearch>;
   /** Currently active full-text search index for the active locale (`null` until it's built) */
@@ -139,6 +125,8 @@ export interface SchemaScope {
 
   /** Tag deprecation rules: `{ old: { key: value }, replace: { key: value } }` */
   deprecated: DeprecationRule[];
+  /** Where to find the rules that can match a tag key (see `getDeprecatedTags`), or `null` until it's asked for */
+  deprecatedIndex: DeprecationIndex | null;
   /** Keys considered discardable (stripped on upload) */
   discarded: Record<string, true>;
 
@@ -170,10 +158,41 @@ export interface DeprecationRule {
   replace?: Record<string, string>;
 }
 
+/**
+ * The presets that a feature can match, by tag key and then value (`*` for a preset that takes any value
+ * of the key). A preset only matches a feature that has all of its tags, so each preset is filed under
+ * one of them, the one that the fewest presets have: `brand:wikidata=Q38076`, not `amenity=fast_food`.
+ * A feature then looks at a handful of presets, not at every brand of fast food.
+ */
+type PresetMatchIndex = Map<string, Map<string, Preset[]>>;
+
+/**
+ * The deprecation rules by tag. A rule only matches tags that have all of its `old` tags,
+ * so each rule is filed under the first of them.
+ */
+interface DeprecationIndex {
+  /** The rules that this was made from (a merge replaces them) */
+  rules: DeprecationRule[];
+  /** For each key, where its rules are in `rules` */
+  byKey: Map<string, DeprecationKeyIndex>;
+  /** Where the rules without an `old` key are in `rules`: they match any tags */
+  always: number[];
+}
+
+/** The deprecation rules filed under one key (see `DeprecationIndex`), each list in the rules' order */
+interface DeprecationKeyIndex {
+  /** The rules for a value of the key */
+  byValue: Map<string, number[]>;
+  /** The rules for any value of the key (`*`) */
+  anyValue: number[];
+  /** All of the key's rules, for a tag with several values (`a;b`): any of them may be a rule's */
+  all: number[];
+}
+
 
 /**
  * `SchemaSystem` maintains data and indexes of all the Categories, Presets, Fields,
- * Rulesets, and Variables that define how map features are identified and classified.
+ * Variables, and formulas that define how map features are identified and classified.
  * (This used to be called 'presets' or 'PresetSystem')
  *
  * This system is used to identify features in OpenStreetMap based on their tagging,
@@ -183,22 +202,21 @@ export interface DeprecationRule {
  * - A `Field` represents a user interface component for displaying/editing a tag or tags.
  * - A `Preset` represents a set of tags that identify a feature type. A Preset can reference multiple Fields.
  * - A `Category` is a collection of Presets (e.g. "Major Roads", "Buildings", etc).
- * - A `Ruleset` is a named collection of `PropMatcher` rules with include/exclude semantics,
- *   used for tag classification (e.g. "is this surface paved?", "is this a major road?").
- * - A `Variable` is a named value list that can be referenced from Rulesets via `var()` syntax,
- *   allowing shared data (e.g. lifecycle prefixes, highway values) to be defined once.
- * - A filter is the formula of one of the map filters (see `FilterSystem`), which can read the Variables too.
+ * - A `Variable` is a named value that formulas can read,
+ *   allowing shared data (e.g. lifecycle words, highway values) to be defined once.
+ * - A formula is a yes or no question about a feature's tags, in CEL, used for tag classification
+ *   (e.g. "is this surface paved?", "is this a major road?") and by the map filters (see `FilterSystem`).
+ *   The text is kept here. `FormulaSystem` parses it and answers.
  *
  * **Scoped Architecture:**
  * Data is organized into scopes (e.g. 'osm', '*'). Each scope has its own Fields, Presets,
- * Categories, Rulesets, Variables, and filters. The '*' common scope holds fallback presets that are
- * always available. Data is loaded via `merge()`, which accepts scoped input and processes
- * Variables before Rulesets (since rulesets may contain `var()` references).
+ * Categories, Variables, and formulas. The '*' common scope holds fallback presets that are
+ * always available. Data is loaded via `merge()`, which accepts scoped input.
  *
  * **Default assets loaded at init time:**
  * 1. `id_tagging_schema` — Presets, Fields, Categories, Defaults, Deprecated, and Discarded
  *    from the [id-tagging-schema](https://github.com/openstreetmap/id-tagging-schema) project
- * 2. `osm_rulesets` — Tag classification rulesets, variables, and the map filters (from `data/osm_rulesets.json5`)
+ * 2. `rapid_config` — Variables, and formulas for tag classification and the map filters (from `data/rapid_config.json5`)
  * 3. `rapid_schema` — Rapid's customizations merged after (from `data/rapid_schema.json5`)
  *
  * Custom schema data can be merged in to supplement or override the defaults.
@@ -245,12 +263,10 @@ export class SchemaSystem extends AbstractSystem {
   protected _generation: number;
   /** Bumped when what counts as an area changes, see `areaGeneration` */
   protected _areaGeneration: number;
-  /** What decided `areaGeneration` last: the area keys, rulesets and variables, as JSON */
+  /** What decided `areaGeneration` last: the area keys, formulas and variables, as JSON */
   protected _areaSignature: string;
   /** How many schema loads are in progress (what counts as an area isn't settled until they finish) */
   protected _loadingCount: number;
-  /** The lists of values for formulas, and the generation they were made in (see `lists`) */
-  protected _lists: { generation: number, lists: Record<string, string[]> } | null;
 
 
   /**
@@ -282,7 +298,7 @@ export class SchemaSystem extends AbstractSystem {
     // The default schema assets.
     // 'id_tagging_schema' is a "bundle" that combines multiple id_tagging_schema files.
     // 'rapid_schema' is Rapid's customizations to merge in after.
-    this._defaultAssetIDs = new Set<AssetID>(['id_tagging_schema', 'osm_rulesets', 'rapid_schema']);
+    this._defaultAssetIDs = new Set<AssetID>(['id_tagging_schema', 'rapid_config', 'rapid_schema']);
     this._loadedAssetIDs = new Map<AssetID, string>();
     this._requestedAssetIDs = null;
     this._recentIDs = null;
@@ -291,7 +307,6 @@ export class SchemaSystem extends AbstractSystem {
     this._areaGeneration = 0;
     this._areaSignature = '';
     this._loadingCount = 0;
-    this._lists = null;
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     this._hashChanged = this._hashChanged.bind(this);
@@ -471,7 +486,6 @@ export class SchemaSystem extends AbstractSystem {
 
     this._loadedAssetIDs.clear();
     this._scopes.clear();
-    this._lists = null;
     this._currLocaleCode = null;
 
 
@@ -529,28 +543,17 @@ gfx?.scene?.reset();  // throw it all away
   }
 
   /**
-   * The lists of values that the `osm` scope's variables hold (`path_highway_values` and the
-   * others, in `osm_rulesets.json5`), by their names, for formulas: a formula reads them as
-   * `lists.path_highway_values` (see `Expression`). A variable that isn't a list isn't one of them.
-   * The object is the same until the schema changes, so what's made from it can be kept until then.
-   * @return The lists, which may not be changed
+   * Whether a load is in progress: the schema is emptied, and then its files are merged one by one.
+   * @return  `true` while the schema isn't all there
    * @readonly
    */
-  public get lists(): Record<string, string[]> {
-    if (this._lists?.generation !== this._generation) {
-      const lists: Record<string, string[]> = {};
-      for (const [variableID, variable] of this.getScope('osm').variables) {
-        const value = variable.value;
-        if (Array.isArray(value)) lists[variableID] = value.map(String);
-      }
-      this._lists = { generation: this._generation, lists: lists };
-    }
-    return this._lists.lists;
+  public get isLoading(): boolean {
+    return this._loadingCount > 0;
   }
 
   /**
    * A number that changes when what counts as an area may have changed: the area keys, the area
-   * rulesets, or the variables they read. It changes only once the schema is settled, not while a
+   * formulas, or the variables they read. It changes only once the schema is settled, not while a
    * load is in progress (that would turn every area into a line and back), and once more after each
    * load, since shapes built during it had no area keys. `EditSystem` rebuilds the shapes of the
    * ways that flipped between line and area when it changes.
@@ -767,7 +770,7 @@ gfx?.scene?.reset();  // throw it all away
         }
       }
 
-      // Merge Variables (before Rulesets, since rulesets may reference variables)
+      // Merge Variables (before Formulas, because formulas may reference variables)
       if (inputScope.variables) {
         for (const [variableID, value] of Object.entries(inputScope.variables)) {
           if (value !== null && value !== undefined) {   // add or replace
@@ -781,27 +784,13 @@ gfx?.scene?.reset();  // throw it all away
         }
       }
 
-      // Merge Rulesets
-      if (inputScope.rulesets) {
-        for (const [rulesetID, props] of Object.entries(inputScope.rulesets)) {
-          if (props) {   // add or replace
-            const setProps = { ...props, id: rulesetID, assetID, assetVersion, scopeID } as Partial<RulesetProps>;
-            const ruleset = new Ruleset(context, setProps);
-            scope.rulesets.set(rulesetID, ruleset);
-
+      // Merge Formulas
+      if (inputScope.formulas) {
+        for (const [formulaID, text] of Object.entries(inputScope.formulas)) {
+          if (text !== null && text !== undefined) {   // add or replace
+            scope.formulas.set(formulaID, [text].flat().join('\n'));
           } else {   // remove
-            utilWildcardDelete(scope.rulesets, rulesetID);
-          }
-        }
-      }
-
-      // Merge Filters
-      if (inputScope.filters) {
-        for (const [filterID, props] of Object.entries(inputScope.filters)) {
-          if (props) {   // add or replace
-            scope.filters.set(filterID, { formula: [props.formula].flat().join('\n') });
-          } else {   // remove
-            utilWildcardDelete(scope.filters, filterID);
+            utilWildcardDelete(scope.formulas, formulaID);
           }
         }
       }
@@ -848,17 +837,18 @@ gfx?.scene?.reset();  // throw it all away
         fields: new Map<FieldID, Field>(),
         presets: new Map<PresetID, Preset>(),
         categories: new Map<CategoryID, Category>(),
-        rulesets: new Map<RulesetID, Ruleset>(),
-        filters: new Map<FilterID, SchemaFilter>(),
+        formulas: new Map<FormulaID, string>(),
         defaults: new Map<GeometryType, Set<PresetID | CategoryID>>(),
         universal: new Map<FieldID, Field>(),
 
-        matchIndex: new Map<GeometryType, Record<string, Record<string, Preset[]>>>(),
+        matchIndex: new Map<GeometryType, PresetMatchIndex>(),
+        matchOrder: new Map<Preset, number>(),
         searchIndexes: new Map<LocaleCode, MiniSearch>(),
         currSearchIndex: null,
         searchBuild: null,
 
         deprecated: [],
+        deprecatedIndex: null,
         discarded: {},
         areaKeys: {},
         deprecatedValues: {}
@@ -867,7 +857,7 @@ gfx?.scene?.reset();  // throw it all away
       // Initialize per-geometry caches
       for (const geometry of this.geometryTypes) {
         scope.defaults.set(geometry, new Set<PresetID | CategoryID>());
-        scope.matchIndex.set(geometry, {});
+        scope.matchIndex.set(geometry, new Map<string, Map<string, Preset[]>>());
       }
 
       this._scopes.set(scopeID, scope);
@@ -995,7 +985,8 @@ gfx?.scene?.reset();  // throw it all away
       geometry = 'point';
     }
 
-    const matches = entity.memo(null, 'presetMatch', () => new Map<GeometryType, Preset | null>());
+    const matches = entity.memoized<Map<GeometryType, Preset | null>>(null, 'presetMatch')
+      ?? entity.memo(null, 'presetMatch', () => new Map<GeometryType, Preset | null>());
     let preset = matches.get(geometry);
     if (preset === undefined) {
       const entityExtent = graph.extent(entity);
@@ -1023,53 +1014,86 @@ gfx?.scene?.reset();  // throw it all away
     const keyIndex = scope.matchIndex.get(geometry);
     if (!keyIndex) return null;  // invalid geometry option?
 
-    // If we care about location, gather the locationSets allowed at this location
-    const validHere = Array.isArray(loc) ? locations?.locationSetsAt(loc) : null;
+    // If we care about location, gather the locationSets allowed at this location.
+    // (Only when a candidate asks: it's a lookup of thousands of sets, and few candidates are for a location.)
+    let validHere: Map<string, number> | null | undefined;
 
     let bestScore = -1;
     let bestMatch: Preset | null = null;
-    const matchCandidates: Array<{ score: number; candidate: Preset }> = [];
 
     for (const k in tags) {
-      const valueIndex = keyIndex[k];
+      const valueIndex = keyIndex.get(k);
       if (!valueIndex) continue;
 
-      const indexMatches = [];
-      const keyValueMatches = valueIndex[tags[k]];
-      if (keyValueMatches) indexMatches.push(...keyValueMatches);
-      const keyStarMatches = valueIndex['*'];
-      if (keyStarMatches) indexMatches.push(...keyStarMatches);
+      // The presets with this tag, then the ones that take any value of the key
+      const v = tags[k];
+      for (let pass = 0; pass < 2; pass++) {
+        const candidates = (pass === 0) ? valueIndex.get(v) : (v === '*') ? undefined : valueIndex.get('*');
+        if (!candidates) continue;
 
-      if (indexMatches.length === 0) continue;
+        for (const candidate of candidates) {
+          if (candidate === bestMatch) continue;
+          const score = candidate.matchScore(tags);
+          if (score === -1 || score < bestScore) continue;
 
-      for (const candidate of indexMatches) {
-        const score = candidate.matchScore(tags);
-        if (score === -1) continue;
+          // Exclude candidate if it is scoped to a location not valid here
+          const locID = candidate.props.locationSetID;
+          if (locID) {
+            if (validHere === undefined) {
+              validHere = (Array.isArray(loc) ? locations?.locationSetsAt(loc) : null) ?? null;
+            }
+            if (validHere && !validHere.has(locID)) continue;
+          }
 
-        // Exclude candidate if it is scoped to a location not valid here
-        const locID = candidate.props.locationSetID;
-        if (validHere && locID && !validHere.has(locID)) continue;
-
-        matchCandidates.push({ score, candidate });
-
-        if (score > bestScore) {
-          bestScore = score;
-          bestMatch = candidate;
+          if (score > bestScore || this._matchesBefore(candidate, bestMatch!, tags, scope)) {
+            bestScore = score;
+            bestMatch = candidate;
+          }
         }
       }
     }
 
     // If any part of an address is present, allow fallback to "Address" preset - iD#4353
     if (!bestMatch || bestMatch.isFallback()) {
-      for (const k in tags) {
-        if (/^addr:/.test(k) && keyIndex['addr:*'] && keyIndex['addr:*']['*']) {
-          bestMatch = keyIndex['addr:*']['*'][0];
-          break;
+      const address = keyIndex.get('addr:*')?.get('*')?.[0];
+      if (address) {
+        for (const k in tags) {
+          if (/^addr:/.test(k)) {
+            bestMatch = address;
+            break;
+          }
         }
       }
     }
 
     return bestMatch || this.getFallback(geometry, scopeID) || null;
+  }
+
+
+  /**
+   * Chooses between two presets that match a feature with the same score: the one that comes first when
+   * the feature's tags are gone through in order, looking for each at the presets with that tag, then
+   * at the ones that take any value of its key, each in the presets' own order.
+   * (It's the order that `matchTags` found them in when every preset was filed under each of its tags.)
+   * @param   a - A preset that matches the tags
+   * @param   b - Another one, with the same score
+   * @param   tags - The feature's tags
+   * @param   scope - The scope that the presets are in
+   * @return  `true` if `a` comes before `b`
+   */
+  protected _matchesBefore(a: Preset, b: Preset, tags: OsmTags, scope: SchemaScope): boolean {
+    for (const k in tags) {
+      const aValue = Object.hasOwn(a.tags, k) ? a.tags[k] : undefined;
+      const bValue = Object.hasOwn(b.tags, k) ? b.tags[k] : undefined;
+      if (aValue === undefined && bValue === undefined) continue;   // neither has this tag
+      if (aValue === undefined) return false;
+      if (bValue === undefined) return true;
+
+      const v = tags[k];
+      if ((aValue === v) !== (bValue === v)) return aValue === v;   // one has the tag, the other takes any value
+      break;
+    }
+    return (scope.matchOrder.get(a) ?? Infinity) < (scope.matchOrder.get(b) ?? Infinity);
   }
 
 
@@ -1152,28 +1176,6 @@ gfx?.scene?.reset();  // throw it all away
 
 
   /**
-   * Removes a lifecycle prefix from a tag key if present (e.g. 'disused:railway' → 'railway').
-   * The set of recognized lifecycle prefixes comes from the 'lifecycle_prefixes' variable.
-   *
-   * @param key - The tag key, possibly with a lifecycle prefix
-   * @param scopeID - Scope to query (defaults to 'osm')
-   * @return The key with lifecycle prefix removed, or the original key
-   */
-  public removeLifecyclePrefix(key: string, scopeID: ScopeID = 'osm'): string {
-    const colonIndex = key.indexOf(':');
-    if (colonIndex === -1) return key;
-
-    const scope = this.getScope(scopeID);
-    const lifecyclePrefixes = scope.variables.get('lifecycle_prefixes')?.asSet();
-    const prefix = key.slice(0, colonIndex);
-    if (lifecyclePrefixes?.has(prefix)) {
-      return key.slice(colonIndex + 1);
-    }
-    return key;
-  }
-
-
-  /**
    * Returns any tag deprecations that match the given tags.
    * Checks whether the entity's tags match any known deprecated tag patterns.
    *
@@ -1188,7 +1190,53 @@ gfx?.scene?.reset();  // throw it all away
     // if there are no tags, none can be deprecated
     if (Object.keys(tags).length === 0) return results;
 
-    for (const d of scope.deprecated) {
+    // Only the rules about a key that the tags have can match: a few of the hundreds there are.
+    let index = scope.deprecatedIndex;
+    if (index?.rules !== scope.deprecated) {
+      index = scope.deprecatedIndex = { rules: scope.deprecated, byKey: new Map<string, DeprecationKeyIndex>(), always: [] };
+      for (let i = 0; i < index.rules.length; i++) {
+        const old = index.rules[i].old;
+        const firstKey = Object.keys(old)[0];
+        if (firstKey === undefined) {
+          index.always.push(i);
+          continue;
+        }
+        let keyIndex = index.byKey.get(firstKey);
+        if (!keyIndex) index.byKey.set(firstKey, keyIndex = { byValue: new Map<string, number[]>(), anyValue: [], all: [] });
+        keyIndex.all.push(i);
+        const value = old[firstKey];
+        if (value === '*') {
+          keyIndex.anyValue.push(i);
+        } else {
+          const found = keyIndex.byValue.get(value);
+          if (found) {
+            found.push(i);
+          } else {
+            keyIndex.byValue.set(value, [i]);
+          }
+        }
+      }
+    }
+
+    let candidates: number[] | null = index.always.length ? [...index.always] : null;
+    for (const key in tags) {
+      const keyIndex = index.byKey.get(key);
+      if (!keyIndex) continue;
+
+      const value = tags[key];
+      if (value.includes(';')) {
+        (candidates ??= []).push(...keyIndex.all);
+      } else {
+        const found = keyIndex.byValue.get(value);
+        if (found) (candidates ??= []).push(...found);
+        if (keyIndex.anyValue.length) (candidates ??= []).push(...keyIndex.anyValue);
+      }
+    }
+    if (!candidates) return results;
+    candidates.sort((a, b) => a - b);   // in the rules' own order
+
+    for (const i of candidates) {
+      const d = index.rules[i];
       const oldKeys = Object.keys(d.old);
       if (d.replace) {
         const replace = d.replace;  // capture for callback
@@ -1207,6 +1255,7 @@ gfx?.scene?.reset();  // throw it all away
         if (d.old[oldKey] === '*') return true;
         if (d.old[oldKey] === tags[oldKey]) return true;
 
+        if (!tags[oldKey].includes(';')) return false;   // one value, and it isn't the rule's
         const vals = tags[oldKey].split(';').filter(Boolean);
         if (vals.length === 0) {
           return false;
@@ -1413,9 +1462,9 @@ gfx?.scene?.reset();  // throw it all away
       }
     });
 
-    // 'osm_rulesets' = tag classification rulesets for OSM data
-    assets.registerAsset('osm_rulesets', {
-      preferred: 'data/osm_rulesets.min.json5'
+    // 'rapid_config' = variables and formulas about OSM tags
+    assets.registerAsset('rapid_config', {
+      preferred: 'data/rapid_config.min.json5'
     });
 
     // 'rapid_schema' = customizations to merge in after the id-tagging-schema
@@ -1627,24 +1676,7 @@ gfx?.scene?.reset();  // throw it all away
         }
       }
 
-      // Rebuild geometry match index
-      scope.matchIndex.clear();
-      for (const geometry of this.geometryTypes) {
-        scope.matchIndex.set(geometry, {});
-      }
-      for (const preset of scope.presets.values()) {
-        if (preset.isFallback()) continue;   // skip these ones
-
-        for (const geometry of preset.geometries) {
-          const obj = scope.matchIndex.get(geometry);
-          if (!obj) continue;
-          const tags = preset.tags || {};
-          for (const [k, v] of Object.entries(tags)) {
-            obj[k] ||= {};
-            (obj[k][v] = obj[k][v] || []).push(preset);
-          }
-        }
-      }
+      this._rebuildMatchIndex(scope);
     }
 
     // Prepare search indexes
@@ -1653,12 +1685,6 @@ gfx?.scene?.reset();  // throw it all away
     // Compute and store derived tag lookup tables per scope
     for (const [scopeID, scope] of this._scopes) {
       scope.areaKeys = this.areaKeys(scopeID);
-
-      // Resolve var() references in rulesets against scope variables
-      for (const ruleset of scope.rulesets.values()) {
-        ruleset.reset();
-        ruleset.resolveVariables(scope.variables);
-      }
 
       // Precompute deprecated values by key for this scope
       const dvbk: Record<string, string[]> = {};
@@ -1689,6 +1715,66 @@ gfx?.scene?.reset();  // throw it all away
 
 
   /**
+   * Files each of a scope's presets in its match index, under the tag of the preset that the fewest
+   * presets have (see `PresetMatchIndex`).
+   * @param  scope - The scope
+   */
+  protected _rebuildMatchIndex(scope: SchemaScope): void {
+    scope.matchIndex.clear();
+    scope.matchOrder.clear();
+    for (const geometry of this.geometryTypes) {
+      scope.matchIndex.set(geometry, new Map<string, Map<string, Preset[]>>());
+    }
+
+    // How many presets have each tag
+    const counts = new Map<string, Map<string, number>>();
+    for (const preset of scope.presets.values()) {
+      if (preset.isFallback()) continue;   // skip these ones
+      for (const k in preset.tags) {
+        let valueCounts = counts.get(k);
+        if (!valueCounts) counts.set(k, valueCounts = new Map<string, number>());
+        const v = preset.tags[k];
+        valueCounts.set(v, (valueCounts.get(v) ?? 0) + 1);
+      }
+    }
+
+    for (const preset of scope.presets.values()) {
+      if (preset.isFallback()) continue;   // skip these ones
+      scope.matchOrder.set(preset, scope.matchOrder.size);
+
+      // The rarest of its tags. Of two that are as rare, one with a value: every feature
+      // with the key looks at the presets that take any value of it.
+      let key: string | undefined;
+      let value = '';
+      let least = Infinity;
+      for (const k in preset.tags) {
+        const v = preset.tags[k];
+        const count = counts.get(k)!.get(v)!;
+        if (count < least || (count === least && value === '*' && v !== '*')) {
+          key = k;
+          value = v;
+          least = count;
+        }
+      }
+      if (key === undefined) continue;   // no tags to match by
+
+      for (const geometry of preset.geometries) {
+        const keyIndex = scope.matchIndex.get(geometry);
+        if (!keyIndex) continue;
+        let valueIndex = keyIndex.get(key);
+        if (!valueIndex) keyIndex.set(key, valueIndex = new Map<string, Preset[]>());
+        const indexed = valueIndex.get(value);
+        if (indexed) {
+          indexed.push(preset);
+        } else {
+          valueIndex.set(value, [preset]);
+        }
+      }
+    }
+  }
+
+
+  /**
    * Bumps `areaGeneration` if what counts as an area changed since it was last bumped.
    * @param force - `true` to bump it anyway (after a load)
    */
@@ -1696,8 +1782,8 @@ gfx?.scene?.reset();  // throw it all away
     const scope = this._scopes.get('osm');
     const signature = JSON.stringify([
       scope?.areaKeys ?? {},
-      scope?.rulesets.get('areakeys_force_true')?.props ?? null,
-      scope?.rulesets.get('areakeys_force_false')?.props ?? null,
+      scope?.formulas.get('areakeys_force_true') ?? null,
+      scope?.formulas.get('areakeys_force_false') ?? null,
       [...(scope?.variables.values() ?? [])].map(variable => variable.props)
     ]);
 

@@ -72,51 +72,51 @@ export const addStyleData = {
     selectors: {
       'highway-motorway': {
         styleIDs: ['motorway'],
-        match: { tags: [{ key: 'highway', value: 'motorway' }] }
+        formula: 'tags.highway == "motorway"'
       },
       'highway-trunk': {
         styleIDs: ['trunk'],
-        match: { tags: [{ key: 'highway', value: 'trunk' }] }
+        formula: 'tags.highway == "trunk"'
       },
       'highway-primary': {
         styleIDs: ['primary'],
-        match: { tags: [{ key: 'highway', value: 'primary' }] }
+        formula: 'tags.highway == "primary"'
       },
       'highway-secondary': {
         styleIDs: ['secondary'],
-        match: { tags: [{ key: 'highway', value: 'secondary' }] }
+        formula: 'tags.highway == "secondary"'
       },
       'building-default': {
         styleIDs: ['building_red'],
-        match: { tags: [{ key: 'building' }] }
+        formula: '!(tags.building in [null, "no"])'
       },
       'landuse-forest': {
         styleIDs: ['green', 'pattern-forest'],
-        match: { tags: [{ key: 'landuse', value: 'forest' }] }
+        formula: 'tags.landuse == "forest"'
       },
       'landuse-grass': {
         styleIDs: ['green', 'pattern-grass'],
-        match: { tags: [{ key: 'landuse', value: 'grass' }] }
+        formula: 'tags.landuse == "grass"'
       },
       'natural-water': {
         styleIDs: ['blue'],
-        match: { tags: [{ key: 'natural', value: 'water' }] }
+        formula: 'tags.natural == "water"'
       },
       'highway-footway': {
         styleIDs: ['footway'],
-        match: { tags: [{ key: 'highway', value: 'footway' }] }
+        formula: 'tags.highway == "footway"'
       },
       'foo-selector1': {
         styleIDs: ['foo-style1'],
-        match: { tags: [{ key: 'test', value: 'foo1' }] }
+        formula: 'tags.test == "foo1"'
       },
       'foo-selector2': {
         styleIDs: ['foo-style2'],
-        match: { tags: [{ key: 'test', value: 'foo2' }] }
+        formula: 'tags.test == "foo2"'
       },
       'bar-selector': {
         styleIDs: ['bar-style'],
-        match: { tags: [{ key: 'test', value: 'bar' }] }
+        formula: 'tags.test == "bar"'
       }
     }
   }]
@@ -142,11 +142,11 @@ export const updateStyleData = {
     selectors: {
       'highway-motorway': {
         styleIDs: ['motorway'],
-        match: { tags: [{ key: 'highway', value: 'motorway' }] }
+        formula: 'tags.highway == "motorway"'
       },
       'new-selector': {
         styleIDs: ['new-style'],
-        match: { tags: [{ key: 'amenity', value: 'new_thing' }] }
+        formula: 'tags.amenity == "new_thing"'
       }
     }
   }]
@@ -243,43 +243,43 @@ export const styleMatchData = {
     selectors: {
       'highway-motorway': {
         styleIDs: ['motorway'],
-        match: { tags: [{ key: 'highway', value: 'motorway' }] }
+        formula: 'tags.highway == "motorway"'
       },
       'highway-residential': {
         styleIDs: ['residential'],
-        match: { tags: [{ key: 'highway', value: 'residential' }] }
+        formula: 'tags.highway == "residential"'
       },
       'highway-track': {
         styleIDs: ['track_style'],
-        match: { tags: [{ key: 'highway', value: 'track' }] }
+        formula: 'tags.highway == "track"'
       },
       'highway-footway': {
         styleIDs: ['footway'],
-        match: { tags: [{ key: 'highway', value: 'footway' }] }
+        formula: 'tags.highway == "footway"'
       },
       'building-default': {
         styleIDs: ['building_red'],
-        match: { tags: [{ key: 'building' }] }
+        formula: '!(tags.building in [null, "no"])'
       },
       'landuse-forest': {
         styleIDs: ['green', 'pattern-forest'],
-        match: { tags: [{ key: 'landuse', value: 'forest' }] }
+        formula: 'tags.landuse == "forest"'
       },
       'natural-water': {
         styleIDs: ['blue'],
-        match: { tags: [{ key: 'natural', value: 'water' }] }
+        formula: 'tags.natural == "water"'
       },
       'amenity-cafe': {
         styleIDs: ['poi_pin'],
-        match: { tags: [{ key: 'amenity', value: 'cafe' }] }
+        formula: 'tags.amenity == "cafe"'
       },
       'natural-cliff': {
         styleIDs: ['cliff_style'],
-        match: { tags: [{ key: 'natural', value: 'cliff' }] }
+        formula: 'tags.natural == "cliff"'
       },
       'landuse-invalid': {
         styleIDs: ['invalid_pattern'],
-        match: { tags: [{ key: 'landuse', value: 'invalid_test' }] }
+        formula: 'tags.landuse == "invalid_test"'
       }
     }
   }]
@@ -331,11 +331,11 @@ export const variableAddData = {
     selectors: {
       'highway-major': {
         styleIDs: ['major_road'],
-        match: { tags: [{ key: 'highway', op: 'in', value: 'var(major_road_values)' }] }
+        formula: 'tags.highway in vars.major_road_values'
       },
       'natural-water': {
         styleIDs: ['water_style'],
-        match: { tags: [{ key: 'natural', value: 'water' }] }
+        formula: 'tags.natural == "water"'
       }
     }
   }]
@@ -361,7 +361,7 @@ export const variableUpdateData = {
       // Add a selector that uses the new variable
       'highway-minor': {
         styleIDs: ['minor_road'],
-        match: { tags: [{ key: 'highway', op: 'in', value: 'var(minor_road_values)' }] }
+        formula: 'tags.highway in vars.minor_road_values'
       }
     }
   }]

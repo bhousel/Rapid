@@ -1,11 +1,11 @@
 import type { Context } from '../Context.ts';
 
 
-/**
- * The allowed types for variable values.
- * Variables can hold scalars (string or number) or arrays of scalars.
- */
-export type VariableValue = string | number | string[] | number[];
+/** Anything that JSON can hold */
+type JSONValue = string | number | boolean | null | JSONValue[] | { [key: string]: JSONValue };
+
+/** What a variable can hold: anything that JSON can, but not `null` by itself, which deletes a variable */
+export type VariableValue = Exclude<JSONValue, null>;
 
 
 /**
@@ -18,26 +18,24 @@ export interface VariableProps {
   assetID?: AssetID;
   /** The scope that this Variable applies to (e.g. 'osm') */
   scopeID?: ScopeID;
-  /** The variable's value — a scalar or an array of scalars */
+  /** The variable's value */
   value: VariableValue;
 }
 
 
 /**
- * A `Variable` holds reusable data - typically lists of domain-specific strings
- * (e.g. lifecycle prefixes, highway classification values) that are referenced
- * by multiple consumers.  Unlike Rulesets (which are matchers with include/exclude
- * semantics), Variables are just named data — "sometimes a list is just a list."
+ * A `Variable` holds reusable data, anything that JSON can - typically lists of domain-specific strings
+ * (e.g. lifecycle words, highway classification values) that are referenced
+ * by multiple consumers.  Unlike formulas (which are questions about a feature),
+ * Variables are just named data — "sometimes a list is just a list."
  *
- * Variables can be referenced from PropMatcher rules using a `var()` syntax:
+ * Formulas read them by name, from the map `vars` (see `FormulaSystem.vars`): `tags.highway in vars.major_highway_values`.
+ * They can also be referenced from styles using a `var()` syntax:
  * ```json5
- * { key: "highway", op: "in", value: "var(major_highway_values)" }
+ * { stroke: { color: "var(road_color)" } }
  * ```
  *
- * Multiple variable references are supported and produce a flat union:
- * ```json5
- * { key: "highway", op: "in", value: "var(major_highway_values, minor_highway_values)" }
- * ```
+ * Multiple variable references are supported and produce a flat union: `var(short_dash, long_dash)`.
  *
  * For array values, Variable pre-compiles a `Set` for O(1) lookups.
  *
@@ -48,7 +46,7 @@ export interface VariableProps {
  *
  * @example
  * const v = new Variable(context, {
- *   id: 'lifecycle_prefixes',
+ *   id: 'lifecycle_words',
  *   value: ['abandoned', 'construction', 'demolished', 'disused', 'proposed']
  * });
  * v.value;    // ['abandoned', 'construction', 'demolished', 'disused', 'proposed']
@@ -105,18 +103,13 @@ export class Variable {
   /**
    * Returns the value as a Set for O(1) membership testing.
    * For scalar values, returns a single-element Set.
-   * The Set is cached after first creation.
+   * The Set is cached after first creation. (It's for variables that hold text or numbers.)
    * @return Set of the variable's values
    */
   public asSet(): Set<string | number> {
     if (this._set) return this._set;
 
-    const val = this.props.value;
-    if (Array.isArray(val)) {
-      this._set = new Set<string | number>(val);
-    } else {
-      this._set = new Set<string | number>([val]);
-    }
+    this._set = new Set<string | number>(this.asArray() as Array<string | number>);
     return this._set;
   }
 
@@ -126,10 +119,9 @@ export class Variable {
    * For scalar values, returns a single-element array.
    * @return Array of the variable's values
    */
-  public asArray(): string[] | number[] {
+  public asArray(): JSONValue[] {
     const val = this.props.value;
-    if (Array.isArray(val)) return val;
-    return [val] as string[] | number[];
+    return Array.isArray(val) ? val : [val];
   }
 
 
@@ -151,7 +143,7 @@ export class Variable {
     if (Array.isArray(val)) {
       return `Variable(${this.id}, [${val.length} items])`;
     }
-    return `Variable(${this.id}, ${val})`;
+    return `Variable(${this.id}, ${typeof val === 'object' ? JSON.stringify(val) : val})`;
   }
 }
 
@@ -209,7 +201,7 @@ export function resolveVarRef(
   }
 
   // Multiple references — flatten all into a single array
-  const result: (string | number)[] = [];
+  const result: JSONValue[] = [];
   for (const name of names) {
     const variable = variables.get(name);
     if (!variable) return undefined;  // unresolved reference
@@ -224,7 +216,7 @@ export function resolveVarRef(
 
   // Return typed array — if all numbers, return number[]; otherwise string[]
   if (result.every(v => typeof v === 'number')) {
-    return result as number[];
+    return result;
   }
   return result.map(String);
 }

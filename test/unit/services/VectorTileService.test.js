@@ -10,6 +10,7 @@ describe('VectorTileService', () => {
   // safely skipped here (the service no-ops on `gfx?.deferredRedraw()`).
   const context = new Rapid.MockContext();
   context.systems = {
+    formulas: new Rapid.FormulaSystem(context),
     network: new Rapid.NetworkSystem(context),
     spatial: new Rapid.SpatialSystem(context)
   };

@@ -18,7 +18,7 @@
 
     //
     // Variables
-    // Named values that can be referenced by selectors using var() syntax.
+    // Named values that styles can reference using var() syntax, and the selectors' formulas as `vars`.
     // Useful for defining reusable color palettes, value lists, etc.
     //
     // Opportunities for future variables:
@@ -310,538 +310,403 @@
 
     //
     // Style Selectors
-    // A "Style Selector" maps tag conditions to styles that will be applied.
+    // A "Style Selector" says which features the styles will be applied to.
     // All matching selectors are applied, those with a higher "weight" apply later.
     // Each selector has:
-    // - match: conditions for matching (tags, geometry, dataset)
+    // - formula: a formula in CEL that gives `true` for a feature that matches (a long one can be a list of its lines)
     // - styleIDs: array of style IDs to apply (merged in order, later styles override earlier)
     //
-    // The `tags` array uses PropMatcher format:
-    //   { key: 'highway', value: 'motorway' }  - exact match
-    //   { key: 'building' }                    - key exists (any value)
+    // A formula reads the feature's `tags` and `geometry`, and the variables (`vars`), see design/formula-system.md:
+    //   'tags.highway == "motorway"'         - exact match
+    //   '!(tags.building in [null, "no"])'   - has a value (any value but "no")
+    //   'geometry == "line" && …'            - only lines
     //
 
     "selectors": {
       // aeroway
       "aeroway-runway": {
         "styleIDs": ["runway", "line_wide"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "aeroway", "value": "runway" }]
-        },
+        "formula": 'geometry == "line" && tags.aeroway == "runway"',
       },
       "aeroway-taxiway": {
         "styleIDs": ["taxiway", "line_medium"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "aeroway", "value": "taxiway" }]
-        }
+        "formula": 'geometry == "line" && tags.aeroway == "taxiway"'
       },
 
       // amenity
       "amenity-education": {
         "styleIDs": ["yellow"],
-        "match": {
-          "tags": [{
-            "key": "amenity",
-            "op": "in",
-            "value": ["childcare", "college", "kindergarten", "research_institute", "school", "university"]
-          }]
-        }
+        "formula": 'tags.amenity in ["childcare", "college", "kindergarten", "research_institute", "school", "university"]'
       },
       "amenity-fountain": {
         "styleIDs": ["blue", "pattern-pond"],
-        "match": { "tags": [{ "key": "amenity", "value": "fountain" }] }
+        "formula": 'tags.amenity == "fountain"'
       },
       "amenity-grave_yard": {
         "styleIDs": ["lightgreen", "pattern-cemetery"],
-        "match": { "tags": [{ "key": "amenity", "value": "grave_yard" }] }
+        "formula": 'tags.amenity == "grave_yard"'
       },
       "amenity-parking": {
         "styleIDs": ["darkgray"],
-        "match": { "tags": [{ "key": "amenity", "value": "parking" }] }
+        "formula": 'tags.amenity == "parking"'
       },
 
       // barrier
       "barrier-deafult": {
         "styleIDs": ["barrier"],
-        "match": { "tags": [{ "key": "barrier" }] }
+        "formula": '!(tags.barrier in [null, "no"])'
       },
       "barrier-wall": {
         "weight": 2,
         "styleIDs": ["barrier_wall"],
-        "match": {
-          "tags": [{
-            "key": "barrier",
-            "op": "in",
-            "value": ["city_wall", "retaining_wall", "wall"]
-          }]
-        }
+        "formula": 'tags.barrier in ["city_wall", "retaining_wall", "wall"]'
       },
       "barrier-hedge": {
         "weight": 2,
         "styleIDs": ["barrier_hedge"],
-        "match": { "tags": [{ "key": "barrier", "value": "hedge" }] }
+        "formula": 'tags.barrier == "hedge"'
       },
 
       // boundary
       "boundary-default": {
         "weight": 0.9,
         "styleIDs": ["boundary"],
-        "match": { "tags": [{ "key": "boundary" }] }
+        "formula": '!(tags.boundary in [null, "no"])'
       },
       "boundary-protected_area": {
         "styleIDs": ["boundary_park"],
-        "match": { "tags": [{ "key": "boundary", "value": "protected_area" }] }
+        "formula": 'tags.boundary == "protected_area"'
       },
       "boundary-national_park": {
         "styleIDs": ["boundary_park"],
-        "match": { "tags": [{ "key": "boundary", "value": "national_park" }] }
+        "formula": 'tags.boundary == "national_park"'
       },
 
       // crossings - darker strokes for crossings tagged with markings
       "crossing-default": {
         "styleIDs": ["crossing_default"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "crossing" }]
-        }
+        "formula": 'geometry == "line" && !(tags.crossing in [null, "no"])'
       },
       "crossing-improved": {
         "weight": 2,
         "styleIDs": ["crossing_improved"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "crossing", "op": "in", "value": ["marked", "traffic_signals", "uncontrolled", "zebra"] }]
-        }
+        "formula": 'geometry == "line" && tags.crossing in ["marked", "traffic_signals", "uncontrolled", "zebra"]'
       },
       "crossing-markings": {
         "weight": 2,
         "styleIDs": ["crossing_improved"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "crossing:markings" }]
-        }
+        "formula": 'geometry == "line" && !(tags["crossing:markings"] in [null, "no"])'
       },
 
       // golf
       "golf-grass": {
         "styleIDs": ["lightgreen", "pattern-grass"],
-        "match": { "tags": [{ "key": "golf", "op": "in", "value": ["driving_range", "fairway", "green"] }] }
+        "formula": 'tags.golf in ["driving_range", "fairway", "green"]'
       },
       "golf-hole": {
         "styleIDs": ["lightgreen", "line_medium"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "golf", "value": "hole" }]
-        }
+        "formula": 'geometry == "line" && tags.golf == "hole"'
       },
       "golf-rough": {
         "styleIDs": ["green", "pattern-grass"],
-        "match": { "tags": [{ "key": "golf", "value": "rough" }] }
+        "formula": 'tags.golf == "rough"'
       },
       "golf-sand": {
         "styleIDs": ["yellow", "pattern-dots"],
-        "match": { "tags": [{ "key": "golf", "value": "bunker" }] }
+        "formula": 'tags.golf == "bunker"'
       },
       "golf-water": {
         "styleIDs": ["blue", "pattern-waves"],
-        "match": { "tags": [{ "key": "golf", "op": "in", "value": ["lateral_water_hazard", "water_hazard"] }] }
+        "formula": 'tags.golf in ["lateral_water_hazard", "water_hazard"]'
       },
 
       // highway
       "highway-bridleway": {
         "styleIDs": ["bridleway", "line_narrow"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "bridleway" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "bridleway"'
       },
       "highway-bus_guideway": {
         "styleIDs": ["railway"],  // note: style these like a railway
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "bus_guideway" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "bus_guideway"'
       },
       "highway-busway": {
         "styleIDs": ["service_tagged", "line_medium"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "busway" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "busway"'
       },
       "highway-corridor": {
         "styleIDs": ["corridor", "line_narrow"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "corridor" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "corridor"'
       },
       "highway-construction": {
         "styleIDs": ["construction", "line_wide"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "construction" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "construction"'
       },
       "highway-cycleway": {
         "styleIDs": ["cycleway", "line_narrow"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "cycleway" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "cycleway"'
       },
       "highway-footway": {
         "styleIDs": ["footway", "line_narrow"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "footway" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "footway"'
       },
       "highway-living_street": {
         "styleIDs": ["living_street", "line_medium"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "living_street" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "living_street"'
       },
       "highway-motorway": {
         "styleIDs": ["motorway", "line_wide"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "op": "in", "value": ["motorway", "motorway_link"] }]
-        }
+        "formula": 'geometry == "line" && tags.highway in ["motorway", "motorway_link"]'
       },
       "highway-path": {
         "styleIDs": ["path", "line_narrow"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "path" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "path"'
       },
       "highway-pedestrian": {
         "styleIDs": ["pedestrian", "line_medium"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "pedestrian" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "pedestrian"'
       },
       "highway-primary": {
         "styleIDs": ["primary", "line_wide"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "op": "in", "value": ["primary", "primary_link"] }]
-        }
+        "formula": 'geometry == "line" && tags.highway in ["primary", "primary_link"]'
       },
       "highway-residential": {
         "styleIDs": ["residential", "line_wide"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "residential" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "residential"'
       },
       "highway-secondary": {
         "styleIDs": ["secondary", "line_wide"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "op": "in", "value": ["secondary", "secondary_link"] }]
-        }
+        "formula": 'geometry == "line" && tags.highway in ["secondary", "secondary_link"]'
       },
       "highway-service": {
         "styleIDs": ["service", "line_medium"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "service" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "service"'
       },
       // service roads - `highway=service` + `service=*`
       "highway-service-tagged": {
         "styleIDs": ["service_tagged", "line_medium"],
-        "match": {
-          "tags": [
-            { "key": "highway", "value": "service" },
-            { "key": "service" },
-          ]
-        }
+        "formula": 'tags.highway == "service" && !(tags.service in [null, "no"])'
       },
       "highway-steps": {
         "styleIDs": ["steps", "line_narrow"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "steps" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "steps"'
       },
       "highway-tertiary": {
         "styleIDs": ["tertiary", "line_wide"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "op": "in", "value": ["tertiary", "tertiary_link"] }]
-        }
+        "formula": 'geometry == "line" && tags.highway in ["tertiary", "tertiary_link"]'
       },
       "highway-track": {
         "styleIDs": ["track", "line_medium"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "track" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "track"'
       },
       "highway-trunk": {
         "styleIDs": ["trunk", "line_wide"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "op": "in", "value": ["trunk", "trunk_link"] }]
-        }
+        "formula": 'geometry == "line" && tags.highway in ["trunk", "trunk_link"]'
       },
       "highway-unclassified": {
         "styleIDs": ["unclassified", "line_wide"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "highway", "value": "unclassified" }]
-        }
+        "formula": 'geometry == "line" && tags.highway == "unclassified"'
       },
 
       // landuse
       "landuse-cemetery": {
         "styleIDs": ["lightgreen", "pattern-cemetery"],
-        "match": { "tags": [{ "key": "landuse", "value": "cemetery" }] }
+        "formula": 'tags.landuse == "cemetery"'
       },
       "landuse-commercial": {
         "styleIDs": ["orange"],
-        "match": { "tags": [{ "key": "landuse", "value": "commercial" }] }
+        "formula": 'tags.landuse == "commercial"'
       },
       "landuse-construction": {
         "styleIDs": ["gold", "pattern-construction"],
-        "match": { "tags": [{ "key": "landuse", "value": "construction" }] }
+        "formula": 'tags.landuse == "construction"'
       },
       "landuse-farmland": {
         "styleIDs": ["lightgreen", "pattern-farmland"],
-        "match": { "tags": [{ "key": "landuse", "value": "farmland" }] }
+        "formula": 'tags.landuse == "farmland"'
       },
       "landuse-farmyard": {
         "styleIDs": ["tan", "pattern-farmyard"],
-        "match": { "tags": [{ "key": "landuse", "value": "farmyard" }] }
+        "formula": 'tags.landuse == "farmyard"'
       },
       "landuse-forest": {
         "styleIDs": ["green", "pattern-forest"],
-        "match": { "tags": [{ "key": "landuse", "value": "forest" }] }
+        "formula": 'tags.landuse == "forest"'
       },
       "landuse-grass": {
         "styleIDs": ["green", "pattern-grass"],
-        "match": { "tags": [{ "key": "landuse", "value": "grass" }] }
+        "formula": 'tags.landuse == "grass"'
       },
       "landuse-grave_yard": {
         "styleIDs": ["lightgreen", "pattern-cemetery"],
-        "match": { "tags": [{ "key": "landuse", "value": "grave_yard" }] }
+        "formula": 'tags.landuse == "grave_yard"'
       },
       "landuse-greenery": {
         "styleIDs": ["green"],
-        "match": { "tags": [{
-          "key": "landuse",
-          "op": "in",
-          "value": ["flowerbed", "recreation_ground", "village_green"]
-        }] }
+        "formula": 'tags.landuse in ["flowerbed", "recreation_ground", "village_green"]'
       },
       "landuse-industrial": {
         "styleIDs": ["pink"],
-        "match": { "tags": [{ "key": "landuse", "value": "industrial" }] }
+        "formula": 'tags.landuse == "industrial"'
       },
       "landuse-landfill": {
         "styleIDs": ["orange", "pattern-landfill"],
-        "match": { "tags": [{ "key": "landuse", "value": "landfill" }] }
+        "formula": 'tags.landuse == "landfill"'
       },
       "landuse-meadow": {
         "styleIDs": ["lightgreen", "pattern-grass"],
-        "match": { "tags": [{ "key": "landuse", "value": "meadow" }] }
+        "formula": 'tags.landuse == "meadow"'
       },
       "landuse-military": {
         "styleIDs": ["orange", "pattern-construction"],
-        "match": { "tags": [{ "key": "landuse", "value": "military" }] }
+        "formula": 'tags.landuse == "military"'
       },
       "landuse-orchard": {
         "styleIDs": ["lightgreen", "pattern-orchard"],
-        "match": { "tags": [{ "key": "landuse", "value": "orchard" }] }
+        "formula": 'tags.landuse == "orchard"'
       },
       "landuse-quarry": {
         "styleIDs": ["darkgray", "pattern-quarry"],
-        "match": { "tags": [{ "key": "landuse", "value": "quarry" }] }
+        "formula": 'tags.landuse == "quarry"'
       },
       "landuse-railway": {
         "styleIDs": ["darkgray"],
-        "match": { "tags": [{ "key": "landuse", "value": "railway" }] }
+        "formula": 'tags.landuse == "railway"'
       },
       "landuse-residential": {
         "styleIDs": ["gold"],
-        "match": { "tags": [{ "key": "landuse", "value": "residential" }] }
+        "formula": 'tags.landuse == "residential"'
       },
       "landuse-retail": {
         "styleIDs": ["orange"],
-        "match": { "tags": [{ "key": "landuse", "value": "retail" }] }
+        "formula": 'tags.landuse == "retail"'
       },
       "landuse-vineyard": {
         "styleIDs": ["lightgreen", "pattern-vineyard"],
-        "match": { "tags": [{ "key": "landuse", "value": "vineyard" }] }
+        "formula": 'tags.landuse == "vineyard"'
       },
 
       // leisure
       "leisure-greenery": {
         "styleIDs": ["green"],
-        "match": { "tags": [{
-          "key": "leisure",
-          "op": "in",
-          "value": ["garden", "golf_course", "nature_reserve", "park", "pitch"]
-        }] }
+        "formula": 'tags.leisure in ["garden", "golf_course", "nature_reserve", "park", "pitch"]'
       },
       "leisure-swimming_pool": {
         "styleIDs": ["blue", "pattern-lines"],
-        "match": { "tags": [{ "key": "leisure", "value": "swimming_pool" }] }
+        "formula": 'tags.leisure == "swimming_pool"'
       },
       "leisure-track": {
         "styleIDs": ["yellow"],
-        "match": { "tags": [{ "key": "leisure", "value": "track" }] }
+        "formula": 'tags.leisure == "track"'
       },
 
       // man_made
       "man_made-adit": {
         "styleIDs": ["darkgray"],
-        "match": { "tags": [{ "key": "man_made", "value": "adit" }] }
+        "formula": 'tags.man_made == "adit"'
       },
       "man_made-breakwater": {
         "styleIDs": ["barrier_wall"],
-        "match": { "tags": [{ "key": "man_made", "op": "in", "value": ["breakwater", "groyne"] }] }
+        "formula": 'tags.man_made in ["breakwater", "groyne"]'
       },
       "man_made-pipeline": {
         "styleIDs": ["pipeline", "line_medium"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "man_made", "value": "pipeline" }]
-        }
+        "formula": 'geometry == "line" && tags.man_made == "pipeline"'
       },
 
       // military (often dual-tagged with `landuse=military`, but not always)
       "military-default": {
         "styleIDs": ["orange"],
-        "match": { "tags": [{ "key": "military" }] }
+        "formula": '!(tags.military in [null, "no"])'
       },
 
       // natural
       "natural-default": {
         "weight": 0.9,
         "styleIDs": ["green"],
-        "match": { "tags": [{ "key": "natural" }] }
+        "formula": '!(tags.natural in [null, "no"])'
       },
       "natural-glacier": {
         "styleIDs": ["lightgray"],
-        "match": { "tags": [{ "key": "natural", "value": "glacier" }] }
+        "formula": 'tags.natural == "glacier"'
       },
       "natural-grassland": {
         "styleIDs": ["green", "pattern-grass"],
-        "match": { "tags": [{ "key": "natural", "value": "grassland" }] }
+        "formula": 'tags.natural == "grassland"'
       },
       "natural-rock": {
         "styleIDs": ["darkgray"],
-        "match": {
-          "tags": [{
-            "key": "natural",
-            "op": "in",
-            "value": ["bare_rock", "cave_entrance", "cliff", "ridge", "rock", "scree", "shingle", "stone"]
-          }]
-        }
+        "formula": 'tags.natural in ["bare_rock", "cave_entrance", "cliff", "ridge", "rock", "scree", "shingle", "stone"]'
       },
       "natural-sand": {
         "styleIDs": ["yellow", "pattern-dots"],
-        "match": {
-          "tags": [{
-            "key": "natural",
-            "op": "in",
-            "value": ["beach", "sand"]
-          }]
-        }
+        "formula": 'tags.natural in ["beach", "sand"]'
       },
       "natural-scrub": {
         "styleIDs": ["yellow", "pattern-bushes"],
-        "match": { "tags": [{ "key": "natural", "value": "scrub" }] }
+        "formula": 'tags.natural == "scrub"'
       },
       "natural-water": {
         "styleIDs": ["blue", "pattern-waves"],
-        "match": {
-          "tags": [{
-            "key": "natural",
-            "op": "in",
-            "value": ["bay", "strait", "water"]
-          }]
-        }
+        "formula": 'tags.natural in ["bay", "strait", "water"]'
       },
       "natural-wetland": {
         "styleIDs": ["teal", "pattern-wetland"],
-        "match": { "tags": [{ "key": "natural", "value": "wetland" }] }
+        "formula": 'tags.natural == "wetland"'
       },
       "natural-wood": {
         "styleIDs": ["green", "pattern-forest"],
-        "match": { "tags": [{ "key": "natural", "value": "wood" }] }
+        "formula": 'tags.natural == "wood"'
       },
 
       // power plant (often dual-tagged with `landuse=industrial`, but not always)
       "power-plant": {
         "styleIDs": ["pink"],
-        "match": { "tags": [{ "key": "power", "value": "plant" }] }
+        "formula": 'tags.power == "plant"'
       },
 
       // railway
       "railway-default": {
         "styleIDs": ["railway"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "railway" }]
-        }
+        "formula": 'geometry == "line" && !(tags.railway in [null, "no"])'
       },
       "railway-platform": {
         "weight": 2,
         "styleIDs": ["footway"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "railway", "value": "platform" }]
-        }
+        "formula": 'geometry == "line" && tags.railway == "platform"'
       },
 
       // roller_coaster
       "roller_coaster-track": {
         "styleIDs": ["roller_coaster", "line_medium"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "roller_coaster", "value": "track" }]
-        }
+        "formula": 'geometry == "line" && tags.roller_coaster == "track"'
       },
 
       // route
       "route-ferry": {
         "styleIDs": ["ferry"],
-        "match": {
-          "geometry": "line",
-          "tags": [{ "key": "route", "value": "ferry" }]
-        }
+        "formula": 'geometry == "line" && tags.route == "ferry"'
       },
 
       // type
       "type-waterway": {
         "styleIDs": ["waterway", "line_wide"],
-        "match": { "tags": [{ "key": "type", "value": "waterway" }] }
+        "formula": 'tags.type == "waterway"'
       },
 
       // waterway
       "waterway-default": {
         "styleIDs": ["waterway", "line_medium"],
-        "match": { "tags": [{ "key": "waterway" }] }
+        "formula": '!(tags.waterway in [null, "no"])'
       },
       "waterway-river": {
         "weight": 2,
         "styleIDs": ["waterway", "line_wide"],
-        "match": { "tags": [{ "key": "waterway", "value": "river" }] }
+        "formula": 'tags.waterway == "river"'
       },
       "waterway-dam": {
         "weight": 2,
         "styleIDs": ["lightgray", "line_medium"],
-        "match": { "tags": [{ "key": "waterway", "op": "in", "value": ["dam", "weir"] }] }
+        "formula": 'tags.waterway in ["dam", "weir"]'
       },
 
       // "Override" selectors
@@ -851,119 +716,107 @@
       "building-default": {
         "weight": 10,
         "styleIDs": ["red"],
-        "match": { "tags": [{ "key": "building" }] }
+        "formula": '!(tags.building in [null, "no"])'
       },
 
       // leaf_type overrides - apply specific pattern
       "leaf_type-broadleaved": {
         "weight": 5,
         "styleIDs": ["pattern-forest_broadleaved"],
-        "match": { "tags": [{ "key": "leaf_type", "value": "broadleaved" }] }
+        "formula": 'tags.leaf_type == "broadleaved"'
       },
       "leaf_type-leafless": {
         "weight": 5,
         "styleIDs": ["pattern-forest_leafless"],
-        "match": { "tags": [{ "key": "leaf_type", "value": "leafless" }] }
+        "formula": 'tags.leaf_type == "leafless"'
       },
       "leaf_type-needleleaved": {
         "weight": 5,
         "styleIDs": ["pattern-forest_needleleaved"],
-        "match": { "tags": [{ "key": "leaf_type", "value": "needleleaved" }] }
+        "formula": 'tags.leaf_type == "needleleaved"'
       },
 
       // religion overrides - apply specific pattern
       "religion-buddhist": {
         "weight": 5,
         "styleIDs": ["pattern-cemetery_buddhist"],
-        "match": { "tags": [{ "key": "religion", "value": "buddhist" }] }
+        "formula": 'tags.religion == "buddhist"'
       },
       "religion-christian": {
         "weight": 5,
         "styleIDs": ["pattern-cemetery_christian"],
-        "match": { "tags": [{ "key": "religion", "value": "christian" }] }
+        "formula": 'tags.religion == "christian"'
       },
       "religion-jewish": {
         "weight": 5,
         "styleIDs": ["pattern-cemetery_jewish"],
-        "match": { "tags": [{ "key": "religion", "value": "jewish" }] }
+        "formula": 'tags.religion == "jewish"'
       },
       "religion-muslim": {
         "weight": 5,
         "styleIDs": ["pattern-cemetery_muslim"],
-        "match": { "tags": [{ "key": "religion", "value": "muslim" }] }
+        "formula": 'tags.religion == "muslim"'
       },
 
       // water overrides - apply specific pattern
       "water-pond": {
         "weight": 5,
         "styleIDs": ["pattern-pond"],
-        "match": { "tags": [{ "key": "water", "value": "pond" }] }
+        "formula": 'tags.water == "pond"'
       },
       "water-reservoir": {
         "weight": 5,
         "styleIDs": ["pattern-lines"],
-        "match": { "tags": [{ "key": "water", "value": "reservoir" }] }
+        "formula": 'tags.water == "reservoir"'
       },
 
       // wetland overrides - apply specific pattern
       "wetland-bog": {
         "weight": 5,
         "styleIDs": ["pattern-wetland_bog"],
-        "match": { "tags": [{ "key": "wetland", "value": "bog" }] }
+        "formula": 'tags.wetland == "bog"'
       },
       "wetland-marsh": {
         "weight": 5,
         "styleIDs": ["pattern-wetland_marsh"],
-        "match": { "tags": [{ "key": "wetland", "value": "marsh" }] }
+        "formula": 'tags.wetland == "marsh"'
       },
       "wetland-reedbed": {
         "weight": 5,
         "styleIDs": ["pattern-wetland_reedbed"],
-        "match": { "tags": [{ "key": "wetland", "value": "reedbed" }] }
+        "formula": 'tags.wetland == "reedbed"'
       },
       "wetland-swamp": {
         "weight": 5,
         "styleIDs": ["pattern-wetland_swamp"],
-        "match": { "tags": [{ "key": "wetland", "value": "swamp" }] }
+        "formula": 'tags.wetland == "swamp"'
       },
 
       // sport overrides - apply specific color
       "sport-sandy": {
         "weight": 5,
         "styleIDs": ["yellow"],
-        "match": {
-          "tags": [{
-            "key": "sport",
-            "op": "in",
-            "value": [
-              "baseball", "beachvolleyball", "bmx", "boules", "bullfighting", "cockfighting",
-              "equestrian", "motocross", "softball", "speedway"
-            ]
-          }]
-        }
+        "formula": [
+          'tags.sport in ["baseball", "beachvolleyball", "bmx", "boules", "bullfighting", "cockfighting",',
+          '  "equestrian", "motocross", "softball", "speedway"]'
+        ]
       },
       "sport-pavement": {
         "weight": 5,
         "styleIDs": ["darkgray"],
-        "match": {
-          "tags": [{
-            "key": "sport",
-            "op": "in",
-            "value": ["basketball", "skateboard"]
-          }]
-        }
+        "formula": 'tags.sport in ["basketball", "skateboard"]'
       },
 
       // surface overrides - apply specific patterns
       "surface-grass": {
         "weight": 6,
         "styleIDs": ["pattern-grass"],
-        "match": { "tags": [{ "key": "surface", "value": "grass" }] }
+        "formula": 'tags.surface == "grass"'
       },
       "surface-sand": {
         "weight": 6,
         "styleIDs": ["pattern-dots"],
-        "match": { "tags": [{ "key": "surface", "value": "sand" }] }
+        "formula": 'tags.surface == "sand"'
       }
     }
 

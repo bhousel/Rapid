@@ -269,20 +269,20 @@ gives, and more.) Keeping the rule in these terms, rather than OSM's, leaves roo
 dataset against another later.
 
 **A rule has one formula, about both features** (Dec 11 2026), in CEL, as the
-data mapping's rows are (see [`transform.md`](transform.md)). `tags` is the source's tags (after its data
+data mapping's rows are (see [`formula-system.md`](formula-system.md)). `tags` is the source's tags (after its data
 mapping), `source` its source fields (before it), and `candidate` the candidate's tags; it gives `true` or
 `false`:
 
 ```
-tags.highway in lists.path_highway_values && candidate.foot != "no" && same(tags.highway, candidate.highway) && sameKind(tags, candidate)
+tags.highway in vars.path_highway_values && candidate.foot != "no" && same(tags.highway, candidate.highway) && sameKind(tags, candidate)
 ```
 
 (From Dec 11 to 12 the rule's formula was `when`, with `source` for the source's tags, and couldn't
 read its fields. Since Dec 12 it's `formula`; see step 7 in [`transform-log.md`](transform-log.md).)
 
 - A tag the feature doesn't have is `null`, so `candidate.tunnel == null` says there's no `tunnel`, and
-  `candidate.foot != "no"` holds without one. The schema's lists (the rulesets' variables) are in
-  the map `lists`: `candidate.highway in lists.path_highway_values` (since Dec 21). A formula that can't be parsed, fails (`double(candidate.width) > 2.0` with no
+  `candidate.foot != "no"` holds without one. The schema's variables are in
+  the map `vars`: `candidate.highway in vars.path_highway_values` (`lists` from Dec 21 to 29). A formula that can't be parsed, fails (`double(candidate.width) > 2.0` with no
   `width`), or gives anything but `true` doesn't hold.
 - **`same(a, b)`**: both values are there, and the same; a list (`9;11;13`) is the same as any of its
   items. It's there because `tags.surface == candidate.surface` is also true when neither has a
@@ -297,15 +297,12 @@ read its fields. Since Dec 12 it's `formula`; see step 7 in [`transform-log.md`]
 - **Geometries and distances stay numbers.** They aren't a test of a pair: they say which OSM features
   are looked at at all, how far to look, and how far apart to sample a line.
 
-In Rapid 3.0.0-pre.5 a rule had `PropMatcher` conditions on each side (`props`), `sameKeys` and
-`samePreset`, and called the candidate's side `target`. `conflationSettings`, which every dataset's
-settings go through when they're loaded, brings a rule like that up to date, so nothing else has to
-know the old form: a side's conditions are written in CEL about that side's map
-(`PropMatcher.conditionsToCEL`, `tags` or `candidate`), a key becomes `same()`, and `samePreset`
-becomes `sameKind()`. It's saved in the new form when its dataset's settings are saved. (CEL side conditions, `when`, came and went between pre.5 and Dec 12:
-nobody but Bryan had saved one, so they aren't read.)
+A rule that Rapid 3.0.0-pre.5 saved (`target`, `props`, `sameKeys`, `samePreset`) isn't read.
+`conflationSettings`, which every dataset's settings go through when they're loaded, leaves out any
+rule that doesn't give a geometry for each side, and says so in the console.
+
 On 984 ODOT sidewalks in view, matching them all takes 71 ms with CEL against 65–72 ms before
-`PropMatcher`'s conditions became CEL.
+the conditions became CEL.
 
 **How the fields combine:**
 1. **Within a rule, every condition must hold (AND)** for "same": the geometry on each side, the
@@ -364,8 +361,8 @@ existed have none for it. Datasets saved with the default rules of before keep t
 | Link | Source → candidate | Formula | Limits |
 |---|---|---|---|
 | addresses | point → point, point → area | the same `addr:housenumber` and `addr:street` (`same()`) | 50 m |
-| footways | line → line | `highway` in `lists.path_highway_values` on both sides, and the candidate isn't `foot=no`, or has the same `highway` | 4 m, 30° |
-| roads | line → line | `highway` in `lists.major_highway_values` or `lists.minor_highway_values`, on both sides | 10 m, 30° |
+| footways | line → line | `highway` in `vars.path_highway_values` on both sides, and the candidate isn't `foot=no`, or has the same `highway` | 4 m, 30° |
+| roads | line → line | `highway` in `vars.major_highway_values` or `vars.minor_highway_values`, on both sides | 10 m, 30° |
 | buildings | area → area | `building` on both sides, and not `no` | 0 m, 50% overlap |
 
 There's one more without a link, `things`: points of the same kind (`sameKind()`), within 3 m of a node or
@@ -441,13 +438,13 @@ Both are on by default: accepting a line shouldn't leave a warning that a join c
   and what's at an end (`END_AT_METERS`). The validator goes by them with `sameKind`:
   - *An end joins a line of its own kind, within 3 m* (`endJoinKind`, `END_JOIN_METERS`, and
     `sameKind` in the validator). A line that's walked on joins lines that are walked on (`highway`
-    in `var(path_highway_values)`: a sidewalk joins a path, a cycleway, steps), and a road joins
-    roads (`var(major_highway_values, minor_highway_values)`). **Not the other kind:** a sidewalk's end
+    in `vars.path_highway_values`: a sidewalk joins a path, a cycleway, steps), and a road joins
+    roads (`vars.major_highway_values` and `vars.minor_highway_values`). **Not the other kind:** a sidewalk's end
     doesn't join a road. Around Albany, most sidewalk ends near a road are beside a driveway or along
     a street, not at one (the table in `dataset-flow.md`).
   - *A line that's in neither* (a stream, a power line, a line with no data mapping yet) joins
     nothing: when Rapid doesn't know, it leaves the line alone.
-  - *The kinds are `osm_rulesets.json5`'s*: `path_highway` is a path, and the rest of
+  - *The kinds are `rapid_config.json5`'s formulas*: `path_highway` is a path, and the rest of
     `connected_highway` a road. **Without a schema there are no kinds**, and no end joins anything.
   - *Only on the same level*: a bridge only joins a bridge, a tunnel only a tunnel, and the two have
     the same `layer` and `level` (`mayJoinEnd`).
@@ -1259,7 +1256,7 @@ What may be joined:
 
   Whether a sidewalk drawn along a shared path *is* that path is a matching question, for the
   dataset's rules. A second rule says so: source `highway == "footway"`, candidate
-  `highway in lists.path_highway_values && foot != "no"`, 3 m and 30°, no same tags or kind. It's on the ODOT
+  `highway in vars.path_highway_values && foot != "no"`, 3 m and 30°, no same tags or kind. It's on the ODOT
   sidewalks since Dec 3 2026. No dataset has it from the start: whether a sidewalk beside a shared path
   is that path is the dataset's call. The Match step's footways link adds a rule like it. (The numbers
   are in the log, Dec 2.)

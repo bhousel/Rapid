@@ -31,8 +31,7 @@ became a collection that asset files can define, and records where it's heading 
   and can't be matched.
 - **The lookup tables** (`tables: Map<TableID, RapidLookupTable>`) that data mappings use
   (`lookup(tables.road_types, source.road_type)`, see [`transform.md`](transform.md)), which formulas
-  read as `tableRows`, in `environment` with the schema's lists for those that need nothing else (the
-  Clean step's rules). Rapid's own come from
+  read as `tableRows` (see [`formula-system.md`](formula-system.md)). Rapid's own come from
   asset files (a `tables` block beside `datasets`: Overture's categories are in `rapid_datasets`).
   The user makes theirs in the Transform step, and they're kept in the `DatabaseSystem` `tables`
   store; one with the ID of Rapid's own takes its place (`isUserTable`), and deleting it brings
@@ -260,8 +259,7 @@ decisions that should outlive a session (below).
 
 So the ID field is the dataset's own (`idField` in its definition), picked when it's added, and it
 doesn't change. The Source step shows it, and the Transform step's ID? column only shows which row it
-is. A definition from before has its `isID` row taken as its `idField` (`RapidDataset.fromJSON`), so a
-dataset keeps the IDs it had. To key a dataset another way, the user adds it again. Picking it while
+is. To key a dataset another way, the user adds it again. Picking it while
 adding also means the data loads once: before, the first load hashed every feature, and choosing the
 ID field in Dataset Settings loaded it all again.
 

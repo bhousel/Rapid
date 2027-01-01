@@ -108,7 +108,7 @@ export function osmIntersection(
   startVertexID: EntityID,
   maxDistance: number = 30
 ): Intersection | null {
-
+  const formulas = context.systems.formulas;   // optional
 
   /**
    *
@@ -124,26 +124,7 @@ export function osmIntersection(
    */
   function isRoad(way: OsmWay): boolean {
     if (way.isArea() || way.isDegenerate()) return false;
-    const roads: Record<string, boolean> = {
-      'motorway': true,
-      'motorway_link': true,
-      'trunk': true,
-      'trunk_link': true,
-      'primary': true,
-      'primary_link': true,
-      'secondary': true,
-      'secondary_link': true,
-      'tertiary': true,
-      'tertiary_link': true,
-      'residential': true,
-      'unclassified': true,
-      'living_street': true,
-      'service': true,
-      'busway': true,
-      'road': true,
-      'track': true
-    };
-    return !!roads[way.tags.highway];
+    return !!formulas?.get('road_highway')?.matches(way.tags);
   }
 
 
@@ -236,8 +217,8 @@ export function osmIntersection(
 
   // STEP 3:  Force all oneways to be drawn in the forward direction
   for (const w of ways) {
-    const way = vgraph.entity(w.id);
-    if (way.tags.oneway === '-1') {
+    const way = vgraph.entity(w.id) as OsmWay;
+    if (way.onewayDirection() === 'backward') {
       const action = actionReverse(way.id, { reverseOneway: true });
       actions.push(action);
       vgraph = action(vgraph);
@@ -733,8 +714,8 @@ export function osmInferRestriction(graph: Graph, turn: Turn): string {
   const toNode = graph.entity(turn.to.node) as OsmNode;
   const toVertex = graph.entity(turn.to.vertex) as OsmNode;
 
-  const fromOneWay = (fromWay.tags.oneway === 'yes');
-  const toOneWay = (toWay.tags.oneway === 'yes');
+  const fromOneWay = fromWay.isOneWay();
+  const toOneWay = toWay.isOneWay();
 
   let angle = (
     vecAngle(fromVertex.worldCoord()!, fromNode.worldCoord()!) -

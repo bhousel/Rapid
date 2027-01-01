@@ -11,6 +11,7 @@ import { WORLD_SIZE } from '../geo/constants.ts';
 import type { ExpressionTables } from '../lib/Expression.ts';
 import type { FetchEnvelope } from '../util/fetch_response.ts';
 import type { MVTFeatureResult } from '../core/NetworkSystem.worker.ts';
+import type { VariableValue } from '../lib/Variable.ts';
 import type { Vec2 } from '../geo/types.ts';
 
 
@@ -24,8 +25,8 @@ export interface VTPrepareOptions {
   skipLayers?: string[];
   /** Conditions on a feature's properties, in CEL: a feature for which any is true is left out (the dataset's Clean, see `CleanSettings.leaveOut`) */
   leaveOut?: string[];
-  /** The schema's lists of values, which the conditions can read (`lists.path_highway_values`, see `SchemaSystem.lists`) */
-  lists?: Record<string, string[]>;
+  /** The variables that the conditions can read (`vars.path_highway_values`, see `FormulaSystem.vars`) */
+  vars?: Record<VariableID, VariableValue>;
   /** The lookup tables that the conditions name (`tables.road_types`): each one's tags for each value, by its ID */
   tables?: Record<TableID, Record<string, Record<string, string>>>;
 }
@@ -71,20 +72,20 @@ const conditionsCache = new Map<string, Expression[]>();
 
 /**
  * Returns the conditions that leave features out, parsed once for each set of them.
- * @param  options - The conditions, in CEL, and the lists and tables they can read
+ * @param  options - The conditions, in CEL, and the variables and tables they can read
  * @return The conditions that can be parsed
  */
 function leaveOutConditions(options: VTPrepareOptions): Expression[] {
   const texts = options.leaveOut ?? [];
   if (!texts.length) return [];
-  const key = JSON.stringify([texts, options.lists ?? {}, options.tables ?? {}]);
+  const key = JSON.stringify([texts, options.vars ?? {}, options.tables ?? {}]);
   let conditions = conditionsCache.get(key);
   if (!conditions) {
     const tables: ExpressionTables = new Map();
     for (const [tableID, rows] of Object.entries(options.tables ?? {})) {
       tables.set(tableID, new Map(Object.entries(rows)));
     }
-    conditions = cleanConditions(texts, Expression.environment({ lists: options.lists, tables: () => tables }));
+    conditions = cleanConditions(texts, Expression.environment({ vars: options.vars, tables: () => tables }));
     conditionsCache.set(key, conditions);
   }
   return conditions;

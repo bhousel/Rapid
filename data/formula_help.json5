@@ -28,7 +28,7 @@
         { "rapid": "tags_filter", "steps": ["filter"], "insert": "tags" },
         { "rapid": "geometry", "steps": ["filter"], "insert": "geometry" },
         { "rapid": "candidate", "steps": ["match"], "insert": "candidate" },
-        { "rapid": "lists", "insert": "lists" },
+        { "rapid": "vars", "insert": "vars" },
         { "rapid": "tables", "steps": ["clean", "transform", "match"], "insert": "tables" }
       ]
     },
@@ -38,7 +38,7 @@
       "items": [
         { "rapid": "same", "steps": ["match"], "insert": "same()", "extension": true },
         { "rapid": "sameKind", "steps": ["match"], "insert": "sameKind(tags, candidate)", "extension": true },
-        { "rapid": "pastFuture", "steps": ["filter"], "insert": "pastFuture(tags)", "extension": true }
+        { "rapid": "pastFuture", "steps": ["match", "filter"], "insert": "pastFuture(tags)", "extension": true }
       ]
     },
     {

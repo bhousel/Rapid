@@ -2,7 +2,7 @@
   "$id": "main.schema.json",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Rapid Data Asset",
-  "description": "Master schema for Rapid data asset files. Each file contains an assetID, optional assetVersion, and an array of scopes. Each scope can carry any combination of domain data (imagery, styles, presets, rulesets, etc).",
+  "description": "Master schema for Rapid data asset files. Each file contains an assetID, optional assetVersion, and an array of scopes. Each scope can carry any combination of domain data (imagery, styles, presets, formulas, etc).",
   "type": "object",
   "properties": {
     "assetID": {
@@ -146,23 +146,12 @@
           }
         },
 
-        "rulesets": {
-          "description": "Ruleset definitions, keyed by ruleset ID. Set to null to delete.",
+        "formulas": {
+          "description": "Formulas about a feature's tags, keyed by formula ID. Set to null to delete (supports wildcard keys).",
           "type": "object",
           "additionalProperties": {
             "oneOf": [
-              { "$ref": "ruleset.schema.json" },
-              { "type": "null" }
-            ]
-          }
-        },
-
-        "filters": {
-          "description": "What each map filter matches, keyed by filter ID. Set to null to delete.",
-          "type": "object",
-          "additionalProperties": {
-            "oneOf": [
-              { "$ref": "filter.schema.json" },
+              { "$ref": "formula.schema.json" },
               { "type": "null" }
             ]
           }

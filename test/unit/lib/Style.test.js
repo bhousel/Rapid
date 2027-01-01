@@ -429,6 +429,33 @@ describe('Style', () => {
   });
 
 
+  describe('styleWithDefaults', () => {
+    it('gives what merging the style into the defaults gives', () => {
+      const STYLES = [
+        {},
+        { fill: { color: 0xff0000 } },
+        { stroke: { width: 9, dash: [4, 4] }, casing: { width: 0 }, lineMarker: { image: 'oneway', scale: [-1, 1] } },
+        { fill: { color: undefined, pattern: 'wetland' }, stroke: undefined, label: null, extra: { a: { b: 1 } }, other: [1, 2] }
+      ];
+      for (const style of STYLES) {
+        const expected = Rapid.utilDeepMerge({}, Rapid.styleDefaults, style);
+        const result = Rapid.styleWithDefaults(style);
+        assert.deepEqual(result, expected);
+        assert.deepEqual(Object.keys(result), Object.keys(expected));
+      }
+    });
+
+    it('makes a new object for each group', () => {
+      const style = { fill: { color: 0xff0000 } };
+      const result = Rapid.styleWithDefaults(style);
+      assert.notStrictEqual(result.fill, style.fill);
+      assert.notStrictEqual(result.stroke, Rapid.styleDefaults.stroke);
+      result.stroke.width = 99;
+      assert.notStrictEqual(Rapid.styleDefaults.stroke.width, 99);
+    });
+  });
+
+
   describe('serialization', () => {
     it('toJSON returns a plain object', () => {
       const d = new Rapid.Style(context, {

@@ -94,14 +94,21 @@ Used when a class resolves references (`var()`, locale strings) in its props:
 - `_resolved` / `_resolvedValue` = lazy resolved copy
 - Getter returns `resolved ?? raw` (zero overhead when no vars)
 - `reset()` = null out the resolved copy
-- Applied to: `Style`, `PropMatcher`. NOT needed for `Preset`/`Field` (localization cached in `_strings` Map).
+- Applied to: `Style`. NOT needed for `Preset`/`Field` (localization cached in `_strings` Map).
 
-## Rulesets & Variables
+## Formulas & Variables
 
-- **Separate `osm_rulesets.json5`** — Not inside `rapid_schema.json5`. Load order: id_tagging_schema → osm_rulesets → rapid_schema.
-- **Lookup tables stay as Records** — `areaKeys`/`pointTags`/`vertexTags` are O(1) Record lookups on SchemaScope. Rulesets would be 50-150x slower on these hot paths.
-- **`lifecycle` ruleset as config container** — The Set of prefixes is derived from its key patterns, not used for `match()` directly. `lifecycle_prefixes` variable is the canonical source.
-- **`match()` and excludes subtlety** — `match({k: v})` only sees the key/value pairs you pass. When excludes reference different keys than includes, pass the full tag object.
+- **Separate `rapid_config.json5`** — Not inside `rapid_schema.json5`. Load order: id_tagging_schema → rapid_config → rapid_schema.
+- **Lookup tables stay as Records** — `areaKeys`/`pointTags`/`vertexTags` are O(1) Record lookups on SchemaScope. Formulas would be 50-150x slower on these hot paths.
+- **`lifecycle_words` is a variable, and the only place that has the words.** `pastFuture(tags)` is what asks about them in a formula.
+- **Give `matches()` all of a feature's tags** — it only sees the ones you pass, and a formula can read several (`oneway` as well as `junction`). The gate makes passing them all cheap.
+- **`building=construction` is a thing of the future, not a building** (Bryan, Dec 2026). The formula `building` says no, like the Buildings filter, so `unsquare_way` and `close_nodes` don't treat it as one, and roads may cross it. The conflation rule for buildings still counts it: a dataset's building is most likely the one being built, and without a match it would be offered on top.
+- **`tracktype=grade1` only implies a paved surface when there's no `surface`** (Bryan, Dec 2026): `surface=gravel` settles it.
+- **A reversible road isn't a oneway** (`OsmWay.isOneWay()`, Dec 2026): it can be entered at both ends, so it takes turn restrictions like a two-way road, and `impossible_oneway` lets a road lead to it. It still counts as one lane wide. `onewayDirection()` gives 'both' for it.
+- **A preset is filed under one of its tags for matching, the one that the fewest presets have** (Dec 2026, `SchemaScope.matchIndex`): `brand:wikidata=Q38076`, not
+  `amenity=fast_food`, which 1,016 presets have with the name suggestions loaded. A preset only matches a feature that has all of its tags, so one is enough to find it by.
+  Between presets that score the same, the choice is what it was when each preset was filed under every tag (`_matchesBefore`): the feature's first tag that
+  a preset has, a value before `*`, then the presets' own order. Checked against the old index on 733,000 matches with the real presets.
 - **Actions access schema via `graph.context.systems.schema`** — `Graph.context` is always set. This is fine and explicit.
 
 ## The url holds overrides, not state (Nov 2026)

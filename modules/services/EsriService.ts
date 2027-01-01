@@ -263,7 +263,7 @@ export class EsriService extends AbstractSystem {
     this.id = 'esri';
     this.canLeaveOut = true;
     this.canCleanShapes = true;
-    this.requiredDependencies = new Set<SystemID>(['network', 'spatial']);
+    this.requiredDependencies = new Set<SystemID>(['formulas', 'network', 'spatial']);
     this.optionalDependencies = new Set<SystemID>(['gfx', 'locations']);
 
     this._tiler = new Tiler().zoomRange(TILEZOOM) as Tiler;
@@ -759,10 +759,10 @@ export class EsriService extends AbstractSystem {
    */
   protected _gotTile(ds: EsriDataset, layer: EsriLayer, geojson: GeoJSON.FeatureCollection): number {
     const context = this.context;
-    const rapid = context.systems.rapid;   // (not in every test)
+    const formulas = context.systems.formulas!;
     const spatial = context.systems.spatial!;
 
-    const leaveOut = cleanConditions(ds.clean.leaveOut, rapid?.environment);
+    const leaveOut = cleanConditions(ds.clean.leaveOut, formulas.environment('clean'));
     const results: GeoJSONData[] = [];
     for (const feature of geojson.features ?? []) {
       results.push(...this._parseFeature(ds, layer, feature, leaveOut));

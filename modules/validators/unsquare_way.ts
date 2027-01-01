@@ -40,6 +40,7 @@ export interface UnsquareWayOptions {
 export function validateUnsquareWay(context: Context, options: Partial<UnsquareWayOptions> = {}): ValidatorFunction {
   const type = 'unsquare_way' as ValidatorID;
   const editor = context.systems.editor!;
+  const formulas = context.systems.formulas!;
   const l10n = context.systems.l10n!;
 
   const degreeThreshold = options.degreeThreshold ?? 5;
@@ -56,7 +57,7 @@ export function validateUnsquareWay(context: Context, options: Partial<UnsquareW
    */
   function isBuilding(entity: OsmEntity, graph: Graph): boolean {
     if (entity.type !== 'way' || entity.geometry(graph) !== 'area') return false;
-    return !!entity.tags.building && entity.tags.building !== 'no';
+    return !!formulas.get('building')?.matches(entity.tags);
   }
 
 
@@ -98,9 +99,7 @@ export function validateUnsquareWay(context: Context, options: Partial<UnsquareW
         if (isBuilding(parentWay, graph)) return true;
 
         return graph.parentRelations(parentWay).some(parentRelation => {
-          return parentRelation.isMultipolygon() &&
-            parentRelation.tags.building &&
-            parentRelation.tags.building !== 'no';
+          return parentRelation.isMultipolygon() && formulas.get('building')?.matches(parentRelation.tags);
         });
       });
     });
