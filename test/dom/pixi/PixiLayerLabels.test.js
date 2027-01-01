@@ -194,6 +194,24 @@ describe('PixiLayerLabels', () => {
       assert.isTrue(layer._unplaced.has('osm-w2'));
     });
 
+    it('takes away the debug boxes of the last try, so that they don\'t pile up', () => {
+      layer.context.getDebug = () => true;
+      const line = { id: 'osm-w1', type: 'LineString', style: {}, container: { visible: true, renderable: true } };
+      const coords = [[0, 100], [300, 100]];
+      const inTheWay = grid.cellsOf(0, 90, 300, 110);
+      grid.mark('avoid', inTheWay);
+      layer.placeRopeLabel(line, MEASURE, coords);
+      layer._noteUnplaced('osm-w1', coords);
+      const debugBoxes = () => spatial.getCache('labels-debug').rbush.all();
+      assert.isNotEmpty(debugBoxes());
+
+      grid.unmark('avoid', inTheWay);
+      frees.push(inTheWay);
+      layer._retryUnplaced();
+      assert.isEmpty(debugBoxes());
+      assert.isTrue(layer._pending.has('osm-w1'));
+    });
+
     it('tries a feature again where a label was taken away', () => {
       layer.placeTextLabel(pointAt('osm-n1', 100, 100, false), MEASURE);
       layer._labeled.add('osm-n1').add('osm-w1');

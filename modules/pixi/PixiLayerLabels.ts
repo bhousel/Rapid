@@ -1044,9 +1044,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
     for (const [featureID, room] of this._unplaced) {
       for (const box of freed) {
         if (box[0] <= room[2] && box[2] >= room[0] && box[1] <= room[3] && box[3] >= room[1]) {
-          this._unplaced.delete(featureID);
-          this._labeled.delete(featureID);
-          this._pending.add(featureID);
+          this.resetFeature(featureID);   // (it has no label, but in the debug view it has the boxes of its last try)
           break;
         }
       }

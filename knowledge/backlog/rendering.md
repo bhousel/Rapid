@@ -17,6 +17,9 @@ for ghost touches), driven from the Mac. Setup: AGENTS.md, "Testing on Other Dev
   style miss's cost (presets, every selector).
 - **The `AnimationPacer` on a hover**: still not seen slowing an animation down on the Surface.
 - **A packer for labels** (rows of one height); the guillotine packer fragments.
+- **Most retries of labels that had no room are for nothing** (Jan 1): 97% of 1,960 in three places (a load, then a pan) found no room again. A pan frees the places of 1,400 to 2,200
+  points that leave the view, and past `MAX_FREED` (64) in a frame they count as one box around them all, so nearly every waiting line in it is tried again. Comparing each box by itself cut
+  the retries of a pan from 758 to 93 (Staten Island) and 536 to 139 (Seattle). It's little time, though: all the retries of a pan took 1 to 12 ms on the M4, over many frames.
 - **Labels drawn by character: what's left** (`LabelFont`, built Jan 1). Chinese, Japanese and Korean labels are still drawn whole. They'd come out right by character, but a font keeps
   every character it was given, so it would need to drop the ones not seen for a while. The normal font could start with no characters, as the italic one does: 0.06 s less at
   startup, and 1 to 2 ms per character (on the Surface) in the frame that first shows labels instead.
