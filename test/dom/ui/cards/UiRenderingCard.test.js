@@ -37,10 +37,11 @@ describe('UiRenderingCard', () => {
       frames: frames,
       calls: [],
       detailedStats: false,
+      frameRequests: 0,
       on: () => {},
       get renderFrames() { return gfx.frames.slice(); },
       enableDetailedStats: enable => { gfx.detailedStats = enable; gfx.calls.push(enable); },
-      immediateRedraw: () => {}
+      requestFrame: () => { gfx.frameRequests++; }
     };
     context.systems.gfx = gfx;
     context.systems.keyboard = { global: { on: () => {}, off: () => {} } };
@@ -165,6 +166,8 @@ describe('UiRenderingCard', () => {
 
     $container.select('.button-toggle-details').dispatch('click');
     assert.deepEqual(context.systems.gfx.calls, [true]);
+    assert.strictEqual(context.systems.gfx.frameRequests, 1);   // so there is a frame with the details
+    assert.strictEqual($container.select('.button-toggle-details').text(), 'info_panels.rendering.hide_details');
 
     card.hide();
     assert.deepEqual(context.systems.gfx.calls, [true, false]);
