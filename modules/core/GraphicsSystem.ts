@@ -317,17 +317,6 @@ export class GraphicsSystem extends AbstractSystem {
 
     PIXI.GraphicsContext.defaultFillStyle.textureSpace = 'global';
     PIXI.GraphicsContext.defaultStrokeStyle.textureSpace = 'global';
-
-    // Prepare a basic bitmap font that we can use for things like debug messages
-    PIXI.BitmapFont.install({
-      name: 'rapid-debug',
-      style: {
-        fill: { color: 0xffffff },
-        fontSize: 14,
-        stroke: { color: 0x333333 }
-      }
-    });
-
   }
 
 

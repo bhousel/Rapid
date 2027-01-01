@@ -47,7 +47,15 @@ The name suggestions' setup and the location sets are much quicker since Jan 1 2
 
 **Measured again Jan 1 2027** (the Surface, production build, no profiler, the builds before and after that day's library updates in turns, four starts each, medians):
 7.1 s of script before and 5.65 s after, the UI at 4.3 s and 3.9 s, NSI ready at 10.1 s and 8.5 s, and long tasks of 8.3 s and 5.4 s in all. What's left, in the dev build:
-- The longest task is the same in both, 1.35 s (1.6 s in the dev build). It starts 1.1 s into the load, before the UI, and isn't the core schema merge (now 0.09 s). Not profiled yet.
+- The longest task is the same in both, 1.35 s (1.4 to 1.6 s in the dev build). It starts 1.1 s into the load, before the UI: running the script, making the systems, and starting
+  Pixi, one after another. From light CPU profiles of five starts (a trace slows the GPU process, and makes its waits look several times longer):
+  - *Waiting for the GPU to link Pixi's first shaders*, about 0.43 s, when `PixiTextures` draws its first symbol (`generateProgram` asks for the result at once). In one start of five it was 0.02 s.
+  - *Installing the labels' bitmap font*, 0.16 s (`label-normal`). Half of it is kerning: Pixi 8.23's `_applyKerning` measures each pair of characters twice in the same order
+    (the second should be the other way round), some 18,000 calls of `measureText`. The debug font took as long, and is made when it's needed since Jan 1.
+    Without it, the longest task is 1.13 s, not 1.32, and the UI is there at 3.5 s, not 3.9 (medians of nine starts each, in turns).
+  - *Running the script itself*, 0.23 s. *Reading back the 29 symbols* from the GPU, 0.08 s. *Joining the two shapes of the blocked region* (`LocationSystem._resolveBlock`), 0.07 s.
+- 4 of 32 starts weren't quiet until 20 to 68 s, in old and new builds. In the one that was looked at, one task waited in the scheduler for 9 s, with no pressure and nothing
+  else going on. Maybe Chrome stopped asking for frames. Not looked into.
 - NSI's own steps: `buildIDPresets` 0.94 s, `schema.merge` 0.5 s, and `buildLocationIndex` 0.34 s. The name index is 39 slices, the longest 66 ms.
 
 **The long tasks left** (reloads of the dev build on the M4):
