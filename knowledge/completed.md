@@ -7,7 +7,7 @@ Newest first, by month. Details live in git history and the design docs; these a
 - **location-conflation 5, name-suggestion-index 9.1 and country-coder 6.1** (Jan 1) — location sets are registered without resolving their geometry, the
   matcher's name index is smaller and is built over several idle tasks (`NsiService._buildMatcherAsync`), and places covered by the same regions share one
   `locationSetsAt()` result, now a `ReadonlyMap`. On the M4, starting takes 1.05 s of script, not 1.37, with half the time in long tasks and 28 MB less memory.
-  With the CPU slowed 6 times, it's 6.1 s, not 8.3. Loading Seattle takes about 8% less script. The three go together: location-conflation 5 needs
+  On the Surface it's 5.65 s, not 7.1, and the name suggestions are ready 1.6 s sooner. Loading Seattle takes about 8% less script. The three go together: location-conflation 5 needs
   country-coder 6.1, and with 6.0 in `package.json` both copies are bundled (610 KB more).
 
 ## December 2026

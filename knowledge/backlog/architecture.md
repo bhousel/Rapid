@@ -43,7 +43,12 @@ at 5.7 s and 4.3 s, quiet at 15.5 s and 12.3 s. On the M4: 1.6 s of script and 1
 the name suggestions' own setup 2.1 s, location sets resolved with polygon unions 1.8 s (`polyclip`, `BigNumber`), the search index 1.3 s (`minisearch`, in slices),
 garbage collection 1.0 s, the NSI files arriving from the worker 0.5 s, making the WebGL context twice 0.45 s (Pixi tries one to see whether WebGL works), and parsing the icon sheets 0.4 s.
 
-The name suggestions' setup and the location sets are much quicker since Jan 1 2027 (`completed.md`); not measured on the Surface yet.
+The name suggestions' setup and the location sets are much quicker since Jan 1 2027 (`completed.md`).
+
+**Measured again Jan 1 2027** (the Surface, production build, no profiler, the builds before and after that day's library updates in turns, four starts each, medians):
+7.1 s of script before and 5.65 s after, the UI at 4.3 s and 3.9 s, NSI ready at 10.1 s and 8.5 s, and long tasks of 8.3 s and 5.4 s in all. What's left, in the dev build:
+- The longest task is the same in both, 1.35 s (1.6 s in the dev build). It starts 1.1 s into the load, before the UI, and isn't the core schema merge (now 0.09 s). Not profiled yet.
+- NSI's own steps: `buildIDPresets` 0.94 s, `schema.merge` 0.5 s, and `buildLocationIndex` 0.34 s. The name index is 39 slices, the longest 66 ms.
 
 **The long tasks left** (reloads of the dev build on the M4):
 - NSI's `schema.merge` is 0.12 s, and making its presets (`buildIDPresets`) 0.17 s: 0.6 s and 0.9 s with the CPU slowed 6 times (Jan 1 2027).
