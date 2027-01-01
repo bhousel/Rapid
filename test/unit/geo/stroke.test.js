@@ -564,6 +564,75 @@ describe('geomStrokeMesh', () => {
   });
 
 
+  // A long line is cut into sections, and each counts its distance from a place nearby.
+  describe('sections of a long line', () => {
+    const SECTION = Rapid.STROKE_SECTION;
+
+    // The distances at the three corners of each triangle, and how far along x each corner is
+    function triangles(mesh) {
+      const result = [];
+      for (let i = 0; i < mesh.indices.length; i += 3) {
+        const corners = [0, 1, 2].map(k => mesh.indices[i + k] * V);
+        result.push({ xs: corners.map(v => mesh.vertices[v]), distances: corners.map(v => mesh.vertices[v + 4]) });
+      }
+      return result;
+    }
+
+    it('leaves a line of up to two sections in one piece', () => {
+      const mesh = Rapid.geomStrokeMesh([0, 0, 2 * SECTION, 0]);
+      assert.equal(mesh.vertexCount, 4);
+      assert.equal(mesh.vertices[2 * V + 4], 2 * SECTION);
+    });
+
+    it('takes whole sections off the distance, and keeps it under two of them', () => {
+      const length = 20.5 * SECTION;
+      const mesh = Rapid.geomStrokeMesh([0, 0, length, 0]);
+      assert.equal(mesh.length, length);
+
+      let covered = 0;
+      for (const { xs, distances } of triangles(mesh)) {
+        const off = xs.map((x, i) => x - distances[i]);
+        assert.ok(off[0] === off[1] && off[1] === off[2]);    // (or the pattern would be stretched)
+        assert.equal(off[0] % SECTION, 0);
+        assert.ok(Math.max(...distances) <= 2 * SECTION);
+        covered += (Math.max(...xs) - Math.min(...xs)) / 2;   // two triangles for each piece
+      }
+      assert.equal(covered, length);
+    });
+
+    it('does the same over corners, around a ring, and next to a point', () => {
+      const s = SECTION;
+      const lines = [
+        { coords: [0, 0, 1.9 * s, 0, 1.9 * s, 0.4 * s, 9 * s, 0.4 * s, 9 * s, 7 * s], closed: false },
+        { coords: [0, 0, 2 * s - 10, 0, 2 * s - 5, 20, 2 * s + 40, 20, 2 * s + 90, 90, 5 * s + 90, 90], closed: false },
+        { coords: [0, 0, 3 * s, 0, 3 * s, 3 * s, 0, 3 * s], closed: true }
+      ];
+      for (const { coords, closed } of lines) {
+        for (const join of ['miter', 'bevel', 'round']) {
+          const mesh = Rapid.geomStrokeMesh(coords, { closed: closed, join: join });
+          const positions = Rapid.geomStrokePositions(mesh, 1);
+
+          // A triangle along the line has a distance that grows as much as the line does.
+          let area = 0;
+          for (let i = 0; i < mesh.indices.length; i += 3) {
+            const [a, b, c] = [0, 1, 2].map(k => mesh.indices[i + k]);
+            const distances = [a, b, c].map(v => mesh.vertices[v * V + 4] + mesh.vertices[v * V + 5]);
+            assert.ok(Math.max(...distances) <= 2 * s + 129 && Math.min(...distances) >= -1);
+            const span = Math.max(...[[a, b], [b, c], [c, a]].map(([p, q]) =>
+              Math.hypot(positions[p * 2] - positions[q * 2], positions[p * 2 + 1] - positions[q * 2 + 1])));
+            if (span > 10) {
+              closeTo(Math.max(...distances) - Math.min(...distances), span, 'along:', 0.5);
+            }
+            area += Math.abs((positions[b * 2] - positions[a * 2]) * (positions[c * 2 + 1] - positions[a * 2 + 1]) -
+              (positions[c * 2] - positions[a * 2]) * (positions[b * 2 + 1] - positions[a * 2 + 1])) / 2;
+          }
+          closeTo(area / 2, mesh.length, 'area:', 5);          // it's 2 wide
+        }
+      }
+    });
+  });
+
+
   describe(`${SEEDS} random lines, from seed ${FIRST_SEED}`, () => {
 
     it('a round stroke covers what is within half a width of a gentle line, once, and nothing else', () => {

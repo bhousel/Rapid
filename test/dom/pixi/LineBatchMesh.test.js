@@ -1,5 +1,5 @@
 import { LineBatchMesh, LINE_GLOW, LINE_MARKERS } from '../../../modules/pixi/lib/LineBatchMesh.ts';
-import { geomStrokeMesh } from '../../../modules/geo/stroke.ts';
+import { geomStrokeMesh, STROKE_SECTION } from '../../../modules/geo/stroke.ts';
 import { BatchShaders } from '../../../modules/pixi/lib/BatchShaders.ts';
 
 // The shaders that a scene's batches draw with (every batch of a kind shares its kind's shader)
@@ -398,6 +398,12 @@ describe('LineBatchMesh', () => {
   // along the line, in the batch like any line. The shader draws the markers in the strip, from
   // the distance along the line and the distance to its side.
   describe('markers', () => {
+    it('are spaced so that they go on from one section of a long line into the next', () => {
+      for (const { spacing } of Object.values(LINE_MARKERS)) {
+        assert.strictEqual(STROKE_SECTION % spacing, 0);
+      }
+    });
+
     const ARROWS = { kind: 'oneway', color: 0x112233, alpha: 1 };
 
     it('are the line\'s vertices, with a width of their own and a least width of 0, which says what they are', () => {

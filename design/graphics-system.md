@@ -954,6 +954,11 @@ is another object then).
   has 6 or 7, once.
 - **A corner that turns less than about 16° is a miter on both sides,** whatever join was asked
   for. Traced curves are mostly such corners.
+- **A long line counts its distance in sections** of 8,400 units (`STROKE_SECTION`): past two of them
+  it's cut at every section, and the count goes back by one. What a shader draws by the distance
+  (dashes, markers) needs it to a fraction of a pixel, and 32 bits don't have that millions of units
+  from a line's start. A section is a multiple of the markers' spacings, so they go on over a cut at
+  every whole zoom.
 - **The inside of a sharper corner depends on the width:** while the line is narrow enough the two
   segments end where their inside edges cross, and past that each keeps its square end and they
   overlap, as Pixi's do. Three vertices have a second place, and the half width from which to use

@@ -4,6 +4,9 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## January 2027
 
+- **Markers and dashes are right far along a line** (Jan 1) — on a submarine cable or a long ferry route they were ragged from zoom 19 and gone at 23,
+  because 32 bits are too few for the distance. A long line counts it in sections now (`STROKE_SECTION`). The old plan to place marker sprites only in
+  view is dropped: the shader draws them, whatever the line's length (log section 25).
 - **Labels along a line go only where the cull box is** (Jan 1) — a zoom at Smith Point (five transatlantic cables) stopped the Surface for 3.4 to 7.5 s, and
   takes 0.1 s now. A line remembers which stretches of it have been looked at (`RopePath`), and a pan looks at the new ones only
   ("Label placement" in `design/graphics-system.md`).

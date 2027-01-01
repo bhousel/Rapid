@@ -33,7 +33,8 @@ export interface StrokeMesh {
    * `STROKE_VERTEX_SIZE` numbers for each vertex:
    * - 0, 1: the point on the line that the vertex belongs to
    * - 2, 3: how far the vertex is from that point, for a half width of 1
-   * - 4: the distance along the line, from its start to that point
+   * - 4: the distance along the line, from its start to that point, less a number of whole
+   *   sections on a long line (see `STROKE_SECTION`)
    * - 5: how much further along the line the vertex is, for a half width of 1
    * - 6: which side of the line it's on: 1 (left of the direction of travel), -1, or 0 (on the line)
    */
@@ -73,6 +74,25 @@ export const STROKE_VERTEX_SIZE = 7;
 
 /** How many numbers an entry takes in `StrokeMesh.fallbacks` */
 export const STROKE_FALLBACK_SIZE = 6;
+
+/**
+ * A long line counts its distance again and again, in sections this long: from 0 up to two of
+ * them, and then from one to two in each section after that.
+ *
+ * What's drawn by the distance (dashes, and the markers along a line) needs it to a fraction of a
+ * pixel, and a shader has it in 32 bits. Millions of units from the start of a submarine cable
+ * that's good to a quarter of a unit, which is 32 pixels at zoom 23. Within two sections it's
+ * good to a thousandth of a unit.
+ *
+ * A pattern goes on over the cut between two sections if it fits in one a whole number of times.
+ * This is a multiple of the spacings in `LINE_MARKERS`, so the markers do at every whole zoom from
+ * 16. Otherwise one marker or dash is cut off there.
+ */
+export const STROKE_SECTION = 8400;
+
+// A cut between two sections that would be this close to a point of the line is made at the point:
+// next to a corner it would get in the way of the corner's inside miter.
+const SECTION_MARGIN = 128;
 
 // Points closer together than this are one point.
 const EPSILON = 1e-6;
@@ -290,7 +310,7 @@ function endCap(last: number, cap: StrokeCap, slices: number): void {
   const y = _line[k + 1];
   const dx = _line[k - LINE_SIZE + 2];   // the direction of the last segment
   const dy = _line[k - LINE_SIZE + 3];
-  const distance = _line[k + 5];
+  const distance = _line[k + 5] - sectionsAtEnd(last - 1);
   const nx = -dy;
   const ny = dx;
 
@@ -355,7 +375,7 @@ function addFan(
  * @param prev - The index of the segment that arrives
  * @param next - The index of the segment that leaves
  * @param distPrev - The point's distance along the line, as the end of `prev`
- * @param distNext - ..and as the start of `next` (they differ where a ring closes)
+ * @param distNext - ..and as the start of `next` (they differ where a ring closes, and between two sections)
  * @param join - The kind of join
  * @param miterLimit - The longest miter, in half widths
  * @param slices - How many slices make a half circle
@@ -482,6 +502,69 @@ function addJoin(
 
 
 /**
+ * How much is taken off the distance along the line, at a place on a long line: the sections
+ * before it, without the first (see `STROKE_SECTION`).
+ * @param distance - How far along the line the place is
+ * @return A whole number of sections
+ */
+function sectionsBefore(distance: number): number {
+  return Math.max(0, Math.floor(distance / STROKE_SECTION) - 1) * STROKE_SECTION;
+}
+
+
+/**
+ * How much is taken off the distance along the line where a segment starts.
+ * @param segment - The index of the segment
+ * @return A whole number of sections
+ */
+function sectionsAtStart(segment: number): number {
+  return sectionsBefore(_line[segment * LINE_SIZE + 5] + SECTION_MARGIN);
+}
+
+
+/**
+ * How much is taken off the distance along the line where a segment ends. That's more than where
+ * it starts if the segment is cut on the way (see `addSegment`).
+ * @param segment - The index of the segment
+ * @return A whole number of sections
+ */
+function sectionsAtEnd(segment: number): number {
+  const end = _line[segment * LINE_SIZE + 5] + _line[segment * LINE_SIZE + 4];
+  return Math.max(sectionsAtStart(segment), sectionsBefore(end - SECTION_MARGIN));
+}
+
+
+/**
+ * Adds the triangles of a segment, from `fromL` and `fromR` to `_endL` and `_endR`. A segment that
+ * goes on from one section of the line into the next is cut there.
+ * @param segment - The index of the segment
+ * @param fromL - The vertex on the left of its start
+ * @param fromR - The vertex on the right of its start
+ */
+function addSegment(segment: number, fromL: number, fromR: number): void {
+  const k = segment * LINE_SIZE;
+  const last = sectionsAtEnd(segment);
+
+  for (let sections = sectionsAtStart(segment); sections < last; sections += STROKE_SECTION) {
+    const dx = _line[k + 2];
+    const dy = _line[k + 3];
+    const t = sections + 2 * STROKE_SECTION - _line[k + 5];   // from the start of the segment to the cut
+    const x = _line[k] + dx * t;
+    const y = _line[k + 1] + dy * t;
+    const cutL = addVertex(x, y, -dy, dx, 2 * STROKE_SECTION, 0, 1);
+    const cutR = addVertex(x, y, dy, -dx, 2 * STROKE_SECTION, 0, -1);
+    addTriangle(fromL, fromR, cutL);
+    addTriangle(fromR, cutR, cutL);
+    fromL = addVertex(x, y, -dy, dx, STROKE_SECTION, 0, 1);
+    fromR = addVertex(x, y, dy, -dx, STROKE_SECTION, 0, -1);
+  }
+
+  addTriangle(fromL, fromR, _endL);
+  addTriangle(fromR, _endR, _endL);
+}
+
+
+/**
  * Builds the triangles that draw a line, for any width.
  *
  * Each vertex is a point on the line and a direction away from it. Its place for a line of a
@@ -528,7 +611,7 @@ export function geomStrokeMesh(coords: ArrayLike<number>, options: Partial<Strok
   let lastR = 0;
 
   if (closed) {
-    addJoin(0, numPoints - 1, 0, length, 0, join, miterLimit, slices);
+    addJoin(0, numPoints - 1, 0, length - sectionsAtEnd(numPoints - 1), 0, join, miterLimit, slices);
     lastL = _endL;
     lastR = _endR;
   } else {
@@ -540,9 +623,8 @@ export function geomStrokeMesh(coords: ArrayLike<number>, options: Partial<Strok
     const fromL = _startL;
     const fromR = _startR;
     const distance = _line[i * LINE_SIZE + 5];
-    addJoin(i, i - 1, i, distance, distance, join, miterLimit, slices);
-    addTriangle(fromL, fromR, _endL);
-    addTriangle(fromR, _endR, _endL);
+    addJoin(i, i - 1, i, distance - sectionsAtEnd(i - 1), distance - sectionsAtStart(i), join, miterLimit, slices);
+    addSegment(i - 1, fromL, fromR);
   }
 
   // The last segment.
@@ -554,8 +636,7 @@ export function geomStrokeMesh(coords: ArrayLike<number>, options: Partial<Strok
   } else {
     endCap(numPoints - 1, cap, slices);
   }
-  addTriangle(fromL, fromR, _endL);
-  addTriangle(fromR, _endR, _endL);
+  addSegment(lastJoin, fromL, fromR);
 
   return {
     vertexCount: _numVerts,

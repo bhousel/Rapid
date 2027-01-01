@@ -38,6 +38,7 @@ the numbers, and what they say. Then change `graphics-system.md` to say what's t
 | 22 | A weak machine: a Surface Pro 4 (Nov 27 and 28) |
 | 23 | All the places on both machines, with Pixi 8.24 and Clipper 3 (Jan 1) |
 | 24 | Labels along a line, only where the cull box is (Jan 1) |
+| 25 | Markers and dashes far along a line (Jan 1) |
 
 ## 1. How a frame is made
 
@@ -4249,3 +4250,21 @@ Old and new build in turn in one session, from tapes. Four zoom restyles each, t
   not all in the same places: with something in the way, it matters where a part starts.
 - In view after the loads and the pans, Seattle had the same number of labels from both, Staten Island 27
   and 28. At Smith Point 35 and 39 on the Mac, 21 and 20 on the Surface.
+
+
+## 25. Markers and dashes far along a line (Jan 1)
+
+Bryan asked whether the markers along a line have the cables' problem too, as they once did
+([meta/Rapid#544](https://github.com/meta/Rapid/issues/544)). Tried at Smith Point, on an M4 in a browser
+of its own, with arrows put on two cables, triangles on two and a ferry's dashes on one.
+
+- **They cost next to nothing:** since step 9 of section 15 the shader draws them, in a strip of 8 or 10
+  vertices for each cable. The frame that added them took 3.4 ms of APP.
+- **They were drawn wrong.** From zoom 19 the arrows and triangles were ragged, at 21 mostly slivers, and
+  at 23 gone; the dashes went the same way. The shader has the distance along the line in 32 bits, and
+  millions of units along a cable that's good to a quarter of a unit: 32 pixels at zoom 23.
+- **Now a long line counts its distance in sections** of 8,400 units (`STROKE_SECTION`, "The line
+  builder" in `graphics-system.md`), and they're right at 17, 19, 21 and 23. A cable's strip has about
+  1,200 vertices, and the frame took 3.7 ms. Nothing changes for a line of up to 16,800 units (40 km at the
+  equator, 20 at 60° north).
+- **They aren't clipped to the view,** as the labels are: then a pan would change the batch.
