@@ -1,6 +1,7 @@
 import { $, Glob } from 'bun';
 
 import stringify from 'json-stringify-pretty-compact';
+import { basename } from 'node:path';
 import { styleText } from 'node:util';
 
 import * as CLDR from './cldr.ts';
@@ -240,13 +241,40 @@ function gatherPresetIcons(icons: Set<string>): void {
 }
 
 
+// The icons that `build_svg.ts` packs into the spritesheets, by their prefixed names.
+function gatherSpriteIcons(): Set<string> {
+  const globs: Record<string, string> = {
+    maki: 'node_modules/@mapbox/maki/icons/*.svg',
+    pinhead: 'node_modules/@waysidemapping/pinhead/dist/icons/*.svg',
+    rapid: 'svg/rapid-sprite/**/*.svg',
+    roentgen: 'node_modules/@enzet/roentgen/icons/*.svg',
+    temaki: 'node_modules/@rapideditor/temaki/icons/*.svg'
+  };
+
+  const spriteIcons = new Set<string>();
+  for (const [prefix, glob] of Object.entries(globs)) {
+    for (const filepath of new Glob(glob).scanSync()) {
+      spriteIcons.add(`${prefix}-${basename(filepath, '.svg')}`);
+    }
+  }
+  return spriteIcons;
+}
+
+
 async function writeIcons(icons: Set<string>): Promise<void> {
+  const spriteIcons = gatherSpriteIcons();
+
   for (const icon of icons) {
     const [prefix, ...rest] = icon.split('-');
     const name = rest.join('-');
 
     if (['iD', 'rapid', 'maki', 'temaki', 'pinhead', 'roentgen'].includes(prefix)) {
-      continue;  // These are expected to be found in an existing spritesheet..
+      // These are expected to be found in an existing spritesheet..
+      // id-tagging-schema doesn't say which versions of the icon packages it needs, so check.
+      const spriteIcon = icon.replace(/^iD-/, 'rapid-');   // `SchemaSystem` renames these too
+      if (!spriteIcons.has(spriteIcon)) {
+        console.error(styleText('yellow', `Error: No ${prefix} icon for ${icon}`));
+      }
 
     } else if (['fas', 'far', 'fab'].includes(prefix)) {   // FontAwesome..
       const folderMap: Record<string, string> = {

@@ -4,6 +4,8 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## January 2027
 
+- **id-tagging-schema 7.4 and Pinhead 16** (Jan 1) — the two go together: schema 7.4 uses icon names that Pinhead 15 doesn't have, and it doesn't say
+  which version it needs. `build:data` now prints an error for a preset icon that's missing from the installed icon packages.
 - **NSI's presets are made and merged in idle slices** (Jan 1) — `NsiService` calls `buildIDPresets` with up to 250 items at a time, and the new
   `SchemaSystem.mergeAsync` makes the `Preset`s a slice at a time, then adds them all in one last task, so the indexes are still rebuilt once. Both use
   `utilRunSlicesAsync` (`util/slices.ts`). On the Surface these were tasks of 0.9 s and 0.5 s, and now the longest is 0.15 s. Long tasks while starting add up
