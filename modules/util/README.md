@@ -30,6 +30,7 @@ Keyboard shortcut handling used to live here as `keybinding`; it is now the `Key
 | `pannellum.ts` | Loads the Pannellum panorama viewer once, for Streetside and Panoramax (`utilLoadPannellumAsync`) |
 | `sanitize.ts` | Escape text and sanitize untrusted HTML |
 | `session_mutex.ts` | A lock shared by the browser's tabs, kept in a cookie |
+| `slices.ts` | Do a big job in idle tasks, a slice at a time (`utilRunSlicesAsync`, `utilRunIdleAsync`) |
 | `string.ts` | String utilities, query strings (`utilQsString`, `utilStringQs`), edit distance, hashes and sorting |
 | `transfer.ts` | `TRANSFER`, for a worker listener's result to name the buffers to transfer instead of copying |
 | `types.ts` | Shared types (`TagDiff`, `SessionMutex`) |

@@ -1,9 +1,10 @@
 import { AbstractSystem } from './AbstractSystem.ts';
 import { Category, Field, Preset, Variable } from '../lib/index.ts';
 import MiniSearch from 'minisearch';
-import { utilArrayUniq } from '../util/array.ts';
+import { utilArrayChunk, utilArrayUniq } from '../util/array.ts';
 import { utilCDNPath, utilDependencyVersion } from '../util/dependencies.ts';
 import { utilIterable } from '../util/iterable.ts';
+import { utilRunIdleAsync, utilRunSlicesAsync } from '../util/slices.ts';
 import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
 
 import type { CategoryProps } from '../lib/Category.ts';
@@ -31,6 +32,9 @@ const SEARCH_SLICE_MIN_MS = 4;
 const SEARCH_SLICE_MAX_MS = 12;
 /** How many presets go in the search index between looks at the clock */
 const SEARCH_CHECK_EVERY = 64;
+
+/** How many presets `mergeAsync` makes between looks at the clock */
+const MERGE_BATCH_PRESETS = 250;
 
 
 /** Field types supported by Rapid's UI */
@@ -92,6 +96,9 @@ export interface SchemaInputScope {
   /** Object of keys considered discardable */
   discarded?: Record<string, true>;
 }
+
+/** The presets of an input that are made before it's merged, by their scope in the input (see `mergeAsync`) */
+type MadePresets = Map<SchemaInputScope, Map<PresetID, Preset>>;
 
 /**
  * Internal per-scope cache for loaded schema data.
@@ -647,19 +654,142 @@ gfx?.scene?.reset();  // throw it all away
    * @throws  Will throw if given data does not contain a `assetID`, or if the `assetID` has already been merged
    */
   public merge(input: SchemaInput): void {
+    this._mergeInput(input);
+    this._schemaChanged();
+  }
+
+
+  /**
+   * Merges schema data as `merge()` does, but makes the presets a slice at a time, in idle tasks.
+   * It's for an input with very many presets, that nothing is waiting for. (`merge()` is one task of
+   * 0.5 s on a Surface tablet for the name-suggestion-index's 41,730 presets, Jan 2027.)
+   *
+   * The presets aren't in the schema until they're all made. Then everything is merged in one last
+   * task, so the indexes are rebuilt once, and there's one `schemachange` event.
+   *
+   * @param  input - schema data to merge into the SchemaSystem
+   * @return Promise fulfilled when the data is merged, or rejected in the cases where `merge()` throws
+   */
+  public mergeAsync(input: SchemaInput): Promise<void> {
     const context = this.context;
-    const locations = context.systems.locations;
+    const locations = context.systems.locations;   // optional
+    const scheduler = context.systems.scheduler;   // optional
 
+    try {
+      this._checkInput(input);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+
+    const made: MadePresets = new Map<SchemaInputScope, Map<PresetID, Preset>>();
+    const batches: [SchemaInputScope, [PresetID, Partial<PresetProps>][]][] = [];
+    for (const inputScope of input.scopes ?? []) {
+      made.set(inputScope, new Map<PresetID, Preset>());
+
+      const entries = Object.entries(inputScope.presets ?? {})
+        .filter((entry): entry is [PresetID, Partial<PresetProps>] => !!entry[1]);
+      for (const batch of utilArrayChunk(entries, MERGE_BATCH_PRESETS)) {
+        batches.push([inputScope, batch]);
+      }
+    }
+
+    // The locationSets may use the custom features, so those go first.
+    return utilRunIdleAsync(scheduler, () => this._mergeCustomFeatures(input))
+      .then(() => utilRunSlicesAsync(scheduler, batches, ([inputScope, batch]) => {
+        const checkLocationSets: HasLocationSet[] = [];
+        for (const [presetID, props] of batch) {
+          const preset = this._makePreset(input, inputScope, presetID, props);
+          if (preset.props.locationSet) {
+            checkLocationSets.push(preset.props);
+          }
+          made.get(inputScope)!.set(presetID, preset);
+        }
+        if (checkLocationSets.length) {
+          locations?.mergeLocationSets(checkLocationSets);
+        }
+      }))
+      .then(() => utilRunIdleAsync(scheduler, () => {
+        this._mergeInput(input, made);
+        this._schemaChanged();
+      }));
+  }
+
+
+  /**
+   * Checks that an input can be merged.
+   * @param  input - schema data to merge
+   * @throws  Will throw if given data does not contain a `assetID`, or if the `assetID` has already been merged
+   */
+  protected _checkInput(input: SchemaInput): void {
     const assetID = input.assetID;
-    const assetVersion = input.assetVersion ?? 'unknown';
-
     if (!assetID) {
       throw new Error('Schema missing assetID property');
     }
     if (this._loadedAssetIDs.has(assetID)) {
       throw new Error(`Schema "${assetID}" already merged`);
     }
+  }
 
+
+  /**
+   * Merges an input's custom features into the LocationSystem, for its locationSets to use.
+   * @param  input - schema data to merge
+   */
+  protected _mergeCustomFeatures(input: SchemaInput): void {
+    const context = this.context;
+    const locations = context.systems.locations;   // optional
+
+    if (input.featureCollection && Array.isArray(input.featureCollection.features)) {
+      locations?.mergeCustomGeoJSON(input.featureCollection);
+    }
+  }
+
+
+  /**
+   * Makes a Preset from the props in an input. It isn't added to the schema.
+   * @param  input - schema data to merge
+   * @param  inputScope - The scope of the input that has the preset
+   * @param  presetID - The preset's ID
+   * @param  props - The preset's props
+   * @return The Preset
+   */
+  protected _makePreset(input: SchemaInput, inputScope: SchemaInputScope, presetID: PresetID, props: Partial<PresetProps>): Preset {
+    const context = this.context;
+    const assetID = input.assetID;
+    const assetVersion = input.assetVersion ?? 'unknown';
+    const scopeID = inputScope.scope ?? 'osm';
+
+    // Rename icon identifiers to match the rapid spritesheet
+    if (props.icon)  props.icon = props.icon.replace(/^iD-/, 'rapid-');
+
+    // A few overrides to use better icons than the ones provided by the id-tagging-schema project
+    if (presetID === 'address')                        props.icon = 'maki-circle-stroked';
+    if (presetID === 'highway/turning_loop')           props.icon = 'maki-circle';
+    if (props.icon === 'roentgen-needleleaved_tree')   props.icon = 'temaki-tree_needleleaved';
+    if (props.icon === 'roentgen-tree')                props.icon = 'temaki-tree_broadleaved';
+    // fix: FontAwesome v7 no longer has 'fas-vector-square'
+    // see https://github.com/openstreetmap/id-tagging-schema/pull/1707 and previous
+    if (props.icon === 'fas-vector-square')            props.icon = 'temaki-portrait_framed';
+
+    const setProps = { ...props, id: presetID, assetID, assetVersion, scopeID } as Partial<PresetProps>;
+    return new Preset(context, setProps);
+  }
+
+
+  /**
+   * Merges an input into the schema, without rebuilding the indexes (call `_schemaChanged()` after).
+   * @param  input - schema data to merge
+   * @param  made - The input's presets and their locationSets, if they're ready (see `mergeAsync`)
+   * @throws  Will throw if given data does not contain a `assetID`, or if the `assetID` has already been merged
+   */
+  protected _mergeInput(input: SchemaInput, made?: MadePresets): void {
+    const context = this.context;
+    const locations = context.systems.locations;
+
+    const assetID = input.assetID;
+    const assetVersion = input.assetVersion ?? 'unknown';
+
+    this._checkInput(input);
     this._loadedAssetIDs.set(assetID, assetVersion);
 
     const inputScopes: SchemaInputScope[] = input.scopes ?? [];
@@ -703,22 +833,12 @@ gfx?.scene?.reset();  // throw it all away
           if (existing?.isBuiltin()) continue;  // don't override a builtin Preset
 
           if (props) {   // add or replace
-            // Rename icon identifiers to match the rapid spritesheet
-            if (props.icon)  props.icon = props.icon.replace(/^iD-/, 'rapid-');
-
-            // A few overrides to use better icons than the ones provided by the id-tagging-schema project
-            if (presetID === 'address')                        props.icon = 'maki-circle-stroked';
-            if (presetID === 'highway/turning_loop')           props.icon = 'maki-circle';
-            if (props.icon === 'roentgen-needleleaved_tree')   props.icon = 'temaki-tree_needleleaved';
-            if (props.icon === 'roentgen-tree')                props.icon = 'temaki-tree_broadleaved';
-            // fix: FontAwesome v7 no longer has 'fas-vector-square'
-            // see https://github.com/openstreetmap/id-tagging-schema/pull/1707 and previous
-            if (props.icon === 'fas-vector-square')            props.icon = 'temaki-portrait_framed';
-
-            const setProps = { ...props, id: presetID, assetID, assetVersion, scopeID } as Partial<PresetProps>;
-            const preset = new Preset(context, setProps);
-            if (preset.props.locationSet) {
-              checkLocationSets.push(preset.props);
+            let preset = made?.get(inputScope)?.get(presetID);
+            if (!preset) {
+              preset = this._makePreset(input, inputScope, presetID, props);
+              if (preset.props.locationSet) {
+                checkLocationSets.push(preset.props);
+              }
             }
             scope.presets.set(presetID, preset);
 
@@ -808,8 +928,8 @@ gfx?.scene?.reset();  // throw it all away
 
     if (locations) {
       // Merge Custom Features
-      if (input.featureCollection && Array.isArray(input.featureCollection.features)) {
-        locations.mergeCustomGeoJSON(input.featureCollection);
+      if (!made) {
+        this._mergeCustomFeatures(input);
       }
 
       // Resolve all locationSet features.
@@ -817,8 +937,6 @@ gfx?.scene?.reset();  // throw it all away
         locations.mergeLocationSets(checkLocationSets);
       }
     }
-
-    this._schemaChanged();
   }
 
 

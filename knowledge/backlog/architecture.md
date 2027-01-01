@@ -59,15 +59,17 @@ The name suggestions' setup and the location sets are much quicker since Jan 1 2
   - *Running the script itself*, 0.23 s. *Reading back the 29 symbols* from the GPU, 0.08 s. *Joining the two shapes of the blocked region* (`LocationSystem._resolveBlock`), 0.07 s.
 - 4 of 32 starts weren't quiet until 20 to 68 s, in old and new builds. In the one that was looked at, one task waited in the scheduler for 9 s, with no pressure and nothing
   else going on. Maybe Chrome stopped asking for frames. Not looked into.
-- NSI's own steps: `schema.merge` 0.5 s, and `buildLocationIndex` 0.34 s. The name index and the presets are about 130 slices, the longest 43 ms.
-  - *The merge* could be sliced too, but not as several merges: each one rebuilds the schema's indexes (`_schemaChanged`, 0.1 s of the 0.5). The rest is making 41,730
-    `Preset`s and registering their location sets, which could go a slice at a time, with the indexes rebuilt once at the end.
+- NSI's own steps: `buildLocationIndex` 0.33 s, and the last task of `schema.mergeAsync` 0.15 s. The rest are slices, the longest about 50 ms.
   - *`buildIDPresets` itself* could be about 40% quicker with no change to its API (in name-suggestion-index, tried on copies, with the same presets made). Listing the source
     presets once, not once for each category, is one line, and about 25% quicker by itself. The rest: group them by key, and remember each set of tag keys' sorted order, which keys hold names,
     and each preset's `moreFields`.
+- **The other systems' merges, and rebuilding once for a load** (the Surface, dev build): `imagery.merge` 77 ms for the editor-layer-index and 39 for Rapid's own, the core
+  `schema.merge` 84, 13 and 9, `style.merge` 6, and `RapidSystem` 8. Slicing these would gain little, and the UI waits for them, so idle slices could make it start later.
+  But imagery, schema and style rebuild their indexes after each file (imagery's spatial index took 87 ms in all). `RapidSystem` has the better shape: `_mergeInput()` for each
+  file, then one rebuild. If the others' loads did the same, they'd save about 50 ms (imagery), 15 (schema) and 2 (style), and all four would work alike. The schema's
+  `_mergeInput()` is ready for it. Check what listens to the change event of each file.
 
 **The long tasks left** (reloads of the dev build on the M4):
-- NSI's `schema.merge` is 0.12 s, and 0.6 s with the CPU slowed 6 times (Jan 1 2027).
 - The core schema merge, 0.2 to 0.3 s, and the NSI files arriving from the worker (structured clone
   of about 22 MB of JSON), 0.3 to 0.55 s.
 - A big dataset's garbage collector pauses (0.2 to 0.9 s while 440k buildings loaded at 1.13 GB)

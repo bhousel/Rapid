@@ -21,6 +21,7 @@ export * from './osm.ts';
 export * from './pannellum.ts';
 export * from './sanitize.ts';
 export * from './session_mutex.ts';
+export * from './slices.ts';
 export * from './string.ts';
 export * from './url.ts';
 export * from './util.ts';

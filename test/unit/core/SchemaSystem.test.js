@@ -556,6 +556,115 @@ describe('SchemaSystem', () => {
     });   // merge
 
 
+    describe('mergeAsync', () => {
+      const makeInput = () => ({
+        assetID: 'many',
+        scopes: [{
+          scope: 'osm',
+          fields: { kind: { key: 'kind', type: 'combo' } },
+          presets: Object.assign(
+            { point: { name: 'Not the fallback', tags: {} }, 'barrier/old*': null },
+            Object.fromEntries(Array.from({ length: 600 }, (_, i) => [
+              `barrier/b${i}`, { name: `B${i}`, icon: 'iD-fence', tags: { barrier: `b${i}` }, geometry: ['line'], locationSet: { include: ['us'] } }
+            ]))
+          )
+        }]
+      });
+      const old = { assetID: 'old', scopes: [{ scope: 'osm', presets: { 'barrier/old1': { name: 'Old', tags: { barrier: 'old' }, geometry: ['line'] } } }] };
+      let scheduler, schema, changes;
+
+      /** What's in the schema, in order */
+      const contents = system => [...system.getScope('osm').presets].map(([id, preset]) => [id, preset.props]);
+
+      beforeEach(async () => {
+        scheduler = context.systems.scheduler = new Rapid.SchedulerSystem(context);
+        schema = new Rapid.SchemaSystem(context);
+        schema.resetAll();
+        schema.merge(old);
+        await runTasks();   // the search index
+        changes = 0;
+        schema.on('schemachange', () => changes++);
+      });
+
+      afterEach(() => {
+        scheduler.cancelAllIdleTasks();
+        delete context.systems.scheduler;
+      });
+
+      /** Runs the idle tasks one at a time, and those that they queue, until there are none */
+      const runTasks = async onTask => {
+        while (scheduler._idleQueue.length) {
+          const task = scheduler._idleQueue.shift();
+          onTask?.();
+          try {
+            task.fn();
+            task.resolve();
+          } catch (err) {
+            task.reject(err);
+          }
+          await new Promise(resolve => { setImmediate(resolve); });
+        }
+      };
+
+      it('merges the same things as merge', async () => {
+        const expected = new Rapid.SchemaSystem(context);
+        expected.resetAll();
+        expected.merge(old);
+        expected.merge(makeInput());
+
+        const done = schema.mergeAsync(makeInput());
+        await runTasks();
+        await done;
+        assert.isAtLeast(contents(schema).length, 600);
+        assert.deepEqual(contents(schema), contents(expected));
+        assert.isFalse(schema.getScope('osm').presets.has('barrier/old1'));
+        assert.strictEqual(schema.getScope('osm').presets.get('barrier/b599').props.locationSetID, '+[Q30]');
+        assert.isTrue(schema.getScope('osm').fields.has('kind'));
+      });
+
+      it('makes the presets over several tasks, and adds them all in the last one', async () => {
+        const now = performance.now;
+        let time = 0;
+        let tasks = 0;
+        performance.now = () => (time += 100);   // each batch takes longer than a slice
+        try {
+          const done = schema.mergeAsync(makeInput());
+          await runTasks(() => {
+            if (changes) return;   // it's merged, this is the search index
+            tasks++;
+            assert.isFalse(schema.getScope('osm').presets.has('barrier/b0'));
+            assert.isTrue(schema.getScope('osm').presets.has('barrier/old1'));
+          });
+          await done;
+        } finally {
+          performance.now = now;
+        }
+        assert.strictEqual(tasks, 5);     // the custom features, 3 batches, and the merge
+        assert.strictEqual(changes, 1);
+        assert.isTrue(schema.getScope('osm').presets.has('barrier/b599'));
+      });
+
+      it('merges without a scheduler', async () => {
+        delete context.systems.scheduler;
+        await schema.mergeAsync(makeInput());
+        assert.strictEqual(changes, 1);
+        assert.isTrue(schema.getScope('osm').presets.has('barrier/b599'));
+      });
+
+      it('rejects where merge throws', async () => {
+        const reason = promise => promise.then(() => 'fulfilled', err => err.message);
+        assert.match(await reason(schema.mergeAsync({})), /missing assetID/);
+        assert.match(await reason(schema.mergeAsync(old)), /already merged/);
+
+        // the same input, merged while this one was being made
+        const pending = reason(schema.mergeAsync(makeInput()));
+        schema.merge(makeInput());
+        await runTasks();
+        assert.match(await pending, /already merged/);
+      });
+    });
+
+
     describe('getScope collections', () => {
       it('gets a preset by its presetID from scope.presets', () => {
         const result = _schema.getScope('osm').presets.get('amenity/shop/surf');

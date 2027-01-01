@@ -161,8 +161,12 @@ that's big takes a slice of it at a time, as much as fits in what's left of the 
 - `ConflationSystem`: the conflation results that the map asked for and that wait
   (`resultSoon()`, 4 to 12 ms). It also has a tick callback, which gives each tick 4 ms of matching
   at once ("A frame doesn't wait for matching" in [`conflation-system.md`](conflation-system.md)).
-- `SchemaSystem`: the preset search index.
+- `SchemaSystem`: the preset search index, and the presets of `mergeAsync`.
+- `NsiService`: the matcher's name index, and the presets made from NSI's items.
 - `ValidationSystem`: the entities waiting to be validated.
+
+`utilRunSlicesAsync` (`util/slices.ts`) does this for a list of items, in idle tasks of 4 to 12 ms a slice.
+`NsiService` and `mergeAsync` use it. The others have their own loops, with more to decide.
 
 ### Backpressure
 

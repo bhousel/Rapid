@@ -140,7 +140,7 @@ describe('NsiService', () => {
       };
       merged = [];
       context.systems.assets = { loadAssetAsync: () => Promise.resolve({ presets: sourcePresets }) };
-      context.systems.schema = { merge: input => { merged.push(input); } };
+      context.systems.schema = { mergeAsync: input => { merged.push(input); return Promise.resolve(); } };
       nsi._nsi = { data: presetData, wikidata: {}, dissolved: {} };
     });
 
@@ -157,7 +157,7 @@ describe('NsiService', () => {
       try {
         const done = nsi._generateNsiPresetsAsync();
         await new Promise(resolve => { setImmediate(resolve); });
-        for (let i = 0; i < 6; i++) {   // bank, cafe (3 batches), books, and the merge
+        for (let i = 0; i < 5; i++) {   // bank, cafe (3 batches), books
           assert.lengthOf(merged, 0);
           assert.lengthOf(scheduler.queue, 1);
           await scheduler.runOne();

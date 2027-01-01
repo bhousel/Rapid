@@ -1,6 +1,7 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { Matcher, buildIDPresets } from 'name-suggestion-index';
 import { utilCDNPath, utilDependencyVersion } from '../util/dependencies.ts';
+import { utilRunIdleAsync, utilRunSlicesAsync } from '../util/slices.ts';
 
 import type { Context } from '../Context.ts';
 import type { PresetProps } from '../lib/Preset.ts';
@@ -95,15 +96,6 @@ interface KVNTuple {
   n: string;
 }
 
-
-/**
- * The matcher's name index and the presets are built a slice at a time, each slice as long as what's
- * left of the tick allows, within these many milliseconds. (Built in one go, the name index is one
- * task of 0.13 s on an M4, and 0.7 s with its CPU slowed 6 times. The presets are one of 0.2 s on
- * an M4, and 1 s on a Surface tablet, Jan 2027.)
- */
-const SLICE_MIN_MS = 4;
-const SLICE_MAX_MS = 12;
 
 /**
  * The most items to make presets from in one call. Most categories have fewer, but the largest has
@@ -529,8 +521,9 @@ export class NsiService extends AbstractSystem {
    *
    * Generating presets locally avoids downloading the ~20MB `nsi-id-presets.min.json` file
    * that NSI used to ship.
-   * The presets are made a few categories at a time (see `_runSlicesAsync`). They're merged all at
-   * once, in a task of its own, because each merge makes the schema rebuild its indexes.
+   * The presets are made a few categories at a time, in idle tasks. (Made in one go, they're one
+   * task of 0.2 s on an M4, and 1 s on a Surface tablet, Jan 2027.) They're merged all at once,
+   * because each merge makes the schema rebuild its indexes.
    *
    * @return Promise fulfilled when the generated presets have been merged into Rapid.
    */
@@ -538,6 +531,7 @@ export class NsiService extends AbstractSystem {
     const context = this.context;
     const assets = context.systems.assets!;
     const schema = context.systems.schema!;
+    const scheduler = context.systems.scheduler;   // optional
 
     const presets: Record<string, IDPreset> = {};
 
@@ -565,7 +559,7 @@ export class NsiService extends AbstractSystem {
         }
 
         // Generate the NSI presets from data already in hand.
-        return this._runSlicesAsync(batches, batch => {
+        return utilRunSlicesAsync(scheduler, batches, batch => {
           const result = buildIDPresets(batch, options);
           for (const [presetID, preset] of Object.entries(result.presets)) {
             // Add `suggestion=true` to all the generated presets.
@@ -575,19 +569,19 @@ export class NsiService extends AbstractSystem {
           }
         });
       })
-      .then(() => this._runStepAsync(() => {
+      .then(() => {
         // The version we tag the schema with is the NSI library/data version we built against.
         // (The data's `_meta` may not survive loading, but the CDN path is pinned to the package version.)
         const nsiMeta = (this._nsi.data as unknown as { _meta?: { version?: string } })._meta;
         const nsiVersion = nsiMeta?.version ?? utilDependencyVersion('name-suggestion-index') ?? 'unknown';
 
         // Merge the generated name-suggestion-index presets into the schema.
-        // `merge()` accepts `Partial<PresetProps>`, and SchemaSystem fills in defaults
+        // `mergeAsync()` accepts `Partial<PresetProps>`, and SchemaSystem fills in defaults
         // (id from the Record key, aliases, terms, etc.) when constructing each Preset.
         // The remaining structural mismatch is `IDPreset.geometry: string[]` vs the
         // narrower `GeometryType[]` — the runtime values are valid, so go through
         // `unknown` to bridge it.
-        schema.merge({
+        return schema.mergeAsync({
           assetID: `name-suggestion-index@${nsiVersion}`,
           scopes: [{
             scope: 'osm',
@@ -595,21 +589,23 @@ export class NsiService extends AbstractSystem {
           }],
           featureCollection: this._nsi.features
         });
-      }))
+      })
     );
   }
 
 
   /**
    * Loads the NSI-related assets, then indexes them: its lookup tables, then the matcher's name
-   * index, then its location index, each in a task of its own (see `_runStepAsync`), or in
-   * several for the name index (see `_runSlicesAsync`).
+   * index, then its location index, each in an idle task of its own, or in several for the name
+   * index. Run back to back, NSI's steps were one task of 1.5 s (Dec 2026); as idle tasks, they
+   * wait for the map to be drawn, and for each other.
    * @return Promise fulfilled when the other data have been downloaded and processed
    */
   protected _loadNsiDataAsync(): Promise<void> {
     const context = this.context;
     const assets = context.systems.assets!;
     const locations = context.systems.locations!;
+    const scheduler = context.systems.scheduler;   // optional
 
     return (
       Promise.all([
@@ -621,7 +617,7 @@ export class NsiService extends AbstractSystem {
         assets.loadAssetAsync('nsi_wikidata')
 
       ])
-      .then((vals: any[]) => this._runStepAsync(() => {
+      .then((vals: any[]) => utilRunIdleAsync(scheduler, () => {
         this._nsi = {
           data:          (vals[0] as NsiJSON).nsi,                        // the raw name-suggestion-index data
           dissolved:     (vals[1] as NsiDissolved).dissolved,             // list of dissolved items
@@ -667,7 +663,7 @@ export class NsiService extends AbstractSystem {
         }
       }))
       .then(() => this._buildMatcherAsync())
-      .then(() => this._runStepAsync(() => {
+      .then(() => utilRunIdleAsync(scheduler, () => {
         // Share Rapid's LocationConflation instance so the matcher and the rest of the app
         // use a single registry and spatial index (no duplicate resolution or indexing).
         this._nsi.matcher!.buildLocationIndex(this._nsi.data!, locations.resolver());
@@ -679,66 +675,20 @@ export class NsiService extends AbstractSystem {
   /**
    * Makes the matcher and builds its name index, a few categories at a time, in idle tasks (or all
    * at once, without a scheduler). The matcher can't be used until the index is complete.
+   * (Built in one go, it's one task of 0.13 s on an M4, and 0.7 s with its CPU slowed 6 times, Jan 2027.)
    * @return Promise fulfilled when the matcher's name index is complete
    */
   protected _buildMatcherAsync(): Promise<void> {
+    const context = this.context;
+    const scheduler = context.systems.scheduler;   // optional
+
     const matcher = new Matcher();
     const categories = Object.entries(this._nsi.data!) as [NsiPath, NsiData[NsiPath]][];
 
-    return this._runSlicesAsync(categories, ([tkv, category]) => {
+    return utilRunSlicesAsync(scheduler, categories, ([tkv, category]) => {
       matcher.addToMatchIndex({ [tkv]: category });
     })
     .then(() => { this._nsi.matcher = matcher; });
-  }
-
-
-  /**
-   * Calls a function for each of some items in order, a few at a time, in idle tasks (or all at
-   * once, without a scheduler). See `SLICE_MAX_MS`.
-   * @param items - The items
-   * @param fn - Called with each item
-   * @return Promise fulfilled when all the items are done, or rejected if `fn` throws
-   */
-  protected _runSlicesAsync<T>(items: T[], fn: (item: T) => void): Promise<void> {
-    const context = this.context;
-    const scheduler = context.systems.scheduler;   // optional
-
-    let next = 0;
-
-    const slice = (): void => {
-      const ms = scheduler ? Math.min(SLICE_MAX_MS, Math.max(SLICE_MIN_MS, scheduler.timeRemaining())) : Infinity;
-      const deadline = performance.now() + ms;
-      while (next < items.length) {
-        fn(items[next++]);
-        if (performance.now() >= deadline) break;
-      }
-    };
-
-    const go = (): Promise<void> => this._runStepAsync(slice)
-      .then(() => (next < items.length) ? go() : undefined);
-    return go();
-  }
-
-
-  /**
-   * Runs a step of NSI's setup in a task of its own: an idle task, if there's a scheduler. Run
-   * back to back, the steps were one task of 1.5 s (Dec 2026); as idle tasks, they wait for the
-   * map to be drawn, and for each other.
-   * @param fn - The step
-   * @return Promise fulfilled when the step has run, or rejected if it throws
-   */
-  protected _runStepAsync(fn: () => void): Promise<void> {
-    const context = this.context;
-    const scheduler = context.systems.scheduler;   // optional
-
-    if (!scheduler) {
-      return Promise.resolve().then(fn);
-    }
-    return scheduler.schedule(fn, { priority: 'idle' })
-      .catch((err: Error) => {
-        if (err?.name === 'AbortError') return this._runStepAsync(fn);   // a reset cancelled it: queue it again
-        throw err;
-      });
   }
 
 
