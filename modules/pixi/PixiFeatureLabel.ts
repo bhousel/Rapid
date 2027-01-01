@@ -148,6 +148,7 @@ export class PixiFeatureLabel extends AbstractPixiFeature {
       // Is it in the printable ASCII range?  If so, `Pixi.BitmapText` should be faster..
       const useBitmap = /^[\x20-\x7E]*$/.test(props.str);
       if (useBitmap) {
+        this.layer.kernText(props.str);
         const bitmap = new PIXI.BitmapText({
           text: props.str,
           style: {

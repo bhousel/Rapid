@@ -134,6 +134,11 @@ export class PixiLayerLabels extends AbstractPixiLayer {
   /** Mapping of Pixi object id to PIXI.Sprite */
   protected _debugSprites: Map<string, PIXI.Sprite>;
 
+  /** The bitmap font for labels that are plain ASCII */
+  protected _bitmapFont: PIXI.DynamicBitmapFont;
+  /** Pairs of characters (e.g. "To") whose kerning is in the bitmap font already */
+  protected _kernedPairs: Set<string>;
+
   /** Queue of label textures awaiting rasterization (drained lazily to avoid frame spikes) */
   protected _pendingRasters: Map<TextureID, { str: string; style: 'normal' | 'italic' }>;
   /** Whether a raster-drain microtask has been scheduled for this frame */
@@ -228,7 +233,13 @@ export class PixiLayerLabels extends AbstractPixiLayer {
     this._debugAvoids = new Map<FeatureID, { sprite: PIXI.Sprite, cells: CellRect }>();
 
     // For ASCII-only labels, we can use PIXI.BitmapText to avoid generating label textures
-    PIXI.BitmapFont.install({ name: 'label-normal', style: TEXTSTYLE_NORMAL });
+    // (Pixi would measure every pair of these characters for their kerning, see `kernText()`.)
+    this._bitmapFont = PIXI.BitmapFontManager.install({
+      name: 'label-normal',
+      style: TEXTSTYLE_NORMAL,
+      skipKerning: true
+    }) as unknown as PIXI.DynamicBitmapFont;
+    this._kernedPairs = new Set<string>();
     // PIXI.BitmapFont.install({ name: 'label-italic', style: TEXTSTYLE_ITALIC });  // not currently used
 
     // For all other labels, generate it on the fly in a PIXI.Text or PIXI.Sprite
@@ -607,6 +618,37 @@ export class PixiLayerLabels extends AbstractPixiLayer {
     const width = Math.ceil(metrics.width + pad * 2);
     const height = Math.ceil(metrics.height + pad * 2);
     return { str, style, width, height };
+  }
+
+
+  /**
+   * Put the kerning that a text needs in the bitmap font. Call this before making a `BitmapText`.
+   *
+   * Pixi would do it for all pairs of the font's 95 characters when the font is installed. That's half
+   * of the time that takes, and labels use few of the pairs, so here a pair is measured when a label
+   * first has it. (Pixi 8.23 also gives some pairs the kerning of the reverse pair, pixijs/pixijs#12655.)
+   *
+   * @param str - The label text
+   */
+  public kernText(str: string): void {
+    const { baseMeasurementFontSize, chars, pages } = this._bitmapFont;
+    const context = pages[0].canvasAndContext!.context;   // has the label's font set
+    const scale = TEXTSTYLE_NORMAL.fontSize as number / baseMeasurementFontSize;
+
+    for (let i = 1; i < str.length; i++) {
+      const pair = str.slice(i - 1, i + 1);
+      if (this._kernedPairs.has(pair)) continue;
+      this._kernedPairs.add(pair);
+
+      const prev = chars[pair[0]];
+      const curr = chars[pair[1]];
+      if (!prev || !curr) continue;
+
+      const kerning = context.measureText(pair).width / scale - prev.xAdvance - curr.xAdvance;
+      if (Math.abs(kerning) > 0.001) {   // (otherwise it's what rounding left)
+        curr.kerning[pair[0]] = kerning;
+      }
+    }
   }
 
 

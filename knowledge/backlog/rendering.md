@@ -17,6 +17,14 @@ for ghost touches), driven from the Mac. Setup: AGENTS.md, "Testing on Other Dev
   style miss's cost (presets, every selector).
 - **The `AnimationPacer` on a hover**: still not seen slowing an animation down on the Surface.
 - **A packer for labels** (rows of one height); the guillotine packer fragments.
+- **Draw line labels character by character** (Bryan's idea of splitting labels, prototyped Jan 1 by patching a running build; not built). A point's ASCII label is a `BitmapText`
+  already, so its characters come from one small texture. A line's or area's label is a texture of its own on a `MeshRope`, drawn again each time it comes into view. The
+  prototype made one mesh per label, a quad per character from the `label-normal` font, each turned to the line under it. Užice at zoom 15.5 (40 labels, 22 different) on the Surface:
+  19 ms as it is now, 23 ms split into words, 3.4 ms split into characters. They look the same. Words don't help: a texture costs by the piece more than by its size, and words make
+  more of them (28 for 23), even where street names repeat (158 names in Seattle are 154 words, in a third of the area).
+  The `text` atlas (4096 px, 64 MB) would only be made for scripts that need shaping (Arabic, Indic) and combining marks, which stay whole. Points' labels in Cyrillic, Greek
+  or accented Latin could be `BitmapText` too. To settle: the font going over to a second page (one holds about 350 characters), what a new character costs (it uploads the
+  whole 1024 px page again; the 3.4 ms is with all of them there), CJK, and when to drop characters.
 - **The minimap shown still pays the copy**: `design/scene.md` section 4, step 3.
 - `DRAW_SAME_TICK_MS` and `APP_BUDGET_MS` may one day come from the `FramePacer`; constants for now.
 

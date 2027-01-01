@@ -7,7 +7,7 @@ import { PixiLayerLabels } from '../../../modules/pixi/PixiLayerLabels.ts';
 // grid as they're drawn (see `AbstractPixiFeature.updateAvoid`), and the labels layer places
 // against the grid.
 describe('PixiLayerLabels', () => {
-  let layer, spatial, grid, hits, frees, changed;
+  let layer, spatial, grid, hits, frees, changed, font, measured;
 
   // A stand-in for a point feature drawn 10 px wide at [x, y] of label space.
   // (It says where it's drawn itself: a point that a batch draws has nothing in its container.)
@@ -56,15 +56,52 @@ describe('PixiLayerLabels', () => {
     frees = [];
     changed = [];
 
+    // A font of 10 px wide characters at 12 px, where an "o" goes 1 px under a "T" before it.
+    measured = [];
+    const char = () => ({ xAdvance: 10 / 0.12, kerning: {} });
+    font = {
+      baseMeasurementFontSize: 100,
+      chars: { T: char(), o: char(), p: char() },
+      pages: [{ canvasAndContext: { context: {
+        measureText: str => {
+          measured.push(str);
+          return { width: str.length * 10 - (str === 'To' ? 1 : 0) };
+        }
+      }}}]
+    };
+
     // (The constructor installs a bitmap font, which needs a canvas that draws text.)
-    const install = PIXI.BitmapFont.install;
-    PIXI.BitmapFont.install = () => {};
+    const install = PIXI.BitmapFontManager.install;
+    PIXI.BitmapFontManager.install = () => font;
     try {
       layer = new PixiLayerLabels(scene);
     } finally {
-      PIXI.BitmapFont.install = install;
+      PIXI.BitmapFontManager.install = install;
     }
   });
+
+  describe('kernText', () => {
+    it('gives a pair its kerning, and not the reverse pair', () => {
+      layer.kernText('ToT');
+      assert.closeTo(font.chars.o.kerning.T, -1 / 0.12, 1e-6);   // at the size that the font is measured in
+      assert.deepEqual(font.chars.T.kerning, {});
+    });
+
+    it('measures a pair once', () => {
+      layer.kernText('Top');
+      layer.kernText('Topo');
+      layer.kernText('Top');
+      assert.deepEqual(measured, ['To', 'op', 'po']);
+    });
+
+    it('leaves out characters that the font doesn\'t have, and texts without a pair', () => {
+      layer.kernText('Tö');
+      layer.kernText('T');
+      layer.kernText('');
+      assert.deepEqual(measured, []);
+    });
+  });
+
 
   describe('placeTextLabel', () => {
     it('places a point\'s label next to the point, though the point itself is something to avoid', () => {
