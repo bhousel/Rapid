@@ -37,6 +37,7 @@ the numbers, and what they say. Then change `graphics-system.md` to say what's t
 | 21 | The minimap draws again (Nov 24) |
 | 22 | A weak machine: a Surface Pro 4 (Nov 27 and 28) |
 | 23 | All the places on both machines, with Pixi 8.24 and Clipper 3 (Jan 1) |
+| 24 | Labels along a line, only where the cull box is (Jan 1) |
 
 ## 1. How a frame is made
 
@@ -4222,3 +4223,29 @@ uneven (19/40.611815/-74.176531). It stays so (Bryan, Jan 1): it doesn't stand o
 **Measuring: what the Mac's Chrome had on.** A first run there hid the trees (a filter of the
 developer's own), and showed 2,491 features at Grant Park where the Surface showed 4,197. Loads
 before that waited up to 30 s for TIGERweb, from a dataset that was on. This run had both out of the way.
+
+
+## 24. Labels along a line, only where the cull box is (Jan 1)
+
+A zoom at Smith Point placed 30,000 labels in 157,000 boxes, along all of five transatlantic cables, to
+show about 20 to 40. Now a line is looked at in stretches, those in the cull box, and the rest when the
+box gets there ("Label placement" in `graphics-system.md`).
+
+Old and new build in turn in one session, from tapes. Four zoom restyles each, then a pan of 24 steps of
+75 px. Times in ms. "Labels" is the labels layer's time over all the frames.
+
+| | restyle, old | new | of it labels, old | new | labels in the pan, old | new |
+|---|---|---|---|---|---|---|
+| Smith Point, Surface | 3,372 to 7,484 | 69 to 108 | 3,305 to 7,382 | 14 to 25 | 63 | 33 |
+| Smith Point, Mac | 685 to 966 | 66 to 69 | 660 to 906 | 10 to 14 | 22 | 21 |
+| Staten Island, Surface | 391 to 463 | 392 to 446 | 39 to 48 | 38 to 54 | 78 | 76 |
+| Seattle, Mac | 183 to 228 | 151 to 226 | 41 to 48 | 28 to 53 | 38 | 38 |
+| Seattle turned by 40°, Mac | 184 to 281 | 183 to 275 | 50 to 69 | 44 to 69 | 54 | 53 |
+
+- **Smith Point holds 56 to 77 labels now**, in 330 to 470 boxes. Ordinary places cost what they did: few
+  of their lines go far past the cull box.
+- **The same labels:** on 9,000 random lines among things to avoid, a line looked at in one go got the
+  same 26,788 labels as from the old code, in the same places. Looked at in six parts they got 27,990,
+  not all in the same places: with something in the way, it matters where a part starts.
+- In view after the loads and the pans, Seattle had the same number of labels from both, Staten Island 27
+  and 28. At Smith Point 35 and 39 on the Mac, 21 and 20 on the Surface.

@@ -112,9 +112,7 @@ said otherwise. Biggest or most wanted first.
   Rendering card could draw a bar per refresh with the misses marked (SGI Performer's statistics).
 - **Labels: what's left** (section 14, "Open questions"): a selected way often has no room for its own
   label between its vertices; line labels can land before point labels across batches; Seattle places a
-  tenth fewer labels than with boxes, not all of it the 2 px cells. Labels on long lines walk the whole
-  line (five transatlantic cables at Smith Point: 350 ms a zoom; clip to the view before
-  `placeRopeLabel()`).
+  tenth fewer labels than with boxes, not all of it the 2 px cells.
 - **GPU time is mostly fixed costs** (section 6): render without `multiView` (1.5 to 2 ms), which
   needs the small views on a renderer of their own (the plan is in [`design/scene.md`](../../design/scene.md)
   section 4); decide whether device pixel ratio 2 needs MSAA (4 ms; compare screenshots).

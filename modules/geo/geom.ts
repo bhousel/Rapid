@@ -734,7 +734,7 @@ export interface LineSegment {
 /**
  * Walks a line and breaks it up into segments containing evenly-spaced positions
  * that share a heading.  Used to position things along a line — oneway arrows,
- * sided markers, or the positions of rope labels.
+ * sided markers. (Rope labels take the same steps, from `RopePath`.)
  * For example:
  * ```
  *   a --- b       [{ coords: [>,>,>,>], angle: 0     },

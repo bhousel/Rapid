@@ -147,6 +147,105 @@ describe('PixiLayerLabels', () => {
     });
   });
 
+  // Labels go along the part of a line that's in the placement area. The rest is looked at when
+  // the view gets there.
+  describe('placeRopeLabel', () => {
+    const line = { id: 'osm-w1', type: 'LineString', style: {}, container: { visible: true, renderable: true } };
+    const labelXs = () => [...layer._placeholders.values()].map(props => props.coords[0][0]).sort((a, b) => a - b);
+
+    // Makes the cull box, and so the placement area, go from `minX` to `maxX`
+    function moveTo(minX, maxX) {
+      layer.scene.labelSpace.worldToLabel = (x, y, out) => { out[0] = x; out[1] = y; return out; };
+      layer._followCullBox({ min: [minX, -500], max: [maxX, 500] });
+    }
+
+    it('looks only at the part of a long line that\'s in the area', () => {
+      let asked = 0;
+      const isTaken = grid.isTaken;
+      grid.isTaken = (...args) => { asked++; return isTaken.apply(grid, args); };
+      moveTo(5e6, 5e6 + 2000);
+      layer.placeRopeLabel(line, MEASURE, [[0, 0], [1e7, 0]]);
+
+      assert.isBelow(asked, 200);      // (the whole line has 555,555 places to look at)
+      const xs = labelXs();
+      assert.isNotEmpty(xs);
+      assert.isAbove(xs[0], 5e6 - 400);
+      assert.isBelow(xs.at(-1), 5e6 + 2400);
+      assert.isTrue(layer._partlyPlaced.has('osm-w1'));
+    });
+
+    it('goes on with the line when the area moves, and puts labels where one pass would', () => {
+      const coords = [[0, 0], [6000, 0]];
+      layer.placeRopeLabel(line, MEASURE, coords);      // (no area: the whole line)
+      const expected = labelXs();
+      assert.isAbove(expected.length, 10);
+      assert.isFalse(layer._partlyPlaced.has('osm-w1'));
+      layer.resetFeature('osm-w1');
+      assert.isEmpty(labelXs());
+
+      moveTo(2000, 3000);
+      layer.placeRopeLabel(line, MEASURE, coords);
+      const first = labelXs();
+      assert.isBelow(first.length, expected.length);
+
+      for (const [minX, maxX] of [[2500, 3500], [4500, 6500], [-500, 1500], [1000, 5000]]) {
+        layer._queue.clear();
+        moveTo(minX, maxX);
+        assert.isTrue(layer._queue.has('osm-w1'));
+        layer._placeMore(line);
+      }
+      const all = labelXs();
+      assert.deepEqual(all, expected);
+      assert.includeMembers(all, first);                // the labels it had stayed
+      assert.isFalse(layer._partlyPlaced.has('osm-w1'));
+    });
+
+    it('has nothing more to do where the area has been', () => {
+      moveTo(2000, 3000);
+      layer.placeRopeLabel(line, MEASURE, [[0, 0], [1e7, 0]]);
+      moveTo(4000, 5000);
+      layer._placeMore(line);
+      layer._queue.clear();
+      moveTo(2100, 2900);
+      assert.isFalse(layer._queue.has('osm-w1'));
+    });
+
+    it('keeps its labels off each other when something is in the way, whatever the order', () => {
+      for (let x = 130; x < 6000; x += 370) {
+        grid.mark('avoid', grid.cellsOf(x, -5, x + 10, 5));
+      }
+      moveTo(2000, 3000);
+      layer.placeRopeLabel(line, MEASURE, [[0, 0], [6000, 0]]);
+      for (const minX of [2400, 1700, 3100, 900, 0, 4000, 5000]) {
+        moveTo(minX, minX + 1000);
+        layer._placeMore(line);
+      }
+      assert.isFalse(layer._partlyPlaced.has('osm-w1'));
+
+      const boxes = labelBoxes().sort((a, b) => a.minX - b.minX);
+      assert.isAbove(layer._placeholders.size, 10);
+      for (let i = 1; i < boxes.length; i++) {
+        assert.isAtLeast(boxes[i].minX, boxes[i - 1].maxX);
+      }
+    });
+
+    it('waits for room only in the part that it looked at', () => {
+      grid.mark('avoid', grid.cellsOf(2000, -20, 3000, 20));
+      moveTo(2200, 2400);
+      const coords = [[0, 0], [6000, 0]];
+      layer._didPlace = false;
+      layer.placeRopeLabel(line, MEASURE, coords);
+      assert.isFalse(layer._didPlace);
+      layer._noteUnplaced('osm-w1', coords);
+      assert.deepEqual(layer._unplaced.get('osm-w1'), [2200, 0, 2400, 0]);
+
+      moveTo(4000, 5000);                               // there's room here
+      layer._placeMore(line);
+      assert.isFalse(layer._unplaced.has('osm-w1'));
+    });
+  });
+
+
   describe('resetFeature', () => {
     it('frees the cells that the feature\'s label had marked', () => {
       const point = pointAt('osm-n1', 100, 100, false);

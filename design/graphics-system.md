@@ -671,6 +671,19 @@ place. A feature that found no room is kept with the box where its label would h
 tried again when something there is freed (`labelSpace.avoidFreed()`: an avoid hidden, moved or
 destroyed, or a label taken away; past 64 freed boxes in a frame, one box around them all).
 
+**A line's labels go only where the cull box is** (`RopePath`, and `_followCullBox()` in the labels
+layer). The boxes that a label is placed with are evenly spaced steps along the line, numbered from
+its start. The line is cut into stretches, as long as the longest run of steps that one label is centered
+in, and only the stretches that reach into the cull box are looked at. The line remembers which ones
+were. When the cull box moves, the lines with more to do there go on the queue, and the labels they
+have stay where they are. A zoom or a rotation starts again, as it does for every label.
+
+- **Where a label goes doesn't depend on which part was looked at first,** as long as nothing is in
+  its way: the steps and stretches are counted from the line's start, and a chain of free steps that
+  isn't finished at the end of a stretch goes on into the next.
+- **The padding is labeled too,** after what's in view, so that a short pan finds its labels there.
+- The path inside a large polygon works the same way.
+
 **Placement takes the queue in parts** (`_placeQueued()`): the features in view first, and of those
 the points, then the lines, then the polygons, while `frame.mayGoOn()`. What's
 left waits, and the layer reports it, so another frame follows.
@@ -1136,8 +1149,6 @@ section 15, "What the other map renderers do").
 - **Label order between frames:** across chunks, a line's label can be placed before a point's.
 - **Seattle places a tenth fewer labels than with boxes,** and 1 px cells only get half of that
   back.
-- **Labels on long lines walk the whole line** (five transatlantic cables at Smith Point); clip a
-  line to the view before `placeRopeLabel()`.
 - **A halo that doesn't cross itself,** from Clipper (12 to 18 ms for a relation of 2,400 nodes,
   on every frame of a drag). Then `geomStrokeOutline()` would have no caller.
 - **A band that doesn't depend on the zoom,** from an area's straight skeleton: built once, cut at

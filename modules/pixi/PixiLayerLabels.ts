@@ -7,7 +7,8 @@ import { vecAdd, vecAngle, vecScale, vecSubtract } from '../geo/vector.ts';
 import { PixiFeatureLabel } from './PixiFeatureLabel.ts';
 import { getDebugBBox } from './helpers.ts';
 import { LabelFont } from './lib/LabelFont.ts';
-import { geomLineSegments, geomStrokeOutline } from '../geo/index.ts';
+import { RopePath } from './lib/RopePath.ts';
+import { geomStrokeOutline } from '../geo/index.ts';
 
 import type { AbstractPixiFeature } from './AbstractPixiFeature.ts';
 import type { CellRect } from './lib/AvoidGrid.ts';
@@ -17,8 +18,10 @@ import type { PixiFeatureLine } from './PixiFeatureLine.ts';
 import type { PixiFeaturePoint } from './PixiFeaturePoint.ts';
 import type { PixiFeaturePolygon } from './PixiFeaturePolygon.ts';
 import type { PixiScene } from './PixiScene.ts';
+import type { Extent } from '../geo/Extent.ts';
 import type { RenderFrame } from './RenderFrame.ts';
-import type { Vec2 } from '../geo/types.ts';
+import type { StepRun } from './lib/RopePath.ts';
+import type { BBox, Vec2 } from '../geo/types.ts';
 import type { Viewport } from '../geo/Viewport.ts';
 
 
@@ -104,6 +107,12 @@ type PlacementID =
   'b1' | 'b2' | 'b3' | 'b4' | 'b5' |
   'l1' | 'l2' | 'l3' | 'l4' | 'l5';
 
+/** A line or polygon whose labels have been placed along a part of it */
+interface PartlyPlaced {
+  path: RopePath;
+  measurement: LabelMeasurement;
+}
+
 /** Chain link for rope label placement */
 interface ChainLink {
   labelItem: LabelItem;
@@ -155,6 +164,18 @@ export class PixiLayerLabels extends AbstractPixiLayer {
    * the label would have gone. They're tried again when room is made there (see `_retryUnplaced`).
    */
   protected _unplaced: Map<FeatureID, LabelRoom>;
+  /**
+   * The lines and polygons that go on outside the placement area, with what's left of them to look
+   * at. They go on the queue when the area moves (see `_followCullBox`).
+   */
+  protected _partlyPlaced: Map<FeatureID, PartlyPlaced>;
+  /**
+   * The placement area: the box in label space that labels are placed in, or `null` for no limit.
+   * It's the frame's cull box: the view, and padding around it (see `_followCullBox`).
+   */
+  protected _area: BBox | null;
+  /** The cull box that `_area` was worked out from */
+  protected _areaCullBox: Extent | null;
   /** Boxes in label space where a label was taken away since the last placement */
   protected _freed: LabelRoom[];
   /** Whether the last call to `placeTextLabel` or `placeRopeLabel` placed a label */
@@ -227,6 +248,9 @@ export class PixiLayerLabels extends AbstractPixiLayer {
     this._pending = new Set<FeatureID>();
     this._placeAll = true;
     this._unplaced = new Map<FeatureID, LabelRoom>();
+    this._partlyPlaced = new Map<FeatureID, PartlyPlaced>();
+    this._area = null;
+    this._areaCullBox = null;
     this._freed = [];
     this._didPlace = false;
     this._pointBox = [0, 0, 0, 0];
@@ -266,6 +290,9 @@ export class PixiLayerLabels extends AbstractPixiLayer {
     this._pending?.clear();
     this._placeAll = true;           // nothing is labeled now: look at every feature once
     this._unplaced?.clear();
+    this._partlyPlaced?.clear();
+    this._area = null;
+    this._areaCullBox = null;        // (label space may be another one now)
     this._queue?.clear();
     if (this._freed) this._freed.length = 0;
     this._featureBoxes.clear();
@@ -321,6 +348,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
     const spatial = this.context.systems.spatial!;
     this._labeled.delete(featureID);
     this._unplaced.delete(featureID);
+    this._partlyPlaced.delete(featureID);
     this._queue.delete(featureID);
     this._pending.add(featureID);     // to be placed again, if it's still there
 
@@ -479,6 +507,9 @@ export class PixiLayerLabels extends AbstractPixiLayer {
     labelOriginContainer.position.set(-stage.position.x + labelOffset.x, -stage.position.y + labelOffset.y);
 
     if (settled) {
+      // Labels are placed in the cull box. If it moved, there's more to do on some lines.
+      this._followCullBox(frame.cullBox);
+
       // Take back the labels that something was drawn over.
       this.resolveAvoidHits();
       // ..and try the features again that had no room, where room was made.
@@ -496,8 +527,9 @@ export class PixiLayerLabels extends AbstractPixiLayer {
         }
         // If the feature can be labeled, and hasn't yet been, add it to the queue for placement.
         // (Not one that's still waiting to be drawn: it's labeled once it has its shape, and it
-        // says so then.)
-        if (feature.label && feature.visible && !feature.dirty && !this._labeled.has(feature.id)) {
+        // says so then.) One that's been labeled along a part of it may have more to do.
+        const isPlaced = this._labeled.has(feature.id) && !this._partlyPlaced.has(feature.id);
+        if (feature.label && feature.visible && !feature.dirty && !isPlaced) {
           this._queue.add(feature.id);
         } else {
           this._queue.delete(feature.id);
@@ -517,6 +549,7 @@ export class PixiLayerLabels extends AbstractPixiLayer {
           } else {                              // it's gone, and its label with it
             this._labeled.delete(featureID);
             this._unplaced.delete(featureID);
+            this._partlyPlaced.delete(featureID);
             this._queue.delete(featureID);
             if (this._featureBoxes.has(featureID)) {
               this.resetFeature(featureID);
@@ -835,7 +868,10 @@ export class PixiLayerLabels extends AbstractPixiLayer {
 
       if (stop?.()) return false;                  // (what's left stays on the queue)
       this._queue.delete(featureID);
-      if (this._labeled.has(featureID)) continue;  // processed it already
+      if (this._labeled.has(featureID)) {          // processed it already, or a part of it
+        this._placeMore(feature);
+        continue;
+      }
       this._labeled.add(featureID);
 
       if (!feature.label) continue;   // no label needed
@@ -898,7 +934,10 @@ export class PixiLayerLabels extends AbstractPixiLayer {
 
       if (stop?.()) return false;                  // (what's left stays on the queue)
       this._queue.delete(featureID);
-      if (this._labeled.has(featureID)) continue;  // processed it already
+      if (this._labeled.has(featureID)) {          // processed it already, or a part of it
+        this._placeMore(feature);
+        continue;
+      }
       this._labeled.add(featureID);
 
       if (!feature.label) continue;      // no label needed
@@ -996,7 +1035,8 @@ export class PixiLayerLabels extends AbstractPixiLayer {
 
   /**
    * Remembers a line or polygon that had a label and no room for it, so that it's tried again
-   * when room is made along it (see `_retryUnplaced`).
+   * when room is made along it (see `_retryUnplaced`). Only the part in the placement area was
+   * tried, so only room made there counts.
    * @param featureID - The feature
    * @param coords - The coordinates its label would have run along, in label space
    */
@@ -1008,8 +1048,68 @@ export class PixiLayerLabels extends AbstractPixiLayer {
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
     }
-    if (minX <= maxX) {
+    const area = this._area;
+    if (area) {
+      minX = Math.max(minX, area.minX);
+      minY = Math.max(minY, area.minY);
+      maxX = Math.min(maxX, area.maxX);
+      maxY = Math.min(maxY, area.maxY);
+    }
+    if (minX <= maxX && minY <= maxY) {
       this._unplaced.set(featureID, [minX, minY, maxX, maxY]);
+    }
+  }
+
+
+  /**
+   * Makes the frame's cull box the placement area. When it's another one than before (the view
+   * left it), the lines and polygons that reach into it along a part that hasn't been looked at
+   * yet go on the queue.
+   * @param cullBox - The frame's cull box, in world coordinates: the same object until it moves
+   */
+  protected _followCullBox(cullBox: Extent): void {
+    if (this._areaCullBox === cullBox) return;
+    this._areaCullBox = cullBox;
+
+    // (The box is turned in label space when the map is, so take the box around its corners.)
+    const labelSpace = this.scene.labelSpace;
+    const area: BBox = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    const corner: Vec2 = [0, 0];
+    for (const x of [cullBox.min[0], cullBox.max[0]]) {
+      for (const y of [cullBox.min[1], cullBox.max[1]]) {
+        labelSpace.worldToLabel(x, y, corner);
+        area.minX = Math.min(area.minX, corner[0]);
+        area.minY = Math.min(area.minY, corner[1]);
+        area.maxX = Math.max(area.maxX, corner[0]);
+        area.maxY = Math.max(area.maxY, corner[1]);
+      }
+    }
+    this._area = area;
+
+    for (const [featureID, { path }] of this._partlyPlaced) {
+      if (path.pendingRuns(area).length) {
+        this._queue.add(featureID);
+      }
+    }
+  }
+
+
+  /**
+   * Places labels along what the placement area now has of a line or polygon that was labeled
+   * along another part of it. The labels it has stay where they are.
+   * @param feature - The feature
+   */
+  protected _placeMore(feature: PixiFeatureLine | PixiFeaturePolygon): void {
+    const partly = this._partlyPlaced.get(feature.id);
+    if (!partly) return;
+    if (!feature.container.visible || !feature.container.renderable) return;
+
+    this._didPlace = false;
+    this._placeAlongPath(feature, partly.measurement, partly.path);
+    if (this._didPlace) {
+      this._unplaced.delete(feature.id);   // (it waited for room, and has a label now)
+    } else if (this._unplaced.has(feature.id)) {
+      this._noteUnplaced(feature.id, partly.path.coords);
     }
   }
 
@@ -1237,9 +1337,27 @@ export class PixiLayerLabels extends AbstractPixiLayer {
 
 
   /**
+   * Returns the boxes that a rope label is placed with: it takes a chain of them along the line.
+   * @param measurement - The label measurements (size + str/style)
+   * @return `boxsize`, the size of a box and the distance between two of them, in pixels.
+   *  `numBoxes`, how many the label takes. `maxChainLength`, the most that a label is centered in.
+   */
+  protected _ropeBoxes(measurement: LabelMeasurement): { boxsize: number, numBoxes: number, maxChainLength: number } {
+    // The size of the collision test bounding boxes, in pixels.
+    // Higher numbers will be faster but yield less granular placement
+    const boxsize = measurement.height + 4;
+    // # of boxes needed to provide enough length for this label
+    const numBoxes = Math.ceil(measurement.width / boxsize) + 1;
+    // We'll break long chains into smaller regions and center a label within each region
+    const maxChainLength = numBoxes + 15;
+    return { boxsize: boxsize, numBoxes: numBoxes, maxChainLength: maxChainLength };
+  }
+
+
+  /**
    * Rope labels are placed along a string of coordinates.
-   * We generate chains of bounding boxes along the line,
-   *  then add the labels in spaces along the line wherever they fit.
+   * Only the part in the placement area is looked at. What's left of a line that goes on outside
+   * it is kept, for when the area gets there (see `_followCullBox`).
    * @param feature - The feature to place rope labels on
    * @param measurement - The label measurements (size + str/style)
    * @param coords - The coordinates to place a rope on, in label space (= global screen minus labelOffset)
@@ -1248,40 +1366,62 @@ export class PixiLayerLabels extends AbstractPixiLayer {
     if (!feature || !measurement || !coords) return;
     if (!feature.container.visible || !feature.container.renderable) return;
 
+    // The steps are spaced exactly `boxsize` apart along the whole line. That uniform spacing is
+    // what lets the `scaleX` math in `_placeAlongRun` hold (so the label text is sized correctly
+    // without any post-correction).
+    // A stretch is as long as the longest chain: where nothing is in the way, chains end where
+    // stretches do, and the labels are the same whichever parts of the line were looked at first.
+    const { boxsize, maxChainLength } = this._ropeBoxes(measurement);
+    const path = new RopePath(coords, boxsize, maxChainLength);
+    this._placeAlongPath(feature, measurement, path);
+  }
+
+
+  /**
+   * Places labels along the part of a path that's in the placement area and hasn't been looked at.
+   * @param feature - The feature to place rope labels on
+   * @param measurement - The label measurements (size + str/style)
+   * @param path - The path, in label space
+   */
+  protected _placeAlongPath(feature: AbstractPixiFeature, measurement: LabelMeasurement, path: RopePath): void {
+    for (const run of path.pendingRuns(this._area)) {
+      this._placeAlongRun(feature, measurement, path, run);
+      path.markDone(run);
+    }
+    if (path.isDone) {
+      this._partlyPlaced.delete(feature.id);
+    } else {
+      this._partlyPlaced.set(feature.id, { path: path, measurement: measurement });
+    }
+  }
+
+
+  /**
+   * Places labels along a run of steps.
+   * We generate chains of bounding boxes along the line,
+   *  then add the labels in spaces along the line wherever they fit.
+   * @param feature - The feature to place rope labels on
+   * @param measurement - The label measurements (size + str/style)
+   * @param path - The path, in label space
+   * @param run - The steps to look at
+   */
+  protected _placeAlongRun(feature: AbstractPixiFeature, measurement: LabelMeasurement, path: RopePath, run: StepRun): void {
     const spatial = this.context.systems.spatial!;
     const grid = this.scene.labelSpace.avoidGrid;
     const showDebug = this.context.getDebug('label');
     const featureID = feature.id;
 
-    // `l` = label, these bounds are in "local" coordinates to the label,
-    // 0,0 is the center of the label
-    const lWidth = measurement.width;
-    const lHeight = measurement.height;
     const BENDLIMIT = Math.PI / 8;
-
-    // The size of the collision test bounding boxes, in pixels.
-    // Higher numbers will be faster but yield less granular placement
-    const boxsize = lHeight + 4;
+    const { boxsize, numBoxes, maxChainLength } = this._ropeBoxes(measurement);
     const boxhalf = boxsize * 0.5;
-
-    // # of boxes needed to provide enough length for this label
-    const numBoxes = Math.ceil(lWidth / boxsize) + 1;
-    // Labels will be stretched across boxes slightly, this will scale them back to `lWidth` pixels
-    const scaleX = lWidth / ((numBoxes - 1) * boxsize);
-    // We'll break long chains into smaller regions and center a label within each region
-    const maxChainLength = numBoxes + 15;
-
-    // Cover the line in bounding boxes.
-    // `geomLineSegments` walks the whole line continuously, emitting positions spaced exactly
-    // `boxsize` apart.  That uniform spacing is what lets the `scaleX` math above hold (so the
-    // label text is sized correctly without any post-correction).
-    const segments = geomLineSegments(coords, boxsize);
+    // Labels will be stretched across boxes slightly, this will scale them back to the label's width
+    const scaleX = measurement.width / ((numBoxes - 1) * boxsize);
 
     const labelItems: LabelItem[] = [];
     const debugItems: LabelItem[] = [];
     const candidates: ChainLink[][] = [];
     let currChain: ChainLink[] = [];
-    let prevAngle: number | null = null;
+    let prevAngle = (run.first > 1) ? numWrap(path.at(run.first - 1).angle, 0, TAU) : null;
 
     // Finish current chain of bounding boxes, if any.
     // It will be saved as a label candidate if it is long enough.
@@ -1309,86 +1449,88 @@ export class PixiLayerLabels extends AbstractPixiLayer {
     // Walk the line, creating chains of bounding boxes,
     // and testing for candidate chains where labels can go.
     const EPSILON = 0.01;
-    segments.forEach((segment, segmentIndex) => {
-      const currAngle = numWrap(segment.angle, 0, TAU);  // normalize to 0…2π
+    for (let step = run.first; step <= path.numSteps; step++) {
+      // A chain that isn't finished at the end of the run goes on past it. (If the steps there have
+      // been looked at, it ends where it meets their label.)
+      if (step > run.last && !currChain.length) break;
 
-      segment.coords.forEach((coord, coordIndex) => {
-        const [x, y] = coord;
+      const { coord, angle } = path.at(step);
+      const [x, y] = coord;
+      const currAngle = numWrap(angle, 0, TAU);  // normalize to 0…2π
 
-        const labelItem: LabelItem = {
-          id: `${featureID}-${segmentIndex}-${coordIndex}`,
-          contents: {
-            type: 'label',
-            featureID: featureID,
-            labelID: null   // will be assigned below if this spot gets a label
-          },
-          minX: x - boxhalf + EPSILON,
-          minY: y - boxhalf + EPSILON,
-          maxX: x + boxhalf - EPSILON,
-          maxY: y + boxhalf - EPSILON
-        };
+      const labelItem: LabelItem = {
+        id: `${featureID}-${step}`,
+        contents: {
+          type: 'label',
+          featureID: featureID,
+          labelID: null   // will be assigned below if this spot gets a label
+        },
+        minX: x - boxhalf + EPSILON,
+        minY: y - boxhalf + EPSILON,
+        maxX: x + boxhalf - EPSILON,
+        maxY: y + boxhalf - EPSILON
+      };
 
-        const debugItem: LabelItem = {
-          id: labelItem.id + '-debug',
-          contents: {
-            type: 'debug',
-            featureID: featureID,
-            tint: 0x00ff00,   // may be changed below
-            objectID: null
-          },
-          minX: labelItem.minX,
-          minY: labelItem.minY,
-          maxX: labelItem.maxX,
-          maxY: labelItem.maxY
-        };
+      const debugItem: LabelItem = {
+        id: labelItem.id + '-debug',
+        contents: {
+          type: 'debug',
+          featureID: featureID,
+          tint: 0x00ff00,   // may be changed below
+          objectID: null
+        },
+        minX: labelItem.minX,
+        minY: labelItem.minY,
+        maxX: labelItem.maxX,
+        maxY: labelItem.maxY
+      };
 
-        // Avoid placing labels where the line bends too much..
-        let tooBendy = false;
-        if (prevAngle !== null) {
-          // compare angles properly: https://stackoverflow.com/a/1878936/7620
-          const diff = Math.abs(currAngle - prevAngle);
-          tooBendy = Math.min(TAU - diff, diff) > BENDLIMIT;
-        }
-        prevAngle = currAngle;
+      // Avoid placing labels where the line bends too much..
+      let tooBendy = false;
+      if (prevAngle !== null) {
+        // compare angles properly: https://stackoverflow.com/a/1878936/7620
+        const diff = Math.abs(currAngle - prevAngle);
+        tooBendy = Math.min(TAU - diff, diff) > BENDLIMIT;
+      }
+      prevAngle = currAngle;
 
-        if (tooBendy) {
+      if (tooBendy) {
+        finishChain();
+        debugItem.contents.tint = 0xff33ff;  // magenta (too bendy)
+
+      } else if (!isFree(labelItem)) {
+        finishChain();
+        debugItem.contents.tint = 0xff0000;  // red (collision)
+
+      } else {   // Label can go here..
+        debugItem.contents.tint = 0x00ff00;  // green (ok)
+        currChain.push({
+          labelItem: labelItem,
+          debugItem: debugItem,
+          coord: coord,
+          angle: currAngle
+        });
+        if (currChain.length === maxChainLength) {
           finishChain();
-          debugItem.contents.tint = 0xff33ff;  // magenta (too bendy)
-
-        } else if (!isFree(labelItem)) {
-          finishChain();
-          debugItem.contents.tint = 0xff0000;  // red (collision)
-
-        } else {   // Label can go here..
-          debugItem.contents.tint = 0x00ff00;  // green (ok)
-          currChain.push({
-            labelItem: labelItem,
-            debugItem: debugItem,
-            coord: coord,
-            angle: currAngle
-          });
-          if (currChain.length === maxChainLength) {
-            finishChain();
-          }
         }
+      }
 
-        if (showDebug) {
-          this._cacheBox(debugItem);
-          debugItems.push(debugItem);
-        }
-      });
-    });
+      if (showDebug && step <= run.last) {
+        this._cacheBox(debugItem);
+        debugItems.push(debugItem);
+      }
+    }
 
     finishChain();
 
 
     // Compute a Label placement in the middle of each chain,
     // and insert the boxes into the rbush so nothing else gets placed there.
-    candidates.forEach((chain, chainIndex) => {
+    candidates.forEach(chain => {
       // Set aside half any extra boxes at the beginning of the chain
       // (This centers the label within the chain)
       const startIndex = Math.floor((chain.length - numBoxes) / 2);
-      const labelID = `${featureID}-rope-${chainIndex}`;
+      const labelID = `${chain[startIndex].labelItem.id}-rope`;
 
       const ropeCoords: Vec2[] = [];
       for (let i = startIndex; i < startIndex + numBoxes; i++) {

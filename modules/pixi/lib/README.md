@@ -22,6 +22,7 @@ These are utility classes that extend Pixi.js functionality for Rapid's specific
 | `AvoidGrid.ts` | A grid over label space that counts what covers each cell: what labels must avoid, and the labels placed (no Pixi in it; `LabelSpace` owns one) |
 | `LabelSpace.ts` | What the labels layer needs from the rest of the scene: the space labels are placed in (`update()`, `worldToLabel()`), the avoid grid, and word of what changed (`featureChanged()`, `avoidHit()`, `avoidFreed()`). `PixiScene` owns one (`scene.labelSpace`) |
 | `LabelFont.ts` | A bitmap font that labels are drawn from, character by character. It gets its characters and their kerning from the labels (`prepare()`), and says which texts it can draw (`canDraw()`) |
+| `RopePath.ts` | The path that a line's labels run along, in evenly spaced steps, and which stretches of it have been looked at (no Pixi in it; `PixiLayerLabels` keeps one for a line that goes on outside the cull box) |
 | `TextRope.ts` | A text along a line, drawn from the characters of a bitmap font: to a `PIXI.MeshRope` what a `BitmapText` is to a `Text` |
 | `LineHitArea.ts` | The hit area of a line or a polygon's ring: a point within a distance of it (`geomStrokeContains()`), with no shape to build. Gives its edge for a halo |
 | `FramePacer.ts` | Decides how long a frame that does a pass waits after the last one (no Pixi in it; `GraphicsSystem` asks it on each tick) |

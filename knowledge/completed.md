@@ -4,6 +4,9 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## January 2027
 
+- **Labels along a line go only where the cull box is** (Jan 1) — a zoom at Smith Point (five transatlantic cables) stopped the Surface for 3.4 to 7.5 s, and
+  takes 0.1 s now. A line remembers which stretches of it have been looked at (`RopePath`), and a pan looks at the new ones only
+  ("Label placement" in `design/graphics-system.md`).
 - **pixi.js 8.24 and clipper2-ts 3** (Jan 1) — Clipper's bands and overlaps are about 10% quicker to work out.
   A hole that's like a line has no band around it now (`design/graphics-system.md`, "The partial-fill band").
 - **id-tagging-schema 7.4 and Pinhead 16** (Jan 1) — the two go together: schema 7.4 uses icon names that Pinhead 15 doesn't have, and it doesn't say
