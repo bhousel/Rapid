@@ -756,7 +756,7 @@ export class UiRapidAddDataset extends EventEmitter {
       .classed('hide', !layers.length);
 
     let $layers: D3Selection = $list.selectAll('.layer-item')
-      .data(layers, (d: EsriServerLayer) => `${server!.url}/${d.id}`);
+      .data(layers, (d: EsriServerLayer) => d.id);
 
     // exit
     $layers.exit()

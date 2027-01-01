@@ -179,6 +179,28 @@ describe('UiRapidAddDataset', () => {
       assert.strictEqual($content().select('.row-url .field-feedback').text(), '');
     });
 
+    it('are removed when the url is cleared, and the rest of the dialog is updated', async () => {
+      await enter(`${serverUrl}/8`);
+      assert.lengthOf(checked(), 3);
+      assert.isTrue(isReady());
+
+      await enter('');
+      assert.isEmpty(checked());
+      assert.isTrue($content().select('.row-layers').classed('hide'));
+      assert.isFalse(isReady());   // (the buttons render after the layers)
+    });
+
+    it('are removed when the url is changed to one that isn\'t a server\'s, and the rest of the dialog is updated', async () => {
+      await enter(serverUrl);
+      assert.lengthOf(checked(), 3);
+      assert.isFalse(isReady());   // (no layer is checked)
+
+      await enter('https://example.com/roads.geojson');
+      assert.isEmpty(checked());
+      assert.isTrue($content().select('.row-layers').classed('hide'));
+      assert.isTrue(isReady());    // (the buttons render after the layers)
+    });
+
     it('ignore the answer of a server whose url was replaced', async () => {
       let resolveFirst;
       answer = () => new Promise(resolve => { resolveFirst = resolve; });
