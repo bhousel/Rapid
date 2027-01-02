@@ -7,6 +7,7 @@ import rapidConfig from '../../../data/rapid_config.json5';
 describe('validateImpossibleOneway', () => {
   const context = new Rapid.MockContext();
   context.systems = {
+    config:   new Rapid.ConfigSystem(context),
     editor:   new Rapid.EditSystem(context),
     l10n:     new Rapid.LocalizationSystem(context),
     formulas: new Rapid.FormulaSystem(context),
@@ -21,10 +22,8 @@ describe('validateImpossibleOneway', () => {
 
   let validator;
   beforeAll(async () => {
-    const schema = context.systems.schema;
-    schema.requestedAssetIDs = '';
     await context.initAsync()
-      .then(() => schema.merge(rapidConfig))
+      .then(() => context.systems.config.merge(rapidConfig))
       .then(() => context.startAsync());
 
     context.services = { osm: {} };   // after starting, it's only a stub: there's an OSM service

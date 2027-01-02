@@ -33,9 +33,10 @@ them out.  Taking one out of the URL yourself leaves things as they are.  (`loca
 what Rapid picks automatically, so taking one of those out goes back to that.)
 
 ### Initial only (these params take effect at init time)
-* __`assets`__ - Custom asset overrides as `assetID|url` pairs separated by commas. These
-  can be used to override the default assets loaded by Rapid (e.g. schema presets, imagery index).<br/>
-  _Example:_ `assets=my_presets|https://example.com/presets.json,my_imagery|https://example.com/imagery.json`<br/>
+* __`assets`__ - Where to load Rapid's own files from, as `assetID|url` pairs separated by commas.
+  Each file takes the place of Rapid's file with that assetID.  (To add presets, styles, imagery or datasets, or
+  change some of them, use [`config=`](#customization) instead.)<br/>
+  _Example:_ `assets=editor_layer_index|https://example.com/imagery.json`<br/>
 * __`comment`__ - Prefills the changeset comment. Pass a URL-encoded string.<br/>
   _Example:_ `comment=CAR%20crisis%2C%20refugee%20areas%20in%20Cameroon`
 * __`hashtags`__ - Prefills the changeset hashtags.  Pass a URL-encoded list of event
@@ -165,6 +166,7 @@ what Rapid picks automatically, so taking one of those out goes back to that.)
   _Example:_ `data=https://tasks.hotosm.org/project/592/task/16.gpx`<br/>
   _Example:_ `data=POLYGON((-10%2010,%20-10%20-10,%2010%20-10,%2010%2010,%20-10%2010))`
 * __`dataset_ids`__ - A comma-separated list of datasetIDs to enable.
+  They take the place of the ones that the user saved, and the ones that a config file enables.
   (Before October 2026 this parameter was called `datasets`.)<br/>
   _Example:_ `dataset_ids=fbRoads,msBuildings,e75b56f13b404d7d8b47ef8be1c619ec`
 * __`maproulette`__ - A comma-separated list of MapRoulette challenge IDs.  Only the tasks of
@@ -188,19 +190,16 @@ but you can override it here.
   _Example:_ `locale=ja`, `locale=pt-BR`, `locale=nl,fr,de`
 
 #### Customization
-These parameters allow you to override Rapid's default behavior.
-If any asset files were specified in the `assets=` parameter, you can refer to them here.
-Files will be applied in the order that they are listed.  The keyword `default`
-means to apply the default assets in that position.
-* __`datasets`__ - A comma-separated list of assetIDs to load Rapid datasets from.
-  AssetIDs that can't be loaded are skipped.<br/>
-  _Example:_ `datasets=default,my_datasets`
-* __`imagery`__ - A comma-separated list of assetIDs to load imagery from.<br/>
-  _Example:_ `imagery=default,my_imagery`
-* __`schema`__ - A comma-separated list of assetIDs to load schema (presets) from.<br/>
-  _Example:_ `schema=default,my_presets`
-* __`style`__ - A comma-separated list of assetIDs to load styles from.<br/>
-  _Example:_ `style=default,my_styles`
+* __`config`__ - A comma-separated list of [config files](#config-files) to load, by their URLs.
+  One file can add, replace or remove presets, styles, imagery, datasets, variables and formulas.<br/>
+  _Example:_ `config=https://example.com/my_city.json`<br/>
+  _Example:_ `config=https://example.com/my_city.json,https://example.com/my_project.json`
+  * The files are applied in the order that they're listed, on top of Rapid's own files and an embedding app's data.
+  * A file's server has to allow requests from other sites (CORS).  GitHub's raw files work.
+  * Rapid waits for the files when it starts, up to 10 seconds.  It skips a file that can't be loaded or isn't
+    a config file, and says so on the screen.  The browser's console says why.
+  * A URL can't have a `,`, `;` or `|` in it.
+  * An embedding app can turn this parameter off, with `config.allowLink = false`.
 
 #### Advanced
 * __`download_osc=true`__ - Set to `true` to enable the "download" button.
@@ -224,11 +223,12 @@ The startup process is split into three phases:
 
 1. **`prepareAsync()`** — Constructs all systems, modes, behaviors, and services.
    After this resolves, all components exist on `context.systems`, `context.modes`, etc.
-   and can be configured (e.g. register assets, set properties on systems).
+   and can be configured (e.g. register assets, set properties on systems).  This is the best time to
+   add your own presets, styles, imagery and datasets, with `merge()` on the `config` system.
 
-2. **`initAsync()`** — Initializes all systems and services (loads default assets, sets up
+2. **`initAsync()`** — Initializes all systems and services (loads the config files, sets up
    event listeners, establishes dependency graphs).  Implicitly calls `prepareAsync()` first.
-   After this resolves, you can call `merge()` on systems to customize schema, styles, imagery, or datasets.
+   After this resolves, the presets, styles, imagery and datasets are there, so you can look at them and change them.
 
 3. **`startAsync()`** — Starts all auto-start systems and services (begins network fetches,
    rendering, event dispatching).  Implicitly calls `initAsync()` first.
@@ -258,67 +258,137 @@ context.prepareAsync()
   .then(() => {
     // All systems are constructed — configure them before init
     const assets = context.systems.assets;
-    assets.registerAsset('my_schema', { preferred: 'https://example.com/schema.json' });
+    const config = context.systems.config;
+    assets.registerAsset('my_city', { preferred: 'https://example.com/my_city.json' });
+    config.defaultAssetIDs.add('my_city');   // load this config file with Rapid's own, after them
+    config.merge(myCustomData);              // or add data that you already have
+    config.allowLink = false;                // ignore `config=` in the url
   })
   .then(() => context.initAsync())
   .then(() => {
-    // All systems are initialized — merge custom data before start
+    // All systems are initialized, and the config files are loaded — look at what's there, before start
     const schema = context.systems.schema;
-    schema.merge(myCustomSchemaData);
+    console.log(schema.matchTags({ amenity: 'cafe' }, 'point').id);
   })
   .then(() => context.startAsync())
   .then(() => console.log('Rapid is running with customizations'));
 ```
 
 
-### Scoped Architecture
+### Config Files
 
-The `ImagerySystem`, `SchemaSystem`, and `StyleSystem` all organize their data into
-**scopes**.  A scope is a named container (like `'osm'` or `'*'`) that holds a set
-of related configuration properties.  Scopes allow different data to coexist cleanly.
-For example, default OpenStreetMap rules and configuration lives in the `'osm'` scope,
-but these rules can be overridden or replaced when working with other data providers.
+Rapid's presets, styles, imagery and datasets come from **config files**, which all have the same format.
+The `ConfigSystem` loads and merges them.  One file can have everything that a city or a project needs, and
+there are three ways to use yours:
+* A link, with the `config=` URL parameter: `config=https://example.com/my_city.json`
+* An app that embeds Rapid can merge data in the same format: `config.merge(myCity)`
+* Or it can load a file along with Rapid's own (see `defaultAssetIDs` in the example above)
 
-When you call `merge()`, you provide data grouped under scope identifiers.  The system
-creates scopes on demand, so you can introduce your own (e.g. `'my_custom_scope'`).
-Public-facing getters aggregate all scopes together into a single view.
+This file adds a dataset and turns it on, adds the city's aerial photos, changes how motorways look, and
+removes the more detailed presets for trees:
 
-The `RapidSystem` reads its dataset definitions from asset files of the same shape, so one file
-can carry imagery, styles, and datasets together.  (Datasets aren't specific to a scope yet;
-use the `'*'` scope for them.)
-
-Each asset data file has this general shape:
 ```javascript
 {
-  assetID: 'my_asset',       // Required: unique identifier for this asset
-  assetVersion: '1.0.0',     // Optional: version string
-  scopes: [
-    { scope: '*',   /* common configuration */ },
-    { scope: 'osm', /* scope-specific configuration */ }
-  ]
+  assetID: 'my_city',            // Required: unique identifier for this file
+  assetVersion: '2027-01-01',    // Optional: version string
+  scopes: [{
+    scope: '*',                  // for any kind of map data
+    datasets: {
+      "my_sidewalks": {
+        label: 'City Sidewalks',
+        sourceUrl: 'https://example.com/data/sidewalks.geojson',
+        idField: 'OBJECTID',
+        enabled: true,
+        dictionary: {
+          transforms: [{ order: 0, formula: '{"highway": "footway", "footway": "sidewalk"}' }]
+        }
+      }
+    }
+  }, {
+    scope: 'osm',                // for OpenStreetMap data
+    imagery: {
+      "my_aerial": {
+        id: 'my_aerial',
+        name: 'City Aerial Photos',
+        type: 'tms',
+        template: 'https://example.com/tiles/{z}/{x}/{y}.png'
+      }
+    },
+    styles: {
+      "motorway": { casing: { color: 0x70372f }, stroke: { color: 0x0066ff } }
+    },
+    presets: {
+      "natural/tree/*": null
+    }
+  }]
 }
 ```
+
+A file can be JSON, or [JSON5](https://json5.org/) (with comments, as in these examples).
+
+#### Scopes
+
+A **scope** says which kind of map data its sections are about: `'osm'` for OpenStreetMap data, or `'*'`
+for any kind.  It's `'osm'` if you leave it out.  Scopes are kept apart: to replace or remove an item,
+use the same scope that it's in.
+
+#### Sections
+
+A scope can have any of these **sections**.  Each is an object of items by their ID.
+
+| Section | What it has | Scope |
+|---------|-------------|-------|
+| `datasets` | [Datasets](#rapid-datasets) that the user can add data from | only `'*'` |
+| `tables` | [Lookup tables](#dataset-data-format) for the datasets' dictionaries | only `'*'` |
+| `variables` | [Named values](#variables-and-var-references) for styles and formulas | any |
+| `formulas` | Named [formulas](#schema-data-format) about a feature's tags | any |
+| `imagery` | [Background imagery](#background-imagery) and overlays | any |
+| `styles`, `selectors` | [How things look](#map-styling), and which features get which styles | any |
+| `fields`, `presets`, `categories`, `defaults`, `deprecated`, `discarded` | The [tagging schema](#tagging-schema-aka-presets) | any |
+
+#### ConfigSystem
+
+`context.systems.config` has:
+* `merge(input)` — Adds data to the config.  Merging the same `assetID` again replaces what it had before, for
+  example when your app switches to another project.  It throws if the data isn't in the format above, and then
+  nothing changes.
+* `remove(assetID)` — Takes that data out again.  What it replaced or removed is back.
+* `loadedAsync()` — Returns a promise that resolves when the files that are wanted now have been loaded and merged
+* `items(scopeID, section)` — Returns what's in a section now, as a `Map` of each item's ID to
+  `{ id, props, assetID, assetVersion }`.  Don't change the `props`.
+* `defaultAssetIDs` — The `Set` of files that Rapid always loads.  Change it before `initAsync()`.
+* `allowLink` — Set it to `false` before `initAsync()` to ignore the `config=` URL parameter
+* `linkErrors` — The files in `config=` that can't be used, as a `Map` of each URL to its error
+* The event `configchange` — Something changed.  Receives a `Set` of the sections that did.
+* The event `linkerrorschange` — There are new `linkErrors`, or none anymore
+
+You can call `merge()` and `remove()` at any time after `prepareAsync()`, also while Rapid is running.  The map and
+the UI follow.  Replacing a dataset makes Rapid load its data again.
+
+See [`design/config-system.md`](design/config-system.md) for how it works, and why.
 
 
 ### Merge Semantics
 
-All of these systems follow the same merge rules:
-* **Replace** — New items replace existing items that have the same ID.
+Everything in a config file follows the same merge rules:
+* **Replace** — New items replace existing items that have the same ID.  The whole item is replaced:
+  the properties of the two are never mixed.
 * **Delete** — Setting a value to `null` deletes that item.
 * **Wildcard delete** — `*` and `?` wildcards are allowed in the ID when deleting.
   For example, `"crossing*": null` deletes all IDs that start with `crossing`.
 * **Ordering** — Items are processed in the order they appear in the input.
-* **Assets** — Each `merge()` call must include a unique `assetID`.  An `assetID`
-  cannot be merged twice.
+
+The `ConfigSystem` applies its inputs in this order, whenever they arrive, and later ones count over earlier ones:
+1. Rapid's own: the datasets provided by services, then its files, then the presets made from the name-suggestion-index
+2. What your code merges with `ConfigSystem.merge()`
+3. The files in the `config=` URL parameter
 
 
 ### Variables and `var()` References
 
-The `SchemaSystem` and `StyleSystem` both support **variables** — named values that can be used
+Config files can have **variables** — named values that can be used
 elsewhere: with `var()` in styles, and as `vars` in formulas, which style selectors have too.
-
-Variables are defined per-scope and processed before other data in the same scope.
-This lets styles, selectors, and formulas reference shared values:
+Any file can use the variables of any other:
 
 ```javascript
 {
@@ -342,8 +412,8 @@ Variable values can be any JSON type: string, number, boolean, array, or object.
 read inside an object, for example `vars.default_speeds.residential`, or
 `vars.default_speeds[tags.highway]`.
 
-Styles and formulas can read the variables of both the schema and the styles.  If two have the same
-name, a style's variable is used over the schema's, and one in the `osm` scope over one in `*`.
+If two variables have the same name, one in the `osm` scope is used over one in `*`, and then
+the one in the later file.
 
 Setting a variable to `null` deletes it (with wildcard support):
 ```javascript
@@ -355,13 +425,14 @@ variables: { "paved*": null }   // deletes all variables starting with "paved"
 
 Rapid's background imagery is managed by the `ImagerySystem`.
 
-At init time, Rapid loads default imagery assets (`editor_layer_index` and
-`rapid_imagery`).  You can override which assets are loaded using the `imagery=`
-URL parameter, or customize them programmatically by calling
-`ImagerySystem.merge(…)` with new data.
+At init time, Rapid loads its own imagery (`editor_layer_index` and `rapid_imagery`).
+You can add to it, replace sources or remove them with a file in the `config=` URL parameter,
+or by calling `ConfigSystem.merge(…)`.  This removes all of Rapid's own imagery:
+```javascript
+imagery: { "*": null }
+```
 
-Note that the "None" and "Custom" options always appear in the imagery list
-(they live in the `'*'` common scope).
+Note that the "None" and "Custom" options always appear in the imagery list.
 
 #### Imagery data format
 
@@ -375,7 +446,7 @@ Note that the "None" and "Custom" options always appear in the imagery list
 
     // Imagery definitions appear in an `imagery` block
     imagery: {
-      "my_imagery_source": {    // add or update an imagery source
+      "my_source": {            // add or replace an imagery source (its key is the `id`)
         id: 'my_source',
         name: 'My Satellite Imagery',
         type: 'tms',
@@ -390,7 +461,7 @@ Note that the "None" and "Custom" options always appear in the imagery list
 #### Imagery source properties
 
 Required:
-* `id` — Unique identifier for this source (also used as a URL parameter)
+* `id` — Unique identifier for this source, the same as its key (also used as a URL parameter, where it ignores case)
 * `name` — Display name for the source
 * `type` — Source type: `'wms'`, `'tms'`, or `'bing'`
 * `template` — URL template with replacement tokens:
@@ -403,7 +474,7 @@ Optional:
 * `description` — Longer description, displayed in a popup in the imagery list
 * `overlay` — If `true`, rendered as a transparent overlay above base imagery (default `false`)
 * `zoomExtent` — Allowable min and max zoom levels (default `[0, 22]`)
-* `feature` — A GeoJSON `Polygon` or `MultiPolygon` within which imagery is valid.
+* `feature` — A GeoJSON Feature with a `Polygon` or `MultiPolygon` within which imagery is valid.
   If omitted, imagery is assumed valid worldwide.
 * `terms_url` — URL to link to when displaying the imagery terms
 * `terms_html` — HTML content for the imagery terms
@@ -416,9 +487,8 @@ Optional:
 
 Rapid's tagging schema is managed by the `SchemaSystem`.
 
-At init time, Rapid loads default schema assets (`id_tagging_schema`, `rapid_config`,
-and `rapid_schema`).  You can override which assets are loaded using the `schema=`
-URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
+At init time, Rapid loads its own schema (`id_tagging_schema`, `rapid_config`, and `rapid_schema`).  You can customize them with files in the `config=` URL parameter, or by
+calling `ConfigSystem.merge(…)`.
 
 #### Schema data format
 
@@ -477,23 +547,27 @@ URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
     },
 
     // Defaults: PresetIDs/CategoryIDs that are shown by default for each geometry type.
+    // (A list replaces the one that was there.)
     defaults: {
       area: ["category-custom", "amenity/custom_shop"],
       point: ["amenity/custom_shop"]
     },
 
     // Deprecations: If detected, users will be prompted to replace old tags with new tags.
-    deprecated: [
-      {
+    // The key is the old tags, sorted by their keys and joined with '|'.
+    deprecated: {
+      "amenity=gym": {             // add or replace a rule
         old: { "amenity": "gym" },
         replace: { "leisure": "fitness_centre" }
-      }
-    ],
+      },
+      "amenity=bench|capacity=*": null    // delete a rule
+    },
 
     // Discards:  Keys silently removed (stripped on upload)
     discarded: {
       "odbl": true,
-      "odbl:note": true
+      "odbl:note": true,
+      "created_by": null           // keep this one after all
     }
   }]
 }
@@ -504,9 +578,8 @@ URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
 
 Rapid's map styling is managed by the `StyleSystem`.
 
-At init time, Rapid loads the default style asset (`rapid_style`).  You can override
-which assets are loaded using the `style=` URL parameter, or customize them by calling
-`StyleSystem.merge(…)`.
+At init time, Rapid loads its own styles (`rapid_style`).  You can customize the
+styles with files in the `config=` URL parameter, or by calling `ConfigSystem.merge(…)`.
 
 #### Style data format
 
@@ -552,7 +625,7 @@ which assets are loaded using the `style=` URL parameter, or customize them by c
 
 The `'*'` common scope holds the built-in `DEFAULTS` style (fallback when no selector
 matches) and the `LIFECYCLE` style (applied to features with lifecycle-prefixed tags
-like `disused:railway`).  These styles can be overridden but not deleted.
+like `disused:railway`).  These styles can be overridden.
 
 #### Style properties
 
@@ -593,15 +666,18 @@ are managed by the `RapidSystem`.
 
 The catalog of datasets is built in layers:
 1. The datasets provided by services (MapWithAI, Esri, Overture).
-2. The datasets defined in asset files, in the order they're loaded or merged.
+2. The datasets defined in config files: Rapid's own, then the ones that your code merges, then the link's.
    These can add datasets, or replace or delete the ones from services.
 3. The custom datasets that the user added themselves.
 
-At init time, Rapid loads the default dataset asset (`data/rapid_datasets.json5`: public domain
+At init time, Rapid loads its own datasets (`data/rapid_datasets.json5`: public domain
 datasets like TIGER Roads, and Rapid's own lookup tables).
-You can override which assets are loaded using the `datasets=` URL parameter, or customize
-them by calling `RapidSystem.merge(…)`.  The `dataset_ids=` URL parameter then chooses which
-datasets are enabled.
+You can add to them or change them with a file in the `config=` URL parameter, or by calling
+`ConfigSystem.merge(…)`.
+
+To start Rapid with a dataset ready to use, give it `enabled: true`.  It's then on the Rapid menu and
+turned on, along with the datasets that the user saved.  If the user turns it off or removes it, Rapid remembers that.
+Or choose the datasets in a link, with the `dataset_ids=` URL parameter: then only those are shown.
 
 A dataset without a `serviceID` is loaded by Rapid from its `sourceUrl`, once the user adds it
 to the Rapid menu.  The user can change its color, which features are left out, and how it's matched
@@ -627,6 +703,7 @@ and accepted, but not its source or its `dictionary`.
         sourceUrl: 'https://example.com/data/sidewalks.geojson',
         licenseUrl: 'https://example.com/license',
         dataUsed: ['City Open Data'],
+        enabled: true,             // start with it on the Rapid menu, turned on
 
         idField: 'OBJECTID',       // the source field that identifies features
 
@@ -665,7 +742,7 @@ and accepted, but not its source or its `dictionary`.
 
     // Lookup tables appear in a `tables` block, keyed by tableID: the tags that each value gives.
     // A row of a dataset's dictionary uses one with `lookup(tables.my_surfaces, source.SURFACE)`. A table the
-    // user made with the same ID takes the place of one from an asset.
+    // user made with the same ID takes the place of one from a config file.
     tables: {
       "my_surfaces": {
         rows: {
@@ -700,6 +777,7 @@ is in `data/schema/dataset.schema.json`.
 * `extent` — Bounding extent, as `[[minLon, minLat], [maxLon, maxLat]]`
 * `itemUrl`, `licenseUrl`, `thumbnailUrl` — Links for more information, the license, and a thumbnail
 * `beta`, `featured`, `hidden` — Catalog flags
+* `enabled` — Whether Rapid starts with the dataset on the Rapid menu and turned on, until the user changes that
 * `conflated` — Whether to match the data against OSM using the `conflation` rules (the user can
   turn this off to see the raw data)
 * `dictionary` — How the source fields become OSM tags: rows of formulas in CEL
@@ -711,14 +789,14 @@ is in `data/schema/dataset.schema.json`.
 
 ### JSON Schemas
 
-Rapid's imagery, schema, styling, and dataset data files may be validated against
+Config files may be validated against
 [JSON Schema](http://json-schema.org/draft-07/schema#) definitions located
 in the `data/schema/` directory.  The schemas are organized into a "main"
-datafile schema and component schemas for each domain type:
+config file schema and component schemas for each kind of item:
 
 | Schema file | Description |
 |-------------|-------------|
-| `main.schema.json` | Main data file: `assetID`, `assetVersion`, `scopes[]` |
+| `main.schema.json` | A config file: `assetID`, `assetVersion`, `scopes[]` |
 | `dataset.schema.json` | Rapid dataset definitions, with their data dictionary and conflation settings |
 | `imagery.schema.json` | Imagery source definitions |
 | `style.schema.json` | Style declarations (`fill`, `casing`, `stroke`, `marker`, `icon`, `label`, etc.) |
@@ -736,7 +814,7 @@ The schemas use `$ref` to reference each other — for example, `main.schema.jso
 `imagery.schema.json` for each imagery entry, and `selector.schema.json` references
 `formula.schema.json` for its formula.
 
-To validate all data files against the schemas:
+To validate all of Rapid's own files against the schemas:
 ```bash
 bun run check:json
 ```
@@ -751,9 +829,10 @@ accept the same data formats:
   [editor-layer-index](https://github.com/osmlab/editor-layer-index) project,
   which is the source for default imagery definitions.
 * **`field.schema.json`**, **`preset.schema.json`**, **`category.schema.json`**,
-  **`defaults.schema.json`**, **`deprecated.schema.json`**, **`discarded.schema.json`** —
+  **`defaults.schema.json`**, **`discarded.schema.json`** —
   compatible with data produced by
   [schema-builder](https://github.com/ideditor/schema-builder),
   the build tool behind the
   [id-tagging-schema](https://github.com/openstreetmap/id-tagging-schema) project.
+  (Its deprecations are an array, and an object here.  Rapid converts them as it loads the project's own file.)
 

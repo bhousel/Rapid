@@ -28,7 +28,7 @@ export type ExpressionFunction = (...args: any[]) => unknown;
  * a worker can't be sent functions.
  */
 export interface ExpressionWorkerData {
-  /** The variables of the schema and the styles, by their names */
+  /** The variables of the config files, by their names */
   vars: Record<VariableID, VariableValue>;
   /** The lookup tables: each one's tags for each value, by its ID */
   tables: Record<TableID, Record<string, Record<string, string>>>;
@@ -47,7 +47,7 @@ export interface ExpressionEnvironmentOptions {
    */
   tables?: () => ExpressionTables;
   /**
-   * The variables of the schema and the styles, by their names (see `FormulaSystem.vars`): an
+   * The variables of the config files, by their names (see `FormulaSystem.vars`): an
    * expression reads them from the map `vars`, as `candidate.highway in vars.path_highway_values`.
    */
   vars?: Record<VariableID, VariableValue>;
@@ -71,7 +71,7 @@ export interface ExpressionEnvironment {
   maps: ExpressionMap[];
   /** The plain values that it can read */
   plainValues: ExpressionPlainValue[];
-  /** The variables of the schema and the styles, which it reads as `vars` */
+  /** The variables of the config files, which it reads as `vars` */
   vars: Record<VariableID, VariableValue>;
   /** Returns the lookup tables as they are now, which it reads as `tables` */
   tables: () => ExpressionTables;
@@ -222,7 +222,7 @@ const NO_VALUES: Record<string, unknown> = Object.freeze({}) as Record<string, u
  * name by itself that isn't a map, a constant or a variable that the expression makes (`SURFACE`) is
  * an error.
  *
- * The variables of the schema and the styles are in the map `vars`, and the lookup tables in the map
+ * The variables of the config files are in the map `vars`, and the lookup tables in the map
  * `tables`, the same for every feature: `candidate.highway in vars.path_highway_values`. They're there
  * in an environment made with `Expression.environment`. Naming a variable there isn't (`vars.nope`) is an error.
  *
@@ -512,7 +512,7 @@ export class Expression {
   /**
    * Returns an environment to parse expressions in: what they can read of a feature, and what comes
    * from outside them: Rapid's data, and the functions that need it. It always has `vars`, the
-   * variables of the schema and the styles, and `tables`, the lookup tables (each empty if it isn't given).
+   * variables of the config files, and `tables`, the lookup tables (each empty if it isn't given).
    * @param  options - What it has
    * @return The environment
    */

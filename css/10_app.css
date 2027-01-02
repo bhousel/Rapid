@@ -4744,6 +4744,7 @@ li.issue-fix-item button:not(.actionable) .fix-icon {
 /* Each message gets its own row, stacked */
 .api-status-message {
   padding: 1px 10px;
+  overflow-wrap: anywhere;  /* a message can have a long url */
 }
 .api-status-message + .api-status-message {
   border-top: 1px solid rgba(255, 255, 255, 0.25);

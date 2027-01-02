@@ -7,6 +7,7 @@ import * as sample from './Preset.sample.js';
 describe('Preset', () => {
   const context = new Rapid.MockContext();
   context.systems = {
+    config:  new Rapid.ConfigSystem(context),
     schema:  new Rapid.SchemaSystem(context)
   };
 
@@ -414,7 +415,7 @@ describe('Preset', () => {
     beforeAll(() => {
       return kinds.initAsync().then(() => {
         context.systems.schema = kinds;
-        kinds.merge({ assetID: 'kinds', scopes: [{ scope: 'osm', presets: {
+        context.systems.config.merge({ assetID: 'kinds', scopes: [{ scope: 'osm', presets: {
           'highway':                  { tags: { highway: '*' }, geometry: ['line'] },
           'highway/footway':          { tags: { highway: 'footway' }, geometry: ['line'] },
           'highway/footway/sidewalk': { tags: { footway: 'sidewalk' }, geometry: ['line'] },

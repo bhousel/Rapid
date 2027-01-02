@@ -92,8 +92,7 @@ export const addSurfData = {
       area: ['amenity/shop/surf', 'club/surf'],
       dummy: ['amenity/shop/surf', 'club/surf']
     },
-  }],
-  featureCollection: surfCityNJ
+  }]
 };
 
 
@@ -149,8 +148,7 @@ export const updateSurfData = {
         members: ['amenity/shop/surf']
       }
     },
-  }],
-  featureCollection: surfCityNC
+  }]
 };
 
 

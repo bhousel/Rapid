@@ -33,7 +33,7 @@ The parent frame controls the child iframe where Rapid runs.
           <h3>Schema Customization</h3>
           <div class='control-group'>
             <label>
-              <input type='checkbox' id='toggle-schema' />
+              <input type='checkbox' id='toggle-schema' disabled />
               Enable Custom Presets
             </label>
             <p class='hint'>Survey points, control points, boundary markers</p>
@@ -41,10 +41,10 @@ The parent frame controls the child iframe where Rapid runs.
           <h3>Style Customization</h3>
           <div class='control-group'>
             <label>
-              <input type='checkbox' id='toggle-styles' />
+              <input type='checkbox' id='toggle-styles' disabled />
               Enable Custom Styles
             </label>
-            <p class='hint'>Orange survey features, green crossings</p>
+            <p class='hint'>Orange project features, green crossings</p>
           </div>
         </div>
 
@@ -56,12 +56,12 @@ The parent frame controls the child iframe where Rapid runs.
           </p>
           <h4>Custom Styles:</h4>
           <ul>
-            <li>Survey features → <span class='color-sample' style='background:#FF6600'></span> Orange</li>
-            <li>Crossings → <span class='color-sample' style='background:#00FF00'></span> Green</li>
+            <li>Project features (lines and areas) → <span class='color-sample' style='background:#FF6600'></span> Orange</li>
+            <li>Crossings (lines) → <span class='color-sample' style='background:#00FF00'></span> Green</li>
           </ul>
           <h4>Custom Presets:</h4>
           <ul>
-            <li>Survey Point, Control Point, Boundary Marker</li>
+            <li>Survey Point, Control Point, Boundary Marker, Project Feature</li>
             <li>Custom fields: date, status, surveyor, method</li>
           </ul>
         </div>
@@ -97,12 +97,11 @@ let _rapidStarted = false;
 // Rapid systems we can work with
 let _context;
 let _assets;
+let _config;
 let _gfx;
 let _map;
-let _styles;
-let _schema;
 
-// Loaded custom data
+// Loaded custom data (see "Config Files" in API.md for the format)
 let _customStyleData = null;
 let _customSchemaData = null;
 
@@ -116,7 +115,7 @@ function iframeLoaded() {
   _innerDocument = iframe.contentDocument || iframe.contentWindow.document;
   _innerWindow = iframe.contentWindow;
   _context = window.rapidContext = _innerWindow.rapidContext;
-    updateStatus('Rapid is initializing...');
+  updateStatus('Rapid is initializing...');
 
   // Rapid should already be starting up.
   // We can chain off that Promise to know when it's done.
@@ -124,24 +123,28 @@ function iframeLoaded() {
     .then(() => {
       // capture variables so we can use the systems
       _assets = _context.systems.assets;
+      _config = _context.systems.config;
       _gfx = _context.systems.gfx;
       _map = _context.systems.map;
-      _rapid = _context.systems.rapid;
-      _styles = _context.systems.styles;
-      _schema = _context.systems.schema;
+
+      // Paths will be relative to the `/dist` folder
+      _assets.registerAsset('custom_style', { preferred: './examples/customization/custom_style.json5' });
+      _assets.registerAsset('custom_schema', { preferred: './examples/customization/custom_schema.json' });
     })
-    .then(() => context.initAsync())
-    .then(() => context.startAsync())
-    .then(() => {
+    .then(() => _context.initAsync())
+    .then(() => _context.startAsync())
+    .then(() => Promise.all([
+      _assets.loadAssetAsync('custom_style'),
+      _assets.loadAssetAsync('custom_schema')
+    ]))
+    .then(([customStyleData, customSchemaData]) => {
+      _customStyleData = customStyleData;
+      _customSchemaData = customSchemaData;
       _rapidStarted = true;
 
       // Disable Rapid layer for this demo
-      const scene = _context.systems.gfx.scene;
+      const scene = _gfx.scene;
       scene.disableLayers('rapid');
-
-      // Paths will be relative to the `/dist` folder
-      _assets.registerAsset('custom_style', { preferred: './examples/customization/custom_style.json' });
-      _assets.registerAsset('custom_schema', { preferred: './examples/customization/custom_schema.json' });
 
       _map.setMapParams([-74.91763, 38.93067], 18.75, 0.131, 0);  // go to Cape May, NJ
       _gfx.on('draw', () => syncHashes());
@@ -160,31 +163,29 @@ function iframeLoaded() {
 
 // Toggle custom styles on/off
 toggleStyles.addEventListener('change', () => {
-  if (!_styles) return;
+  if (!_customStyleData) return;
 
   if (toggleStyles.checked) {
-    _styles.requestedAssetIDs = ['custom_style'];
+    _config.merge(_customStyleData);
     updateStatus('Custom styles ENABLED');
   } else {
-    _styles.requestedAssetIDs = null;  // revert to default behavior
+    _config.remove(_customStyleData.assetID);  // revert to default behavior
     updateStatus('Custom styles DISABLED (using defaults)');
   }
-  _styles.loadStyleAssetsAsync();
 });
 
 
 // Toggle custom schema on/off
 toggleSchema.addEventListener('change', () => {
-  if (!_schema) return;
+  if (!_customSchemaData) return;
 
   if (toggleSchema.checked) {
-    _schema.requestedAssetIDs = ['default', 'custom_schema'];
-    updateStatus('Custom presets ENABLED - try adding a point!');
+    _config.merge(_customSchemaData);
+    updateStatus('Custom presets ENABLED - try adding a point or a line!');
   } else {
-    _schema.requestedAssetIDs = null;  // revert to default behavior
+    _config.remove(_customSchemaData.assetID);  // revert to default behavior
     updateStatus('Custom presets DISABLED (using defaults)');
   }
-  _schema.loadSchemaAssetsAsync();
 });
 
 

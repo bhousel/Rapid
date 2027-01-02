@@ -151,7 +151,7 @@ export class NsiService extends AbstractSystem {
   public constructor(context: Context) {
     super(context);
     this.id = 'nsi';
-    this.requiredDependencies = new Set<SystemID>(['assets', 'schema', 'locations']);
+    this.requiredDependencies = new Set<SystemID>(['assets', 'config', 'locations', 'schema']);
     this.optionalDependencies = new Set<SystemID>(['scheduler']);
 
     this.status = 'loading';  // 'loading', 'ok', 'failed'
@@ -515,21 +515,23 @@ export class NsiService extends AbstractSystem {
    *  - The raw NSI data (already loaded into `this._nsi.data` by `_loadNsiDataAsync`).
    *  - The dissolved-items map (already loaded into `this._nsi.dissolved`).
    *  - The id-tagging-schema source presets (loaded as the `id_tagging_schema` bundle).
-   *    The AssetSystem cache dedupes this with SchemaSystem's load.
+   *    The AssetSystem cache dedupes this with ConfigSystem's load.
    *  - The Wikidata logos map (used to source preset `imageURL` values).
-   *  - The NSI feature collection (passed through to `schema.merge` for location-conflation).
+   *  - The NSI feature collection (custom locations that the presets' `locationSet`s name).
    *
    * Generating presets locally avoids downloading the ~20MB `nsi-id-presets.min.json` file
    * that NSI used to ship.
    * The presets are made a few categories at a time, in idle tasks. (Made in one go, they're one
-   * task of 0.2 s on an M4, and 1 s on a Surface tablet, Jan 2027.) They're merged all at once,
-   * because each merge makes the schema rebuild its indexes.
+   * task of 0.2 s on an M4, and 1 s on a Surface tablet, Jan 2027.) They're merged into
+   * the config all at once, because each merge makes the schema rebuild its indexes.
    *
    * @return Promise fulfilled when the generated presets have been merged into Rapid.
    */
   protected _generateNsiPresetsAsync(): Promise<void> {
     const context = this.context;
     const assets = context.systems.assets!;
+    const config = context.systems.config!;
+    const locations = context.systems.locations!;
     const schema = context.systems.schema!;
     const scheduler = context.systems.scheduler;   // optional
 
@@ -569,27 +571,33 @@ export class NsiService extends AbstractSystem {
           }
         });
       })
-      .then(() => {
-        // The version we tag the schema with is the NSI library/data version we built against.
+      .then(() => utilRunIdleAsync(scheduler, () => {
+        // The version we tag the presets with is the NSI library/data version we built against.
         // (The data's `_meta` may not survive loading, but the CDN path is pinned to the package version.)
         const nsiMeta = (this._nsi.data as unknown as { _meta?: { version?: string } })._meta;
         const nsiVersion = nsiMeta?.version ?? utilDependencyVersion('name-suggestion-index') ?? 'unknown';
 
-        // Merge the generated name-suggestion-index presets into the schema.
-        // `mergeAsync()` accepts `Partial<PresetProps>`, and SchemaSystem fills in defaults
+        // The presets' `locationSet`s name these, so they come first.
+        if (this._nsi.features) {
+          locations.mergeCustomGeoJSON(this._nsi.features);
+        }
+
+        // Merge the generated name-suggestion-index presets into the config, for the schema to pick up.
+        // It accepts `Partial<PresetProps>`, and SchemaSystem fills in defaults
         // (id from the Record key, aliases, terms, etc.) when constructing each Preset.
         // The remaining structural mismatch is `IDPreset.geometry: string[]` vs the
         // narrower `GeometryType[]` — the runtime values are valid, so go through
         // `unknown` to bridge it.
-        return schema.mergeAsync({
+        config.merge({
           assetID: `name-suggestion-index@${nsiVersion}`,
+          assetVersion: nsiVersion,
           scopes: [{
             scope: 'osm',
             presets: presets as unknown as Record<PresetID, Partial<PresetProps>>,
-          }],
-          featureCollection: this._nsi.features
-        });
-      })
+          }]
+        }, 'builtin');
+      }))
+      .then(() => schema.updatedAsync())
     );
   }
 

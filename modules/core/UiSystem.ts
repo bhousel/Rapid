@@ -95,7 +95,7 @@ export class UiSystem extends AbstractSystem {
     this.id = 'ui';
     // Require any systems that might be required by any UI component.
     this.requiredDependencies = new Set<SystemID>(['assets', 'editor', 'gfx', 'imagery', 'keyboard', 'l10n', 'map', 'network', 'spatial', 'urlhash']);
-    this.optionalDependencies = new Set<SystemID>(['scheduler', 'settings']);
+    this.optionalDependencies = new Set<SystemID>(['config', 'scheduler', 'settings']);
 
     this._mapRect = null;
     this._needWidth = {};

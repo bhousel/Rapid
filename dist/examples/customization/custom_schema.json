@@ -1,6 +1,6 @@
 {
   "assetID": "custom_schema",
-  "assetVersion": "2026-02-12",
+  "assetVersion": "2027-01-02",
 
   "scopes": [{
     "scope": "osm",
@@ -103,6 +103,9 @@
         "survey/date",
         "survey/status"
       ],
+      "moreFields": [
+        "survey/notes"
+      ],
       "tags": {
         "survey": "boundary_marker",
         "man_made": "survey_point"
@@ -117,7 +120,9 @@
       "fields": [
         "name",
         "custom/project_id",
-        "custom/priority",
+        "custom/priority"
+      ],
+      "moreFields": [
         "survey/notes"
       ],
       "tags": {
@@ -147,11 +152,27 @@
   },
 
   "defaults": {
-    "point": ["category-survey", "category-project"],
-    "vertex": ["category-survey", "category-project"],
-    "line": ["category-project"],
-    "area": ["category-project"]
+    "point": [
+      "category-survey", "category-project", "category-natural", "leisure/park", "amenity/hospital",
+      "amenity/place_of_worship", "amenity/cafe", "amenity/restaurant", "amenity/fast_food",
+      "amenity/bar", "amenity/bank", "shop/supermarket", "category-advertising", "point"
+    ],
+    "vertex": [
+      "category-survey", "category-project", "highway/crossing/traffic_signals",
+      "highway/crossing/uncontrolled", "highway/crossing/unmarked", "railway/level_crossing",
+      "highway/traffic_signals", "highway/turning_circle", "highway/turning_loop", "traffic_calming",
+      "highway/mini_roundabout", "highway/motorway_junction", "point"
+    ],
+    "line": [
+      "category-project", "category-road_major", "category-road_minor", "category-rail",
+      "category-path", "category-waterway", "category-barrier", "category-natural",
+      "category-utility", "line"
+    ],
+    "area": [
+      "category-project", "category-landuse", "category-building", "category-water",
+      "category-natural", "leisure/park", "amenity/hospital", "amenity/place_of_worship",
+      "amenity/cafe", "amenity/restaurant", "area"
+    ]
   }
-
   }]
 }

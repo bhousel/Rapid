@@ -6,9 +6,9 @@ user has added to the Rapid menu and enabled, and works out which features the u
 accepted or ignored.
 
 This system is older than the design docs. This doc started in October 2026, when datasets
-became a collection that asset files can define, and records where it's heading from here.
+became a collection that config files can define, and records where it's heading from here.
 
-> **Status:** Dataset assets are done (`datasets=` / `dataset_ids=`, `merge()`, `dataset.schema.json`),
+> **Status:** Config files can define datasets (see [`config-system.md`](config-system.md), and `dataset.schema.json`),
 > and the user's custom datasets, with their data mapping and conflation settings, are kept in
 > `DatabaseSystem`. External features and pieces of lines have stable IDs (see "Feature IDs").
 > Next: export and import of a dataset definition (see
@@ -32,7 +32,7 @@ became a collection that asset files can define, and records where it's heading 
 - **The lookup tables** (`tables: Map<TableID, RapidLookupTable>`) that data mappings use
   (`lookup(tables.road_types, source.road_type)`, see [`transform.md`](transform.md)), which formulas
   read as `tableRows` (see [`formula-system.md`](formula-system.md)). Rapid's own come from
-  asset files (a `tables` block beside `datasets`: Overture's categories are in `rapid_datasets`).
+  config files (a `tables` block beside `datasets`: Overture's categories are in `rapid_datasets`).
   The user makes theirs in the Transform step, and they're kept in the `DatabaseSystem` `tables`
   store; one with the ID of Rapid's own takes its place (`isUserTable`), and deleting it brings
   Rapid's back. A table belongs to no one dataset: any mapping can use it. `saveTableAsync` and
@@ -42,9 +42,10 @@ became a collection that asset files can define, and records where it's heading 
 - A few odds and ends: the task boundary (`setTaskExtentByGpxData`), and whether the user has had
   power-user mode on this session.
 
-Events: `datasetchange` (datasets added, removed, enabled, or the catalog changed), `loadchange`
+Events: `datasetchange` (datasets added, removed, enabled, or the catalog changed, with the IDs of the ones that
+were replaced or taken out of the catalog), `loadchange`
 (a dataset's data started or stopped failing to load, with its ID), `tablechange`
-(a lookup table saved or deleted, with its ID) and `taskchanged`.
+(a lookup table saved, deleted or replaced, with its ID) and `taskchanged`.
 
 ## Where datasets come from
 
@@ -53,12 +54,13 @@ The catalog is built in layers, each able to replace or delete what the earlier 
 | Layer | Defined by | Data loaded by | User can change | Saved in |
 |---|---|---|---|---|
 | 1. Services | `MapWithAIService`, `EsriService`, `OvertureService` (`getAvailableDatasets()`) | The service | Color, `clean` (but not line splitting), `conflated`, the conflation rules | `DatabaseSystem` `datasets` store (`changes`) |
-| 2. Asset files | `rapid_datasets` (public domain datasets), `datasets=`, or `RapidSystem.merge()` | The service if `serviceID` is set, otherwise Rapid, from `sourceUrl` | Color, `clean` (but not line splitting), `conflated`, the conflation rules | `DatabaseSystem` `datasets` store (`changes`) |
+| 2. Config files | `rapid_datasets` (public domain datasets), `config=`, or `ConfigSystem.merge()` | The service if `serviceID` is set, otherwise Rapid, from `sourceUrl` | Color, `clean` (but not line splitting), `conflated`, the conflation rules | `DatabaseSystem` `datasets` store (`changes`) |
 | 3. The user | `UiRapidAddDataset` (a dropped file, or the URL of a file or an ArcGIS server) | Rapid, from `sourceUrl` or `sourceFileID`, or `EsriService` for a server | Everything but where it comes from; can delete | `DatabaseSystem` `datasets` store |
 
-Asset files use the same format as imagery, styles and schema (`assetID`, `scopes[]`), with a
-`datasets` collection keyed by datasetID, and `null` to delete. The merge rules are the same too (see
-API.md, "Rapid Datasets"). Datasets aren't specific to a scope yet; use the `'*'` scope.
+`ConfigSystem` merges layers 1 and 2 (see [`config-system.md`](config-system.md)). `RapidSystem` gives it the services'
+datasets, and makes the catalog from the `datasets` it has in the `'*'` scope, with the user's on top, if no
+file uses the same datasetID. For the format, see API.md, "Rapid Datasets". Only the walkthrough's dataset, which is
+`hidden`, isn't in the config, so that no file can take it away.
 
 ### Two independent flags: `custom` and `serviceID`
 
@@ -69,16 +71,16 @@ API.md, "Rapid Datasets"). Datasets aren't specific to a scope yet; use the `'*'
   a slice at a time (see "Load makes the features a slice at a time" in `dataset-flow.md`), and
   `PixiLayerRapid` draws it from there.
 
-These are independent. Datasets from asset files are `custom: false`, with or without a `serviceID`.
+These are independent. Datasets from config files are `custom: false`, with or without a `serviceID`.
 A custom dataset can have a `serviceID` too: the user's own ArcGIS server (below). Another OSM-like API
 to conflate against could be next ("Custom datasets backed by a service" in the backlog).
 
 ### What the user can change (Dec 23 2026)
 
-`RapidDataset.managedBy` says what defines a dataset, if it isn't the user: its `assetID` if an asset file
+`RapidDataset.managedBy` says what defines a dataset, if it isn't the user: its `assetID` if a config file
 does, or else its `serviceID`, for the ones that a service lists (`getAvailableDatasets`). It's `null` for
 the user's own, whatever loads them. The settings screen names it ("managed by Esri", or "by Rapid" for
-Rapid's own asset file), and locks these for a managed dataset (Bryan's design):
+Rapid's own file), and locks these for a managed dataset (Bryan's design):
 
 | Step | Locked |
 |---|---|
@@ -146,13 +148,24 @@ datasets. The first one tried was the Census Bureau's TIGERweb.
   features are; files get one the same way. A server may have its own (`/info/thumbnail`), but
   TIGERweb's is a blank map with the names of states on it.
 
-`RapidSystem` hands each dataset on the menu to its service (`registerDataset`), so an asset file can
+`RapidSystem` hands each dataset on the menu to its service (`registerDataset`), so a config file can
 define a dataset on a server the same way.
 
 **Tried at Winona, Mississippi:** 351 TIGER roads load. With the roads rule at 10 m, about 190 of them
 are already mapped, about 120 look new, and the rest run out of view.
 
-`assetID` records which asset file defined a dataset, if any.
+`assetID` records which config file defined a dataset, if any.
+
+### Datasets that a config file enables (Jan 2 2027)
+
+A city's config file, or an app, can start Rapid with its dataset ready to use (`"enabled": true` in the definition,
+`RapidDataset.enabledByDefault`). It's added to the menu and checked, next to the datasets that the user saved.
+
+- **It isn't saved.** When the config file is gone, so is the dataset.
+- **Until the user changes it.** When they check, uncheck, add or remove it, its ID goes in the setting `rapid.chosenDatasetIDs`, and from then on the
+  saved lists say how it is. Those lists only have what's on, so without this Rapid couldn't tell "turned off" from "never seen".
+- **`dataset_ids=` counts over it,** as it does over the saved lists: the link says exactly which datasets to show.
+- **It works the same while Rapid runs,** when a file with it is loaded or merged.
 
 ### The datasets that Rapid ships (Dec 22 2026)
 
@@ -181,25 +194,23 @@ are already mapped, about 120 look new, and the rest run out of view.
 
 ## Lifecycle
 
-- **`initAsync`:** registers the `rapid_datasets` asset and reads the `datasets=` url parameter
-  *now*, then loads the requested dataset assets. Doing this at init means those datasets are already
-  in the catalog when the menu lists are set up at startup. (Otherwise `_datasetsChanged()` would
-  drop their IDs from `dataset_ids=` as unknown.) At the same time it reads the user's custom datasets
-  from the `DatabaseSystem` `datasets` store (`_readDatasetRecordsAsync()`). The records are kept in
-  memory, so the rest of startup stays synchronous.
-- **`startAsync`:** starts the services and gathers their datasets, then:
-  1. `_rebuildCatalog()`: services, then the merged asset inputs in order.
-  2. `_setupDatasetLists()`: the added and enabled lists, from `dataset_ids=` or from settings.
+- **`initAsync`:** waits for the config files (`config.loadedAsync()`), and reads the user's custom datasets and tables
+  from `DatabaseSystem` (`_readDatasetRecordsAsync()`, `_readTablesAsync()`). The records are kept in
+  memory, so the rest of startup stays synchronous. Then it makes the tables and the first catalog.
+- **`startAsync`:** starts the services, and merges their datasets into the config, below everything else. Then:
+  1. `_makeCatalog()`: the config's datasets, in order.
+  2. `_setupDatasetLists()`: the added and enabled lists, from `dataset_ids=`, or from settings and the datasets that the config enables.
   3. `_loadDatasetSettings()`: applies the saved colors, and creates the user's custom datasets.
-  4. `_datasetsChanged()`: tidies the lists, saves them, starts any loading that's needed, and emits
+  4. `_datasetsChanged()`: tidies the lists, starts any loading that's needed, and emits
      `datasetchange`.
-- **`hashchange`:** a changed `datasets=` reloads the assets (rebuild, settings, changed), then
-  `dataset_ids=` is applied.
+- **`configchange`:** makes the tables and the catalog again, if they're what changed, and applies the settings. A dataset
+  that's new in the catalog is shown if the url or the saved lists name it. None of this is saved as the user's choice.
+- **`hashchange`:** `dataset_ids=` is applied to what's in the catalog. If `config=` changed too, `configchange` does the rest later.
 
-`_rebuildCatalog()` doesn't read the user's custom datasets. It carries them over from the catalog
-it's replacing; `_loadDatasetSettings()` is what creates them the first time. A dataset that's still
-defined the same way (same datasetID and `assetID`) keeps its instance across rebuilds, so data it has
-already loaded isn't fetched again.
+`_makeCatalog()` doesn't read the user's custom datasets. It carries them over from the catalog
+it's replacing; `_loadDatasetSettings()` is what creates them the first time. A dataset keeps its instance, and the data it
+has loaded, until its item in the config changes. Then its data is forgotten (`RapidDataset.unload()`), because the one that takes its place
+has the same ID, and would show it.
 
 ## When data can't be loaded (Jan 1 2027)
 
@@ -226,11 +237,9 @@ is what the menu shows.
 
 ## URL parameters
 
-- `datasets=`: assetIDs to load datasets from, like `imagery=`. `default` means the default assets.
-  AssetIDs that can't be loaded are skipped with a warning. (Before October 2026, `datasets=` meant
-  what `dataset_ids=` means now, so old links land here and are skipped.)
-- `dataset_ids=`: datasetIDs to enable. If present, it takes the place of the saved lists, and
-  Rapid keeps it up to date as the user changes them.
+- `config=`: config files, which can have datasets (read by `ConfigSystem`).
+- `dataset_ids=`: datasetIDs to enable. If present, it takes the place of the saved lists (and what the config enables), until the user changes
+  which ones are enabled. Then Rapid takes it out of the url. An ID that isn't in the catalog is ignored, until a config file brings it.
 - `poweruser=true`: remembered for the session (`hadPoweruser()`). The poweruser features apply only
   while it's there (see "Poweruser features" under Decisions).
 
@@ -328,22 +337,22 @@ Things to decide when this is built:
 ## Decisions
 
 - **Datasets are a collection, not settings.** A dataset with its data mapping and conflation rules is
-  an item in the `datasets` collection of a document, and asset files already handle documents
+  an item in the `datasets` collection of a document, and config files already handle documents
   (layers, `null` deletes, embedding apps supplying their own). This replaced saving the full
   definition as dozens of flat settings keys, which all synced to the OSM account. See the vocabulary
   in [`settings-system.md`](settings-system.md) (documents hold settings, collections and state).
 - **`addedDatasetIDs` / `enabledDatasetIDs` are state.** They still live in `SettingsSystem` until
   settings v2 moves state out.
-- **An asset file can replace or delete a service's dataset.** That's what an embedding app needs to
+- **A config file can replace or delete a service's dataset.** That's what an embedding app needs to
   hide datasets that don't apply to its users, the same way it can delete imagery today.
 - **A dataset that Rapid loads itself loads its data only where the map shows it** (Dec 4 2026,
   Bryan: the Rapid menu had datasets in Lansdale, PA and in Albany, OR, and only the ones near the map
   are worked with). It loads once it's enabled, the map is zoomed in far enough to show its data (z12,
   `PixiLayerRapid`'s `MINZOOM`, unless it's small: see below), and the view reaches its `extent` (`RapidDataset.loadIfInView`, which
   the layer calls on every frame, the way it asks a service for tiles). Once loaded, its data stays.
-  This replaced loading every custom dataset at startup, and an asset file's datasets once added.
+  This replaced loading every custom dataset at startup, and a config file's datasets once added.
   - **Where a dataset is:** a load learns its extent, and a custom dataset saves it with its
-    definition (`toJSON` writes `extent`), so the next session knows before loading it. An asset file
+    definition (`toJSON` writes `extent`), so the next session knows before loading it. A config file
     can give one in the definition. A dataset whose extent isn't known yet loads wherever the map is,
     once. Esri's datasets have their ArcGIS item's extent, and MapWithAI's and Overture's cover the
     world; services load by tile anyway.
@@ -373,7 +382,7 @@ Things to decide when this is built:
   - `dataset`: the whole definition of a custom dataset the user added, from `RapidDataset.toJSON()`
     (the asset file shape plus `id`, in plain JSON types, including the data mapping and the
     conflation settings).
-  - `changes`: the user's changes to a dataset from a service or an asset file: its color,
+  - `changes`: the user's changes to a dataset from a service or a config file: its color,
     `conflated`, and `conflation` (the whole rules object). `_loadDatasetSettings()` applies them
     over the definition. A record whose dataset isn't in the catalog right now is kept.
   - A record can have both, when the user's own dataset shares a datasetID with an asset's dataset.
@@ -404,7 +413,7 @@ Things to decide when this is built:
 
 ## Next
 
-1. **Export and import a dataset definition** as a JSON file, in the asset file format, so a team can
+1. **Export and import a dataset definition** as a config file, so a team can
    share a dataset with its data mapping and conflation rules. (Settings v2, Step 4.)
 2. **Restore the selection after a restart.** With stable IDs, Rapid could come back up with the same
    external feature (or piece of a line) selected.

@@ -216,7 +216,7 @@ export class VectorTileService extends AbstractSystem {
 
 
   /**
-   * Adds a dataset whose data is a PMTiles archive, at its `sourceUrl`: an asset file's, with
+   * Adds a dataset whose data is a PMTiles archive, at its `sourceUrl`: a config file's, with
    * `serviceID: 'vectortile'`, or one of Overture's (see `OvertureService`). `RapidSystem` calls
    * this for each one on the menu. Its tiles are then loaded and its data read by its datasetID
    * (`loadTiles`, `getData`). One without a `sourceUrl` has no data: Overture's have none if the
@@ -229,6 +229,29 @@ export class VectorTileService extends AbstractSystem {
     this._datasets.set(dataset.id, dataset);
     if (!this._loads.has(dataset.id)) {
       this._loads.set(dataset.id, new DatasetLoads(this.context, dataset.id));
+    }
+  }
+
+
+  /**
+   * Forgets a dataset that `registerDataset` added, and the data loaded for it.
+   * @param datasetID - The dataset to forget
+   */
+  public removeDataset(datasetID: DatasetID): void {
+    const network = this.context.systems.network!;
+    const spatial = this.context.systems.spatial!;
+
+    if (!this._datasets.delete(datasetID)) return;
+
+    this._loads.get(datasetID)?.clear();
+    this._loads.delete(datasetID);
+
+    for (const [template, source] of this._sources) {
+      if (source.datasetID !== datasetID) continue;
+      network.clearMatching(id => id.startsWith(`vt-${source.id}-`));
+      spatial.clearMatching(spatialID => spatialID === source.id || spatialID.startsWith(`${source.id}.`));
+      spatial.registerResolver(source.id, null);
+      this._sources.delete(template);
     }
   }
 

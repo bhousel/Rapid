@@ -2,17 +2,13 @@ import { AbstractSystem } from './AbstractSystem.ts';
 import { utilDeepMerge } from '../util/deep_merge.ts';
 import { Style, styleDefaults } from '../lib/Style.ts';
 import { StyleSelector } from '../lib/StyleSelector.ts';
-import { Variable } from '../lib/Variable.ts';
-import { utilIterable } from '../util/iterable.ts';
-import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
 
+import type { ConfigSection } from './ConfigSystem.ts';
 import type { Context } from '../Context.ts';
 import type { OsmTags } from '../data/types.ts';
 import type { Preset } from '../lib/Preset.ts';
 import type { StyleProps, FillStyleProps, LineStyleProps, PointStyleProps, LabelStyleProps, ViewfieldStyleProps } from '../lib/Style.ts';
-import type { StyleSelectorProps } from '../lib/StyleSelector.ts';
-import type { VariableValue, VariableProps } from '../lib/Variable.ts';
-import type { OneOrMore } from '../util/iterable.ts';
+import type { Variable } from '../lib/Variable.ts';
 
 
 /** Style Groups supported by the style system */
@@ -21,37 +17,9 @@ export type StyleGroup =
   | 'viewfield' | 'lineMarker' | 'sidedMarker' | 'label';
 
 /**
- * Input format for data to merge into the `StyleSystem`.
- */
-export interface StyleInput {
-  /** An asset identifier, e.g. 'rapid_style' (required) */
-  assetID: AssetID;
-  /** A string version specifier, e.g. '1.0.0' */
-  assetVersion?: string;
-  /** Array of scoped style input data, each must contain a scope identifier */
-  scopes?: StyleInputScope[];
-}
-
-/**
- * Input format for a single scope of style data.
- */
-export interface StyleInputScope {
-  /** Scope identifier that this input data applies to (required - defaults to 'osm') */
-  scope: ScopeID;
-  /** Object mapping VariableID to Variable value (or null to delete) */
-  variables?: Record<VariableID, VariableValue | null>;
-  /** Object mapping StyleID to Style props (or null to delete) */
-  styles?: Record<StyleID, Partial<StyleProps> | null>;
-  /** Object mapping StyleSelectorID to StyleSelector props (or null to delete) */
-  selectors?: Record<StyleSelectorID, Partial<StyleSelectorProps> | null>;
-}
-
-/**
  * Internal per-scope storage for loaded style data.
  */
 export interface StyleScope {
-  /** Map of VariableIDs to instantiated Variables */
-  variables: Map<VariableID, Variable>;
   /** Map of StyleIDs to instantiated Styles */
   styles: Map<StyleID, Style>;
   /** Map of StyleSelectorIDs to instantiated StyleSelectors */
@@ -150,24 +118,18 @@ function cloneMatchedStyle(style: MatchedStyle): MatchedStyle {
  *   via `var()` syntax, and the selectors' formulas read it from `vars`.
  *
  * **Scoped Architecture:**
- * Data is organized into scopes (e.g. 'osm', '*'). Each scope has its own Styles,
- * Selectors, and Variables. When matching, the system falls back from the requested scope
- * to the '*' common scope. Data is loaded via `merge()`, which accepts scoped input and
- * processes Variables before Styles (since they may contain `var()` references).
+ * Data is organized into scopes (e.g. 'osm', '*'). Each scope has its own Styles and
+ * Selectors. When matching, the system falls back from the requested scope
+ * to the '*' common scope.
+ *
+ * All of it is made from the `styles` and `selectors` of the config files, which `ConfigSystem` loads and
+ * merges: Rapid's own (`data/rapid_style.json5`), then any others. To add to the styles, call `config.merge()`.
+ * (The variables in those files are `FormulaSystem`'s.)
  *
  * **Style Matching (`styleMatch`):**
  * All matching selectors are collected and sorted by weight.
  * Styles from matching selectors are deep-merged in order of increasing
  * weight, so higher weighted selectors override lower weighted selectors.
- *
- * **Default assets loaded at init time:**
- * - `rapid_style` — Style declarations, selectors, and variables (from `data/rapid_style.json5`)
- *
- * Custom style data can be merged in to supplement or override the defaults.
- *
- * Properties available:
- * - `defaultAssetIDs` - Default assetIDs that are loaded if no custom assets are requested
- * - `loadedAssetIDs`  - Map<AssetID, string> - assetIDs that have been loaded (maps to version string)
  *
  * Events available:
  * - `stylechange`  Fires on any change in style
@@ -191,22 +153,12 @@ export class StyleSystem extends AbstractSystem {
   /** List of supported pattern IDs (hardcoded, must match patterns loaded by PixiTextures) */
   public patternIDs: Set<string>;
 
-  /** Default style file assetIDs */
-  protected _defaultAssetIDs: Set<AssetID>;
-  /** Currently loaded style file assetIDs, maps to the version string that was loaded, if known */
-  protected _loadedAssetIDs: Map<AssetID, string>;
-  /** Requested style file assetIDs - optional, these can be different than the default files */
-  protected _requestedAssetIDs: Set<AssetID> | null;
   /** Styles already matched, by scope, geometry and tags (see `styleMatch`) */
   protected _matchCache: Map<string, MatchedStyle>;
   /** For each scope, the tags that can change what `styleMatch` returns (see `_getMatchKeys`) */
   protected _matchKeys: Map<ScopeID, MatchKeys>;
   /** The shared variables that the `var()`s were resolved with (see `FormulaSystem.variables`) */
   protected _variables: Map<VariableID, Variable> | null;
-  /** Bumped on every change, see `generation` */
-  protected _generation: number;
-  /** How many style loads are in progress (see `isLoading`) */
-  protected _loadingCount: number;
 
 
   /**
@@ -216,18 +168,13 @@ export class StyleSystem extends AbstractSystem {
     super(context);
     this.id = 'styles';
     this.requiredDependencies = new Set<SystemID>(['formulas']);
-    this.optionalDependencies = new Set<SystemID>(['assets', 'gfx', 'schema', 'urlhash']);
+    this.optionalDependencies = new Set<SystemID>(['config', 'gfx', 'schema']);
 
     this._scopes = new Map<ScopeID, StyleScope>();
 
-    this._defaultAssetIDs = new Set<AssetID>(['rapid_style']);
-    this._loadedAssetIDs = new Map<AssetID, string>();
-    this._requestedAssetIDs = null;
     this._matchCache = new Map<string, MatchedStyle>();
     this._matchKeys = new Map<ScopeID, MatchKeys>();
     this._variables = null;
-    this._generation = 0;
-    this._loadingCount = 0;
 
     this.styleGroups = new Set<StyleGroup>([
       'base', 'fill', 'casing', 'stroke', 'marker', 'icon',
@@ -245,8 +192,8 @@ export class StyleSystem extends AbstractSystem {
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     this.styleMatch = this.styleMatch.bind(this);
+    this._configChanged = this._configChanged.bind(this);
     this._formulasChanged = this._formulasChanged.bind(this);
-    this._hashChanged = this._hashChanged.bind(this);
     this._schemaChanged = this._schemaChanged.bind(this);
     this._styleChanged = this._styleChanged.bind(this);
 
@@ -283,34 +230,20 @@ export class StyleSystem extends AbstractSystem {
     if (this._initPromise) return this._initPromise;
 
     const context = this.context;
-    const assets = context.systems.assets;
+    const config = context.systems.config;   // optional
     const formulas = context.systems.formulas!;
-    const schema = context.systems.schema;
-    const urlhash = context.systems.urlhash;
+    const schema = context.systems.schema;   // optional
 
     return this._initPromise = super.initAsync()
-      .then(() => {
-        const prerequisites = [
-          assets?.initAsync(),
-          urlhash?.initAsync()
-        ];
-        return Promise.all(prerequisites.filter(Boolean));
-      })
+      .then(() => config?.loadedAsync())
       .then(() => {
         // Setup event handlers..
-        urlhash?.on('hashchange', this._hashChanged);
+        config?.on('configchange', this._configChanged);
         formulas.on('formulachange', this._formulasChanged);
         schema?.on('schemachange', this._schemaChanged);
 
-        // If AssetSystem is available, tell it about default style files and load them.
-        // Without AssetSystem, we'll just have empty styles.
-        if (assets) {
-          assets.registerAsset('rapid_style', { preferred: 'data/rapid_style.min.json5' });
-          return this.loadStyleAssetsAsync();
-        } else {
-          this.resetAll();
-          return Promise.resolve();
-        }
+        // Without ConfigSystem, we'll just have empty styles.
+        this._configChanged(new Set<ConfigSection>(['styles', 'selectors']));
       });
   }
 
@@ -333,264 +266,42 @@ export class StyleSystem extends AbstractSystem {
 
 
   /**
-   * Loads the style definitions from the assets system.
-   * @return Promise fulfilled when the style assets have been loaded
+   * The config changed (`configchange`): makes the styles and selectors again, if they're what changed.
+   * One that can't be used is skipped, with a warning.
+   * @param sections - The sections of the config that changed
    */
-  public loadStyleAssetsAsync(): Promise<void> {
+  protected _configChanged(sections: Set<ConfigSection>): void {
     const context = this.context;
-    const assets = context.systems.assets;
-    const gfx = context.systems.gfx;
+    const config = context.systems.config;   // optional
 
-    // Clear out whatever was loaded before.
-    // (While the assets load, the variables aren't settled, see `isLoading`.)
-    if (assets) {
-      this._loadingCount++;
-    }
-    this.resetAll();
+    if (!sections.has('styles') && !sections.has('selectors')) return;
 
-    // If AssetSystem is not available, we can't load style files.
-    // resetAll() has already set up empty maps.
-    if (!assets) {
-      return Promise.resolve();
-    }
+    const skip = (section: ConfigSection, key: string, err: unknown): void => {
+      console.warn(`StyleSystem: skipping ${section} "${key}":`, err);  // eslint-disable-line no-console
+    };
 
-    const unpause = gfx?.pause();  // block rendering
-
-    // Load the style files
-    const which = this._requestedAssetIDs ?? this._defaultAssetIDs;
-    const assetIDs = [...which];
-
-    // Type guard, see https://stackoverflow.com/a/73913774/7620
-    const isFulfilled = <T,>(p:PromiseSettledResult<T>): p is PromiseFulfilledResult<T> => p.status === 'fulfilled';
-    const isRejected = <T,>(p:PromiseSettledResult<T>): p is PromiseRejectedResult => p.status === 'rejected';
-
-    return Promise.allSettled(
-      assetIDs.map(assetID => assets.loadAssetAsync(assetID))
-    )
-    .then(results => {
-      // Process the loaded data
-      const fulfilledValues = results.filter(isFulfilled).map(p => p.value);
-      for (const value of fulfilledValues as StyleInput[]) {
-        if (value.assetID === 'rapid_style') {
-          value.assetVersion ||= context.version;
-        }
-        this.merge(value);
-      }
-
-      for (const result of results) {
-        if (isRejected(result)) {
-          console.error(result.reason);  // eslint-disable-line no-console
-        }
-      }
-    })
-    .finally(() => {
-      this._loadingCount--;
-      this._styleChanged();
-      unpause?.();  // resume rendering
-      gfx?.scene?.reset();  // throw it all away
-    });
-
-  }
-
-
-  /**
-   * This puts the StyleSystem internal data back to its initial state, i.e. no styles.
-   */
-  public resetAll(): void {
-    this._loadedAssetIDs.clear();
-    this._scopes.clear();
-
-    this._styleChanged();
-  }
-
-
-  /**
-   * A number that changes on every style change (every `stylechange` event).
-   * @return  The generation
-   * @readonly
-   */
-  public get generation(): number {
-    return this._generation;
-  }
-
-  /**
-   * Whether a load is in progress: the styles are emptied, and then their files are merged one by one.
-   * @return  `true` while the styles aren't all there
-   * @readonly
-   */
-  public get isLoading(): boolean {
-    return this._loadingCount > 0;
-  }
-
-  /**
-   * Returns the default assetIDs. These are the style assets that Rapid will load by default.
-   * @return  Default assetIDs
-   * @readonly
-   */
-  public get defaultAssetIDs(): Set<AssetID> {
-    return this._defaultAssetIDs;
-  }
-
-  /**
-   * Returns the loaded assetIDs, along with their version numbers if known.
-   * @return  Loaded assetIDs
-   * @readonly
-   */
-  public get loadedAssetIDs(): Map<AssetID, string> {
-    return this._loadedAssetIDs;
-  }
-
-  /**
-   * Allows user to request different style asset files than what Rapid uses by default.
-   *
-   * If set before init time, these assets will be loaded at init time when init calls `loadStyleAssetsAsync`.
-   * You can also change this after init time, but then you'll need to call `loadStyleAssetsAsync` again.
-   *
-   * The 'default' keyword is special - if found in the list, it will expand to all the default IDs.
-   *
-   * You can set `requestedAssetIDs` to an empty list ''.  In this case, subsequent calls to
-   *   `loadStyleAssetsAsync` will load nothing, you'll have only empty styles.
-   * You can also pass `null` - in this case the `requestedAssetIDs` list is not used,
-   *   and subsequent calls to `loadStyleAssetsAsync` will use the `defaultAssetIDs` Set.
-   * @param vals - A `string`, `Array<string>` or `Set<string>` of assetIDs to load (or `null` to disable)
-   */
-  public set requestedAssetIDs(vals: OneOrMore<AssetID> | null) {
-    if (vals === null || vals === undefined) {
-      this._requestedAssetIDs = null;
-      return;
-    }
-
-    this._requestedAssetIDs = new Set<AssetID>();
-    for (const assetID of utilIterable(vals)) {
-      if (!assetID) continue;
-      if (assetID === 'default') {
-        for (const defaultID of this._defaultAssetIDs) {
-          this._requestedAssetIDs.add(defaultID);
-        }
-      } else {
-        this._requestedAssetIDs.add(assetID);
-      }
-    }
-  }
-  /** Returns the currently requested style asset IDs, or null if using defaults.
-   * @return  The requested asset IDs, or `null` when using defaults
-   */
-  public get requestedAssetIDs(): Set<AssetID> | null {
-    return this._requestedAssetIDs;
-  }
-
-
-  /**
-   * Accepts an object containing new style data in scoped format:
-   * ```ts
-   * {
-   *   assetID: '',       // A string asset identifier, e.g. 'rapid_style'
-   *   assetVersion: '',  // A string version specifier, e.g. '1.0.0'  (defaults to 'unknown' if not present)
-   *   scopes: [{
-   *     scope: 'osm',       // A string identifier, which scope these declarations apply to.
-   *     styles: { … },      // Object<StyleID, Partial<StyleProps>>
-   *     selectors: { … }    // Object<SelectorID, Partial<StyleSelectorProps>>
-   *   }]
-   * }
-   * ```
-   *
-   * When merging:
-   *  - Items are processed in the order they appear.
-   *  - New items will replace existing items that have the same `id`.
-   *     `"motorway": { casing: { color: 0xff0000 }, … }`    <-- `motorway` style replaced
-   *  - If no new data supplied (null), this is treated as a delete.
-   *     `"motorway": null`                                   <-- `motorway` style deleted
-   *  - Wildcard characters '*' and '?' are allowed when deleting.
-   *     `"motor*": null`                                     <-- all `motor*` styles deleted
-   *
-   * @param input - style data to merge into the system
-   * @throws Will throw if given data does not contain an `assetID`, or if the `assetID` has already been merged
-   */
-  public merge(input: StyleInput): void {
-    const context = this.context;
-    const assetID = input.assetID;
-    const assetVersion = input.assetVersion ?? 'unknown';
-
-    if (!assetID) {
-      throw new Error('StyleSystem.merge(): data must include assetID');
-    }
-    if (this._loadedAssetIDs.has(assetID)) {
-      throw new Error(`StyleSystem.merge(): assetID '${assetID}' was already merged`);
-    }
-
-    this._loadedAssetIDs.set(assetID, assetVersion);
-
-    // Process each scope
-    const inputScopes = input.scopes ?? [];
-    for (const inputScope of inputScopes) {
-      const scopeID = inputScope.scope ?? 'osm';
-
-      // Get or create a data cache for this scopeID
+    for (const scopeID of new Set<ScopeID>([...this._scopes.keys(), ...(config?.scopeIDs ?? [])])) {
       const scope = this.getScope(scopeID);
+      scope.styles = new Map<StyleID, Style>();
+      scope.selectors = new Map<StyleSelectorID, StyleSelector>();
 
-      // Merge Variables (before Styles, since styles may reference variables)
-      if (inputScope.variables) {
-        for (const [variableID, value] of Object.entries(inputScope.variables)) {
-          if (value !== null && value !== undefined) {   // add or replace
-            const varProps: Partial<VariableProps> = { id: variableID, assetID, scopeID, value };
-            const variable = new Variable(context, varProps);
-            scope.variables.set(variableID, variable);
-
-          } else {   // remove
-            utilWildcardDelete(scope.variables, variableID);
-          }
+      for (const [key, { props, assetID, assetVersion }] of config?.items(scopeID, 'styles') ?? []) {
+        try {
+          scope.styles.set(key, new Style(context, { ...props, id: key, assetID, assetVersion, scopeID }));
+        } catch (err) {
+          skip('styles', key, err);
         }
       }
-
-      // Merge Styles
-      if (inputScope.styles) {
-        for (const [styleID, props] of Object.entries(inputScope.styles)) {
-          if (props) {   // add or replace
-            const setProps = { ...props, id: styleID, assetID, assetVersion, scopeID } as Partial<StyleProps>;
-            const style = new Style(context, setProps);
-            scope.styles.set(styleID, style);
-          } else {   // remove
-            utilWildcardDelete(scope.styles, styleID);
-          }
-        }
-      }
-
-      // Merge StyleSelectors
-      if (inputScope.selectors) {
-        for (const [selectorID, props] of Object.entries(inputScope.selectors)) {
-          if (props) {  // add or replace
-            const setProps = { ...props, id: selectorID, assetID, assetVersion, scopeID } as Partial<StyleSelectorProps>;
-            const selector = new StyleSelector(context, setProps);
-            scope.selectors.set(selectorID, selector);
-          } else {   // remove
-            utilWildcardDelete(scope.selectors, selectorID);
-          }
+      for (const [key, { props, assetID, assetVersion }] of config?.items(scopeID, 'selectors') ?? []) {
+        try {
+          scope.selectors.set(key, new StyleSelector(context, { ...props, id: key, assetID, assetVersion, scopeID }));
+        } catch (err) {
+          skip('selectors', key, err);
         }
       }
     }
 
     this._styleChanged();
-  }
-
-
-  /**
-   * Respond to any changes appearing in the url hash
-   * @param currParams - The current hash parameters
-   * @param prevParams - The previous hash parameters
-   */
-  protected _hashChanged(currParams: Map<string, string>, prevParams: Map<string, string>): void {
-    // style
-    // AssetIDs to request, e.g. `style=default,my_presets`
-    const newStyle = currParams.get('style');
-    const oldStyle = prevParams.get('style');
-    if (newStyle !== oldStyle) {
-      if (typeof newStyle === 'string') {
-        this.requestedAssetIDs = utilExtractValues(newStyle).filter(Boolean);
-      } else {
-        this.requestedAssetIDs = null;
-      }
-      this.loadStyleAssetsAsync();
-    }
   }
 
 
@@ -604,9 +315,8 @@ export class StyleSystem extends AbstractSystem {
     let scope = this._scopes.get(scopeID);
     if (!scope) {
       scope = {
-        variables:  new Map<VariableID, Variable>(),
-        styles:     new Map<StyleID, Style>(),
-        selectors:  new Map<StyleSelectorID, StyleSelector>()
+        styles:    new Map<StyleID, Style>(),
+        selectors: new Map<StyleSelectorID, StyleSelector>()
       };
       this._scopes.set(scopeID, scope);
     }
@@ -861,7 +571,7 @@ export class StyleSystem extends AbstractSystem {
 
   /**
    * Forget the styles already matched when the schema changes:
-   * a matched style takes its icon, lifecycle words and formulas from it.
+   * a matched style takes its icon from it.
    */
   protected _schemaChanged(): void {
     this._matchCache.clear();
@@ -870,8 +580,9 @@ export class StyleSystem extends AbstractSystem {
 
 
   /**
-   * The variables may have changed (`FormulaSystem`'s `formulachange`), and a `var()` or a selector's formula
-   * can read the schema's: resolve them again if so. (After a change to a style, they have been already.)
+   * A variable or a formula changed (`FormulaSystem`'s `formulachange`). A `var()` or a selector's formula can
+   * read the variables, so resolve them again. (If the styles changed too, they may have been already.)
+   * The overrides ask the formulas, so forget the styles already matched.
    */
   protected _formulasChanged(): void {
     const context = this.context;
@@ -879,6 +590,8 @@ export class StyleSystem extends AbstractSystem {
 
     if (formulas.variables !== this._variables) {
       this._styleChanged();
+    } else {
+      this._matchCache.clear();
     }
   }
 
@@ -959,18 +672,15 @@ export class StyleSystem extends AbstractSystem {
     const formulas = context.systems.formulas!;
     const gfx = context.systems.gfx;
 
-    this._generation++;
     this._matchCache.clear();
     this._matchKeys.clear();
 
-    // Resolve var() references in styles against scope variables,
-    // and then those that formulas read, which has the schema's too
+    // Resolve var() references in styles against the variables that formulas read
     this._variables = formulas.variables;
     for (const scope of this._scopes.values()) {
-      const variables = new Map<VariableID, Variable>([...this._variables, ...scope.variables]);
       for (const style of scope.styles.values()) {
         style.reset();
-        style.resolveVariables(variables);
+        style.resolveVariables(this._variables);
       }
       for (const selector of scope.selectors.values()) {
         selector.reset();

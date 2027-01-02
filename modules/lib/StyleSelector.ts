@@ -87,7 +87,7 @@ export class StyleSelector {
     if (!props.id) {
       throw new Error('StyleSelector: Missing id property');
     }
-    if (!props.styleIDs || props.styleIDs.length === 0) {
+    if (!Array.isArray(props.styleIDs) || props.styleIDs.length === 0) {
       throw new Error('StyleSelector: styleIDs is required and must not be empty');
     }
 

@@ -861,6 +861,12 @@ export class ConflationSystem extends AbstractSystem {
             if (ds.dictionary?.tablesUsed().has(tableID) || this._rulesUseTable(ds, tableID)) this.invalidate(ds.id);
           }
         });
+        // A dataset that was replaced may have other rules, and other data.
+        rapid.on('datasetchange', (replacedIDs: Set<DatasetID>) => {
+          for (const datasetID of replacedIDs) {
+            this.invalidate(datasetID);
+          }
+        });
       });
   }
 

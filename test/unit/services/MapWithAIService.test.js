@@ -201,6 +201,23 @@ describe('MapWithAIService', () => {
         assert.lengthOf(spyError.mock.calls, 0, 'console.error not called');
       });
 
+      it('loads a tile again after removeDataset, which forgets the data', async () => {
+        fetchMock.route(/ml_roads/, { body: sample.data10, status: 200, headers: { 'Content-Type': 'text/xml' } }, { delay: 1 });
+        const spatial = context.systems.spatial;
+        _mapwithai.loadTiles('msBuildings');
+        await Bun.sleep(5);  // after all fetches have settled
+        const before = spatial.getAllItems('msBuildings').length;
+        assert.isAbove(before, 0);
+
+        _mapwithai.removeDataset('msBuildings');
+        assert.isEmpty(spatial.getAllItems('msBuildings'));
+
+        _mapwithai.loadTiles('msBuildings');
+        await Bun.sleep(5);
+        assert.lengthOf(spatial.getAllItems('msBuildings'), before);
+        assert.lengthOf(fetchMock.callHistory.calls(), 2);
+      });
+
       it(`doesn't retry inflight tiles`, async () => {
         fetchMock.route(/ml_roads/, {
           body: sample.data10,

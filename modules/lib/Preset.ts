@@ -1,7 +1,7 @@
 import diacritics from 'diacritics';
 import { utilArrayUniq } from '../util/array.ts';
 import { utilGatherTokens } from '../util/string.ts';
-import { utilObjectClone, utilObjectOmit } from '../util/object.ts';
+import { utilObjectOmit } from '../util/object.ts';
 import { utilSafeString } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
@@ -155,7 +155,9 @@ export class Preset {
     this._resolved = { fields: null, moreFields: null };
 
     // Preserve properties and assign some defaults
-    this.props = utilObjectClone(props) as PresetProps;
+    // (The values inside them are shared with the config that they come from: copies for the
+    // name-suggestion-index's 41,730 presets take 20 MB. So nobody may change those in place.)
+    this.props = { ...props } as PresetProps;
     this.props.aliases ??= [];
     this.props.fields ??= [];
     this.props.geometry ??= [];

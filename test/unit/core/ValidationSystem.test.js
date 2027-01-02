@@ -8,6 +8,7 @@ describe('ValidationSystem', () => {
   // Setup context..
   const context = new Rapid.MockContext();
   context.systems = {
+    config:     new Rapid.ConfigSystem(context),
     editor:     new Rapid.EditSystem(context),
     l10n:       new Rapid.LocalizationSystem(context),
     scheduler:  new Rapid.SchedulerSystem(context),
@@ -18,13 +19,13 @@ describe('ValidationSystem', () => {
   };
 
   beforeAll(() => {
+    const config = context.systems.config;
     const scheduler = context.systems.scheduler;
     const schema = context.systems.schema;
-    schema.requestedAssetIDs = '';
     return Promise.resolve()
       .then(() => Promise.all([scheduler.initAsync(), schema.initAsync()]))
       .then(() => Promise.all([scheduler.startAsync(), schema.startAsync()]))
-      .then(() => schema.merge(rapidConfig));
+      .then(() => config.merge(rapidConfig));
   });
 
   // Test construction and startup of the system..

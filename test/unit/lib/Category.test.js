@@ -7,6 +7,7 @@ import * as sample from './Category.sample.js';
 describe('Category', () => {
   const context = new Rapid.MockContext();
   context.systems = {
+    config:  new Rapid.ConfigSystem(context),
     schema:  new Rapid.SchemaSystem(context)
   };
 
@@ -26,7 +27,7 @@ describe('Category', () => {
           }
         }]
       };
-      schema.merge(presetData);
+      context.systems.config.merge(presetData);
     });
   });
 

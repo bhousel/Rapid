@@ -306,7 +306,7 @@ Each step is its own commit, and leaves Rapid working with the tests passing.
 - `MapSystem._restoreSelection(selection, fromLink)` does this, as it does for undo and redo. From a
   link, it downloads OSM entities that aren't loaded yet (only IDs from the OSM API; a new
   entity like `w-1` can't be), turns on the OSM layer, and moves the map to them if they aren't in
-  view. Other data is selected when it loads, which needs its layer on (e.g. `datasets=`) and the
+  view. Other data is selected when it loads, which needs its layer on (e.g. `dataset_ids=`) and the
   data in view, so a link waits up to 30 seconds instead of 5 redraws.
 - What's found is selected right away, and what arrives later is added, unless the user has
   selected something else in the meantime.

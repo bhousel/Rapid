@@ -9,6 +9,7 @@ describe('validateCloseNodes', () => {
 
   const context = new Rapid.MockContext();
   context.systems = {
+    config:   new Rapid.ConfigSystem(context),
     editor:   new Rapid.EditSystem(context),
     l10n:     new Rapid.LocalizationSystem(context),
     formulas: new Rapid.FormulaSystem(context),
@@ -20,10 +21,8 @@ describe('validateCloseNodes', () => {
   let validator;
 
   beforeAll(async () => {
-    const schema = context.systems.schema;
-    schema.requestedAssetIDs = '';
     await context.initAsync()
-      .then(() => schema.merge(rapidConfig))
+      .then(() => context.systems.config.merge(rapidConfig))
       .then(() => context.startAsync());
 
     validator = Rapid.validateCloseNodes(context);

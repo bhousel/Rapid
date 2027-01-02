@@ -7,6 +7,7 @@ import rapidConfig from '../../../data/rapid_config.json5';
 describe('validateMissingTag', () => {
   const context = new Rapid.MockContext();
   context.systems = {
+    config:  new Rapid.ConfigSystem(context),
     l10n:    new Rapid.LocalizationSystem(context),
     formulas: new Rapid.FormulaSystem(context),
     schema:  new Rapid.SchemaSystem(context)
@@ -14,10 +15,8 @@ describe('validateMissingTag', () => {
 
   let validator;
   beforeAll(async () => {
-    const schema = context.systems.schema;
-    schema.requestedAssetIDs = '';
     await context.initAsync()
-      .then(() => schema.merge(rapidConfig))
+      .then(() => context.systems.config.merge(rapidConfig))
       .then(() => context.startAsync());
 
     validator = Rapid.validateMissingTag(context);

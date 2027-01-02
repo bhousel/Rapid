@@ -1502,6 +1502,25 @@ describe('VectorTileService', () => {
       assert.strictEqual(_service._datasets.size, 0);
     });
 
+    it('removeDataset forgets the dataset and its data, and nobody else\'s', async () => {
+      const spatial = context.systems.spatial;
+      _source = await _service._getSourceAsync(TEMPLATE.replace('example', 'other'), 'my-dataset');
+      const tile = getGrid().TL;
+      feed(tile, [ subRect(tile, 0.4, 0.4, 0.6, 0.6, { a: '1' }) ]);
+      const otherID = [..._service._sources.values()][0].id;
+      spatial.addData(otherID, [new Rapid.GeoJSONData(context, { id: 'x', spatialID: otherID, geojson: subRect(tile, 0.4, 0.4, 0.6, 0.6) })]);
+      assert.lengthOf(cached(tile.xyz[2]), 1);
+
+      _service.registerDataset(new Rapid.RapidDataset(context, { id: 'my-dataset', serviceID: 'vectortile', sourceUrl: URL }));
+      _service.removeDataset('nope');
+      assert.strictEqual(_service._sources.size, 2);
+      _service.removeDataset('my-dataset');
+      assert.hasAllKeys(_service._sources, [TEMPLATE]);
+      assert.isUndefined(_service.getLoads('my-dataset'));
+      assert.isEmpty(cached(tile.xyz[2]));
+      assert.lengthOf(spatial.getAllItems(otherID), 1);
+    });
+
     it('loads nothing for a dataset without a sourceUrl', () => {
       _service.registerDataset(new Rapid.RapidDataset(context, { id: 'no-url', serviceID: 'vectortile' }));
       _service._getSourceAsync = () => assert.fail('it has nothing to load');

@@ -3,7 +3,6 @@ import { geoArea, geoMercatorRaw } from 'd3-geo';
 import { geoSphericalDistance } from '../geo/geo.ts';
 import { utilAesDecrypt } from '../util/aes.ts';
 import { utilDateString } from '../util/date.ts';
-import { utilObjectClone } from '../util/object.ts';
 import { utilQsString, utilStringQs, utilSafeString } from '../util/string.ts';
 
 import type { Context } from '../Context.ts';
@@ -142,7 +141,8 @@ export class ImagerySource {
     }
 
     // Preserve properties and assign some defaults
-    this.props = utilObjectClone(props) as ImagerySourceProps;
+    // (The values inside, like `feature`, are shared with the config's item, so don't change those in place.)
+    this.props = { ...props } as ImagerySourceProps;
     this.props.alpha ||= 1;
     this.props.best ||= false;
     this.props.overlay ||= false;
@@ -683,7 +683,7 @@ export class ImagerySourceEsri extends ImagerySource {
           }
         }
         // if any tiles are missing at level 20 we restrict maxZoom to 19
-        this.props.zoomExtent![1] = (hasTiles ? 22 : 19);
+        this.props.zoomExtent = [this.props.zoomExtent[0], (hasTiles ? 22 : 19)];
       })
       .catch(e => console.error(e));  // eslint-disable-line
   }

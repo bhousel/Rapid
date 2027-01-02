@@ -106,7 +106,7 @@ export class RapidDataDictionary {
 
   /**
    * Reconstructs a `RapidDataDictionary` from its JSON form (see `toJSON`), or from a
-   * data dictionary in an asset file.
+   * data dictionary in a config file.
    * A row without a formula gives nothing, and is left out.
    * @param context - Global shared application context
    * @param json - The data dictionary, in plain JSON types

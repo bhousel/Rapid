@@ -42,7 +42,9 @@ async function validateJSON(): Promise<void> {
     ['./data/rapid_datasets.json5', main],
     ['./data/rapid_imagery.json5', main],
     ['./data/rapid_schema.json5', main],
-    ['./data/rapid_style.json5', main]
+    ['./data/rapid_style.json5', main],
+    ['./dist/examples/customization/custom_schema.json', main],
+    ['./dist/examples/customization/custom_style.json5', main]
   ];
 
   for (const [filepath, schema] of toValidate) {

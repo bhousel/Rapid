@@ -52,11 +52,11 @@ describe('operations commit with what they select next', () => {
 
   it('extract from an area: the new point', async () => {
     const schema = new Rapid.SchemaSystem(context);
-    schema.requestedAssetIDs = '';
     context.systems.schema = schema;
+    context.systems.config = new Rapid.ConfigSystem(context);
     context.systems.formulas = new Rapid.FormulaSystem(context);
     await schema.initAsync();
-    schema.merge(rapidConfig);
+    context.systems.config.merge(rapidConfig);
     schema.match = () => ({ geometries: new Set(['point', 'area']) });   // a preset that can be a point
 
     editor.merge([

@@ -54,6 +54,15 @@ export interface BundleAssetSource {
 }
 
 
+/** How to load an asset, when it's not the usual way (see `loadAssetAsync`) */
+export interface AssetLoadOptions {
+  /** How long each try can take, in milliseconds (default: NetworkSystem's) */
+  timeout?: number;
+  /** How long to wait before each new try, in milliseconds (default: `retryWaits`). Empty for only one try. */
+  retryWaits?: number[];
+}
+
+
 /**
  * `AssetSystem` keeps track of files and data that Rapid needs to load.
  *
@@ -308,9 +317,10 @@ export class AssetSystem extends AbstractSystem {
   /**
    * Returns a Promise to fetch the data identified by the assetID.
    * @param assetID - identifier for the data, should be found in the asset map.
+   * @param options - how to fetch it (not used for a bundle)
    * @return Promise resolved with the data
    */
-  public loadAssetAsync(assetID: AssetID): Promise<unknown> {
+  public loadAssetAsync(assetID: AssetID, options?: AssetLoadOptions): Promise<unknown> {
     if (this._loaded[assetID]) {
       return Promise.resolve(this._loaded[assetID]);
     }
@@ -327,7 +337,7 @@ export class AssetSystem extends AbstractSystem {
       return Promise.reject(err as Error);
     }
 
-    return this._fetchAsync(url, `asset-${assetID}`)
+    return this._fetchAsync(url, `asset-${assetID}`, options)
       .then(data => {
         if (!data) {
           throw new Error('No data');
@@ -418,14 +428,15 @@ export class AssetSystem extends AbstractSystem {
    * that was cancelled, or that the server refused (a 4xx, other than 408 and 429), isn't tried again.
    * @param url - The file's URL
    * @param requestID - The request's ID
+   * @param options - How long each try can take, and how long to wait before each new one
    * @return Promise resolved with the parsed file
    */
-  protected _fetchAsync(url: string, requestID: RequestID): Promise<unknown> {
+  protected _fetchAsync(url: string, requestID: RequestID, options: AssetLoadOptions = {}): Promise<unknown> {
     const network = this.context.systems.network!;
 
-    const waits = this.retryWaits;
+    const waits = options.retryWaits ?? this.retryWaits;
     const attempt = (n: number): Promise<unknown> => {
-      return network.fetch(url, { requestID: requestID })
+      return network.fetch(url, { requestID: requestID, timeout: options.timeout })
         .catch(err => {
           if (n >= waits.length || !isWorthRetrying(err)) throw err;
           return new Promise(resolve => { globalThis.setTimeout(resolve, waits[n]); })

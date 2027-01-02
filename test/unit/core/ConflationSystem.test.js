@@ -126,10 +126,9 @@ describe('ConflationSystem', () => {
   // thing a feature is (`sameKind()`).
   function withSchema(presets = {}) {
     const schema = context.systems.schema = new Rapid.SchemaSystem(context);
-    schema.requestedAssetIDs = '';
     return schema.initAsync()
-      .then(() => schema.merge(rapidConfig))   // the validators that join an accepted line go by these
-      .then(() => schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: KIND_LISTS, presets: presets }] }))
+      .then(() => context.systems.config.merge(rapidConfig))   // the validators that join an accepted line go by these
+      .then(() => context.systems.config.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: KIND_LISTS, presets: presets }] }))
       .then(() => conflation.invalidate());
   }
 
@@ -238,6 +237,7 @@ describe('ConflationSystem', () => {
     context = new Rapid.MockContext();
     context.systems = {
       editor:   null,
+      config: new Rapid.ConfigSystem(context),
       formulas: new Rapid.FormulaSystem(context),
       l10n:     new Rapid.LocalizationSystem(context),   // (a validator names features to put two issues in order)
       rapid:    new Rapid.MockSystem(context),
@@ -2503,8 +2503,9 @@ describe('ConflationSystem', () => {
         assert.deepEqual(joinsBetween({ waterway: 'stream' }, SIDEWALK, { waterway: 'stream' }), [undefined, undefined]);
       });
 
-      it('nothing joins without a schema to read the lists from', () => {
-        context.systems.schema = undefined;
+      it('nothing joins without a config to read the lists from', () => {
+        context.systems.config = undefined;
+        context.systems.formulas = new Rapid.FormulaSystem(context);
         conflation.invalidate();
         enable([lineRule()]);
         assert.deepEqual(joinsBetween(SIDEWALK, SIDEWALK, CROSSING), [undefined, undefined]);
@@ -3257,6 +3258,19 @@ describe('ConflationSystem', () => {
 
       saveTable(new Rapid.RapidLookupTable('kinds', [['footway', { ok: 'no' }]]));
       assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched', 'the rule says no now');
+    });
+
+    it('flushes the datasets that the config replaced', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+      const first = conflation.getResult(ds, a);
+
+      context.systems.rapid.emit('datasetchange', new Set(['other']));
+      assert.strictEqual(conflation.getResult(ds, a), first);
+
+      context.systems.rapid.emit('datasetchange', new Set(['test']));
+      assert.notStrictEqual(conflation.getResult(ds, a), first);
     });
 
     it('invalidate() empties the pieces cache, and the next result fills it again', () => {

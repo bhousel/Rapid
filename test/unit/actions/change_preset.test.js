@@ -7,6 +7,7 @@ import rapidConfig from '../../../data/rapid_config.json5';
 describe('actionChangePreset', () => {
   const context = new Rapid.MockContext();
   context.systems = {
+    config:   new Rapid.ConfigSystem(context),
     formulas: new Rapid.FormulaSystem(context),
     l10n:     new Rapid.LocalizationSystem(context),
     schema:   new Rapid.SchemaSystem(context)
@@ -28,8 +29,8 @@ describe('actionChangePreset', () => {
           }
         }]
       };
-      schema.merge(rapidConfig);
-      schema.merge(presetData);
+      context.systems.config.merge(rapidConfig);
+      context.systems.config.merge(presetData);
       const scope = schema.getScope('osm');
       oldPreset = scope.presets.get('old');
       newPreset = scope.presets.get('new');

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, it, mock } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it, mock, spyOn } from 'bun:test';
 import fetchMock from 'fetch-mock';
 import { assert } from 'chai';
 import { DOMParser } from '@xmldom/xmldom';
@@ -532,26 +532,50 @@ describe('RapidSystem', () => {
   });
 
 
-  // Dataset assets get their own RapidSystem instances, since merging rebuilds the catalog.
-  describe('dataset assets', () => {
+  // These get their own RapidSystem instances, since merging makes the catalog again.
+  describe('datasets from the config', () => {
     const storage = context.systems.storage;
 
-    // A minimal stand-in for AssetSystem, serving the given assets by assetID.
-    function makeMockAssets(served) {
-      return {
+    let config;
+
+    // A RapidSystem with its own ConfigSystem, which gets its files from here, by their assetID (no files by default)
+    function makeRapid(served = {}) {
+      context.systems.assets = {
         id: 'assets',
+        bundles: {},
+        sources: served,
         initAsync: () => Promise.resolve(),
         registerAsset: () => {},
+        registerBundleAsset: () => {},
         getFileURL: (path) => path,
         loadAssetAsync: (assetID) => served[assetID] ? Promise.resolve(served[assetID]) : Promise.reject(new Error(`unknown asset ${assetID}`))
       };
-    }
-
-    function makeRapid() {
+      config = context.systems.config = new Rapid.ConfigSystem(context);
+      config.defaultAssetIDs = new Set(served.rapid_datasets ? ['rapid_datasets'] : []);
       const rapid = new Rapid.RapidSystem(context);
       context.systems.rapid = rapid;
       return rapid;
     }
+
+    async function startRapid(served) {
+      const rapid = makeRapid(served);
+      await rapid.initAsync();
+      await rapid.startAsync();
+      return rapid;
+    }
+
+    // Starts with a service that provides the given datasets
+    async function startRapidWith(provided, before = () => {}) {
+      context.services.mapwithai = { startAsync: () => Promise.resolve(), getAvailableDatasets: () => provided };
+      const rapid = makeRapid();
+      await rapid.initAsync();
+      before();
+      await rapid.startAsync();
+      return rapid;
+    }
+
+    const input = (assetID, datasets, scope = '*') => ({ assetID, scopes: [{ scope, datasets }] });
+    const settle = () => new Promise(resolve => { setTimeout(resolve, 0); });
 
     const sidewalks = {
       assetID: 'my_datasets',
@@ -584,109 +608,153 @@ describe('RapidSystem', () => {
     afterEach(() => {
       console.warn = origWarn;
       delete context.systems.assets;
+      delete context.systems.config;
+      context.services = {};
       _currParams.clear();
     });
 
-    it('merges datasets from an asset into the catalog', () => {
-      const rapid = makeRapid();
-      return rapid.initAsync()
-        .then(() => rapid.startAsync())
-        .then(() => {
-          rapid.merge(sidewalks);
-          const ds = rapid.catalog.get('my-sidewalks');
-          assert.instanceOf(ds, Rapid.RapidDataset);
-          assert.strictEqual(ds.label, 'My Sidewalks');
-          assert.strictEqual(ds.assetID, 'my_datasets');
-          assert.isFalse(ds.custom);       // the user didn't add it, so they can't edit or delete it
-          assert.deepEqual([...ds.extent.min, ...ds.extent.max], [9, -1, 11, 1]);
-          assert.strictEqual(ds.dictionary.transforms[0].order, 0);
-          assert.isTrue(rapid.categories.has('footways'));
-          assert.strictEqual(rapid.loadedAssetIDs.get('my_datasets'), 'unknown');
-        });
+    it('makes datasets from the config\'s', async () => {
+      const rapid = await startRapid();
+      config.merge(sidewalks);
+      const ds = rapid.catalog.get('my-sidewalks');
+      assert.instanceOf(ds, Rapid.RapidDataset);
+      assert.strictEqual(ds.label, 'My Sidewalks');
+      assert.strictEqual(ds.assetID, 'my_datasets');
+      assert.strictEqual(ds.managedBy, 'my_datasets');
+      assert.isFalse(ds.custom);       // the user didn't add it, so they can't edit or delete it
+      assert.deepEqual([...ds.extent.min, ...ds.extent.max], [9, -1, 11, 1]);
+      assert.strictEqual(ds.dictionary.transforms[0].order, 0);
+      assert.isTrue(rapid.categories.has('footways'));
+
+      config.remove('my_datasets');
+      assert.isEmpty(rapid.catalog);
+      assert.isEmpty(rapid.categories);
     });
 
-    it('keeps a dataset with a serviceID as a service dataset', () => {
-      const rapid = makeRapid();
-      return rapid.initAsync()
-        .then(() => {
-          rapid.merge({ assetID: 'svc', scopes: [{ scope: '*', datasets: { 'my-roads': { serviceID: 'mapwithai', label: 'Roads' } } }] });
-          assert.isFalse(rapid.catalog.get('my-roads').custom);
-        });
+    it('keeps a dataset with a serviceID as a service dataset', async () => {
+      const rapid = await startRapid();
+      config.merge(input('svc', { 'my-roads': { serviceID: 'mapwithai', label: 'Roads' } }));
+      assert.isFalse(rapid.catalog.get('my-roads').custom);
     });
 
-    it('replaces and deletes service datasets, with wildcards', () => {
-      const rapid = makeRapid();
-      return rapid.initAsync()
-        .then(() => {
-          rapid._serviceDatasets = [
-            new Rapid.RapidDataset(context, sample.msBuildings),
-            new Rapid.RapidDataset(context, sample.overturePlaces)
-          ];
-          rapid.merge({ assetID: 'edits', scopes: [{ scope: '*', datasets: {
-            'msBuildings': { label: 'Renamed', serviceID: 'mapwithai' },
-            'overture-*': null
-          } }] });
-          assert.hasAllKeys(rapid.catalog, ['msBuildings']);
-          assert.strictEqual(rapid.catalog.get('msBuildings').label, 'Renamed');
-        });
+    it('replaces and removes the services\' datasets, and brings them back', async () => {
+      const buildings = new Rapid.RapidDataset(context, sample.msBuildings);
+      const places = new Rapid.RapidDataset(context, sample.overturePlaces);
+      const edits = input('edits', {
+        'msBuildings': { label: 'Renamed', serviceID: 'mapwithai' },
+        'overture-*': null
+      });
+      // (it doesn't matter that the config file is there before the services are)
+      const rapid = await startRapidWith([buildings, places], () => config.merge(edits));
+      assert.hasAllKeys(rapid.catalog, ['msBuildings']);
+      assert.strictEqual(rapid.catalog.get('msBuildings').label, 'Renamed');
+      assert.strictEqual(rapid.catalog.get('msBuildings').managedBy, 'edits');
+
+      config.remove('edits');
+      assert.strictEqual(rapid.catalog.get('msBuildings'), buildings);
+      assert.strictEqual(rapid.catalog.get('overture-places'), places);
+      assert.strictEqual(buildings.managedBy, buildings.serviceID);
     });
 
-    it('throws when the assetID is missing or already merged', () => {
-      const rapid = makeRapid();
-      assert.throws(() => rapid.merge({ scopes: [] }), /missing assetID/);
-      rapid.merge(sidewalks);
-      assert.throws(() => rapid.merge(sidewalks), /already merged/);
+    it('goes on top of the services\' datasets with Rapid\'s own files too', async () => {
+      const buildings = new Rapid.RapidDataset(context, sample.msBuildings);
+      context.services.mapwithai = { startAsync: () => Promise.resolve(), getAvailableDatasets: () => [buildings] };
+      const rapid = await startRapid({ rapid_datasets: input('rapid_datasets', { msBuildings: { label: 'Rapid\'s' } }) });
+      assert.strictEqual(rapid.catalog.get('msBuildings').label, 'Rapid\'s');
     });
 
-    it('keeps the same instance for a dataset when another asset is merged', () => {
+    it('never removes the walkthrough\'s dataset', async () => {
+      const intro = new Rapid.RapidDataset(context, { id: 'rapid_intro_graph', serviceID: 'mapwithai', hidden: true });
+      const buildings = new Rapid.RapidDataset(context, sample.msBuildings);
+      const rapid = await startRapidWith([intro, buildings]);
+      config.merge(input('edits', { '*': null }));
+      assert.deepEqual([...rapid.catalog.values()], [intro]);
+    });
+
+    it('has the services\' datasets without a ConfigSystem', async () => {
+      const buildings = new Rapid.RapidDataset(context, sample.msBuildings);
+      context.services.mapwithai = { startAsync: () => Promise.resolve(), getAvailableDatasets: () => [buildings] };
       const rapid = makeRapid();
-      rapid.merge(sidewalks);
+      delete context.systems.config;
+      await rapid.initAsync();
+      await rapid.startAsync();
+      assert.strictEqual(rapid.catalog.get('msBuildings'), buildings);
+    });
+
+    it('keeps the same instance for a dataset until its own item changes, and then forgets its data', async () => {
+      const spatial = context.systems.spatial;
+      const rapid = await startRapid();
+      config.merge(sidewalks);
+      rapid.enableDatasets('my-sidewalks');
       const before = rapid.catalog.get('my-sidewalks');
-      rapid.merge({ assetID: 'other', scopes: [{ scope: '*', datasets: { 'other-ds': { label: 'Other' } } }] });
+      await before.setupCustomDatasetAsync();
+      assert.strictEqual(before.loadState, 'loaded');
+      assert.isNotEmpty(spatial.getAllItems('my-sidewalks'));
+
+      const changes = [];
+      rapid.on('datasetchange', replacedIDs => changes.push([...replacedIDs]));
+      config.merge(input('other', { 'other-ds': { label: 'Other' } }));
       assert.strictEqual(rapid.catalog.get('my-sidewalks'), before);
+      assert.isNotEmpty(spatial.getAllItems('my-sidewalks'));
+
+      config.merge(input('other', { 'my-sidewalks': { label: 'Newer' } }));
+      assert.strictEqual(rapid.catalog.get('my-sidewalks').label, 'Newer');
+      assert.isEmpty(spatial.getAllItems('my-sidewalks'));
+      assert.hasAllKeys(rapid.enabledDatasetIDs, ['my-sidewalks']);
+
+      config.remove('other');
+      assert.strictEqual(rapid.catalog.get('my-sidewalks'), before);
+      assert.strictEqual(before.loadState, 'none');   // (so the map loads it again)
+      assert.deepEqual(changes, [[], ['my-sidewalks', 'other-ds'], ['my-sidewalks']]);
     });
 
-    it('keeps the custom datasets that the user added when the catalog is rebuilt', () => {
-      const rapid = makeRapid();
+    it('tells the service when a dataset of its is replaced', async () => {
+      const buildings = new Rapid.RapidDataset(context, sample.msBuildings);
+      const rapid = await startRapidWith([buildings]);
+      const removeDataset = context.services.mapwithai.removeDataset = mock();
+      rapid.enableDatasets('msBuildings');
+      assert.strictEqual(removeDataset.mock.calls.length, 0);
+      config.merge(input('edits', { msBuildings: { label: 'Mine', sourceUrl: 'https://example.com/data/trees.geojson' } }));
+      assert.deepEqual(removeDataset.mock.calls, [['msBuildings']]);
+    });
+
+    it('keeps the custom datasets that the user added when the config changes', async () => {
+      const rapid = await startRapid();
       const mine = new Rapid.RapidDataset(context, sample.customDataset);
       rapid.catalog.set(mine.id, mine);
-      rapid.merge(sidewalks);
+      config.merge(sidewalks);
       assert.strictEqual(rapid.catalog.get('my-custom'), mine);
     });
 
-    it('loads the default and requested assets, and skips unknown assetIDs with a warning', () => {
-      context.systems.assets = makeMockAssets({
-        rapid_datasets: { assetID: 'rapid_datasets', scopes: [{ scope: '*', datasets: {} }] },
-        my_datasets: sidewalks
-      });
-      _currParams.set('datasets', 'default,my_datasets,fbRoads');   // e.g. an old link
+    it('skips datasets that can\'t be used, with one warning for each', async () => {
+      const bad = {
+        text: 'hello', list: [], label: { label: 5 }, url: { sourceUrl: {} }, categories: { categories: 5 }, layers: { sourceLayers: 'x' }
+      };
+      const rapid = await startRapid();
+      config.merge(input('bad', { ...bad, good: { label: 'Good' } }));
+      assert.hasAllKeys(rapid.catalog, ['good']);
+      assert.strictEqual(spyWarn.mock.calls.length, Object.keys(bad).length);
+      assert.match(spyWarn.mock.calls[0][0], /skipping dataset 'text' of 'bad'/);
 
-      const rapid = makeRapid();
-      return rapid.initAsync()
-        .then(() => {
-          assert.hasAllKeys(rapid.loadedAssetIDs, ['rapid_datasets', 'my_datasets']);
-          assert.isTrue(rapid.catalog.has('my-sidewalks'));
-          assert.strictEqual(spyWarn.mock.calls.length, 1);
-          assert.match(spyWarn.mock.calls[0][0], /fbRoads/);
-        });
+      config.merge(input('other', { other: { label: 'Other' } }));
+      assert.strictEqual(spyWarn.mock.calls.length, Object.keys(bad).length);
     });
 
-    it('enables the datasets listed in `dataset_ids`, including ones from assets', () => {
-      context.systems.assets = makeMockAssets({ my_datasets: sidewalks });
-      _currParams.set('datasets', 'my_datasets');
-      _currParams.set('dataset_ids', 'my-sidewalks');
+    it('only uses the `*` scope, and warns about datasets in another', async () => {
+      const rapid = await startRapid();
+      config.merge(input('mine', { a: { label: 'A' } }, 'osm'));
+      config.merge(input('other', { b: { label: 'B' } }));
+      assert.hasAllKeys(rapid.catalog, ['b']);
+      assert.strictEqual(spyWarn.mock.calls.length, 1);
+      assert.match(spyWarn.mock.calls[0][0], /'a' of 'mine'.*'\*' scope/);
+    });
 
-      const rapid = makeRapid();
-      return rapid.initAsync()
-        .then(() => {
-          // Don't actually fetch the data
-          rapid.catalog.get('my-sidewalks').setupCustomDatasetAsync = mock(() => Promise.resolve());
-          return rapid.startAsync();
-        })
-        .then(() => {
-          assert.hasAllKeys(rapid.enabledDatasetIDs, ['my-sidewalks']);
-          assert.strictEqual(_currParams.get('dataset_ids'), 'my-sidewalks');
-        });
+    it('enables the datasets listed in `dataset_ids`, including ones from the link\'s config file', async () => {
+      _currParams.set('config', 'my_datasets');
+      _currParams.set('dataset_ids', 'my-sidewalks');
+      const rapid = await startRapid({ my_datasets: sidewalks });
+      assert.hasAllKeys(rapid.enabledDatasetIDs, ['my-sidewalks']);
+      assert.strictEqual(_currParams.get('dataset_ids'), 'my-sidewalks');
     });
 
     // The datasets are saved in settings, and a link's `dataset_ids` overrides that until they change.
@@ -704,31 +772,21 @@ describe('RapidSystem', () => {
         }]
       };
 
-      // Starts with the given url, without fetching the datasets' data
-      function startRapid(params = {}) {
-        context.systems.assets = makeMockAssets({ my_datasets: twoDatasets });
-        _currParams.set('datasets', 'my_datasets');
+      // Starts with the given url
+      function startWithUrl(params = {}) {
+        _currParams.set('config', 'my_datasets');
         for (const [k, v] of Object.entries(params)) _currParams.set(k, v);
-
-        const rapid = makeRapid();
-        return rapid.initAsync()
-          .then(() => {
-            for (const ds of rapid.catalog.values()) {
-              ds.setupCustomDatasetAsync = mock(() => Promise.resolve());
-            }
-            return rapid.startAsync();
-          })
-          .then(() => rapid);
+        return startRapid({ my_datasets: twoDatasets });
       }
-      const settle = () => new Promise(resolve => { setTimeout(resolve, 0); });
 
       beforeEach(() => {
         settings.unset('rapid.addedDatasetIDs');
         settings.unset('rapid.enabledDatasetIDs');
+        settings.unset('rapid.chosenDatasetIDs');
       });
 
       it('saves only the datasets the user changes, without writing them to the url', async () => {
-        const rapid = await startRapid();
+        const rapid = await startWithUrl();
         assert.isEmpty(rapid.addedDatasetIDs);   // the defaults aren't in this catalog
         assert.isUndefined(settings.get('rapid.addedDatasetIDs'));   // nothing saved at startup
 
@@ -741,7 +799,7 @@ describe('RapidSystem', () => {
       it('shows a link\'s datasets instead, without saving them, and drops `dataset_ids` once they change', async () => {
         settings.set('rapid.addedDatasetIDs', ['my-trees']);
         settings.set('rapid.enabledDatasetIDs', ['my-trees']);
-        const rapid = await startRapid({ dataset_ids: 'my-sidewalks' });
+        const rapid = await startWithUrl({ dataset_ids: 'my-sidewalks' });
         assert.hasAllKeys(rapid.enabledDatasetIDs, ['my-sidewalks']);
         assert.deepEqual(settings.get('rapid.enabledDatasetIDs'), ['my-trees']);
         assert.strictEqual(_currParams.get('dataset_ids'), 'my-sidewalks');
@@ -754,48 +812,159 @@ describe('RapidSystem', () => {
       });
 
       it('ignores datasets in `dataset_ids` that aren\'t in the catalog', async () => {
-        const rapid = await startRapid({ dataset_ids: 'my-sidewalks,nope' });
+        const rapid = await startWithUrl({ dataset_ids: 'my-sidewalks,nope' });
         rapid.addDatasets('my-trees');   // enabled datasets still match
         assert.strictEqual(_currParams.get('dataset_ids'), 'my-sidewalks,nope');
       });
 
       it('follows datasets the user puts in the url, and leaves them alone when it goes away', async () => {
-        const rapid = await startRapid();
+        const rapid = await startWithUrl();
         _currParams.set('dataset_ids', 'my-trees');
-        rapid._hashChanged(new Map(_currParams), new Map([['datasets', 'my_datasets']]));
+        rapid._hashChanged(new Map(_currParams), new Map());
         await settle();
         assert.hasAllKeys(rapid.enabledDatasetIDs, ['my-trees']);
         assert.isUndefined(settings.get('rapid.enabledDatasetIDs'));
 
         _currParams.delete('dataset_ids');
-        rapid._hashChanged(new Map(_currParams), new Map([['datasets', 'my_datasets'], ['dataset_ids', 'my-trees']]));
+        rapid._hashChanged(new Map(_currParams), new Map([['dataset_ids', 'my-trees']]));
         await settle();
         assert.hasAllKeys(rapid.enabledDatasetIDs, ['my-trees']);
       });
-    });
 
-    it('doesn\'t load an asset dataset\'s data when it\'s added: the map does, where it shows it', () => {
-      const rapid = makeRapid();
-      return rapid.initAsync()
-        .then(() => rapid.startAsync())
-        .then(() => {
-          rapid.merge(sidewalks);
-          const ds = rapid.catalog.get('my-sidewalks');
-          ds.setupCustomDatasetAsync = mock(() => Promise.resolve());
+      it('shows a dataset that the url names once the config has it, without saving it', async () => {
+        settings.set('rapid.addedDatasetIDs', ['my-trees']);
+        settings.set('rapid.enabledDatasetIDs', ['my-trees']);
+        const rapid = await startRapid();
+        config.merge(twoDatasets);
+        assert.hasAllKeys(rapid.enabledDatasetIDs, ['my-trees']);   // saved, and now it's there
+        config.remove('my_datasets');
+        assert.isEmpty(rapid.enabledDatasetIDs);
 
-          rapid.addDatasets('my-sidewalks');
-          rapid.enableDatasets('my-sidewalks');
-          assert.strictEqual(ds.setupCustomDatasetAsync.mock.calls.length, 0);   // (see `RapidDataset.loadIfInView`)
+        // The link names one whose file is still loading
+        _currParams.set('dataset_ids', 'my-sidewalks');
+        rapid._hashChanged(new Map(_currParams), new Map());
+        await settle();
+        assert.isEmpty(rapid.enabledDatasetIDs);
+
+        config.merge(twoDatasets);
+        assert.hasAllKeys(rapid.addedDatasetIDs, ['my-sidewalks']);
+        assert.hasAllKeys(rapid.enabledDatasetIDs, ['my-sidewalks']);
+        assert.strictEqual(_currParams.get('dataset_ids'), 'my-sidewalks');
+        assert.deepEqual(settings.get('rapid.addedDatasetIDs'), ['my-trees']);
+        assert.deepEqual(settings.get('rapid.enabledDatasetIDs'), ['my-trees']);
+      });
+
+      it('leaves the datasets the user turned off alone when the config changes', async () => {
+        settings.set('rapid.addedDatasetIDs', ['my-trees']);
+        settings.set('rapid.enabledDatasetIDs', ['my-trees']);
+        const rapid = await startWithUrl({ dataset_ids: 'my-sidewalks' });
+        rapid.disableDatasets('my-sidewalks');
+        config.merge(input('other', { 'my-sidewalks': { label: 'Newer' }, 'my-trees': { label: 'Newer' } }));
+        assert.isEmpty(rapid.enabledDatasetIDs);
+      });
+
+      describe('a dataset that the config enables', () => {
+        const city = input('city', { paths: { label: 'Paths', enabled: true }, trees: { label: 'Trees' } });
+        const saved = () => ['added', 'enabled', 'chosen'].map(which => settings.get(`rapid.${which}DatasetIDs`));
+
+        // Starts with the config file in the link, as a new session does
+        function startCity(params = {}) {
+          _currParams.clear();
+          _currParams.set('config', 'city');
+          for (const [k, v] of Object.entries(params)) _currParams.set(k, v);
+          return startRapid({ city });
+        }
+
+        it('is on the menu and checked at startup, without being saved', async () => {
+          settings.set('rapid.addedDatasetIDs', ['trees']);
+          const rapid = await startCity();
+          assert.deepEqual([...rapid.addedDatasetIDs], ['trees', 'paths']);
+          assert.deepEqual([...rapid.enabledDatasetIDs], ['paths']);
+          assert.deepEqual(saved(), [['trees'], undefined, undefined]);
+
+          // Changing another dataset doesn't save this one
+          rapid.enableDatasets('trees');
+          assert.deepEqual(saved(), [['trees'], ['trees'], undefined]);
         });
+
+        it('is checked when an app merges it, before startup or after', async () => {
+          const before = makeRapid();
+          await before.initAsync();
+          config.merge(city);
+          await before.startAsync();
+          assert.deepEqual([...before.enabledDatasetIDs], ['paths']);
+
+          const after = await startRapid();
+          config.merge(input('other', { paths: { label: 'Paths' } }));
+          assert.isEmpty(after.enabledDatasetIDs);
+          config.merge(input('other', { paths: { label: 'Paths', enabled: true } }));   // (the dataset was there already)
+          assert.deepEqual([...after.enabledDatasetIDs], ['paths']);
+          assert.deepEqual(saved(), [undefined, undefined, undefined]);
+        });
+
+        it('stays off once the user unchecks it, and on the menu', async () => {
+          settings.set('rapid.addedDatasetIDs', []);
+          (await startCity()).disableDatasets('paths');
+          assert.deepEqual(saved(), [['paths'], [], ['paths']]);
+
+          const rapid = await startCity();
+          assert.deepEqual([...rapid.addedDatasetIDs], ['paths']);
+          assert.isEmpty(rapid.enabledDatasetIDs);
+
+          rapid.enableDatasets('paths');
+          assert.deepEqual([...(await startCity()).enabledDatasetIDs], ['paths']);
+        });
+
+        it('stays off the menu once the user removes it', async () => {
+          settings.set('rapid.addedDatasetIDs', ['trees']);
+          (await startCity()).removeDatasets('paths');
+          assert.deepEqual(saved(), [['trees'], [], ['paths']]);
+          const rapid = await startCity();
+          assert.deepEqual([...rapid.addedDatasetIDs], ['trees']);
+
+          config.merge(input('other', { paths: { label: 'Newer', enabled: true } }));
+          assert.deepEqual([...rapid.addedDatasetIDs], ['trees']);
+        });
+
+        it('gives way to the link\'s `dataset_ids`', async () => {
+          const rapid = await startCity({ dataset_ids: 'trees' });
+          assert.deepEqual([...rapid.addedDatasetIDs], ['trees']);
+          assert.deepEqual([...rapid.enabledDatasetIDs], ['trees']);
+        });
+      });
+
+      it('shows only the walkthrough\'s dataset while that runs', async () => {
+        settings.set('rapid.enabledDatasetIDs', ['my-trees']);
+        const rapid = await startRapid();
+        context.inIntro = true;
+        try {
+          config.merge(twoDatasets);
+          assert.isTrue(rapid.catalog.has('my-trees'));
+          assert.isEmpty(rapid.enabledDatasetIDs);
+        } finally {
+          context.inIntro = false;
+        }
+      });
     });
 
-    it('keeps the saved definition of a user dataset whose datasetID an asset also uses', async () => {
-      const rapid = makeRapid();
+    it('doesn\'t load a config dataset\'s data when it\'s added: the map does, where it shows it', async () => {
+      const rapid = await startRapid();
+      config.merge(sidewalks);
+      const ds = rapid.catalog.get('my-sidewalks');
+      ds.setupCustomDatasetAsync = mock(() => Promise.resolve());
+
+      rapid.addDatasets('my-sidewalks');
+      rapid.enableDatasets('my-sidewalks');
+      assert.strictEqual(ds.setupCustomDatasetAsync.mock.calls.length, 0);   // (see `RapidDataset.loadIfInView`)
+    });
+
+    it('keeps the saved definition of a user dataset whose datasetID the config also uses', async () => {
+      const rapid = await startRapid();
       const mine = new Rapid.RapidDataset(context, { id: 'my-sidewalks', custom: true, label: 'Mine' });
       rapid.catalog.set(mine.id, mine);
       await rapid.saveDatasetSettings(mine);   // no DatabaseSystem here, so it's kept for the session
 
-      rapid.merge(sidewalks);       // the asset's `my-sidewalks` wins while it's loaded..
+      config.merge(sidewalks);       // the asset's `my-sidewalks` wins while it's loaded..
       rapid._loadDatasetSettings();
       assert.strictEqual(rapid.catalog.get('my-sidewalks').assetID, 'my_datasets');
       assert.isDefined(rapid._datasetRecords.get('my-sidewalks').dataset);   // ..but the user's definition is kept
@@ -809,9 +978,9 @@ describe('RapidSystem', () => {
       assert.strictEqual(record.changes.color, '#123456');
     });
 
-    it('saves the changes to an asset dataset, not its definition', async () => {
-      const rapid = makeRapid();
-      rapid.merge(sidewalks);
+    it('saves the changes to a config dataset, not its definition', async () => {
+      const rapid = await startRapid();
+      config.merge(sidewalks);
       const ds = rapid.catalog.get('my-sidewalks');
       ds.color = '#123456';
       ds.conflated = true;
@@ -823,9 +992,9 @@ describe('RapidSystem', () => {
       assert.deepEqual(record.changes.conflation, ds.conflation);
     });
 
-    it('applies the user\'s changes to how an asset dataset is cleaned, but not to how its lines are split', async () => {
-      const rapid = makeRapid();
-      rapid.merge(sidewalks);
+    it('applies the user\'s changes to how a config dataset is cleaned, but not to how its lines are split', async () => {
+      const rapid = await startRapid();
+      config.merge(sidewalks);
       const ds = rapid.catalog.get('my-sidewalks');
       ds.clean = Rapid.cleanSettings({ minLineMeters: 5, leaveOut: ['source.a == "b"'], cutByStretch: true });
       await rapid.saveDatasetSettings(ds);
@@ -920,7 +1089,7 @@ describe('RapidSystem', () => {
       const next = makeRapid();
       await next.initAsync();
       next._serviceDatasets = [new Rapid.RapidDataset(context, sample.msBuildings)];
-      next._rebuildCatalog();
+      next._makeCatalog();
       next._loadDatasetSettings();
 
       const ds = next.catalog.get('msBuildings');
@@ -988,9 +1157,10 @@ describe('RapidSystem', () => {
 
   // The lookup tables that data mappings use are kept in the DatabaseSystem `tables` store.
   describe('lookup tables', () => {
-    let database;
+    let config, database;
 
     beforeEach(async () => {
+      config = context.systems.config = new Rapid.ConfigSystem(context);   // (no files: there's no AssetSystem)
       database = new Rapid.DatabaseSystem(context);
       context.systems.database = database;
       await database.initAsync();
@@ -998,6 +1168,7 @@ describe('RapidSystem', () => {
     });
 
     afterEach(() => {
+      delete context.systems.config;
       delete context.systems.database;
     });
 
@@ -1021,15 +1192,15 @@ describe('RapidSystem', () => {
       assert.deepEqual(next.tables.get('road_types').rows.get('3'), { highway: 'footway', footway: 'sidewalk' });
     });
 
-    it('has Rapid\'s own tables from asset files, which a user\'s table of the same ID takes the place of', async () => {
+    it('has the config\'s tables, which a user\'s table of the same ID takes the place of', async () => {
       const rapid = new Rapid.RapidSystem(context);
       await rapid.initAsync();
-      rapid.merge({ assetID: 'test_tables', scopes: [{ scope: '*', tables: {
+      config.merge({ assetID: 'test_tables', scopes: [{ scope: '*', tables: {
         'road_types': { rows: { 3: { highway: 'footway' } } },
         'other': { rows: {} }
       } }] });
-      rapid.merge({ assetID: 'test_tables2', scopes: [{ scope: '*', tables: { 'other': null } }] });
-      assert.deepEqual([...rapid.tables.keys()], ['road_types'], 'a later asset can delete one');
+      config.merge({ assetID: 'test_tables2', scopes: [{ scope: '*', tables: { 'other': null } }] });
+      assert.deepEqual([...rapid.tables.keys()], ['road_types'], 'a later file can delete one');
       assert.deepEqual(rapid.tables.get('road_types').rows.get('3'), { highway: 'footway' });
       assert.isFalse(rapid.isUserTable('road_types'));
 
@@ -1039,6 +1210,36 @@ describe('RapidSystem', () => {
 
       await rapid.deleteTableAsync('road_types');
       assert.deepEqual(rapid.tables.get('road_types').rows.get('3'), { highway: 'footway' }, 'Rapid\'s own again');
+    });
+
+    it('tells who listens which of the config\'s tables changed', async () => {
+      const tables = (assetID, tables) => ({ assetID, scopes: [{ scope: '*', tables }] });
+      const rapid = new Rapid.RapidSystem(context);
+      await rapid.initAsync();
+      await rapid.startAsync();
+      await rapid.saveTableAsync(new Rapid.RapidLookupTable('mine', [['3', { highway: 'path' }]]));
+      const changed = [];
+      rapid.on('tablechange', tableID => changed.push(tableID));
+
+      config.merge(tables('first', { a: { rows: {} }, b: { rows: {} }, mine: { rows: {} } }));
+      assert.deepEqual(changed.splice(0), ['a', 'b'], 'the user\'s own counts over the config\'s');
+      config.merge(tables('second', { b: { rows: {} } }));
+      assert.deepEqual(changed.splice(0), ['b']);
+      config.remove('first');
+      assert.deepEqual(changed.splice(0), ['a']);
+    });
+
+    it('skips a table that can\'t be used', async () => {
+      const spyWarn = spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const rapid = new Rapid.RapidSystem(context);
+        await rapid.initAsync();
+        config.merge({ assetID: 'bad', scopes: [{ scope: '*', tables: { text: 'x', none: {}, good: { rows: {} } } }] });
+        assert.deepEqual([...rapid.tables.keys()], ['good']);
+        assert.strictEqual(spyWarn.mock.calls.length, 2);
+      } finally {
+        spyWarn.mockRestore();
+      }
     });
 
     it('deletes a table', async () => {
@@ -1060,7 +1261,7 @@ describe('RapidSystem', () => {
     it('renames a table of the user\'s, in the rules of the user\'s datasets too', async () => {
       const rapid = new Rapid.RapidSystem(context);
       await rapid.initAsync();
-      rapid.merge({ assetID: 'test_tables', scopes: [{ scope: '*', tables: { 'rapids_own': { rows: { 3: { highway: 'footway' } } } } }] });
+      config.merge({ assetID: 'test_tables', scopes: [{ scope: '*', tables: { 'rapids_own': { rows: { 3: { highway: 'footway' } } } } }] });
       await rapid.saveTableAsync(new Rapid.RapidLookupTable('road_types', [['3', { highway: 'path' }]]));
 
       const dictionaryOf = rows => {

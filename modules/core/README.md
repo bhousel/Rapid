@@ -22,11 +22,12 @@ Three major systems — `SchemaSystem`, `StyleSystem`, and `ImagerySystem` — s
 - The `'*'` common scope holds fallback items that are always available.
 - Each scope has its own Maps of domain objects (e.g. `Preset`, `Style`, `ImagerySource`).
 - The `getScope(scopeID)` method auto-creates a scope if it doesn't exist.
-- Data is loaded via `merge()`, which accepts scoped input in a common format.
+- All the config files have the same scoped format. `ConfigSystem` loads and merges them, and `SchemaSystem`, `StyleSystem`, `ImagerySystem` and
+  `RapidSystem` make their objects from its items when it says that they changed (`configchange`). To add to them, call `config.merge()`.
 
 ### Variables and `var()` References
 
-**Variables** (`Variable` class) are named values stored per scope: often lists, but any JSON. They decouple
+**Variables** (`Variable` class) are named values: often lists, but any JSON. They decouple
 shared domain strings from the rules that reference them:
 
 ```json5
@@ -43,11 +44,10 @@ Formulas read them from `vars` (see below), and `Style` properties using `var()`
 stroke: { color: "var(road_color)" }
 ```
 
-When data is merged, variables are processed first (since styles may reference them).
-After merging, `_styleChanged()` resolves `var()` references in all styles.
-`var()` can also read the schema's variables; the style's own counts over one with the same name.
+`FormulaSystem` has the variables of all the config files. `StyleSystem._styleChanged()` resolves the `var()` references in all styles,
+when the styles or the variables change.
 
-### Formulas (SchemaSystem and FormulaSystem)
+### Formulas (FormulaSystem)
 
 **Formulas** are yes or no questions about a feature's `tags` and `geometry`, in CEL, used for tag classification and by
 the map filters (the ones named `filter_*`). They read the variables, as `vars`:
@@ -61,7 +61,7 @@ formulas: {
 }
 ```
 
-`SchemaSystem` keeps the text, and `FormulaSystem` parses it and says what a formula can read.
+`ConfigSystem` keeps the text, and `FormulaSystem` parses it and says what a formula can read.
 Consumers ask one by its name: `formulas.get('surface_paved')?.matches(tags)`.
 See [`design/formula-system.md`](../../design/formula-system.md) and [`design/filter-system.md`](../../design/filter-system.md).
 
@@ -87,6 +87,7 @@ All matching selectors are collected, sorted by `weight`, and their referenced s
 |------|-------------|
 | `AbstractSystem.ts` | Base class for all systems with lifecycle management |
 | `AssetSystem.ts` | Manages loading and caching of assets (images, data files), trying a lost request again |
+| `ConfigSystem.ts` | Loads the config files and merges them, in order, into one tree of items, which the schema, styles, formulas, imagery and datasets are made from (see [`design/config-system.md`](../../design/config-system.md)) |
 | `ConflationSystem.ts` | Matches Rapid dataset features against OSM and triages them (already mapped or new) |
 | `DatabaseSystem.ts` | Durable storage wrapping IndexedDB (stores for sessions, files, datasets, lookup tables and filters), with an in-memory fallback |
 | `DragAndDropSystem.ts` | Owns file drag-and-drop and routes dropped files to registered consumers |
@@ -105,11 +106,11 @@ All matching selectors are collected, sorted by `weight`, and their referenced s
 | `PhotoSystem.ts` | Manages street-level photo integration |
 | `RapidSystem.ts` | Manages Rapid AI features and datasets |
 | `SchedulerSystem.ts` | Game-loop, task queues, timers, and backpressure for deferred work |
-| `SchemaSystem.ts` | Loads and provides access to presets, fields, variables, and the text of the formulas |
+| `SchemaSystem.ts` | Presets, fields and categories, and which one a feature matches |
 | `SettingsSystem.ts` | Durable user preferences, stored as a tree of string settings |
 | `SpatialSystem.ts` | Data-agnostic spatial caches (RBush) for fast geographic queries |
 | `StorageSystem.ts` | Small synchronous storage (localStorage wrapper) |
-| `StyleSystem.ts` | Manages feature styling, selectors, and variables |
+| `StyleSystem.ts` | Manages feature styling: styles and selectors |
 | `UiSystem.ts` | Manages the user interface components |
 | `UploaderSystem.ts` | Handles uploading changes to OSM, and checking and resolving conflicts (see [`design/uploader-system.md`](../../design/uploader-system.md)) |
 | `UrlHashSystem.ts` | Manages URL hash state (bookmarkable URLs) |

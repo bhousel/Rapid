@@ -136,6 +136,7 @@ describe('actionRapidAcceptFeature, joining what it adds', () => {
 
   const context = new Rapid.MockContext();
   context.systems = {
+    config:     new Rapid.ConfigSystem(context),
     conflation: new MockConflation(context),
     editor:   new Rapid.EditSystem(context),
     formulas:   new Rapid.FormulaSystem(context),
@@ -154,10 +155,8 @@ describe('actionRapidAcceptFeature, joining what it adds', () => {
   const residential = { highway: 'residential' };
 
   beforeAll(async () => {
-    const schema = context.systems.schema;
-    schema.requestedAssetIDs = '';
     await context.initAsync()
-      .then(() => schema.merge(rapidConfig))
+      .then(() => context.systems.config.merge(rapidConfig))
       .then(() => context.startAsync());
 
     const mockDataset = new Rapid.RapidDataset(context, { id: 'mock', serviceID: 'mock' });

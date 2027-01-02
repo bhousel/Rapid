@@ -4,70 +4,32 @@ import {
   ImagerySource, ImagerySourceBing, ImagerySourceCustom,
   ImagerySourceEsri, ImagerySourceEsriWayback, ImagerySourceNone
 } from '../lib/ImagerySource.ts';
-import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
-import { utilIterable } from '../util/iterable.ts';
+import { utilExtractValues } from '../util/string.ts';
 import whichPolygon from 'which-polygon';
 
+import type { ConfigItem, ConfigSection } from './ConfigSystem.ts';
 import type { Context } from '../Context.ts';
 import type { ImagerySourceProps } from '../lib/ImagerySource.ts';
-import type { OneOrMore } from '../util/iterable.ts';
 import type { PixiLayerBackgroundTiles } from '../pixi/PixiLayerBackgroundTiles.ts';
 import type { Vec2 } from '../geo/types.ts';
 
 
-/**
- * Input format for data to merge into the ImagerySystem.
- */
-export interface ImageryInput {
-  /** An asset identifier, e.g. 'editor_layer_index' (required) */
-  assetID: AssetID;
-  /** A string version specifier, e.g. '2026-01-01' */
-  assetVersion?: string;
-  /** Array of scoped imagery input data, each must contain a scope identifier */
-  scopes?: ImageryInputScope[];
-}
-
-/**
- * Input format for a single scope of imagery data.
- */
-export interface ImageryInputScope {
-  /** Scope identifier that this input data applies to (required - defaults to 'osm') */
-  scope: ScopeID;
-  /** Object mapping ImagerySourceID to ImagerySource props (or null to delete) */
-  imagery?: Record<ImagerySourceID, Partial<ImagerySourceProps> | null>;
-}
-
-/**
- * Internal per-scope storage for loaded imagery data.
- */
-export interface ImageryScope {
-  /** Map of ImagerySourceIDs to instantiated ImagerySources */
-  sources: Map<ImagerySourceID, ImagerySource>;
-}
+/** The locator overlay's key. It's on by default, and it isn't one of the overlays the user picks. */
+const LOCATOR_KEY = 'mapbox_locator_overlay';
 
 
 /**
  * `ImagerySystem` maintains the state of the tiled background and overlay imagery.
- * At init time, Rapid will load the imagery index and any custom imagery assets.
  *
- * **Scoped Architecture:**
- * Data is organized into scopes (e.g. 'osm', '*'). Each scope has its own
- * `Map<ImagerySourceID, ImagerySource>`. The '*' common scope holds builtin
- * sources ('none' and 'custom') that are always available. The `sources` getter
- * aggregates all scopes into a single Map. Data is loaded via `merge()`, which
- * accepts scoped input.
+ * The sources are made from the `imagery` of the config files, which `ConfigSystem` loads and merges: the
+ * community-maintained `editor_layer_index`, then Rapid's own (`data/rapid_imagery.json5`), then any others.
+ * To add imagery, call `config.merge()`. The builtin sources ('none' and 'custom') are always there.
  *
- * **Default assets loaded at init time:**
- * - `editor_layer_index` — Community-maintained imagery definitions
- * - `rapid_imagery` — Rapid-specific imagery additions (from `data/rapid_imagery.json5`)
- *
- * Custom imagery data can be merged in to supplement or override the defaults.
+ * All the scopes' imagery is used together. If '*' and another scope have a source with the same id, the other scope's is used.
  *
  * Properties available:
- * - `sources` -   `Map<ImagerySourceID, ImagerySource>` - Computed aggregate of all scopes
+ * - `sources` -   `Map<ImagerySourceID, ImagerySource>` - All the sources, keyed by ImagerySourceID (lowercase)
  * - `features` -  `Map<ImagerySourceID, GeoJSON.Feature>` - Imagery geofences
- * - `defaultAssetIDs` - Default assetIDs that are loaded if no custom assets are requested
- * - `loadedAssetIDs`  - `Map<AssetID, string>` - assetIDs that have been loaded (maps to version string)
  * - `offset`
  * - `brightness`
  * - `contrast`
@@ -80,18 +42,15 @@ export interface ImageryScope {
  */
 export class ImagerySystem extends AbstractSystem {
 
+  /** All the sources, keyed by ImagerySourceID (lowercase) */
+  public sources: Map<ImagerySourceID, ImagerySource>;
   /** Imagery geofences, keyed by ImagerySourceID (lowercase) */
   public features: Map<ImagerySourceID, GeoJSON.Feature>;
 
-  /** Per-scope storage */
-  protected _scopes: Map<ScopeID, ImageryScope>;
-
-  /** Default imagery file assetIDs */
-  protected _defaultAssetIDs: Set<AssetID>;
-  /** Currently loaded imagery file assetIDs, maps to the version string that was loaded, if known */
-  protected _loadedAssetIDs: Map<AssetID, string>;
-  /** Requested imagery file assetIDs - optional, these can be different than the default files */
-  protected _requestedAssetIDs: Set<AssetID> | null;
+  /** The builtin sources: 'none' and 'custom' */
+  protected _builtins: ImagerySource[];
+  /** The source made from each config item (`null` if it can't be used), so that one that didn't change is kept */
+  protected _made: WeakMap<ConfigItem, ImagerySource | null>;
 
   /** Currently active base (background) imagery source */
   protected _baseLayer: ImagerySource | null;
@@ -117,7 +76,7 @@ export class ImagerySystem extends AbstractSystem {
   /** Number of grid splits to apply when splitting tiles for alignment correction */
   protected _numGridSplits: number;
 
-  /** Whether the url has set up the imagery (again after an `imagery=` reload); nothing is saved before that */
+  /** Whether the imagery has been set up, from the url or the settings; nothing is saved before that */
   protected _settled: boolean;
   /** Whether `_hashChanged` is applying the url's imagery, so the change isn't the user's: it isn't saved, and the url keeps its params */
   protected _isApplyingUrl: boolean;
@@ -136,14 +95,13 @@ export class ImagerySystem extends AbstractSystem {
     super(context);
     this.id = 'imagery';
     this.requiredDependencies = new Set<SystemID>(['network']);
-    this.optionalDependencies = new Set<SystemID>(['assets', 'gfx', 'l10n', 'settings', 'urlhash']);
+    this.optionalDependencies = new Set<SystemID>(['config', 'gfx', 'l10n', 'settings', 'urlhash']);
 
-    this._scopes = new Map<ScopeID, ImageryScope>();
+    this.sources = new Map<ImagerySourceID, ImagerySource>();
     this.features = new Map<ImagerySourceID, GeoJSON.Feature>();
 
-    this._defaultAssetIDs = new Set<AssetID>(['editor_layer_index', 'rapid_imagery']);
-    this._loadedAssetIDs = new Map<AssetID, string>();
-    this._requestedAssetIDs = null;
+    this._builtins = [];
+    this._made = new WeakMap<ConfigItem, ImagerySource | null>();
 
     this._baseLayer = null;
     this._overlayLayers = new Map<ImagerySourceID, ImagerySource>();
@@ -165,6 +123,7 @@ export class ImagerySystem extends AbstractSystem {
     this._shownOffset = '';
 
     // Ensure methods used as callbacks always have `this` bound correctly.
+    this._configChanged = this._configChanged.bind(this);
     this._hashChanged = this._hashChanged.bind(this);
     this._imageryChanged = this._imageryChanged.bind(this);
     this._localeChanged = this._localeChanged.bind(this);
@@ -179,7 +138,7 @@ export class ImagerySystem extends AbstractSystem {
     if (this._initPromise) return this._initPromise;
 
     const context = this.context;
-    const assets = context.systems.assets;
+    const config = context.systems.config;   // optional
     const gfx = context.systems.gfx;
     const l10n = context.systems.l10n;
     const settings = context.systems.settings;
@@ -193,7 +152,7 @@ export class ImagerySystem extends AbstractSystem {
     return this._initPromise = super.initAsync()
       .then(() => {
         const prerequisites = [
-          assets?.initAsync(),
+          config?.loadedAsync(),
           gfx?.initAsync(),      // `gfx.scene` will exist after `initAsync`
           l10n?.initAsync(),
           settings?.initAsync(),
@@ -203,20 +162,23 @@ export class ImagerySystem extends AbstractSystem {
       })
       .then(() => {
         // Setup event handlers..
+        config?.on('configchange', this._configChanged);
         urlhash?.on('hashchange', this._hashChanged);
         gfx?.scene?.on('layerchange', this._imageryChanged);
         l10n?.on('localechange', this._localeChanged);
 
-        // If AssetSystem is available, tell it about default imagery files and load them.
-        // Without AssetSystem, we'll just have the builtin 'none' and 'custom' sources.
-        if (assets) {
-          assets.registerAsset('editor_layer_index', { preferred: 'data/editor_layer_index.min.json' });
-          assets.registerAsset('rapid_imagery', { preferred: 'data/rapid_imagery.min.json5' });
-          return this.loadImageryAssetsAsync();
-        } else {
-          this.resetAll();  // Set up builtin sources
-          return Promise.resolve();
+        // Add 'None', and 'Custom' - seed it with whatever template the user has used previously
+        const none = new ImagerySourceNone(context);
+        const custom = new ImagerySourceCustom(context);
+        custom.template = settings?.get('imagery.custom[0].template') ?? '';
+        this._builtins = [none, custom];
+        for (const source of this._builtins) {
+          source.reset();   // localize it
         }
+        this._baseLayer = none;
+
+        // Without ConfigSystem, we'll just have the builtin sources.
+        this._configChanged(new Set<ConfigSection>(['imagery']));
       });
   }
 
@@ -240,266 +202,150 @@ export class ImagerySystem extends AbstractSystem {
 
 
   /**
-   * Loads the imagery source definitions from the assets system.
-   * @return Promise fulfilled when the imagery has been loaded
+   * The config changed (`configchange`): makes the sources again, if they're what changed.
+   * What's shown stays, if it's still there. Then the url and the settings are applied again, since they
+   * may name imagery that wasn't there before. None of this is the user's choice, so nothing is saved.
+   * @param sections - The sections of the config that changed
    */
-  public loadImageryAssetsAsync(): Promise<void> {
-    const context = this.context;
-    const assets = context.systems.assets;
+  protected _configChanged(sections: Set<ConfigSection>): void {
+    if (!sections.has('imagery')) return;
 
-    // Clear out whatever was loaded before.
-    this.resetAll();
-
-    // If AssetSystem is not available, we can't load imagery files.
-    // resetAll() has already set up the builtin 'none' and 'custom' sources.
-    if (!assets) {
-      return Promise.resolve();
-    }
-
-    // Load the imagery files
-    const which = this._requestedAssetIDs ?? this._defaultAssetIDs;
-    const assetIDs = [...which];
-
-    // Type guard, see https://stackoverflow.com/a/73913774/7620
-    const isFulfilled = <T,>(p:PromiseSettledResult<T>): p is PromiseFulfilledResult<T> => p.status === 'fulfilled';
-    const isRejected = <T,>(p:PromiseSettledResult<T>): p is PromiseRejectedResult => p.status === 'rejected';
-
-    return Promise.allSettled(
-      assetIDs.map(assetID => assets.loadAssetAsync(assetID))
-    )
-    .then(results => {
-      const fulfilledValues = results.filter(isFulfilled).map(p => p.value);
-      for (const value of fulfilledValues as ImageryInput[]) {
-        if (value.assetID === 'rapid_imagery') {
-          value.assetVersion ||= context.version;
-        }
-        this.merge(value);
-      }
-
-      const rejectedReasons = results.filter(isRejected).map(p => p.reason);
-      for (const reason of rejectedReasons) {
-        if (reason?.name === 'AbortError') continue;   // expected cancellation
-        console.error(reason);   // eslint-disable-line no-console
-      }
-
-      // Default the locator overlay to "on"..
-      const locator = this.sources.get('mapbox_locator_overlay');
-      if (locator) {
-        this.toggleOverlayLayer(locator);
-      }
-    });
-  }
-
-
-  /**
-   * This puts the ImagerySystem internal data back to its initial state, i.e. no imagery.
-   */
-  public resetAll(): void {
     const context = this.context;
     const settings = context.systems.settings;
 
-    this._loadedAssetIDs.clear();
-    this.features.clear();
-    this._scopes.clear();
+    const hadLocator = this.sources.has(LOCATOR_KEY);
+    const wasSettled = this._settled;
+    this._settled = false;
 
-    // Create the '*' common scope with geometry fallback imagery.
-    // Items in the common scope are always available.
-    const common = this.getScope('*');
+    this._makeSources();
 
-    // Add 'None'
-    const none = new ImagerySourceNone(context);
-    common.sources.set(none.id.toLowerCase(), none);
+    // Switch to the newest version of what's shown
+    const prevBase = this._baseLayer!;
+    const base = this.getSourceByID(prevBase.id) ?? this.getSourceByID('none')!;
+    if (base !== prevBase && base.id !== 'none') {
+      base.offset = [...prevBase.offset];
+      if (base instanceof ImagerySourceEsriWayback && prevBase instanceof ImagerySourceEsriWayback && prevBase.date) {
+        base.date = prevBase.date;
+      }
+    }
+    this._baseLayer = base;
 
-    // Add 'Custom' - seed it with whatever template the user has used previously
-    const custom = new ImagerySourceCustom(context);
-    custom.template = settings?.get('imagery.custom[0].template') ?? '';
-    common.sources.set(custom.id.toLowerCase(), custom);
-
-    this._baseLayer = none;
+    const overlays = [...this._overlayLayers.keys()].map(sourceID => this.getSourceByID(sourceID));
     this._overlayLayers.clear();
-
-    this._rebuildIndex();    // also calls _imageryChanged()
-  }
-
-
-  /**
-   * Returns an aggregate Map of all ImagerySource objects across all scopes.
-   * Sources from later scopes override sources from earlier scopes with the same key.
-   * @return  Aggregate map of all sources
-   * @readonly
-   */
-  public get sources(): Map<ImagerySourceID, ImagerySource> {
-    const all = new Map<ImagerySourceID, ImagerySource>();
-    for (const scope of this._scopes.values()) {
-      for (const [id, source] of scope.sources) {
-        all.set(id, source);
-      }
-    }
-    return all;
-  }
-
-
-  /**
-   * Get the scope data for a specific scope ID.
-   * If the scope doesn't exist yet, it is created and cached automatically.
-   * @param scopeID - ID of the scope to look up
-   * @return The scope data
-   */
-  public getScope(scopeID: ScopeID): ImageryScope {
-    let scope = this._scopes.get(scopeID);
-    if (!scope) {
-      scope = {
-        sources: new Map<ImagerySourceID, ImagerySource>()
-      };
-      this._scopes.set(scopeID, scope);
-    }
-    return scope;
-  }
-
-
-  /**
-   * Returns the default assetIDs. These are the imagery assets that Rapid will load by default.
-   * @return  Default assetIDs
-   * @readonly
-   */
-  public get defaultAssetIDs(): Set<AssetID> {
-    return this._defaultAssetIDs;
-  }
-
-  /**
-   * Returns the loaded assetIDs, along with their version numbers if known.
-   * @return  Loaded assetIDs
-   * @readonly
-   */
-  public get loadedAssetIDs(): Map<AssetID, string> {
-    return this._loadedAssetIDs;
-  }
-
-  /**
-   * Allows user to request different imagery asset files than what Rapid uses by default.
-   *
-   * If set before init time, these assets will be loaded at init time when init calls `loadImageryAssetsAsync`.
-   * You can also change this after init time, but then you'll need to call `loadImageryAssetsAsync` again.
-   *
-   * The 'default' keyword is special - if found in the list, it will expand to all the default IDs.
-   *
-   * You can set `requestedAssetIDs` to an empty list ''.  In this case, subsequent calls to
-   *   `loadImageryAssetsAsync` will load nothing, you'll have only builtin 'none' and 'custom' sources.
-   * You can also pass `null` - in this case the `requestedAssetIDs` list is not used,
-   *   and subsequent calls to `loadImageryAssetsAsync` will use the `defaultAssetIDs` Set.
-   * @param vals - A `string`, `Array<string>` or `Set<string>` of assetIDs to load (or `null` to disable)
-   */
-  public set requestedAssetIDs(vals: OneOrMore<AssetID> | null) {
-    if (vals === null || vals === undefined) {
-      this._requestedAssetIDs = null;
-      return;
+    for (const overlay of overlays) {
+      if (overlay) this._overlayLayers.set(overlay.id, overlay);
     }
 
-    this._requestedAssetIDs = new Set<AssetID>();
-    for (const assetID of utilIterable(vals)) {
-      if (!assetID) continue;
-      if (assetID === 'default') {
-        for (const defaultID of this._defaultAssetIDs) {
-          this._requestedAssetIDs.add(defaultID);
+    // Default the locator overlay to "on"..
+    const locator = this.sources.get(LOCATOR_KEY);
+    if (locator && !hadLocator) {
+      this._overlayLayers.set(locator.id, locator);
+    }
+
+    this._imageryChanged();
+
+    if (wasSettled && !context.inIntro) {
+      // `chooseDefaultSource` never picks 'none', so leave it if it's what the user wants
+      const keepNone = (prevBase.id === 'none' && settings?.get('imagery.lastUsed') === 'none');
+      this._setupImagery(keepNone);
+    }
+    this._settled = wasSettled;
+  }
+
+
+  /**
+   * Makes the sources from the config's items, and rebuilds what's made from them.
+   * A source that didn't change is the same object as before, with its offset and so on.
+   */
+  protected _makeSources(): void {
+    const context = this.context;
+    const config = context.systems.config;   // optional
+
+    this.sources = new Map<ImagerySourceID, ImagerySource>();
+    for (const source of this._builtins) {
+      this.sources.set(source.id.toLowerCase(), source);
+    }
+
+    for (const scopeID of new Set<ScopeID>(['*', ...(config?.scopeIDs ?? [])])) {
+      for (const [key, item] of config?.items(scopeID, 'imagery') ?? []) {
+        let source = this._made.get(item);
+        if (source === undefined) {
+          try {
+            source = this._makeSource(scopeID, item);
+          } catch (err) {
+            source = null;
+            console.warn(`ImagerySystem: skipping imagery "${item.id}":`, err);  // eslint-disable-line no-console
+          }
+          this._made.set(item, source);
         }
-      } else {
-        this._requestedAssetIDs.add(assetID);
+        if (source) this.sources.set(key, source);
       }
     }
-  }
-  /** Returns the currently requested imagery asset IDs, or null if using defaults.
-   * @return  The requested asset IDs, or `null` when using defaults
-   */
-  public get requestedAssetIDs(): Set<AssetID> | null {
-    return this._requestedAssetIDs;
+
+    // Rebuild the spatial index
+    this.features = new Map<ImagerySourceID, GeoJSON.Feature>();
+    for (const [key, source] of this.sources) {
+      const feature = source.props.feature;
+      if (feature) {
+        this.features.set(key, { type: 'Feature', properties: { id: source.id }, geometry: feature.geometry });
+      }
+    }
+    const features = [...this.features.values()] as GeoJSON.Feature<GeoJSON.Geometry, { id: ImagerySourceID }>[];
+    this._whichPolygon = whichPolygon({ type: 'FeatureCollection', features: features });
+
+    // Reset the blocklist check so it re-runs
+    this._checkedBlocklists = [];
+    this._checkedSourceIDs.clear();
   }
 
 
   /**
-   * Accepts imagery data contained in scope blocks:
-   * ```
-   * {
-   *   assetID: 'my_imagery',
-   *   scopes: [{
-   *     scope: 'osm',
-   *     imagery: { ... }
-   *   }]
-   * }
-   * ```
-   *
-   * When merging:
-   *  - Items are processed in the order they appear.
-   *  - New items will replace existing items that have the same `id`.
-   *     `"Bing": { name: 'My Bing', … }`    <-- `Bing` source replaced
-   *  - If no new data supplied (null), this is treated as a delete.
-   *     `"Bing": null`                      <-- `Bing` source deleted
-   *  - Wildcard characters '*' and '?' are allowed when deleting.
-   *     `"US-TIGER*": null`                 <-- all `US-TIGER*` sources deleted
-   *
-   * @param input - imagery data to merge
-   * @throws Will throw if given data does not contain an `assetID`, or if the `assetID` has already been merged
+   * Makes a source from an item of the config.
+   * @param scopeID - The scope that the item is in
+   * @param item - The item
+   * @return The source, localized and ready to use
+   * @throws Will throw if the item can't be used
    */
-  public merge(input: ImageryInput): void {
+  protected _makeSource(scopeID: ScopeID, item: ConfigItem<Partial<ImagerySourceProps>>): ImagerySource {
     const context = this.context;
     const wayback = context.services.wayback;
 
-    const assetID = input.assetID;
-    const assetVersion = input.assetVersion ?? 'unknown';
+    const { id, assetID, assetVersion } = item;
+    const props: Partial<ImagerySourceProps> = { ...item.props, id, assetID, assetVersion, scopeID };
 
-    if (!assetID) {
-      throw new Error('Imagery missing assetID property');
+    if (typeof item.props !== 'object' || Array.isArray(item.props)) {
+      throw new Error('not an object');
     }
-    if (this._loadedAssetIDs.has(assetID)) {
-      throw new Error(`Imagery "${assetID}" already merged`);
+    if (this._builtins.some(source => source.id === id.toLowerCase())) {
+      throw new Error(`can't replace the builtin "${id}"`);
     }
-
-    this._loadedAssetIDs.set(assetID, assetVersion);
-
-    // Process each scope
-    const inputScopes = input.scopes ?? [];
-    for (const inputScope of inputScopes) {
-      const scopeID = inputScope.scope ?? 'osm';
-
-      // Get or create a data cache for this scopeID
-      const scope = this.getScope(scopeID);
-
-      // Merge Imagery Sources
-      if (inputScope.imagery) {
-        for (const [sourceID, props] of Object.entries(inputScope.imagery)) {
-          const sourceKey = sourceID.toLowerCase();
-          const existing = scope.sources.get(sourceKey);
-          if (existing?.isBuiltin()) continue;  // don't override a builtin ImagerySource
-
-          if (props) {   // add or replace
-            const setProps = { ...props, id: sourceID, assetID, assetVersion, scopeID } as Partial<ImagerySourceProps>;
-
-            // Instantiate the appropriate `ImagerySource` class
-            let source: ImagerySource;
-            if (props.type === 'bing') {
-              source = new ImagerySourceBing(context, setProps);
-            } else if (props.type === 'wayback' && wayback) {    // if the WaybackService exists..
-              source = new ImagerySourceEsriWayback(context, setProps);
-            } else if (/^EsriWorldImagery/.test(sourceID)) {
-              source = new ImagerySourceEsri(context, setProps);
-            } else {
-              source = new ImagerySource(context, setProps);
-            }
-            scope.sources.set(sourceKey, source);
-
-            // Save the GeoJSON feature too, if there is one.
-            if (props.feature) {
-              this.features.set(sourceKey, props.feature);
-            }
-
-          } else {   // remove
-            utilWildcardDelete(scope.sources, sourceKey);
-            utilWildcardDelete(this.features, sourceKey);
-          }
-        }
+    for (const prop of ['name', 'description', 'template', 'nameStringID', 'descriptionStringID']) {
+      if (typeof (props[prop] ?? '') !== 'string') {
+        throw new Error(`${prop} is not text`);
       }
     }
+    const zoomExtent: unknown = props.zoomExtent ?? [0, 22];
+    if (!Array.isArray(zoomExtent) || zoomExtent.length !== 2 || !zoomExtent.every(Number.isFinite)) {
+      throw new Error('zoomExtent is not [min, max]');
+    }
+    if (props.feature && !isCoverage(props.feature)) {
+      throw new Error('feature is not a GeoJSON Feature with a Polygon or MultiPolygon');
+    }
 
-    this._rebuildIndex();   // also calls _imageryChanged()
+    // Instantiate the appropriate `ImagerySource` class
+    let source: ImagerySource;
+    if (props.type === 'bing') {
+      source = new ImagerySourceBing(context, props);
+    } else if (props.type === 'wayback' && wayback) {    // if the WaybackService exists..
+      source = new ImagerySourceEsriWayback(context, props);
+    } else if (/^EsriWorldImagery/.test(id)) {
+      source = new ImagerySourceEsri(context, props);
+    } else {
+      source = new ImagerySource(context, props);
+    }
+
+    source.reset();   // localize it
+    return source;
   }
 
 
@@ -510,7 +356,7 @@ export class ImagerySystem extends AbstractSystem {
    */
   public source(sourceID?: ImagerySourceID): ImagerySource | undefined {
     if (!sourceID) return undefined;
-    return this._findSource(sourceID.toLowerCase());
+    return this.sources.get(sourceID.toLowerCase());
   }
 
 
@@ -672,7 +518,7 @@ export class ImagerySystem extends AbstractSystem {
     if (/^EsriWayback/i.test(sourceID)) {   // ignore start date, if any
       sourceID = 'EsriWayback';
     }
-    return this._findSource(sourceID.toLowerCase());
+    return this.sources.get(sourceID.toLowerCase());
   }
 
 
@@ -900,59 +746,19 @@ export class ImagerySystem extends AbstractSystem {
 
 
   /**
-   * Reset all sources and rebuild the whichPolygon spatial index.
-   * This should be called after merging new imagery data.
-   */
-  protected _rebuildIndex(): void {
-    // Reset and localize the ImagerySources
-    for (const scope of this._scopes.values()) {
-      for (const source of scope.sources.values()) {
-        source.reset();
-      }
-    }
-
-    // Reset and rebuild the whichPolygon index
-    const features = [...this.features.values()] as GeoJSON.Feature<GeoJSON.Geometry, { id: ImagerySourceID }>[];
-    this._whichPolygon = whichPolygon({ type: 'FeatureCollection', features: features });
-
-    // Reset the blocklist check so it re-runs
-    this._checkedBlocklists = [];
-    this._checkedSourceIDs.clear();
-
-    // Emit the imagerychange event
-    this._imageryChanged();
-  }
-
-
-  /**
    * Respond to any changes appearing in the url hash.
    * The first url sets up the imagery (see `_setupImagery`).  After that, imagery the user puts
    * in the url overrides the settings, without being saved.
    * (When `background`, `overlays` or `offset` goes away, the imagery stays as it is.)
+   * If the url names imagery that isn't there yet, because `config=` changed too, `_configChanged` shows it later.
    * @param currParams - The current hash parameters
    * @param prevParams - The previous hash parameters
    */
   protected _hashChanged(currParams: Map<string, string>, prevParams: Map<string, string>): void {
-    let loadPromise = Promise.resolve();
-
-    // imagery
-    // AssetIDs to request, e.g. `imagery=default,my_imagery`
-    const newImagery = currParams.get('imagery');
-    const oldImagery = prevParams.get('imagery');
-    if (newImagery !== oldImagery) {
-      if (typeof newImagery === 'string') {
-        this.requestedAssetIDs = utilExtractValues(newImagery).filter(Boolean);
-      } else {
-        this.requestedAssetIDs = null;
-      }
-      this._settled = false;   // the reload starts with no imagery, which isn't the user's choice
-      loadPromise = this.loadImageryAssetsAsync();
-    }
-
-    // Handle any change in the imagery index first, then consider the other parameters.
-    loadPromise.then(() => {
+    // Let the others respond first: what we show by default depends on where the map is.
+    Promise.resolve().then(() => {
       if (!this._settled) {
-        this._setupImagery(currParams);
+        this._setupImagery();
         return;
       }
 
@@ -984,29 +790,34 @@ export class ImagerySystem extends AbstractSystem {
 
 
   /**
-   * Sets up the imagery from the url, at startup and after an `imagery=` reload:
+   * Sets up the imagery, at startup and after the config's imagery changed:
    * the imagery the url names, or else what the user saved, without saving any of it.
    * (Saved overlays are only shown where they can be seen, so they aren't credited in changesets elsewhere.)
-   * @param params - The url's params
+   * @param keepNone - `true` to leave the base imagery off, unless the url names one
    */
-  protected _setupImagery(params: Map<string, string>): void {
+  protected _setupImagery(keepNone = false): void {
+    const urlhash = this.context.systems.urlhash;
+
     // background
-    const background = this._urlValue(params, 'background');
+    const background = urlhash?.getParam('background');
     if (background === undefined || !this._applyBackground(background)) {
-      this.baseLayerSource(this.chooseDefaultSource());
+      if (!keepNone) {
+        this.baseLayerSource(this.chooseDefaultSource());
+      }
     }
 
     // overlays
-    const overlays = this._urlValue(params, 'overlays');
+    const overlays = urlhash?.getParam('overlays');
     if (overlays !== undefined) {
       this.enableOverlayLayers(utilExtractValues(overlays).filter(Boolean));
     } else {
       const visibleIDs = new Set<ImagerySourceID>(this.visibleSources().map(source => source.id));
-      this.enableOverlayLayers(this._readSavedOverlays().filter(sourceID => visibleIDs.has(sourceID)));
+      const savedIDs = this._readSavedOverlays().filter(sourceID => visibleIDs.has(sourceID));
+      this.enableOverlayLayers([...this._overlayLayers.keys(), ...savedIDs]);   // and the ones already shown
     }
 
     // offset
-    const offset = this._urlValue(params, 'offset');
+    const offset = urlhash?.getParam('offset');
     if (offset !== undefined) {
       this.offset = geoMetersToOffset(this._parseOffset(offset)) as Vec2;
     }
@@ -1216,26 +1027,27 @@ export class ImagerySystem extends AbstractSystem {
     // Ensure that we have a current locale code.
     localeCode ||= l10n?.localeCode ?? 'en-US';
 
-    // Reset and localize the ImagerySources
-    for (const scope of this._scopes.values()) {
-      for (const source of scope.sources.values()) {
-        source.setLocale(localeCode);
-      }
+    // Localize the ImagerySources
+    for (const source of this.sources.values()) {
+      source.setLocale(localeCode);
     }
   }
 
+}
 
-  /**
-   * Searches across all scopes for an ImagerySource with the given key.
-   * @param sourceKey - Lowercase source key to find
-   * @return The ImagerySource, or `undefined` if not found in any scope
-   */
-  protected _findSource(sourceKey: ImagerySourceID): ImagerySource | undefined {
-    for (const scope of this._scopes.values()) {
-      const source = scope.sources.get(sourceKey);
-      if (source) return source;
-    }
-    return undefined;
-  }
 
+/**
+ * Whether a value is a GeoJSON Feature that can say where imagery is: one with a Polygon or MultiPolygon.
+ * @param val - The value to check
+ * @return `true` if it is
+ */
+function isCoverage(val: unknown): val is GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> {
+  const geometry = (val as Nullable<GeoJSON.Feature>)?.geometry;
+  if (geometry?.type !== 'Polygon' && geometry?.type !== 'MultiPolygon') return false;
+
+  const polygons: unknown = (geometry.type === 'Polygon') ? [geometry.coordinates] : geometry.coordinates;
+  const isPoint = (point: unknown): boolean => Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1]);
+  const isRing = (ring: unknown): boolean => Array.isArray(ring) && ring.length > 0 && ring.every(isPoint);
+  const isPolygon = (rings: unknown): boolean => Array.isArray(rings) && rings.length > 0 && rings.every(isRing);
+  return Array.isArray(polygons) && polygons.every(isPolygon);
 }

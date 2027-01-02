@@ -1,0 +1,35 @@
+{
+  assetID: "custom_style",
+  assetVersion: "2027-01-02",
+
+  scopes: [{
+    scope: "osm",
+
+    styles: {
+      // Rapid's own styles set some of these colors too, so set each one that should change.
+      "project_orange": {
+        fill:   { color: 0xff6600 },
+        stroke: { color: 0xff6600 }
+      },
+      "crossing_green": {
+        casing: { color: 0x006600 },
+        stroke: { color: 0x00ff00 }
+      }
+    },
+
+    // All of the selectors that match a feature apply. The ones with a higher `weight` (default 1) apply later,
+    // and none of Rapid's own have more than 10.
+    selectors: {
+      "project-custom": {
+        styleIDs: ["project_orange"],
+        weight: 20,
+        formula: 'tags.project_feature == "yes"'
+      },
+      "crossing-custom": {
+        styleIDs: ["crossing_green"],
+        weight: 20,
+        formula: 'geometry == "line" && !(tags.crossing in [null, "no"])'
+      }
+    }
+  }]
+}

@@ -61,6 +61,8 @@ export class PixiLayerBackgroundTiles extends AbstractPixiLayer {
 
   /** Active tile collections per imagery source, keyed by ImagerySourceID then TileID */
   protected _tileMaps: Map<ImagerySourceID, Map<TileID, CachedTile>>;
+  /** The sources that the tiles are from, to tell when one has been replaced by another with the same ID */
+  protected _tileSources: Map<ImagerySourceID, ImagerySource>;
   /** URLs of tiles that have failed to load (to avoid retrying them) */
   protected _failedURLs: Set<string>;
   /** Tiler used to compute which tiles cover the current viewport */
@@ -91,6 +93,7 @@ export class PixiLayerBackgroundTiles extends AbstractPixiLayer {
     };
 
     this._tileMaps = new Map<ImagerySourceID, Map<TileID, CachedTile>>();
+    this._tileSources = new Map<ImagerySourceID, ImagerySource>();
     this._failedURLs = new Set<string>();
     this._tiler = new Tiler();
     this._filteredContainer = null;
@@ -110,6 +113,7 @@ export class PixiLayerBackgroundTiles extends AbstractPixiLayer {
 
     this.destroyAll();
     this._tileMaps.clear();
+    this._tileSources.clear();
     this._failedURLs.clear();
   }
 
@@ -141,6 +145,11 @@ export class PixiLayerBackgroundTiles extends AbstractPixiLayer {
     // Render each imagery source (iterates in insertion order, base then overlays)
     let index = 0;
     for (const [sourceID, source] of showSources) {
+      if (this._tileSources.get(sourceID) !== source) {   // the config has replaced it: its tiles may not be the same
+        this.destroySource(sourceID);
+        this._tileSources.set(sourceID, source);
+      }
+
       const sourceContainer = this.getSourceContainer(sourceID);
       sourceContainer.zIndex = (source.isLocatorOverlay() ? 999 : index++);
 
@@ -442,6 +451,7 @@ export class PixiLayerBackgroundTiles extends AbstractPixiLayer {
       }
     }
     this._tileMaps.delete(sourceID);
+    this._tileSources.delete(sourceID);
 
     const groupContainer = this.scene.groups.get('background')!;
     const sourceContainer = groupContainer.getChildByLabel(sourceID);

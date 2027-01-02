@@ -1,7 +1,7 @@
 # Formula System Design
 
 `FormulaSystem` (`modules/core/FormulaSystem.ts`, `context.systems.formulas`) owns what Rapid's **formulas** can read: the environment of
-each kind of formula, the variables of the schema and the styles, and the functions that Rapid adds. Formulas are written in CEL. They're the rules of a dataset's
+each kind of formula, the variables of the config files, and the functions that Rapid adds. Formulas are written in CEL. They're the rules of a dataset's
 Clean, Transform and Match steps, the map's filters, the selectors of map styles, and the questions that code asks about tags ("is this a path?").
 
 > **Status:** Agreed and built, Dec 29 2026. See "Steps".
@@ -47,8 +47,8 @@ What someone learned by writing a filter didn't help them write a style.
 |---|---|
 | `Expression` (`lib/`) | The language: parsing, evaluating, errors, colors. It knows no systems, so a worker can use it. |
 | **`FormulaSystem`** | What formulas can read now: each kind's environment, the variables, the functions. The named formulas, parsed. It says when they change (`formulachange`). |
-| `SchemaSystem`, `StyleSystem` | Load, merge and keep what's in their files, by scope: the variables, and the text of the formulas |
-| `RapidSystem` | Loads and keeps the lookup tables, and the datasets with their rules |
+| `ConfigSystem` | Loads, merges and keeps what's in the config files, by scope: the variables, and the text of the formulas |
+| `RapidSystem` | Keeps the lookup tables, and the datasets with their rules |
 | `FilterSystem`, `ConflationSystem`, `RapidDataDictionary`, and `StyleSystem` too | When to evaluate a formula, on what, and what the answer means. Their caches are theirs. |
 | The Formula Editor (`ui/formula/`) | Writing and testing a formula. It gets its environment from `FormulaSystem`. |
 
@@ -91,7 +91,7 @@ evaluated for each feature.
 - **JSON text in a source field is read as JSON**, so `source.names.primary` works on Overture's data. Tags aren't.
 - **Values have the type that the source gave them.** A GeoJSON file's numbers are numbers. Every value from a vector tile is
   text, so a formula that needs a number says so: `double(source.height)`.
-- **`vars`** has the variables of the schema and the styles (see "Variables"): `candidate.highway in vars.path_highway_values`.
+- **`vars`** has the variables of the config files (see "Variables"): `candidate.highway in vars.path_highway_values`.
 - **`tables`** has the lookup tables (see "Lookup tables" in [`transform.md`](transform.md)). (Not in filters: tables turn source fields into tags.)
 - **Rapid adds functions** to CEL's: `round()`, `lookup()`, `same()`, `sameKind()` and `pastFuture()`.
 
@@ -112,18 +112,18 @@ feature is a no. `MatchFormula` and `TagFormula` check a formula's parts separat
 
 ## Variables
 
-A formula reads the variables of the schema and the styles from `vars`:
+A formula reads the variables of the config files from `vars`:
 
 ```
 tags.highway in vars.path_highway_values
 ```
 
-- **Every variable is in it, for every formula.** If two have the same name, a style's counts over the schema's, and one in the `osm` scope over
-  one in `*`. Those are the only two scopes in use, so formulas don't ask for a scope. (`FormulaSystem.vars` has the values, and
+- **Every variable is in it, for every formula.** If two have the same name, one in the `osm` scope counts over one in `*`, and then
+  the later config file's over the earlier's ([`config-system.md`](config-system.md)). Those are the only two scopes in use, so formulas don't ask for a scope. (`FormulaSystem.vars` has the values, and
   `FormulaSystem.variables` the `Variable`s.)
-- **A `var(…)` in a style reads the same ones,** so a style can use a variable of the schema.
-- **Code reads them there too,** when it needs a list itself (`formulas.variables.get('crossing_sync_keys')?.asSet()`), not from the schema's scopes, so it sees what a
-  formula does. Read one when it's needed, not in a constructor: the schema hasn't loaded then.
+- **A `var(…)` in a style reads the same ones,** so a style can use any variable.
+- **Code reads them there too,** when it needs a list itself (`formulas.variables.get('crossing_sync_keys')?.asSet()`), not from the config, so it sees what a
+  formula does. Read one when it's needed, not in a constructor: the config hasn't loaded then.
 - **A variable can hold anything that JSON can:** a boolean, an object, a list of objects. A map of speeds is read as
   `vars.speeds[tags.highway]`. Three things to know:
   - A `null` in place of the whole variable deletes it, as it does for everything in these files. Inside an object it's a value.
@@ -162,8 +162,8 @@ formulas.get('uninteresting')?.matchesKey('source');      // about a key by itse
 
 - **A question that's asked in more than one place has a name:** `road_highway`, `path_highway`, `crossing_way`, `building`, `entrance`. The validators, the styles, joining and turn
   restrictions ask those instead of testing the tags by hand. A match rule can't (its formula compares two features), so the ready-made rules read the lists in `vars`.
-- **`SchemaSystem` keeps the text, by scope (`scope.formulas`), and `FormulaSystem.get()` parses it** the first time it's asked for. The parsed one is
-  a `TagFormula`, and it's the same object until the schema's formulas or the variables change. One in the `osm` scope counts over one in `*`.
+- **`ConfigSystem` keeps the text, by scope, and `FormulaSystem.get()` parses it** the first time it's asked for. The parsed one is
+  a `TagFormula`, and it's the same object until the formulas or the variables change. One in the `osm` scope counts over one in `*`.
   What counts as an area depends on two of them, so they have to change together with the presets (`SchemaSystem.areaGeneration`).
 - **A long formula is a list of its lines.** `null` deletes one, with wildcards.
 - **`TagFormula` checks a formula's parts separately,** so that most features are ruled out quickly (see "The gate" in
@@ -180,8 +180,8 @@ formulas.get('uninteresting')?.matchesKey('source');      // about a key by itse
   remembered: 154,800 questions were about 482 keys. So that formula can't go by a tag's value.
 - **`connected_highway` can't ask `pastFuture()`,** because `pastFuture()` asks it.
 - **One that can't be read matches nothing,** and says why in the console, once.
-- **A variable of a style counts here too, but doesn't say that what's an area changed.** The two formulas about areas don't read any. (`lifecycle_words` matters too: `disused:building=yes`
-  is an area. So that one should stay with the schema.)
+- **Any variable that changes counts as a change to what's an area,** whichever file it's in (`lifecycle_words` matters, for one: `disused:building=yes`
+  is an area).
 
 **Not planned: a formula that asks another one** ("is this `surface_paved`?"). It would need an answer for formulas that ask each other in a
 circle, and it reads the tags as a whole, so the gate can't skip it. A shared list in `vars` does most of the job.
@@ -194,23 +194,22 @@ circle, and it reads the tags as a whole, so the gate can't skip it. A shared li
   (`RapidDataDictionary.tableOverrides`), so a dictionary takes the environment and puts its tables in it: `{ ...environment, tables }`.
 - **`sameKind()` stays in `ConflationSystem`,** which registers it (`registerFunction`). It needs the presets that Match attaches to each side.
 - **`pastFuture()` is `FormulaSystem`'s own** (`isPastFuture`), since it's about tags and not about filters. So Match rules can ask it too.
-- **`SchemaSystem` doesn't own this,** though the variables are its. Formulas read the lookup tables too, and the schema shouldn't know about datasets.
+- **`SchemaSystem` doesn't own this.** Formulas read the lookup tables too, and the schema shouldn't know about datasets.
 
-## When the schema or a style changes
+## When the config changes
 
-The schema and the styles can be replaced while Rapid runs (`merge()`, or `schema=` and `style=` in the link), and their variables and formulas with them.
+The config can change while Rapid runs (`config.merge()`, or `config=` in the link), and the variables and formulas with it.
 
-- **`FormulaSystem` listens to `schemachange` and `stylechange`, and emits `formulachange`** only if the variables or the schema's formulas are different. Name
-  Suggestion Index's presets also cause a `schemachange`, and that made every filter's formula be parsed again and every match be forgotten,
+- **`FormulaSystem` listens to `configchange`, and emits `formulachange`** only if the variables or the formulas are different. Name
+  Suggestion Index's presets also cause a `configchange` (and a `schemachange`), and that once made every filter's formula be parsed again and every match be forgotten,
   for nothing.
 - **Who keeps answers listens to `formulachange`:** `FilterSystem` (what each feature matches). It also forgets them when what counts as an area
   changes, since a filter can read the `geometry`. `ConflationSystem` forgets its results at every `schemachange` too, because it uses the
   presets. `StyleSystem` resolves its `var()`s again and forgets its selectors' parsed formulas, if the variables aren't the ones it used last.
 - **Who only parses doesn't have to listen.** It asks for the environment each time, and that's always up to date, so it doesn't matter which
   system hears an event first.
-- **While the schema or the styles are loading, their old variables stay** (`isLoading`). A load empties the schema and then merges file by file, and in between,
-  every formula that names a variable would fail. `SchemaSystem.areaGeneration` waits for the same reason. After the schema loads, `formulachange` is always
-  emitted: what was answered while the schema was empty may be wrong, even if the variables are the same as before.
+- **While files are loading, the old variables stay.** `ConfigSystem` changes everything at once, when the files are all there, so a formula never misses
+  a variable that's in a file yet to come.
 
 **Workers get the variables with each task,** and need no listener for changes. Only Clean's exclude rules run in a worker
 (`VectorTileService.worker`). They read `source`, `vars` and `tables`, so they never need the named formulas. The variables are 1 KB, and copying
@@ -337,6 +336,6 @@ stop working. So do the conflation rules and the data mapping rows that Rapid 3.
   screen, it's kept in `DatabaseSystem`, renaming it changes the formulas that use it, and changing it matches again only the datasets that use
   it. If users could make variables of their own, a table would be a variable with a better editor, and then `tables` could go.
 - **One file for everything a user sets up.** The files all have the same shape, so one can already hold variables, formulas, styles, datasets and
-  lookup tables (`tables`, beside `datasets`). But each system loads its own list of files (`schema=`, `style=`, `datasets=`), so a link has to
-  name the file once for each. And only whoever hosts Rapid can add a file (`AssetSystem.registerAsset`): a user would need a way to drop one in, or
+  lookup tables (`tables`, beside `datasets`). `config=` in a link takes such a file, but datasets
+  still have a parameter of their own ([`config-system.md`](config-system.md)). And only whoever hosts Rapid can add a file (`AssetSystem.registerAsset`): a user would need a way to drop one in, or
   to give its URL.

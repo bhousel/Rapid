@@ -1,0 +1,48 @@
+{
+  "assetID": "e2e_config",
+  "assetVersion": "1",
+  "scopes": [{
+    "scope": "*",
+    "datasets": {
+      "e2e_city": {
+        "label": "E2E City Paths",
+        "color": "#ff00ff",
+        "sourceUrl": "/test/e2e/data/paths.geojson",
+        "idField": "id",
+        "dictionary": {
+          "transforms": [{ "order": 0, "formula": "lookup(tables.e2e_kinds, source.footway)" }]
+        }
+      }
+    },
+    "tables": {
+      "e2e_kinds": {
+        "rows": { "sidewalk": { "highway": "footway", "footway": "sidewalk" } }
+      }
+    }
+  }, {
+    "scope": "osm",
+    "variables": {
+      "e2e_color": 1193046
+    },
+    "styles": {
+      "residential": { "casing": { "color": 0 }, "stroke": { "color": "var(e2e_color)" } }
+    },
+    "presets": {
+      "building*": null,
+      "highway/residential": {
+        "name": "E2E Street",
+        "geometry": ["line"],
+        "tags": { "highway": "residential" },
+        "fields": ["name"]
+      }
+    },
+    "imagery": {
+      "E2E_Aerial": {
+        "id": "E2E_Aerial",
+        "name": "E2E Aerial",
+        "type": "tms",
+        "template": "https://example.com/tiles/first/{zoom}/{x}/{y}.png"
+      }
+    }
+  }]
+}

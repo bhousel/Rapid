@@ -107,7 +107,6 @@ export class MapWithAIService extends AbstractSystem {
   public resetAsync(): Promise<void> {
     const context = this.context;
     const network = context.systems.network!;
-    const spatial = context.systems.spatial!;
     const urlhash = context.systems.urlhash;
 
     const customUrlRoot = urlhash?.getParam('fb_ml_road_url');
@@ -116,16 +115,43 @@ export class MapWithAIService extends AbstractSystem {
     network.clearMatching(id => id.startsWith('mapwithai-') || id.includes(urlRoot));
 
     for (const ds of this._datasets.values()) {
-      spatial.clearCache(ds.spatialID);
-      ds.graph = new Graph(context);
-      ds.seen.clear();
-      ds.seenFirstNodeID.clear();
-      ds.splitWays.clear();
-      ds.lastv = null;
-      ds.loads.clear();
+      this._clearData(ds);
     }
 
     return Promise.resolve();
+  }
+
+
+  /**
+   * Forgets the data that was loaded for a dataset (not its requests).
+   * @param ds - The dataset
+   */
+  protected _clearData(ds: MapWithAIDataset): void {
+    const context = this.context;
+    const spatial = context.systems.spatial!;
+
+    spatial.clearCache(ds.spatialID);
+    ds.graph = new Graph(context);
+    ds.seen.clear();
+    ds.seenFirstNodeID.clear();
+    ds.splitWays.clear();
+    ds.lastv = null;
+    ds.loads.clear();
+  }
+
+
+  /**
+   * Forgets the data that was loaded for a dataset, because `RapidSystem` has replaced it or taken it out.
+   * @param datasetID - The dataset
+   */
+  public removeDataset(datasetID: DatasetID): void {
+    const network = this.context.systems.network!;
+
+    const ds = this._datasets.get(datasetID);
+    if (!ds) return;
+
+    network.clearMatching(id => id.startsWith(`mapwithai-${datasetID}-`));
+    this._clearData(ds);
   }
 
 

@@ -199,6 +199,16 @@ describe('EsriService', () => {
           .then(() => assert.isUndefined(context.systems.spatial.getData(`${datasetID}:0-7`)));
       });
 
+      it('removeDataset clears the data of one of the group\'s, and keeps it in the list', () => {
+        const ds = _esri._datasets.get(datasetID);
+        const spatial = context.systems.spatial;
+        _esri._gotTile(ds, layer(0), { type: 'FeatureCollection', features: [building(7, 0)] });
+        assert.isNotEmpty(spatial.getAllItems(ds.spatialID));
+        _esri.removeDataset(datasetID);
+        assert.isEmpty(spatial.getAllItems(ds.spatialID));
+        assert.strictEqual(_esri._datasets.get(datasetID), ds);
+      });
+
       it('splits a feature with several parts, and numbers them', () => {
         const ds = _esri._datasets.get(datasetID);
         const lines = [[[0, 0], [0, 1]], [[1, 0], [1, 1]]];

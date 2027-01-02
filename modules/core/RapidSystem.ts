@@ -5,10 +5,11 @@ import { gpx } from '@tmcw/togeojson';
 import { Extent } from '../geo/Extent.ts';
 import { osmEntityID, splitDataID } from '../data/dataID.ts';
 import { RapidDataset, RapidDataDictionary, RapidLookupTable, TreeStore } from '../lib/index.ts';
-import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
+import { utilExtractValues } from '../util/string.ts';
 import { utilIterable } from '../util/iterable.ts';
 
 import type { CleanSettings } from '../geo/clean.ts';
+import type { ConfigItem, ConfigSection } from './ConfigSystem.ts';
 import type { ConflationSettings } from './ConflationSystem.ts';
 import type { Context } from '../Context.ts';
 import type { EditProps } from '../lib/Edit.ts';
@@ -21,35 +22,7 @@ import type { Vec2 } from '../geo/types.ts';
 
 
 /**
- * Input format for dataset asset data (see `RapidSystem.merge`).
- */
-export interface DatasetInput {
-  /** An asset identifier, e.g. 'rapid_datasets' (required) */
-  assetID: AssetID;
-  /** A string version specifier, e.g. '2026-01-01' */
-  assetVersion?: string;
-  /** Array of scoped dataset input data, each must contain a scope identifier */
-  scopes?: DatasetInputScope[];
-}
-
-/**
- * Input format for a single scope of dataset data.
- * Datasets aren't specific to a scope yet; the scopes are applied in order.
- */
-export interface DatasetInputScope {
-  /** Scope identifier that this input data applies to */
-  scope: ScopeID;
-  /** Object mapping DatasetID to dataset properties (or null to delete) */
-  datasets?: Record<DatasetID, DatasetInputProps | null>;
-  /**
-   * Object mapping TableID to a lookup table (or null to delete): Rapid's own tables, like Overture's
-   * categories (see `RapidLookupTable`). A user's table of the same ID takes its place.
-   */
-  tables?: Record<TableID, Omit<RapidLookupTableProps, 'id'> | null>;
-}
-
-/**
- * A dataset as defined in an asset file: the `RapidDataset` properties in plain JSON types,
+ * A dataset as defined in a config file: the `RapidDataset` properties in plain JSON types,
  * plus an optional data dictionary. The datasetID is the key it's stored under.
  */
 export interface DatasetInputProps extends Omit<Partial<RapidDatasetProps>, 'id' | 'assetID' | 'custom' | 'extent'> {
@@ -69,10 +42,15 @@ export interface RapidSettings {
   addedDatasetIDs?: DatasetID[];
   /** DatasetIDs that the user has enabled for display, a subset of addedDatasetIDs */
   enabledDatasetIDs?: DatasetID[];
+  /**
+   * DatasetIDs that a config file enables (`RapidDataset.enabledByDefault`), and that the user has since
+   * added, removed, enabled or disabled: for these, the two lists above count over the file
+   */
+  chosenDatasetIDs?: DatasetID[];
 };
 
 /**
- * The user's changes to a dataset from a service or an asset file: the few things they can change.
+ * The user's changes to a dataset from a service or a config file: the few things they can change.
  */
 export interface DatasetChanges {
   /** Display color */
@@ -88,9 +66,9 @@ export interface DatasetChanges {
 /**
  * What the user saved about one dataset, in the `DatabaseSystem` `datasets` store.
  * - `dataset`: the whole definition of a custom dataset the user added, from `RapidDataset.toJSON()`.
- * - `changes`: the user's changes to a dataset from a service or an asset file.
+ * - `changes`: the user's changes to a dataset from a service or a config file.
  * A record usually has one or the other. It can have both if the user's own dataset has the same
- * datasetID as one from an asset file.
+ * datasetID as one from a config file.
  */
 export interface DatasetRecord {
   /** The datasetID (the store's key) */
@@ -99,7 +77,7 @@ export interface DatasetRecord {
   updatedAt: number;
   /** The definition of a custom dataset the user added: plain JSON types */
   dataset?: Record<string, unknown>;
-  /** The user's changes to a dataset from a service or an asset file */
+  /** The user's changes to a dataset from a service or a config file */
   changes?: DatasetChanges;
 }
 
@@ -124,6 +102,12 @@ export interface RapidIgnoreEditProps extends EditProps {
 }
 
 
+/** The properties of a dataset's definition that have to be text, if they're there */
+const TEXT_PROPS: readonly (keyof DatasetInputProps)[] = [
+  'color', 'description', 'descriptionStringID', 'idField', 'itemUrl', 'label', 'labelStringID', 'licenseUrl',
+  'serviceID', 'sourceFileID', 'sourceUrl', 'spatialID', 'thumbnailUrl'
+];
+
 const RAPID_COLORS: readonly string[] = [
   '#ff0000', // Pure Red
   '#ff8c00', // Dark Orange
@@ -143,9 +127,9 @@ const RAPID_COLORS: readonly string[] = [
  * and keeps track of which features have been accepted or ignored.
  * Rapid allows users to work with third party datasets external to OpenStreetMap.
  *
- * The catalog is built in layers: the datasets provided by services, then the datasets
- * defined in asset files (see `merge` and the `datasets=` url parameter), then the
- * custom datasets that the user added themselves.
+ * The catalog is made from the `datasets` that `ConfigSystem` has (the ones that services provide, with
+ * Rapid's own files, an embedding app's and the link's on top), and then the custom datasets that
+ * the user added themselves.
  *
  * Properties available:
  * - `catalog`     - `Map<DatasetID, RapidDataset>` data structure of all known datasets
@@ -158,9 +142,10 @@ const RAPID_COLORS: readonly string[] = [
  * - `tables`      - `Map<TableID, RapidLookupTable>` of the lookup tables that data mappings use
  *
  * Events available:
- * - `datasetchange` - Fires when datasets are added/removed from the list
+ * - `datasetchange` - Fires when datasets are added/removed from the list, or the catalog changes. Receives a
+ *    `Set<DatasetID>` of the ones in the catalog that were replaced or taken out (usually empty).
  * - `loadchange`    - Fires when a dataset's data starts or stops failing to load, with its ID (see `DatasetLoads`)
- * - `tablechange`   - Fires when a lookup table is saved or deleted, with its ID
+ * - `tablechange`   - Fires when a lookup table is saved, deleted or replaced, with its ID
  * - `taskchanged`
  *
  * See `design/rapid-system.md` for the full design.
@@ -172,12 +157,12 @@ export class RapidSystem extends AbstractSystem {
   /** All the dataset 'categories' we know about, free-text keywords attached to datasets */
   public readonly categories = new Set<string>();
   /**
-   * The lookup tables that data mappings use, by their ID: Rapid's own, from asset files, and the
-   * user's, kept in `DatabaseSystem`. A user's table takes the place of Rapid's of the same ID.
+   * The lookup tables that data mappings use, by their ID: the config's (Rapid's own are there), and the
+   * user's, kept in `DatabaseSystem`. A user's table takes the place of the config's of the same ID.
    */
   public readonly tables: Map<TableID, RapidLookupTable>;
-  /** Rapid's own lookup tables, from the asset files (see `DatasetInputScope.tables`) */
-  protected _assetTables: Map<TableID, RapidLookupTable>;
+  /** The config's lookup tables */
+  protected _configTables: Map<TableID, RapidLookupTable>;
   /** The user's lookup tables, as read from or written to `DatabaseSystem` */
   protected _userTables: Map<TableID, RapidLookupTable>;
   /** Each table's rows, by its ID, as formulas read them (see `tableRows`), until the tables change */
@@ -199,20 +184,17 @@ export class RapidSystem extends AbstractSystem {
   /** Whether the poweruser setting was active at the last dataset change check */
   protected _hadPoweruser = false;
 
-  /** The assetIDs that Rapid loads datasets from by default */
-  protected _defaultAssetIDs: Set<AssetID>;
-  /** The assetIDs merged so far, with their versions */
-  protected _loadedAssetIDs: Map<AssetID, string>;
-  /** The assetIDs requested instead of the defaults, or `null` to use the defaults */
-  protected _requestedAssetIDs: Set<AssetID> | null;
-  /** The dataset inputs merged so far, in order (applied again whenever the catalog is rebuilt) */
-  protected _inputs: DatasetInput[];
   /** The datasets provided by services, gathered at startup */
   protected _serviceDatasets: RapidDataset[];
-  /** The `datasets` url parameter that the current dataset assets were loaded for */
-  protected _datasetsParam: string | undefined;
-  /** Whether `_hashChanged` is applying the url's datasets, so the change isn't the user's: it isn't saved, and the url keeps its param */
-  protected _isApplyingUrl: boolean;
+  /** The dataset made from each of the config's items, or `null` if it can't be used */
+  protected _madeDatasets: WeakMap<ConfigItem, RapidDataset | null>;
+  /** The table made from each of the config's items, or `null` if it can't be used */
+  protected _madeTables: WeakMap<ConfigItem, RapidLookupTable | null>;
+  /**
+   * Whether the datasets are being changed by the url or the config, and not by the user: it isn't
+   * saved, and the url keeps its param
+   */
+  protected _isAutomatic: boolean;
   /** The datasets on the menu last seen, to find what the user changed */
   protected _shownAddedIDs: Set<DatasetID>;
   /** The datasets checked last seen, to find what the user changed */
@@ -237,17 +219,14 @@ export class RapidSystem extends AbstractSystem {
     this._actedRanges = new Map<DataID, Array<[number, number]>>();
     this._legacyIDs = new Set<EntityID>();
     this.tables = new Map<TableID, RapidLookupTable>();
-    this._assetTables = new Map<TableID, RapidLookupTable>();
+    this._configTables = new Map<TableID, RapidLookupTable>();
     this._userTables = new Map<TableID, RapidLookupTable>();
     this._tableRows = null;
 
-    this._defaultAssetIDs = new Set<AssetID>(['rapid_datasets']);
-    this._loadedAssetIDs = new Map<AssetID, string>();
-    this._requestedAssetIDs = null;
-    this._inputs = [];
     this._serviceDatasets = [];
-    this._datasetsParam = undefined;
-    this._isApplyingUrl = false;
+    this._madeDatasets = new WeakMap<ConfigItem, RapidDataset | null>();
+    this._madeTables = new WeakMap<ConfigItem, RapidLookupTable | null>();
+    this._isAutomatic = false;
     this._shownAddedIDs = new Set<DatasetID>();
     this._shownEnabledIDs = new Set<DatasetID>();
     this._datasetRecords = new Map<DatasetID, DatasetRecord>();
@@ -261,9 +240,10 @@ export class RapidSystem extends AbstractSystem {
     // 'l10n' - to localize RapidDataset
 
     this.requiredDependencies = new Set<SystemID>(['network', 'spatial']);
-    this.optionalDependencies = new Set<SystemID>(['assets', 'database', 'editor', 'gfx', 'l10n', 'settings', 'urlhash']);
+    this.optionalDependencies = new Set<SystemID>(['assets', 'config', 'database', 'editor', 'gfx', 'l10n', 'settings', 'urlhash']);
 
     // Ensure methods used as callbacks always have `this` bound correctly.
+    this._configChanged = this._configChanged.bind(this);
     this._hashChanged = this._hashChanged.bind(this);
     this._stablechange = this._stablechange.bind(this);
     this._datasetsChanged = this._datasetsChanged.bind(this);
@@ -281,6 +261,7 @@ export class RapidSystem extends AbstractSystem {
 
     const context = this.context;
     const assets = context.systems.assets;
+    const config = context.systems.config;   // optional
     const database = context.systems.database;
     const editor = context.systems.editor;
     const l10n = context.systems.l10n;
@@ -289,43 +270,35 @@ export class RapidSystem extends AbstractSystem {
 
     // The datasets are kept in this browser: custom ones live in the `DatabaseSystem`, so their IDs
     // mean nothing elsewhere. (They used to be settings, `rapid.custom.*` and `rapid.dataset.*`.)
-    settings?.registerLocal(['rapid.addedDatasetIDs', 'rapid.enabledDatasetIDs']);
+    settings?.registerLocal(['rapid.addedDatasetIDs', 'rapid.chosenDatasetIDs', 'rapid.enabledDatasetIDs']);
     settings?.unregister(['rapid.custom', 'rapid.dataset']);
 
     return this._initPromise = super.initAsync()
       .then(() => {
         const prerequisites = [
           assets?.initAsync(),
+          config?.loadedAsync(),
           database?.initAsync(),
           editor?.initAsync(),
-          l10n?.initAsync(),   // (the asset files' datasets are made below, with their labels)
+          l10n?.initAsync(),   // (the config's datasets are made below, with their labels)
           settings?.initAsync(),
           urlhash?.initAsync()
         ];
         return Promise.all(prerequisites.filter(Boolean));
       })
       .then(() => {
+        config?.on('configchange', this._configChanged);
         urlhash?.on('hashchange', this._hashChanged);
         editor?.on('stablechange', this._stablechange);
 
-        // Tell AssetSystem about the default dataset file, if it's available.
-        assets?.registerAsset('rapid_datasets', { preferred: 'data/rapid_datasets.min.json5' });
-
-        // Honor the `datasets` param now, so that its datasets are in the catalog by the time
-        // the lists of added and enabled datasets are set up at startup.
-        const param = urlhash?.getParam('datasets');
-        if (param !== undefined) {
-          this.requestedAssetIDs = utilExtractValues(param).filter(Boolean);
-        }
-        this._datasetsParam = param;
-
         return Promise.all([
-          this.loadDatasetAssetsAsync(),
           this._readDatasetRecordsAsync(),
           this._readTablesAsync()
         ]);
       })
-      .then(() => {});
+      .then(() => {
+        this._configChanged(new Set<ConfigSection>(['datasets', 'tables']));
+      });
   }
 
 
@@ -338,6 +311,7 @@ export class RapidSystem extends AbstractSystem {
 
     // We wait until startAsync to create the dataset catalog because the services need to be initialized.
     const context = this.context;
+    const config = context.systems.config;   // optional
     const urlhash = context.systems.urlhash;
 
     const esri = context.services.esri;
@@ -355,16 +329,17 @@ export class RapidSystem extends AbstractSystem {
 
     return this._startPromise = prerequisites
       .then(() => {
-        // Gather all available datasets from the services,
-        // then build the catalog with the dataset assets on top.
-        this._serviceDatasets = [];
-        for (const service of services) {
-          const datasets = service.getAvailableDatasets();
-          for (const dataset of datasets) {
-            this._serviceDatasets.push(dataset);
-          }
-        }
-        this._rebuildCatalog();
+        // Gather all available datasets from the services. They go in the config below everything
+        // else, so that a config file can replace or remove them.
+        this._serviceDatasets = services.flatMap(service => service.getAvailableDatasets() as RapidDataset[]);
+        config?.merge({
+          assetID: 'services',
+          scopes: [{
+            scope: '*',
+            datasets: Object.fromEntries(this._serviceDatasets.filter(ds => !ds.hidden).map(ds => [ds.id, ds]))
+          }]
+        }, 'service');
+        this._makeCatalog();
 
         // (The url isn't running yet, so read the link's `dataset_ids` from where it started)
         this._setupDatasetLists(urlhash?.initialHashParams.get('dataset_ids'));
@@ -479,222 +454,88 @@ export class RapidSystem extends AbstractSystem {
     return RAPID_COLORS;
   }
 
-  /**
-   * Returns the default assetIDs. These are the dataset assets that Rapid will load by default.
-   * @return  Default assetIDs
-   * @readonly
-   */
-  public get defaultAssetIDs(): Set<AssetID> {
-    return this._defaultAssetIDs;
-  }
 
   /**
-   * Returns the loaded assetIDs, along with their version numbers if known.
-   * @return  Loaded assetIDs
-   * @readonly
+   * The config changed (`configchange`): makes the datasets and tables again, if they're what changed.
+   * What the url or the settings name may be there now, and wasn't before, so it's shown. None of
+   * this is the user's choice, so nothing is saved.
+   * @param sections - The sections of the config that changed
    */
-  public get loadedAssetIDs(): Map<AssetID, string> {
-    return this._loadedAssetIDs;
-  }
-
-  /**
-   * Allows user to request different dataset asset files than what Rapid uses by default.
-   *
-   * If set before init time, these assets will be loaded at init time when init calls `loadDatasetAssetsAsync`.
-   * You can also change this after init time, but then you'll need to call `loadDatasetAssetsAsync` again.
-   *
-   * The 'default' keyword is special - if found in the list, it will expand to all the default IDs.
-   *
-   * You can also pass `null` - in this case the `requestedAssetIDs` list is not used,
-   *   and subsequent calls to `loadDatasetAssetsAsync` will use the `defaultAssetIDs` Set.
-   * @param vals - A `string`, `Array<string>` or `Set<string>` of assetIDs to load (or `null` to disable)
-   */
-  public set requestedAssetIDs(vals: OneOrMore<AssetID> | null) {
-    if (vals === null || vals === undefined) {
-      this._requestedAssetIDs = null;
-      return;
-    }
-
-    this._requestedAssetIDs = new Set<AssetID>();
-    for (const assetID of utilIterable(vals)) {
-      if (!assetID) continue;
-      if (assetID === 'default') {
-        for (const defaultID of this._defaultAssetIDs) {
-          this._requestedAssetIDs.add(defaultID);
-        }
-      } else {
-        this._requestedAssetIDs.add(assetID);
-      }
-    }
-  }
-  /** Returns the currently requested dataset asset IDs, or null if using defaults.
-   * @return  The requested asset IDs, or `null` when using defaults
-   */
-  public get requestedAssetIDs(): Set<AssetID> | null {
-    return this._requestedAssetIDs;
-  }
-
-
-  /**
-   * Loads the dataset definitions from the requested asset files (see `requestedAssetIDs`).
-   * This replaces everything merged before, including data passed to `merge()` directly.
-   * An assetID that can't be loaded is skipped with a warning. (For example, an old link
-   * might still use `datasets=` for the datasetIDs, which are now `dataset_ids=`.)
-   * @return Promise resolved when the datasets have been loaded
-   */
-  public loadDatasetAssetsAsync(): Promise<void> {
+  protected _configChanged(sections: Set<ConfigSection>): void {
     const context = this.context;
-    const assets = context.systems.assets;
+    const urlhash = context.systems.urlhash;
 
-    // Clear out whatever was merged before.
-    this._loadedAssetIDs.clear();
-    this._inputs = [];
+    const prevIDs = new Set<DatasetID>(this.catalog.keys());
+    const prevTables = new Map(this.tables);
 
-    const updateCatalog = (): void => {
-      this._rebuildCatalog();
-      if (this._started) {
-        this._loadDatasetSettings();
-        this._datasetsChanged();
+    if (sections.has('tables')) this._makeTables();
+    const replacedIDs = sections.has('datasets') ? this._makeCatalog() : null;
+    if (!this._started) return;   // (`startAsync` does the rest)
+
+    for (const tableID of new Set<TableID>([...prevTables.keys(), ...this.tables.keys()])) {
+      if (this.tables.get(tableID) !== prevTables.get(tableID)) this.emit('tablechange', tableID);
+    }
+    if (!replacedIDs) return;
+
+    this._loadDatasetSettings();
+
+    if (!context.inIntro) {   // (the walkthrough shows only its own)
+      const wanted = this._wantedDatasetIDs(urlhash?.getParam('dataset_ids'));
+      for (const [datasetID, ds] of this.catalog) {
+        const isNewDefault = ds.enabledByDefault && replacedIDs.has(datasetID);
+        if (prevIDs.has(datasetID) && !isNewDefault) continue;
+        if (wanted.added.has(datasetID))   this.addedDatasetIDs.add(datasetID);
+        if (wanted.enabled.has(datasetID)) this.enabledDatasetIDs.add(datasetID);
       }
-    };
-
-    // Without AssetSystem, there are no dataset files to load.
-    if (!assets) {
-      updateCatalog();
-      return Promise.resolve();
     }
 
-    const which = this._requestedAssetIDs ?? this._defaultAssetIDs;
-    const assetIDs = [...which];
-
-    return Promise.allSettled(
-      assetIDs.map(assetID => assets.loadAssetAsync(assetID))
-    )
-    .then(results => {
-      results.forEach((result, i) => {
-        if (result.status === 'fulfilled') {
-          try {
-            this._mergeInput(result.value as DatasetInput);
-          } catch (err) {
-            console.error(err);   // eslint-disable-line no-console
-          }
-        } else if (result.reason?.name !== 'AbortError') {   // a cancelled request isn't worth logging
-          console.warn(`RapidSystem: skipping dataset asset '${assetIDs[i]}':`, result.reason);  // eslint-disable-line no-console
-        }
-      });
-      updateCatalog();
-    });
-  }
-
-
-  /**
-   * Accepts dataset definitions contained in scope blocks:
-   * ```
-   * {
-   *   assetID: 'my_datasets',
-   *   scopes: [{
-   *     scope: '*',
-   *     datasets: { ... }
-   *   }]
-   * }
-   * ```
-   *
-   * When merging:
-   *  - Items are processed in the order they appear.
-   *  - New items will replace existing items that have the same `id`, including datasets from services.
-   *     `"my_sidewalks": { label: 'My Sidewalks', sourceUrl: … }`   <-- `my_sidewalks` dataset added
-   *  - If no new data supplied (null), this is treated as a delete.
-   *     `"fbRoads": null`                     <-- `fbRoads` dataset deleted
-   *  - Wildcard characters '*' and '?' are allowed when deleting.
-   *     `"overture-*": null`                  <-- all `overture-*` datasets deleted
-   *
-   * A dataset without a `serviceID` loads its data from its `sourceUrl`, once it's added to the Rapid menu.
-   *
-   * @param input - dataset data to merge
-   * @throws Will throw if given data does not contain an `assetID`, or if the `assetID` has already been merged
-   */
-  public merge(input: DatasetInput): void {
-    this._mergeInput(input);
-    this._rebuildCatalog();
-    if (this._started) {
-      this._loadDatasetSettings();
-      this._datasetsChanged();
+    this._isAutomatic = true;
+    try {
+      this._datasetsChanged(replacedIDs);
+    } finally {
+      this._isAutomatic = false;
     }
   }
 
 
   /**
-   * Records a dataset input, to be applied when the catalog is rebuilt.
-   * @param input - dataset data to merge
-   * @throws Will throw if given data does not contain an `assetID`, or if the `assetID` has already been merged
-   */
-  protected _mergeInput(input: DatasetInput): void {
-    const assetID = input.assetID;
-    if (!assetID) {
-      throw new Error('Datasets missing assetID property');
-    }
-    if (this._loadedAssetIDs.has(assetID)) {
-      throw new Error(`Datasets "${assetID}" already merged`);
-    }
-
-    this._loadedAssetIDs.set(assetID, input.assetVersion ?? 'unknown');
-    this._inputs.push(input);
-  }
-
-
-  /**
-   * Rebuilds the catalog in layers: the datasets from services, then the merged dataset inputs
-   * in order, then the user's own custom datasets (unless an asset already uses the datasetID).
-   * A dataset that's still defined the same way keeps its instance, and any data it has loaded.
+   * Makes the catalog: the config's datasets, then the user's own custom datasets (unless the config
+   * already uses the datasetID). A dataset whose item in the config is the same as before keeps
+   * its instance, and any data it has loaded.
    *
    * The user's custom datasets are carried over from the previous catalog, not read here.
    * `_loadDatasetSettings()` creates them from the stored settings, so callers run it after this
-   * (the first rebuild, at startup, has none to carry over yet).
+   * (the first time, at startup, there are none to carry over yet).
+   * @return The IDs of the datasets that were replaced or taken out, whose data has been forgotten
    */
-  protected _rebuildCatalog(): void {
+  protected _makeCatalog(): Set<DatasetID> {
+    const config = this.context.systems.config;   // optional
+
     const previous = new Map(this.catalog);
     this.catalog.clear();
 
+    for (const [datasetID, item] of config?.items('*', 'datasets') ?? []) {
+      const ds = this._makeItem(this._madeDatasets, 'dataset', item, () => this._datasetFromItem(item));
+      if (ds) this.catalog.set(datasetID, ds);
+    }
+
+    // Without ConfigSystem, we'll just have the services' datasets.
+    // The hidden ones (the walkthrough's) never go in the config, so that no config file can take them away.
     for (const ds of this._serviceDatasets) {
-      this.catalog.set(ds.id, ds);
+      if (ds.hidden || !config) this.catalog.set(ds.id, ds);
     }
 
-    for (const input of this._inputs) {
-      const assetID = input.assetID;
-      for (const inputScope of input.scopes ?? []) {
-        for (const [datasetID, props] of Object.entries(inputScope.datasets ?? {})) {
-          if (props) {   // add or replace
-            const existing = previous.get(datasetID);
-            const ds = (existing?.assetID === assetID) ? existing : this._datasetFromInput(datasetID, props, assetID);
-            this.catalog.set(datasetID, ds);
-          } else {   // remove
-            utilWildcardDelete(this.catalog, datasetID);
-          }
-        }
-      }
-    }
-
+    const replacedIDs = new Set<DatasetID>();
     for (const ds of previous.values()) {
       if (ds.custom && !this.catalog.has(ds.id)) {
         this.catalog.set(ds.id, ds);
+      } else if (this.catalog.get(ds.id) !== ds) {
+        ds.unload();
+        replacedIDs.add(ds.id);
       }
     }
 
-    // Rapid's own lookup tables, in the same layers
-    this._assetTables.clear();
-    for (const input of this._inputs) {
-      for (const inputScope of input.scopes ?? []) {
-        for (const [tableID, props] of Object.entries(inputScope.tables ?? {})) {
-          if (props) {   // add or replace
-            const table = RapidLookupTable.fromJSON({ ...props, id: tableID });
-            if (table) this._assetTables.set(tableID, table);
-          } else {   // remove
-            utilWildcardDelete(this._assetTables, tableID);
-          }
-        }
-      }
-    }
-    this._gatherTables();
+    this._warnAboutScopes('datasets', this._madeDatasets);
 
     this.categories.clear();
     for (const ds of this.catalog.values()) {
@@ -702,22 +543,92 @@ export class RapidSystem extends AbstractSystem {
         this.categories.add(category);
       }
     }
+    return replacedIDs;
   }
 
 
   /**
-   * Creates a `RapidDataset` from its definition in an asset file.
-   * @param datasetID - The datasetID it's defined under
-   * @param props - The dataset definition
-   * @param assetID - The asset file it came from
-   * @return A new `RapidDataset`
+   * Makes the config's lookup tables. A table whose item in the config is the same as before is the same object.
    */
-  protected _datasetFromInput(datasetID: DatasetID, props: DatasetInputProps, assetID: AssetID): RapidDataset {
-    const { extent, ...rest } = props;
+  protected _makeTables(): void {
+    const config = this.context.systems.config;   // optional
+
+    this._configTables.clear();
+    for (const [tableID, item] of config?.items('*', 'tables') ?? []) {
+      const table = this._makeItem(this._madeTables, 'table', item, () => {
+        if (!TreeStore.isPlainObject(item.props.rows)) throw new Error('rows is not an object');
+        return RapidLookupTable.fromJSON({ ...item.props, id: tableID });
+      });
+      if (table) this._configTables.set(tableID, table);
+    }
+
+    this._warnAboutScopes('tables', this._madeTables);
+    this._gatherTables();
+  }
+
+
+  /**
+   * Returns what was made from one of the config's items, or makes it if there's none yet.
+   * @param made - What was made so far
+   * @param kind - What the item is, for the warning if it can't be used
+   * @param item - The config's item
+   * @param make - Makes it
+   * @return What it made, or `null` if the item can't be used
+   */
+  protected _makeItem<T>(made: WeakMap<ConfigItem, T | null>, kind: string, item: ConfigItem, make: () => T | null): T | null {
+    let result = made.get(item);
+    if (result === undefined) {
+      try {
+        result = make();
+      } catch (err) {
+        console.warn(`RapidSystem: skipping ${kind} '${item.id}' of '${item.assetID}':`, err);  // eslint-disable-line no-console
+        result = null;
+      }
+      made.set(item, result);
+    }
+    return result;
+  }
+
+
+  /**
+   * Warns about the datasets or tables that a config file has in another scope than `*`, which aren't
+   * used. (A scope that doesn't say which one it is, is `osm`.)
+   * @param section - The section of the config
+   * @param made - What was made from the section's items, to warn once for each
+   */
+  protected _warnAboutScopes(section: 'datasets' | 'tables', made: WeakMap<ConfigItem, unknown>): void {
+    const config = this.context.systems.config;   // optional
+
+    for (const scopeID of config?.scopeIDs ?? []) {
+      if (scopeID === '*') continue;
+      for (const item of config!.items(scopeID, section).values()) {
+        if (made.has(item)) continue;
+        made.set(item, null);
+        console.warn(`RapidSystem: skipping '${item.id}' of '${item.assetID}': ${section} have to be in the '*' scope, not '${scopeID}'`);  // eslint-disable-line no-console
+      }
+    }
+  }
+
+
+  /**
+   * Creates a `RapidDataset` from its definition in the config.
+   * @param item - The config's item
+   * @return A new `RapidDataset`, or the service's own if that's what the item is
+   * @throws Will throw if the definition can't be used
+   */
+  protected _datasetFromItem(item: ConfigItem<DatasetInputProps | RapidDataset>): RapidDataset {
+    const props = item.props;
+    if (props instanceof RapidDataset) return props;
+
+    if (!TreeStore.isPlainObject(props)) throw new Error('not an object');
+    for (const k of TEXT_PROPS) {
+      if (props[k] !== undefined && typeof props[k] !== 'string') throw new Error(`${k} is not text`);
+    }
 
     // Not `custom`: the user didn't add it, so they can't edit or delete it.
     // (Without a `serviceID`, Rapid still loads the data itself, like a custom dataset.)
-    const ds = RapidDataset.fromJSON(this.context, { ...rest, id: datasetID, assetID, custom: false });
+    const { extent, ...rest }: DatasetInputProps = props;
+    const ds = RapidDataset.fromJSON(this.context, { ...rest, id: item.id, assetID: item.assetID, custom: false });
     if (Array.isArray(extent)) {
       ds.extent = new Extent(extent[0], extent[1]);
     }
@@ -871,7 +782,7 @@ export class RapidSystem extends AbstractSystem {
 
   /**
    * Saves what the user can change about a dataset, in the `DatabaseSystem` `datasets` store.
-   * - For a dataset from a service or an asset file: the user's changes (color, whether it's
+   * - For a dataset from a service or a config file: the user's changes (color, whether it's
    *   matched against OpenStreetMap, and the conflation settings).
    * - For a custom dataset the user added: its whole definition (including its data dictionary and
    *   conflation settings).
@@ -887,7 +798,7 @@ export class RapidSystem extends AbstractSystem {
     const record: DatasetRecord = { ...this._datasetRecords.get(ds.id), id: ds.id, updatedAt: Date.now() };
     if (ds.custom) {   // A user-provided custom dataset - save everything..
       record.dataset = ds.toJSON();
-    } else {           // A dataset from a service or an asset file - save the user's changes..
+    } else {           // A dataset from a service or a config file - save the user's changes..
       record.changes = {
         color: ds.color,
         conflated: ds.conflated,
@@ -924,7 +835,7 @@ export class RapidSystem extends AbstractSystem {
 
 
   /**
-   * Deletes the user's lookup table. If Rapid has its own of that ID, it takes its place again;
+   * Deletes the user's lookup table. If the config has one of that ID, it takes its place again;
    * otherwise a data mapping that still uses it gives nothing where it does.
    * @param  tableID - The table to delete
    * @return Promise resolved when the table has been deleted from `DatabaseSystem`
@@ -950,7 +861,7 @@ export class RapidSystem extends AbstractSystem {
    * Renames one of the user's lookup tables: it's saved under its new ID, and the one under its
    * old ID is deleted (if Rapid has its own of that ID, it takes its place again). The rules of
    * the user's datasets that look up in it are renamed too, so they keep the tags they gave.
-   * (A dataset from a service or an asset file has its own data mapping, which stays as it is.)
+   * (A dataset from a service or a config file has its own data mapping, which stays as it is.)
    * Nothing happens if the table isn't one of the user's, or another table has the new ID.
    * @param  oldID - The table's ID
    * @param  newID - Its new ID
@@ -1025,12 +936,12 @@ export class RapidSystem extends AbstractSystem {
 
 
   /**
-   * Gathers the tables that data mappings use (`tables`): Rapid's own, then the user's in their place.
+   * Gathers the tables that data mappings use (`tables`): the config's, then the user's in their place.
    */
   protected _gatherTables(): void {
     this._tableRows = null;
     this.tables.clear();
-    for (const [tableID, table] of this._assetTables) {
+    for (const [tableID, table] of this._configTables) {
       this.tables.set(tableID, table);
     }
     for (const [tableID, table] of this._userTables) {
@@ -1079,7 +990,7 @@ export class RapidSystem extends AbstractSystem {
     this.catalog.delete(datasetID);
     this.removeDatasets(datasetID);
 
-    // Keep any changes the user made to an asset file's dataset with the same datasetID.
+    // Keep any changes the user made to a config file's dataset with the same datasetID.
     const changes = this._datasetRecords.get(datasetID)?.changes;
     const work: Promise<void>[] = [];
     if (changes) {
@@ -1101,7 +1012,7 @@ export class RapidSystem extends AbstractSystem {
 
   /**
    * Reads what the user saved about each dataset from the `DatabaseSystem` `datasets` store:
-   * their own custom datasets, and their changes to datasets from services and asset files.
+   * their own custom datasets, and their changes to datasets from services and config files.
    * Without `DatabaseSystem` there are none to read.
    * Errors are logged; the user's datasets and changes just won't appear.
    * @return Promise resolved when the records have been read
@@ -1219,34 +1130,20 @@ export class RapidSystem extends AbstractSystem {
       this._hadPoweruser = true;
     }
 
-    // datasets
-    // AssetIDs to load datasets from, e.g. `datasets=default,my_datasets`
-    // (Compared with the value the current datasets were loaded for, since init already used it.)
-    let loadPromise = Promise.resolve();
-    const newDatasets = currParams.get('datasets');
-    if (newDatasets !== this._datasetsParam) {
-      this._datasetsParam = newDatasets;
-      if (typeof newDatasets === 'string') {
-        this.requestedAssetIDs = utilExtractValues(newDatasets).filter(Boolean);
-      } else {
-        this.requestedAssetIDs = null;
-      }
-      loadPromise = this.loadDatasetAssetsAsync();
-    }
-
     // dataset_ids (optional) - datasets the user puts in the url override the settings, without being saved.
     // (Not if it was dropped since, by a change made while the same url was being read.
     // When `dataset_ids` goes away, the datasets stay as they are.)
-    loadPromise.then(() => {
+    // One that isn't there yet, because `config=` changed too, is shown by `_configChanged` later.
+    Promise.resolve().then(() => {
       const urlhash = this.context.systems.urlhash;
       const newIDs = currParams.get('dataset_ids');
       if (newIDs !== undefined && newIDs !== prevParams.get('dataset_ids') && urlhash?.getParam('dataset_ids') === newIDs) {
-        this._isApplyingUrl = true;
+        this._isAutomatic = true;
         try {
           this._setupDatasetLists(newIDs);
           this._datasetsChanged();
         } finally {
-          this._isApplyingUrl = false;
+          this._isAutomatic = false;
         }
       }
     });
@@ -1259,24 +1156,40 @@ export class RapidSystem extends AbstractSystem {
    * @param urlIDs - The url's `dataset_ids`, if any
    */
   protected _setupDatasetLists(urlIDs?: string): void {
+    const { added, enabled } = this._wantedDatasetIDs(urlIDs);
+    this.addedDatasetIDs = added;       // datasets that appear on the menu
+    this.enabledDatasetIDs = enabled;   // datasets on the menu that are checked
+  }
+
+
+  /**
+   * Returns the datasets that should be shown: the ones in the url's `dataset_ids`, or else the ones the
+   * user saved, and the ones in the catalog that the config enables (unless the user chose otherwise).
+   * @param urlIDs - The url's `dataset_ids`, if any
+   * @return The datasetIDs on the menu and checked, which may not all be in the catalog
+   */
+  protected _wantedDatasetIDs(urlIDs?: string): { added: Set<DatasetID>, enabled: Set<DatasetID> } {
     const urlVals = utilExtractValues(urlIDs ?? '').filter(Boolean);
-    const saved = this._readSavedDatasetIDs();
+    if (urlVals.length) {
+      return { added: new Set<DatasetID>(urlVals), enabled: new Set<DatasetID>(urlVals) };
+    }
 
-    // Added datasetIDs  (datasets that appear on the menu)
-    // Take from `dataset_ids` url param if available, fallback to stored setting.
-    this.addedDatasetIDs = urlVals.length ? new Set<DatasetID>(urlVals) : saved.added;
-
-    // Enabled datasetIDs  (datasets on the menu that are checked)
-    // Take from `dataset_ids` url param if available, fallback to stored setting.
-    this.enabledDatasetIDs = urlVals.length ? new Set<DatasetID>(urlVals) : saved.enabled;
+    const { added, enabled, chosen } = this._readSavedDatasetIDs();
+    for (const [datasetID, ds] of this.catalog) {
+      if (ds.enabledByDefault && !chosen.has(datasetID)) {
+        added.add(datasetID);
+        enabled.add(datasetID);
+      }
+    }
+    return { added, enabled };
   }
 
 
   /**
    * Reads the datasets the user saved in settings, on the menu and checked.
-   * @return The saved datasetIDs, or the defaults if none are saved
+   * @return The saved datasetIDs, or the defaults if none are saved (see `RapidSettings`)
    */
-  protected _readSavedDatasetIDs(): { added: Set<DatasetID>, enabled: Set<DatasetID> } {
+  protected _readSavedDatasetIDs(): { added: Set<DatasetID>, enabled: Set<DatasetID>, chosen: Set<DatasetID> } {
     const settings = this.context.systems.settings;
 
     // Note that we won't enable the default datasets anymore - this is a change from earlier
@@ -1284,13 +1197,14 @@ export class RapidSystem extends AbstractSystem {
     // Going forward, we'll default them to disabled, until the user enables them.
     const added = settings?.get<DatasetID[]>('rapid.addedDatasetIDs') ?? ['fbRoads', 'overture-buildings', 'overture-places'];
     const enabled = settings?.get<DatasetID[]>('rapid.enabledDatasetIDs') ?? [];
-    return { added: new Set<DatasetID>(added), enabled: new Set<DatasetID>(enabled) };
+    const chosen = settings?.get<DatasetID[]>('rapid.chosenDatasetIDs') ?? [];
+    return { added: new Set<DatasetID>(added), enabled: new Set<DatasetID>(enabled), chosen: new Set<DatasetID>(chosen) };
   }
 
 
   /**
    * Applies what the user saved about each dataset (see `_readDatasetRecordsAsync`):
-   * - The datasets from services and asset files get the user's changes (color, whether they're
+   * - The datasets from services and config files get the user's changes (color, whether they're
    *   matched against OpenStreetMap, and the conflation settings).
    * - The user's custom datasets are created from their definitions.
    * The code in here should match the settings saved in `saveDatasetSettings()`
@@ -1303,8 +1217,8 @@ export class RapidSystem extends AbstractSystem {
       const datasetID = record.id;
       let ds = this.catalog.get(datasetID);
 
-      // The user's changes to a dataset from a service or an asset file.
-      // (Kept even if that dataset isn't in the catalog now; its asset file may be loaded next time.)
+      // The user's changes to a dataset from a service or a config file.
+      // (Kept even if that dataset isn't in the catalog now; its config file may be loaded next time.)
       const changes = record.changes;
       if (ds && !ds.custom && !ds.hidden && changes) {
         if (typeof changes.color === 'string')      ds.color = changes.color;
@@ -1325,7 +1239,7 @@ export class RapidSystem extends AbstractSystem {
               .catch((err: any) => console.error(`Couldn't delete dataset ${datasetID}:  `, err));  // eslint-disable-line no-console
           }
         }
-        // (If an asset file uses the datasetID, keep the record; the asset may not be loaded next time.)
+        // (If a config file uses the datasetID, keep the record; the file may not be loaded next time.)
         continue;
       }
 
@@ -1342,15 +1256,16 @@ export class RapidSystem extends AbstractSystem {
    * This will:
    * - Save the datasets the user added/enabled or removed/disabled to `SettingsSystem`.  Only those
    *   are saved, so the datasets a link shows for this session don't replace the user's others.
-   *   (Nothing is saved at startup or while the url sets the datasets.)
+   *   (Nothing is saved at startup or while the url or the config changes the datasets.)
    * - Drop a link's `dataset_ids` from the url once the enabled datasets no longer match it (see `API.md`).
    *   The datasets aren't written to the url.
    * - Tell each added dataset's service about it, if the dataset isn't one of the service's own.
    * - Try to setup a RapidDataDictionary for each added dataset.
    * - trigger a redraw.
    * - emit a 'datasetchange' event.
+   * @param replacedIDs - The datasets that were replaced or taken out of the catalog, if any
    */
-  protected _datasetsChanged(): void {
+  protected _datasetsChanged(replacedIDs: Set<DatasetID> = new Set<DatasetID>()): void {
     const context = this.context;
     const gfx = context.systems.gfx;
     const settings = context.systems.settings;
@@ -1381,7 +1296,7 @@ export class RapidSystem extends AbstractSystem {
       }
 
       // What changed since this was last called
-      // (A dataset that left the catalog isn't a change: the user's saved lists keep it, its asset file
+      // (A dataset that left the catalog isn't a change: the user's saved lists keep it, its config file
       // may be loaded next time)
       const added = new Set<DatasetID>(addedVals);
       const enabled = new Set<DatasetID>(enabledVals);
@@ -1397,8 +1312,19 @@ export class RapidSystem extends AbstractSystem {
       this._shownAddedIDs = added;
       this._shownEnabledIDs = enabled;
 
-      if ((changedAdded.length || changedEnabled.length) && this._started && !this._isApplyingUrl) {
+      if ((changedAdded.length || changedEnabled.length) && this._started && !this._isAutomatic) {
         const saved = this._readSavedDatasetIDs();
+
+        // The first change to one that the config enables: from now on the saved lists say how it is,
+        // so save all of that (being on the menu too, if the user only unchecked it)
+        for (const datasetID of new Set<DatasetID>([...changedAdded, ...changedEnabled])) {
+          if (!this.catalog.get(datasetID)?.enabledByDefault || saved.chosen.has(datasetID)) continue;
+          saved.chosen.add(datasetID);
+          if (added.has(datasetID))   saved.added.add(datasetID);
+          if (enabled.has(datasetID)) saved.enabled.add(datasetID);
+          settings?.set('rapid.chosenDatasetIDs', [...saved.chosen]);
+        }
+
         for (const datasetID of changedAdded) {
           if (added.has(datasetID)) {
             saved.added.add(datasetID);
@@ -1432,7 +1358,7 @@ export class RapidSystem extends AbstractSystem {
       const ds = this.catalog.get(datasetID);
       if (!ds || !ds.serviceID) continue;
 
-      // A dataset on a server of the user's (or an asset file's) choosing: the service has to know about it to load it.
+      // A dataset on a server of the user's (or a config file's) choosing: the service has to know about it to load it.
       const service = context.services[ds.serviceID] as any;
       service?.registerDataset?.(ds);
 
@@ -1450,7 +1376,7 @@ export class RapidSystem extends AbstractSystem {
     // see `RapidDataset.loadIfInView`.)
 
     gfx?.immediateRedraw('rapid');
-    this.emit('datasetchange');
+    this.emit('datasetchange', replacedIDs);
   }
 
 }
