@@ -18,7 +18,7 @@ describe('UiRapidDatasetSettings', () => {
 
   afterEach(() => {
     $container.remove();
-    delete context.systems.schema;   // (some tests have one)
+    delete context.systems.config;   // (some tests have one)
     context.systems.formulas = new Rapid.FormulaSystem(context);
   });
 
@@ -132,10 +132,11 @@ describe('UiRapidDatasetSettings', () => {
         context.$container = d3.select(null);
       });
 
-      it('adds a row, adds rules that are ready to use, and removes a row or all of them from its table', () => {
-        // The rules that are ready to use read the schema's variables
-        const schema = context.systems.schema = new Rapid.SchemaSystem(context);
-        schema.merge(rapidConfig);
+      it('adds a row, adds rules that are ready to use, and removes a row or all of them from its table', async () => {
+        // The rules that are ready to use read the config's variables
+        const config = context.systems.config = new Rapid.ConfigSystem(context);
+        await config.loadedAsync();
+        config.merge(rapidConfig);
 
         const ds = dataset();
         ds.conflation.rules = [];
@@ -1011,13 +1012,14 @@ describe('UiRapidDatasetSettings', () => {
       });
     });
 
-    it('shows the variables in Environment, which the rule can read as `vars`', () => {
+    it('shows the variables in Environment, which the rule can read as `vars`', async () => {
       const ds = dataset();
       ds.dictionary.transforms = [];
       const variables = { path_highway_values: ['path', 'footway'], minor_highway_values: ['service'], max_speeds: { residential: 25, tags: ['a'] }, is_on: true };
       const NAMES = ['is_on', 'max_speeds', 'minor_highway_values', 'path_highway_values'];
-      const schema = context.systems.schema = new Rapid.SchemaSystem(context);
-      schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: variables }] });
+      const config = context.systems.config = new Rapid.ConfigSystem(context);
+      await config.loadedAsync();
+      config.merge({ assetID: 'test', scopes: [{ scope: 'osm', variables: variables }] });
       withFeatures([{ highway: 'footway' }], () => {
         const Transform = rendered(ds);
         click($container, '.transform-add-more');

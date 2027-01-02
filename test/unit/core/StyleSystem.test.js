@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, afterEach, describe, it, mock } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, it, mock, spyOn } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
 import * as sample from './StyleSystem.sample.js';
@@ -10,16 +10,26 @@ describe('StyleSystem', () => {
   // Setup context..
   const context = new Rapid.MockContext();
   context.systems = {
-    assets:  new Rapid.AssetSystem(context),
-    network: new Rapid.NetworkSystem(context),
+    config:   new Rapid.ConfigSystem(context),
     formulas: new Rapid.FormulaSystem(context),
-    schema:  new Rapid.SchemaSystem(context)
+    schema:   new Rapid.SchemaSystem(context)
   };
 
-  // Setup mock asset data that SchemaSystem attempts to load at init time.
-  const assets = context.systems.assets;
-  assets._loaded.rapid_style = { assetID: 'rapid_style' };
-  assets._loaded.custom_style = { assetID: 'custom_style' };
+  // Makes a StyleSystem in a context of its own, with some config merged
+  async function stylesWith(...inputs) {
+    const ctx = new Rapid.MockContext();
+    const config = new Rapid.ConfigSystem(ctx);
+    const styles = new Rapid.StyleSystem(ctx);
+    ctx.systems = { config, styles, formulas: new Rapid.FormulaSystem(ctx), schema: new Rapid.SchemaSystem(ctx) };
+    await ctx.systems.formulas.initAsync();
+    await ctx.systems.schema.initAsync();
+    await styles.initAsync();
+    for (const input of inputs) {
+      config.merge(input);
+    }
+    return styles;
+  }
+
 
   // Test construction and startup of the system..
   describe('lifecycle', () => {
@@ -54,16 +64,16 @@ describe('StyleSystem', () => {
           .catch(err => assert.match(err, /cannot init/i));
       });
 
-      it('inits without an AssetSystem', () => {
-        const orig = context.systems.assets;
-        delete context.systems.assets;
+      it('inits without a ConfigSystem', () => {
+        const orig = context.systems.config;
+        delete context.systems.config;
 
         const styles = new Rapid.StyleSystem(context);
         const prom = styles.initAsync();
         assert.instanceOf(prom, Promise);
         return prom
           .then(() => assert.isTrue(true))
-          .finally(() => context.systems.assets = orig);  // restore
+          .finally(() => context.systems.config = orig);  // restore
       });
     });
 
@@ -94,6 +104,7 @@ describe('StyleSystem', () => {
   // merge multiple style assets into the StyleSystem and then match against them.
   describe.serial('methods', () => {
     const spyStyleChange = mock();
+    const config = context.systems.config;
     let _styles;
 
     beforeAll(() => {
@@ -106,16 +117,6 @@ describe('StyleSystem', () => {
 
 
     describe('properties', () => {
-      it('defaultAssetIDs', () => {
-        assert.deepEqual(_styles.defaultAssetIDs, new Set(['rapid_style']));
-      });
-
-      it('loadedAssetIDs', () => {
-        assert.instanceOf(_styles.loadedAssetIDs, Map);
-        // Note: The actual assets loaded depend on test environment.
-        // The merge tests below verify that merge() properly adds to loadedAssetIDs.
-      });
-
       it('getScope auto-creates scope for unknown scopeID', () => {
         const scope = _styles.getScope('nonexistent');
         assert.isDefined(scope);
@@ -148,69 +149,30 @@ describe('StyleSystem', () => {
     });
 
 
-    describe('requestedAssetIDs', () => {
-      it('is initially null', () => {
-        assert.isNull(_styles.requestedAssetIDs);
+    describe('configchange', () => {
+      it('ignores a change to other sections', () => {
+        spyStyleChange.mockClear();
+        config.merge({ assetID: 'test1', scopes: [{ scope: 'osm', presets: { a: { name: 'A', tags: {}, geometry: ['point'] } } }] });
+        assert.lengthOf(spyStyleChange.mock.calls, 0);
       });
 
-      it('accepts a string', () => {
-        _styles.requestedAssetIDs = 'zero';
-        assert.deepEqual(_styles.requestedAssetIDs, new Set(['zero']));
-      });
-
-      it('accepts an Array', () => {
-        _styles.requestedAssetIDs = ['one', 'two'];
-        assert.deepEqual(_styles.requestedAssetIDs, new Set(['one', 'two']));
-      });
-
-      it('accepts a Set', () => {
-        _styles.requestedAssetIDs = new Set(['three', 'four']);
-        assert.deepEqual(_styles.requestedAssetIDs, new Set(['three', 'four']));
-      });
-
-      it(`handles the 'default' keyword`, () => {
-        _styles.requestedAssetIDs = new Set(['five', 'default', 'six']);
-        const expected = ['five', ..._styles.defaultAssetIDs, 'six'];
-        assert.deepEqual(_styles.requestedAssetIDs, new Set(expected));
-      });
-
-      it('accepts empty string', () => {
-        _styles.requestedAssetIDs = '';
-        assert.deepEqual(_styles.requestedAssetIDs, new Set());
-      });
-
-      it('accepts null or undefined', () => {
-        _styles.requestedAssetIDs = null;
-        assert.isNull(_styles.requestedAssetIDs);
-        _styles.requestedAssetIDs = undefined;
-        assert.isNull(_styles.requestedAssetIDs);
-      });
-    });
-
-
-    describe('merge', () => {
-      it('throws if assetID is missing', () => {
-        assert.throws(() => _styles.merge({}), /assetID/i);
-      });
-
-      it('throws if assetID has already been merged', () => {
-        const styleData = { assetID: 'test1' };
-        assert.isFalse(_styles.loadedAssetIDs.has('test1'));
-        assert.doesNotThrow(() => _styles.merge(styleData));
-        assert.isTrue(_styles.loadedAssetIDs.has('test1'));
-        assert.throws(() => _styles.merge(styleData), /already merged/i);
+      it('skips an item that can\'t be used, with a warning', async () => {
+        const spyWarn = spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+          const styles = await stylesWith({ assetID: 'test2', scopes: [{ scope: 'osm', selectors: { bad: { formula: 'true' }, good: { formula: 'true', styleIDs: ['a'] } } }] });
+          assert.lengthOf(spyWarn.mock.calls, 1);
+          assert.match(spyWarn.mock.lastCall[0], /selectors "bad"/);
+          assert.sameMembers([...styles.getScope('osm').selectors.keys()], ['good']);
+        } finally {
+          spyWarn.mockRestore();
+        }
       });
 
 
       describe('merge add', () => {
         beforeAll(() => {
           spyStyleChange.mockClear();
-          _styles.merge(sample.addStyleData);
-        });
-
-        it('adds assetID and assetVersion to loadedAssetIDs Map', () => {
-          const version = _styles.loadedAssetIDs.get('add-style-data');
-          assert.strictEqual(version, '2026-01-01');
+          config.merge(sample.addStyleData);
         });
 
         it('adds styles to the correct scope', () => {
@@ -303,7 +265,7 @@ describe('StyleSystem', () => {
         });
 
         it('emits stylechange after merging', () => {
-          assert.isTrue(spyStyleChange.mock.calls.length > 0);
+          assert.lengthOf(spyStyleChange.mock.calls, 1);
         });
       });
 
@@ -311,12 +273,7 @@ describe('StyleSystem', () => {
       describe('merge update', () => {
         beforeAll(() => {
           spyStyleChange.mockClear();
-          _styles.merge(sample.updateStyleData);
-        });
-
-        it('adds assetID and assetVersion to loadedAssetIDs Map', () => {
-          const version = _styles.loadedAssetIDs.get('update-style-data');
-          assert.strictEqual(version, '2026-01-02');
+          config.merge(sample.updateStyleData);
         });
 
         it('replaces existing style with updated data', () => {
@@ -358,7 +315,7 @@ describe('StyleSystem', () => {
         });
 
         it('emits stylechange after merging', () => {
-          assert.isTrue(spyStyleChange.mock.calls.length > 0);
+          assert.lengthOf(spyStyleChange.mock.calls, 1);
         });
       });
 
@@ -366,12 +323,7 @@ describe('StyleSystem', () => {
       describe('merge delete', () => {
         beforeAll(() => {
           spyStyleChange.mockClear();
-          _styles.merge(sample.deleteStyleData);
-        });
-
-        it('adds assetID and assetVersion to loadedAssetIDs Map', () => {
-          const version = _styles.loadedAssetIDs.get('delete-style-data');
-          assert.strictEqual(version, '2026-01-03');
+          config.merge(sample.deleteStyleData);
         });
 
         it('removes styles using wildcard patterns', () => {
@@ -416,113 +368,10 @@ describe('StyleSystem', () => {
         });
 
         it('emits stylechange after merging', () => {
-          assert.isTrue(spyStyleChange.mock.calls.length > 0);
+          assert.lengthOf(spyStyleChange.mock.calls, 1);
         });
       });
-    });   // merge
-
-
-    describe('loadStyleAssetsAsync', () => {
-      const origError = console.error;
-      const spyError = mock();
-
-      beforeAll(() => {
-        console.error = spyError;
-      });
-
-      beforeEach(() => {
-        spyError.mockClear();  // reset call count
-      });
-
-      afterAll(() => {
-        console.error = origError;
-      });
-
-      it('returns a promise', () => {
-        const prom = _styles.loadStyleAssetsAsync();
-        assert.instanceOf(prom, Promise);
-        return prom;
-      });
-
-      it('uses requestedAssetIDs when set', () => {
-        _styles.requestedAssetIDs = 'custom_style';
-        const prom = _styles.loadStyleAssetsAsync();
-        assert.instanceOf(prom, Promise);
-        return prom
-          .then(() => {
-            assert.isTrue(_styles.loadedAssetIDs.has('custom_style'));
-            assert.isFalse(_styles.loadedAssetIDs.has('rapid_style'));
-          })
-          .finally(() => _styles.requestedAssetIDs = null);  // restore
-      });
-
-      it('uses defaultAssetIDs when requestedAssetIDs is null', () => {
-        _styles.requestedAssetIDs = null;
-        const prom = _styles.loadStyleAssetsAsync();
-        assert.instanceOf(prom, Promise);
-        return prom
-          .then(() => {
-            // Default assetIDs includes 'rapid_style'
-            assert.isTrue(_styles.loadedAssetIDs.has('rapid_style'));
-          });
-      });
-
-      it('handles rejected asset loading gracefully', () => {
-        // Set requestedAssetIDs to something that will fail to load
-        _styles.requestedAssetIDs = 'nonexistent-asset-12345';
-        const prom = _styles.loadStyleAssetsAsync();
-        assert.instanceOf(prom, Promise);
-        return prom
-          .then(() => {
-            // promise succeeds, but error is logged
-            assert.lengthOf(spyError.mock.calls, 1);   // console.error called once
-            assert.match(spyError.mock.lastCall[0], /unknown assetID/i);
-          })
-          .finally(() => _styles.requestedAssetIDs = null);
-      });
-    });
-
-
-    describe('_hashChanged', () => {
-      beforeEach(() => {
-        spyStyleChange.mockClear();
-      });
-
-      afterEach(() => {
-        _styles.requestedAssetIDs = null;
-      });
-
-      it('does nothing when style param is unchanged', () => {
-        const curr = new Map([['other', 'value']]);
-        const prev = new Map([['other', 'value']]);
-        _styles._hashChanged(curr, prev);
-        assert.lengthOf(spyStyleChange.mock.calls, 0);  // No style change should occur
-      });
-
-      it('handles style param set to empty string', () => {
-        const curr = new Map([['style', '']]);
-        const prev = new Map();
-        _styles._hashChanged(curr, prev);
-        assert.deepEqual(_styles.requestedAssetIDs, new Set());
-        assert.isAtLeast(spyStyleChange.mock.calls.length, 1);   // stylechange emitted by resetAll
-      });
-
-      it('handles style param set to null', () => {
-        const curr = new Map();
-        const prev = new Map([['style', 'something']]);
-        _styles._hashChanged(curr, prev);
-        assert.isNull(_styles.requestedAssetIDs);
-        assert.isAtLeast(spyStyleChange.mock.calls.length, 1);   // stylechange emitted by resetAll
-      });
-
-      it('handles style param with asset IDs', () => {
-        const curr = new Map([['style', 'rapid_style']]);
-        const prev = new Map();
-        _styles._hashChanged(curr, prev);
-        assert.deepEqual(_styles.requestedAssetIDs, new Set(['rapid_style']));
-        assert.isAtLeast(spyStyleChange.mock.calls.length, 1);   // stylechange emitted by resetAll
-      });
-    });
+    });   // configchange
 
 
     describe('_styleChanged', () => {
@@ -534,76 +383,18 @@ describe('StyleSystem', () => {
     });
 
 
-    describe('resetAll', () => {
-      beforeAll(() => {
-        spyStyleChange.mockClear();
-        _styles.resetAll();
-      });
-
-      it('clears loadedAssetIDs', () => {
-        assert.instanceOf(_styles.loadedAssetIDs, Map);
-        assert.isEmpty(_styles.loadedAssetIDs);
-      });
-
-      it('clears all scopes', () => {
-        const scope = _styles.getScope('osm');
-        assert.strictEqual(scope.styles.size, 0);
-        assert.strictEqual(scope.selectors.size, 0);
-      });
-
-      it('emits stylechange', () => {
-        assert.lengthOf(spyStyleChange.mock.calls, 1);
-      });
-    });
-
   });  // methods
 
 
   describe.serial('variables', () => {
     let _styles;
 
-    beforeAll(() => {
-      _styles = new Rapid.StyleSystem(context);
-      context.systems.styles = _styles;
-      return _styles.initAsync()
-        .then(() => _styles.startAsync())
-        .then(() => {
-          _styles.resetAll();
-          _styles.merge(sample.variableAddData);
-        });
+    beforeAll(async () => {
+      _styles = await stylesWith(sample.variableAddData);
     });
 
 
-    describe('merge variables', () => {
-      it('stores variables in scope.variables Map', () => {
-        const scope = _styles.getScope('osm');
-        assert.instanceOf(scope.variables, Map);
-        assert.isTrue(scope.variables.has('major_road_values'));
-        assert.isTrue(scope.variables.has('water_color'));
-        assert.isTrue(scope.variables.has('delete_me'));
-        assert.isTrue(scope.variables.has('delete_wild_1'));
-        assert.isTrue(scope.variables.has('delete_wild_2'));
-      });
-
-      it('creates Variable instances', () => {
-        const scope = _styles.getScope('osm');
-        const majorRoads = scope.variables.get('major_road_values');
-        assert.instanceOf(majorRoads, Rapid.Variable);
-        assert.strictEqual(majorRoads.id, 'major_road_values');
-      });
-
-      it('preserves array variable values', () => {
-        const scope = _styles.getScope('osm');
-        const majorRoads = scope.variables.get('major_road_values');
-        assert.deepEqual(majorRoads.value, ['motorway', 'trunk', 'primary']);
-      });
-
-      it('preserves scalar variable values', () => {
-        const scope = _styles.getScope('osm');
-        const waterColor = scope.variables.get('water_color');
-        assert.strictEqual(waterColor.value, 0x77DDDD);
-      });
-
+    describe('vars in formulas', () => {
       it('gives the variables to the formulas of selectors', () => {
         const scope = _styles.getScope('osm');
         const selector = scope.selectors.get('highway-major');
@@ -684,85 +475,45 @@ describe('StyleSystem', () => {
         assert.strictEqual(majorRoad.stroke.color, 'var(major_stroke_color)');
 
         // Re-resolve restores numeric values
-        majorRoad.resolveVariables(scope.variables);
+        majorRoad.resolveVariables(_styles.context.systems.formulas.variables);
         assert.strictEqual(majorRoad.stroke.color, 0xcf2081);
       });
     });
 
 
-    describe('variables of the schema', () => {
-      it('a `var()` can read them, and is resolved again when they change', async () => {
-        const ctx = new Rapid.MockContext();
-        const schema = ctx.systems.schema = new Rapid.SchemaSystem(ctx);
-        const styles = ctx.systems.styles = new Rapid.StyleSystem(ctx);
-        const formulas = ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
-        schema.requestedAssetIDs = '';
-        await Promise.all([schema.initAsync(), styles.initAsync(), formulas.initAsync()]);
-
-        const merge = (system, assetID, props) => system.merge({ assetID: assetID, scopes: [{ scope: 'osm', ...props }] });
+    describe('variables that change', () => {
+      it('a `var()` is resolved again when they change', async () => {
+        const styles = await stylesWith();
+        const merge = (assetID, props) => styles.context.systems.config.merge({ assetID: assetID, scopes: [{ scope: 'osm', ...props }] });
         const widthOf = () => styles.getScope('osm').styles.get('road').stroke.width;
-        merge(schema, 'a', { variables: { road_width: 3 } });
-        merge(styles, 'a', { styles: { road: { stroke: { width: 'var(road_width)' } } } });
+        merge('a', { variables: { road_width: 3 } });
+        merge('b', { styles: { road: { stroke: { width: 'var(road_width)' } } } });
         assert.strictEqual(widthOf(), 3);
 
-        merge(schema, 'b', { variables: { road_width: 5 } });
+        merge('c', { variables: { road_width: 5 } });
         assert.strictEqual(widthOf(), 5);
-
-        merge(styles, 'b', { variables: { road_width: 7 } });
-        assert.strictEqual(widthOf(), 7, 'the style\'s own counts over it');
       });
 
-      it('gives them to the formulas of selectors, and matches again when one changes', async () => {
-        const ctx = new Rapid.MockContext();
-        const schema = new Rapid.SchemaSystem(ctx);
-        const styles = new Rapid.StyleSystem(ctx);
-        ctx.systems = { schema, styles };
-        const formulas = ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
-        schema.requestedAssetIDs = '';
-        await Promise.all([schema.initAsync(), styles.initAsync(), formulas.initAsync()]);
-
-        const merge = (system, assetID, props) => system.merge({ assetID: assetID, scopes: [{ scope: 'osm', ...props }] });
+      it('the formulas of selectors read them, and it matches again when one changes', async () => {
+        const styles = await stylesWith();
+        const merge = (assetID, props) => styles.context.systems.config.merge({ assetID: assetID, scopes: [{ scope: 'osm', ...props }] });
         const widthOf = highway => styles.styleMatch({ highway: highway }).stroke.width;
-        merge(schema, 'a', { variables: { wide_values: ['primary'] } });
-        merge(styles, 'a', {
+        merge('a', { variables: { wide_values: ['primary'] } });
+        merge('b', {
           styles: { wide: { stroke: { width: 9 } } },
           selectors: { 'highway-wide': { styleIDs: ['wide'], formula: 'tags.highway in vars.wide_values' } }
         });
         assert.deepEqual([widthOf('primary'), widthOf('secondary')], [9, 3]);
 
-        merge(schema, 'b', { variables: { wide_values: ['secondary'] } });
+        merge('c', { variables: { wide_values: ['secondary'] } });
         assert.deepEqual([widthOf('primary'), widthOf('secondary')], [3, 9]);
       });
     });
 
 
-    describe('merge variable update/delete', () => {
+    describe('merge variable update', () => {
       beforeAll(() => {
-        _styles.merge(sample.variableUpdateData);
-      });
-
-      it('adds new variables', () => {
-        const scope = _styles.getScope('osm');
-        assert.isTrue(scope.variables.has('minor_road_values'));
-        const minorRoads = scope.variables.get('minor_road_values');
-        assert.deepEqual(minorRoads.value, ['residential', 'service', 'unclassified']);
-      });
-
-      it('deletes variables by exact match', () => {
-        const scope = _styles.getScope('osm');
-        assert.isFalse(scope.variables.has('delete_me'));
-      });
-
-      it('deletes variables by wildcard', () => {
-        const scope = _styles.getScope('osm');
-        assert.isFalse(scope.variables.has('delete_wild_1'));
-        assert.isFalse(scope.variables.has('delete_wild_2'));
-      });
-
-      it('preserves unrelated variables', () => {
-        const scope = _styles.getScope('osm');
-        assert.isTrue(scope.variables.has('major_road_values'));
-        assert.isTrue(scope.variables.has('water_color'));
+        _styles.context.systems.config.merge(sample.variableUpdateData);
       });
 
       it('reads new variables in selectors after update', () => {
@@ -773,29 +524,6 @@ describe('StyleSystem', () => {
     });
 
 
-    describe('getScope auto-creates variables Map', () => {
-      it('new scope has empty variables Map', () => {
-        const scope = _styles.getScope('test-scope-vars');
-        assert.instanceOf(scope.variables, Map);
-        assert.strictEqual(scope.variables.size, 0);
-      });
-    });
-
-
-    describe('resetAll clears variables', () => {
-      beforeAll(() => {
-        _styles.resetAll();
-      });
-
-      it('clears all scope data including variables', () => {
-        // After resetAll, getScope creates a fresh empty scope
-        const scope = _styles.getScope('osm');
-        assert.strictEqual(scope.variables.size, 0);
-        assert.strictEqual(scope.styles.size, 0);
-        assert.strictEqual(scope.selectors.size, 0);
-      });
-    });
-
   });  // variables
 
 
@@ -803,15 +531,7 @@ describe('StyleSystem', () => {
     let _styles;
 
     beforeAll(async () => {
-      const schema = context.systems.schema;
-      schema.requestedAssetIDs = '';
-      await schema.initAsync();
-      schema.merge(rapidConfig);
-      _styles = new Rapid.StyleSystem(context);
-      context.systems.styles = _styles;
-      // Don't init - just create and merge data directly
-      _styles.resetAll();
-      _styles.merge(sample.styleMatchData);
+      _styles = await stylesWith(rapidConfig, sample.styleMatchData);
     });
 
     it('returns a minimal style when DEFAULTS has not been loaded', () => {
@@ -902,18 +622,15 @@ describe('StyleSystem', () => {
       assert.deepEqual(_styles.styleMatch({ 'demolished:amenity': 'cafe' }).stroke.dash, [7, 3]);
     });
 
-    it('counts the tags that suggestion presets score on only for features that can match one', () => {
-      const styles = new Rapid.StyleSystem(context);
-      styles.resetAll();
-      styles.merge(sample.styleMatchData);
+    it('counts the tags that suggestion presets score on only for features that can match one', async () => {
+      const styles = await stylesWith(rapidConfig, sample.styleMatchData);
       const isFallback = () => false;
       const generic = { props: { suggestion: false }, tags: { amenity: 'cafe' }, addTags: { amenity: 'cafe' }, isFallback };
       const brand = { props: { suggestion: true }, tags: { amenity: 'cafe', 'brand:wikidata': 'Q1' }, addTags: { amenity: 'cafe', 'brand:wikidata': 'Q1', name: 'Brand' }, isFallback };
-      const schema = context.systems.schema;
+      const schema = styles.context.systems.schema;
       const getScope = schema.getScope;
       schema.getScope = () => ({
-        presets: new Map([['generic', generic], ['brand', brand]]),
-        variables: new Map()
+        presets: new Map([['generic', generic], ['brand', brand]])
       });
       try {
         const matchKeys = styles._getMatchKeys('osm');
@@ -926,11 +643,9 @@ describe('StyleSystem', () => {
       }
     });
 
-    it('keeps apart features that differ in any tag, if a selector reads them as a whole', () => {
-      const styles = new Rapid.StyleSystem(context);
-      styles.resetAll();
-      styles.merge(sample.styleMatchData);
-      styles.merge({
+    it('keeps apart features that differ in any tag, if a selector reads them as a whole', async () => {
+      const styles = await stylesWith(rapidConfig, sample.styleMatchData);
+      styles.context.systems.config.merge({
         assetID: 'tiger',
         scopes: [{ scope: 'osm', selectors: { tiger: { styleIDs: ['motorway'], formula: 'tags.exists(k, k.startsWith("tiger:"))' } } }]
       });
@@ -939,13 +654,11 @@ describe('StyleSystem', () => {
       assert.strictEqual(styles.styleMatch({ 'tiger:cfcc': 'A41' }).stroke.color, 0xcf2081);
     });
 
-    it('matches again after the style changes', () => {
-      const styles = new Rapid.StyleSystem(context);
-      styles.resetAll();
-      styles.merge(sample.styleMatchData);
+    it('matches again after the style changes', async () => {
+      const styles = await stylesWith(rapidConfig, sample.styleMatchData);
       assert.strictEqual(styles.styleMatch({ highway: 'motorway' }).stroke.color, 0xcf2081);
 
-      styles.merge({
+      styles.context.systems.config.merge({
         assetID: 'custom-motorway',
         scopes: [{ scope: 'osm', styles: { motorway: { stroke: { width: 8, color: 0x123456 } } } }]
       });
@@ -1057,10 +770,8 @@ describe('StyleSystem', () => {
         assert.isUndefined(result.stroke.dash);
       });
 
-      it('styles what is there now, over what was there or will be', () => {
-        const styles = new Rapid.StyleSystem(context);
-        styles.resetAll();
-        styles.merge(rapidStyle);
+      it('styles what is there now, over what was there or will be', async () => {
+        const styles = await stylesWith(rapidConfig, rapidStyle);
         const match = (tags, geometry) => styles.styleMatch(tags, geometry);
 
         // [ tags, geometry, the live tags that it should look the same as ]
@@ -1078,10 +789,8 @@ describe('StyleSystem', () => {
         }
       });
 
-      it('applies lifecycle overrides when nothing live gives a color', () => {
-        const styles = new Rapid.StyleSystem(context);
-        styles.resetAll();
-        styles.merge(rapidStyle);
+      it('applies lifecycle overrides when nothing live gives a color', async () => {
+        const styles = await stylesWith(rapidConfig, rapidStyle);
         const railway = styles.styleMatch({ railway: 'rail' }, 'line').stroke.color;
 
         // (a surface gives only a pattern)
@@ -1093,10 +802,8 @@ describe('StyleSystem', () => {
         assert.deepEqual(styles.styleMatch({ 'disused:railway': 'rail', surface: 'grass' }, 'line').stroke.dash, [7, 3]);
       });
 
-      it('applies lifecycle overrides for a lifecycle key, to something live too', () => {
-        const styles = new Rapid.StyleSystem(context);
-        styles.resetAll();
-        styles.merge(rapidStyle);
+      it('applies lifecycle overrides for a lifecycle key, to something live too', async () => {
+        const styles = await stylesWith(rapidConfig, rapidStyle);
         const live = styles.styleMatch({ natural: 'water' }, 'area');
         const dashed = styles.styleMatch({ natural: 'water', intermittent: 'yes' }, 'area');
         assert.strictEqual(dashed.fill.color, live.fill.color);

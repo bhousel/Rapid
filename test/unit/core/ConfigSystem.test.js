@@ -8,6 +8,8 @@ class MockAssets extends Rapid.MockSystem {
   constructor(context) {
     super(context);
     this.id = 'assets';
+    this.sources = {};
+    this.bundles = {};
     this.files = new Map();     // assetID -> the file's content, or an Error
     this.held = new Map();      // assetID -> function to call, to let it arrive
     this.holding = new Set();   // assetIDs that wait
@@ -23,6 +25,9 @@ class MockAssets extends Rapid.MockSystem {
     if (!this.holding.has(assetID)) return settle();
     return new Promise(resolve => { this.held.set(assetID, resolve); }).then(settle);
   }
+
+  registerAsset(assetID, source) { this.sources[assetID] = source; }
+  registerBundleAsset(assetID, parts) { this.bundles[assetID] = parts; }
 
   release(assetID) {
     this.holding.delete(assetID);
@@ -474,6 +479,97 @@ describe('ConfigSystem', () => {
       _assets.release('b');
       await new Promise(resolve => { setTimeout(resolve, 0); });
       assert.deepEqual(get('styles'), { red: { v: 'a' }, blue: { v: 'rapid' } });
+    });
+  });
+
+
+  describe('generation', () => {
+    it('changes with each configchange', async () => {
+      const before = _config.generation;
+      await _config.loadedAsync();
+      assert.strictEqual(_config.generation, before + 1);
+      _config.merge(input('app', 'styles', { green: { v: 'app' } }));
+      assert.strictEqual(_config.generation, before + 2);
+      _config.merge(input('app', 'styles', { green: { v: 'app' } }));
+      _config.merge({ assetID: 'empty' });
+      assert.strictEqual(_config.generation, before + _changes.length);
+    });
+  });
+
+
+  describe('Rapid\'s own files', () => {
+    it('are loaded by default, and registered with the AssetSystem', async () => {
+      const config = new Rapid.ConfigSystem(_context);
+      const names = ['id_tagging_schema', 'rapid_config', 'rapid_schema', 'rapid_style'];
+      assert.deepEqual([...config.defaultAssetIDs], names);
+      await config.loadedAsync();
+      assert.deepEqual(_assets.calls.map(([assetID]) => assetID), names);
+      assert.deepEqual(_assets.sources.rapid_schema, { preferred: 'data/rapid_schema.min.json5' });
+      assert.hasAllKeys(_assets.bundles.id_tagging_schema, ['fields', 'presets', 'categories', 'defaults', 'deprecated', 'discarded']);
+    });
+
+    it('can come from somewhere else, if an app registered them first', async () => {
+      const mine = { preferred: 'https://example.com/schema.json' };
+      const parts = { presets: { preferred: 'https://example.com/presets.json' } };
+      _assets.registerAsset('rapid_schema', mine);
+      _assets.registerBundleAsset('id_tagging_schema', parts);
+      await _config.initAsync();
+      assert.strictEqual(_assets.sources.rapid_schema, mine);
+      assert.strictEqual(_assets.bundles.id_tagging_schema, parts);
+    });
+
+    it('have Rapid\'s version, if they don\'t say', async () => {
+      _context.version = '1.2.3';
+      _assets.files.set('rapid_style', input('rapid_style', 'styles', { red: {} }));
+      _config.defaultAssetIDs = new Set(['rapid_style', 'a']);
+      await _config.loadedAsync();
+      assert.strictEqual(_config.items('osm', 'styles').get('red').assetVersion, 'unknown', 'from `a`');
+      _assets.files.set('rapid_style', { ...input('rapid_style', 'styles', { red: {} }), assetVersion: '9' });
+
+      const config = new Rapid.ConfigSystem(_context);
+      config.defaultAssetIDs = new Set(['rapid_style']);
+      await config.loadedAsync();
+      assert.strictEqual(config.items('osm', 'styles').get('red').assetVersion, '9');
+
+      _assets.files.set('rapid_style', input('rapid_style', 'styles', { red: {} }));
+      const other = new Rapid.ConfigSystem(_context);
+      other.defaultAssetIDs = new Set(['rapid_style']);
+      await other.loadedAsync();
+      assert.strictEqual(other.items('osm', 'styles').get('red').assetVersion, '1.2.3');
+    });
+
+    it('wraps the id-tagging-schema in the config format', async () => {
+      const bench = { old: { capacity: '*', amenity: 'bench' }, replace: { amenity: 'bench', seats: '$1' } };
+      const bundle = {
+        assetID: 'id_tagging_schema',
+        presets: { cafe: { name: 'Cafe' } },
+        defaults: { point: ['cafe'] },
+        deprecated: [{ old: { highway: 'no' } }, bench],
+        discarded: { created_by: true }
+        // (a part that couldn't be loaded isn't there)
+      };
+      const before = structuredClone(bundle);
+      _assets.files.set('id_tagging_schema', bundle);
+      _config.defaultAssetIDs = new Set(['id_tagging_schema']);
+      await _config.loadedAsync();
+      assert.deepEqual(get('presets'), { cafe: { name: 'Cafe' } });
+      assert.deepEqual(get('defaults'), { point: ['cafe'] });
+      assert.deepEqual(get('deprecated'), { 'highway=no': { old: { highway: 'no' } }, 'amenity=bench|capacity=*': bench });
+      assert.deepEqual(get('discarded'), { created_by: true });
+      assert.deepEqual(get('fields'), {});
+      assert.match(_config.items('osm', 'presets').get('cafe').assetVersion, /^\d+\.\d+\.\d+/);
+      assert.deepEqual(bundle, before, 'others read the bundle too');
+
+      _config.merge(input('app', 'deprecated', { 'amenity=bench|*': null }));
+      assert.deepEqual(get('deprecated'), { 'highway=no': { old: { highway: 'no' } } });
+    });
+
+    it('has a key of its own for each of the id-tagging-schema\'s deprecated tags', async () => {
+      const deprecated = (await import('@openstreetmap/id-tagging-schema/dist/deprecated.json')).default;
+      _assets.files.set('id_tagging_schema', { assetID: 'id_tagging_schema', deprecated });
+      _config.defaultAssetIDs = new Set(['id_tagging_schema']);
+      await _config.loadedAsync();
+      assert.deepEqual(Object.values(get('deprecated')), deprecated);
     });
   });
 

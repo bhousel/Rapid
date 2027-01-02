@@ -1,19 +1,57 @@
 import { AbstractSystem } from './AbstractSystem.ts';
 import { FetchTimeoutError } from '../util/fetch_response.ts';
+import { utilCDNPath, utilDependencyVersion } from '../util/dependencies.ts';
 import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
 
 import type { AssetLoadOptions } from './AssetSystem.ts';
+import type { CategoryProps } from '../lib/Category.ts';
 import type { Context } from '../Context.ts';
+import type { DeprecationRule } from './SchemaSystem.ts';
+import type { FieldProps } from '../lib/Field.ts';
+import type { PresetProps } from '../lib/Preset.ts';
+import type { StyleProps } from '../lib/Style.ts';
+import type { StyleSelectorProps } from '../lib/StyleSelector.ts';
+import type { VariableValue } from '../lib/Variable.ts';
 
 
-/** The sections that a scope of a config file can have */
-export const configSections = [
-  'variables', 'formulas', 'datasets', 'tables', 'imagery', 'styles', 'selectors',
-  'fields', 'presets', 'categories', 'defaults', 'deprecated', 'discarded'
-] as const;
+/** The sections that a scope of a config file can have, and what an item of each one is */
+export interface ConfigSectionProps {
+  /** A named value that formulas and styles can read */
+  variables: VariableValue;
+  /** A formula in CEL, where a long one can be an array of its lines */
+  formulas: string | string[];
+  /** A Rapid dataset's definition */
+  datasets: unknown;
+  /** A lookup table, for data mappings */
+  tables: unknown;
+  /** An imagery source's definition (its key ignores case) */
+  imagery: unknown;
+  /** How something looks */
+  styles: Partial<StyleProps>;
+  /** Which features get which styles */
+  selectors: Partial<StyleSelectorProps>;
+  /** A field for editing a tag or tags */
+  fields: Partial<FieldProps>;
+  /** A type of feature, by its tags */
+  presets: Partial<PresetProps>;
+  /** A group of presets */
+  categories: Partial<CategoryProps>;
+  /** By geometry type: the presets and categories offered for a new feature */
+  defaults: (PresetID | CategoryID)[];
+  /** Old tags, and what to replace them with. The key is made from the old tags, see `deprecatedKey`. */
+  deprecated: DeprecationRule;
+  /** By tag key: a tag to leave out of uploads */
+  discarded: true;
+}
 
 /** One kind of thing in a scope of a config file */
-export type ConfigSection = typeof configSections[number];
+export type ConfigSection = keyof ConfigSectionProps;
+
+/** All of the sections */
+export const configSections: readonly ConfigSection[] = [
+  'variables', 'formulas', 'datasets', 'tables', 'imagery', 'styles', 'selectors',
+  'fields', 'presets', 'categories', 'defaults', 'deprecated', 'discarded'
+];
 
 /**
  * One scope of a config file. Each section is an object of items by their key: a value adds the item, or
@@ -22,7 +60,9 @@ export type ConfigSection = typeof configSections[number];
 export type ConfigInputScope = {
   /** Which kind of map data the sections are about, e.g. 'osm', or '*' (defaults to 'osm') */
   scope?: ScopeID;
-} & Partial<Record<ConfigSection, Record<string, unknown>>>;
+} & {
+  [section in ConfigSection]?: Record<string, ConfigSectionProps[section] | null>;
+};
 
 /** The content of a config file, or data in the same format (see `data/schema/main.schema.json`) */
 export interface ConfigInput {
@@ -35,11 +75,11 @@ export interface ConfigInput {
 }
 
 /** One thing in a section. It's the same object until the input it comes from changes. */
-export interface ConfigItem {
+export interface ConfigItem<P = unknown> {
   /** The item's key, as it's written in the input */
   id: string;
   /** What the input has for it. Don't change it: it belongs to the input. */
-  props: unknown;
+  props: P;
   /** The input that it comes from */
   assetID: AssetID;
   /** The input's version, or 'unknown' */
@@ -47,7 +87,7 @@ export interface ConfigItem {
 }
 
 /** The items of a section, by their key (in lower case for `imagery`) */
-export type ConfigItems = ReadonlyMap<string, ConfigItem>;
+export type ConfigItems<P = unknown> = ReadonlyMap<string, ConfigItem<P>>;
 
 /** An input that has been checked, with its items made. An item that's `null` is a delete. */
 interface ParsedInput {
@@ -63,7 +103,7 @@ interface ParsedInput {
 type MergedConfig = Map<ScopeID, Map<ConfigSection, Map<string, ConfigItem>>>;
 
 /** The answer for a section that has no items */
-const NO_ITEMS: ConfigItems = new Map<string, ConfigItem>();
+const NO_ITEMS: ConfigItems<any> = new Map<string, ConfigItem<any>>();
 
 /** Startup waits for a link's files, so a slow server gets one try, of this many milliseconds */
 const LINK_LOAD_OPTIONS: AssetLoadOptions = { timeout: 10_000, retryWaits: [] };
@@ -81,13 +121,14 @@ const LINK_LOAD_OPTIONS: AssetLoadOptions = { timeout: 10_000, retryWaits: [] };
  *
  * An item is replaced whole, or removed. Nothing here looks inside one.
  *
- * No system uses this yet: for now the owners still load their own files. For the plan, and the words used
- * here, see [`design/config-system.md`](../../design/config-system.md).
+ * `ImagerySystem` and `RapidSystem` don't use this yet: they still load their own files. For the plan, and
+ * the words used here, see [`design/config-system.md`](../../design/config-system.md).
  *
  * Properties available:
  * - `defaultAssetIDs` - The assetIDs of Rapid's own files (change it before init)
  * - `allowLink`       - `false` to ignore the `config=` url parameter (set it before init)
  * - `scopeIDs`        - The scopes that have any items
+ * - `generation`      - A number that changes each time that any items do
  *
  * Events available:
  * - `configchange` - Fires when any items changed, receives a `Set<ConfigSection>` of the sections they're in
@@ -120,6 +161,8 @@ export class ConfigSystem extends AbstractSystem {
   protected _loading: Promise<void> | null;
   /** Whether a load has finished. Until then, nothing is merged. */
   protected _hasLoaded: boolean;
+  /** Bumped when any items change, see `generation` */
+  protected _generation: number;
 
 
   /**
@@ -130,8 +173,9 @@ export class ConfigSystem extends AbstractSystem {
     this.id = 'config';
     this.optionalDependencies = new Set<SystemID>(['assets', 'urlhash']);
 
-    // An owner's files move here when it starts to use this system.
-    this.defaultAssetIDs = new Set<AssetID>();
+    // The order matters: 'rapid_schema' changes some of the presets in 'id_tagging_schema'.
+    // (The files of ImagerySystem and RapidSystem move here when they start to use this system.)
+    this.defaultAssetIDs = new Set<AssetID>(['id_tagging_schema', 'rapid_config', 'rapid_schema', 'rapid_style']);
     this.allowLink = true;
 
     this._linkAssetIDs = [];
@@ -143,6 +187,7 @@ export class ConfigSystem extends AbstractSystem {
     this._merged = new Map();
     this._loading = null;
     this._hasLoaded = false;
+    this._generation = 0;
 
     // Ensure methods used as callbacks always have `this` bound correctly.
     this._hashChanged = this._hashChanged.bind(this);
@@ -172,6 +217,7 @@ export class ConfigSystem extends AbstractSystem {
       .then(() => {
         urlhash?.on('hashchange', this._hashChanged);
 
+        this._registerDefaultAssets();
         this._linkAssetIDs = this._parseLink(urlhash?.initialHashParams.get('config'));
         this._load();
       });
@@ -203,14 +249,24 @@ export class ConfigSystem extends AbstractSystem {
 
 
   /**
+   * A number that changes each time that any items do (every `configchange` event).
+   * @return  The config's generation
+   * @readonly
+   */
+  public get generation(): number {
+    return this._generation;
+  }
+
+
+  /**
    * Returns the items of a section, with all the inputs merged.
    * It's the same Map until something in the section changes.
    * @param scopeID - The scope to look in
    * @param section - The section to get
    * @return  The items by their key. For `imagery` the keys are in lower case.
    */
-  public items(scopeID: ScopeID, section: ConfigSection): ConfigItems {
-    return this._merged.get(scopeID)?.get(section) ?? NO_ITEMS;
+  public items<S extends ConfigSection>(scopeID: ScopeID, section: S): ConfigItems<ConfigSectionProps[S]> {
+    return (this._merged.get(scopeID)?.get(section) ?? NO_ITEMS) as ConfigItems<ConfigSectionProps[S]>;
   }
 
 
@@ -301,7 +357,7 @@ export class ConfigSystem extends AbstractSystem {
           if (result.status === 'rejected') throw result.reason;
 
           const data = result.value as ConfigInput;
-          const file = this._parsedFiles.get(data) ?? parseInput(data);
+          const file = this._parsedFiles.get(data) ?? parseInput(this._prepareFile(data));
           this._parsedFiles.set(data, file);
           files.push(file);
 
@@ -312,6 +368,76 @@ export class ConfigSystem extends AbstractSystem {
       });
       return files;
     });
+  }
+
+
+  /**
+   * Returns a file's content in the config format, with a version if Rapid knows it.
+   * @param data - The file's content
+   * @return  The content to use (the original isn't changed)
+   */
+  protected _prepareFile(data: ConfigInput): ConfigInput {
+    const context = this.context;
+    const assetID = data?.assetID;
+
+    // This is a bundle of files in a format of their own: each is a section, and `deprecated` is an array.
+    if (assetID === 'id_tagging_schema' && !data.scopes) {
+      const { fields, presets, categories, defaults, deprecated, discarded } = data as unknown as IDTaggingSchema;
+      const rules = (deprecated ?? []).map((rule): [string, DeprecationRule] => [deprecatedKey(rule), rule]);
+      return {
+        assetID: assetID,
+        assetVersion: data.assetVersion ?? utilDependencyVersion('@openstreetmap/id-tagging-schema'),
+        scopes: [{
+          scope: 'osm',
+          fields, presets, categories, defaults, discarded,
+          deprecated: Object.fromEntries(rules)
+        }]
+      };
+    }
+
+    if (/^rapid_/.test(assetID) && !data.assetVersion) {
+      return { ...data, assetVersion: context.version };
+    }
+    return data;
+  }
+
+
+  /**
+   * Tells the AssetSystem where to find Rapid's own files. One that's there already is left alone:
+   * the `assets=` url parameter or an embedding app has replaced it.
+   */
+  protected _registerDefaultAssets(): void {
+    const context = this.context;
+    const assets = context.systems.assets;
+    if (!assets) return;
+
+    const isRegistered = (assetID: AssetID): boolean => !!(assets.sources[assetID] || assets.bundles[assetID]);
+
+    // 'id_tagging_schema' is a bundle: several files that are fetched together
+    if (!isRegistered('id_tagging_schema')) {
+      const latestPath = utilCDNPath('@openstreetmap/id-tagging-schema', 'dist');
+      const localPath = 'data/modules/id-tagging-schema';
+      const parts = {
+        categories: 'preset_categories.min.json',
+        defaults:   'preset_defaults.min.json',
+        presets:    'presets.min.json',
+        fields:     'fields.min.json',
+        deprecated: 'deprecated.min.json',
+        discarded:  'discarded.min.json'
+      };
+      assets.registerBundleAsset('id_tagging_schema', Object.fromEntries(
+        Object.entries(parts).map(([part, file]) => [part, { latest: `${latestPath}/${file}`, local: `${localPath}/${file}` }])
+      ));
+    }
+
+    // 'rapid_config' = variables and formulas about OSM tags
+    // 'rapid_schema' = customizations to merge in after the id-tagging-schema
+    // 'rapid_style'  = styles, and the selectors that say what gets them
+    for (const assetID of ['rapid_config', 'rapid_schema', 'rapid_style']) {
+      if (!isRegistered(assetID)) {
+        assets.registerAsset(assetID, { preferred: `data/${assetID}.min.json5` });
+      }
+    }
   }
 
 
@@ -372,6 +498,7 @@ export class ConfigSystem extends AbstractSystem {
     if (!changed.size) return;
 
     this._merged = next;
+    this._generation++;
     this.emit('configchange', changed);
   }
 
@@ -401,6 +528,27 @@ export class ConfigSystem extends AbstractSystem {
     return [...new Set<AssetID>(vals)];
   }
 
+}
+
+
+/** The files of the id-tagging-schema, as `AssetSystem` bundles them. One that couldn't be loaded isn't there. */
+interface IDTaggingSchema {
+  fields?: Record<FieldID, Partial<FieldProps>>;
+  presets?: Record<PresetID, Partial<PresetProps>>;
+  categories?: Record<CategoryID, Partial<CategoryProps>>;
+  defaults?: Record<GeometryType, (PresetID | CategoryID)[]>;
+  deprecated?: DeprecationRule[];
+  discarded?: Record<string, true>;
+}
+
+
+/**
+ * Returns the key of a deprecation rule in a config file: its old tags, in the order of their keys.
+ * @param rule - The deprecation rule
+ * @return  The key, e.g. 'amenity=bench|capacity=*'
+ */
+export function deprecatedKey(rule: DeprecationRule): string {
+  return Object.keys(rule.old).sort().map(k => `${k}=${rule.old[k]}`).join('|');
 }
 
 

@@ -1,11 +1,11 @@
 # Config System Design
 
-> **Status:** Step 1 of 5 is built (Jan 2027): `ConfigSystem` itself, which nothing uses yet. What's left is under
-> [What to build](#what-to-build), and what was settled is under [Decisions](#decisions).
+> **Status:** Steps 1 and 2 of 5 are built (Jan 2027): `ConfigSystem` itself, and the schema, styles and formulas use it. Imagery and
+> datasets still load their own files. What's left is under [What to build](#what-to-build), and what was settled is under [Decisions](#decisions).
 
 Rapid's presets, styles, imagery and datasets come from JSON files that all have the same shape. Four
-systems each load their own list of those files, with their own copy of the code. This proposes one
-`ConfigSystem` that loads and merges them all, so that a city or an embedding app can ship **one file**
+systems each loaded their own list of those files, with their own copy of the code. One
+`ConfigSystem` loads and merges them all instead (once every step is built), so that a city or an embedding app can ship **one file**
 with everything in it:
 
 ```
@@ -34,8 +34,8 @@ https://rapideditor.org/edit#config=https://example.com/my_city.json
     "fields":     { … },
     "presets":    { … },
     "categories": { … },
-    "defaults":   { … },     // these three don't work like the others yet,
-    "deprecated": { … },     // see "The three odd ones"
+    "defaults":   { … },     // see "The three odd ones"
+    "deprecated": { … },
     "discarded":  { … }
   }]
 
@@ -57,6 +57,8 @@ https://rapideditor.org/edit#config=https://example.com/my_city.json
 | **Owner** | The system that makes things from a section: `SchemaSystem`, `StyleSystem`, `ImagerySystem`, `RapidSystem` (`datasets`, `tables`), `FormulaSystem` (`variables`, `formulas`) |
 
 ## The problem
+
+This is how it was before step 1. It's still so for imagery and datasets.
 
 - **One file has to be named up to four times.** A file can already hold everything, but a link needs
   `assets=my_city|https://…&schema=default,my_city&style=default,my_city&imagery=default,my_city&datasets=default,my_city`.
@@ -110,7 +112,7 @@ throws). It no longer has to fake a `hashchange`.
 ### One merge rule
 
 **An item is replaced whole, or removed.** Fields of two files are never mixed, so an item always comes from one file,
-and it's what you read there. This is what `merge()` does today.
+and it's what you read there. This is what each system's `merge()` did, too.
 
 Merging field by field looked good for small changes, and it's wrong for tags. A preset that changes its `tags` from
 `{ crossing: "zebra" }` to `{ "crossing:markings": "zebra" }` would have both. It would match different features than its
@@ -133,9 +135,11 @@ Keys are compared exactly, except that `ImagerySystem` ignores case, so `ConfigS
 
 ### The three odd ones
 
-| Section | Today | To fit the rule |
+These didn't work like the other sections, and now they do:
+
+| Section | Before | Now |
 |---|---|---|
-| `discarded` | Already an object, by tag key. But a file's list replaces the whole list. | Merge it by key. The JSON Schema has to allow `null`: `"created_by": null`. |
+| `discarded` | Already an object, by tag key. But a file's list replaces the whole list. | Merged by key, and `null` takes one out: `"created_by": null`. |
 | `deprecated` | An array of `{ old, replace }`. A file's list replaces the whole list. | An object, with a key made from the `old` tags, in order of their keys: `"amenity=bench\|capacity=*": { "old": …, "replace": … }`. |
 | `defaults` | Lists of preset IDs, by geometry. A file's list is *added* to the one there. | The geometry is the key, so `"point": [ … ]` replaces that list, and `null` empties it. |
 
@@ -177,6 +181,7 @@ config.merge(input, 'builtin');          // adds to Rapid's part: Name Suggestio
 config.remove(assetID);                  // takes an app's input out again (or `remove(assetID, 'builtin')`)
 config.loadedAsync();                    // waits for the files that are wanted now
 config.scopeIDs;                         // the scopes that have any items
+config.generation;                       // a number that changes with every `configchange`
 config.items(scopeID, 'presets');        // Map of key to { id, props, assetID, assetVersion }
 config.on('configchange', sections => { … });   // the Set of sections that changed
 ```
@@ -191,20 +196,23 @@ sections, and then rebuilds its indexes once.
 
 **An item is the same object until it changes,** because it's just the one from its file. So an owner keeps the `Preset` or
 `RapidDataset` that it made from it, as `RapidSystem._rebuildCatalog()` does by `assetID` now. A small change doesn't make the 41,730 Name
-Suggestion Index presets again. It also means that **nobody may change an item's `props`**: `SchemaSystem` changes icons in place today, and has to copy them.
+Suggestion Index presets again. It also means that **nobody may change an item's `props`**, or the values inside
+a `Preset`'s, which are the same objects (`SchemaSystem` changes some icons, on a copy of the item's top level).
 
 **Each owner decides whether slicing is worth it,** since that's where the time is. Merging 43,000 presets by key takes about 2 ms (made-up presets, on the developer's
 Mac), and making `Preset`s from the 41,730 is 0.5 s on a Surface tablet. So any owner can make its new objects a slice at a time, with `utilRunSlicesAsync()`,
 and then swap them all in with one task and one event. A newer change cancels the slices.
-- **For a big change while Rapid runs,** such as the Name Suggestion Index, slice. `SchemaSystem.mergeAsync()` does this now, and isn't needed any more.
+- **For a big change while Rapid runs,** such as the Name Suggestion Index, slice. `SchemaSystem` does, for more than 500 new items, and its
+  `updatedAsync()` waits until they're in.
 - **At startup, don't.** The UI is waiting, and idle slices would only make it start later.
 
 ### Loading
 
 - **The newest load wins.** Files that arrive for an older one are ignored.
 - **Nothing is emptied while files load.** The old config stays in use until they're all there, and then
-  there's one `configchange`. So `isLoading`, `gfx.pause()` and the forced check of `areaGeneration` can go.
+  there's one `configchange`. So an owner needs no `isLoading` or `gfx.pause()`, and no forced check of `areaGeneration`.
 - **One bad file doesn't stop the others.** It's logged and skipped. The same data passed to `merge()` throws, and changes nothing.
+  `ConfigSystem` can't tell if an item is any good, so the owners also skip one that they can't make anything from, with a warning.
 - **Nothing is merged before the first load is done.** An app can call `merge()` before that, and its data goes in with the files, so no
   owner sees the app's presets without Rapid's.
 
@@ -215,7 +223,8 @@ waits for `config.loadedAsync()` in its own `initAsync()`.
 
 - **Waiting for all the files costs little.** The slowest is the imagery index (5.6 MB), and `Context` already doesn't start
   any system until `ImagerySystem` has it. What moves is the merging, which could now start after the last file: about
-  0.24 s in all on a Surface tablet. Measure it. If it shows, `loadedAsync()` can take sections: we know which ones
+  0.24 s in all on a Surface tablet. Startup takes as long as before on the developer's Mac (about 0.8 s, with step 2). It hasn't been
+  measured on a Surface yet. If it shows there, `loadedAsync()` can take sections: we know which ones
   Rapid's own files have, and only a file from the link can have any.
 - **A link's files now load before Rapid starts.** Assets get three tries of 30 s, which is too long to wait for someone else's server.
   So a file from a link gets one try of 10 s (`loadAssetAsync()` takes options for that). Then Rapid starts without it. It only logs that
@@ -228,16 +237,17 @@ waits for `config.loadedAsync()` in its own `initAsync()`.
 
 Each step can land by itself. Until an owner has moved, it loads its own files as it does now.
 
-1. **`ConfigSystem`,** with the list, the merge rule and `config=`, and its tests. No owner uses it yet. **Done.** Its `defaultAssetIDs` is
-   empty: an owner's files, and registering them with `AssetSystem`, move there with the owner.
-2. **Schema, styles and formulas,** together, because they share the variables.
+1. **`ConfigSystem`,** with the list, the merge rule and `config=`, and its tests. No owner uses it yet. **Done.** An owner's files
+   (`defaultAssetIDs`), and registering them with `AssetSystem`, move there with the owner.
+2. **Schema, styles and formulas,** together, because they share the variables. **Done.** The schema, styles and formulas that Rapid ends up with are the same as before.
    - `FormulaSystem` reads `variables` and `formulas` from the config, and no longer joins those of two systems and two loads. Its rule
-     that a style's variable counts over a schema's becomes the order of the files. No two of our own have the same name.
-   - The id-tagging-schema bundle is wrapped in the config format as it's loaded, and `deprecated` and `discarded` change as above, with
-     their JSON Schemas.
-   - The Name Suggestion Index input also has a `featureCollection`, for its `locationSet`s. It isn't in the file format, and `SchemaSystem` has to get it
-     some other way, before it makes the presets.
-   - Keep `gfx.scene.reset()` after a load until we've checked in the browser that `dirtyScene()` is enough.
+     that a style's variable counts over a schema's became the order of the files. No two of our own have the same name.
+   - `ConfigSystem` wraps the id-tagging-schema bundle in the config format as it's loaded.
+   - `NsiService` gives its `featureCollection` (the places that its `locationSet`s name) to `LocationSystem` itself, before it merges the
+     presets. It isn't in the file format.
+   - A change draws every feature again (`dirtyScene()`), and no longer throws the scene away (`gfx.scene.reset()`). `test/e2e/config.test.js` checks
+     that a change while Rapid runs gives the same map as starting with it, also where areas become lines.
+   - `schema=` and `style=` are gone, and `config=` works for those sections.
 3. **Imagery.** After a load it turns the locator overlay on again, and sets `_settled` to `false` *before* it goes back to no
    imagery, so that isn't saved as the user's choice.
 4. **Datasets and tables.** They stay in the `*` scope. The services' datasets go in as an input of Rapid's part, in `*` too, so that a file can replace or
@@ -248,8 +258,8 @@ Each step can land by itself. Until an owner has moved, it loads its own files a
 
 **Cost:**
 - 47 test files make one of the four systems and need a `config` in their mock context, and 37 call an owner's `merge()`.
-- `ConfigSystem` keeps its inputs, so the raw Name Suggestion Index presets stay in memory. Measure that in step 2. If it's a lot, a `Preset`
-  could use the item's `props` in place of a copy.
+- `ConfigSystem` keeps its inputs, so the raw Name Suggestion Index presets stay in memory. That was 20 MB more, on a heap of 204 MB. So a `Preset`
+  shares the values inside the item's `props`, in place of a deep copy, and it's 1.5 MB.
 
 **Tests:** overlapping loads; the order of the list, with an input that arrives late; `config=` changing, with an app's input still there; merging
 the same `assetID` again; replacing, `null` and wildcards, in each section; two scopes with the same key; a bad or slow file among good ones; an

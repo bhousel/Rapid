@@ -489,7 +489,7 @@ Found while adding custom datasets with data mappings and conflation rules:
   - `UiSectionPrivacy`
   - `UiSectionEntityIssues`
   - `UiSectionRawTagEditor` (the copy built by `UiEntityEditor`)
-- `SchemaSystem.resetAll()` has a `// HACK for demo` that clears `schema.presetRecents` on every startup.
+- `SchemaSystem._resetAll()` has a `// HACK for demo` that clears `schema.presetRecents` on every startup.
 
 ### Vocabulary: everything is a document
 

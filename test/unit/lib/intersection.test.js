@@ -6,15 +6,15 @@ import rapidConfig from '../../../data/rapid_config.json5';
 
 describe('osmIntersection', () => {
   const context = new Rapid.MockContext();
+  context.systems.config = new Rapid.ConfigSystem(context);
   context.systems.formulas = new Rapid.FormulaSystem(context);
   context.systems.schema = new Rapid.SchemaSystem(context);
   const maxDist = Infinity;
 
   beforeAll(() => {
     const schema = context.systems.schema;
-    schema.requestedAssetIDs = '';
     return schema.initAsync()
-      .then(() => schema.merge(rapidConfig));
+      .then(() => context.systems.config.merge(rapidConfig));
   });
 
   describe('highways', () => {
@@ -1648,14 +1648,14 @@ describe('osmIntersection', () => {
 
 describe('osmInferRestriction', () => {
   const context = new Rapid.MockContext();
+  context.systems.config = new Rapid.ConfigSystem(context);
   context.systems.formulas = new Rapid.FormulaSystem(context);
   context.systems.schema = new Rapid.SchemaSystem(context);
 
   beforeAll(() => {
     const schema = context.systems.schema;
-    schema.requestedAssetIDs = '';
     return schema.initAsync()
-      .then(() => schema.merge(rapidConfig));
+      .then(() => context.systems.config.merge(rapidConfig));
   });
 
   it('infers the restriction type based on the turn angle', () => {

@@ -59,17 +59,16 @@ describe('StyleSelector', () => {
 
     it('is parsed again after a reset, with the variables of that time', async () => {
       const ctx = new Rapid.MockContext();
-      const schema = new Rapid.SchemaSystem(ctx);
-      ctx.systems = { schema: schema, formulas: new Rapid.FormulaSystem(ctx) };
-      schema.requestedAssetIDs = '';
-      await schema.initAsync();
-      schema.merge({ assetID: 'a', scopes: [{ scope: 'osm', variables: { roads: ['primary'] } }] });
+      const config = new Rapid.ConfigSystem(ctx);
+      ctx.systems = { config: config, formulas: new Rapid.FormulaSystem(ctx) };
+      await config.loadedAsync();
+      config.merge({ assetID: 'a', scopes: [{ scope: 'osm', variables: { roads: ['primary'] } }] });
 
       const s = new Rapid.StyleSelector(ctx, { id: 'test', styleIDs: ['style'], formula: 'tags.highway in vars.roads' });
       assert.isTrue(s.matches({ highway: 'primary' }));
       assert.isFalse(s.matches({ highway: 'secondary' }));
 
-      schema.merge({ assetID: 'b', scopes: [{ scope: 'osm', variables: { roads: ['secondary'] } }] });
+      config.merge({ assetID: 'b', scopes: [{ scope: 'osm', variables: { roads: ['secondary'] } }] });
       s.reset();
       assert.isFalse(s.matches({ highway: 'primary' }));
       assert.isTrue(s.matches({ highway: 'secondary' }));

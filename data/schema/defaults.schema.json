@@ -2,29 +2,29 @@
   "$id": "defaults.schema.json",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Defaults",
-  "description": "Default preset lists per geometry type. Maps geometry types to arrays of preset IDs.",
+  "description": "Default preset lists per geometry type. Maps geometry types to arrays of preset or category IDs. An array replaces the one that was there, and null empties it. Wildcard keys can only be null.",
   "type": "object",
   "properties": {
     "area": {
-      "type": "array",
+      "type": ["array", "null"],
       "items": { "type": "string" }
     },
     "line": {
-      "type": "array",
+      "type": ["array", "null"],
       "items": { "type": "string" }
     },
     "point": {
-      "type": "array",
+      "type": ["array", "null"],
       "items": { "type": "string" }
     },
     "vertex": {
-      "type": "array",
+      "type": ["array", "null"],
       "items": { "type": "string" }
     },
     "relation": {
-      "type": "array",
+      "type": ["array", "null"],
       "items": { "type": "string" }
     }
   },
-  "additionalProperties": false
+  "additionalProperties": { "type": "null" }
 }

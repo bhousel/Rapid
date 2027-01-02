@@ -346,8 +346,8 @@ today's `_updateRebased` alone takes 57-74 ms per merge.
   the other graphs `EditSystem` keeps when they become current, and only on committed graphs.
 - `SchemaSystem`'s hack goes.
 - As built (step 8): `SchemaSystem.areaGeneration` changes when a JSON signature of the area keys, the
-  two area formulas and the scope's variables changes, but not while a load is in progress; and once
-  more when a load finishes, since shapes built during it had no area keys. `EditSystem` listens to
+  two area formulas and the variables changes. (It also waited for loads to finish, until
+  `ConfigSystem` came: the schema isn't empty during a load now.) `EditSystem` listens to
   `schemachange` and, when the area generation moved, runs `base.checkAreas()` (base ways that flipped,
   and what contains them) and `syncWithBase()` on stable and staging, which also check their own
   shapes for flips. A flip doesn't change an extent, so the indexes stay. Rapid datasets' graphs aren't

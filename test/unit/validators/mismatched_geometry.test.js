@@ -12,6 +12,7 @@ describe('validateMismatchedGeometry', () => {
 
   const context = new Rapid.MockContext();
   context.systems = {
+    config:     new Rapid.ConfigSystem(context),
     editor:     new MockEditSystem(context),
     l10n:       new Rapid.LocalizationSystem(context),
     locations:  new Rapid.LocationSystem(context),
@@ -25,8 +26,6 @@ describe('validateMismatchedGeometry', () => {
 
   // merge test preset data into the schema system
   beforeAll(() => {
-    const schema = context.systems.schema;
-    schema.requestedAssetIDs = '';
 
     const testPresets = {
       assetID: 'geometry-test',
@@ -47,7 +46,7 @@ describe('validateMismatchedGeometry', () => {
     };
 
     return context.initAsync()
-      .then(() => schema.merge(testPresets))
+      .then(() => context.systems.config.merge(testPresets))
       .then(() => context.startAsync());
   });
 

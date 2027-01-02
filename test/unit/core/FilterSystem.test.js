@@ -15,6 +15,7 @@ describe('FilterSystem', () => {
   // Setup context..
   const context = new Rapid.MockContext();
   context.systems = {
+    config:  new Rapid.ConfigSystem(context),
     editor:  new MockEditSystem(context),
     formulas: new Rapid.FormulaSystem(context),
     schema:  new Rapid.SchemaSystem(context)
@@ -22,9 +23,8 @@ describe('FilterSystem', () => {
 
   beforeAll(() => {
     const schema = context.systems.schema;
-    schema.requestedAssetIDs = '';
     return schema.initAsync()
-      .then(() => schema.merge(rapidConfig));
+      .then(() => context.systems.config.merge(rapidConfig));
   });
 
 
@@ -1399,17 +1399,17 @@ describe('FilterSystem', () => {
 
 
   // Filters that the user wrote, as formulas (`design/filter-system.md` section 7).
-  describe('the formulas in the schema', () => {
-    // A schema of its own, so that these can change it.
-    let ctx, filters, schema;
+  describe('the formulas in the config', () => {
+    // A config of its own, so that these can change it.
+    let config, ctx, filters;
 
     beforeEach(async () => {
       ctx = new Rapid.MockContext();
-      schema = new Rapid.SchemaSystem(ctx);
-      ctx.systems = { editor: new MockEditSystem(ctx), formulas: new Rapid.FormulaSystem(ctx), schema: schema };
-      schema.requestedAssetIDs = '';
-      await schema.initAsync();
-      schema.merge(rapidConfig);
+      config = new Rapid.ConfigSystem(ctx);
+      ctx.systems = { config: config, editor: new MockEditSystem(ctx), formulas: new Rapid.FormulaSystem(ctx), schema: new Rapid.SchemaSystem(ctx) };
+      await ctx.systems.schema.initAsync();
+      await ctx.systems.formulas.initAsync();
+      config.merge(rapidConfig);
       filters = new Rapid.FilterSystem(ctx);
       await filters.initAsync();
     });
@@ -1421,7 +1421,7 @@ describe('FilterSystem', () => {
     };
 
     it('has one for each filter but "Everything Else", and they can all be read', () => {
-      const names = [...schema.getScope('osm').formulas.keys()].filter(formulaID => formulaID.startsWith('filter_'));
+      const names = [...config.items('osm', 'formulas').keys()].filter(formulaID => formulaID.startsWith('filter_'));
       assert.sameMembers([...names.map(formulaID => formulaID.replace('filter_', '')), 'others'], filters.keys);
       for (const [filterID, filter] of filters._filters) {
         if (filterID === 'others') continue;
@@ -1453,12 +1453,12 @@ describe('FilterSystem', () => {
       assert.deepEqual(matched({ boundary: 'administrative', waterway: 'river' }, 'line'), ['water']);
     });
 
-    it('change with the schema, and forget what they matched', () => {
+    it('change with the config, and forget what they matched', () => {
       const node = new Rapid.OsmNode(ctx, { id: 'n1', tags: { power: 'line', highway: 'bridleway' }, version: 1 });
       const graph = new Rapid.Graph(ctx, [node]);
       assert.deepEqual([...filters.getMatches(node, graph, 'line')], ['paths', 'power']);
 
-      schema.merge({ assetID: 'test', scopes: [{
+      config.merge({ assetID: 'test', scopes: [{
         scope: 'osm',
         variables: { path_highway_values: ['footway'] },
         formulas: { filter_power: ['geometry == "line"', '&& tags.power == "cable"'], filter_points: null }
@@ -1474,7 +1474,7 @@ describe('FilterSystem', () => {
     it('match nothing if they can\'t be read, and the others still work', () => {
       const spyError = spyOn(console, 'error').mockImplementation(() => {});
       try {
-        schema.merge({ assetID: 'test', scopes: [{ scope: 'osm', formulas: { filter_water: 'tags.waterway ==' } }] });
+        config.merge({ assetID: 'test', scopes: [{ scope: 'osm', formulas: { filter_water: 'tags.waterway ==' } }] });
         assert.lengthOf(spyError.mock.calls, 1);
         assert.match(spyError.mock.calls[0][0], /water/);
       } finally {
@@ -1502,8 +1502,8 @@ describe('FilterSystem', () => {
       assert.deepEqual(matched({ type: 'boundary', boundary: 'protected_area', leisure: 'nature_reserve' }, 'relation'), ['boundaries'], 'no other filter matches it');
     });
 
-    it('match nothing without a schema, so everything is "Everything Else"', async () => {
-      delete ctx.systems.schema;
+    it('match nothing without a config, so everything is "Everything Else"', async () => {
+      delete ctx.systems.config;
       ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
       filters = new Rapid.FilterSystem(ctx);
       await filters.initAsync();
@@ -1537,6 +1537,7 @@ describe('FilterSystem', () => {
     beforeEach(async () => {
       ctx = new Rapid.MockContext();
       ctx.systems = {
+        config:   context.systems.config,
         database: new Rapid.DatabaseSystem(ctx),
         editor:   new MockEditSystem(ctx),
         formulas: new Rapid.FormulaSystem(ctx),
@@ -1633,12 +1634,14 @@ describe('FilterSystem', () => {
       assert.isUndefined(await database.get('filters', 'custom-trees'));
     });
 
-    it('matches again after the schema changes', async () => {
+    it('matches again after the config changes', async () => {
+      const config = new Rapid.ConfigSystem(ctx);
       const schema = new Rapid.SchemaSystem(ctx);
-      schema.requestedAssetIDs = '';
+      ctx.systems.config = config;
       ctx.systems.schema = schema;
       ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
       await schema.initAsync();
+      await ctx.systems.formulas.initAsync();
       filters = await makeFilters();
       await filters.saveFilterAsync({ id: 'custom-a', name: 'A', formula: 'tags.highway in vars.path_highway_values', enabled: false });
 
@@ -1647,7 +1650,7 @@ describe('FilterSystem', () => {
       assert.isNull(filters.isHidden(way, graph, 'line'), 'no lists yet');
       assert.notInclude([...filters.getMatches(way, graph, 'line')], 'paths');
 
-      schema.merge(rapidConfig);
+      config.merge(rapidConfig);
       assert.strictEqual(filters.isHidden(way, graph, 'line'), 'custom-a');
       assert.include([...filters.getMatches(way, graph, 'line')], 'paths');
     });
@@ -1869,6 +1872,7 @@ describe('FilterSystem', () => {
       saved = undefined;
       ctx = new Rapid.MockContext();
       ctx.systems = {
+        config:   context.systems.config,
         database: new Rapid.DatabaseSystem(ctx),
         editor:   new MockEditSystem(ctx),
         formulas: new Rapid.FormulaSystem(ctx),

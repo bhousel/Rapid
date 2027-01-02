@@ -9,19 +9,16 @@ const rapidConfig = JSON5.parse(readFileSync(new URL('../../../data/rapid_config
 
 
 describe('FormulaSystem', () => {
-  let context, formulas, schema, styles, changes, merges;
+  let config, context, formulas, changes, merges;
 
-  const merge = props => schema.merge({ assetID: `test_${merges++}`, scopes: [{ scope: 'osm', ...props }] });
+  const merge = props => config.merge({ assetID: `test_${merges++}`, scopes: [{ scope: 'osm', ...props }] });
   const evaluate = (kind, text, values) => new Rapid.Expression(text, formulas.environment(kind)).evaluate(values);
 
   beforeEach(async () => {
     context = new Rapid.MockContext();
-    schema = context.systems.schema = new Rapid.SchemaSystem(context);
-    styles = context.systems.styles = new Rapid.StyleSystem(context);
+    config = context.systems.config = new Rapid.ConfigSystem(context);
     formulas = context.systems.formulas = new Rapid.FormulaSystem(context);
-    schema.requestedAssetIDs = '';
-    await schema.initAsync();
-    await styles.initAsync();
+    await config.loadedAsync();
     await formulas.initAsync();
     changes = merges = 0;
     formulas.on('formulachange', () => { changes++; });
@@ -131,15 +128,15 @@ describe('FormulaSystem', () => {
       assert.deepEqual(formulas.vars, { path_highway_values: ['path', 'footway'], speeds: { residential: 25 }, is_on: true });
     });
 
-    it('has the schema\'s and the styles\'. A style\'s counts over the schema\'s, and `osm` over `*`', () => {
+    it('counts a later file\'s over an earlier one\'s, and then `osm` over `*`', () => {
       const variables = (a, b) => ({ scopes: [{ scope: 'osm', variables: a }, { scope: '*', variables: b }] });
-      schema.merge({ assetID: 'a', ...variables({ a: 'schema', b: 'schema', c: 'schema' }, { a: 'schema *', b: 'schema *', d: 'schema *' }) });
-      assert.deepEqual(formulas.vars, { a: 'schema', b: 'schema', c: 'schema', d: 'schema *' });
+      config.merge({ assetID: 'a', ...variables({ a: 'first', b: 'first', c: 'first' }, { a: 'first *', b: 'first *', d: 'first *' }) });
+      assert.deepEqual(formulas.vars, { a: 'first', b: 'first', c: 'first', d: 'first *' });
 
-      styles.merge({ assetID: 'a', ...variables({ a: 'style' }, { a: 'style *', b: 'style *' }) });
-      assert.deepEqual(formulas.vars, { a: 'style', b: 'style *', c: 'schema', d: 'schema *' });
-      assert.strictEqual(formulas.variables.get('a').value, 'style');
-      assert.isTrue(evaluate('tags', 'tags.x == vars.a', { tags: { x: 'style' } }));
+      config.merge({ assetID: 'b', ...variables({ a: 'second' }, { a: 'second *', b: 'second *', d: 'second *' }) });
+      assert.deepEqual(formulas.vars, { a: 'second', b: 'first', c: 'first', d: 'second *' });
+      assert.strictEqual(formulas.variables.get('a').value, 'second');
+      assert.isTrue(evaluate('tags', 'tags.x == vars.a', { tags: { x: 'second' } }));
     });
   });
 
@@ -158,7 +155,7 @@ describe('FormulaSystem', () => {
 
 
   describe('get', () => {
-    it('gives the schema\'s formulas by name, the same object until one changes', () => {
+    it('gives the config\'s formulas by name, the same object until one changes', () => {
       merge({ variables: { path_highway_values: ['path'] }, formulas: { my_path: 'tags.highway in vars.path_highway_values' } });
       const path = formulas.get('my_path');
       assert.instanceOf(path, Rapid.TagFormula);
@@ -180,7 +177,7 @@ describe('FormulaSystem', () => {
     });
 
     it('counts one in the `osm` scope over one in `*`', () => {
-      schema.merge({ assetID: 'a', scopes: [{ scope: '*', formulas: { a: 'true', b: 'true' } }, { scope: 'osm', formulas: { a: 'false' } }] });
+      config.merge({ assetID: 'a', scopes: [{ scope: '*', formulas: { a: 'true', b: 'true' } }, { scope: 'osm', formulas: { a: 'false' } }] });
       assert.isFalse(formulas.get('a').matches({}));
       assert.isTrue(formulas.get('b').matches({}));
     });
@@ -211,7 +208,7 @@ describe('FormulaSystem', () => {
     });
 
     it('can read every formula in `rapid_config.json5`', () => {
-      schema.merge(rapidConfig);
+      config.merge(rapidConfig);
       const formulaIDs = Object.keys(rapidConfig.scopes[0].formulas);
       assert.isAbove(formulaIDs.length, 20);
       for (const formulaID of formulaIDs) {
@@ -222,7 +219,7 @@ describe('FormulaSystem', () => {
 
 
   describe('the formulas in rapid_config', () => {
-    beforeEach(() => schema.merge(rapidConfig));
+    beforeEach(() => config.merge(rapidConfig));
 
     const CASES = {
       road_highway: {
@@ -259,7 +256,7 @@ describe('FormulaSystem', () => {
 
   describe('lifecycleOf', () => {
     it('says how a tag tells of the past or the future', () => {
-      schema.merge(rapidConfig);
+      config.merge(rapidConfig);
       assert.strictEqual(formulas.lifecycleOf('disused', 'yes'), 'key');
       assert.strictEqual(formulas.lifecycleOf('railway', 'abandoned'), 'value');
       assert.strictEqual(formulas.lifecycleOf('disused:railway', 'rail'), 'prefix');
@@ -269,19 +266,19 @@ describe('FormulaSystem', () => {
     });
 
     it('is null for a tag that says it isn\'t so', () => {
-      schema.merge(rapidConfig);
+      config.merge(rapidConfig);
       assert.isNull(formulas.lifecycleOf('disused', 'no'));
       assert.isNull(formulas.lifecycleOf('disused:railway', 'no'));
     });
 
-    it('is null if the schema has no words for it', () => {
+    it('is null if there are no words for it', () => {
       assert.isNull(formulas.lifecycleOf('disused', 'yes'));
     });
   });
 
 
   describe('removeLifecyclePrefix', () => {
-    beforeEach(() => schema.merge(rapidConfig));
+    beforeEach(() => config.merge(rapidConfig));
 
     it('removes a lifecycle prefix from a tag key', () => {
       assert.strictEqual(formulas.removeLifecyclePrefix('was:natural'), 'natural');
@@ -304,7 +301,7 @@ describe('FormulaSystem', () => {
 
 
   describe('isPastFuture', () => {
-    beforeEach(() => schema.merge(rapidConfig));
+    beforeEach(() => config.merge(rapidConfig));
 
     it('is true for a lifecycle word as a key, a value, or a key\'s prefix', () => {
       assert.isTrue(formulas.isPastFuture({ construction: 'yes' }));
@@ -333,7 +330,7 @@ describe('FormulaSystem', () => {
 
 
   describe('formulachange', () => {
-    it('is emitted when a variable or a formula in the schema changes, and not for presets', () => {
+    it('is emitted when a variable or a formula changes, and not for presets or styles', () => {
       merge({ variables: { path_highway_values: ['path'] } });
       assert.strictEqual(changes, 1);
 
@@ -341,74 +338,18 @@ describe('FormulaSystem', () => {
       assert.strictEqual(changes, 2);
 
       merge({ presets: { 'highway/path': { name: 'Path', geometry: ['line'], tags: { highway: 'path' } } } });
+      merge({ styles: { my_style: { stroke: { width: 3 } } } });
       merge({ variables: { path_highway_values: ['path'] } });
       assert.strictEqual(changes, 2, 'nothing that formulas read is different');
     });
 
     it('is emitted when someone read the change first', () => {
-      merge({});
-      changes = 0;
-      schema.off('schemachange', formulas._sourceChanged);
-      schema.on('schemachange', () => formulas.vars);
-      schema.on('schemachange', formulas._sourceChanged);
+      config.off('configchange', formulas._configChanged);
+      config.on('configchange', () => formulas.vars);
+      config.on('configchange', formulas._configChanged);
 
       merge({ variables: { path_highway_values: ['path'] } });
       assert.strictEqual(changes, 1);
-    });
-
-    it('waits for the schema to load, and keeps the variables until then', async () => {
-      const asset = { assetID: 'test', scopes: [{ scope: 'osm', variables: { path_highway_values: ['path'] }, formulas: { my_path: 'tags.highway == "path"' } }] };
-      schema.merge(asset);
-      const path = formulas.get('my_path');
-      const vars = formulas.vars;
-      const environment = formulas.environment('tags');
-      changes = 0;
-
-      let finish;
-      context.systems.assets = { loadAssetAsync: () => new Promise(resolve => { finish = resolve; }) };
-      schema.requestedAssetIDs = 'test';
-      const loading = schema.loadSchemaAssetsAsync();
-      assert.isTrue(schema.isLoading);
-      assert.strictEqual(schema.getScope('osm').variables.size, 0, 'the schema is empty');
-      assert.strictEqual(formulas.get('my_path'), path);
-      assert.strictEqual(formulas.vars, vars);
-      assert.strictEqual(formulas.environment('tags'), environment);
-      assert.strictEqual(changes, 0);
-
-      finish(asset);
-      await loading;
-      assert.isFalse(schema.isLoading);
-      assert.strictEqual(changes, 1, 'once, though the variables are the same');
-      assert.strictEqual(formulas.environment('tags'), environment);
-    });
-
-    it('is emitted when a style\'s variable changes, and not for its styles', () => {
-      styles.merge({ assetID: 'a', scopes: [{ scope: 'osm', variables: { my_values: ['x'] } }] });
-      assert.strictEqual(changes, 1);
-      assert.isTrue(evaluate('tags', 'tags.a in vars.my_values', { tags: { a: 'x' } }));
-
-      styles.merge({ assetID: 'b', scopes: [{ scope: 'osm', styles: { my_style: { stroke: { width: 3 } } } }] });
-      assert.strictEqual(changes, 1);
-    });
-
-    it('waits for the styles to load, and keeps their variables until then', async () => {
-      const asset = { assetID: 'a', scopes: [{ scope: 'osm', variables: { my_values: ['x'] } }] };
-      styles.merge(asset);
-      const vars = formulas.vars;
-      changes = 0;
-
-      let finish;
-      context.systems.assets = { loadAssetAsync: () => new Promise(resolve => { finish = resolve; }) };
-      styles.requestedAssetIDs = 'a';
-      const loading = styles.loadStyleAssetsAsync();
-      assert.isTrue(styles.isLoading);
-      assert.strictEqual(formulas.vars, vars);
-
-      finish(asset);
-      await loading;
-      assert.isFalse(styles.isLoading);
-      assert.strictEqual(formulas.vars, vars);
-      assert.strictEqual(changes, 0, 'nothing is different');
     });
   });
 });

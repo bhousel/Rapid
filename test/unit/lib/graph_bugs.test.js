@@ -213,12 +213,14 @@ describe('Graph bugs fixed by the graph-geometry rollout', () => {
       assert.isTrue(mergedIDs.has('n2'));   // so the renderer restyles its vertex
     });
 
-    it('step 2: presetMatch answers for the graph asked', () => {
+    it('step 2: presetMatch answers for the graph asked', async () => {
       const context = new Rapid.MockContext();
       const schema = new Rapid.SchemaSystem(context);
+      const config = new Rapid.ConfigSystem(context);
+      context.systems.config = config;
       context.systems.schema = schema;
-      schema.resetAll();
-      schema.merge({ assetID: 'mini', scopes: [{ scope: 'osm', presets: {
+      await schema.initAsync();
+      config.merge({ assetID: 'mini', scopes: [{ scope: 'osm', presets: {
         'highway/crossing': { tags: { highway: 'crossing' }, geometry: ['vertex'], name: 'Crossing' }
       }}]});
 
@@ -234,12 +236,14 @@ describe('Graph bugs fixed by the graph-geometry rollout', () => {
       assert.strictEqual(schema.match(x, staging)?.id, 'highway/crossing');
     });
 
-    it('step 2: presetMatch sees a schema change', () => {
+    it('step 2: presetMatch sees a schema change', async () => {
       const context = new Rapid.MockContext();
       const schema = new Rapid.SchemaSystem(context);
+      const config = new Rapid.ConfigSystem(context);
+      context.systems.config = config;
       context.systems.schema = schema;
-      schema.resetAll();
-      schema.merge({ assetID: 's1', scopes: [{ scope: 'osm', presets: {
+      await schema.initAsync();
+      config.merge({ assetID: 's1', scopes: [{ scope: 'osm', presets: {
         'building': { tags: { building: '*' }, geometry: ['area'], name: 'Building' }
       }}]});
 
@@ -247,7 +251,7 @@ describe('Graph bugs fixed by the graph-geometry rollout', () => {
       const graph = new Rapid.Graph(context, [p]);
       assert.strictEqual(schema.match(p, graph)?.id, 'point');
 
-      schema.merge({ assetID: 's2', scopes: [{ scope: 'osm', presets: {
+      config.merge({ assetID: 's2', scopes: [{ scope: 'osm', presets: {
         'building_point': { tags: { building: '*' }, geometry: ['point'], name: 'Building Point', matchScore: 2 }
       }}]});
       assert.strictEqual(schema.match(p, graph)?.id, 'building_point');
@@ -446,22 +450,24 @@ describe('Graph bugs fixed by the graph-geometry rollout', () => {
       assert.deepEqual(rounded(extentIn(base, base.entity('w2'))), [0.001, 0, 0.003, 0]);
     });
 
-    it('step 8: a building is an area after the schema reloads', async () => {
+    it('step 8: a building is an area again after its preset comes back', async () => {
       const context = new Rapid.MockContext();
+      const config = new Rapid.ConfigSystem(context);
       const schema = new Rapid.SchemaSystem(context);
       const editor = new Rapid.EditSystem(context);
       context.systems = {
+        config: config,
         editor: editor,
         schema: schema,
         spatial: new Rapid.SpatialSystem(context),
         storage: new Rapid.MockSystem(context)
       };
       await editor.initAsync();
-      const buildingSchema = (assetID) => ({ assetID: assetID, scopes: [{ scope: 'osm', presets: {
+      await schema.initAsync();
+      const buildingSchema = { assetID: 'buildings', scopes: [{ scope: 'osm', presets: {
         'building': { tags: { building: '*' }, geometry: ['area'], name: 'Building' }
-      }}]});
-      schema.resetAll();
-      schema.merge(buildingSchema('s1'));
+      }}]};
+      config.merge(buildingSchema);
 
       editor.merge([
         new Rapid.OsmNode(context, { id: 'a', loc: [0, 0], version: 1 }),
@@ -473,11 +479,11 @@ describe('Graph bugs fixed by the graph-geometry rollout', () => {
       const base = editor.base.graph;
       assert.strictEqual(geometryIn(base, base.entity('w')).parts[0].type, 'Polygon');
 
-      // A runtime schema reload (e.g. a locale change) resets, then the assets load again.
+      // A config file goes away, and comes back (the link changes, and then changes back).
       // Meanwhile the user edits the building, so that edit keeps a shape of its own, built without
-      // area keys, and then edits something else, so it isn't current when the schema loads.
+      // area keys, and then edits something else, so it isn't current when the preset comes back.
       // Also a new building, which only the edits have.
-      schema.resetAll();
+      config.remove('buildings');
       editor.perform(Rapid.actionChangeTags('w', { building: 'yes', name: 'Hall' }));
       editor.perform(graph => graph.replace([
         new Rapid.OsmNode(context, { id: 'n-1', loc: [5, 5] }),
@@ -488,7 +494,7 @@ describe('Graph bugs fixed by the graph-geometry rollout', () => {
       editor.commit({ stringID: 'name it' });
       editor.perform(Rapid.actionChangeTags('v', { highway: 'path' }));
       editor.commit({ stringID: 'tag it' });
-      schema.merge(buildingSchema('s2'));
+      config.merge(buildingSchema);
 
       for (const graph of [base, editor.stable.graph, editor.staging.graph]) {
         for (const id of (graph === base) ? ['w'] : ['w', 'w-1']) {

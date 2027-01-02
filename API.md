@@ -190,17 +190,17 @@ but you can override it here.
 #### Customization
 These parameters allow you to override Rapid's default behavior.
 If any asset files were specified in the `assets=` parameter, you can refer to them here.
-Files will be applied in the order that they are listed.  The keyword `default`
-means to apply the default assets in that position.
+Files will be applied in the order that they are listed.  In `datasets` and `imagery`, the keyword
+`default` means to apply the default assets in that position.
+* __`config`__ - A comma-separated list of config files to load: URLs, or assetIDs from `assets=`.
+  They're applied on top of Rapid's own files, and can change the presets, styles, variables and formulas.
+  (Imagery and datasets have parameters of their own for now.)<br/>
+  _Example:_ `config=https://example.com/my_city.json`
 * __`datasets`__ - A comma-separated list of assetIDs to load Rapid datasets from.
   AssetIDs that can't be loaded are skipped.<br/>
   _Example:_ `datasets=default,my_datasets`
 * __`imagery`__ - A comma-separated list of assetIDs to load imagery from.<br/>
   _Example:_ `imagery=default,my_imagery`
-* __`schema`__ - A comma-separated list of assetIDs to load schema (presets) from.<br/>
-  _Example:_ `schema=default,my_presets`
-* __`style`__ - A comma-separated list of assetIDs to load styles from.<br/>
-  _Example:_ `style=default,my_styles`
 
 #### Advanced
 * __`download_osc=true`__ - Set to `true` to enable the "download" button.
@@ -228,7 +228,8 @@ The startup process is split into three phases:
 
 2. **`initAsync()`** — Initializes all systems and services (loads default assets, sets up
    event listeners, establishes dependency graphs).  Implicitly calls `prepareAsync()` first.
-   After this resolves, you can call `merge()` on systems to customize schema, styles, imagery, or datasets.
+   After this resolves, you can call `merge()` on systems to customize Rapid: `config` for the schema, styles,
+   variables and formulas, `imagery` for imagery, and `rapid` for datasets.
 
 3. **`startAsync()`** — Starts all auto-start systems and services (begins network fetches,
    rendering, event dispatching).  Implicitly calls `initAsync()` first.
@@ -258,13 +259,16 @@ context.prepareAsync()
   .then(() => {
     // All systems are constructed — configure them before init
     const assets = context.systems.assets;
+    const config = context.systems.config;
     assets.registerAsset('my_schema', { preferred: 'https://example.com/schema.json' });
+    config.defaultAssetIDs.add('my_schema');   // load it with Rapid's own files, after them
+    config.allowLink = false;                  // ignore `config=` in the url
   })
   .then(() => context.initAsync())
   .then(() => {
     // All systems are initialized — merge custom data before start
-    const schema = context.systems.schema;
-    schema.merge(myCustomSchemaData);
+    const config = context.systems.config;
+    config.merge(myCustomData);
   })
   .then(() => context.startAsync())
   .then(() => console.log('Rapid is running with customizations'));
@@ -283,8 +287,9 @@ When you call `merge()`, you provide data grouped under scope identifiers.  The 
 creates scopes on demand, so you can introduce your own (e.g. `'my_custom_scope'`).
 Public-facing getters aggregate all scopes together into a single view.
 
-The `RapidSystem` reads its dataset definitions from asset files of the same shape, so one file
-can carry imagery, styles, and datasets together.  (Datasets aren't specific to a scope yet;
+The `ConfigSystem` loads and merges the files for the `SchemaSystem`, the `StyleSystem` and the
+formulas.  The `ImagerySystem` and the `RapidSystem` (for datasets) still load files of their own, of the
+same shape, so one file can carry imagery, styles, and datasets together.  (Datasets aren't specific to a scope yet;
 use the `'*'` scope for them.)
 
 Each asset data file has this general shape:
@@ -303,22 +308,29 @@ Each asset data file has this general shape:
 ### Merge Semantics
 
 All of these systems follow the same merge rules:
-* **Replace** — New items replace existing items that have the same ID.
+* **Replace** — New items replace existing items that have the same ID.  The whole item is replaced:
+  the properties of the two are never mixed.
 * **Delete** — Setting a value to `null` deletes that item.
 * **Wildcard delete** — `*` and `?` wildcards are allowed in the ID when deleting.
   For example, `"crossing*": null` deletes all IDs that start with `crossing`.
 * **Ordering** — Items are processed in the order they appear in the input.
-* **Assets** — Each `merge()` call must include a unique `assetID`.  An `assetID`
-  cannot be merged twice.
+* **Assets** — Each `merge()` call must include an `assetID`.  For `ConfigSystem.merge()`, merging the
+  same `assetID` again replaces what it had before, and `ConfigSystem.remove(assetID)` takes it out.
+  For the `ImagerySystem` and `RapidSystem`, an `assetID` cannot be merged twice.
+
+The `ConfigSystem` applies its inputs in this order, whenever they arrive, and later ones count over earlier ones:
+1. Rapid's own files, and the presets made from the name-suggestion-index
+2. What your code merges with `ConfigSystem.merge()`
+3. The files in the `config=` URL parameter
+
+See [`design/config-system.md`](design/config-system.md) for the details.
 
 
 ### Variables and `var()` References
 
-The `SchemaSystem` and `StyleSystem` both support **variables** — named values that can be used
+Config files can have **variables** — named values that can be used
 elsewhere: with `var()` in styles, and as `vars` in formulas, which style selectors have too.
-
-Variables are defined per-scope and processed before other data in the same scope.
-This lets styles, selectors, and formulas reference shared values:
+Any file can use the variables of any other:
 
 ```javascript
 {
@@ -342,8 +354,8 @@ Variable values can be any JSON type: string, number, boolean, array, or object.
 read inside an object, for example `vars.default_speeds.residential`, or
 `vars.default_speeds[tags.highway]`.
 
-Styles and formulas can read the variables of both the schema and the styles.  If two have the same
-name, a style's variable is used over the schema's, and one in the `osm` scope over one in `*`.
+If two variables have the same name, one in the `osm` scope is used over one in `*`, and then
+the one in the later file.
 
 Setting a variable to `null` deletes it (with wildcard support):
 ```javascript
@@ -416,9 +428,9 @@ Optional:
 
 Rapid's tagging schema is managed by the `SchemaSystem`.
 
-At init time, Rapid loads default schema assets (`id_tagging_schema`, `rapid_config`,
-and `rapid_schema`).  You can override which assets are loaded using the `schema=`
-URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
+At init time, the `ConfigSystem` loads the default schema assets (`id_tagging_schema`, `rapid_config`,
+and `rapid_schema`).  You can customize them with files in the `config=` URL parameter, or by
+calling `ConfigSystem.merge(…)`.
 
 #### Schema data format
 
@@ -477,23 +489,27 @@ URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
     },
 
     // Defaults: PresetIDs/CategoryIDs that are shown by default for each geometry type.
+    // (A list replaces the one that was there.)
     defaults: {
       area: ["category-custom", "amenity/custom_shop"],
       point: ["amenity/custom_shop"]
     },
 
     // Deprecations: If detected, users will be prompted to replace old tags with new tags.
-    deprecated: [
-      {
+    // The key is the old tags, sorted by their keys and joined with '|'.
+    deprecated: {
+      "amenity=gym": {             // add or replace a rule
         old: { "amenity": "gym" },
         replace: { "leisure": "fitness_centre" }
-      }
-    ],
+      },
+      "amenity=bench|capacity=*": null    // delete a rule
+    },
 
     // Discards:  Keys silently removed (stripped on upload)
     discarded: {
       "odbl": true,
-      "odbl:note": true
+      "odbl:note": true,
+      "created_by": null           // keep this one after all
     }
   }]
 }
@@ -504,9 +520,8 @@ URL parameter, or customize them by calling `SchemaSystem.merge(…)`.
 
 Rapid's map styling is managed by the `StyleSystem`.
 
-At init time, Rapid loads the default style asset (`rapid_style`).  You can override
-which assets are loaded using the `style=` URL parameter, or customize them by calling
-`StyleSystem.merge(…)`.
+At init time, the `ConfigSystem` loads the default style asset (`rapid_style`).  You can customize the
+styles with files in the `config=` URL parameter, or by calling `ConfigSystem.merge(…)`.
 
 #### Style data format
 
@@ -552,7 +567,7 @@ which assets are loaded using the `style=` URL parameter, or customize them by c
 
 The `'*'` common scope holds the built-in `DEFAULTS` style (fallback when no selector
 matches) and the `LIFECYCLE` style (applied to features with lifecycle-prefixed tags
-like `disused:railway`).  These styles can be overridden but not deleted.
+like `disused:railway`).  These styles can be overridden.
 
 #### Style properties
 
@@ -751,9 +766,10 @@ accept the same data formats:
   [editor-layer-index](https://github.com/osmlab/editor-layer-index) project,
   which is the source for default imagery definitions.
 * **`field.schema.json`**, **`preset.schema.json`**, **`category.schema.json`**,
-  **`defaults.schema.json`**, **`deprecated.schema.json`**, **`discarded.schema.json`** —
+  **`defaults.schema.json`**, **`discarded.schema.json`** —
   compatible with data produced by
   [schema-builder](https://github.com/ideditor/schema-builder),
   the build tool behind the
   [id-tagging-schema](https://github.com/openstreetmap/id-tagging-schema) project.
+  (Its deprecations are an array, and an object here.  Rapid converts them as it loads the project's own file.)
 

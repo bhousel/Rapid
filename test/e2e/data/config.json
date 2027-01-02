@@ -1,0 +1,22 @@
+{
+  "assetID": "e2e_config",
+  "assetVersion": "1",
+  "scopes": [{
+    "scope": "osm",
+    "variables": {
+      "e2e_color": 1193046
+    },
+    "styles": {
+      "residential": { "casing": { "color": 0 }, "stroke": { "color": "var(e2e_color)" } }
+    },
+    "presets": {
+      "building*": null,
+      "highway/residential": {
+        "name": "E2E Street",
+        "geometry": ["line"],
+        "tags": { "highway": "residential" },
+        "fields": ["name"]
+      }
+    }
+  }]
+}

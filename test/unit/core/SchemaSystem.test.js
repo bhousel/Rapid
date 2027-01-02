@@ -9,18 +9,19 @@ describe('SchemaSystem', () => {
   const context = new Rapid.MockContext();
   context.systems = {
     assets:    new Rapid.AssetSystem(context),
+    config:    new Rapid.ConfigSystem(context),
     l10n:      new Rapid.LocalizationSystem(context),
     locations: new Rapid.LocationSystem(context),
     network:   new Rapid.NetworkSystem(context),
     urlhash:   new Rapid.UrlHashSystem(context)
   };
 
-  // Setup mock asset data that SchemaSystem attempts to load at init time.
+  // Setup mock asset data that ConfigSystem attempts to load at init time.
   const assets = context.systems.assets;
   assets._loaded.id_tagging_schema = { assetID: 'id_tagging_schema' };
   assets._loaded.rapid_config = { assetID: 'rapid_config' };
   assets._loaded.rapid_schema = { assetID: 'rapid_schema' };
-  assets._loaded.custom_schema = { assetID: 'custom_schema' };
+  assets._loaded.rapid_style = { assetID: 'rapid_style' };
 
   // Setup mock asset data that LocalizationSystem attempts to load during initAsync.
   assets._loaded.languages = { languages: { en: { nativeName: 'English' } } };
@@ -30,6 +31,20 @@ describe('SchemaSystem', () => {
   assets._loaded.l10n_tagging_en = { en: {} };
   assets._loaded.l10n_imagery_en = { en: {} };
   assets._loaded.l10n_community_en = { en: {} };
+
+
+  // Makes a SchemaSystem with a config of its own, with some inputs merged
+  async function schemaWith(...inputs) {
+    const ctx = new Rapid.MockContext();
+    const config = new Rapid.ConfigSystem(ctx);
+    const schema = new Rapid.SchemaSystem(ctx);
+    ctx.systems = { ...context.systems, config, schema };
+    await schema.initAsync();
+    for (const input of inputs) {
+      config.merge(input);
+    }
+    return schema;
+  }
 
 
   // Test construction and startup of the system..
@@ -81,16 +96,16 @@ describe('SchemaSystem', () => {
           });
       });
 
-      it('inits without an AssetSystem', () => {
-        const orig = context.systems.assets;
-        delete context.systems.assets;
+      it('inits without a ConfigSystem, with just the fallback presets', () => {
+        const orig = context.systems.config;
+        delete context.systems.config;
 
         const schema = new Rapid.SchemaSystem(context);
         const prom = schema.initAsync();
         assert.instanceOf(prom, Promise);
         return prom
-          .then(() => assert.isTrue(true))
-          .finally(() => context.systems.assets = orig);  // restore
+          .then(() => assert.hasAllKeys(schema.getScope('*').presets, ['point', 'line', 'area', 'relation']))
+          .finally(() => context.systems.config = orig);  // restore
       });
     });
 
@@ -120,8 +135,23 @@ describe('SchemaSystem', () => {
   // The tests in here need to run serially, because we rely on being able to
   // merge multiple preset schemas into the SchemaSystem and then matching against them.
   describe.serial('methods', () => {
+    const config = context.systems.config;
     const spySchemaChange = mock();
     let _schema;
+
+    /** Replaces everything that was merged */
+    function setConfig(...inputs) {
+      for (const assetID of merged) config.remove(assetID);
+      merged.clear();
+      for (const input of inputs) merge(input);
+      _schema._recentIDs = [];
+    }
+
+    const merged = new Set();
+    function merge(input) {
+      config.merge(input);
+      merged.add(input.assetID);
+    }
 
     beforeAll(() => {
       _schema = new Rapid.SchemaSystem(context);
@@ -148,16 +178,6 @@ describe('SchemaSystem', () => {
           'semiCombo', 'structureRadio', 'tel', 'text', 'textarea', 'typeCombo', 'url',
           'wikidata', 'wikipedia'
         ]);
-      });
-
-      it('defaultAssetIDs', () => {
-        assert.deepEqual(_schema.defaultAssetIDs, new Set(['id_tagging_schema', 'rapid_config', 'rapid_schema']));
-      });
-
-      it('loadedAssetIDs', () => {
-        assert.instanceOf(_schema.loadedAssetIDs, Map);
-        // Note: The actual assets loaded depend on test environment.
-        // The merge tests below verify that merge() properly adds to loadedAssetIDs.
       });
 
       it('presets', () => {
@@ -188,67 +208,15 @@ describe('SchemaSystem', () => {
     });
 
 
-    describe('requestedAssetIDs', () => {
-      it('is initially null', () => {
-        assert.isNull(_schema.requestedAssetIDs);
-      });
-
-      it('accepts a string', () => {
-        _schema.requestedAssetIDs = 'zero';
-        assert.deepEqual(_schema.requestedAssetIDs, new Set(['zero']));
-      });
-
-      it('accepts an Array', () => {
-        _schema.requestedAssetIDs = ['one', 'two'];
-        assert.deepEqual(_schema.requestedAssetIDs, new Set(['one', 'two']));
-      });
-
-      it('accepts a Set', () => {
-        _schema.requestedAssetIDs = new Set(['three', 'four']);
-        assert.deepEqual(_schema.requestedAssetIDs, new Set(['three', 'four']));
-      });
-
-      it(`handles the 'default' keyword`, () => {
-        _schema.requestedAssetIDs = new Set(['five', 'default', 'six']);
-        const expected = ['five', ..._schema.defaultAssetIDs, 'six'];
-        assert.deepEqual(_schema.requestedAssetIDs, new Set(expected));
-      });
-
-      it('accepts empty string', () => {
-        _schema.requestedAssetIDs = '';
-        assert.deepEqual(_schema.requestedAssetIDs, new Set());
-      });
-
-      it('accepts null or undefined', () => {
-        _schema.requestedAssetIDs = null;
-        assert.isNull(_schema.requestedAssetIDs);
-        _schema.requestedAssetIDs = undefined;
-        assert.isNull(_schema.requestedAssetIDs);
-      });
-    });
-
-
-    describe('merge', () => {
-      it('throws if assetID is missing', () => {
-        const schemaData = {};
-        assert.throws(() => _schema.merge(schemaData), /missing assetID/i);
-      });
-
-      it('throws if assetID has already been merged', () => {
-        const schemaData = { assetID: 'test1' };
-        assert.isFalse(_schema.loadedAssetIDs.has('test1'));
-        assert.doesNotThrow(() => _schema.merge(schemaData));
-        assert.isTrue(_schema.loadedAssetIDs.has('test1'));
-        assert.throws(() => _schema.merge(schemaData), /already merged/i);
-      });
-
+    describe('configchange', () => {
       describe('merge add', () => {
         const orig = console.warn;
 
         beforeAll(() => {
           console.warn = () => {};   // temporarily silence the warning
           spySchemaChange.mockClear();  // reset call count
-          _schema.merge(sample.addSurfData);
+          context.systems.locations.mergeCustomGeoJSON(sample.surfCityNJ);
+          merge(sample.addSurfData);
         });
 
         afterAll(() => {
@@ -257,11 +225,6 @@ describe('SchemaSystem', () => {
 
         it('emits schemachange after merging', () => {
           assert.lengthOf(spySchemaChange.mock.calls, 1);   // schemachange emitted once
-        });
-
-        it('adds assetID and assetVersion to loadedAssetIDs Map', () => {
-          const version = _schema.loadedAssetIDs.get('add-surf-data');
-          assert.strictEqual(version, '2026-01-01');
         });
 
         describe('fields', () => {
@@ -348,11 +311,6 @@ describe('SchemaSystem', () => {
         });
 
         describe('locations', () => {
-          it('adds custom locations in FeatureCollection', () => {
-            const resolver = context.systems.locations.resolver();
-            assert.isOk(resolver.resolveLocation('surf-city-nj.geojson'));  // added to LocationConflation cache
-          });
-
           it('resolved custom locations on fields', () => {
             const surfField = _schema.getScope('osm').fields.get('surf/type');
             assert.deepEqual(surfField.props.locationSetID, '+[surf-city-nj.geojson]');
@@ -374,16 +332,12 @@ describe('SchemaSystem', () => {
       describe('merge update', () => {
         beforeAll(() => {
           spySchemaChange.mockClear();  // reset call count
-          _schema.merge(sample.updateSurfData);
+          context.systems.locations.mergeCustomGeoJSON(sample.surfCityNC);
+          merge(sample.updateSurfData);
         });
 
         it('emits schemachange after merging', () => {
           assert.lengthOf(spySchemaChange.mock.calls, 1);   // schemachange emitted once
-        });
-
-        it('adds assetID and assetVersion to loadedAssetIDs Map', () => {
-          const version = _schema.loadedAssetIDs.get('update-surf-data');
-          assert.strictEqual(version, '2026-01-02');
         });
 
         describe('fields', () => {
@@ -436,11 +390,6 @@ describe('SchemaSystem', () => {
         });
 
         describe('locations', () => {
-          it('adds custom locations in FeatureCollection', () => {
-            const resolver = context.systems.locations.resolver();
-            assert.isOk(resolver.resolveLocation('surf-city-nc.geojson'));  // added to LocationConflation cache
-          });
-
           it('resolved custom locations on fields', () => {
             const surfField = _schema.getScope('osm').fields.get('surf/type');
             assert.deepEqual(surfField.props.locationSetID, '+[surf-city-nc.geojson,surf-city-nj.geojson]');
@@ -461,16 +410,11 @@ describe('SchemaSystem', () => {
       describe('merge delete', () => {
         beforeAll(() => {
           spySchemaChange.mockClear();  // reset call count
-          _schema.merge(sample.deleteSurfData);
+          merge(sample.deleteSurfData);
         });
 
         it('emits schemachange after merging', () => {
           assert.lengthOf(spySchemaChange.mock.calls, 1);   // schemachange emitted once
-        });
-
-        it('adds assetID and assetVersion to loadedAssetIDs Map', () => {
-          const version = _schema.loadedAssetIDs.get('delete-surf-data');
-          assert.strictEqual(version, '2026-01-03');
         });
 
         describe('fields', () => {
@@ -524,39 +468,22 @@ describe('SchemaSystem', () => {
 
 
       describe('merge formulas', () => {
-        const formulas = () => Object.fromEntries(_schema.getScope('osm').formulas);
         let count = 0;
-        const merge = (props) => _schema.merge({ assetID: `formula-data-${++count}`, scopes: [{ scope: 'osm', formulas: props }] });
-
-        it('adds, replaces and deletes formulas', () => {
-          spySchemaChange.mockClear();
-          merge({ filter_water: 'a', surface_paved: 'b', oneway_forward: 'c', oneway_backward: 'd' });
-          assert.deepEqual(formulas(), { filter_water: 'a', surface_paved: 'b', oneway_forward: 'c', oneway_backward: 'd' });
-          assert.lengthOf(spySchemaChange.mock.calls, 1);
-
-          merge({ filter_water: 'e', surface_paved: null, 'oneway_*': null });
-          assert.deepEqual(formulas(), { filter_water: 'e' });
-
-          merge({ filter_water: ['e', '&& f'] });
-          assert.deepEqual(formulas(), { filter_water: 'e\n&& f' }, 'a long one is a list of its lines');
-
-          merge({ filter_water: null });
-          assert.deepEqual(formulas(), {});
-        });
+        const mergeFormulas = (props) => merge({ assetID: `formula-data-${++count}`, scopes: [{ scope: 'osm', formulas: props }] });
 
         it('says that what counts as an area changed, for the formulas about that', () => {
           const before = _schema.areaGeneration;
-          merge({ surface_paved: 'tags.surface == "asphalt"' });
+          mergeFormulas({ surface_paved: 'tags.surface == "asphalt"' });
           assert.strictEqual(_schema.areaGeneration, before);
-          merge({ areakeys_force_true: 'tags.highway == "elevator"' });
+          mergeFormulas({ areakeys_force_true: 'tags.highway == "elevator"' });
           assert.strictEqual(_schema.areaGeneration, before + 1);
-          merge({ surface_paved: null, areakeys_force_true: null });
+          mergeFormulas({ surface_paved: null, areakeys_force_true: null });
         });
       });
-    });   // merge
+    });   // configchange
 
 
-    describe('mergeAsync', () => {
+    describe('updatedAsync', () => {
       const makeInput = () => ({
         assetID: 'many',
         scopes: [{
@@ -570,17 +497,17 @@ describe('SchemaSystem', () => {
           )
         }]
       });
-      const old = { assetID: 'old', scopes: [{ scope: 'osm', presets: { 'barrier/old1': { name: 'Old', tags: { barrier: 'old' }, geometry: ['line'] } } }] };
+      const old = { assetID: 'old', assetVersion: '1', scopes: [{ scope: 'osm', presets: { 'barrier/old1': { name: 'Old', tags: { barrier: 'old' }, geometry: ['line'] } } }] };
       let scheduler, schema, changes;
+      const mergeInto = (system, input) => system.context.systems.config.merge(input);
 
       /** What's in the schema, in order */
       const contents = system => [...system.getScope('osm').presets].map(([id, preset]) => [id, preset.props]);
 
       beforeEach(async () => {
         scheduler = context.systems.scheduler = new Rapid.SchedulerSystem(context);
-        schema = new Rapid.SchemaSystem(context);
-        schema.resetAll();
-        schema.merge(old);
+        schema = await schemaWith(old);
+        await schema.startAsync();
         await runTasks();   // the search index
         changes = 0;
         schema.on('schemachange', () => changes++);
@@ -606,13 +533,12 @@ describe('SchemaSystem', () => {
         }
       };
 
-      it('merges the same things as merge', async () => {
-        const expected = new Rapid.SchemaSystem(context);
-        expected.resetAll();
-        expected.merge(old);
-        expected.merge(makeInput());
+      it('gives the same schema as if it was all there at startup', async () => {
+        const expected = await schemaWith(old, makeInput());   // (it isn't started)
+        await runTasks();
 
-        const done = schema.mergeAsync(makeInput());
+        mergeInto(schema, makeInput());
+        const done = schema.updatedAsync();
         await runTasks();
         await done;
         assert.isAtLeast(contents(schema).length, 600);
@@ -628,7 +554,8 @@ describe('SchemaSystem', () => {
         let tasks = 0;
         performance.now = () => (time += 100);   // each batch takes longer than a slice
         try {
-          const done = schema.mergeAsync(makeInput());
+          mergeInto(schema, makeInput());
+          const done = schema.updatedAsync();
           await runTasks(() => {
             if (changes) return;   // it's merged, this is the search index
             tasks++;
@@ -639,28 +566,112 @@ describe('SchemaSystem', () => {
         } finally {
           performance.now = now;
         }
-        assert.strictEqual(tasks, 5);     // the custom features, 3 batches, and the merge
+        assert.strictEqual(tasks, 4);     // 3 batches, and the change
         assert.strictEqual(changes, 1);
         assert.isTrue(schema.getScope('osm').presets.has('barrier/b599'));
       });
 
-      it('merges without a scheduler', async () => {
+      it('is there at once without a scheduler, or for a small change', async () => {
+        mergeInto(schema, { assetID: 'small', scopes: [{ scope: 'osm', presets: { small: { name: 'Small', tags: { a: 'b' }, geometry: ['line'] } } }] });
+        assert.strictEqual(changes, 1);
+        assert.isTrue(schema.getScope('osm').presets.has('small'));
+
         delete context.systems.scheduler;
-        await schema.mergeAsync(makeInput());
-        assert.strictEqual(changes, 1);
+        delete schema.context.systems.scheduler;
+        mergeInto(schema, makeInput());
+        assert.strictEqual(changes, 2);
         assert.isTrue(schema.getScope('osm').presets.has('barrier/b599'));
+        await schema.updatedAsync();
       });
 
-      it('rejects where merge throws', async () => {
-        const reason = promise => promise.then(() => 'fulfilled', err => err.message);
-        assert.match(await reason(schema.mergeAsync({})), /missing assetID/);
-        assert.match(await reason(schema.mergeAsync(old)), /already merged/);
-
-        // the same input, merged while this one was being made
-        const pending = reason(schema.mergeAsync(makeInput()));
-        schema.merge(makeInput());
+      it('counts what is in the config now, when it changes while the presets are being made', async () => {
+        mergeInto(schema, makeInput());
+        const done = schema.updatedAsync();
+        const input = makeInput();
+        input.scopes[0].presets['barrier/b0'].name = 'Newer';
+        mergeInto(schema, input);
         await runTasks();
-        assert.match(await pending, /already merged/);
+        await done;
+        assert.strictEqual(changes, 1, 'the older one stopped');
+        assert.strictEqual(schema.getScope('osm').presets.get('barrier/b0').props.name, 'Newer');
+        assert.isTrue(schema.getScope('osm').presets.has('barrier/b599'));
+
+        mergeInto(schema, { ...makeInput(), assetVersion: '2' });
+        schema.context.systems.config.remove('many');
+        await runTasks();
+        await schema.updatedAsync();
+        assert.sameMembers([...schema.getScope('osm').presets.keys()], ['barrier/old1']);
+      });
+    });
+
+
+    describe('what it makes', () => {
+      const preset = name => ({ name: name, tags: { shop: name }, geometry: ['point'] });
+      const input = (assetID, props) => ({ assetID: assetID, scopes: [{ scope: 'osm', ...props }] });
+
+      it('keeps what was made from an item that did not change', async () => {
+        const schema = await schemaWith(input('a', { presets: { one: preset('one'), two: preset('two') } }));
+        const { config } = schema.context.systems;
+        const scope = schema.getScope('osm');
+        const one = scope.presets.get('one');
+        const two = scope.presets.get('two');
+        config.merge(input('b', { presets: { two: preset('other') } }));
+        assert.strictEqual(schema.getScope('osm'), scope, 'and the scope stays the same object');
+        assert.strictEqual(scope.presets.get('one'), one);
+        assert.strictEqual(scope.presets.get('two').props.name, 'other');
+        config.remove('b');
+        assert.strictEqual(scope.presets.get('two'), two);
+      });
+
+      it('skips an item that can\'t be used, with a warning', async () => {
+        const spyWarn = spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+          const schema = await schemaWith(input('a', {
+            presets: {
+              icon: { ...preset('a'), icon: 5 },
+              name: { ...preset('a'), name: 5 },
+              tags: { ...preset('a'), tags: 'shop=a' },
+              terms: { ...preset('a'), terms: 'a,b' },
+              good: preset('good')
+            },
+            categories: { members: { name: 'A', members: 'good' } }
+          }));
+          const skipped = spyWarn.mock.calls.map(([message]) => message);
+          assert.lengthOf(skipped, 5);
+          for (const key of ['icon', 'name', 'tags', 'terms', 'members']) {
+            assert.isTrue(skipped.some(message => message.includes(`"${key}"`)), key);
+          }
+          assert.sameMembers([...schema.getScope('osm').presets.keys()], ['good']);
+          assert.strictEqual(schema.getScope('osm').categories.size, 0);
+        } finally {
+          spyWarn.mockRestore();
+        }
+      });
+
+      it('leaves the input as it was', async () => {
+        const data = input('a', { presets: { address: { ...preset('a'), icon: 'iD-a', locationSet: { include: ['us'] } } } });
+        const before = structuredClone(data);
+        const schema = await schemaWith(data);
+        assert.strictEqual(schema.getScope('osm').presets.get('address').props.icon, 'maki-circle-stroked');
+        assert.deepEqual(data, before);
+      });
+
+      it('can\'t replace or remove the fallback presets', async () => {
+        const schema = await schemaWith({ assetID: 'a', scopes: [{ scope: '*', presets: { point: preset('mine'), area: null, other: preset('other') } }] });
+        const common = schema.getScope('*');
+        assert.hasAllKeys(common.presets, ['point', 'line', 'area', 'relation', 'other']);
+        assert.strictEqual(common.presets.get('point').props.name, 'Point');
+      });
+
+      it('replaces a list of defaults, and a tag to discard can be removed', async () => {
+        const schema = await schemaWith(
+          input('a', { defaults: { point: ['a', 'point', 'b'], line: ['c'] }, discarded: { created_by: true, source: true } }),
+          input('b', { defaults: { point: ['d'], line: null }, discarded: { source: null } })
+        );
+        const scope = schema.getScope('osm');
+        assert.deepEqual([...scope.defaults.get('point')], ['d']);
+        assert.deepEqual([...scope.defaults.get('line')], []);
+        assert.deepEqual(scope.discarded, { created_by: true });
       });
     });
 
@@ -697,8 +708,7 @@ describe('SchemaSystem', () => {
 
     describe('search', () => {
       beforeAll(() => {
-        _schema.resetAll();   // remove the surf data
-        _schema.merge(sample.searchData);
+        setConfig(sample.searchData);   // instead of the surf data
       });
 
       it('returns nothing if no query', () => {
@@ -887,8 +897,7 @@ describe('SchemaSystem', () => {
 
     describe('setMostRecent', () => {
       beforeAll(() => {
-        _schema.resetAll();
-        _schema.merge(sample.searchData);  // use the sample search data
+        setConfig(sample.searchData);  // use the sample search data
         _schema._recentIDs = null;
       });
 
@@ -922,8 +931,7 @@ describe('SchemaSystem', () => {
 
     describe('getRecents', () => {
       beforeAll(() => {
-        _schema.resetAll();
-        _schema.merge(sample.searchData);  // use the sample search data
+        setConfig(sample.searchData);  // use the sample search data
         _schema._recentIDs = null;
       });
 
@@ -952,8 +960,7 @@ describe('SchemaSystem', () => {
 
     describe('getDefaults', () => {
       beforeAll(() => {
-        _schema.resetAll();
-        _schema.merge(sample.searchData);  // use the sample search data
+        setConfig(sample.searchData);  // use the sample search data
       });
 
       it('if no geometry, returns an empty array', () => {
@@ -1060,97 +1067,20 @@ describe('SchemaSystem', () => {
     });
 
 
-    describe('loadSchemaAssetsAsync', () => {
-      const origError = console.error;
-      const spyError = mock();
-
-      beforeAll(() => {
-        console.error = spyError;
-      });
-
-      beforeEach(() => {
-        spyError.mockClear();  // reset call count
-      });
-
-      afterAll(() => {
-        console.error = origError;
-      });
-
-      it('returns a promise', () => {
-        const prom = _schema.loadSchemaAssetsAsync();
-        assert.instanceOf(prom, Promise);
-        return prom;
-      });
-
-      it('uses requestedAssetIDs when set', () => {
-        _schema.requestedAssetIDs = 'custom_schema';
-        const prom = _schema.loadSchemaAssetsAsync();
-        assert.instanceOf(prom, Promise);
-        return prom
-          .then(() => {
-            assert.isTrue(_schema.loadedAssetIDs.has('custom_schema'));
-            assert.isFalse(_schema.loadedAssetIDs.has('id_tagging_schema'));
-            assert.isFalse(_schema.loadedAssetIDs.has('rapid_schema'));
-          })
-          .finally(() => _schema.requestedAssetIDs = null);  // restore
-      });
-
-      it('uses defaultAssetIDs when requestedAssetIDs is null', () => {
-        _schema.requestedAssetIDs = null;
-        const prom = _schema.loadSchemaAssetsAsync();
-        assert.instanceOf(prom, Promise);
-        return prom
-          .then(() => {
-            // Default assetIDs includes 'id_tagging_schema' and 'rapid_schema'
-            assert.isTrue(_schema.loadedAssetIDs.has('id_tagging_schema'));
-            assert.isTrue(_schema.loadedAssetIDs.has('rapid_schema'));
-          });
-      });
-
-      it('handles rejected asset loading gracefully', () => {
-        // Set requestedAssetIDs to something that will fail to load
-        _schema.requestedAssetIDs = 'nonexistent-asset-12345';
-        const prom = _schema.loadSchemaAssetsAsync();
-        assert.instanceOf(prom, Promise);
-        return prom
-          .then(() => {
-            // promise succeeds, but error is logged
-            assert.lengthOf(spyError.mock.calls, 1);   // console.error called once
-            assert.match(spyError.mock.lastCall[0], /unknown assetID/i);
-          })
-          .finally(() => _schema.requestedAssetIDs = null);
-      });
-    });
-
     describe('areaGeneration', () => {
       it('changes when what counts as an area changes, and not for other schema changes', () => {
-        _schema.resetAll();
+        setConfig();
         const before = _schema.areaGeneration;
-        _schema.merge({ assetID: 'a1', scopes: [{ scope: 'osm', presets: {
+        merge({ assetID: 'a1', scopes: [{ scope: 'osm', presets: {
           building: { tags: { building: '*' }, geometry: ['area'], name: 'Building' }
         }}]});
         const after = _schema.areaGeneration;
         assert.isAbove(after, before);
 
-        _schema.merge({ assetID: 'a2', scopes: [{ scope: 'osm', presets: {
+        merge({ assetID: 'a2', scopes: [{ scope: 'osm', presets: {
           cafe: { tags: { amenity: 'cafe' }, geometry: ['point'], name: 'Cafe' }
         }}]});
         assert.strictEqual(_schema.areaGeneration, after);
-      });
-
-      it('changes once a load finishes, and not while it loads', () => {
-        const seen = [];
-        const onChange = () => seen.push(_schema.areaGeneration);
-        const before = _schema.areaGeneration;
-        _schema.on('schemachange', onChange);
-        return _schema.loadSchemaAssetsAsync()
-          .then(() => {
-            assert.strictEqual(_schema.areaGeneration, before + 1);
-            assert.isAbove(seen.length, 1);
-            assert.isTrue(seen.slice(0, -1).every(generation => generation === before));
-            assert.strictEqual(seen.at(-1), before + 1);
-          })
-          .finally(() => _schema.off('schemachange', onChange));
       });
     });
 
@@ -1351,49 +1281,7 @@ describe('SchemaSystem', () => {
     });
 
 
-    describe('_hashChanged', () => {
-      beforeEach(() => {
-        spySchemaChange.mockClear();
-      });
-
-      afterEach(() => {
-        _schema.requestedAssetIDs = null;
-      });
-
-      it('does nothing when schema param is unchanged', () => {
-        const curr = new Map([['other', 'value']]);
-        const prev = new Map([['other', 'value']]);
-        _schema._hashChanged(curr, prev);
-        assert.lengthOf(spySchemaChange.mock.calls, 0);   // No schema change should occur
-      });
-
-      it('handles schema param set to empty string', () => {
-        const curr = new Map([['schema', '']]);
-        const prev = new Map();
-        _schema._hashChanged(curr, prev);
-        assert.deepEqual(_schema.requestedAssetIDs, new Set());
-        assert.isAtLeast(spySchemaChange.mock.calls.length, 1);   // schemachange emitted by resetAll
-      });
-
-      it('handles schema param set to null', () => {
-        const curr = new Map();
-        const prev = new Map([['schema', 'something']]);
-        _schema._hashChanged(curr, prev);
-        assert.isNull(_schema.requestedAssetIDs);
-        assert.isAtLeast(spySchemaChange.mock.calls.length, 1);   // schemachange emitted by resetAll
-      });
-
-      it('handles schema param with asset IDs', () => {
-        const curr = new Map([['schema', 'id_tagging_schema']]);
-        const prev = new Map();
-        _schema._hashChanged(curr, prev);
-        assert.deepEqual(_schema.requestedAssetIDs, new Set(['id_tagging_schema']));
-        assert.isAtLeast(spySchemaChange.mock.calls.length, 1);   // schemachange emitted by resetAll
-      });
-    });
-
-
-    describe('_schemaChanged', () => {
+    describe('_rebuildIndexes', () => {
       let field, preset, category;
       let fieldSpy, presetSpy, categorySpy;
 
@@ -1410,7 +1298,7 @@ describe('SchemaSystem', () => {
         _schema.getScope('osm').presets.set(preset.id, preset);
         _schema.getScope('osm').categories.set(category.id, category);
 
-        _schema._schemaChanged();
+        _schema._rebuildIndexes();
       });
 
       it(`calls 'reset' on Fields, Presets, and Categories`, () => {
@@ -1425,15 +1313,16 @@ describe('SchemaSystem', () => {
     });
 
 
-    describe('resetAll', () => {
+    describe('without any config', () => {
       beforeAll(() => {
+        setConfig({ assetID: 'one', scopes: [{
+          scope: 'osm',
+          fields: { f: { key: 'f', type: 'text', universal: true } },
+          presets: { a: { name: 'A', tags: { a: 'b' }, geometry: ['point'] } },
+          categories: { c: { name: 'C', members: ['a'] } }
+        }] });
         spySchemaChange.mockClear();  // reset call count
-        _schema.resetAll();
-      });
-
-      it('clears loadedAssetIDs', () => {
-        assert.instanceOf(_schema.loadedAssetIDs, Map);
-        assert.isEmpty(_schema.loadedAssetIDs);
+        setConfig();
       });
 
       it('resets fields', () => {
@@ -1492,9 +1381,7 @@ describe('SchemaSystem', () => {
     };
 
     it('returns a collection containing presets matching a geometry and tags', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         const way = new Rapid.OsmWay(context, { tags: { highway: 'residential' } });
         const graph = new Rapid.Graph(context, [way]);
         assert.strictEqual(schema.match(way, graph).id, 'residential');
@@ -1502,9 +1389,7 @@ describe('SchemaSystem', () => {
     });
 
     it('returns the appropriate fallback preset when no tags match', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         const point = new Rapid.OsmNode(context);
         const line = new Rapid.OsmWay(context, { tags: { foo: 'bar' } });
         const graph = new Rapid.Graph(context, [point, line]);
@@ -1514,9 +1399,7 @@ describe('SchemaSystem', () => {
     });
 
     it('matches vertices on a line as points', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         const point = new Rapid.OsmNode(context, { tags: { leisure: 'park' } });
         const line = new Rapid.OsmWay(context, { nodes: [point.id], tags: { 'highway': 'residential' } });
         const graph = new Rapid.Graph(context, [point, line]);
@@ -1525,9 +1408,7 @@ describe('SchemaSystem', () => {
     });
 
     it('matches vertices on an addr:interpolation line as points', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         const point = new Rapid.OsmNode(context, { tags: { leisure: 'park' } });
         const line = new Rapid.OsmWay(context, { nodes: [point.id], tags: { 'addr:interpolation': 'even' } });
         const graph = new Rapid.Graph(context, [point, line]);
@@ -1555,58 +1436,44 @@ describe('SchemaSystem', () => {
     };
 
     it('includes keys for presets with area geometry', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         assert.containsAllKeys(schema.areaKeys(), ['natural']);
       });
     });
 
     it('discards key-values for presets with a line geometry', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         assert.containsAllKeys(schema.areaKeys().natural, ['tree_row']);
         assert.isTrue(schema.areaKeys().natural.tree_row);
       });
     });
 
     it('discards key-values for presets with both area and line geometry', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         assert.containsAllKeys(schema.areaKeys().leisure, ['track']);
       });
     });
 
     it('does not discard key-values for presets with neither area nor line geometry', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         assert.doesNotHaveAllKeys(schema.areaKeys().natural, ['peak']);
       });
     });
 
     it('does not discard generic \'*\' key-values', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         assert.doesNotHaveAllKeys(schema.areaKeys().natural, ['natural']);
       });
     });
 
     it('ignores keys like \'highway\' that are assumed to be lines', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         assert.doesNotHaveAllKeys(schema.areaKeys(), ['highway']);
       });
     });
 
     it('ignores suggestion presets', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         assert.doesNotHaveAllKeys(schema.areaKeys(), ['amenity']);
       });
     });
@@ -1647,9 +1514,7 @@ describe('SchemaSystem', () => {
     };
 
     it('prefers building to multipolygon', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         const relation = new Rapid.OsmRelation(context, { tags: { type: 'multipolygon', building: 'yes' } });
         const graph = new Rapid.Graph(context, [relation]);
         const match = schema.match(relation, graph);
@@ -1658,9 +1523,7 @@ describe('SchemaSystem', () => {
     });
 
     it('prefers building to address', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         const way = new Rapid.OsmWay(context, { tags: { area: 'yes', building: 'yes', 'addr:housenumber': '1234' } });
         const graph = new Rapid.Graph(context, [way]);
         const match = schema.match(way, graph);
@@ -1669,9 +1532,7 @@ describe('SchemaSystem', () => {
     });
 
     it('prefers pedestrian to area', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         const way = new Rapid.OsmWay(context, { tags: { area: 'yes', highway: 'pedestrian' } });
         const graph = new Rapid.Graph(context, [way]);
         const match = schema.match(way, graph);
@@ -1695,9 +1556,7 @@ describe('SchemaSystem', () => {
     };
 
     it('returns false for non-node entities', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         const way = new Rapid.OsmWay(context, { tags: { highway: 'residential' } });
         const graph = new Rapid.Graph(context, [way]);
         assert.isFalse(schema.allowsVertex(way, graph));
@@ -1705,9 +1564,7 @@ describe('SchemaSystem', () => {
     });
 
     it('returns true for nodes with no tags', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         const node = new Rapid.OsmNode(context);
         const graph = new Rapid.Graph(context, [node]);
         assert.isTrue(schema.allowsVertex(node, graph));
@@ -1715,9 +1572,7 @@ describe('SchemaSystem', () => {
     });
 
     it('returns true for nodes on an addr:interpolation line', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         const node = new Rapid.OsmNode(context, { tags: { natural: 'tree' } });
         const line = new Rapid.OsmWay(context, { nodes: [node.id], tags: { 'addr:interpolation': 'even' } });
         const graph = new Rapid.Graph(context, [node, line]);
@@ -1726,9 +1581,7 @@ describe('SchemaSystem', () => {
     });
 
     it('returns true for nodes matching a vertex preset', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         const node = new Rapid.OsmNode(context, { tags: { highway: 'traffic_signals' } });
         const line = new Rapid.OsmWay(context, { nodes: [node.id], tags: { highway: 'residential' } });
         const graph = new Rapid.Graph(context, [node, line]);
@@ -1737,9 +1590,7 @@ describe('SchemaSystem', () => {
     });
 
     it('returns false for nodes matching only a point preset', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         const node = new Rapid.OsmNode(context, { tags: { natural: 'tree' } });
         const line = new Rapid.OsmWay(context, { nodes: [node.id], tags: { highway: 'residential' } });
         const graph = new Rapid.Graph(context, [node, line]);
@@ -1748,9 +1599,7 @@ describe('SchemaSystem', () => {
     });
 
     it('returns true for nodes with unrecognized tags (fallback)', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      return schema.initAsync().then(() => {
-        schema.merge(testPresets);
+      return schemaWith(testPresets).then(schema => {
         const node = new Rapid.OsmNode(context, { tags: { foo: 'bar' } });
         const line = new Rapid.OsmWay(context, { nodes: [node.id], tags: { highway: 'residential' } });
         const graph = new Rapid.Graph(context, [node, line]);
@@ -1761,12 +1610,12 @@ describe('SchemaSystem', () => {
 
 
   describe('matchTags', () => {
-    const _schema = new Rapid.SchemaSystem(context);
+    let _schema;
     const NEW_YORK = [-74, 40.7];
     const PARIS = [2.35, 48.85];
 
-    beforeAll(() => {
-      _schema.merge({
+    beforeAll(async () => {
+      _schema = await schemaWith({
         assetID: 'test_match_locations',
         scopes: [{
           scope: 'osm',
@@ -1804,14 +1653,14 @@ describe('SchemaSystem', () => {
 
 
   describe('matchTags, with many presets that share a tag', () => {
-    const _schema = new Rapid.SchemaSystem(context);
+    let _schema;
     const presets = { bank: { tags: { amenity: 'bank' }, geometry: ['point'] } };
     for (let i = 0; i < 50; i++) {
       presets[`bank/brand${i}`] = { tags: { amenity: 'bank', 'brand:wikidata': `Q${i}` }, geometry: ['point'], matchScore: 2 };
     }
 
-    beforeAll(() => {
-      _schema.merge({ assetID: 'test_match_brands', scopes: [{ scope: 'osm', presets: presets }] });
+    beforeAll(async () => {
+      _schema = await schemaWith({ assetID: 'test_match_brands', scopes: [{ scope: 'osm', presets: presets }] });
     });
 
     // Counts the presets that a match scores
@@ -1835,43 +1684,42 @@ describe('SchemaSystem', () => {
     it('scores only the presets that a feature can match', () => {
       assert.deepEqual(scored({ amenity: 'bank', name: 'A Bank' }), ['bank', 1]);
       assert.deepEqual(scored({ amenity: 'bank', 'brand:wikidata': 'Q7' }), ['bank/brand7', 2]);
-      assert.deepEqual(scored({ 'brand:wikidata': 'Q7' }), [null, 1], 'the brand alone matches nothing');
+      assert.deepEqual(scored({ 'brand:wikidata': 'Q7' }), ['point', 1], 'the brand alone matches nothing');
     });
   });
 
 
   describe('matchTags, between presets that score the same', () => {
     // The presets, in this order, matched against the tags, in theirs
-    function match(presets, tags) {
-      const schema = new Rapid.SchemaSystem(context);
+    async function match(presets, tags) {
       for (const preset of Object.values(presets)) preset.geometry = ['point'];
-      schema.merge({ assetID: 'test_match_ties', scopes: [{ scope: 'osm', presets: presets }] });
+      const schema = await schemaWith({ assetID: 'test_match_ties', scopes: [{ scope: 'osm', presets: presets }] });
       return schema.matchTags(tags, 'point').id;
     }
 
-    it('chooses the preset that has the feature\'s first tag', () => {
+    it('chooses the preset that has the feature\'s first tag', async () => {
       const presets = () => ({ a: { tags: { amenity: 'cafe' } }, b: { tags: { shop: 'bakery' } } });
-      assert.strictEqual(match(presets(), { amenity: 'cafe', shop: 'bakery' }), 'a');
-      assert.strictEqual(match(presets(), { shop: 'bakery', amenity: 'cafe' }), 'b');
+      assert.strictEqual(await match(presets(), { amenity: 'cafe', shop: 'bakery' }), 'a');
+      assert.strictEqual(await match(presets(), { shop: 'bakery', amenity: 'cafe' }), 'b');
     });
 
-    it('chooses the preset that has that tag\'s value over one that takes any value', () => {
+    it('chooses the preset that has that tag\'s value over one that takes any value', async () => {
       // (`shop=*` scores half, so it scores on two tags here)
       const presets = () => ({ any: { tags: { shop: '*', organic: 'only' }, matchScore: 1 }, bakery: { tags: { shop: 'bakery' }, matchScore: 1.5 } });
-      assert.strictEqual(match(presets(), { shop: 'bakery', organic: 'only' }), 'bakery');
+      assert.strictEqual(await match(presets(), { shop: 'bakery', organic: 'only' }), 'bakery');
     });
 
-    it('chooses the first of the presets, where the tags don\'t say', () => {
+    it('chooses the first of the presets, where the tags don\'t say', async () => {
       const first = { tags: { amenity: 'cafe' } };
       const second = { tags: { amenity: 'cafe' }, addTags: { amenity: 'cafe', cuisine: 'coffee_shop' } };
-      assert.strictEqual(match({ first: { ...first }, second: { ...second } }, { amenity: 'cafe' }), 'first');
-      assert.strictEqual(match({ second: { ...second }, first: { ...first } }, { amenity: 'cafe' }), 'second');
+      assert.strictEqual(await match({ first: { ...first }, second: { ...second } }, { amenity: 'cafe' }), 'first');
+      assert.strictEqual(await match({ second: { ...second }, first: { ...first } }, { amenity: 'cafe' }), 'second');
     });
 
-    it('chooses by the tags, however the presets are filed', () => {
+    it('chooses by the tags, however the presets are filed', async () => {
       // `b` is filed under its rarer tag, the feature's second: `a` still comes first, by the feature's first
       const presets = { a: { tags: { amenity: 'cafe' }, matchScore: 2 }, b: { tags: { amenity: 'cafe', diet: 'x' } }, c: { tags: { amenity: 'cafe', diet: 'y' } } };
-      assert.strictEqual(match(presets, { amenity: 'cafe', diet: 'x' }), 'a');
+      assert.strictEqual(await match(presets, { amenity: 'cafe', diet: 'x' }), 'a');
     });
   });
 
@@ -1885,12 +1733,12 @@ describe('SchemaSystem', () => {
       { old: { amenity: 'gambling', gambling: 'casino' }, replace: { amenity: 'casino' } }
     ];
 
-    const _schema = new Rapid.SchemaSystem(context);
+    let _schema;
 
-    beforeAll(() => {
-      _schema.merge({
+    beforeAll(async () => {
+      _schema = await schemaWith({
         assetID: 'test_deprecated',
-        scopes: [{ scope: 'osm', deprecated }]
+        scopes: [{ scope: 'osm', deprecated: Object.fromEntries(deprecated.map((rule, i) => [`rule${i}`, rule])) }]
       });
     });
 
@@ -1910,12 +1758,16 @@ describe('SchemaSystem', () => {
       assert.deepEqual(_schema.getDeprecatedTags({ speedlimit: '30;50' }), [deprecated[2]]);
     });
 
-    it('uses the rules of the last merge', () => {
-      const schema = new Rapid.SchemaSystem(context);
-      schema.merge({ assetID: 'test_deprecated_1', scopes: [{ scope: 'osm', deprecated: [{ old: { highway: 'no' } }] }] });
-      assert.lengthOf(schema.getDeprecatedTags({ highway: 'no', amenity: 'toilet' }), 1);
-      schema.merge({ assetID: 'test_deprecated_2', scopes: [{ scope: 'osm', deprecated: [{ old: { amenity: 'toilet' } }, { old: {} }] }] });
-      assert.deepEqual(schema.getDeprecatedTags({ highway: 'no', amenity: 'toilet' }), [{ old: { amenity: 'toilet' } }, { old: {} }]);
+    it('adds, replaces and removes rules by their key', async () => {
+      const rules = deprecated => ({ assetID: `test_${Object.keys(deprecated)}`, scopes: [{ scope: 'osm', deprecated }] });
+      const schema = await schemaWith(rules({ 'highway=no': { old: { highway: 'no' } } }));
+      const config = schema.context.systems.config;
+      const tags = { highway: 'no', amenity: 'toilet' };
+      assert.lengthOf(schema.getDeprecatedTags(tags), 1);
+      config.merge(rules({ 'amenity=toilet': { old: { amenity: 'toilet' } }, 'empty': { old: {} } }));
+      assert.deepEqual(schema.getDeprecatedTags(tags), [{ old: { highway: 'no' } }, { old: { amenity: 'toilet' } }, { old: {} }]);
+      config.merge(rules({ 'highway=*': null }));
+      assert.deepEqual(schema.getDeprecatedTags(tags), [{ old: { amenity: 'toilet' } }, { old: {} }]);
     });
 
     it('returns none if entity has no tags', () => {

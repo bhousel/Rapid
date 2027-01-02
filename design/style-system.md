@@ -170,11 +170,9 @@ geometry == "line" && !(tags.railway in [null, "no"])
 
 A property of a style can be `var(name)`, which is replaced by what the variable holds. A selector's formula reads it as `vars.name`.
 
-- **It reads the style file's own `variables`, and the schema's.** The style's counts over the schema's (`FormulaSystem.variables`, see "Variables" in
+- **It reads the variables of all the config files,** not just its own file's (`FormulaSystem.variables`, see "Variables" in
   [`formula-system.md`](formula-system.md)). None of the styles that come with Rapid have variables of their own yet.
-- **`StyleSystem` resolves them after each merge** (and forgets the selectors' parsed formulas), and again on `formulachange`, if the variables aren't the ones it used last.
-- **`FormulaSystem` reads the styles' variables too, so each listens to the other.** `StyleSystem.generation` says whether the styles changed, and `isLoading`
-  whether to wait for them. It ends there because `formulachange` is emitted only if a variable's content is different.
+- **`StyleSystem` resolves them after each change to the styles** (and forgets the selectors' parsed formulas), and again on `formulachange`, if the variables aren't the ones it used last.
 
 ## Matching Algorithm
 

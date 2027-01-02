@@ -6,14 +6,14 @@ import rapidConfig from '../../../data/rapid_config.json5';
 
 describe('OsmWay', () => {
   const context = new Rapid.MockContext();
+  context.systems.config = new Rapid.ConfigSystem(context);
   context.systems.formulas = new Rapid.FormulaSystem(context);
   context.systems.schema = new Rapid.SchemaSystem(context);
 
   beforeAll(async () => {
     const schema = context.systems.schema;
-    schema.requestedAssetIDs = '';
     await schema.initAsync();
-    schema.merge(rapidConfig);
+    context.systems.config.merge(rapidConfig);
     // Set areaKeys on the mock scope for isArea() tests
     schema.getScope('osm').areaKeys = { building: {} };
   });

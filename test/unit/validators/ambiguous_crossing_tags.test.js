@@ -13,6 +13,7 @@ describe('validateAmbiguousCrossingTags', () => {
 
   const context = new Rapid.MockContext();
   context.systems = {
+    config:     new Rapid.ConfigSystem(context),
     editor:     new MockEditSystem(context),
     l10n:       new Rapid.LocalizationSystem(context),
     locations:  new Rapid.LocationSystem(context),
@@ -23,10 +24,8 @@ describe('validateAmbiguousCrossingTags', () => {
 
   let validator;
   beforeAll(async () => {
-    const schema = context.systems.schema;
-    schema.requestedAssetIDs = '';
     await context.initAsync()
-      .then(() => schema.merge(rapidConfig))
+      .then(() => context.systems.config.merge(rapidConfig))
       .then(() => context.startAsync());
 
     validator = Rapid.validateAmbiguousCrossingTags(context);

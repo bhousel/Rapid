@@ -1,13 +1,13 @@
 import { AbstractSystem } from './AbstractSystem.ts';
-import { Category, Field, Preset, Variable } from '../lib/index.ts';
+import { Category, Field, Preset } from '../lib/index.ts';
 import MiniSearch from 'minisearch';
 import { utilArrayChunk, utilArrayUniq } from '../util/array.ts';
-import { utilCDNPath, utilDependencyVersion } from '../util/dependencies.ts';
 import { utilIterable } from '../util/iterable.ts';
 import { utilRunIdleAsync, utilRunSlicesAsync } from '../util/slices.ts';
-import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
+import { utilExtractValues } from '../util/string.ts';
 
 import type { CategoryProps } from '../lib/Category.ts';
+import type { ConfigItem, ConfigSection } from './ConfigSystem.ts';
 import type { HasLocationSet } from '@rapideditor/location-conflation';
 import type { Context } from '../Context.ts';
 import type { FieldProps } from '../lib/Field.ts';
@@ -15,7 +15,6 @@ import type { Graph } from '../lib/Graph.ts';
 import type { OneOrMore } from '../util/iterable.ts';
 import type { OsmEntity, OsmNode, OsmTags, TagKeyValueLookup } from '../data/types.ts';
 import type { PresetProps } from '../lib/Preset.ts';
-import type { VariableProps, VariableValue } from '../lib/Variable.ts';
 import type { Vec2 } from '../geo/types.ts';
 
 
@@ -33,8 +32,21 @@ const SEARCH_SLICE_MAX_MS = 12;
 /** How many presets go in the search index between looks at the clock */
 const SEARCH_CHECK_EVERY = 64;
 
-/** How many presets `mergeAsync` makes between looks at the clock */
-const MERGE_BATCH_PRESETS = 250;
+/**
+ * While Rapid runs, more new items than this are made a slice at a time, in idle tasks. (The
+ * name-suggestion-index's 41,730 presets in one go are a task of 0.5 s on a Surface tablet, Jan 2027.)
+ */
+const MAKE_AT_ONCE = 500;
+/** How many items are made between looks at the clock */
+const MAKE_BATCH_ITEMS = 250;
+
+/** What has to be a list in an item, if it's there */
+const LIST_PROPS = ['aliases', 'fields', 'members', 'moreFields', 'terms'];
+
+/** The config's sections that the schema is made from */
+const SCHEMA_SECTIONS: ConfigSection[] = ['fields', 'presets', 'categories', 'defaults', 'deprecated', 'discarded'];
+/** What the schema's answers also depend on (a formula says which ways are areas, for one) */
+const FORMULA_SECTIONS: ConfigSection[] = ['variables', 'formulas'];
 
 
 /** Field types supported by Rapid's UI */
@@ -59,61 +71,22 @@ interface SearchIndexBuild {
 }
 
 
-/**
- * Input format for data to merge into the SchemaSystem.
- */
-export interface SchemaInput {
-  /** An asset identifier, e.g. 'id-tagging-schema' (required) */
-  assetID: AssetID;
-  /** A string version specifier, e.g. '6.13.0' */
-  assetVersion?: string;
-  /** Array of scoped schema input data, each must contain a scope identifier */
-  scopes?: SchemaInputScope[];
-  /** Custom GeoJSON features for locationSets */
-  featureCollection?: GeoJSON.FeatureCollection;
-}
-
-/**
- * Input format for a single scope of schema data.
- */
-export interface SchemaInputScope {
-  /** Scope identifier that this input data applies to (required - defaults to 'osm') */
-  scope: ScopeID;
-  /** Object mapping VariableID to Variable value (or null to delete) */
-  variables?: Record<VariableID, VariableValue | null>;
-  /** Object mapping FieldID to Field props (or null to delete) */
-  fields?: Record<FieldID, Partial<FieldProps> | null>;
-  /** Object mapping PresetID to Preset props (or null to delete) */
-  presets?: Record<PresetID, Partial<PresetProps> | null>;
-  /** Object mapping CategoryID to Category props (or null to delete) */
-  categories?: Record<CategoryID, Partial<CategoryProps> | null>;
-  /** Object mapping FormulaID to a formula in CEL, where a long one can be an array of its lines (or null to delete) */
-  formulas?: Record<FormulaID, string | string[] | null>;
-  /** Object mapping geometry type to array of default PresetIDs/CategoryIDs */
-  defaults?: Record<GeometryType, string[]>;
-  /** Array of deprecation rule objects, each represented as `{ old: { … }, replace: { … } }` */
-  deprecated?: DeprecationRule[];
-  /** Object of keys considered discardable */
-  discarded?: Record<string, true>;
-}
-
-/** The presets of an input that are made before it's merged, by their scope in the input (see `mergeAsync`) */
-type MadePresets = Map<SchemaInputScope, Map<PresetID, Preset>>;
+/** An item of the config that a Field, Preset or Category is made from */
+type SchemaItem =
+  | { section: 'fields', scopeID: ScopeID, key: FieldID, item: ConfigItem<Partial<FieldProps>> }
+  | { section: 'presets', scopeID: ScopeID, key: PresetID, item: ConfigItem<Partial<PresetProps>> }
+  | { section: 'categories', scopeID: ScopeID, key: CategoryID, item: ConfigItem<Partial<CategoryProps>> };
 
 /**
  * Internal per-scope cache for loaded schema data.
  */
 export interface SchemaScope {
-  /** Map of VariableIDs to instantiated Variables */
-  variables: Map<VariableID, Variable>;
   /** Map of FieldIDs to instantiated Fields */
   fields: Map<FieldID, Field>;
   /** Map of PresetIDs to instantiated Presets */
   presets: Map<PresetID, Preset>;
   /** Map of CategoryID to instantiated Categories */
   categories: Map<CategoryID, Category>;
-  /** Map of FormulaIDs to the text of each formula (`FormulaSystem` parses them, see `FormulaSystem.get`) */
-  formulas: Map<FormulaID, string>;
 
   /** Default Presets/Categories offered per geometry type when adding a new feature */
   defaults: Map<GeometryType, Set<PresetID | CategoryID>>;
@@ -178,7 +151,7 @@ type PresetMatchIndex = Map<string, Map<string, Preset[]>>;
  * so each rule is filed under the first of them.
  */
 interface DeprecationIndex {
-  /** The rules that this was made from (a merge replaces them) */
+  /** The rules that this was made from (a change to the schema replaces them) */
   rules: DeprecationRule[];
   /** For each key, where its rules are in `rules` */
   byKey: Map<string, DeprecationKeyIndex>;
@@ -198,8 +171,8 @@ interface DeprecationKeyIndex {
 
 
 /**
- * `SchemaSystem` maintains data and indexes of all the Categories, Presets, Fields,
- * Variables, and formulas that define how map features are identified and classified.
+ * `SchemaSystem` maintains data and indexes of all the Categories, Presets and Fields
+ * that define how map features are identified and classified.
  * (This used to be called 'presets' or 'PresetSystem')
  *
  * This system is used to identify features in OpenStreetMap based on their tagging,
@@ -209,33 +182,23 @@ interface DeprecationKeyIndex {
  * - A `Field` represents a user interface component for displaying/editing a tag or tags.
  * - A `Preset` represents a set of tags that identify a feature type. A Preset can reference multiple Fields.
  * - A `Category` is a collection of Presets (e.g. "Major Roads", "Buildings", etc).
- * - A `Variable` is a named value that formulas can read,
- *   allowing shared data (e.g. lifecycle words, highway values) to be defined once.
- * - A formula is a yes or no question about a feature's tags, in CEL, used for tag classification
- *   (e.g. "is this surface paved?", "is this a major road?") and by the map filters (see `FilterSystem`).
- *   The text is kept here. `FormulaSystem` parses it and answers.
  *
  * **Scoped Architecture:**
- * Data is organized into scopes (e.g. 'osm', '*'). Each scope has its own Fields, Presets,
- * Categories, Variables, and formulas. The '*' common scope holds fallback presets that are
- * always available. Data is loaded via `merge()`, which accepts scoped input.
+ * Data is organized into scopes (e.g. 'osm', '*'). Each scope has its own Fields, Presets and
+ * Categories. The '*' common scope holds fallback presets that are always available.
  *
- * **Default assets loaded at init time:**
- * 1. `id_tagging_schema` — Presets, Fields, Categories, Defaults, Deprecated, and Discarded
- *    from the [id-tagging-schema](https://github.com/openstreetmap/id-tagging-schema) project
- * 2. `rapid_config` — Variables, and formulas for tag classification and the map filters (from `data/rapid_config.json5`)
- * 3. `rapid_schema` — Rapid's customizations merged after (from `data/rapid_schema.json5`)
- *
- * Custom schema data can be merged in to supplement or override the defaults.
+ * All of it is made from the `fields`, `presets`, `categories`, `defaults`, `deprecated` and `discarded`
+ * of the config files, which `ConfigSystem` loads and merges: the
+ * [id-tagging-schema](https://github.com/openstreetmap/id-tagging-schema) project's, then Rapid's
+ * customizations (`data/rapid_schema.json5`), then any others. To add to the schema, call `config.merge()`.
+ * (The variables and formulas in those files are `FormulaSystem`'s.)
  *
  * For the schema definition, see: https://github.com/ideditor/schema-builder
  * For the default schema data, see: https://github.com/openstreetmap/id-tagging-schema
  *
  * Properties available:
- * - `geometryTypes`   - The supported geometry types ('point', 'vertex', 'line', 'area', 'relation')
- * - `fieldTypes`      - The supported field types (see also `ui/fields/index.js`)
- * - `defaultAssetIDs` - Default assetIDs that are loaded if no custom assets are requested
- * - `loadedAssetIDs`  - `Map<AssetID, string>` - assetIDs that have been loaded (maps to version string)
+ * - `geometryTypes` - The supported geometry types ('point', 'vertex', 'line', 'area', 'relation')
+ * - `fieldTypes`    - The supported field types (see also `ui/fields/index.js`)
  *
  * Events available:
  * - `schemachange` - Fires on any change in the available schemas
@@ -249,13 +212,6 @@ export class SchemaSystem extends AbstractSystem {
 
   /** Set of presetIDs that the user can add (if `null`, all are normally addable) */
   public addablePresetIDs: Set<PresetID> | null;
-
-  /** Default schema file assetIDs */
-  protected _defaultAssetIDs: Set<AssetID>;
-  /** Currently loaded schema file assetIDs, maps to the version string that was loaded, if known */
-  protected _loadedAssetIDs: Map<AssetID, string>;
-  /** Requested schema file assetIDs - optional, these can be different than the default files */
-  protected _requestedAssetIDs: Set<AssetID> | null;
 
   /** Recently used PresetIDs, shown at the top of the preset list (null until first loaded) */
   protected _recentIDs: PresetID[] | null;
@@ -272,9 +228,15 @@ export class SchemaSystem extends AbstractSystem {
   protected _areaGeneration: number;
   /** What decided `areaGeneration` last: the area keys, formulas and variables, as JSON */
   protected _areaSignature: string;
-  /** How many schema loads are in progress (what counts as an area isn't settled until they finish) */
-  protected _loadingCount: number;
 
+  /** The presets that are always there: point, line, area and relation */
+  protected _fallbacks: Map<PresetID, Preset>;
+  /** What was made from each item of the config, so that an item that didn't change isn't made again (`null`: it can't be used) */
+  protected _made: WeakMap<ConfigItem, Field | Preset | Category | null>;
+  /** The sections of the config that changed, and aren't in the schema yet */
+  protected _changedSections: Set<ConfigSection>;
+  /** The newest update from the config, while it's being made a slice at a time */
+  protected _updating: Promise<void> | null;
 
   /**
    * @param context - Global shared application context
@@ -282,7 +244,7 @@ export class SchemaSystem extends AbstractSystem {
   public constructor(context: Context) {
     super(context);
     this.id = 'schema';
-    this.optionalDependencies = new Set<SystemID>(['assets', 'gfx', 'l10n', 'locations', 'scheduler', 'settings', 'urlhash']);
+    this.optionalDependencies = new Set<SystemID>(['config', 'gfx', 'l10n', 'locations', 'scheduler', 'settings', 'urlhash']);
 
     this.geometryTypes = new Set<GeometryType>(['point', 'vertex', 'line', 'area', 'relation']);
 
@@ -302,21 +264,19 @@ export class SchemaSystem extends AbstractSystem {
 
     this._scopes = new Map<ScopeID, SchemaScope>();
 
-    // The default schema assets.
-    // 'id_tagging_schema' is a "bundle" that combines multiple id_tagging_schema files.
-    // 'rapid_schema' is Rapid's customizations to merge in after.
-    this._defaultAssetIDs = new Set<AssetID>(['id_tagging_schema', 'rapid_config', 'rapid_schema']);
-    this._loadedAssetIDs = new Map<AssetID, string>();
-    this._requestedAssetIDs = null;
     this._recentIDs = null;
     this._currLocaleCode = null;
     this._generation = 0;
     this._areaGeneration = 0;
     this._areaSignature = '';
-    this._loadingCount = 0;
+
+    this._fallbacks = new Map<PresetID, Preset>();
+    this._made = new WeakMap<ConfigItem, Field | Preset | Category | null>();
+    this._changedSections = new Set<ConfigSection>();
+    this._updating = null;
 
     // Ensure methods used as callbacks always have `this` bound correctly.
-    this._hashChanged = this._hashChanged.bind(this);
+    this._configChanged = this._configChanged.bind(this);
     this._localeChanged = this._localeChanged.bind(this);
     this._schemaChanged = this._schemaChanged.bind(this);
   }
@@ -330,7 +290,7 @@ export class SchemaSystem extends AbstractSystem {
     if (this._initPromise) return this._initPromise;
 
     const context = this.context;
-    const assets = context.systems.assets;
+    const config = context.systems.config;
     const l10n = context.systems.l10n;
     const locations = context.systems.locations;
     const settings = context.systems.settings;
@@ -341,7 +301,7 @@ export class SchemaSystem extends AbstractSystem {
     return this._initPromise = super.initAsync()
       .then(() => {
         const prerequisites = [
-          assets?.initAsync(),
+          config?.loadedAsync(),
           l10n?.initAsync(),
           locations?.initAsync(),
           settings?.initAsync(),
@@ -351,7 +311,7 @@ export class SchemaSystem extends AbstractSystem {
       })
       .then(() => {
         // Setup Event Handlers..
-        urlhash?.on('hashchange', this._hashChanged);
+        config?.on('configchange', this._configChanged);
         l10n?.on('localechange', this._localeChanged);
 
         // If we received a subset of addable presetIDs specified in the url hash, save them.
@@ -361,15 +321,9 @@ export class SchemaSystem extends AbstractSystem {
           this.addablePresetIDs = new Set<PresetID>(vals);
         }
 
-        // If AssetSystem is available, tell it about default schema files and load them.
-        // Without AssetSystem, we'll just have the fallback presets (point, line, area, relation).
-        if (assets) {
-          this._registerDefaultAssets();
-          return this.loadSchemaAssetsAsync();
-        } else {
-          this.resetAll();  // Set up fallback presets
-          return Promise.resolve();
-        }
+        // Without ConfigSystem, we'll just have the fallback presets (point, line, area, relation).
+        this._resetAll();
+        this._configChanged(new Set<ConfigSection>([...SCHEMA_SECTIONS, ...FORMULA_SECTIONS]));
       });
   }
 
@@ -395,103 +349,12 @@ export class SchemaSystem extends AbstractSystem {
 
 
   /**
-   * Loads the preset/field schema definitions from the assets system.
-   * @return Promise fulfilled when the schema assets have been loaded
-   */
-  public loadSchemaAssetsAsync(): Promise<void> {
-    const context = this.context;
-    const assets = context.systems.assets;
-    const gfx = context.systems.gfx;
-
-    // Clear out whatever was loaded before.
-    // (While the assets load, what counts as an area isn't settled, see `areaGeneration`.)
-    if (assets) {
-      this._loadingCount++;
-    }
-    this.resetAll();
-
-    // If AssetSystem is not available, we can't load schema files.
-    // resetAll() has already set up the fallback presets (point, line, area, relation).
-    if (!assets) {
-      return Promise.resolve();
-    }
-
-    const unpause = gfx?.pause();  // block rendering
-
-    // Load the schema files
-    const which = this._requestedAssetIDs ?? this._defaultAssetIDs;
-    const assetIDs = [...which];
-
-    // Type guard, see https://stackoverflow.com/a/73913774/7620
-    const isFulfilled = <T,>(p:PromiseSettledResult<T>): p is PromiseFulfilledResult<T> => p.status === 'fulfilled';
-    const isRejected = <T,>(p:PromiseSettledResult<T>): p is PromiseRejectedResult => p.status === 'rejected';
-
-    return Promise.allSettled(
-      assetIDs.map(assetID => assets.loadAssetAsync(assetID))
-    )
-    .then(results => {
-      // Determine a version for id-tagging-schema...
-      // This is the version the CDN path is pinned to (see `_registerDefaultAssets`).
-      // This version string is informational only.
-      const idSchemaVersion = utilDependencyVersion('@openstreetmap/id-tagging-schema') ?? 'unknown';
-
-      // Process the loaded data
-      const fulfilledValues = results.filter(isFulfilled).map(p => p.value);
-      for (const value of fulfilledValues as Record<string, any>[]) {
-        let schemaInput: SchemaInput;
-
-        if (value.assetID === 'id_tagging_schema') {
-          // The bundle returns flat parts (fields, presets, categories, defaults, deprecated, discarded).
-          // Wrap the schema parts into scoped format for merge().
-          schemaInput = {
-            assetID: value.assetID as AssetID,
-            assetVersion: value.assetVersion ?? idSchemaVersion,
-            scopes: [{
-              scope: 'osm',
-              fields: value.fields,
-              presets: value.presets,
-              categories: value.categories,
-              defaults: value.defaults,
-              deprecated: value.deprecated,
-              discarded: value.discarded
-            }],
-          };
-        } else {
-          // Other assets (e.g. 'rapid_schema') are already in scoped format
-          schemaInput = value as SchemaInput;
-          if (schemaInput.assetID === 'rapid_schema') {
-            schemaInput.assetVersion ||= context.version;
-          }
-        }
-        this.merge(schemaInput);
-      }
-
-      const rejectedReasons = results.filter(isRejected).map(p => p.reason);
-      for (const reason of rejectedReasons) {
-        if (reason?.name === 'AbortError') continue;   // expected cancellation
-        console.error(reason);   // eslint-disable-line no-console
-      }
-    })
-    .finally(() => {
-      // Shapes may have been built while the schema had no area keys, so check them all again.
-      this._loadingCount--;
-      if (!this._loadingCount) {
-        this._updateAreaGeneration(true);
-        this.emit('schemachange');
-      }
-      unpause?.();  // resume rendering
-    });
-  }
-
-
-  /**
    * This puts the SchemaSystem internal data back to its initial state.
    * i.e. nothing loaded, only fallback presets.
    */
-  public resetAll(): void {
+  protected _resetAll(): void {
     const context = this.context;
 
-    this._loadedAssetIDs.clear();
     this._scopes.clear();
     this._currLocaleCode = null;
 
@@ -501,13 +364,8 @@ const settings = context.systems.settings;
 this._recentIDs = [];
 settings?.set('schema.presetRecents', this._recentIDs);
 
-const gfx = context.systems.gfx as any;
-gfx?.scene?.reset();  // throw it all away
-
-    // Create the '*' common scope with geometry fallback presets.
+    // The '*' common scope has the geometry fallback presets.
     // Items in the common scope are always available.
-    const common = this.getScope('*');
-
     const point = new Preset(context, {
       id: 'point', scopeID: '*', name: 'Point', tags: {}, geometry: ['point', 'vertex'], matchScore: 0.1
     });
@@ -521,23 +379,16 @@ gfx?.scene?.reset();  // throw it all away
       id: 'relation', scopeID: '*', name: 'Relation', tags: {}, geometry: ['relation'], matchScore: 0.1
     });
 
-    common.presets.set('point', point);
-    common.presets.set('line', line);
-    common.presets.set('area', area);
-    common.presets.set('relation', relation);
+    this._fallbacks.set('point', point);
+    this._fallbacks.set('line', line);
+    this._fallbacks.set('area', area);
+    this._fallbacks.set('relation', relation);
 
-    this._schemaChanged();  // this will reset the search index too
+    this.getScope('*').presets = new Map<PresetID, Preset>(this._fallbacks);
+    this._rebuildIndexes();
+    this._schemaChanged();
   }
 
-
-  /**
-   * Returns the default assetIDs. These are the schema assets that Rapid will load by default.
-   * @return  Default assetIDs
-   * @readonly
-   */
-  public get defaultAssetIDs(): Set<AssetID> {
-    return this._defaultAssetIDs;
-  }
 
   /**
    * A number that changes on every schema change (every `schemachange` event).
@@ -550,20 +401,9 @@ gfx?.scene?.reset();  // throw it all away
   }
 
   /**
-   * Whether a load is in progress: the schema is emptied, and then its files are merged one by one.
-   * @return  `true` while the schema isn't all there
-   * @readonly
-   */
-  public get isLoading(): boolean {
-    return this._loadingCount > 0;
-  }
-
-  /**
    * A number that changes when what counts as an area may have changed: the area keys, the area
-   * formulas, or the variables they read. It changes only once the schema is settled, not while a
-   * load is in progress (that would turn every area into a line and back), and once more after each
-   * load, since shapes built during it had no area keys. `EditSystem` rebuilds the shapes of the
-   * ways that flipped between line and area when it changes.
+   * formulas, or the variables they read. `EditSystem` rebuilds the shapes of the ways that flipped
+   * between line and area when it changes.
    * @return  The area generation
    * @readonly
    */
@@ -571,372 +411,216 @@ gfx?.scene?.reset();  // throw it all away
     return this._areaGeneration;
   }
 
-  /**
-   * Returns the loaded assetIDs, along with their version numbers if known.
-   * @return  Loaded assetIDs
-   * @readonly
-   */
-  public get loadedAssetIDs(): Map<AssetID, string> {
-    return this._loadedAssetIDs;
-  }
 
   /**
-   * Allows user to request different schema asset files than what Rapid uses by default.
-   *
-   * If set before init time, these assets will be loaded at init time when init calls `loadSchemaAssetsAsync`.
-   * You can also change this after init time, but then you'll need to call `loadSchemaAssetsAsync` again.
-   *
-   * The 'default' keyword is special - if found in the list, it will expand to all the default IDs.
-   *
-   * You can set `requestedAssetIDs` to an empty list ''.  In this case, subsequent calls to
-   *   `loadSchemaAssetsAsync` will load nothing, you'll have only the fallback presets.
-   * You can also pass `null` - in this case the `requestedAssetIDs` list is not used,
-   *   and subsequent calls to `loadSchemaAssetsAsync` will use the `defaultAssetIDs` Set.
-   * @param vals - A `string`, `Array<string>` or `Set<string>` of assetIDs to load (or `null` to disable)
+   * Waits until everything that's in the config now is in the schema. That's at once, unless there's so much
+   * of it that it's being made a slice at a time.
+   * @return  Promise resolved when the schema is up to date
    */
-  public set requestedAssetIDs(vals: OneOrMore<AssetID> | null) {
-    if (vals === null || vals === undefined) {
-      this._requestedAssetIDs = null;
+  public updatedAsync(): Promise<void> {
+    const updating = this._updating;
+    if (!updating) return Promise.resolve();
+    return updating.then(() => this.updatedAsync());   // (a newer change may have taken its place)
+  }
+
+
+  /**
+   * The config changed (`configchange`): makes what's new, and puts it in the schema. What's there stays in
+   * use until all of it is made. Then it changes in one task, so the indexes are rebuilt once, and there's
+   * one `schemachange` event.
+   *
+   * At startup, and for a small change, that happens now. A big change while Rapid runs is made a slice at a
+   * time, in idle tasks: nothing is waiting for it.
+   *
+   * @param  sections - The sections of the config that changed
+   */
+  protected _configChanged(sections: Set<ConfigSection>): void {
+    const context = this.context;
+    const scheduler = context.systems.scheduler;   // optional
+
+    for (const section of [...SCHEMA_SECTIONS, ...FORMULA_SECTIONS]) {
+      if (sections.has(section)) this._changedSections.add(section);
+    }
+    if (!this._changedSections.size) return;
+
+    const toMake = this._itemsToMake();
+    if (!this._started || !scheduler || toMake.length <= MAKE_AT_ONCE) {
+      this._updating = null;    // (an older update that's still being made is part of this one)
+      this._makeItems(toMake);
+      this._applyConfig();
       return;
     }
 
-    this._requestedAssetIDs = new Set<AssetID>();
-    for (const assetID of utilIterable(vals)) {
-      if (!assetID) continue;
-      if (assetID === 'default') {
-        for (const defaultID of this._defaultAssetIDs) {
-          this._requestedAssetIDs.add(defaultID);
-        }
-      } else {
-        this._requestedAssetIDs.add(assetID);
-      }
-    }
-  }
-  /** Returns the currently requested schema asset IDs, or null if using defaults.
-   * @return  The requested asset IDs, or `null` when using defaults
-   */
-  public get requestedAssetIDs(): Set<AssetID> | null {
-    return this._requestedAssetIDs;
-  }
-
-
-  /**
-   * Accepts schema data in scoped format:
-   * ```
-   * {
-   *   assetID: '',       // A string asset identifier, e.g. 'rapid_schema'
-   *   assetVersion: '',  // A string version specifier, e.g. '1.0.0'  (defaults to 'unknown' if not present)
-   *   scopes: [{
-   *     scope: 'osm',        // A string identifier, which scope these declarations apply to.
-   *     fields: { … },       // Object<FieldID, Partial<FieldProps>>
-   *     presets: { … },      // Object<PresetID, Partial<PresetProps>>
-   *     categories: { … },   // Object<CategoryID, Partial<CategoryProps>>
-   *     defaults: { … },
-   *     deprecated: { … },
-   *     discarded: { … },
-   *   }],
-   *   featureCollection: { … }    // optional, for locationSets
-   * }
-   * ```
-   *
-   * When merging:
-   *  - Items are processed in the order they appear.
-   *  - You can't replace the fallback presets.
-   *     `"point": { name: 'My Point', … },`            <-- silently ignored
-   *  - New items will replace existing items that have the same `id`.
-   *     `"barrier/fence": { name: 'My Fence', … },`    <-- `barrier/fence` preset replaced
-   *  - If no new data supplied, this is treated as a delete.
-   *     `"barrier/fence": null,`                       <-- `barrier/fence` preset deleted
-   *  - Wildcard characters '*' and '?' are allowed when deleting.
-   *     `"barrier/*": null,`                           <-- all `barrier/*` presets deleted
-   *
-   * @param  input - schema data to merge into the SchemaSystem
-   * @throws  Will throw if given data does not contain a `assetID`, or if the `assetID` has already been merged
-   */
-  public merge(input: SchemaInput): void {
-    this._mergeInput(input);
-    this._schemaChanged();
-  }
-
-
-  /**
-   * Merges schema data as `merge()` does, but makes the presets a slice at a time, in idle tasks.
-   * It's for an input with very many presets, that nothing is waiting for. (`merge()` is one task of
-   * 0.5 s on a Surface tablet for the name-suggestion-index's 41,730 presets, Jan 2027.)
-   *
-   * The presets aren't in the schema until they're all made. Then everything is merged in one last
-   * task, so the indexes are rebuilt once, and there's one `schemachange` event.
-   *
-   * @param  input - schema data to merge into the SchemaSystem
-   * @return Promise fulfilled when the data is merged, or rejected in the cases where `merge()` throws
-   */
-  public mergeAsync(input: SchemaInput): Promise<void> {
-    const context = this.context;
-    const locations = context.systems.locations;   // optional
-    const scheduler = context.systems.scheduler;   // optional
-
-    try {
-      this._checkInput(input);
-    } catch (err) {
-      return Promise.reject(err);
-    }
-
-    const made: MadePresets = new Map<SchemaInputScope, Map<PresetID, Preset>>();
-    const batches: [SchemaInputScope, [PresetID, Partial<PresetProps>][]][] = [];
-    for (const inputScope of input.scopes ?? []) {
-      made.set(inputScope, new Map<PresetID, Preset>());
-
-      const entries = Object.entries(inputScope.presets ?? {})
-        .filter((entry): entry is [PresetID, Partial<PresetProps>] => !!entry[1]);
-      for (const batch of utilArrayChunk(entries, MERGE_BATCH_PRESETS)) {
-        batches.push([inputScope, batch]);
-      }
-    }
-
-    // The locationSets may use the custom features, so those go first.
-    return utilRunIdleAsync(scheduler, () => this._mergeCustomFeatures(input))
-      .then(() => utilRunSlicesAsync(scheduler, batches, ([inputScope, batch]) => {
-        const checkLocationSets: HasLocationSet[] = [];
-        for (const [presetID, props] of batch) {
-          const preset = this._makePreset(input, inputScope, presetID, props);
-          if (preset.props.locationSet) {
-            checkLocationSets.push(preset.props);
-          }
-          made.get(inputScope)!.set(presetID, preset);
-        }
-        if (checkLocationSets.length) {
-          locations?.mergeLocationSets(checkLocationSets);
-        }
-      }))
+    // A newer change takes the place of this one. What this one has made by then is kept.
+    const isNewest = (): boolean => this._updating === updating;
+    const batches = utilArrayChunk(toMake, MAKE_BATCH_ITEMS);
+    const updating = utilRunSlicesAsync(scheduler, batches, batch => { if (isNewest()) this._makeItems(batch); })
       .then(() => utilRunIdleAsync(scheduler, () => {
-        this._mergeInput(input, made);
-        this._schemaChanged();
+        if (!isNewest()) return;
+        this._updating = null;
+        this._applyConfig();
       }));
+    this._updating = updating;
   }
 
 
   /**
-   * Checks that an input can be merged.
-   * @param  input - schema data to merge
-   * @throws  Will throw if given data does not contain a `assetID`, or if the `assetID` has already been merged
+   * Finds the items of the config that changed, and that nothing has been made from yet.
+   * @return  The items
    */
-  protected _checkInput(input: SchemaInput): void {
-    const assetID = input.assetID;
-    if (!assetID) {
-      throw new Error('Schema missing assetID property');
+  protected _itemsToMake(): SchemaItem[] {
+    const context = this.context;
+    const config = context.systems.config;   // optional
+
+    const toMake: SchemaItem[] = [];
+    for (const scopeID of config?.scopeIDs ?? []) {
+      for (const section of ['fields', 'presets', 'categories'] as const) {
+        if (!this._changedSections.has(section)) continue;
+        for (const [key, item] of config!.items(scopeID, section)) {
+          if (!this._made.has(item)) toMake.push({ section, scopeID, key, item } as SchemaItem);
+        }
+      }
     }
-    if (this._loadedAssetIDs.has(assetID)) {
-      throw new Error(`Schema "${assetID}" already merged`);
-    }
+    return toMake;
   }
 
 
   /**
-   * Merges an input's custom features into the LocationSystem, for its locationSets to use.
-   * @param  input - schema data to merge
+   * Makes the Fields, Presets and Categories for some items of the config. They aren't added to the schema.
+   * An item that can't be used is skipped, with a warning.
+   * @param  items - The items
    */
-  protected _mergeCustomFeatures(input: SchemaInput): void {
+  protected _makeItems(items: SchemaItem[]): void {
     const context = this.context;
     const locations = context.systems.locations;   // optional
 
-    if (input.featureCollection && Array.isArray(input.featureCollection.features)) {
-      locations?.mergeCustomGeoJSON(input.featureCollection);
+    const checkLocationSets: HasLocationSet[] = [];
+    for (const schemaItem of items) {
+      let made: Field | Preset | Category | null = null;
+      try {
+        made = this._makeItem(schemaItem);
+      } catch (err) {
+        console.warn(`SchemaSystem: skipping ${schemaItem.section} "${schemaItem.key}":`, err);  // eslint-disable-line no-console
+      }
+      this._made.set(schemaItem.item, made);
+      if (made?.props.locationSet) {
+        checkLocationSets.push(made.props as HasLocationSet);
+      }
+    }
+
+    // Resolve all locationSet features.
+    if (checkLocationSets.length) {
+      locations?.mergeLocationSets(checkLocationSets);
     }
   }
 
 
   /**
-   * Makes a Preset from the props in an input. It isn't added to the schema.
-   * @param  input - schema data to merge
-   * @param  inputScope - The scope of the input that has the preset
-   * @param  presetID - The preset's ID
-   * @param  props - The preset's props
-   * @return The Preset
+   * Makes the Field, Preset or Category for an item of the config.
+   * @param  schemaItem - The item
+   * @return What was made, or `null` for a type of field that isn't supported
+   * @throws Error if the item isn't in the right format
    */
-  protected _makePreset(input: SchemaInput, inputScope: SchemaInputScope, presetID: PresetID, props: Partial<PresetProps>): Preset {
+  protected _makeItem(schemaItem: SchemaItem): Field | Preset | Category | null {
     const context = this.context;
-    const assetID = input.assetID;
-    const assetVersion = input.assetVersion ?? 'unknown';
-    const scopeID = inputScope.scope ?? 'osm';
+    const { section, scopeID, key, item } = schemaItem;
+    const source = { id: key, assetID: item.assetID, assetVersion: item.assetVersion, scopeID };
+
+    // Anyone can write a config file. These would only fail later, when the whole schema is in use.
+    const given = item.props as Record<string, unknown>;
+    for (const prop of LIST_PROPS) {
+      if (given[prop] && !Array.isArray(given[prop])) throw new Error(`"${prop}" should be a list`);
+    }
+    if (given.name && typeof given.name !== 'string') throw new Error('"name" should be text');
+    if (given.tags && typeof given.tags !== 'object') throw new Error('"tags" should be an object');
+
+    if (section === 'fields') {
+      const type = item.props.type;
+      if (!this.fieldTypes.has(type as FieldType)) {
+        if (VERBOSE) console.warn(`"${type}" type not supported for ${key}`);  // eslint-disable-line no-console
+        return null;
+      }
+      return new Field(context, { ...item.props, ...source });
+    }
+
+    const setProps: Partial<CategoryProps | PresetProps> = { ...item.props, ...source };
 
     // Rename icon identifiers to match the rapid spritesheet
-    if (props.icon)  props.icon = props.icon.replace(/^iD-/, 'rapid-');
+    if (setProps.icon)  setProps.icon = setProps.icon.replace(/^iD-/, 'rapid-');
+
+    if (section === 'categories') {
+      return new Category(context, setProps as Partial<CategoryProps>);
+    }
 
     // A few overrides to use better icons than the ones provided by the id-tagging-schema project
-    if (presetID === 'address')                        props.icon = 'maki-circle-stroked';
-    if (presetID === 'highway/turning_loop')           props.icon = 'maki-circle';
-    if (props.icon === 'roentgen-needleleaved_tree')   props.icon = 'temaki-tree_needleleaved';
-    if (props.icon === 'roentgen-tree')                props.icon = 'temaki-tree_broadleaved';
+    if (key === 'address')                                setProps.icon = 'maki-circle-stroked';
+    if (key === 'highway/turning_loop')                   setProps.icon = 'maki-circle';
+    if (setProps.icon === 'roentgen-needleleaved_tree')   setProps.icon = 'temaki-tree_needleleaved';
+    if (setProps.icon === 'roentgen-tree')                setProps.icon = 'temaki-tree_broadleaved';
     // fix: FontAwesome v7 no longer has 'fas-vector-square'
     // see https://github.com/openstreetmap/id-tagging-schema/pull/1707 and previous
-    if (props.icon === 'fas-vector-square')            props.icon = 'temaki-portrait_framed';
+    if (setProps.icon === 'fas-vector-square')            setProps.icon = 'temaki-portrait_framed';
 
-    const setProps = { ...props, id: presetID, assetID, assetVersion, scopeID } as Partial<PresetProps>;
-    return new Preset(context, setProps);
+    return new Preset(context, setProps as Partial<PresetProps>);
   }
 
 
   /**
-   * Merges an input into the schema, without rebuilding the indexes (call `_schemaChanged()` after).
-   * @param  input - schema data to merge
-   * @param  made - The input's presets and their locationSets, if they're ready (see `mergeAsync`)
-   * @throws  Will throw if given data does not contain a `assetID`, or if the `assetID` has already been merged
+   * Puts what changed in the config into the schema. What's made from its items has to be there already.
    */
-  protected _mergeInput(input: SchemaInput, made?: MadePresets): void {
+  protected _applyConfig(): void {
     const context = this.context;
-    const locations = context.systems.locations;
+    const config = context.systems.config;   // optional
 
-    const assetID = input.assetID;
-    const assetVersion = input.assetVersion ?? 'unknown';
+    const changed = this._changedSections;
+    this._changedSections = new Set<ConfigSection>();
 
-    this._checkInput(input);
-    this._loadedAssetIDs.set(assetID, assetVersion);
-
-    const inputScopes: SchemaInputScope[] = input.scopes ?? [];
-    const checkLocationSets: HasLocationSet[] = [];
-
-    // Process each scope
-    for (const inputScope of inputScopes) {
-      const scopeID = inputScope.scope ?? 'osm';
-
-      // Get or create a data cache for this scopeID
+    for (const scopeID of new Set<ScopeID>([...this._scopes.keys(), ...(config?.scopeIDs ?? [])])) {
       const scope = this.getScope(scopeID);
 
-      // Merge Fields
-      if (inputScope.fields) {
-        for (const [fieldID, props] of Object.entries(inputScope.fields)) {
-          const existing = scope.fields.get(fieldID);
-          if (existing?.isBuiltin()) continue;  // don't override a builtin Field
+      // Gathers what was made from the items of a section, in the config's order
+      const gather = <T>(section: 'fields' | 'presets' | 'categories', into: Map<string, T>): Map<string, T> => {
+        for (const [key, item] of config?.items(scopeID, section) ?? []) {
+          const made = this._made.get(item) as T | null | undefined;
+          if (made && !into.has(key)) into.set(key, made);   // (you can't replace the fallback presets)
+        }
+        return into;
+      };
 
-          if (props) {   // add or replace
-            if (!this.fieldTypes.has(props.type as FieldType)) {
-              if (VERBOSE) console.warn(`"${props.type}" type not supported for ${fieldID}`);  // eslint-disable-line no-console
-              continue;
-            }
-            const setProps = { ...props, id: fieldID, assetID, assetVersion, scopeID } as Partial<FieldProps>;
-            const field = new Field(context, setProps);
-            if (field.props.locationSet) {
-              checkLocationSets.push(field.props);
-            }
-            scope.fields.set(fieldID, field);
-
-          } else {   // remove
-            utilWildcardDelete(scope.fields, fieldID);
-          }
+      if (changed.has('fields')) {
+        scope.fields = gather('fields', new Map<FieldID, Field>());
+      }
+      if (changed.has('presets')) {
+        scope.presets = gather('presets', new Map<PresetID, Preset>(scopeID === '*' ? this._fallbacks : []));
+      }
+      if (changed.has('categories')) {
+        scope.categories = gather('categories', new Map<CategoryID, Category>());
+      }
+      if (changed.has('defaults')) {
+        for (const geometry of this.geometryTypes) {
+          const itemIDs = config?.items(scopeID, 'defaults').get(geometry)?.props;
+          const defaultIDs = (Array.isArray(itemIDs) ? itemIDs : [])
+            .filter(itemID => itemID && !this.geometryTypes.has(itemID as GeometryType));  // skip if empty or fallback
+          scope.defaults.set(geometry, new Set<PresetID | CategoryID>(defaultIDs));
         }
       }
-
-      // Merge Presets
-      if (inputScope.presets) {
-        for (const [presetID, props] of Object.entries(inputScope.presets)) {
-          const existing = scope.presets.get(presetID);
-          if (existing?.isBuiltin()) continue;  // don't override a builtin Preset
-
-          if (props) {   // add or replace
-            let preset = made?.get(inputScope)?.get(presetID);
-            if (!preset) {
-              preset = this._makePreset(input, inputScope, presetID, props);
-              if (preset.props.locationSet) {
-                checkLocationSets.push(preset.props);
-              }
-            }
-            scope.presets.set(presetID, preset);
-
-          } else {   // remove
-            utilWildcardDelete(scope.presets, presetID);
-          }
+      if (changed.has('deprecated')) {
+        scope.deprecated = [...(config?.items(scopeID, 'deprecated').values() ?? [])]
+          .map(item => item.props)
+          .filter(rule => !!rule?.old);
+      }
+      if (changed.has('discarded')) {
+        scope.discarded = {};
+        for (const key of config?.items(scopeID, 'discarded').keys() ?? []) {
+          scope.discarded[key] = true;
         }
-      }
-
-      // Merge Categories
-      if (inputScope.categories) {
-        for (const [categoryID, props] of Object.entries(inputScope.categories)) {
-          const existing = scope.categories.get(categoryID);
-          if (existing?.isBuiltin()) continue;  // don't override a builtin Category
-
-          if (props) {   // add or replace
-            // Rename icon identifiers to match the rapid spritesheet
-            if (props.icon)  props.icon = props.icon.replace(/^iD-/, 'rapid-');
-
-            const setProps = { ...props, id: categoryID, assetID, assetVersion, scopeID } as Partial<CategoryProps>;
-            const category = new Category(context, setProps);
-            if (category.props.locationSet) {
-              checkLocationSets.push(category.props);
-            }
-            scope.categories.set(categoryID, category);
-
-          } else {   // remove
-            utilWildcardDelete(scope.categories, categoryID);
-          }
-        }
-      }
-
-      // Merge Defaults into per-scope map
-      if (inputScope.defaults) {
-        for (const [geometry, itemIDs] of Object.entries(inputScope.defaults)) {
-          if (!this.geometryTypes.has(geometry as GeometryType)) continue;
-
-          let defaultIDs = scope.defaults.get(geometry as GeometryType);
-          if (!defaultIDs) {
-            defaultIDs = new Set<PresetID | CategoryID>();
-            scope.defaults.set(geometry as GeometryType, defaultIDs);
-          }
-
-          const newIDs = Array.isArray(itemIDs) ? itemIDs : [];
-          for (const newID of newIDs) {
-            if (!newID || this.geometryTypes.has(newID as GeometryType)) continue;  // skip if empty or fallback
-            defaultIDs.add(newID);
-          }
-        }
-      }
-
-      // Merge Variables (before Formulas, because formulas may reference variables)
-      if (inputScope.variables) {
-        for (const [variableID, value] of Object.entries(inputScope.variables)) {
-          if (value !== null && value !== undefined) {   // add or replace
-            const varProps: Partial<VariableProps> = { id: variableID, assetID, scopeID, value };
-            const variable = new Variable(context, varProps);
-            scope.variables.set(variableID, variable);
-
-          } else {   // remove
-            utilWildcardDelete(scope.variables, variableID);
-          }
-        }
-      }
-
-      // Merge Formulas
-      if (inputScope.formulas) {
-        for (const [formulaID, text] of Object.entries(inputScope.formulas)) {
-          if (text !== null && text !== undefined) {   // add or replace
-            scope.formulas.set(formulaID, [text].flat().join('\n'));
-          } else {   // remove
-            utilWildcardDelete(scope.formulas, formulaID);
-          }
-        }
-      }
-
-      // TODO:  These just do simple overwrites right now
-      // Merge deprecated
-      if (inputScope.deprecated) {
-        scope.deprecated = inputScope.deprecated;
-      }
-      // Merge discarded
-      if (inputScope.discarded) {
-        scope.discarded = inputScope.discarded;
       }
     }
 
-    if (locations) {
-      // Merge Custom Features
-      if (!made) {
-        this._mergeCustomFeatures(input);
-      }
-
-      // Resolve all locationSet features.
-      if (checkLocationSets.length) {
-        locations.mergeLocationSets(checkLocationSets);
-      }
+    if (SCHEMA_SECTIONS.some(section => changed.has(section))) {
+      this._rebuildIndexes();
     }
+    this._schemaChanged();
   }
 
 
@@ -951,11 +635,9 @@ gfx?.scene?.reset();  // throw it all away
     if (!scope) {
       // Doesn't exist yet - create.
       scope = {
-        variables: new Map<VariableID, Variable>(),
         fields: new Map<FieldID, Field>(),
         presets: new Map<PresetID, Preset>(),
         categories: new Map<CategoryID, Category>(),
-        formulas: new Map<FormulaID, string>(),
         defaults: new Map<GeometryType, Set<PresetID | CategoryID>>(),
         universal: new Map<FieldID, Field>(),
 
@@ -1542,78 +1224,6 @@ gfx?.scene?.reset();  // throw it all away
 
 
   /**
-   * Tell the AssetSystem where to find the default schema files.
-   * This is called during initAsync before loading the assets.
-   */
-  protected _registerDefaultAssets(): void {
-    const assets = this.context.systems.assets!;
-
-    // Tell the AssetSystem what to load..
-    const latestPath = utilCDNPath('@openstreetmap/id-tagging-schema', 'dist');
-    const localPath = 'data/modules/id-tagging-schema';
-
-    // Register id_schema as a bundle - multiple files fetched together
-    assets.registerBundleAsset('id_tagging_schema', {
-      categories: {
-        latest: `${latestPath}/preset_categories.min.json`,
-        local:  `${localPath}/preset_categories.min.json`
-      },
-      defaults: {
-        latest: `${latestPath}/preset_defaults.min.json`,
-        local:  `${localPath}/preset_defaults.min.json`
-      },
-      presets: {
-        latest: `${latestPath}/presets.min.json`,
-        local:  `${localPath}/presets.min.json`
-      },
-      fields: {
-        latest: `${latestPath}/fields.min.json`,
-        local:  `${localPath}/fields.min.json`
-      },
-      deprecated: {
-        latest: `${latestPath}/deprecated.min.json`,
-        local: `${localPath}/deprecated.min.json`
-      },
-      discarded: {
-        latest: `${latestPath}/discarded.min.json`,
-        local: `${localPath}/discarded.min.json`
-      }
-    });
-
-    // 'rapid_config' = variables and formulas about OSM tags
-    assets.registerAsset('rapid_config', {
-      preferred: 'data/rapid_config.min.json5'
-    });
-
-    // 'rapid_schema' = customizations to merge in after the id-tagging-schema
-    assets.registerAsset('rapid_schema', {
-      preferred: 'data/rapid_schema.min.json5'
-    });
-  }
-
-
-  /**
-   * Respond to any changes appearing in the url hash
-   * @param currParams - The current hash parameters
-   * @param prevParams - The previous hash parameters
-   */
-  protected _hashChanged(currParams: Map<string, string>, prevParams: Map<string, string>): void {
-    // schema
-    // AssetIDs to request, e.g. `schema=default,my_presets`
-    const newSchema = currParams.get('schema');
-    const oldSchema = prevParams.get('schema');
-    if (newSchema !== oldSchema) {
-      if (typeof newSchema === 'string') {
-        this.requestedAssetIDs = utilExtractValues(newSchema).filter(Boolean);
-      } else {
-        this.requestedAssetIDs = null;
-      }
-      this.loadSchemaAssetsAsync();
-    }
-  }
-
-
-  /**
    * Call this whenever the locale changes.
    * It will lock in the new locale and prepare a search index for that locale.
    * These are cached, so switching back to an already-seen locale should be fast.
@@ -1756,18 +1366,11 @@ gfx?.scene?.reset();  // throw it all away
 
 
   /**
-   * Called whenever the available schemas has changed.
-   * This should happen after new schema data has been merged in.
+   * Call this after the fields, presets, categories, defaults or deprecations have changed.
    * Remove all cached data and cached fulltext search index.
    * (The new schema may have different presets with different strings)
-   * This will trigger a redraw, and emit a 'schemachange' event.
    */
-  protected _schemaChanged(): void {
-    const context = this.context;
-    const gfx = context.systems.gfx;
-
-    this._generation++;
-
+  protected _rebuildIndexes(): void {
     // Reset and rebuild per-scope derived data
     for (const scope of this._scopes.values()) {
       // Reset the Category, Preset, Field cached data
@@ -1822,10 +1425,19 @@ gfx?.scene?.reset();  // throw it all away
       }
       scope.deprecatedValues = dvbk;
     }
+  }
 
-    if (!this._loadingCount) {
-      this._updateAreaGeneration(false);
-    }
+
+  /**
+   * Called whenever the schema has changed, or the variables and formulas that its answers depend on.
+   * This will trigger a redraw, and emit a 'schemachange' event.
+   */
+  protected _schemaChanged(): void {
+    const context = this.context;
+    const gfx = context.systems.gfx;
+
+    this._generation++;
+    this._updateAreaGeneration();
 
     gfx?.immediateRedraw();
     this.emit('schemachange');
@@ -1894,18 +1506,22 @@ gfx?.scene?.reset();  // throw it all away
 
   /**
    * Bumps `areaGeneration` if what counts as an area changed since it was last bumped.
-   * @param force - `true` to bump it anyway (after a load)
    */
-  protected _updateAreaGeneration(force: boolean): void {
+  protected _updateAreaGeneration(): void {
+    const context = this.context;
+    const config = context.systems.config;   // optional
+
     const scope = this._scopes.get('osm');
     const signature = JSON.stringify([
       scope?.areaKeys ?? {},
-      scope?.formulas.get('areakeys_force_true') ?? null,
-      scope?.formulas.get('areakeys_force_false') ?? null,
-      [...(scope?.variables.values() ?? [])].map(variable => variable.props)
+      ['osm', '*'].map(scopeID => [
+        config?.items(scopeID, 'formulas').get('areakeys_force_true')?.props ?? null,
+        config?.items(scopeID, 'formulas').get('areakeys_force_false')?.props ?? null,
+        [...(config?.items(scopeID, 'variables') ?? [])].map(([variableID, item]) => [variableID, item.props])
+      ])
     ]);
 
-    if (force || signature !== this._areaSignature) {
+    if (signature !== this._areaSignature) {
       this._areaSignature = signature;
       this._areaGeneration++;
     }

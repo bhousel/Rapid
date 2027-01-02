@@ -135,11 +135,12 @@ describe('RapidDataDictionary', () => {
 
 
   describe('vars', () => {
-    it('reads the schema\'s variables, as `vars`, and parses its rows again when they change', () => {
+    it('reads the config\'s variables, as `vars`, and parses its rows again when they change', async () => {
       const ctx = new Rapid.MockContext();
-      const schema = ctx.systems.schema = new Rapid.SchemaSystem(ctx);
+      const config = ctx.systems.config = new Rapid.ConfigSystem(ctx);
       ctx.systems.formulas = new Rapid.FormulaSystem(ctx);
-      const setPaths = values => schema.merge({ assetID: `test_${values}`, scopes: [{ scope: 'osm', variables: { path_highway_values: values } }] });
+      await config.loadedAsync();
+      const setPaths = values => config.merge({ assetID: `test_${values}`, scopes: [{ scope: 'osm', variables: { path_highway_values: values } }] });
       setPaths(['path', 'footway']);
       const dict = new Rapid.RapidDataDictionary(ctx);
       dict.transforms = [{ order: 0, formula: 'source.highway in vars.path_highway_values ? {"foot": "designated"} : {}' }];

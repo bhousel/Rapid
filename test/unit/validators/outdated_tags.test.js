@@ -8,6 +8,7 @@ describe('validateOutdatedTags', () => {
 
   const context = new Rapid.MockContext();
   context.systems = {
+    config:     new Rapid.ConfigSystem(context),
     l10n:       new Rapid.LocalizationSystem(context),
     locations:  new Rapid.LocationSystem(context),
     formulas: new Rapid.FormulaSystem(context),
@@ -16,14 +17,15 @@ describe('validateOutdatedTags', () => {
 
   let validator;
   beforeAll(async () => {
-    const schema = context.systems.schema;
-    schema.requestedAssetIDs = '';
     await context.initAsync()
       .then(() => {
-        schema.merge(rapidConfig);
+        context.systems.config.merge(rapidConfig);
 
-        const deprecated = [{ old: { highway: 'no' } }, { old: { highway: 'ford' }, replace: { ford: '*' } }];
-        schema.merge({
+        const deprecated = {
+          'highway=no': { old: { highway: 'no' } },
+          'highway=ford': { old: { highway: 'ford' }, replace: { ford: '*' } }
+        };
+        context.systems.config.merge({
           assetID: 'test_deprecated',
           scopes: [{ scope: 'osm', deprecated }]
         });

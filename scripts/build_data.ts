@@ -7,8 +7,8 @@ import { styleText } from 'node:util';
 import * as CLDR from './cldr.ts';
 import { fotoshiTranslationsFor } from '../modules/fotoshi/locales/resolve.js';
 
+import type { ConfigInput } from '../modules/core/ConfigSystem.ts';
 import type { ImageryInput } from '../modules/core/ImagerySystem.ts';
-import type { SchemaInput } from '../modules/core/SchemaSystem.ts';
 import type { CategoryProps } from '../modules/lib/Category.ts';
 import type { PresetProps } from '../modules/lib/Preset.ts';
 
@@ -365,7 +365,7 @@ async function writeEnJson(): Promise<void> {
   const tagging = await Bun.file(taggingFile).json() as TaggingLocale;
 
   // Gather strings for Rapid schema not included in the tagging index
-  const rapidSchema = Bun.JSON5.parse(await Bun.file('./data/rapid_schema.json5').text()) as SchemaInput;
+  const rapidSchema = Bun.JSON5.parse(await Bun.file('./data/rapid_schema.json5').text()) as ConfigInput;
 
   // Schema data is scoped now - look for the osm scope
   for (const data of rapidSchema.scopes ?? []) {
