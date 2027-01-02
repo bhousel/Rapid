@@ -6,10 +6,13 @@ import { utilExtractValues, utilWildcardDelete } from '../util/string.ts';
 import type { AssetLoadOptions } from './AssetSystem.ts';
 import type { CategoryProps } from '../lib/Category.ts';
 import type { Context } from '../Context.ts';
+import type { DatasetInputProps } from './RapidSystem.ts';
 import type { DeprecationRule } from './SchemaSystem.ts';
 import type { FieldProps } from '../lib/Field.ts';
 import type { ImagerySourceProps } from '../lib/ImagerySource.ts';
 import type { PresetProps } from '../lib/Preset.ts';
+import type { RapidDataset } from '../lib/RapidDataset.ts';
+import type { RapidLookupTableProps } from '../lib/RapidLookupTable.ts';
 import type { StyleProps } from '../lib/Style.ts';
 import type { StyleSelectorProps } from '../lib/StyleSelector.ts';
 import type { VariableValue } from '../lib/Variable.ts';
@@ -21,10 +24,10 @@ export interface ConfigSectionProps {
   variables: VariableValue;
   /** A formula in CEL, where a long one can be an array of its lines */
   formulas: string | string[];
-  /** A Rapid dataset's definition */
-  datasets: unknown;
+  /** A Rapid dataset's definition, or the dataset itself if a service made it */
+  datasets: DatasetInputProps | RapidDataset;
   /** A lookup table, for data mappings */
-  tables: unknown;
+  tables: Omit<RapidLookupTableProps, 'id'>;
   /** An imagery source's definition (its key ignores case) */
   imagery: Partial<ImagerySourceProps>;
   /** How something looks */
@@ -75,6 +78,14 @@ export interface ConfigInput {
   scopes?: ConfigInputScope[];
 }
 
+/**
+ * Which part of the config `merge()` adds to, from the first one applied to the last:
+ * - 'service' - what Rapid's services provide (their datasets), which goes under Rapid's own files
+ * - 'builtin' - Rapid's own, which goes on top of its files
+ * - 'app'     - an embedding app's
+ */
+export type ConfigPart = 'service' | 'builtin' | 'app';
+
 /** One thing in a section. It's the same object until the input it comes from changes. */
 export interface ConfigItem<P = unknown> {
   /** The item's key, as it's written in the input */
@@ -116,14 +127,14 @@ const LINK_LOAD_OPTIONS: AssetLoadOptions = { timeout: 10_000, retryWaits: [] };
  * make things from its items.
  *
  * It keeps one list of inputs, and a later one counts over an earlier one:
- *  1. Rapid's own: the files in `defaultAssetIDs`, then what code merged as 'builtin'
+ *  1. Rapid's own: what its services provide (merged as 'service'), then the files in
+ *     `defaultAssetIDs`, then what code merged as 'builtin'
  *  2. The embedding app's: what it merged with `merge()`
  *  3. The link's: the files in the `config=` url parameter
  *
  * An item is replaced whole, or removed. Nothing here looks inside one.
  *
- * `RapidSystem` doesn't use this yet: it still loads its own files. For the plan, and
- * the words used here, see [`design/config-system.md`](../../design/config-system.md).
+ * For the plan, and the words used here, see [`design/config-system.md`](../../design/config-system.md).
  *
  * Properties available:
  * - `defaultAssetIDs` - The assetIDs of Rapid's own files (change it before init)
@@ -146,10 +157,8 @@ export class ConfigSystem extends AbstractSystem {
 
   /** Rapid's own files */
   protected _builtinFiles: ParsedInput[];
-  /** What code merged as 'builtin' */
-  protected _builtinInputs: Map<AssetID, ParsedInput>;
-  /** What the embedding app merged */
-  protected _appInputs: Map<AssetID, ParsedInput>;
+  /** What code merged, by the part it's in */
+  protected _inputs: Record<ConfigPart, Map<AssetID, ParsedInput>>;
   /** The link's files */
   protected _linkFiles: ParsedInput[];
 
@@ -175,16 +184,19 @@ export class ConfigSystem extends AbstractSystem {
     this.optionalDependencies = new Set<SystemID>(['assets', 'urlhash']);
 
     // The order matters: 'rapid_schema' changes some of the presets in 'id_tagging_schema'.
-    // (RapidSystem's file moves here when it starts to use this system.)
     this.defaultAssetIDs = new Set<AssetID>([
-      'id_tagging_schema', 'rapid_config', 'rapid_schema', 'rapid_style', 'editor_layer_index', 'rapid_imagery'
+      'id_tagging_schema', 'rapid_config', 'rapid_schema', 'rapid_style', 'editor_layer_index', 'rapid_imagery',
+      'rapid_datasets'
     ]);
     this.allowLink = true;
 
     this._linkAssetIDs = [];
     this._builtinFiles = [];
-    this._builtinInputs = new Map<AssetID, ParsedInput>();
-    this._appInputs = new Map<AssetID, ParsedInput>();
+    this._inputs = {
+      service: new Map<AssetID, ParsedInput>(),
+      builtin: new Map<AssetID, ParsedInput>(),
+      app: new Map<AssetID, ParsedInput>()
+    };
     this._linkFiles = [];
     this._parsedFiles = new WeakMap<object, ParsedInput>();
     this._merged = new Map();
@@ -290,14 +302,13 @@ export class ConfigSystem extends AbstractSystem {
    * This works before init too. The data is merged once the first files are in.
    *
    * @param input - The data to merge
-   * @param part - 'app' for an embedding app's data, 'builtin' for Rapid's own, which is merged before any app's
+   * @param part - The part of the config to merge it into: 'app' for an embedding app's data (see `ConfigPart`)
    * @throws Will throw if the input isn't in the config format, and then nothing changes
    */
-  public merge(input: ConfigInput, part: 'app' | 'builtin' = 'app'): void {
+  public merge(input: ConfigInput, part: ConfigPart = 'app'): void {
     const parsed = parseInput(input);
-    const inputs = (part === 'builtin') ? this._builtinInputs : this._appInputs;
 
-    inputs.set(parsed.assetID, parsed);
+    this._inputs[part].set(parsed.assetID, parsed);
     this._mergeAll();
   }
 
@@ -308,9 +319,8 @@ export class ConfigSystem extends AbstractSystem {
    * @param part - The part of the config it was merged into
    * @return  `true` if there was any, `false` if not
    */
-  public remove(assetID: AssetID, part: 'app' | 'builtin' = 'app'): boolean {
-    const inputs = (part === 'builtin') ? this._builtinInputs : this._appInputs;
-    if (!inputs.delete(assetID)) return false;
+  public remove(assetID: AssetID, part: ConfigPart = 'app'): boolean {
+    if (!this._inputs[part].delete(assetID)) return false;
 
     this._mergeAll();
     return true;
@@ -442,7 +452,8 @@ export class ConfigSystem extends AbstractSystem {
     // 'rapid_schema' = customizations to merge in after the id-tagging-schema
     // 'rapid_style'  = styles, and the selectors that say what gets them
     // 'rapid_imagery' = imagery to merge in after the editor-layer-index
-    for (const assetID of ['rapid_config', 'rapid_schema', 'rapid_style', 'rapid_imagery']) {
+    // 'rapid_datasets' = public domain datasets, and lookup tables
+    for (const assetID of ['rapid_config', 'rapid_schema', 'rapid_style', 'rapid_imagery', 'rapid_datasets']) {
       if (!isRegistered(assetID)) {
         assets.registerAsset(assetID, { preferred: `data/${assetID}.min.json5` });
       }
@@ -457,9 +468,10 @@ export class ConfigSystem extends AbstractSystem {
     if (!this._hasLoaded) return;   // don't show an app's data without the files it goes on top of
 
     const inputs = [
+      ...this._inputs.service.values(),
       ...this._builtinFiles,
-      ...this._builtinInputs.values(),
-      ...this._appInputs.values(),
+      ...this._inputs.builtin.values(),
+      ...this._inputs.app.values(),
       ...this._linkFiles
     ];
 

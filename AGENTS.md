@@ -753,6 +753,6 @@ How they work, and how to run and record them, is in [`test/e2e/README.md`](test
 ### Writing Meaningful Assertions
 - **Avoid `assert.isTrue(true)` in feature tests** — If a `.then()` callback only does `assert.isTrue(true)`, ask: "what is this test actually verifying?"
 - This pattern is fine in **lifecycle tests** where you just need to confirm a promise resolved without throwing (e.g. `initAsync`, `resetAsync`)
-- In **feature tests** (e.g. "uses requestedAssetIDs when set"), always assert on the actual outcome — for example, check `loadedAssetIDs` to verify which assets were loaded
+- In **feature tests** (e.g. "uses defaultAssetIDs when set"), always assert on the actual outcome — for example, check `config.items()` to verify which files were merged
 - When adding or reviewing tests, look for assertions that would pass even if the feature were completely broken
 

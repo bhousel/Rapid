@@ -71,7 +71,7 @@ test('shows a Rapid dataset, and adds a feature from it to OSM', async ({ page, 
     const rapid = rapidContext.systems.rapid;
     const ds = dataset.scopes[0].datasets.e2e_paths;
     ds.sourceUrl = new URL(ds.sourceUrl, location.origin).href;
-    rapid.merge(dataset);
+    rapidContext.systems.config.merge(dataset);
     rapid.enableDatasets('e2e_paths');
   }, DATASET);
 
@@ -137,7 +137,7 @@ test('says on the Rapid menu that a dataset couldn\'t be loaded, and tries again
   );
   await page.evaluate(() => {
     const rapid = rapidContext.systems.rapid;
-    rapid.merge({ assetID: 'e2e_down', scopes: [{ scope: '*', datasets: {
+    rapidContext.systems.config.merge({ assetID: 'e2e_down', scopes: [{ scope: '*', datasets: {
       e2e_down: { label: 'E2E down', sourceUrl: new URL('/e2e-down.geojson', location.origin).href }
     } }] });
     rapid.enableDatasets('e2e_down');
@@ -162,7 +162,7 @@ test('sets up a Rapid dataset on the Dataset Settings screen, one step of its da
     const rapid = rapidContext.systems.rapid;
     const ds = dataset.scopes[0].datasets.e2e_paths;
     ds.sourceUrl = new URL(ds.sourceUrl, location.origin).href;
-    rapid.merge(dataset);
+    rapidContext.systems.config.merge(dataset);
     rapid.enableDatasets('e2e_paths');
   }, DATASET);
   await waitForIdle(page);
@@ -346,7 +346,7 @@ async function addDataset(page, dataset) {
     for (const ds of Object.values(dataset.scopes[0].datasets)) {
       ds.sourceUrl = new URL(ds.sourceUrl, location.origin).href;
     }
-    rapid.merge(dataset);
+    rapidContext.systems.config.merge(dataset);
     rapid.enableDatasets(Object.keys(dataset.scopes[0].datasets));
   }, dataset);
 }

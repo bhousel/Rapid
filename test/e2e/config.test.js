@@ -114,3 +114,48 @@ test('a config file in the link adds imagery that the link can show', async ({ p
   expect(await saved()).toBe(null);
   expect(consoleErrors).toEqual([]);
 });
+
+
+test('a config file in the link adds a dataset that the link can show', async ({ page, consoleErrors }) => {
+  // The features of the dataset that are drawn on the map, by their data IDs
+  const drawn = () => page.evaluate(() => {
+    const layer = rapidContext.systems.gfx.scene.layers.get('rapid');
+    return [...layer.features.values()].filter(f => f.visible).map(f => f.data?.dataID).sort();
+  });
+  const saved = () => page.evaluate(() => rapidContext.systems.settings.get('rapid.enabledDatasetIDs') ?? null);
+
+  // Change the link while Rapid runs: the dataset isn't there until the file is
+  await startRapid(page, TEST_MAP);
+  await setLink(page, `dataset_ids=e2e_city&${CONFIG}`);
+  await expect.poll(drawn).toEqual(['e2e_city:1']);
+  const tags = () => page.evaluate(() => {
+    const { rapid, spatial } = rapidContext.systems;
+    return rapid.catalog.get('e2e_city').dictionary.applyTransforms(spatial.getData('e2e_city:1').properties);
+  });
+  expect(await tags()).toEqual({ highway: 'footway', footway: 'sidewalk' });
+
+  // Start with that link
+  await page.reload();
+  await page.waitForFunction(() => globalThis.rapidContext?.systems?.rapid?.started);
+  await expect.poll(drawn).toEqual(['e2e_city:1']);
+
+  // An app has a dataset with the same ID. The link's counts over it, until it's taken out: then the
+  // app's data is drawn, and none of the link's.
+  await page.evaluate(() => {
+    rapidContext.systems.config.merge({
+      assetID: 'e2e_app',
+      scopes: [{ scope: '*', datasets: { e2e_city: { label: 'E2E App', sourceUrl: '/test/e2e/data/roads.geojson', idField: 'id' } } }]
+    });
+  });
+  await waitForIdle(page);
+  expect(await drawn()).toEqual(['e2e_city:1']);
+  await setLink(page, '');
+  await expect.poll(drawn).toEqual(['e2e_city:1', 'e2e_city:2']);
+  expect(await page.evaluate(() => rapidContext.systems.spatial.getData('e2e_city:1').properties.highway)).not.toBe('footway');
+
+  // And without the app's there's nothing
+  await page.evaluate(() => rapidContext.systems.config.remove('e2e_app'));
+  await expect.poll(drawn).toEqual([]);
+  expect(await saved()).toBe(null);
+  expect(consoleErrors).toEqual([]);
+});

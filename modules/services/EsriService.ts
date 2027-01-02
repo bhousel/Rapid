@@ -472,7 +472,7 @@ export class EsriService extends AbstractSystem {
 
 
   /**
-   * Adds a dataset that isn't one of the ArcGIS group's: one of the user's own, or an asset file's,
+   * Adds a dataset that isn't one of the ArcGIS group's: one of the user's own, or a config file's,
    * from the server at its `sourceUrl`. `RapidSystem` calls this for each Esri dataset on the menu.
    * Nothing happens if the service has it already.
    * @param dataset - The dataset
@@ -517,19 +517,18 @@ export class EsriService extends AbstractSystem {
 
   /**
    * Forgets a dataset that `registerDataset` added, and the data loaded for it.
-   * @param datasetID - The dataset to forget (nothing happens if it's one of the ArcGIS group's)
+   * One of the ArcGIS group's stays in the list, and only its data is forgotten.
+   * @param datasetID - The dataset to forget
    */
   public removeDataset(datasetID: DatasetID): void {
     const network = this.context.systems.network!;
-    const spatial = this.context.systems.spatial!;
 
     const ds = this._datasets.get(datasetID);
-    if (!ds?.isRegistered) return;
+    if (!ds) return;
 
-    this._datasets.delete(datasetID);
-    ds.loads.clear();
+    if (ds.isRegistered) this._datasets.delete(datasetID);
     network.clearMatching(id => id.startsWith(`esri-${datasetID}-`));
-    spatial.clearCache(ds.spatialID);
+    this._clearData(ds);
   }
 
 

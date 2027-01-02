@@ -3260,6 +3260,19 @@ describe('ConflationSystem', () => {
       assert.strictEqual(conflation.getResult(ds, a).status, 'unmatched', 'the rule says no now');
     });
 
+    it('flushes the datasets that the config replaced', () => {
+      enable([lineRule()]);
+      osmWay(1, [[0, 0], [100, 0]], SIDEWALK);
+      const a = feature('a', [[0, 1.5], [100, 1.5]], SIDEWALK);
+      const first = conflation.getResult(ds, a);
+
+      context.systems.rapid.emit('datasetchange', new Set(['other']));
+      assert.strictEqual(conflation.getResult(ds, a), first);
+
+      context.systems.rapid.emit('datasetchange', new Set(['test']));
+      assert.notStrictEqual(conflation.getResult(ds, a), first);
+    });
+
     it('invalidate() empties the pieces cache, and the next result fills it again', () => {
       enable([lineRule()]);
       osmWay(1, [[0, 0], [60, 0]], SIDEWALK);

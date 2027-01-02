@@ -190,15 +190,11 @@ but you can override it here.
 #### Customization
 These parameters allow you to override Rapid's default behavior.
 If any asset files were specified in the `assets=` parameter, you can refer to them here.
-Files will be applied in the order that they are listed.  In `datasets`, the keyword
-`default` means to apply the default assets in that position.
+Files will be applied in the order that they are listed.
 * __`config`__ - A comma-separated list of config files to load: URLs, or assetIDs from `assets=`.
-  They're applied on top of Rapid's own files, and can change the presets, styles, imagery, variables and formulas.
-  (Datasets have a parameter of their own for now.)<br/>
+  They're applied on top of Rapid's own files, and can change the presets, styles, imagery, datasets, variables and formulas.
+  Files that can't be loaded are skipped.<br/>
   _Example:_ `config=https://example.com/my_city.json`
-* __`datasets`__ - A comma-separated list of assetIDs to load Rapid datasets from.
-  AssetIDs that can't be loaded are skipped.<br/>
-  _Example:_ `datasets=default,my_datasets`
 
 #### Advanced
 * __`download_osc=true`__ - Set to `true` to enable the "download" button.
@@ -226,8 +222,8 @@ The startup process is split into three phases:
 
 2. **`initAsync()`** — Initializes all systems and services (loads default assets, sets up
    event listeners, establishes dependency graphs).  Implicitly calls `prepareAsync()` first.
-   After this resolves, you can call `merge()` on systems to customize Rapid: `config` for the schema, styles,
-   imagery, variables and formulas, and `rapid` for datasets.
+   After this resolves, you can call `merge()` on the `config` system to customize Rapid: the schema, styles,
+   imagery, datasets, variables and formulas.
 
 3. **`startAsync()`** — Starts all auto-start systems and services (begins network fetches,
    rendering, event dispatching).  Implicitly calls `initAsync()` first.
@@ -286,9 +282,8 @@ creates scopes on demand, so you can introduce your own (e.g. `'my_custom_scope'
 Public-facing getters aggregate all scopes together into a single view.
 
 The `ConfigSystem` loads and merges the files for the `SchemaSystem`, the `StyleSystem`, the
-`ImagerySystem` and the formulas.  The `RapidSystem` (for datasets) still loads files of its own, of the
-same shape, so one file can carry imagery, styles, and datasets together.  (Datasets aren't specific to a scope yet;
-use the `'*'` scope for them.)
+`ImagerySystem`, the `RapidSystem` (for datasets) and the formulas, so one file can carry imagery, styles,
+and datasets together.  Datasets and lookup tables have to be in the `'*'` scope.
 
 Each asset data file has this general shape:
 ```javascript
@@ -305,19 +300,18 @@ Each asset data file has this general shape:
 
 ### Merge Semantics
 
-All of these systems follow the same merge rules:
+Everything in a config file follows the same merge rules:
 * **Replace** — New items replace existing items that have the same ID.  The whole item is replaced:
   the properties of the two are never mixed.
 * **Delete** — Setting a value to `null` deletes that item.
 * **Wildcard delete** — `*` and `?` wildcards are allowed in the ID when deleting.
   For example, `"crossing*": null` deletes all IDs that start with `crossing`.
 * **Ordering** — Items are processed in the order they appear in the input.
-* **Assets** — Each `merge()` call must include an `assetID`.  For `ConfigSystem.merge()`, merging the
-  same `assetID` again replaces what it had before, and `ConfigSystem.remove(assetID)` takes it out.
-  For the `ImagerySystem` and `RapidSystem`, an `assetID` cannot be merged twice.
+* **Assets** — Each `ConfigSystem.merge()` call must include an `assetID`.  Merging the same `assetID`
+  again replaces what it had before, and `ConfigSystem.remove(assetID)` takes it out.
 
 The `ConfigSystem` applies its inputs in this order, whenever they arrive, and later ones count over earlier ones:
-1. Rapid's own files, and the presets made from the name-suggestion-index
+1. Rapid's own: the datasets provided by services, then its files, then the presets made from the name-suggestion-index
 2. What your code merges with `ConfigSystem.merge()`
 3. The files in the `config=` URL parameter
 
@@ -607,14 +601,14 @@ are managed by the `RapidSystem`.
 
 The catalog of datasets is built in layers:
 1. The datasets provided by services (MapWithAI, Esri, Overture).
-2. The datasets defined in asset files, in the order they're loaded or merged.
+2. The datasets defined in config files: Rapid's own, then the ones that your code merges, then the link's.
    These can add datasets, or replace or delete the ones from services.
 3. The custom datasets that the user added themselves.
 
-At init time, Rapid loads the default dataset asset (`data/rapid_datasets.json5`: public domain
+At init time, Rapid loads its own datasets (`data/rapid_datasets.json5`: public domain
 datasets like TIGER Roads, and Rapid's own lookup tables).
-You can override which assets are loaded using the `datasets=` URL parameter, or customize
-them by calling `RapidSystem.merge(…)`.  The `dataset_ids=` URL parameter then chooses which
+You can add to them or change them with a file in the `config=` URL parameter, or by calling
+`ConfigSystem.merge(…)`.  The `dataset_ids=` URL parameter then chooses which
 datasets are enabled.
 
 A dataset without a `serviceID` is loaded by Rapid from its `sourceUrl`, once the user adds it
@@ -679,7 +673,7 @@ and accepted, but not its source or its `dictionary`.
 
     // Lookup tables appear in a `tables` block, keyed by tableID: the tags that each value gives.
     // A row of a dataset's dictionary uses one with `lookup(tables.my_surfaces, source.SURFACE)`. A table the
-    // user made with the same ID takes the place of one from an asset.
+    // user made with the same ID takes the place of one from a config file.
     tables: {
       "my_surfaces": {
         rows: {

@@ -1,11 +1,11 @@
 # Config System Design
 
-> **Status:** Steps 1 to 3 of 5 are built (Jan 2027): `ConfigSystem` itself, and the schema, styles, formulas and imagery use it.
-> Datasets still load their own files. What's left is under [What to build](#what-to-build), and what was settled is under [Decisions](#decisions).
+> **Status:** Steps 1 to 4 of 5 are built (Jan 2027): `ConfigSystem` itself, and everything in a config file goes through it.
+> The url and `API.md` are next. What's left is under [What to build](#what-to-build), and what was settled is under [Decisions](#decisions).
 
 Rapid's presets, styles, imagery and datasets come from JSON files that all have the same shape. Four
 systems each loaded their own list of those files, with their own copy of the code. One
-`ConfigSystem` loads and merges them all instead (once every step is built), so that a city or an embedding app can ship **one file**
+`ConfigSystem` loads and merges them all instead, so that a city or an embedding app can ship **one file**
 with everything in it:
 
 ```
@@ -58,7 +58,7 @@ https://rapideditor.org/edit#config=https://example.com/my_city.json
 
 ## The problem
 
-This is how it was before step 1. It's still so for datasets.
+This is how it was before step 1.
 
 - **One file has to be named up to four times.** A file can already hold everything, but a link needs
   `assets=my_city|https://…&schema=default,my_city&style=default,my_city&imagery=default,my_city&datasets=default,my_city`.
@@ -90,13 +90,16 @@ The bugs were reproduced with mocked assets, not in the running app.
 
 When `config=` changes while Rapid runs, `ConfigSystem` swaps part 3 and goes through the list again. Parts 1 and 2 are still
 there. An example: an app merges its sidewalk presets, and then the user opens a link with `config=B` in place of `config=A`.
-Now Rapid has its own files, the app's presets, and B. Today, the app's presets would be gone.
+Now Rapid has its own files, the app's presets, and B. Before, the app's presets would be gone.
 
 The order is the list's, and not the order that things arrive in. The Name Suggestion Index comes long after startup, and a file from
 a link can still replace or remove its presets.
 
-An app that switches projects merges the new project's data under the same `assetID`, which replaces the old (today that
-throws). It no longer has to fake a `hashchange`.
+Code says which part of the list its data goes in (`ConfigPart`): `'app'`, or one of two in Rapid's part. What the services provide (`'service'`)
+goes below Rapid's own files, since `rapid_datasets` may replace one of their datasets. The Name Suggestion Index (`'builtin'`) goes above them.
+
+An app that switches projects merges the new project's data under the same `assetID`, which replaces the old (before, that
+threw). It no longer has to fake a `hashchange`.
 
 ### One url parameter
 
@@ -131,7 +134,7 @@ file says, with no error.
 - **The user's own changes to a dataset** (its color, its rules) aren't config. They stay as they are now, saved field by field by `RapidSystem`.
 
 Keys are compared exactly, except that `ImagerySystem` ignores case, so `ConfigSystem` has to for `imagery`. A delete can't remove the builtins
-("None" imagery, the fallback presets), which are never in the config.
+("None" imagery, the fallback presets, the walkthrough's dataset), which are never in the config.
 
 ### The three odd ones
 
@@ -160,8 +163,9 @@ is up to the owner, and they differ: styles use `*` only when a scope has none o
 together (and uses another scope's source over one in `*`), and formulas look in `osm` and then in `*`. Before a second scope is worth adding, that has to become one rule. It isn't
 needed for this.
 
-**Datasets and tables are in `*`.** `RapidSystem` ignores scopes today, and a file could remove a dataset from either one. Once scopes are kept
-apart, `"fbRoads": null` has to be in `*`, where Rapid's own are. `API.md` already says to use `*` for datasets.
+**Datasets and tables are in `*`.** `RapidSystem` only looks there, so `"fbRoads": null` has to be in `*` too. It
+warns about one in another scope, since a scope that doesn't say which one it is, is `osm`. That's for now: a dataset whose license
+only fits one database could be a reason to have datasets in its scope.
 
 ## Who owns what
 
@@ -177,7 +181,8 @@ apart, `"fbRoads": null` has to be in `*`, where Rapid's own are. `API.md` alrea
 config.defaultAssetIDs                   // Rapid's own files; change it before `initAsync()` to leave some out
 config.allowLink                         // set it to false before `initAsync()` to ignore `config=`
 config.merge(input);                     // adds to the app's part, or replaces the input with the same assetID
-config.merge(input, 'builtin');          // adds to Rapid's part: Name Suggestion Index, and the services' datasets
+config.merge(input, 'builtin');          // adds to Rapid's part, above its files: the Name Suggestion Index
+config.merge(input, 'service');          // adds to Rapid's part, below its files: the services' datasets
 config.remove(assetID);                  // takes an app's input out again (or `remove(assetID, 'builtin')`)
 config.loadedAsync();                    // waits for the files that are wanted now
 config.scopeIDs;                         // the scopes that have any items
@@ -195,7 +200,7 @@ An owner does the same thing at startup, after a load and after a `merge()`: it 
 sections, and then rebuilds its indexes once.
 
 **An item is the same object until it changes,** because it's just the one from its file. So an owner keeps the `Preset` or
-`RapidDataset` that it made from it, as `RapidSystem._rebuildCatalog()` does by `assetID` now. A small change doesn't make the 41,730 Name
+`RapidDataset` that it made from it. A small change doesn't make the 41,730 Name
 Suggestion Index presets again. It also means that **nobody may change an item's `props`**, or the values inside
 a `Preset`'s, which are the same objects (`SchemaSystem` changes some icons, on a copy of the item's top level). The same goes for an `ImagerySource`'s, whose coverage is most of the imagery index.
 
@@ -231,11 +236,11 @@ waits for `config.loadedAsync()` in its own `initAsync()`.
   now, and has to say so on screen (step 5).
 - **Other parameters can need the new files:** `background` may name imagery that only the link's file has. `ImagerySystem` doesn't wait for it,
   since that could hold up a change to another imagery for 10 s. It applies what's there, and applies the url again when the imagery
-  changes. (`RapidSystem`, with `dataset_ids`, is for step 4.)
+  changes. `RapidSystem` does the same with `dataset_ids`.
 
 ## What to build
 
-Each step can land by itself. Until an owner has moved, it loads its own files as it does now.
+Each step can land by itself.
 
 1. **`ConfigSystem`,** with the list, the merge rule and `config=`, and its tests. No owner uses it yet. **Done.** An owner's files
    (`defaultAssetIDs`), and registering them with `AssetSystem`, move there with the owner.
@@ -256,10 +261,18 @@ Each step can land by itself. Until an owner has moved, it loads its own files a
    - A source that's replaced gets its tiles drawn again (`PixiLayerBackgroundTiles` kept them by the source's ID).
    - During the walkthrough, only the sources change.
    - `imagery=` is gone, and so are `ImagerySystem`'s own scopes, which nothing used.
-4. **Datasets and tables.** They stay in the `*` scope. The services' datasets go in as an input of Rapid's part, in `*` too, so that a file can replace or
-   remove them like any other. Services make `RapidDataset`s, not definitions, and those can be the items as they are, since
-   `ConfigSystem` doesn't look inside. They have to go *below* Rapid's own files, and a `'builtin'` input goes above
-   them (as the Name Suggestion Index has to), so this needs one more part, at the start of the list. Check that `managedBy` (who locks a dataset's settings) is right when a file replaces one.
+4. **Datasets and tables. Done.** Rapid ends up with the same 210 datasets and 11 tables as before, and starts as fast.
+   - The services' datasets go in the config as an input below Rapid's own files, in `*` too, so that a file can replace or remove them like any
+     other. Services make `RapidDataset`s, not definitions, and those are the items as they are. The walkthrough's stays out, so that `"*": null`
+     doesn't break the walkthrough.
+   - **A dataset that's replaced or taken out has its data forgotten** (`RapidDataset.unload()`), since the next one may have the same ID, and so the same
+     cache. Its service forgets it too (`removeDataset()`), and conflation matches again. `datasetchange` says which datasets those were.
+   - **Datasets that the url or the saved lists name show up when their file arrives,** and none of that is saved as the user's choice.
+     Ones that were there before stay on or off, as the user left them. During the walkthrough, only the catalog changes.
+   - `managedBy` is the file's `assetID` when a file replaces a service's dataset, also if the service still loads its data. So the settings screen
+     says that `my_city` manages it, and when the file is taken out, the service does again.
+   - A changed table says so (`tablechange`), unless the user has their own in its place.
+   - `datasets=` is gone.
 5. **The url:** take out the old parameters, say on screen when a link's file can't be loaded, and rewrite `API.md`. `dataset_ids=` stays as it is for now.
 
 **Cost:**
@@ -272,6 +285,9 @@ the same `assetID` again; replacing, `null` and wildcards, in each section; two 
 item's object staying the same.
 
 **Later:**
+- **A way for a file to have its dataset turned on.** The main use of a dataset in a config file is to start Rapid with it ready to use. Today that takes
+  `dataset_ids=` in the link too. Without it the dataset is only in the catalog. An app can only call `enableDatasets()` after startup, and that saves it as the
+  user's choice. (Before startup it has no effect.)
 - A `settings` section, and the user's own items as a part between the app's and the link's ([`settings-system.md`](settings-system.md#rollout-v2)).
 - Rapid's five files are 80 KB together. The build could join them into one, and save four requests.
 - `assets=` stays, for files that aren't config. Registering a default shouldn't replace what it, or an app, has registered.

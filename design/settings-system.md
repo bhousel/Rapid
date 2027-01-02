@@ -587,7 +587,7 @@ From lowest to highest; the effective value merges all four in order:
    overrides defaults but doesn't lock anything; a user can still change a setting.
 3. **User.** Sparse: only what the user changed (`settings.json`, the user's collections, state).
    Stored in `DatabaseSystem`. Writes from the UI go here, and "reset to default" removes the key.
-4. **Session.** URL parameters (`background=`, `datasets=`, …). Never saved.
+4. **Session.** URL parameters (`background=`, `dataset_ids=`, …). Never saved.
 
 A deployment layer, or a shared file loaded later, must not be able to set the OSM API connection or
 anything else to do with authentication.
@@ -678,7 +678,7 @@ modeled on how VS Code documents its settings and extension points.
 ### Open questions (v2)
 
 - ~~The URL parameter name for dataset assets.~~ Resolved: the old `datasets=` became `dataset_ids=`,
-  and `datasets=` now lists asset IDs.
+  and the files go in `config=`, with the rest of the config (see [`config-system.md`](config-system.md)).
 - **Deep merge vs. whole-item replace within a collection** (see above). This decides where the user's
   changes to collection items live.
 - Where the user's own collection items are kept: one document per collection (like the `datasets`
@@ -748,7 +748,7 @@ modeled on how VS Code documents its settings and extension points.
      where they can be seen, so they aren't credited in changesets elsewhere. A change to the
      config's imagery sets it up again. `background=custom:<template>` is read now (it was written but not read).
    - Datasets: `RapidSystem` saves the datasets added and checked one change at a time, like layers.
-     A dataset that leaves the catalog isn't a change (an asset file may bring it back), and only the
+     A dataset that leaves the catalog isn't a change (a config file may bring it back), and only the
      checked datasets are compared with `dataset_ids`.
    - Single values read once (area fill, imagery opacity, raw tag editor view) show a value pulled
      after startup at the next reload. A change writes only that value, so nothing is lost.
@@ -756,7 +756,7 @@ modeled on how VS Code documents its settings and extension points.
 2. **Datasets as a collection.** ✅ Done. A `datasets` collection in asset files, and custom datasets
    in `DatabaseSystem`, with their conflation settings.
    - Asset files can define datasets (`datasets: {…}` in a scope, `data/schema/dataset.schema.json`),
-     loaded by the `datasets=` url parameter (assetIDs) or `RapidSystem.merge()`.
+     which `ConfigSystem` loads (`config=`, or `ConfigSystem.merge()`).
      The old `datasets=` (datasetIDs to enable) is now `dataset_ids=`. Default asset: `rapid_datasets`
      (empty).
    - The user's custom datasets are records in the `DatabaseSystem` `datasets` store (schema v3),

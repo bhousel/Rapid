@@ -2,6 +2,24 @@
   "assetID": "e2e_config",
   "assetVersion": "1",
   "scopes": [{
+    "scope": "*",
+    "datasets": {
+      "e2e_city": {
+        "label": "E2E City Paths",
+        "color": "#ff00ff",
+        "sourceUrl": "/test/e2e/data/paths.geojson",
+        "idField": "id",
+        "dictionary": {
+          "transforms": [{ "order": 0, "formula": "lookup(tables.e2e_kinds, source.footway)" }]
+        }
+      }
+    },
+    "tables": {
+      "e2e_kinds": {
+        "rows": { "sidewalk": { "highway": "footway", "footway": "sidewalk" } }
+      }
+    }
+  }, {
     "scope": "osm",
     "variables": {
       "e2e_color": 1193046

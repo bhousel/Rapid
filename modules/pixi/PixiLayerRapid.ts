@@ -452,7 +452,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
         }
       }
 
-    /* Overture, and the PMTiles archives that asset files define */
+    /* Overture, and the PMTiles archives that config files define */
     } else if (ds.serviceID === 'overture' || ds.serviceID === 'vectortile') {
       const vectortile = context.services[ds.serviceID] as VectorTileService;
       const data = this._gatherIn(extents, extent => vectortile.getData(ds.id, extent));   // GeoJSONData
@@ -474,7 +474,7 @@ export class PixiLayerRapid extends AbstractPixiLayer {
 
     /* Custom */
     /* for now, custom data needs to be a data file at a url that is loaded with Rapid starts up */
-    /* (this includes datasets from asset files without a serviceID) */
+    /* (this includes datasets from config files without a serviceID) */
     } else if (!ds.serviceID) {
       const spatial = this.context.systems.spatial!;
       const data = this._gatherIn(extents, extent => spatial.getVisibleItems(ds.spatialID, extent)).map(hit => hit.contents as GeoJSONData);

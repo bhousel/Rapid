@@ -389,18 +389,18 @@ export function rapidServiceName(context: Context, serviceID: ServiceID): string
 
 /**
  * Returns the name of what manages a dataset, to show to the user (see `RapidDataset.managedBy`):
- * its service, or Rapid itself for the datasets that come with it, or else the asset file's `assetID`.
+ * its service, or Rapid itself for the datasets that come with it, or else the config file's `assetID`.
  * @param context - Global shared application context
  * @param dataset - The dataset
  * @return The localized name, or an empty string for the user's own dataset
  */
 export function rapidManagerName(context: Context, dataset: RapidDataset): string {
-  const rapid = context.systems.rapid;   // (not in every test)
+  const config = context.systems.config;   // optional
 
   const managedBy = dataset.managedBy;
   if (!managedBy) return '';
   if (managedBy !== dataset.assetID) return rapidServiceName(context, managedBy);
-  return (!rapid || rapid.defaultAssetIDs.has(managedBy)) ? 'Rapid' : managedBy;
+  return (!config || config.defaultAssetIDs.has(managedBy)) ? 'Rapid' : managedBy;
 }
 
 

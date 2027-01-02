@@ -48,7 +48,7 @@ What someone learned by writing a filter didn't help them write a style.
 | `Expression` (`lib/`) | The language: parsing, evaluating, errors, colors. It knows no systems, so a worker can use it. |
 | **`FormulaSystem`** | What formulas can read now: each kind's environment, the variables, the functions. The named formulas, parsed. It says when they change (`formulachange`). |
 | `ConfigSystem` | Loads, merges and keeps what's in the config files, by scope: the variables, and the text of the formulas |
-| `RapidSystem` | Loads and keeps the lookup tables, and the datasets with their rules |
+| `RapidSystem` | Keeps the lookup tables, and the datasets with their rules |
 | `FilterSystem`, `ConflationSystem`, `RapidDataDictionary`, and `StyleSystem` too | When to evaluate a formula, on what, and what the answer means. Their caches are theirs. |
 | The Formula Editor (`ui/formula/`) | Writing and testing a formula. It gets its environment from `FormulaSystem`. |
 

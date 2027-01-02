@@ -112,7 +112,7 @@ export interface RapidDatasetProps {
   serviceID: ServiceID;
   /** Identifier for the spatial cache where the data is stored */
   spatialID: SpatialID;
-  /** The asset file that defined this dataset, if any (see `RapidSystem.merge`) */
+  /** The config file that defined this dataset, if any (see `ConfigSystem`) */
   assetID: AssetID;
 
   /** Categories this dataset belongs to (e.g. 'buildings', 'addresses') */
@@ -122,7 +122,7 @@ export interface RapidDatasetProps {
   /** Data usage information */
   dataUsed: string[];
   /**
-   * Geographic extent of the dataset (in an asset file or a saved definition, `[[minLon, minLat],
+   * Geographic extent of the dataset (in a config file or a saved definition, `[[minLon, minLat],
    * [maxLon, maxLat]]`). Data that Rapid loads itself is loaded only where the view reaches it
    * (see `RapidDataset.loadIfInView`).
    */
@@ -194,7 +194,7 @@ export class RapidDataset {
   public serviceID: ServiceID;
   /** Identifier for the spatial cache where the data is stored */
   public spatialID: SpatialID;
-  /** The asset file that defined this dataset, if any (see `RapidSystem.merge`) */
+  /** The config file that defined this dataset, if any (see `ConfigSystem`) */
   public assetID: AssetID;
   /** The data dictionary for this dataset, can be setup once the dataset is added to Rapid */
   public dictionary: RapidDataDictionary | null;
@@ -246,7 +246,7 @@ export class RapidDataset {
   /** Conflation settings: whether to match this dataset against OSM, and the matching rules */
   public conflation: ConflationSettings;
   /**
-   * The conflation settings that the dataset came with, from its service or asset file, so that the
+   * The conflation settings that the dataset came with, from its service or config file, so that the
    * user can return to them. A custom dataset has none of its own (what it's made from is what the
    * user saved): these are `conflationDefaults`.
    */
@@ -389,12 +389,12 @@ export class RapidDataset {
   }
 
   /**
-   * What defines this dataset, if it isn't the user: the asset file that it came from (its `assetID`),
+   * What defines this dataset, if it isn't the user: the config file that it came from (its `assetID`),
    * or else the service that listed it (its `serviceID`, see `getAvailableDatasets`). The user may
    * choose which of a managed dataset's features to see, and how they're matched and joined, but not
    * its details, how its lines are split, or how its fields become tags.
    * (A `serviceID` doesn't say this by itself: a service may only load the data, for a dataset of the
-   * user's own or an asset file's, see `EsriService.registerDataset`.)
+   * user's own or a config file's, see `EsriService.registerDataset`.)
    * @return  The assetID or serviceID, or `null` for the user's own dataset
    * @readonly
    */
@@ -444,7 +444,7 @@ export class RapidDataset {
 
   /**
    * Returns the definition of this dataset in plain JSON types, the same shape as a dataset in
-   * an asset file (see `data/schema/dataset.schema.json`), plus its `id`.
+   * a config file (see `data/schema/dataset.schema.json`), plus its `id`.
    * Runtime state (`custom`, `filtered`, the loaded `extent`) is left out.
    * Use `fromJSON()` to reconstruct a `RapidDataset`.
    * @return JSON representation of this dataset
@@ -494,7 +494,7 @@ export class RapidDataset {
 
   /**
    * Reconstructs a `RapidDataset` from its JSON form (see `toJSON`), or from a dataset definition
-   * in an asset file.
+   * in a config file.
    * @param context - Global shared application context
    * @param json - The dataset definition, in plain JSON types (not modified)
    * @return A new `RapidDataset`
@@ -761,6 +761,27 @@ export class RapidDataset {
     this._loadGeneration++;
     if (this._loadState === 'loading') this._loadState = 'none';
     this._loads.clear();
+  }
+
+
+  /**
+   * Forgets the data that was loaded for this dataset, by Rapid itself or by its service, because the
+   * dataset was replaced or taken out of the catalog. Another dataset may have the same ID, and so
+   * the same cache. If this one is used again, its data is loaded again.
+   */
+  public unload(): void {
+    const context = this.context;
+    const spatial = context.systems.spatial!;
+
+    this.cancelLoad();
+    if (this.serviceID) {
+      const service = context.services?.[this.serviceID] as { removeDataset?: (datasetID: DatasetID) => void } | undefined;
+      service?.removeDataset?.(this.id);
+    } else {
+      spatial.clearCache(this.spatialID);
+      this._excluded = [];
+      this._loadState = 'none';
+    }
   }
 
 

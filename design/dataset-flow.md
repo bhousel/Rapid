@@ -36,7 +36,7 @@ is done by `ConflationSystem`.
 
 | # | Stage | The question it answers | Done by | Set up in |
 |---|---|---|---|---|
-| 1 | **Source** | Where does the data come from, and who may change its definition? | `RapidSystem` (the catalog), `RapidDataset` | Add Dataset, the catalog, `datasets=` assets; Dataset Settings: Source |
+| 1 | **Source** | Where does the data come from, and who may change its definition? | `RapidSystem` (the catalog), `RapidDataset` | Add Dataset, the catalog, config files (`config=`); Dataset Settings: Source |
 | 2 | **Load** | What are the features, what is each one called, where is it? | `RapidDataset.setupCustomDatasetAsync()` or the dataset's service; `SpatialSystem` holds the result | (nothing to set: the ID field is picked when the dataset is added, see `rapid-system.md`) |
 | 3 | **Clean** | Is its shape fit to use? Is it too small to keep? | `geoCleanFeature()`, as `RapidDataset._gotData()` loads each feature | Dataset Settings: Clean |
 | 4 | **Transform** | What would this feature's tags be in OSM? | `RapidDataDictionary.applyTransforms()` (see [`transform.md`](transform.md)) | Dataset Settings: Transform |

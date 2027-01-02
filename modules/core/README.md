@@ -22,9 +22,8 @@ Three major systems — `SchemaSystem`, `StyleSystem`, and `ImagerySystem` — s
 - The `'*'` common scope holds fallback items that are always available.
 - Each scope has its own Maps of domain objects (e.g. `Preset`, `Style`, `ImagerySource`).
 - The `getScope(scopeID)` method auto-creates a scope if it doesn't exist.
-- All the config files have the same scoped format. `ConfigSystem` loads and merges them, and `SchemaSystem` and `StyleSystem` make their
-  objects from its items when it says that they changed (`configchange`). To add to them, call `config.merge()`. `ImagerySystem` still loads its
-  own files, and has its own `merge()`.
+- All the config files have the same scoped format. `ConfigSystem` loads and merges them, and `SchemaSystem`, `StyleSystem`, `ImagerySystem` and
+  `RapidSystem` make their objects from its items when it says that they changed (`configchange`). To add to them, call `config.merge()`.
 
 ### Variables and `var()` References
 
@@ -88,7 +87,7 @@ All matching selectors are collected, sorted by `weight`, and their referenced s
 |------|-------------|
 | `AbstractSystem.ts` | Base class for all systems with lifecycle management |
 | `AssetSystem.ts` | Manages loading and caching of assets (images, data files), trying a lost request again |
-| `ConfigSystem.ts` | Loads the config files and merges them, in order, into one tree of items, which the schema, styles, formulas and imagery are made from (see [`design/config-system.md`](../../design/config-system.md)) |
+| `ConfigSystem.ts` | Loads the config files and merges them, in order, into one tree of items, which the schema, styles, formulas, imagery and datasets are made from (see [`design/config-system.md`](../../design/config-system.md)) |
 | `ConflationSystem.ts` | Matches Rapid dataset features against OSM and triages them (already mapped or new) |
 | `DatabaseSystem.ts` | Durable storage wrapping IndexedDB (stores for sessions, files, datasets, lookup tables and filters), with an in-memory fallback |
 | `DragAndDropSystem.ts` | Owns file drag-and-drop and routes dropped files to registered consumers |

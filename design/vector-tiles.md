@@ -80,7 +80,7 @@ tile, and when a tile arrives, each feature it holds is assembled again from all
 - The local ID is the stable ID, or `${stableID}:${part}` for a feature that's in several parts, in
   order of their extents. Parts that a later tile joins are removed (`assembled`).
 
-**Points without an ID.** A dataset from an asset file can be a PMTiles archive (`serviceID:
+**Points without an ID.** A dataset from a config file can be a PMTiles archive (`serviceID:
 'vectortile'`, `registerDataset`). NAD+, the first one, holds address points with no ID. A point
 is whole in its tile, so the worker gives it a stable ID: a hash of its layer, properties and place
 (`VTSourceOptions.keyPoints`). It's the same on every load, until the source changes the point. Lines

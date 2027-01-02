@@ -2,7 +2,7 @@
 
 ## One system for config files (`ConfigSystem`)
 Branch `config-system`. Design, and the five steps: [`design/config-system.md`](../design/config-system.md). Steps 1 (the system
-itself), 2 (schema, styles and formulas) and 3 (imagery) are built. Next is step 4: datasets and tables. Not measured yet: startup on a Surface.
+itself), 2 (schema, styles and formulas), 3 (imagery) and 4 (datasets and tables) are built. Next is step 5: the url, and `API.md`. Not measured yet: startup on a Surface.
 
 ## Panoramax
 Merged (PR #20, `design/panoramax.md`). To adjust once the ticket in Azure DevOps can be read.

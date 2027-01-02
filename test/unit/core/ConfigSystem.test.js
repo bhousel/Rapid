@@ -231,6 +231,15 @@ describe('ConfigSystem', () => {
       assert.deepEqual(get('styles'), { red: { v: 'a' }, blue: { v: 'app' }, green: { v: 'late' } });
     });
 
+    it('has what the services provide below Rapid\'s files', async () => {
+      await _config.loadedAsync();
+      _config.merge(input('services', 'styles', { red: { v: 'service' }, green: { v: 'service' } }), 'service');
+      assert.deepEqual(get('styles'), { red: { v: 'rapid' }, blue: { v: 'rapid' }, green: { v: 'service' } });
+
+      _config.merge(input('nsi', 'styles', { green: null }), 'builtin');
+      assert.deepEqual(get('styles'), { red: { v: 'rapid' }, blue: { v: 'rapid' } });
+    });
+
     it('lets a link remove what arrives after it', async () => {
       _assets.files.set('none', input('none', 'presets', { 'brands/*': null }));
       _urlhash.initialHashParams.set('config', 'none');
@@ -500,7 +509,7 @@ describe('ConfigSystem', () => {
   describe('Rapid\'s own files', () => {
     it('are loaded by default, and registered with the AssetSystem', async () => {
       const config = new Rapid.ConfigSystem(_context);
-      const names = ['id_tagging_schema', 'rapid_config', 'rapid_schema', 'rapid_style', 'editor_layer_index', 'rapid_imagery'];
+      const names = ['id_tagging_schema', 'rapid_config', 'rapid_schema', 'rapid_style', 'editor_layer_index', 'rapid_imagery', 'rapid_datasets'];
       assert.deepEqual([...config.defaultAssetIDs], names);
       await config.loadedAsync();
       assert.deepEqual(_assets.calls.map(([assetID]) => assetID), names);
