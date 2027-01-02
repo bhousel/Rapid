@@ -38,3 +38,18 @@ This example demonstrates:
 
 Live link: http://rapideditor.org/canary/examples/iframe/parent.html <br/>
 Or `bun run start` then run locally:  http://127.0.0.1:8080/dist/examples/iframe/parent.html <br/>
+
+
+### `customization/`
+
+This example demonstrates how to change Rapid's presets and styles while it's running, with your own config files. <br/>
+It uses an `iframe`, like the example above.
+
+* `custom_schema.json` adds presets, fields and categories for surveying and projects, and puts them first when adding a new feature
+* `custom_style.json5` draws project features in orange, and crossings in green
+* `parent.html` adds each file with `config.merge()`, and takes it out again with `config.remove()`
+
+See [Config Files](../../API.md#config-files) for the format, and for other ways to use a config file. <br/>
+
+Live link: http://rapideditor.org/canary/examples/customization/parent.html <br/>
+Or `bun run start` then run locally:  http://127.0.0.1:8080/dist/examples/customization/parent.html <br/>
