@@ -1,7 +1,7 @@
-import { beforeEach, describe, it } from 'bun:test';
+import { beforeEach, describe, it, setSystemTime, spyOn } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
-import { prepareVTFeatures } from '../../../modules/services/VectorTileService.worker.ts';
+import { fetchPMTilesHeader, prepareVTFeatures } from '../../../modules/services/VectorTileService.worker.ts';
 
 
 describe('VectorTileService', () => {
@@ -225,6 +225,66 @@ describe('VectorTileService', () => {
   // ---------------------------------------------------------------------------
   // _processVTResults
   // ---------------------------------------------------------------------------
+  describe('a dataset whose archive can\'t be read', () => {
+    const URL = 'https://example.com/down.pmtiles';
+
+    it('reads its header again later, and says so meanwhile', async () => {
+      const spyError = spyOn(console, 'error').mockImplementation(() => {});
+      const fetch = context.systems.network.fetch;
+      let calls = 0;
+      let answer = () => Promise.reject(new Error('Bad response code: 410'));
+      context.systems.network.fetch = (url, options) => {
+        if (!/header$/.test(options.requestID)) return Promise.resolve([]);
+        calls++;
+        return answer();
+      };
+      try {
+        _service.registerDataset(new Rapid.RapidDataset(context, { id: 'down', serviceID: 'vectortile', idField: 'id', sourceUrl: URL }));
+        const loads = _service.getLoads('down');
+        _service.loadTiles('down');
+        _service.loadTiles('down');   // (the next frame)
+        await Bun.sleep(1);
+        _service.loadTiles('down');
+        assert.strictEqual(calls, 1);
+        assert.strictEqual(loads.problem, 'retrying');
+
+        answer = () => Promise.resolve({ tileType: 1, minZoom: 0, maxZoom: 14 });
+        setSystemTime(new Date(Date.now() + 5001));
+        _service.loadTiles('down');
+        await Bun.sleep(1);
+        assert.strictEqual(calls, 2);
+        assert.isNull(loads.problem);
+
+        // One that isn't of vector tiles never will be
+        _service._sources.clear();
+        answer = () => Promise.resolve({ tileType: 2, minZoom: 0, maxZoom: 14 });
+        _service.loadTiles('down');
+        await Bun.sleep(1);
+        assert.strictEqual(loads.problem, 'failed');
+      } finally {
+        setSystemTime();
+        context.systems.network.fetch = fetch;
+        spyError.mockRestore();
+      }
+    });
+
+    it('asks the server again after a failure (the reader would remember it)', async () => {
+      const fetch = globalThis.fetch;
+      let calls = 0;
+      globalThis.fetch = () => { calls++; return Promise.resolve(new Response('', { status: 410 })); };
+      try {
+        for (let i = 1; i <= 2; i++) {
+          const err = await fetchPMTilesHeader({ url: URL }).then(() => null, err => err);
+          assert.match(err.message, /410/);
+          assert.strictEqual(calls, i);
+        }
+      } finally {
+        globalThis.fetch = fetch;
+      }
+    });
+  });
+
+
   describe('_processVTResults', () => {
     it('adds parsed features to the spatial cache', () => {
       const { TL, z } = getGrid();

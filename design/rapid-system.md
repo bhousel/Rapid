@@ -42,7 +42,8 @@ became a collection that asset files can define, and records where it's heading 
 - A few odds and ends: the task boundary (`setTaskExtentByGpxData`), and whether the user has had
   power-user mode on this session.
 
-Events: `datasetchange` (datasets added, removed, enabled, or the catalog changed), `tablechange`
+Events: `datasetchange` (datasets added, removed, enabled, or the catalog changed), `loadchange`
+(a dataset's data started or stopped failing to load, with its ID), `tablechange`
 (a lookup table saved or deleted, with its ID) and `taskchanged`.
 
 ## Where datasets come from
@@ -129,7 +130,7 @@ datasets. The first one tried was the Census Bureau's TIGERweb.
     unless a tile is empty.
 - **Errors come with a status of 200** and an `error` in the body. The screen says what's wrong (a
   login, an old server without GeoJSON, no layers, no answer). While the map is in use, a server that
-  fails is asked again after 30 s, not on every frame.
+  fails is asked again later, not on every frame (see [When data can't be loaded](#when-data-cant-be-loaded-jan-1-2027)).
 - **Asking about the whole dataset can be slow.** TIGERweb took 36 s to give the first 1,000 of the US
   local roads, and gave no extent in 60 s. By row number (`OBJECTID<=1000`) the sample took 0.3 s. The
   extent gets 3 s, and then it's the one that the layer says it has, which can be far too big (a
@@ -199,6 +200,29 @@ are already mapped, about 120 look new, and the rest run out of view.
 it's replacing; `_loadDatasetSettings()` is what creates them the first time. A dataset that's still
 defined the same way (same datasetID and `assetID`) keeps its instance across rebuilds, so data it has
 already loaded isn't fetched again.
+
+## When data can't be loaded (Jan 1 2027)
+
+On this day Overture's server refused all of its releases, and Rapid showed nothing where the data should be. Now a
+load that fails is tried again, and the Rapid menu says so under the dataset's name. `DatasetLoads` keeps
+track of what failed for one dataset. Whatever loads the data has one for each dataset: the service
+(`getLoads(datasetID)`), or the `RapidDataset` for data that Rapid loads itself. `RapidDataset.loadProblem`
+is what the menu shows.
+
+- **It doesn't load anything itself.** The Rapid layer asks for each dataset's data on every frame, and
+  the loader asks `DatasetLoads.begin()` before each load. When a retry is due, `DatasetLoads` asks for a frame. So
+  a dataset that's turned off isn't tried, and neither is one while the map is zoomed out too far.
+- **The waits** are 5 s, then twice as long each time, up to 2 minutes. Each tile has its own. Tiles that are
+  out of view are forgotten, so the menu says what's wrong with the data in view.
+- **There's no limit to the retries,** since an outage can last all day and a request for a tile is small. A file from a URL is
+  the exception: it's all of the data each time, and the file itself may be what's wrong. After 5 retries
+  the menu says that the data couldn't be loaded.
+- **A request that ran out of time counts as failed,** and one that was cancelled doesn't.
+- **A PMTiles archive needs a new reader** to try again: the library's keeps a header or directory that it
+  couldn't read as a failure for good (`forgetIfFailed` in `VectorTileService.worker.ts`).
+- **Overture falls back to the release before,** if the latest can't be read or has no archive for a theme. On Jan 1
+  both were refused, so only the message helped. It doesn't fall back if the catalog is fine and the
+  archive it names can't be read.
 
 ## URL parameters
 
@@ -339,7 +363,8 @@ Things to decide when this is built:
     shows from z14 (the numbers are in `vector-tiles-log.md`, section 7).
   - **OSM's data loads from z15,** so further out nothing is matched: what's already mapped shows too,
     and can be accepted without seeing what's there.
-  - A load that failed isn't tried again this way (until the next session). Changing a dataset's
+  - A load from a URL that failed is tried again 5 times, and one of a file the user dropped isn't
+    (see [When data can't be loaded](#when-data-cant-be-loaded-jan-1-2027)). Changing a dataset's
     settings loads it again only if it was loaded (or loading).
 - **A user dataset whose datasetID an asset also uses** is hidden while that asset is loaded, but
   its saved definition is kept, since the asset may not be loaded next time.

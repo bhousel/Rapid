@@ -1,12 +1,11 @@
 import { cleanSettings } from '../geo/clean.ts';
 import { conflationSettings, matchRulesFor } from '../core/ConflationSystem.ts';
 import { RapidDataDictionary, RapidDataset } from '../lib/index.ts';
-import { utilFetchResponse } from '../util/fetch_response.ts';
 import { VectorTileService } from './VectorTileService.ts';
 
 import type { Context } from '../Context.ts';
 import type { RapidDataTransform } from '../lib/RapidDataDictionary.ts';
-import type { VTSource } from './VectorTileService.ts';
+import type { VTSource, VTSourceOptions } from './VectorTileService.ts';
 
 
 /**
@@ -15,8 +14,15 @@ import type { VTSource } from './VectorTileService.ts';
  */
 const STAC_CATALOG_URL = 'https://stac.overturemaps.org/catalog.json';
 
-/** STAC themes to fetch PMTiles URLs for */
-const WANTED_THEMES = new Set(['buildings', 'places', 'transportation']);
+/** Each dataset's STAC theme, whose PMTiles archive holds its data */
+const THEMES: Record<DatasetID, string> = {
+  'overture-buildings': 'buildings',
+  'overture-places': 'places',
+  'overture-tomtom-roads': 'transportation'
+};
+
+/** How long to wait for each of the catalog's files, in milliseconds. (Rapid waits for it at startup.) */
+const CATALOG_TIMEOUT_MS = 10_000;
 
 // A segment's subclass: the last of its `subclass_rules` (a piece cut by stretch has its own, and one
 // for a stretch comes after one for the whole segment), or its `subclass`.
@@ -87,8 +93,8 @@ const MAPPINGS: Record<DatasetID, Array<Omit<RapidDataTransform, 'order'>>> = {
 export class OvertureService extends VectorTileService {
   /** Map of theme id to PMTiles URL, e.g. 'buildings' → 'https://…/buildings.pmtiles' */
   protected _pmtilesUrls: Map<string, string>;
-  /** The latest releaseID, e.g. '2026-01-21.0' */
-  protected _releaseID: string;
+  /** Inflight promise for loading the catalog */
+  protected _catalogPromise: Promise<void> | null;
 
 
   /**
@@ -99,53 +105,130 @@ export class OvertureService extends VectorTileService {
     this.id = 'overture';
 
     this._pmtilesUrls = new Map<string, string>();
-    this._releaseID = '';
-
+    this._catalogPromise = null;
   }
 
 
   /**
-   * _loadStacCatalogAsync
-   * Walk the Overture STAC catalog to discover the latest release and resolve
-   * per-theme PMTiles URLs (buildings, places, etc.).
+   * Walks the Overture STAC catalog to find each theme's PMTiles archive, in the latest release.
+   * If a release can't be read, or has no archive for a theme, the one before it is tried: on Jan 1 2027
+   * the catalog listed releases that Overture's own server refused.
    *
    * Catalog structure:
    *   root catalog → release catalogs (latest tagged) → theme catalogs → pmtiles links
    *
-   * @return {Promise} Promise resolved when the catalog has been loaded
+   * This never rejects. A dataset whose archive wasn't found has no `sourceUrl`, and looks for it
+   * again later (see `loadTiles`).
+   * @return Promise resolved when the archives have been found, or there's nowhere left to look
    */
-  protected async _loadStacCatalogAsync() {
-    try {
-      // 1. Fetch root catalog
-      const rootData = await fetch(STAC_CATALOG_URL).then(utilFetchResponse);
+  protected _loadStacCatalogAsync(): Promise<void> {
+    if (this._catalogPromise) return this._catalogPromise;
 
-      // 2. Find the latest release (link with `latest: true`)
-      const childLinks = (rootData.links ?? []).filter((l: any) => l.rel === 'child');
-      const latestLink = childLinks.find((l: any) => l.latest === true);
-      if (!latestLink) throw new Error('No latest release found in STAC root catalog');
+    const network = this.context.systems.network!;
+    const fetchJSON = (url: string): Promise<any> => network.fetch<any>(url, { timeout: CATALOG_TIMEOUT_MS });
+    const isMissing = (theme: string): boolean => !this._pmtilesUrls.has(theme);
+    const themes = Object.values(THEMES);
 
-      const releaseUrl = new URL(latestLink.href, STAC_CATALOG_URL).href;
-      const releaseData = await fetch(releaseUrl).then(utilFetchResponse);
-      this._releaseID = releaseData.id ?? '';
+    const loadRelease = async (releaseUrl: string): Promise<void> => {
+      const releaseData = await fetchJSON(releaseUrl);
+      const themeLinks = (releaseData.links ?? [])
+        .filter((l: any) => l.rel === 'child' && themes.includes(l.title) && isMissing(l.title));
 
-      // 3. Fetch only the themes we need
-      const themeLinks = (releaseData.links ?? []).filter((l: any) => l.rel === 'child' && WANTED_THEMES.has(l.title));
-      const themeFetches = themeLinks.map(async (link: any) => {
+      await Promise.all(themeLinks.map(async (link: any) => {
         const themeUrl = new URL(link.href, releaseUrl).href;
-        const themeData = await fetch(themeUrl).then(utilFetchResponse);
+        const themeData = await fetchJSON(themeUrl);
         const pmtilesLink = (themeData.links ?? []).find((l: any) => l.rel === 'pmtiles');
         if (pmtilesLink) {
-          const themeName = themeData.id ?? link.title;
-          const pmtilesUrl = new URL(pmtilesLink.href, themeUrl).href;
-          this._pmtilesUrls.set(themeName, pmtilesUrl);
+          this._pmtilesUrls.set(link.title, new URL(pmtilesLink.href, themeUrl).href);
         }
-      });
+      }));
+    };
 
-      await Promise.all(themeFetches);
-      // console.log(`[OvertureService] Loaded STAC release "${this._releaseID}" with themes: ${[...this._pmtilesUrls.keys()].join(', ')}`);  // eslint-disable-line no-console
-    } catch (error) {
-      console.error('[OvertureService] Error loading STAC catalog:', error);  // eslint-disable-line no-console
+    const loadCatalog = async (): Promise<void> => {
+      const rootData = await fetchJSON(STAC_CATALOG_URL);
+      const releaseUrls = this._releaseURLs(rootData);
+      if (!releaseUrls.length) throw new Error('No releases found in STAC root catalog');
+
+      for (const releaseUrl of releaseUrls) {
+        try {
+          await loadRelease(releaseUrl);
+        } catch (error) {
+          console.error(`[OvertureService] Error loading release ${releaseUrl}:`, error);  // eslint-disable-line no-console
+        }
+        if (!themes.some(isMissing)) return;
+      }
+    };
+
+    return this._catalogPromise = loadCatalog()
+      .catch(error => {
+        console.error('[OvertureService] Error loading STAC catalog:', error);  // eslint-disable-line no-console
+      })
+      .finally(() => {
+        this._catalogPromise = null;
+      });
+  }
+
+
+  /**
+   * Returns the releases that the root catalog lists, in the order to try them: the one that it says
+   * is the latest, then the others, newest first. (It lists other things too, such as a changelog.)
+   * @param rootData - The root catalog
+   * @return The URLs of their catalogs
+   */
+  protected _releaseURLs(rootData: any): string[] {
+    const date = (link: any): string => /\d{4}-\d{2}-\d{2}\.\d+/.exec(link.href)?.[0] ?? '';
+    return (rootData.links ?? [])
+      .filter((l: any) => l.rel === 'child' && date(l))
+      .sort((a: any, b: any) => (+(b.latest === true) - +(a.latest === true)) || date(b).localeCompare(date(a)))
+      .map((l: any) => new URL(l.href, STAC_CATALOG_URL).href);
+  }
+
+
+  /**
+   * Adds a dataset (see `VectorTileService.registerDataset`).
+   * One whose archive wasn't found at startup looks for it again later.
+   * @param dataset - The dataset (nothing happens if it's another service's)
+   */
+  public override registerDataset(dataset: RapidDataset): void {
+    super.registerDataset(dataset);
+
+    const loads = this.getLoads(dataset.id);
+    if (loads && !loads.problem && !dataset.sourceUrl && THEMES[dataset.id]) {
+      loads.failed('catalog', new Error('No archive'));
     }
+  }
+
+
+  /**
+   * Schedule any data requests needed to cover the current map view.
+   * For a dataset whose archive wasn't found, this looks for it in the catalog again, when it's time.
+   * @param  template - template to load tiles for, or the datasetID of a registered dataset
+   * @param  datasetID - optional datasetID to identify this source by
+   * @param  options - what's known about the source, if anything (used when it's first seen)
+   */
+  public override loadTiles(template: string, datasetID?: DatasetID, options: VTSourceOptions = {}): void {
+    const gfx = this.context.systems.gfx;   // optional
+
+    const dataset = this._datasets.get(template);
+    const theme = dataset && THEMES[dataset.id];
+    if (!dataset || dataset.sourceUrl || !theme) {
+      super.loadTiles(template, datasetID, options);
+      return;
+    }
+
+    const loads = this.getLoads(dataset.id)!;
+    if (!loads.begin('catalog')) return;
+
+    this._loadStacCatalogAsync().then(() => {
+      const url = this._pmtilesUrls.get(theme);
+      if (url) {
+        dataset.sourceUrl = url;
+        loads.succeeded('catalog');
+        gfx?.immediateRedraw('rapid');   // (the next frame asks for the tiles)
+      } else {
+        loads.failed('catalog', new Error('No archive'));
+      }
+    });
   }
 
 

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, it, mock } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, it, mock, setSystemTime } from 'bun:test';
 import { assert } from 'chai';
 import fetchMock from 'fetch-mock';
 import * as Rapid from '../../../modules/headless.js';
@@ -277,7 +277,17 @@ describe('MapWithAIService', () => {
         assert.lengthOf(spyError.mock.calls, 1, 'console.error called once');
 
         context.viewport.transform.v++;       // touch viewport
-        _mapwithai.loadTiles('msBuildings');   // try again
+        _mapwithai.loadTiles('msBuildings');   // too soon
+        assert.lengthOf(fetchMock.callHistory.calls(), 1, 'not called again yet');
+        assert.strictEqual(_mapwithai.getLoads('msBuildings').problem, 'retrying');
+
+        try {
+          setSystemTime(new Date(Date.now() + 5001));
+          _mapwithai.loadTiles('msBuildings');   // try again (the view is the same)
+          _mapwithai.loadTiles('msBuildings');   // (only once)
+        } finally {
+          setSystemTime();
+        }
 
         await Bun.sleep(5);  // after all fetches have settled
         assert.lengthOf(fetchMock.callHistory.calls(), 2, 'fetch called again (retry allowed)');

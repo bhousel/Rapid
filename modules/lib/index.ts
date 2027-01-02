@@ -4,6 +4,7 @@
  * @module lib
  */
 export * from './Category.ts';
+export * from './DatasetLoads.ts';
 export * from './Difference.ts';
 export * from './Edit.ts';
 export * from './Expression.ts';

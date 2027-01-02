@@ -126,6 +126,34 @@ test('shows a Rapid dataset, and adds a feature from it to OSM', async ({ page, 
 });
 
 
+test('says on the Rapid menu that a dataset couldn\'t be loaded, and tries again', async ({ page, consoleErrors }) => {
+  await startRapid(page, TEST_MAP);
+  await waitForOsmData(page);
+
+  let isDown = true;
+  await page.context().route(/e2e-down\.geojson/, route => isDown ?
+    route.fulfill({ status: 410 }) :
+    route.fulfill({ json: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [-85.6323, 41.9495] } }] } })
+  );
+  await page.evaluate(() => {
+    const rapid = rapidContext.systems.rapid;
+    rapid.merge({ assetID: 'e2e_down', scopes: [{ scope: '*', datasets: {
+      e2e_down: { label: 'E2E down', sourceUrl: new URL('/e2e-down.geojson', location.origin).href }
+    } }] });
+    rapid.enableDatasets('e2e_down');
+  });
+
+  await page.locator('button.rapid-features').click();
+  const problem = page.locator('.rapid-row-dataset', { hasText: 'E2E down' }).locator('.rapid-row-problem');
+  await expect(problem).toHaveText(/Rapid will try again soon/);
+
+  isDown = false;   // (the menu stays open)
+  await expect(problem).toBeHidden({ timeout: 30_000 });
+  expect(await page.evaluate(() => rapidContext.systems.rapid.catalog.get('e2e_down').loadState)).toBe('loaded');
+  expect(consoleErrors.filter(text => !/e2e_down|410/.test(text))).toEqual([]);
+});
+
+
 test('sets up a Rapid dataset on the Dataset Settings screen, one step of its data flow at a time', async ({ page, consoleErrors }) => {
   await startRapid(page, TEST_MAP);
   await waitForOsmData(page);

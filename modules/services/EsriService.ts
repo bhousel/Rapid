@@ -4,6 +4,7 @@ import { conflationSettings, matchRulesFor } from '../core/ConflationSystem.ts';
 import { Extent } from '../geo/Extent.ts';
 import { Tiler } from '../geo/Tiler.ts';
 import { GeoJSONData } from '../data/index.ts';
+import { DatasetLoads } from '../lib/DatasetLoads.ts';
 import { detectIDField, ID_FIELD_NAMES, ID_SAMPLE_SIZE } from '../lib/RapidDataset.ts';
 import { Expression, RapidDataDictionary, RapidDataset } from '../lib/index.ts';
 import { geojsonSingleFeatures } from '../util/util.ts';
@@ -29,8 +30,6 @@ const TILEZOOM = 14;
  * starts loading data) is a server's simplified copy, for zoomed-out maps.
  */
 const EDITING_SCALE = 18056;
-/** How long to wait before asking again for the layers of a server that failed, in milliseconds */
-const LAYERS_RETRY_MS = 30_000;
 /**
  * How long to wait for a server to say where a dataset is, and for a sample of its features, in
  * milliseconds. A server can take much too long over a whole country: TIGERweb gave no extent for the
@@ -189,8 +188,8 @@ interface EsriDataset {
   isRegistered: boolean;
   /** Inflight promise for loading layer schema info */
   _layersPromise: Promise<void> | null;
-  /** If loading the layer schema info failed, when to try again (a `Date.now()` time) */
-  _layersRetryAt: number;
+  /** The loads that failed, to try again: the layer schema info (`layers`), and tiles (`${layerID}-${tileID}`) */
+  loads: DatasetLoads;
 }
 
 /**
@@ -511,7 +510,7 @@ export class EsriService extends AbstractSystem {
       excluded: [],
       isRegistered: true,
       _layersPromise: null,
-      _layersRetryAt: 0
+      loads: new DatasetLoads(this.context, dataset.id)
     });
   }
 
@@ -528,6 +527,7 @@ export class EsriService extends AbstractSystem {
     if (!ds?.isRegistered) return;
 
     this._datasets.delete(datasetID);
+    ds.loads.clear();
     network.clearMatching(id => id.startsWith(`esri-${datasetID}-`));
     spatial.clearCache(ds.spatialID);
   }
@@ -659,6 +659,16 @@ export class EsriService extends AbstractSystem {
 
 
   /**
+   * Returns the loads that failed for a dataset, which are tried again later (see `RapidDataset.loadProblem`).
+   * @param datasetID - The dataset
+   * @return Its failed loads, or `undefined` if the service doesn't have the dataset
+   */
+  public getLoads(datasetID: DatasetID): DatasetLoads | undefined {
+    return this._datasets.get(datasetID)?.loads;
+  }
+
+
+  /**
    * Schedule any data requests needed to cover the current map view.
    * If the user has changed how the dataset is cleaned, its data is loaded again.
    * @param datasetID - datasetID to load tiles for
@@ -674,7 +684,7 @@ export class EsriService extends AbstractSystem {
 
     // If we haven't loaded this dataset's schema information, do that first, then retry.
     if (!Array.isArray(ds.layers)) {
-      if (Date.now() < ds._layersRetryAt) return;   // it failed a moment ago (this is called on every frame)
+      if (!ds.loads.begin('layers')) return;   // it failed a moment ago (this is called on every frame)
       this._loadDatasetLayersAsync(ds)
         .then(() => {
           if (Array.isArray(ds.layers)) {
@@ -694,11 +704,13 @@ export class EsriService extends AbstractSystem {
 
     this._syncClean(ds);
 
-    if (ds.lastv === viewport.v) return;  // exit early if the view is unchanged
+    if (ds.lastv === viewport.v && !ds.loads.isDue) return;  // exit early if the view is unchanged
     ds.lastv = viewport.v;
 
     // Determine the tiles needed to cover the view..
     const tiles = this._tiler.getTiles(viewport).tiles;
+    const neededLoads = new Set<string>(ds.layers.flatMap(layer => tiles.map(tile => `${layer.id}-${tile.id}`)));
+    ds.loads.retain(loadID => neededLoads.has(loadID));
 
     // Process each dataset layer..
     for (const layer of ds.layers) {
@@ -817,6 +829,9 @@ export class EsriService extends AbstractSystem {
       }
     }
 
+    const loadID = `${layer.id}-${tile.id}`;
+    if (!ds.loads.begin(loadID)) return;   // it failed a moment ago
+
     const url = this._tileURL(ds, layer, tile, page);
     network.fetch<any>(url, { requestID })
       .then(geojson => {
@@ -826,6 +841,7 @@ export class EsriService extends AbstractSystem {
         }
         if (!this._isCurrent(ds)) return;   // removed while this was loading
 
+        ds.loads.succeeded(loadID);
         this._gotTile(ds, layer, geojson);
 
         if (geojson.features?.length) {
@@ -844,7 +860,9 @@ export class EsriService extends AbstractSystem {
         }
       })
       .catch(e => {
+        ds.loads.failed(loadID, e);
         if (e.name === 'AbortError') return;   // ok
+        network.forget(requestID);   // allow retry on error
         console.error(e);  // eslint-disable-line
       });
   }
@@ -1033,7 +1051,7 @@ export class EsriService extends AbstractSystem {
     ds.excluded = [];
     ds.isRegistered = false;
     ds._layersPromise = null;
-    ds._layersRetryAt = 0;
+    ds.loads = new DatasetLoads(this.context, ds.id);
 
     // Experiment: cleanup the `licenseInfo` field by removing styles. (not used currently)
     // We had considered showing these to the user, but they could instead click "more info"
@@ -1076,6 +1094,7 @@ export class EsriService extends AbstractSystem {
           }
 
           ds.layers = layers;
+          ds.loads.succeeded('layers');
 
           // For each layer, setup:
           for (const layer of layers) {
@@ -1103,7 +1122,7 @@ export class EsriService extends AbstractSystem {
           }
         })
         .catch(err => {
-          ds._layersRetryAt = Date.now() + LAYERS_RETRY_MS;
+          ds.loads.failed('layers', err);
           throw err;
         })
         .finally(() => {
@@ -1123,6 +1142,7 @@ export class EsriService extends AbstractSystem {
     const spatial = this.context.systems.spatial!;
 
     spatial.clearCache(ds.spatialID);
+    ds.loads.clear();
     ds.lastv = null;
     ds.excluded = [];
 

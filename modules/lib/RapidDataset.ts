@@ -1,5 +1,6 @@
 import { cleanConditions, cleanCutByStretch, cleanLeavesOut, cleanPieceID, cleanSettings, geoCleanFeature } from '../geo/clean.ts';
 import { conflationSettings } from '../core/ConflationSystem.ts';
+import { DatasetLoads } from './DatasetLoads.ts';
 import { DOMParser } from '@xmldom/xmldom';
 import { Extent } from '../geo/Extent.ts';
 import { featureKey } from '../data/dataID.ts';
@@ -14,6 +15,7 @@ import { utilFetchResponse } from '../util/fetch_response.ts';
 import type { CleanPiece, CleanSettings } from '../geo/clean.ts';
 import type { ConflationSettings } from '../core/ConflationSystem.ts';
 import type { Context } from '../Context.ts';
+import type { DatasetProblem } from './DatasetLoads.ts';
 import type { Document as XmlDocument } from '@xmldom/xmldom';
 import type { FileRecord } from '../core/DatabaseSystem.ts';
 import type { GeoJSONProps } from '../data/GeoJSONData.ts';
@@ -58,6 +60,9 @@ const SHARED_VALUE_LENGTH_MAX = 64;
 export const ID_FIELD_NAMES = ['objectid', 'oid', 'fid', 'globalid', 'guid', 'id', '_id'];
 /** How many features `detectIDField` looks at */
 export const ID_SAMPLE_SIZE = 1000;
+
+/** How often a file at a url is asked for again, if it can't be loaded */
+const MAX_URL_RETRIES = 5;
 
 /**
  * The start of every datasetID the user adds. Nothing that Rapid ships (datasets, services, cache
@@ -272,6 +277,8 @@ export class RapidDataset {
   protected _idField: string | undefined;
   /** Whether the data that Rapid loads itself is loaded, being loaded, or failed to load (see `loadIfInView`) */
   protected _loadState: 'none' | 'loading' | 'loaded' | 'failed';
+  /** Whether loading that data failed, and when to try again (a service keeps its own, see `loadProblem`) */
+  protected _loads: DatasetLoads;
   /** The extent that the dataset's saved definition has, as far as this session knows (see `_saveLearned`) */
   protected _savedExtent: Extent | undefined;
   /** The feature count that the dataset's saved definition has, as far as this session knows (see `_saveLearned`) */
@@ -322,6 +329,7 @@ export class RapidDataset {
     this.clean = cleanSettings(props.clean);
     this._idField = props.idField || undefined;
     this._loadState = 'none';
+    this._loads = new DatasetLoads(context, this.id);
     this._savedExtent = this.extent && new Extent(this.extent);
     this._savedCount = this.featureCount;
     this._excluded = [];
@@ -560,13 +568,13 @@ export class RapidDataset {
           .then(data => this._gotData(data, extension, generation, options));
 
       } else {   // Looks like a vector tile url template
-        return Promise.reject(new Error('Unsupported type (currently only .geojson, .json, .gpx, .kml)'));
+        promise = Promise.reject(new Error('Unsupported type (currently only .geojson, .json, .gpx, .kml)'));
       }
 
     // Load the custom data from `sourceFileID` - we expect to find it in `DatabaseSystem`.
     } else if (this.sourceFileID) {
       if (!database) {
-        return Promise.reject(new Error('No database'));
+        promise = Promise.reject(new Error('No database'));
       } else {
         promise = database.getFileAsync(this.sourceFileID)
           .then((result: FileRecord | undefined): Promise<void> => {
@@ -590,19 +598,22 @@ export class RapidDataset {
       }
 
     } else {
-      return Promise.reject(new Error('No source url or file'));
+      promise = Promise.reject(new Error('No source url or file'));
     }
 
     return promise.then(
       () => {
         if (generation !== this._loadGeneration) return;
         this._loadState = 'loaded';
+        this._loads.succeeded('data');
         this._saveLearned();
         gfx?.immediateRedraw('rapid');   // (how far out it shows depends on how much there is: `isSmall`)
       },
       (err: Error) => {
         if (generation === this._loadGeneration) {
           this._loadState = (err?.name === 'AbortError') ? 'none' : 'failed';
+          // (A url may work later. But it's the whole file each time, and the file may be what's wrong, so not forever.)
+          this._loads.failed('data', err, this.sourceUrl ? MAX_URL_RETRIES : 0);
         }
         throw err;
       }
@@ -617,13 +628,14 @@ export class RapidDataset {
    * service for the tiles in view. So a dataset somewhere else, or one that the user has checked but
    * isn't looking at, isn't loaded (Bryan, Dec 4 2026: the Rapid menu had datasets in Lansdale, PA and
    * in Albany, OR, and only the ones near the map are worked with). Once loaded, its data stays.
-   * A load that failed isn't tried again this way.
+   * A load from a url that failed is tried again a few times, each after a longer wait.
    * @param view - The view, in WGS84 coordinates
    */
   public loadIfInView(view: Extent): void {
-    if (this.serviceID || this._loadState !== 'none') return;
+    if (this.serviceID || this._loadState === 'loading' || this._loadState === 'loaded') return;
     if (!this.sourceUrl && !this.sourceFileID) return;
     if (this.extent && isFinite(this.extent.min[0]) && !this.extent.intersects(view)) return;
+    if (!this._loads.begin('data')) return;   // it failed
 
     this.setupCustomDatasetAsync()
       .catch((err: Error) => {
@@ -641,6 +653,20 @@ export class RapidDataset {
    */
   public get loadState(): 'none' | 'loading' | 'loaded' | 'failed' {
     return this._loadState;
+  }
+
+
+  /**
+   * What's wrong with loading the data, if anything, for the Rapid menu: a service's, or what Rapid
+   * loads itself.
+   * @return `retrying` if a load failed and is tried again, `failed` if it isn't, or `null`
+   * @readonly
+   */
+  public get loadProblem(): DatasetProblem | null {
+    if (!this.serviceID) return this._loads.problem;
+
+    const service = this.context.services?.[this.serviceID] as { getLoads?: (datasetID: DatasetID) => DatasetLoads | undefined } | undefined;
+    return service?.getLoads?.(this.id)?.problem ?? null;
   }
 
 
@@ -734,6 +760,7 @@ export class RapidDataset {
   public cancelLoad(): void {
     this._loadGeneration++;
     if (this._loadState === 'loading') this._loadState = 'none';
+    this._loads.clear();
   }
 
 

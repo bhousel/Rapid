@@ -1,6 +1,6 @@
 import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { conflationSettings, matchRulesFor } from '../core/ConflationSystem.ts';
-import { Graph, RapidDataset, RapidDataDictionary } from '../lib/index.ts';
+import { DatasetLoads, Graph, RapidDataset, RapidDataDictionary } from '../lib/index.ts';
 import { OsmNode, OsmWay } from '../data/index.ts';
 import { Tiler } from '../geo/Tiler.ts';
 
@@ -38,6 +38,8 @@ interface MapWithAIDataset {
   splitWays: Map<string, Set<ParsedWay>>;
   /** Viewport version from the last data fetch, used to skip redundant loads */
   lastv: number | null;
+  /** The tiles that failed to load, by tile ID, to try again */
+  loads: DatasetLoads;
 }
 
 
@@ -120,6 +122,7 @@ export class MapWithAIService extends AbstractSystem {
       ds.seenFirstNodeID.clear();
       ds.splitWays.clear();
       ds.lastv = null;
+      ds.loads.clear();
     }
 
     return Promise.resolve();
@@ -217,7 +220,8 @@ export class MapWithAIService extends AbstractSystem {
         seen: new Set<EntityID>(),
         seenFirstNodeID: new Set<EntityID>(),
         splitWays: new Map<string, Set<ParsedWay>>(),
-        lastv: null
+        lastv: null,
+        loads: new DatasetLoads(this.context, datasetID)
       };
       this._datasets.set(datasetID, ds);
     }
@@ -241,6 +245,16 @@ export class MapWithAIService extends AbstractSystem {
 
 
   /**
+   * Returns the loads that failed for a dataset, which are tried again later (see `RapidDataset.loadProblem`).
+   * @param datasetID - The dataset
+   * @return Its failed loads, or `undefined` if nothing was asked of the dataset yet
+   */
+  public getLoads(datasetID: DatasetID): DatasetLoads | undefined {
+    return this._datasets.get(datasetID)?.loads;
+  }
+
+
+  /**
    * Schedule any data requests needed to cover the current map view
    * @param datasetID - datasetID to load tiles for
    */
@@ -253,7 +267,7 @@ export class MapWithAIService extends AbstractSystem {
     const viewport = context.viewport;
 
     const ds = this.getDataset(datasetID);  // create caches, if needed
-    if (ds.lastv === viewport.v) return;    // exit early if the view is unchanged
+    if (ds.lastv === viewport.v && !ds.loads.isDue) return;    // exit early if the view is unchanged
     ds.lastv = viewport.v;
 
     // Determine the tiles needed to cover the view..
@@ -263,6 +277,7 @@ export class MapWithAIService extends AbstractSystem {
     const prefix = `mapwithai-${datasetID}-tile`;
     const neededIDs = new Set<RequestID>(tiles.map(tile => `${prefix}-${tile.id}`));
     network.abortMatching(id => id.startsWith(prefix) && !neededIDs.has(id));
+    ds.loads.retain(tileID => neededIDs.has(`${prefix}-${tileID}`));
 
     for (const tile of tiles) {
       this._loadTile(ds, tile);
@@ -296,14 +311,20 @@ export class MapWithAIService extends AbstractSystem {
       }
     }
 
+    if (!ds.loads.begin(tile.id)) return;   // it failed a moment ago
+
     const url = this._tileURL(ds, tile);
     network.fetch<ParserResult>(url, {
       requestID,
       listenerID: 'network:fetchAndParseOsmXml',
       listenerData: { parserOptions: { filter: ['node', 'way'] } },
     })
-      .then(results => this._gotTile(ds, results))
+      .then(results => {
+        ds.loads.succeeded(tile.id);
+        this._gotTile(ds, results);
+      })
       .catch(e => {
+        ds.loads.failed(tile.id, e);
         if (e.name === 'AbortError') return;
         console.error(e);  // eslint-disable-line
         network.forget(requestID);   // allow retry on error

@@ -13,6 +13,7 @@ import { utilSafeURL } from '../util/url.ts';
 
 import type { Context } from '../Context.ts';
 import type { D3EnterSelection, D3Selection } from 'd3-selection';
+import type { DatasetProblem } from '../lib/DatasetLoads.ts';
 import type { RapidDataset } from '../lib/RapidDataset.ts';
 
 
@@ -78,6 +79,7 @@ export class UiRapidDatasetToggle extends EventEmitter {
   public show(): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
+    const rapid = context.systems.rapid!;
     const scene = context.systems.gfx!.scene!;
 
     if (this.Modal?.isShown) return;  // already showing
@@ -94,6 +96,7 @@ export class UiRapidDatasetToggle extends EventEmitter {
     // Setup event handlers
     scene.on('layerchange', this.rerender);
     l10n.on('localechange', this.rerender);
+    rapid.on('loadchange', this.rerender);
   }
 
 
@@ -114,6 +117,7 @@ export class UiRapidDatasetToggle extends EventEmitter {
   protected _done(): void {
     const context = this.context;
     const l10n = context.systems.l10n!;
+    const rapid = context.systems.rapid!;
     const scene = context.systems.gfx!.scene!;
 
     this.emit('done');
@@ -122,6 +126,7 @@ export class UiRapidDatasetToggle extends EventEmitter {
 
     scene.off('layerchange', this.rerender);
     l10n.off('localechange', this.rerender);
+    rapid.off('loadchange', this.rerender);
   }
 
 
@@ -400,6 +405,12 @@ export class UiRapidDatasetToggle extends EventEmitter {
       .call(uiIcon('#rapid-icon-out-link', 'inline'));
 
 
+    // line3:  what went wrong with loading the data, if anything
+    $$texts
+      .append('div')
+      .attr('class', 'rapid-row-problem')
+      .attr('role', 'status');
+
     const $$actions: D3EnterSelection = $$rows
       .append('div')
       .attr('class', 'rapid-row-actions');
@@ -462,6 +473,15 @@ export class UiRapidDatasetToggle extends EventEmitter {
 
     $rows.selectAll('.rapid-dataset-label-beta')
       .attr('title', l10n.t('rapid_poweruser.beta'));   // alt text
+
+    // (Nothing loads for a dataset that's turned off.)
+    const problemOf = (d: RapidDataset): DatasetProblem | null => (d.enabled && isRapidEnabled) ? d.loadProblem : null;
+    $rows.selectAll('.rapid-row-problem')
+      .classed('hide', (d: RapidDataset) => !problemOf(d))
+      .text((d: RapidDataset) => {
+        const problem = problemOf(d);
+        return problem ? l10n.t(`rapid_menu.problem.${problem}`) : '';
+      });
 
     $rows.selectAll('.rapid-license-link-text')
       .text(l10n.t('rapid_menu.license'));

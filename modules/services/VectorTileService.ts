@@ -1,6 +1,7 @@
 import * as Polyclip from 'polyclip-ts';
 import { AbstractSystem } from '../core/AbstractSystem.ts';
 import { cleanCutByStretch, cleanPieceID } from '../geo/clean.ts';
+import { DatasetLoads } from '../lib/DatasetLoads.ts';
 import { Expression } from '../lib/Expression.ts';
 import { Extent } from '../geo/Extent.ts';
 import { GeoJSONData } from '../data/GeoJSONData.ts';
@@ -188,6 +189,8 @@ export class VectorTileService extends AbstractSystem {
   protected _sources: Map<string, VTSource>;
   /** The datasets that `registerDataset` added, whose tiles are at their `sourceUrl` (if they have one) */
   protected _datasets: Map<DatasetID, RapidDataset>;
+  /** What failed to load for each of them, to try again: the archive's header (`source`), and tiles by their ID */
+  protected _loads: Map<DatasetID, DatasetLoads>;
   /**
    * `true`: a dataset of this service can leave features out, by its Clean settings'
    * conditions (`VTSourceOptions.leaveOut`).
@@ -208,6 +211,7 @@ export class VectorTileService extends AbstractSystem {
     // Sources are identified by their URL template..
     this._sources = new Map<string, VTSource>();
     this._datasets = new Map<DatasetID, RapidDataset>();
+    this._loads = new Map<DatasetID, DatasetLoads>();
   }
 
 
@@ -223,6 +227,19 @@ export class VectorTileService extends AbstractSystem {
   public registerDataset(dataset: RapidDataset): void {
     if (dataset.serviceID !== this.id) return;
     this._datasets.set(dataset.id, dataset);
+    if (!this._loads.has(dataset.id)) {
+      this._loads.set(dataset.id, new DatasetLoads(this.context, dataset.id));
+    }
+  }
+
+
+  /**
+   * Returns the loads that failed for a dataset, which are tried again later (see `RapidDataset.loadProblem`).
+   * @param datasetID - The dataset
+   * @return Its failed loads, or `undefined` if the service doesn't have the dataset
+   */
+  public getLoads(datasetID: DatasetID): DatasetLoads | undefined {
+    return this._loads.get(datasetID);
   }
 
 
@@ -280,6 +297,10 @@ export class VectorTileService extends AbstractSystem {
       source.lastv = null;
     }
     this._sources.clear();
+
+    for (const loads of this._loads.values()) {
+      loads.clear();
+    }
 
     return Promise.resolve();
   }
@@ -360,8 +381,10 @@ export class VectorTileService extends AbstractSystem {
    */
   public loadTiles(template: string, datasetID?: DatasetID, options: VTSourceOptions = {}): void {
     const dataset = this._datasets.get(template);
+    const loads = dataset && this._loads.get(dataset.id);
     if (dataset) {
       if (!dataset.sourceUrl) return;   // no data
+      if (!loads!.begin('source')) return;   // it failed a moment ago (this is called on every frame)
       template = dataset.sourceUrl;
       datasetID = dataset.id;
       options = {
@@ -372,8 +395,21 @@ export class VectorTileService extends AbstractSystem {
       };
     }
 
-    this._getSourceAsync(template, datasetID, options)
+    const ready = this._getSourceAsync(template, datasetID, options);
+    ready
+      .catch(err => {
+        if (!loads) throw err;
+        // Forget the source, so that the next try reads the header again.
+        if (this._sources.get(template)?.readyPromise === ready) {
+          this._sources.delete(template);
+          if (err.name !== 'AbortError') console.error(err);   // eslint-disable-line no-console
+          loads.failed('source', err);
+        }
+        return null;
+      })
       .then(source => {
+        if (!source) return;
+
         const context = this.context;
         const network = context.systems.network!;
         const viewport = context.viewport;
@@ -381,11 +417,16 @@ export class VectorTileService extends AbstractSystem {
         const header = source.header;
         if (header) {  // pmtiles
           if (header.tileType !== 1) {
-            throw new Error(`Unsupported tileType ${header.tileType}. Only Type 1 (MVT) is supported`);
+            const err = new Error(`Unsupported tileType ${header.tileType}. Only Type 1 (MVT) is supported`);
+            if (!loads) throw err;
+            if (loads.problem !== 'failed') console.error(err);   // eslint-disable-line no-console
+            loads.failed('source', err, 0);   // (trying again won't help)
+            return;
           }
         }
+        loads?.succeeded('source');
 
-        if (source.lastv === viewport.v) return;  // exit early if the view is unchanged
+        if (source.lastv === viewport.v && !loads?.isDue) return;  // exit early if the view is unchanged
         source.lastv = viewport.v;
 
         // Determine the tiles needed to cover the view..
@@ -397,8 +438,11 @@ export class VectorTileService extends AbstractSystem {
         const wantedIDs = new Set<RequestID>([...source.wantedInflight].map(tileID => `vt-${source.id}-${tileID}`));
         network.abortMatching(id => id.startsWith(`vt-${source.id}-`) && !neededIDs.has(id) && !wantedIDs.has(id));
 
-        // Issue new requests..
-        const fetches = tiles.map(tile => this._loadTileAsync(source, tile));
+        // Issue new requests.. (a tile that failed waits until it's time to try it again)
+        const tileIDs = new Set<TileID>(tiles.map(tile => tile.id));
+        loads?.retain(tileID => tileIDs.has(tileID));
+        const isReady = (tile: Tile): boolean => !loads || source.loaded.has(tile.id) || loads.begin(tile.id);
+        const fetches = tiles.filter(isReady).map(tile => this._loadTileAsync(source, tile));
         return Promise.all(fetches)
           .then(() => {
             this._performMerges(source);
@@ -715,6 +759,7 @@ export class VectorTileService extends AbstractSystem {
     const network = context.systems.network!;
 
     const tileID = tile.id;
+    const loads = this._loads.get(source.datasetID ?? '');   // (only a dataset's source has them)
     if (source.loaded.has(tileID)) return;
 
     const requestID = `vt-${source.id}-${tileID}`;
@@ -757,9 +802,13 @@ export class VectorTileService extends AbstractSystem {
       .then(results => {
         if (this._sources.get(source.template) !== source) return;   // (reset meanwhile)
         source.loaded.set(tileID, tile);
+        loads?.succeeded(tileID);
         this._processVTResults(source, tile, results);
       })
       .catch(err => {
+        if (!source.wantedInflight.has(tileID)) {   // (`_loadWanted` tries its own again)
+          loads?.failed(tileID, err);
+        }
         if (err.name === 'AbortError') return;          // ok
         if (err instanceof Error) console.error(err);   // eslint-disable-line no-console
       });

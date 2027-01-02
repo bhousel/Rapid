@@ -4,6 +4,10 @@ Newest first, by month. Details live in git history and the design docs; these a
 
 ## January 2027
 
+- **A dataset that can't be loaded is tried again, and the Rapid menu says so** (Jan 1) — Overture's server answered 410 for all of its releases when
+  the year changed (reported as OvertureMaps/stac#298). Before, a failed Esri tile or file stayed missing until a reload, and so did all of
+  Overture's data if its catalog failed at startup. Overture also falls back to the release before (`DatasetLoads`, "When data can't be loaded" in
+  `design/rapid-system.md`).
 - **An ArcGIS server isn't asked for tiles where it has nothing** (Jan 1) — TIGERweb was asked for US roads in Serbia and China. `EsriService` skips tiles
   outside of each layer's own box, and once a tile is empty it asks whether there's anything in the 5.6° around it
   ("The user's own ArcGIS server" in `design/rapid-system.md`).

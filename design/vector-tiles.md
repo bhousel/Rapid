@@ -19,7 +19,7 @@ feature, or a line that leaves the tile and comes back). To **assemble** is to p
 | Part | File | What it does |
 |---|---|---|
 | The service | `services/VectorTileService.ts` | A source for each URL template: loads its tiles, keeps their features in `SpatialSystem`, and puts together the features that tile edges cut |
-| Overture | `services/OvertureService.ts` | Finds the latest release's PMTiles archives, and makes a Rapid dataset of each |
+| Overture | `services/OvertureService.ts` | Finds the latest release's PMTiles archives (or the one before it, if that can't be read), and makes a Rapid dataset of each |
 | In the worker | `services/VectorTileService.worker.ts` | Fetches a tile (z/x/y, or from a PMTiles archive), decodes it (`decodeMVT`), and prepares its features (`prepareVTFeatures`) |
 | Decoding MVT | `core/NetworkSystem.worker.ts` (`decodeMVT`, `network:fetchAndParseMVT`) | Decodes a tile into GeoJSON for each layer. Mapillary and Panoramax fetch theirs with `network:fetchAndParseMVT` |
 

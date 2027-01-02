@@ -857,6 +857,11 @@ button.rapid-inspector-close svg {
   margin: -5px 5px 5px 0px;
   color: #aaa;
 }
+.rapid-row-problem {
+  font-size: 12px;
+  margin: -3px 5px 5px 0px;
+  color: #e06d5f;
+}
 .rapid-license-divider {
   width: 1px;
   height: 16px;

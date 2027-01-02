@@ -1360,6 +1360,10 @@ en:
     license: License
     toggle_all: Toggle all {rapidicon} data
     worldwide: Worldwide
+    problem:
+      # Shown under a dataset's name, when its data (or some of it) couldn't be loaded
+      failed: "This data couldn't be loaded."
+      retrying: "Not all of this data could be loaded. Rapid will try again soon."
     fbRoads:
       label: Facebook Roads
       description: AI predicted roads detected from Maxar Premium imagery and available in over 80 countries.

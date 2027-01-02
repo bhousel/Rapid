@@ -159,6 +159,7 @@ const RAPID_COLORS: readonly string[] = [
  *
  * Events available:
  * - `datasetchange` - Fires when datasets are added/removed from the list
+ * - `loadchange`    - Fires when a dataset's data starts or stops failing to load, with its ID (see `DatasetLoads`)
  * - `tablechange`   - Fires when a lookup table is saved or deleted, with its ID
  * - `taskchanged`
  *

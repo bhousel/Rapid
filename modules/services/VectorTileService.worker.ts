@@ -232,6 +232,21 @@ function archive(url: string): PMTiles {
 
 
 /**
+ * Forgets an archive's reader if reading from it fails. The reader keeps a header or a directory that
+ * it couldn't read as a failure for good, so trying again takes a new one.
+ * @param  url - the archive's URL
+ * @param  promise - what's being read
+ * @return the same promise
+ */
+function forgetIfFailed<T>(url: string, promise: Promise<T>): Promise<T> {
+  return promise.catch(err => {
+    if (err?.name !== 'AbortError') archives.delete(url);
+    throw err;
+  });
+}
+
+
+/**
  * Reads a PMTiles archive's header (its zoom range, tile type, and bounds).
  * @listens `vectortile:fetchPMTilesHeader`
  * @param  data - Message data, with the archive's `url`
@@ -239,7 +254,8 @@ function archive(url: string): PMTiles {
  */
 export async function fetchPMTilesHeader(data: unknown): Promise<FetchEnvelope<unknown>> {
   const { url } = data as VTFetchOptions;
-  return { ok: true, status: 200, value: await archive(url).getHeader() };
+  const header = await forgetIfFailed(url, archive(url).getHeader());
+  return { ok: true, status: 200, value: header };
 }
 
 
@@ -255,7 +271,7 @@ export async function fetchPMTilesHeader(data: unknown): Promise<FetchEnvelope<u
 export async function fetchPMTile(data: unknown, signal: AbortSignal): Promise<FetchEnvelope<VTPreparedFeature[]>> {
   const { url, tileXYZ, prepare } = data as VTFetchOptions;
   const [x, y, z] = tileXYZ;
-  const response = await archive(url).getZxy(z, x, y, signal);
+  const response = await forgetIfFailed(url, archive(url).getZxy(z, x, y, signal));
   const buffer = response?.data ?? null;
   return { ok: true, status: 200, value: prepareVTFeatures(decodeMVT(buffer, x, y, z), tileXYZ, prepare) };
 }

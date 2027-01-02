@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, it, mock } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it, mock, setSystemTime, spyOn } from 'bun:test';
 import { assert } from 'chai';
 import fetchMock from 'fetch-mock';
 import * as Rapid from '../../../modules/headless.js';
@@ -503,6 +503,7 @@ describe('EsriService', () => {
         _esri.loadTiles('user-roads');
         assert.isNull(ds._layersPromise);
         assert.lengthOf(fetchMock.callHistory.calls(), 1);
+        assert.strictEqual(_esri.getLoads('user-roads').problem, 'retrying');
       });
 
       describe('where a layer has data', () => {
@@ -633,6 +634,36 @@ describe('EsriService', () => {
           answer({ features: [] });
           await new Promise(resolve => { setTimeout(resolve, 20); });
           assert.isEmpty(statuses(ds));
+        });
+
+        it('tries a tile that failed again later, in the same view, and says so meanwhile', async () => {
+          const spyError = spyOn(console, 'error').mockImplementation(() => {});
+          try {
+            fetchMock.route(isPartitionCall, { features: [{ attributes: { OBJECTID: 1 } }] });
+            fetchMock.route(isTileCall, { error: { code: 500, message: 'Busy' } }, 'tiles');   // (with a status of 200)
+            await setup({ extent: world });
+            const loads = _esri.getLoads('user-roads');
+            _esri.loadTiles('user-roads');
+            const before = count(isTileCall);
+            await until(() => !context.systems.network.numInflight);
+            assert.strictEqual(loads.problem, 'retrying');
+
+            _esri.loadTiles('user-roads');
+            assert.strictEqual(count(isTileCall), before, 'not yet');
+
+            fetchMock.removeRoutes({ names: ['tiles'] });
+            fetchMock.route(isTileCall, { type: 'FeatureCollection', features: [road({ OBJECTID: 1, OID: 'a' })] });
+            setSystemTime(new Date(Date.now() + 5001));
+            _esri.loadTiles('user-roads');
+            setSystemTime();
+            assert.strictEqual(count(isTileCall), 2 * before);
+            await until(() => !context.systems.network.numInflight);
+            assert.isNull(loads.problem);
+            assert.lengthOf(context.systems.spatial.getAllItems('user-roads'), 1);
+          } finally {
+            setSystemTime();
+            spyError.mockRestore();
+          }
         });
 
         it('asks about a box a little larger than the partition, in degrees', async () => {

@@ -1,4 +1,4 @@
-import { describe, it } from 'bun:test';
+import { describe, it, setSystemTime, spyOn } from 'bun:test';
 import { assert } from 'chai';
 import * as Rapid from '../../../modules/headless.js';
 
@@ -567,6 +567,58 @@ describe('RapidDataset', () => {
       assert.isTrue(make({ featureCount: 20000 }).isSmall);
       assert.isFalse(make({ featureCount: 20001 }).isSmall);
       assert.isFalse(make({ featureCount: 5, serviceID: 'esri' }).isSmall, 'only what was in view is loaded');
+    });
+
+    it('tries a url that failed again later, a few times, but not a file', async () => {
+      const spyError = spyOn(console, 'error').mockImplementation(() => {});
+      let now = Date.now();
+      try {
+        const ds = new Rapid.RapidDataset(context, { id: 'down', sourceUrl: 'https://example.com/down.geojson' });
+        let tries = 0;
+        ds._streamAsync = () => { tries++; return Promise.reject(new Error('503')); };
+        ds.loadIfInView(lansdale);
+        await settle(ds);
+        assert.strictEqual(ds.loadState, 'failed');
+        assert.strictEqual(ds.loadProblem, 'retrying');
+        ds.loadIfInView(lansdale);
+        assert.strictEqual(tries, 1, 'not yet');
+
+        for (let i = 0; i < 10; i++) {
+          now += 120001;
+          setSystemTime(new Date(now));
+          ds.loadIfInView(lansdale);
+          await settle(ds);
+        }
+        assert.strictEqual(tries, 6);
+        assert.strictEqual(ds.loadProblem, 'failed');
+
+        ds._streamAsync = () => Promise.resolve();
+        await ds.setupCustomDatasetAsync();   // the user loads it again
+        assert.isNull(ds.loadProblem);
+
+        const file = makeDataset('gone');
+        context.systems.database = { getFileAsync: () => Promise.resolve(undefined) };
+        file.loadIfInView(lansdale);
+        await settle(file);
+        assert.strictEqual(file.loadProblem, 'failed');
+      } finally {
+        setSystemTime();
+        spyError.mockRestore();
+        delete context.systems.database;
+      }
+    });
+
+    it('says what\'s wrong with a service\'s dataset, as the service knows it', () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'svc', serviceID: 'esri' });
+      const services = context.services;
+      try {
+        context.services = {};
+        assert.isNull(ds.loadProblem);
+        context.services = { esri: { getLoads: id => (id === 'svc') ? { problem: 'retrying' } : undefined } };
+        assert.strictEqual(ds.loadProblem, 'retrying');
+      } finally {
+        context.services = services;
+      }
     });
 
     it('leaves a service\'s dataset to the service', () => {

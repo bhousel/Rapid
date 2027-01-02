@@ -1,6 +1,7 @@
-import { describe, it } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it, setSystemTime, spyOn } from 'bun:test';
 import { assert } from 'chai';
 import { readFileSync } from 'node:fs';
+import fetchMock from 'fetch-mock';
 import JSON5 from 'json5';
 import * as Rapid from '../../../modules/headless.js';
 
@@ -141,5 +142,110 @@ describe('OvertureService datasets', () => {
       assert.deepEqual(service.getData(ds.id), []);
     }
     assert.isEmpty(calls);
+  });
+});
+
+
+describe('OvertureService catalog', () => {
+  const ROOT = 'https://stac.overturemaps.org/catalog.json';
+  const release = id => `https://stac.overturemaps.org/${id}/catalog.json`;
+  const archive = (id, theme) => `https://tiles.overturemaps.org/${id}/${theme}.pmtiles`;
+  const NOV = '2026-11-18.0';
+  const DEC = '2026-12-16.0';
+  const OCT = '2026-10-21.0';
+  let _context, _service, _spyError;
+
+  beforeAll(() => { fetchMock.mockGlobal(); });
+  afterAll(() => { fetchMock.hardReset(); });
+
+  beforeEach(() => {
+    fetchMock.removeRoutes().clearHistory();
+    _spyError = spyOn(console, 'error').mockImplementation(() => {});
+    _context = new Rapid.MockContext();
+    _context.systems = { network: new Rapid.NetworkSystem(_context), spatial: new Rapid.SpatialSystem(_context) };
+    _service = new Rapid.OvertureService(_context);
+    _service._getSourceAsync = () => new Promise(() => {});
+  });
+
+  afterEach(() => {
+    for (const loads of _service._loads.values()) loads.clear();
+    _spyError.mockRestore();
+    setSystemTime();
+  });
+
+  function mockRoot() {
+    fetchMock.route(ROOT, { links: [
+      { rel: 'self', href: ROOT },
+      { rel: 'child', href: './changelog/catalog.json', title: 'Changelog' },
+      { rel: 'child', href: release(OCT) },
+      { rel: 'child', href: release(NOV) },
+      { rel: 'child', href: release(DEC), latest: true }
+    ] });
+  }
+
+  function mockRelease(id, themes = ['buildings', 'places', 'transportation']) {
+    fetchMock.route(release(id), { id: id, links: [
+      { rel: 'child', href: './divisions/catalog.json', title: 'divisions' },
+      ...themes.map(theme => ({ rel: 'child', href: `./${theme}/catalog.json`, title: theme }))
+    ] });
+    for (const theme of themes) {
+      fetchMock.route(`https://stac.overturemaps.org/${id}/${theme}/catalog.json`, { id: theme, links: [{ rel: 'pmtiles', href: archive(id, theme) }] });
+    }
+  }
+
+  // Registers the datasets, as `RapidSystem` does
+  function register() {
+    const datasets = _service.getAvailableDatasets();
+    for (const ds of datasets) _service.registerDataset(ds);
+    return datasets;
+  }
+
+  it('finds the archives in the latest release, without asking for the others', async () => {
+    mockRoot();
+    mockRelease(DEC);
+    await _service._loadStacCatalogAsync();
+    assert.deepEqual(register().map(ds => ds.sourceUrl), ['places', 'buildings', 'transportation'].map(theme => archive(DEC, theme)));
+    assert.isNull(_service.getLoads('overture-places').problem);
+    assert.lengthOf(fetchMock.callHistory.calls(), 5);
+  });
+
+  it('falls back to the release before, if the latest one can\'t be read', async () => {
+    mockRoot();
+    fetchMock.route(release(DEC), 410);
+    mockRelease(NOV);
+    await _service._loadStacCatalogAsync();
+    assert.deepEqual(register().map(ds => ds.sourceUrl), ['places', 'buildings', 'transportation'].map(theme => archive(NOV, theme)));
+  });
+
+  it('falls back only for the themes that the latest release doesn\'t have', async () => {
+    mockRoot();
+    mockRelease(DEC, ['buildings', 'transportation']);
+    mockRelease(NOV);
+    await _service._loadStacCatalogAsync();
+    assert.deepEqual(register().map(ds => ds.sourceUrl), [archive(NOV, 'places'), archive(DEC, 'buildings'), archive(DEC, 'transportation')]);
+  });
+
+  it('looks for the archives again later, once for all of its datasets, if none were found', async () => {
+    fetchMock.route(ROOT, 404, 'down');
+    await _service._loadStacCatalogAsync();   // (it doesn't reject: Rapid starts without them)
+    const datasets = register();
+    for (const ds of datasets) {
+      assert.strictEqual(_service.getLoads(ds.id).problem, 'retrying');
+      _service.loadTiles(ds.id);
+    }
+    assert.lengthOf(fetchMock.callHistory.calls(), 1, 'not yet');
+
+    fetchMock.removeRoutes({ names: ['down'] }).clearHistory();
+    mockRoot();
+    mockRelease(DEC);
+    setSystemTime(new Date(Date.now() + 5001));
+    for (const ds of datasets) _service.loadTiles(ds.id);
+    await _service._catalogPromise;
+    await Bun.sleep(0);
+    assert.lengthOf(fetchMock.callHistory.calls(ROOT), 1);
+    for (const ds of datasets) {
+      assert.match(ds.sourceUrl, /2026-12-16/);
+      assert.isNull(_service.getLoads(ds.id).problem);
+    }
   });
 });
