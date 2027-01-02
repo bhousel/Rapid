@@ -33,9 +33,10 @@ them out.  Taking one out of the URL yourself leaves things as they are.  (`loca
 what Rapid picks automatically, so taking one of those out goes back to that.)
 
 ### Initial only (these params take effect at init time)
-* __`assets`__ - Custom asset overrides as `assetID|url` pairs separated by commas. These
-  can be used to override the default assets loaded by Rapid (e.g. schema presets, imagery index).<br/>
-  _Example:_ `assets=my_presets|https://example.com/presets.json,my_imagery|https://example.com/imagery.json`<br/>
+* __`assets`__ - Where to load Rapid's own files from, as `assetID|url` pairs separated by commas.
+  Each file takes the place of Rapid's file with that assetID.  (To add presets, styles, imagery or datasets, or
+  change some of them, use [`config=`](#customization) instead.)<br/>
+  _Example:_ `assets=editor_layer_index|https://example.com/imagery.json`<br/>
 * __`comment`__ - Prefills the changeset comment. Pass a URL-encoded string.<br/>
   _Example:_ `comment=CAR%20crisis%2C%20refugee%20areas%20in%20Cameroon`
 * __`hashtags`__ - Prefills the changeset hashtags.  Pass a URL-encoded list of event
@@ -189,13 +190,16 @@ but you can override it here.
   _Example:_ `locale=ja`, `locale=pt-BR`, `locale=nl,fr,de`
 
 #### Customization
-These parameters allow you to override Rapid's default behavior.
-If any asset files were specified in the `assets=` parameter, you can refer to them here.
-Files will be applied in the order that they are listed.
-* __`config`__ - A comma-separated list of config files to load: URLs, or assetIDs from `assets=`.
-  They're applied on top of Rapid's own files, and can change the presets, styles, imagery, datasets, variables and formulas.
-  Files that can't be loaded are skipped.<br/>
-  _Example:_ `config=https://example.com/my_city.json`
+* __`config`__ - A comma-separated list of [config files](#config-files) to load, by their URLs.
+  One file can add, replace or remove presets, styles, imagery, datasets, variables and formulas.<br/>
+  _Example:_ `config=https://example.com/my_city.json`<br/>
+  _Example:_ `config=https://example.com/my_city.json,https://example.com/my_project.json`
+  * The files are applied in the order that they're listed, on top of Rapid's own files and an embedding app's data.
+  * A file's server has to allow requests from other sites (CORS).  GitHub's raw files work.
+  * Rapid waits for the files when it starts, up to 10 seconds.  It skips a file that can't be loaded or isn't
+    a config file, and says so on the screen.  The browser's console says why.
+  * A URL can't have a `,`, `;` or `|` in it.
+  * An embedding app can turn this parameter off, with `config.allowLink = false`.
 
 #### Advanced
 * __`download_osc=true`__ - Set to `true` to enable the "download" button.
@@ -219,12 +223,12 @@ The startup process is split into three phases:
 
 1. **`prepareAsync()`** — Constructs all systems, modes, behaviors, and services.
    After this resolves, all components exist on `context.systems`, `context.modes`, etc.
-   and can be configured (e.g. register assets, set properties on systems).
+   and can be configured (e.g. register assets, set properties on systems).  This is the best time to
+   add your own presets, styles, imagery and datasets, with `merge()` on the `config` system.
 
-2. **`initAsync()`** — Initializes all systems and services (loads default assets, sets up
+2. **`initAsync()`** — Initializes all systems and services (loads the config files, sets up
    event listeners, establishes dependency graphs).  Implicitly calls `prepareAsync()` first.
-   After this resolves, you can call `merge()` on the `config` system to customize Rapid: the schema, styles,
-   imagery, datasets, variables and formulas.
+   After this resolves, the presets, styles, imagery and datasets are there, so you can look at them and change them.
 
 3. **`startAsync()`** — Starts all auto-start systems and services (begins network fetches,
    rendering, event dispatching).  Implicitly calls `initAsync()` first.
@@ -255,48 +259,113 @@ context.prepareAsync()
     // All systems are constructed — configure them before init
     const assets = context.systems.assets;
     const config = context.systems.config;
-    assets.registerAsset('my_schema', { preferred: 'https://example.com/schema.json' });
-    config.defaultAssetIDs.add('my_schema');   // load it with Rapid's own files, after them
-    config.allowLink = false;                  // ignore `config=` in the url
+    assets.registerAsset('my_city', { preferred: 'https://example.com/my_city.json' });
+    config.defaultAssetIDs.add('my_city');   // load this config file with Rapid's own, after them
+    config.merge(myCustomData);              // or add data that you already have
+    config.allowLink = false;                // ignore `config=` in the url
   })
   .then(() => context.initAsync())
   .then(() => {
-    // All systems are initialized — merge custom data before start
-    const config = context.systems.config;
-    config.merge(myCustomData);
+    // All systems are initialized, and the config files are loaded — look at what's there, before start
+    const schema = context.systems.schema;
+    console.log(schema.matchTags({ amenity: 'cafe' }, 'point').id);
   })
   .then(() => context.startAsync())
   .then(() => console.log('Rapid is running with customizations'));
 ```
 
 
-### Scoped Architecture
+### Config Files
 
-The `ImagerySystem`, `SchemaSystem`, and `StyleSystem` all organize their data into
-**scopes**.  A scope is a named container (like `'osm'` or `'*'`) that holds a set
-of related configuration properties.  Scopes allow different data to coexist cleanly.
-For example, default OpenStreetMap rules and configuration lives in the `'osm'` scope,
-but these rules can be overridden or replaced when working with other data providers.
+Rapid's presets, styles, imagery and datasets come from **config files**, which all have the same format.
+The `ConfigSystem` loads and merges them.  One file can have everything that a city or a project needs, and
+there are three ways to use yours:
+* A link, with the `config=` URL parameter: `config=https://example.com/my_city.json`
+* An app that embeds Rapid can merge data in the same format: `config.merge(myCity)`
+* Or it can load a file along with Rapid's own (see `defaultAssetIDs` in the example above)
 
-When you call `merge()`, you provide data grouped under scope identifiers.  The system
-creates scopes on demand, so you can introduce your own (e.g. `'my_custom_scope'`).
-Public-facing getters aggregate all scopes together into a single view.
+This file adds a dataset and turns it on, adds the city's aerial photos, changes how motorways look, and
+removes the more detailed presets for trees:
 
-The `ConfigSystem` loads and merges the files for the `SchemaSystem`, the `StyleSystem`, the
-`ImagerySystem`, the `RapidSystem` (for datasets) and the formulas, so one file can carry imagery, styles,
-and datasets together.  Datasets and lookup tables have to be in the `'*'` scope.
-
-Each asset data file has this general shape:
 ```javascript
 {
-  assetID: 'my_asset',       // Required: unique identifier for this asset
-  assetVersion: '1.0.0',     // Optional: version string
-  scopes: [
-    { scope: '*',   /* common configuration */ },
-    { scope: 'osm', /* scope-specific configuration */ }
-  ]
+  assetID: 'my_city',            // Required: unique identifier for this file
+  assetVersion: '2027-01-01',    // Optional: version string
+  scopes: [{
+    scope: '*',                  // for any kind of map data
+    datasets: {
+      "my_sidewalks": {
+        label: 'City Sidewalks',
+        sourceUrl: 'https://example.com/data/sidewalks.geojson',
+        idField: 'OBJECTID',
+        enabled: true,
+        dictionary: {
+          transforms: [{ order: 0, formula: '{"highway": "footway", "footway": "sidewalk"}' }]
+        }
+      }
+    }
+  }, {
+    scope: 'osm',                // for OpenStreetMap data
+    imagery: {
+      "my_aerial": {
+        id: 'my_aerial',
+        name: 'City Aerial Photos',
+        type: 'tms',
+        template: 'https://example.com/tiles/{z}/{x}/{y}.png'
+      }
+    },
+    styles: {
+      "motorway": { casing: { color: 0x70372f }, stroke: { color: 0x0066ff } }
+    },
+    presets: {
+      "natural/tree/*": null
+    }
+  }]
 }
 ```
+
+A file can be JSON, or [JSON5](https://json5.org/) (with comments, as in these examples).
+
+#### Scopes
+
+A **scope** says which kind of map data its sections are about: `'osm'` for OpenStreetMap data, or `'*'`
+for any kind.  It's `'osm'` if you leave it out.  Scopes are kept apart: to replace or remove an item,
+use the same scope that it's in.
+
+#### Sections
+
+A scope can have any of these **sections**.  Each is an object of items by their ID.
+
+| Section | What it has | Scope |
+|---------|-------------|-------|
+| `datasets` | [Datasets](#rapid-datasets) that the user can add data from | only `'*'` |
+| `tables` | [Lookup tables](#dataset-data-format) for the datasets' dictionaries | only `'*'` |
+| `variables` | [Named values](#variables-and-var-references) for styles and formulas | any |
+| `formulas` | Named [formulas](#schema-data-format) about a feature's tags | any |
+| `imagery` | [Background imagery](#background-imagery) and overlays | any |
+| `styles`, `selectors` | [How things look](#map-styling), and which features get which styles | any |
+| `fields`, `presets`, `categories`, `defaults`, `deprecated`, `discarded` | The [tagging schema](#tagging-schema-aka-presets) | any |
+
+#### ConfigSystem
+
+`context.systems.config` has:
+* `merge(input)` — Adds data to the config.  Merging the same `assetID` again replaces what it had before, for
+  example when your app switches to another project.  It throws if the data isn't in the format above, and then
+  nothing changes.
+* `remove(assetID)` — Takes that data out again.  What it replaced or removed is back.
+* `loadedAsync()` — Returns a promise that resolves when the files that are wanted now have been loaded and merged
+* `items(scopeID, section)` — Returns what's in a section now, as a `Map` of each item's ID to
+  `{ id, props, assetID, assetVersion }`.  Don't change the `props`.
+* `defaultAssetIDs` — The `Set` of files that Rapid always loads.  Change it before `initAsync()`.
+* `allowLink` — Set it to `false` before `initAsync()` to ignore the `config=` URL parameter
+* `linkErrors` — The files in `config=` that can't be used, as a `Map` of each URL to its error
+* The event `configchange` — Something changed.  Receives a `Set` of the sections that did.
+* The event `linkerrorschange` — There are new `linkErrors`, or none anymore
+
+You can call `merge()` and `remove()` at any time after `prepareAsync()`, also while Rapid is running.  The map and
+the UI follow.  Replacing a dataset makes Rapid load its data again.
+
+See [`design/config-system.md`](design/config-system.md) for how it works, and why.
 
 
 ### Merge Semantics
@@ -308,15 +377,11 @@ Everything in a config file follows the same merge rules:
 * **Wildcard delete** — `*` and `?` wildcards are allowed in the ID when deleting.
   For example, `"crossing*": null` deletes all IDs that start with `crossing`.
 * **Ordering** — Items are processed in the order they appear in the input.
-* **Assets** — Each `ConfigSystem.merge()` call must include an `assetID`.  Merging the same `assetID`
-  again replaces what it had before, and `ConfigSystem.remove(assetID)` takes it out.
 
 The `ConfigSystem` applies its inputs in this order, whenever they arrive, and later ones count over earlier ones:
 1. Rapid's own: the datasets provided by services, then its files, then the presets made from the name-suggestion-index
 2. What your code merges with `ConfigSystem.merge()`
 3. The files in the `config=` URL parameter
-
-See [`design/config-system.md`](design/config-system.md) for the details.
 
 
 ### Variables and `var()` References
@@ -422,8 +487,7 @@ Optional:
 
 Rapid's tagging schema is managed by the `SchemaSystem`.
 
-At init time, the `ConfigSystem` loads the default schema assets (`id_tagging_schema`, `rapid_config`,
-and `rapid_schema`).  You can customize them with files in the `config=` URL parameter, or by
+At init time, Rapid loads its own schema (`id_tagging_schema`, `rapid_config`, and `rapid_schema`).  You can customize them with files in the `config=` URL parameter, or by
 calling `ConfigSystem.merge(…)`.
 
 #### Schema data format
@@ -514,7 +578,7 @@ calling `ConfigSystem.merge(…)`.
 
 Rapid's map styling is managed by the `StyleSystem`.
 
-At init time, the `ConfigSystem` loads the default style asset (`rapid_style`).  You can customize the
+At init time, Rapid loads its own styles (`rapid_style`).  You can customize the
 styles with files in the `config=` URL parameter, or by calling `ConfigSystem.merge(…)`.
 
 #### Style data format
@@ -725,14 +789,14 @@ is in `data/schema/dataset.schema.json`.
 
 ### JSON Schemas
 
-Rapid's imagery, schema, styling, and dataset data files may be validated against
+Config files may be validated against
 [JSON Schema](http://json-schema.org/draft-07/schema#) definitions located
 in the `data/schema/` directory.  The schemas are organized into a "main"
-datafile schema and component schemas for each domain type:
+config file schema and component schemas for each kind of item:
 
 | Schema file | Description |
 |-------------|-------------|
-| `main.schema.json` | Main data file: `assetID`, `assetVersion`, `scopes[]` |
+| `main.schema.json` | A config file: `assetID`, `assetVersion`, `scopes[]` |
 | `dataset.schema.json` | Rapid dataset definitions, with their data dictionary and conflation settings |
 | `imagery.schema.json` | Imagery source definitions |
 | `style.schema.json` | Style declarations (`fill`, `casing`, `stroke`, `marker`, `icon`, `label`, etc.) |
@@ -750,7 +814,7 @@ The schemas use `$ref` to reference each other — for example, `main.schema.jso
 `imagery.schema.json` for each imagery entry, and `selector.schema.json` references
 `formula.schema.json` for its formula.
 
-To validate all data files against the schemas:
+To validate all of Rapid's own files against the schemas:
 ```bash
 bun run check:json
 ```

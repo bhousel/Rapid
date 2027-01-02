@@ -1,3 +1,4 @@
+import JSON5 from 'json5';
 import { AbstractSystem } from './AbstractSystem.ts';
 import { FetchTimeoutError } from '../util/fetch_response.ts';
 import { utilCDNPath, utilDependencyVersion } from '../util/dependencies.ts';
@@ -111,6 +112,14 @@ interface ParsedInput {
   }[];
 }
 
+/** What came of loading some files */
+interface LoadedFiles {
+  /** The ones that can be used, in order */
+  files: ParsedInput[];
+  /** Why each of the others can't, by its assetID or URL */
+  errors: Map<AssetID, unknown>;
+}
+
 /** The items by section, for each scope */
 type MergedConfig = Map<ScopeID, Map<ConfigSection, Map<string, ConfigItem>>>;
 
@@ -141,9 +150,11 @@ const LINK_LOAD_OPTIONS: AssetLoadOptions = { timeout: 10_000, retryWaits: [] };
  * - `allowLink`       - `false` to ignore the `config=` url parameter (set it before init)
  * - `scopeIDs`        - The scopes that have any items
  * - `generation`      - A number that changes each time that any items do
+ * - `linkErrors`      - The files in the `config=` url parameter that can't be used
  *
  * Events available:
- * - `configchange` - Fires when any items changed, receives a `Set<ConfigSection>` of the sections they're in
+ * - `configchange`     - Fires when any items changed, receives a `Set<ConfigSection>` of the sections they're in
+ * - `linkerrorschange` - Fires when there are new `linkErrors`, or none anymore
  */
 export class ConfigSystem extends AbstractSystem {
 
@@ -161,9 +172,11 @@ export class ConfigSystem extends AbstractSystem {
   protected _inputs: Record<ConfigPart, Map<AssetID, ParsedInput>>;
   /** The link's files */
   protected _linkFiles: ParsedInput[];
+  /** The link's files that can't be used, see `linkErrors` */
+  protected _linkErrors: Map<AssetID, unknown>;
 
   /** The files already parsed, by their content, so that a file keeps its items when others change */
-  protected _parsedFiles: WeakMap<object, ParsedInput>;
+  protected _parsedFiles: Map<unknown, ParsedInput>;
   /** All the inputs merged */
   protected _merged: MergedConfig;
 
@@ -198,7 +211,8 @@ export class ConfigSystem extends AbstractSystem {
       app: new Map<AssetID, ParsedInput>()
     };
     this._linkFiles = [];
-    this._parsedFiles = new WeakMap<object, ParsedInput>();
+    this._linkErrors = new Map<AssetID, unknown>();
+    this._parsedFiles = new Map<unknown, ParsedInput>();
     this._merged = new Map();
     this._loading = null;
     this._hasLoaded = false;
@@ -274,6 +288,17 @@ export class ConfigSystem extends AbstractSystem {
 
 
   /**
+   * The files in the `config=` url parameter that couldn't be loaded, or aren't config files.
+   * Each load makes a new Map.
+   * @return  The errors, by the file's assetID or URL as it's written in the link
+   * @readonly
+   */
+  public get linkErrors(): ReadonlyMap<AssetID, unknown> {
+    return this._linkErrors;
+  }
+
+
+  /**
    * Returns the items of a section, with all the inputs merged.
    * It's the same Map until something in the section changes.
    * @param scopeID - The scope to look in
@@ -336,13 +361,19 @@ export class ConfigSystem extends AbstractSystem {
       this._loadFilesAsync([...this.defaultAssetIDs]),
       this._loadFilesAsync(this._linkAssetIDs, LINK_LOAD_OPTIONS)
     ])
-    .then(([builtinFiles, linkFiles]) => {
+    .then(([builtin, link]) => {
       if (this._loading !== loading) return;
 
-      this._builtinFiles = builtinFiles;
-      this._linkFiles = linkFiles;
+      const hadErrors = this._linkErrors.size > 0;
+      this._builtinFiles = builtin.files;
+      this._linkFiles = link.files;
+      this._linkErrors = link.errors;
       this._hasLoaded = true;
       this._mergeAll();
+
+      if (hadErrors || link.errors.size) {
+        this.emit('linkerrorschange');
+      }
     });
 
     this._loading = loading;
@@ -353,33 +384,34 @@ export class ConfigSystem extends AbstractSystem {
    * Loads and checks some files. One that can't be used is skipped, with a warning.
    * @param assetIDs - The files' assetIDs, or URLs
    * @param options - How to load them
-   * @return  Promise resolved with the files that can be used, in the same order
+   * @return  Promise resolved with the files that can be used, in the same order, and the errors of the others
    */
-  protected _loadFilesAsync(assetIDs: AssetID[], options?: AssetLoadOptions): Promise<ParsedInput[]> {
+  protected _loadFilesAsync(assetIDs: AssetID[], options?: AssetLoadOptions): Promise<LoadedFiles> {
     const context = this.context;
     const assets = context.systems.assets;
-    if (!assets) return Promise.resolve([]);
+    const loaded: LoadedFiles = { files: [], errors: new Map<AssetID, unknown>() };
+    if (!assets) return Promise.resolve(loaded);
 
     return Promise.allSettled(
       assetIDs.map(assetID => assets.loadAssetAsync(assetID, options))
     )
     .then(results => {
-      const files: ParsedInput[] = [];
       results.forEach((result, i) => {
         try {
           if (result.status === 'rejected') throw result.reason;
 
-          const data = result.value as ConfigInput;
-          const file = this._parsedFiles.get(data) ?? parseInput(this._prepareFile(data));
+          const data = result.value;
+          const file = this._parsedFiles.get(data) ?? parseInput(this._prepareFile(readFile(data)));
           this._parsedFiles.set(data, file);
-          files.push(file);
+          loaded.files.push(file);
 
         } catch (err) {
           if ((err as Error)?.name === 'AbortError' && !(err instanceof FetchTimeoutError)) return;  // a cancelled request isn't worth logging
+          loaded.errors.set(assetIDs[i], err);
           console.warn(`ConfigSystem: skipping '${assetIDs[i]}':`, err);  // eslint-disable-line no-console
         }
       });
-      return files;
+      return loaded;
     });
   }
 
@@ -570,6 +602,19 @@ interface IDTaggingSchema {
  */
 export function deprecatedKey(rule: DeprecationRule): string {
   return Object.keys(rule.old).sort().map(k => `${k}=${rule.old[k]}`).join('|');
+}
+
+
+/**
+ * Reads a config file that its server didn't say is JSON. Raw files on GitHub are `text/plain`,
+ * and other servers may not know what a `.json5` is.
+ * @param data - The file as it was loaded: parsed already, or a string or ArrayBuffer
+ * @return  The file's content
+ * @throws  Will throw if it isn't JSON or JSON5
+ */
+function readFile(data: unknown): ConfigInput {
+  const text = (data instanceof ArrayBuffer) ? new TextDecoder().decode(data) : data;
+  return (typeof text === 'string') ? JSON5.parse(text) : text as ConfigInput;
 }
 
 

@@ -198,3 +198,28 @@ test('a config file can turn its dataset on, until the user turns it off', async
   expect(state.enabled).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });
+
+
+test('says on screen that a config file in the link can\'t be used', async ({ page, consoleErrors }) => {
+  const MISSING = 'http://127.0.0.1:8080/test/e2e/data/e2e_missing.json';
+  const INVALID = 'http://127.0.0.1:8080/test/e2e/data/paths.geojson';   // not a config file
+  const message = page.locator('.api-status-message', { hasText: /Part of this link/ });
+
+  // At startup. The good file is still used, and the message is there after the welcome screen.
+  await startRapid(page, `${TEST_MAP}&${CONFIG},${MISSING},${INVALID}`);
+  await waitForStreet(page, 'E2E Street');
+  await expect(message).toBeVisible();
+  await expect(message).toContainText(`${MISSING}, ${INVALID}`);
+  await expect(message).not.toContainText('config.json');
+
+  // It's gone when the link's files are all good
+  await setLink(page, CONFIG);
+  await expect(message).toBeHidden();
+
+  // Change the link while Rapid runs, then dismiss the message
+  await setLink(page, `config=${MISSING}`);
+  await expect(message).toContainText(MISSING);
+  await message.getByText('Dismiss').click();
+  await expect(message).toBeHidden();
+  expect(consoleErrors.filter(text => !/404/.test(text))).toEqual([]);
+});

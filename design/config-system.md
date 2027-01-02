@@ -1,7 +1,7 @@
 # Config System Design
 
-> **Status:** Steps 1 to 4 of 5 are built (Jan 2027): `ConfigSystem` itself, and everything in a config file goes through it.
-> The url and `API.md` are next. What's left is under [What to build](#what-to-build), and what was settled is under [Decisions](#decisions).
+> **Status:** Built (Jan 2027). How it was built, and ideas for later, are under [What to build](#what-to-build), and what was settled is
+> under [Decisions](#decisions). For how to write a config file, see [`API.md`](../API.md#config-files).
 
 Rapid's presets, styles, imagery and datasets come from JSON files that all have the same shape. Four
 systems each loaded their own list of those files, with their own copy of the code. One
@@ -185,10 +185,12 @@ config.merge(input, 'builtin');          // adds to Rapid's part, above its file
 config.merge(input, 'service');          // adds to Rapid's part, below its files: the services' datasets
 config.remove(assetID);                  // takes an app's input out again (or `remove(assetID, 'builtin')`)
 config.loadedAsync();                    // waits for the files that are wanted now
+config.linkErrors;                       // Map of the files in `config=` that can't be used, and why
 config.scopeIDs;                         // the scopes that have any items
 config.generation;                       // a number that changes with every `configchange`
 config.items(scopeID, 'presets');        // Map of key to { id, props, assetID, assetVersion }
 config.on('configchange', sections => { … });   // the Set of sections that changed
+config.on('linkerrorschange', () => { … });     // there are new `linkErrors`, or none anymore
 ```
 
 The owners' `merge()`, `requestedAssetIDs`, `loadedAssetIDs` and load functions go. Everyone else keeps listening to
@@ -216,6 +218,8 @@ and then swap them all in with one task and one event. A newer change cancels th
 - **The newest load wins.** Files that arrive for an older one are ignored.
 - **Nothing is emptied while files load.** The old config stays in use until they're all there, and then
   there's one `configchange`. So an owner needs no `isLoading` or `gfx.pause()`, and no forced check of `areaGeneration`.
+- **A file is JSON or JSON5, whatever its server says.** GitHub's raw files are `text/plain`, and `AssetSystem` gives those as a string,
+  so `ConfigSystem` parses them.
 - **One bad file doesn't stop the others.** It's logged and skipped. The same data passed to `merge()` throws, and changes nothing.
   `ConfigSystem` can't tell if an item is any good, so the owners also skip one that they can't make anything from, with a warning.
 - **Nothing is merged before the first load is done.** An app can call `merge()` before that, and its data goes in with the files, so no
@@ -232,8 +236,9 @@ waits for `config.loadedAsync()` in its own `initAsync()`.
   measured on a Surface yet. If it shows there, `loadedAsync()` can take sections: we know which ones
   Rapid's own files have, and only a file from the link can have any.
 - **A link's files now load before Rapid starts.** Assets get three tries of 30 s, which is too long to wait for someone else's server.
-  So a file from a link gets one try of 10 s (`loadAssetAsync()` takes options for that). Then Rapid starts without it. It only logs that
-  now, and has to say so on screen (step 5).
+  So a file from a link gets one try of 10 s (`loadAssetAsync()` takes options for that). Then Rapid starts without it, and
+  the status bar says so (`UiApiStatus`, from `linkErrors`). It stays there until it's dismissed, or the link changes, since the
+  welcome screen could hide a message that goes away by itself.
 - **Other parameters can need the new files:** `background` may name imagery that only the link's file has. `ImagerySystem` doesn't wait for it,
   since that could hold up a change to another imagery for 10 s. It applies what's there, and applies the url again when the imagery
   changes. `RapidSystem` does the same with `dataset_ids`.
@@ -275,7 +280,10 @@ Each step can land by itself.
    - **A file can turn its dataset on** with `"enabled": true`, since the main use is to start Rapid with a dataset ready to use. How that and the user's
      choices fit together is in [`rapid-system.md`](rapid-system.md#datasets-that-a-config-file-enables-jan-2-2027).
    - `datasets=` is gone.
-5. **The url:** take out the old parameters, say on screen when a link's file can't be loaded, and rewrite `API.md`. `dataset_ids=` stays as it is for now.
+5. **The url:** take out the old parameters, say on screen when a link's file can't be loaded, and rewrite `API.md`. **Done.**
+   `dataset_ids=` stays as it is for now.
+   - The old parameters went with steps 2 to 4.
+   - The message names the files that failed, and the console says why. To try again, reload the page.
 
 **Cost:**
 - 47 test files make one of the four systems and need a `config` in their mock context, and 37 call an owner's `merge()`.

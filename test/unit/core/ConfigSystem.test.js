@@ -435,6 +435,23 @@ describe('ConfigSystem', () => {
         ['bad', 'down', 'unknown'].map(assetID => `ConfigSystem: skipping '${assetID}':`));
     });
 
+    it('reads a file that its server didn\'t say is JSON, and keeps its items', async () => {
+      const text = `{ assetID: 'text', scopes: [{ styles: { red: { v: 'text' } } }] }   // JSON5`;
+      const binary = JSON.stringify(input('binary', 'styles', { blue: { v: 'binary' } }));
+      _assets.files.set('text', text);
+      _assets.files.set('binary', new TextEncoder().encode(binary).buffer);
+      _assets.files.set('page', 'Not found');
+      _urlhash.initialHashParams.set('config', 'text,binary,page');
+      await _config.loadedAsync();
+      assert.deepEqual(get('styles'), { red: { v: 'text' }, blue: { v: 'binary' } });
+      assert.deepEqual([..._config.linkErrors.keys()], ['page']);
+
+      const item = _config.items('osm', 'styles').get('red');
+      _urlhash.change({ config: 'text' });
+      await _config.loadedAsync();
+      assert.strictEqual(_config.items('osm', 'styles').get('red'), item);
+    });
+
     it('warns about a request that timed out, and not about one that was cancelled', async () => {
       _assets.files.set('slow', new Rapid.FetchTimeoutError());
       _assets.files.set('cancelled', new DOMException('The operation was aborted.', 'AbortError'));
@@ -488,6 +505,59 @@ describe('ConfigSystem', () => {
       _assets.release('b');
       await new Promise(resolve => { setTimeout(resolve, 0); });
       assert.deepEqual(get('styles'), { red: { v: 'a' }, blue: { v: 'rapid' } });
+    });
+  });
+
+
+  describe('linkErrors', () => {
+    let _fired;
+
+    beforeEach(() => {
+      _fired = [];
+      _config.on('linkerrorschange', () => _fired.push([..._config.linkErrors.keys()]));
+    });
+
+    it('has the link\'s files that can\'t be used, and why', async () => {
+      const down = new Error('503');
+      _assets.files.set('bad', { hello: 'world' });
+      _assets.files.set('down', down);
+      _urlhash.initialHashParams.set('config', 'bad,a,down');
+      await _config.loadedAsync();
+      assert.deepEqual([..._config.linkErrors.keys()], ['bad', 'down']);
+      assert.match(_config.linkErrors.get('bad').message, /missing assetID/);
+      assert.strictEqual(_config.linkErrors.get('down'), down);
+      assert.deepEqual(_fired, [['bad', 'down']]);
+    });
+
+    it('is empty if all of them can be used, and nothing fires', async () => {
+      _urlhash.initialHashParams.set('config', 'a');
+      await _config.loadedAsync();
+      assert.strictEqual(_config.linkErrors.size, 0);
+      assert.deepEqual(_fired, []);
+    });
+
+    it('doesn\'t have Rapid\'s own files, or a request that was cancelled', async () => {
+      _config.defaultAssetIDs.add('missing');
+      _assets.files.set('cancelled', new DOMException('The operation was aborted.', 'AbortError'));
+      _urlhash.initialHashParams.set('config', 'cancelled');
+      await _config.loadedAsync();
+      assert.strictEqual(_config.linkErrors.size, 0);
+      assert.deepEqual(_fired, []);
+    });
+
+    it('changes with the link, once the new files are in', async () => {
+      _urlhash.initialHashParams.set('config', 'unknown');
+      await _config.loadedAsync();
+      const before = _config.linkErrors;
+
+      _assets.holding.add('a');
+      _urlhash.change({ config: 'a' });
+      assert.strictEqual(_config.linkErrors, before);
+
+      _assets.release('a');
+      await _config.loadedAsync();
+      assert.strictEqual(_config.linkErrors.size, 0);
+      assert.deepEqual(_fired, [['unknown'], []]);
     });
   });
 

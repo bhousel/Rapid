@@ -29,7 +29,8 @@ interface StatusLink {
 
 /**
  * `UiApiStatus` displays status messages in a bar across the bottom of the map,
- * for example when the OSM API is unavailable, or when edits can't be backed up.
+ * for example when the OSM API is unavailable, when edits can't be backed up, or when a config file
+ * that the link names can't be loaded.
  * Each problem gets its own message, stacked one above the other.
  */
 export class UiApiStatus {
@@ -40,6 +41,8 @@ export class UiApiStatus {
   protected _gfxStatus: string | null;
   /** The storage problem the user dismissed, so its message stays hidden until there's a new one. */
   protected _dismissedDatabaseStatus: DatabaseStatus | null;
+  /** The `linkErrors` the user dismissed, so their message stays hidden until the files are loaded again. */
+  protected _dismissedLinkErrors: ReadonlyMap<AssetID, unknown> | null;
 
   // D3 selections
   public $parent: D3Selection | null;
@@ -50,6 +53,7 @@ export class UiApiStatus {
    */
   public constructor(context: Context) {
     this.context = context;
+    const config = context.systems.config;        // optional
     const database = context.systems.database;    // optional
     const editor = context.systems.editor!;
     const gfx = context.systems.gfx!;
@@ -59,6 +63,7 @@ export class UiApiStatus {
     this._backupStatus = null;
     this._gfxStatus = null;
     this._dismissedDatabaseStatus = null;
+    this._dismissedLinkErrors = null;
 
     // D3 selections
     this.$parent = null;
@@ -70,8 +75,10 @@ export class UiApiStatus {
     this._onBackupStatusChange = this._onBackupStatusChange.bind(this);
     this._onDatabaseStatusChange = this._onDatabaseStatusChange.bind(this);
     this._onGfxStatusChange = this._onGfxStatusChange.bind(this);
+    this._onLinkErrorsChange = this._onLinkErrorsChange.bind(this);
 
     // Setup event listeners
+    config?.on('linkerrorschange', this._onLinkErrorsChange);
     database?.on('statuschange', this._onDatabaseStatusChange);
     editor.on('backupstatuschange', this._onBackupStatusChange);
     gfx.on('statuschange', this._onGfxStatusChange);
@@ -169,6 +176,7 @@ export class UiApiStatus {
    */
   protected _getMessages(): StatusMessage[] {
     const context = this.context;
+    const config = context.systems.config;       // optional
     const database = context.systems.database;   // optional
     const l10n = context.systems.l10n!;
     const osm = context.services.osm;            // optional
@@ -262,6 +270,22 @@ export class UiApiStatus {
       });
     }
 
+    // The link names config files that can't be used (the console says why)..
+    const linkErrors = config?.linkErrors;
+    if (linkErrors?.size && linkErrors !== this._dismissedLinkErrors) {
+      messages.push({
+        id: 'config_failed',
+        text: l10n.t('status.message.config_failed', { files: [...linkErrors.keys()].join(', ') }),
+        link: {
+          text: l10n.t('status.dismiss'),
+          onClick: () => {
+            this._dismissedLinkErrors = linkErrors;
+            this.render();
+          }
+        }
+      });
+    }
+
     return messages;
   }
 
@@ -291,6 +315,15 @@ export class UiApiStatus {
    * The message reads the status from the DatabaseSystem, so this just redraws.
    */
   protected _onDatabaseStatusChange(): void {
+    this.render();
+  }
+
+
+  /**
+   * Callback function called when the link's config files were loaded, if some can't be used (or couldn't before).
+   * The message reads the errors from the ConfigSystem, so this just redraws.
+   */
+  protected _onLinkErrorsChange(): void {
     this.render();
   }
 
