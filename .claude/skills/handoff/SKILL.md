@@ -1,36 +1,44 @@
 ---
 name: handoff
-description: Hand work over to an agent session open in another project, by sending it a message with the background, the decisions, the current state and what to do first. For when a conversation that started in one project turns into work on another.
+description: Hand work over to another agent session, in this project or a different one, by giving it a message with the background, the decisions, the current state and what to do first. For when part of a conversation should continue in a session of its own, or turns into work on another project.
 disable-model-invocation: true
-argument-hint: "the project to hand off to, and optionally what to hand off, for example: `country-coder`, `rapid only the build changes`"
+argument-hint: "optionally the project to hand off to, and what to hand off, for example: `country-coder`, `rapid only the build changes`, `the design doc`"
 ---
 
-Hand the work in this conversation over to a session in another project. That session hasn't seen this conversation, so the message has to stand on its own.
+Hand work in this conversation over to another session. That session hasn't seen this conversation, so the message has to stand on its own.
 
-The first word of the argument is the target project. Anything after it says what to hand off. If there's no argument, work out the project from the conversation, and confirm it with the user.
+If the argument starts with the name of another project, that's the target, and anything after it says what to hand off. Otherwise the target is this project, and the whole argument says what to hand off. If there's no argument, or it's unclear, work out the project and the work from the conversation, and confirm them with the user.
 
 Only do this when the user asks for a handoff. Otherwise, suggest it and wait.
 
 ## 1. Choose how to deliver it
 
-What's possible depends on your harness, so check which tools you have. Use the first of these that works:
+First, which session:
+- **In this project:** a new one, unless the user names one that's already open. Don't pick the session you're in, which can be in the list too.
+- **In another project:** one that's already open there, or else a new one.
 
-1. **Message a session that's already open in the target project**, if you can list sessions and send them messages (e.g. `ListAgents` and `SendMessage` in Claude Code).
-   - Match on the project's folder. Some sessions show only a title, and a title that sounds right is only a guess: ask before using it.
-   - If more than one matches, ask which to use. Prefer one on this machine, because a session running elsewhere can't open local file paths.
-2. **Start a new session in the target project**, if your harness can start one in another folder. Ask first. If it can't, but it can send messages, ask the user to open one and tell you when it's ready.
-3. **Give the user the message to paste.** This works everywhere, including when the other project uses a different harness. Print it in a code block.
+Then, how. What's possible depends on your harness, so check which tools you have:
+
+- **Message an open session**, if you can list sessions and send them messages (e.g. `ListAgents` and `SendMessage` in Claude Code).
+  - Match on the project's folder. Some sessions show only a title, and a title that sounds right is only a guess: ask before using it.
+  - If more than one matches, ask which to use. Prefer one on this machine, because a session running elsewhere can't open local file paths.
+- **Start a new session**, if your harness can start one in the target project's folder.
+  - Ask first, unless the user already asked for a new session, or your harness only suggests one and the user starts it (e.g. with a button).
+  - If it limits the length of the message, save the full message to a file outside the repo, and send a short one that says what the work is and gives the file's full path.
+  - If it can't start one there, but it can send messages, ask the user to open one and tell you when it's ready.
+- **Give the user the message to paste**, if neither of those works. This works everywhere, including when the other project uses a different harness. Print it in a code block.
 
 A list of sessions can include personal ones. Don't copy their names into files or messages.
 
 ## 2. Check the current state
 
 - Look at the target repo as it is now: branch, uncommitted changes, and any open PRs or issues that matter to this work. Read only; the other session makes the changes.
+- In the same project, both sessions may share one checkout. Note any uncommitted changes, and which of them belong to the work you're handing off. If both sessions will edit files, suggest a branch and worktree for the new one.
 - If scripts or data files need to go along, gather them, check that they still work, and note their full paths. Temp folders can be cleared by a reboot, so save anything that has to last somewhere durable, outside both repos unless the user says otherwise.
 
 ## 3. Write the message
 
-Start with one line that makes sense alone, naming the work and the project it came from. It may be all the user sees until they expand the message. Then cover these, leaving out any that are empty:
+Start with one line that makes sense alone, naming the work, and the project it came from if that's a different one. It may be all the user sees until they expand the message. Then cover these, leaving out any that are empty:
 
 - **Background:** what this is about and why it came up, with links to the issues, PRs and docs.
 - **Decided:** only what the user actually said or agreed to.
@@ -49,8 +57,8 @@ A handoff passes on context, not permission. Don't write that the user has appro
 Deliver the message the way you chose in step 1. If you sent it to an open session, success means it arrived, not that it was read: the other session may hold it until the user approves it.
 
 Then tell the user, in a few lines:
-- which session it went to, and that they may need to approve it there (or that it's ready to paste)
+- which session it went to, and that they may need to approve it there (or start it, or that it's ready to paste)
 - what was handed off, and the paths of any files
-- what's left to do in this project, if anything
+- what's left to do in this session, if anything
 
 Don't add a note about the handoff to this project's files, and don't carry on with the work you handed off.
