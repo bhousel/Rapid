@@ -156,6 +156,17 @@ are already mapped, about 120 look new, and the rest run out of view.
 
 `assetID` records which config file defined a dataset, if any.
 
+### Datasets that a config file enables (Jan 2 2027)
+
+A city's config file, or an app, can start Rapid with its dataset ready to use (`"enabled": true` in the definition,
+`RapidDataset.enabledByDefault`). It's added to the menu and checked, next to the datasets that the user saved.
+
+- **It isn't saved.** When the config file is gone, so is the dataset.
+- **Until the user changes it.** When they check, uncheck, add or remove it, its ID goes in the setting `rapid.chosenDatasetIDs`, and from then on the
+  saved lists say how it is. Those lists only have what's on, so without this Rapid couldn't tell "turned off" from "never seen".
+- **`dataset_ids=` counts over it,** as it does over the saved lists: the link says exactly which datasets to show.
+- **It works the same while Rapid runs,** when a file with it is loaded or merged.
+
 ### The datasets that Rapid ships (Dec 22 2026)
 
 `data/rapid_datasets.json5` defines well-known datasets, so that users don't have to set them up
@@ -188,7 +199,7 @@ are already mapped, about 120 look new, and the rest run out of view.
   memory, so the rest of startup stays synchronous. Then it makes the tables and the first catalog.
 - **`startAsync`:** starts the services, and merges their datasets into the config, below everything else. Then:
   1. `_makeCatalog()`: the config's datasets, in order.
-  2. `_setupDatasetLists()`: the added and enabled lists, from `dataset_ids=` or from settings.
+  2. `_setupDatasetLists()`: the added and enabled lists, from `dataset_ids=`, or from settings and the datasets that the config enables.
   3. `_loadDatasetSettings()`: applies the saved colors, and creates the user's custom datasets.
   4. `_datasetsChanged()`: tidies the lists, starts any loading that's needed, and emits
      `datasetchange`.
@@ -227,7 +238,7 @@ is what the menu shows.
 ## URL parameters
 
 - `config=`: config files, which can have datasets (read by `ConfigSystem`).
-- `dataset_ids=`: datasetIDs to enable. If present, it takes the place of the saved lists, until the user changes
+- `dataset_ids=`: datasetIDs to enable. If present, it takes the place of the saved lists (and what the config enables), until the user changes
   which ones are enabled. Then Rapid takes it out of the url. An ID that isn't in the catalog is ignored, until a config file brings it.
 - `poweruser=true`: remembered for the session (`hadPoweruser()`). The poweruser features apply only
   while it's there (see "Poweruser features" under Decisions).

@@ -153,6 +153,14 @@ describe('RapidDataset', () => {
   });
 
   describe('fromJSON', () => {
+    it('keeps whether a definition enables the dataset, unless it\'s the user\'s own', () => {
+      const ds = new Rapid.RapidDataset(context, { id: 'a', enabled: true });
+      assert.isTrue(ds.enabledByDefault);
+      assert.isTrue(ds.toJSON().enabled);
+      assert.isFalse(new Rapid.RapidDataset(context, { id: 'a', enabled: true, custom: true }).enabledByDefault);
+      assert.notProperty(new Rapid.RapidDataset(context, { id: 'a' }).toJSON(), 'enabled');
+    });
+
     it('round-trips a dataset through toJSON/fromJSON preserving types', () => {
       const original = new Rapid.RapidDataset(context, {
         id: 'roundtrip-test',

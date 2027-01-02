@@ -112,6 +112,10 @@
       "description": "Whether this dataset is featured in the catalog. Defaults to true if categories includes 'featured'.",
       "type": "boolean"
     },
+    "enabled": {
+      "description": "Whether Rapid starts with this dataset on the Rapid menu and enabled, until the user changes that. The `dataset_ids` url parameter counts over this.",
+      "type": "boolean"
+    },
     "hidden": {
       "description": "Whether this dataset is hidden from the catalog (e.g. walkthrough data).",
       "type": "boolean"

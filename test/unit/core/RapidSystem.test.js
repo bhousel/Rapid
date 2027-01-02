@@ -782,6 +782,7 @@ describe('RapidSystem', () => {
       beforeEach(() => {
         settings.unset('rapid.addedDatasetIDs');
         settings.unset('rapid.enabledDatasetIDs');
+        settings.unset('rapid.chosenDatasetIDs');
       });
 
       it('saves only the datasets the user changes, without writing them to the url', async () => {
@@ -860,6 +861,76 @@ describe('RapidSystem', () => {
         rapid.disableDatasets('my-sidewalks');
         config.merge(input('other', { 'my-sidewalks': { label: 'Newer' }, 'my-trees': { label: 'Newer' } }));
         assert.isEmpty(rapid.enabledDatasetIDs);
+      });
+
+      describe('a dataset that the config enables', () => {
+        const city = input('city', { paths: { label: 'Paths', enabled: true }, trees: { label: 'Trees' } });
+        const saved = () => ['added', 'enabled', 'chosen'].map(which => settings.get(`rapid.${which}DatasetIDs`));
+
+        // Starts with the config file in the link, as a new session does
+        function startCity(params = {}) {
+          _currParams.clear();
+          _currParams.set('config', 'city');
+          for (const [k, v] of Object.entries(params)) _currParams.set(k, v);
+          return startRapid({ city });
+        }
+
+        it('is on the menu and checked at startup, without being saved', async () => {
+          settings.set('rapid.addedDatasetIDs', ['trees']);
+          const rapid = await startCity();
+          assert.deepEqual([...rapid.addedDatasetIDs], ['trees', 'paths']);
+          assert.deepEqual([...rapid.enabledDatasetIDs], ['paths']);
+          assert.deepEqual(saved(), [['trees'], undefined, undefined]);
+
+          // Changing another dataset doesn't save this one
+          rapid.enableDatasets('trees');
+          assert.deepEqual(saved(), [['trees'], ['trees'], undefined]);
+        });
+
+        it('is checked when an app merges it, before startup or after', async () => {
+          const before = makeRapid();
+          await before.initAsync();
+          config.merge(city);
+          await before.startAsync();
+          assert.deepEqual([...before.enabledDatasetIDs], ['paths']);
+
+          const after = await startRapid();
+          config.merge(input('other', { paths: { label: 'Paths' } }));
+          assert.isEmpty(after.enabledDatasetIDs);
+          config.merge(input('other', { paths: { label: 'Paths', enabled: true } }));   // (the dataset was there already)
+          assert.deepEqual([...after.enabledDatasetIDs], ['paths']);
+          assert.deepEqual(saved(), [undefined, undefined, undefined]);
+        });
+
+        it('stays off once the user unchecks it, and on the menu', async () => {
+          settings.set('rapid.addedDatasetIDs', []);
+          (await startCity()).disableDatasets('paths');
+          assert.deepEqual(saved(), [['paths'], [], ['paths']]);
+
+          const rapid = await startCity();
+          assert.deepEqual([...rapid.addedDatasetIDs], ['paths']);
+          assert.isEmpty(rapid.enabledDatasetIDs);
+
+          rapid.enableDatasets('paths');
+          assert.deepEqual([...(await startCity()).enabledDatasetIDs], ['paths']);
+        });
+
+        it('stays off the menu once the user removes it', async () => {
+          settings.set('rapid.addedDatasetIDs', ['trees']);
+          (await startCity()).removeDatasets('paths');
+          assert.deepEqual(saved(), [['trees'], [], ['paths']]);
+          const rapid = await startCity();
+          assert.deepEqual([...rapid.addedDatasetIDs], ['trees']);
+
+          config.merge(input('other', { paths: { label: 'Newer', enabled: true } }));
+          assert.deepEqual([...rapid.addedDatasetIDs], ['trees']);
+        });
+
+        it('gives way to the link\'s `dataset_ids`', async () => {
+          const rapid = await startCity({ dataset_ids: 'trees' });
+          assert.deepEqual([...rapid.addedDatasetIDs], ['trees']);
+          assert.deepEqual([...rapid.enabledDatasetIDs], ['trees']);
+        });
       });
 
       it('shows only the walkthrough\'s dataset while that runs', async () => {

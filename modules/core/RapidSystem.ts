@@ -42,6 +42,11 @@ export interface RapidSettings {
   addedDatasetIDs?: DatasetID[];
   /** DatasetIDs that the user has enabled for display, a subset of addedDatasetIDs */
   enabledDatasetIDs?: DatasetID[];
+  /**
+   * DatasetIDs that a config file enables (`RapidDataset.enabledByDefault`), and that the user has since
+   * added, removed, enabled or disabled: for these, the two lists above count over the file
+   */
+  chosenDatasetIDs?: DatasetID[];
 };
 
 /**
@@ -265,7 +270,7 @@ export class RapidSystem extends AbstractSystem {
 
     // The datasets are kept in this browser: custom ones live in the `DatabaseSystem`, so their IDs
     // mean nothing elsewhere. (They used to be settings, `rapid.custom.*` and `rapid.dataset.*`.)
-    settings?.registerLocal(['rapid.addedDatasetIDs', 'rapid.enabledDatasetIDs']);
+    settings?.registerLocal(['rapid.addedDatasetIDs', 'rapid.chosenDatasetIDs', 'rapid.enabledDatasetIDs']);
     settings?.unregister(['rapid.custom', 'rapid.dataset']);
 
     return this._initPromise = super.initAsync()
@@ -476,8 +481,9 @@ export class RapidSystem extends AbstractSystem {
 
     if (!context.inIntro) {   // (the walkthrough shows only its own)
       const wanted = this._wantedDatasetIDs(urlhash?.getParam('dataset_ids'));
-      for (const datasetID of this.catalog.keys()) {
-        if (prevIDs.has(datasetID)) continue;
+      for (const [datasetID, ds] of this.catalog) {
+        const isNewDefault = ds.enabledByDefault && replacedIDs.has(datasetID);
+        if (prevIDs.has(datasetID) && !isNewDefault) continue;
         if (wanted.added.has(datasetID))   this.addedDatasetIDs.add(datasetID);
         if (wanted.enabled.has(datasetID)) this.enabledDatasetIDs.add(datasetID);
       }
@@ -1157,22 +1163,33 @@ export class RapidSystem extends AbstractSystem {
 
 
   /**
-   * Returns the datasets that should be shown: the ones in the url's `dataset_ids`, or else the ones the user saved.
+   * Returns the datasets that should be shown: the ones in the url's `dataset_ids`, or else the ones the
+   * user saved, and the ones in the catalog that the config enables (unless the user chose otherwise).
    * @param urlIDs - The url's `dataset_ids`, if any
    * @return The datasetIDs on the menu and checked, which may not all be in the catalog
    */
   protected _wantedDatasetIDs(urlIDs?: string): { added: Set<DatasetID>, enabled: Set<DatasetID> } {
     const urlVals = utilExtractValues(urlIDs ?? '').filter(Boolean);
-    if (!urlVals.length) return this._readSavedDatasetIDs();
-    return { added: new Set<DatasetID>(urlVals), enabled: new Set<DatasetID>(urlVals) };
+    if (urlVals.length) {
+      return { added: new Set<DatasetID>(urlVals), enabled: new Set<DatasetID>(urlVals) };
+    }
+
+    const { added, enabled, chosen } = this._readSavedDatasetIDs();
+    for (const [datasetID, ds] of this.catalog) {
+      if (ds.enabledByDefault && !chosen.has(datasetID)) {
+        added.add(datasetID);
+        enabled.add(datasetID);
+      }
+    }
+    return { added, enabled };
   }
 
 
   /**
    * Reads the datasets the user saved in settings, on the menu and checked.
-   * @return The saved datasetIDs, or the defaults if none are saved
+   * @return The saved datasetIDs, or the defaults if none are saved (see `RapidSettings`)
    */
-  protected _readSavedDatasetIDs(): { added: Set<DatasetID>, enabled: Set<DatasetID> } {
+  protected _readSavedDatasetIDs(): { added: Set<DatasetID>, enabled: Set<DatasetID>, chosen: Set<DatasetID> } {
     const settings = this.context.systems.settings;
 
     // Note that we won't enable the default datasets anymore - this is a change from earlier
@@ -1180,7 +1197,8 @@ export class RapidSystem extends AbstractSystem {
     // Going forward, we'll default them to disabled, until the user enables them.
     const added = settings?.get<DatasetID[]>('rapid.addedDatasetIDs') ?? ['fbRoads', 'overture-buildings', 'overture-places'];
     const enabled = settings?.get<DatasetID[]>('rapid.enabledDatasetIDs') ?? [];
-    return { added: new Set<DatasetID>(added), enabled: new Set<DatasetID>(enabled) };
+    const chosen = settings?.get<DatasetID[]>('rapid.chosenDatasetIDs') ?? [];
+    return { added: new Set<DatasetID>(added), enabled: new Set<DatasetID>(enabled), chosen: new Set<DatasetID>(chosen) };
   }
 
 
@@ -1296,6 +1314,17 @@ export class RapidSystem extends AbstractSystem {
 
       if ((changedAdded.length || changedEnabled.length) && this._started && !this._isAutomatic) {
         const saved = this._readSavedDatasetIDs();
+
+        // The first change to one that the config enables: from now on the saved lists say how it is,
+        // so save all of that (being on the menu too, if the user only unchecked it)
+        for (const datasetID of new Set<DatasetID>([...changedAdded, ...changedEnabled])) {
+          if (!this.catalog.get(datasetID)?.enabledByDefault || saved.chosen.has(datasetID)) continue;
+          saved.chosen.add(datasetID);
+          if (added.has(datasetID))   saved.added.add(datasetID);
+          if (enabled.has(datasetID)) saved.enabled.add(datasetID);
+          settings?.set('rapid.chosenDatasetIDs', [...saved.chosen]);
+        }
+
         for (const datasetID of changedAdded) {
           if (added.has(datasetID)) {
             saved.added.add(datasetID);

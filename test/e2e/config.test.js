@@ -93,6 +93,7 @@ test('a config file in the link adds imagery that the link can show', async ({ p
 
   // Start with that link
   tiles.first = 0;
+  await waitForIdle(page);   // (a request that the reload cancels counts as an error)
   await page.reload();
   await page.waitForFunction(() => globalThis.rapidContext?.systems?.imagery?.baseLayerSource()?.id === 'E2E_Aerial');
   await expect.poll(() => tiles.first).toBeGreaterThan(0);
@@ -135,6 +136,7 @@ test('a config file in the link adds a dataset that the link can show', async ({
   expect(await tags()).toEqual({ highway: 'footway', footway: 'sidewalk' });
 
   // Start with that link
+  await waitForIdle(page);   // (a request that the reload cancels counts as an error)
   await page.reload();
   await page.waitForFunction(() => globalThis.rapidContext?.systems?.rapid?.started);
   await expect.poll(drawn).toEqual(['e2e_city:1']);
@@ -157,5 +159,42 @@ test('a config file in the link adds a dataset that the link can show', async ({
   await page.evaluate(() => rapidContext.systems.config.remove('e2e_app'));
   await expect.poll(drawn).toEqual([]);
   expect(await saved()).toBe(null);
+  expect(consoleErrors).toEqual([]);
+});
+
+
+test('a config file can turn its dataset on, until the user turns it off', async ({ page, consoleErrors }) => {
+  await page.context().route(/data\/config\.json/, async route => {
+    const response = await route.fetch();
+    const config = await response.json();
+    config.scopes[0].datasets.e2e_city.enabled = true;
+    await route.fulfill({ json: config });
+  });
+  const drawn = () => page.evaluate(() => {
+    const layer = rapidContext.systems.gfx.scene.layers.get('rapid');
+    return [...layer.features.values()].filter(f => f.visible).map(f => f.data?.dataID);
+  });
+
+  // The link doesn't name the dataset
+  await startRapid(page, `${TEST_MAP}&${CONFIG}`);
+  await expect.poll(drawn).toEqual(['e2e_city:1']);
+
+  // Turn it off on the Rapid menu
+  await page.locator('button.rapid-features').click();
+  const row = page.locator('.rapid-row-dataset', { hasText: 'E2E City Paths' });
+  await row.locator('.rapid-dataset-visible').click();
+  await expect.poll(drawn).toEqual([]);
+
+  // After a reload it's still on the menu, and off
+  await waitForIdle(page);   // (a request that the reload cancels counts as an error)
+  await page.reload();
+  await page.waitForFunction(() => globalThis.rapidContext?.systems?.rapid?.started);
+  await page.keyboard.press('Escape');
+  const state = await page.evaluate(() => {
+    const { addedDatasetIDs, enabledDatasetIDs } = rapidContext.systems.rapid;
+    return { added: [...addedDatasetIDs], enabled: [...enabledDatasetIDs] };
+  });
+  expect(state.added).toContain('e2e_city');
+  expect(state.enabled).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });

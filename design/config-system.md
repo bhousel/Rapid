@@ -272,6 +272,8 @@ Each step can land by itself.
    - `managedBy` is the file's `assetID` when a file replaces a service's dataset, also if the service still loads its data. So the settings screen
      says that `my_city` manages it, and when the file is taken out, the service does again.
    - A changed table says so (`tablechange`), unless the user has their own in its place.
+   - **A file can turn its dataset on** with `"enabled": true`, since the main use is to start Rapid with a dataset ready to use. How that and the user's
+     choices fit together is in [`rapid-system.md`](rapid-system.md#datasets-that-a-config-file-enables-jan-2-2027).
    - `datasets=` is gone.
 5. **The url:** take out the old parameters, say on screen when a link's file can't be loaded, and rewrite `API.md`. `dataset_ids=` stays as it is for now.
 
@@ -285,9 +287,6 @@ the same `assetID` again; replacing, `null` and wildcards, in each section; two 
 item's object staying the same.
 
 **Later:**
-- **A way for a file to have its dataset turned on.** The main use of a dataset in a config file is to start Rapid with it ready to use. Today that takes
-  `dataset_ids=` in the link too. Without it the dataset is only in the catalog. An app can only call `enableDatasets()` after startup, and that saves it as the
-  user's choice. (Before startup it has no effect.)
 - A `settings` section, and the user's own items as a part between the app's and the link's ([`settings-system.md`](settings-system.md#rollout-v2)).
 - Rapid's five files are 80 KB together. The build could join them into one, and save four requests.
 - `assets=` stays, for files that aren't config. Registering a default shouldn't replace what it, or an app, has registered.

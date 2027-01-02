@@ -165,6 +165,7 @@ what Rapid picks automatically, so taking one of those out goes back to that.)
   _Example:_ `data=https://tasks.hotosm.org/project/592/task/16.gpx`<br/>
   _Example:_ `data=POLYGON((-10%2010,%20-10%20-10,%2010%20-10,%2010%2010,%20-10%2010))`
 * __`dataset_ids`__ - A comma-separated list of datasetIDs to enable.
+  They take the place of the ones that the user saved, and the ones that a config file enables.
   (Before October 2026 this parameter was called `datasets`.)<br/>
   _Example:_ `dataset_ids=fbRoads,msBuildings,e75b56f13b404d7d8b47ef8be1c619ec`
 * __`maproulette`__ - A comma-separated list of MapRoulette challenge IDs.  Only the tasks of
@@ -608,8 +609,11 @@ The catalog of datasets is built in layers:
 At init time, Rapid loads its own datasets (`data/rapid_datasets.json5`: public domain
 datasets like TIGER Roads, and Rapid's own lookup tables).
 You can add to them or change them with a file in the `config=` URL parameter, or by calling
-`ConfigSystem.merge(…)`.  The `dataset_ids=` URL parameter then chooses which
-datasets are enabled.
+`ConfigSystem.merge(…)`.
+
+To start Rapid with a dataset ready to use, give it `enabled: true`.  It's then on the Rapid menu and
+turned on, along with the datasets that the user saved.  If the user turns it off or removes it, Rapid remembers that.
+Or choose the datasets in a link, with the `dataset_ids=` URL parameter: then only those are shown.
 
 A dataset without a `serviceID` is loaded by Rapid from its `sourceUrl`, once the user adds it
 to the Rapid menu.  The user can change its color, which features are left out, and how it's matched
@@ -635,6 +639,7 @@ and accepted, but not its source or its `dictionary`.
         sourceUrl: 'https://example.com/data/sidewalks.geojson',
         licenseUrl: 'https://example.com/license',
         dataUsed: ['City Open Data'],
+        enabled: true,             // start with it on the Rapid menu, turned on
 
         idField: 'OBJECTID',       // the source field that identifies features
 
@@ -708,6 +713,7 @@ is in `data/schema/dataset.schema.json`.
 * `extent` — Bounding extent, as `[[minLon, minLat], [maxLon, maxLat]]`
 * `itemUrl`, `licenseUrl`, `thumbnailUrl` — Links for more information, the license, and a thumbnail
 * `beta`, `featured`, `hidden` — Catalog flags
+* `enabled` — Whether Rapid starts with the dataset on the Rapid menu and turned on, until the user changes that
 * `conflated` — Whether to match the data against OSM using the `conflation` rules (the user can
   turn this off to see the raw data)
 * `dictionary` — How the source fields become OSM tags: rows of formulas in CEL

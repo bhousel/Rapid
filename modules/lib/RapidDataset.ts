@@ -148,6 +148,8 @@ export interface RapidDatasetProps {
   beta: boolean;
   /** Whether this is a featured dataset */
   featured: boolean;
+  /** Whether Rapid starts with this dataset on the Rapid menu and checked, until the user changes that */
+  enabled: boolean;
   /** Whether this dataset is filtered from the catalog display */
   filtered: boolean;
   /** Whether this dataset is hidden from the catalog (e.g. walkthrough data) */
@@ -235,6 +237,11 @@ export class RapidDataset {
   public beta: boolean;
   /** Whether this dataset is featured/promoted in the catalog */
   public featured: boolean;
+  /**
+   * Whether Rapid starts with this dataset on the Rapid menu and checked, until the user changes that
+   * (`enabled` in its definition). Whether it's checked now is `enabled`.
+   */
+  public enabledByDefault: boolean;
   /** Whether this dataset is currently hidden by an active catalog filter */
   public filtered: boolean;
   /** Whether this dataset is hidden from the catalog (e.g. internal walkthrough data) */
@@ -319,6 +326,7 @@ export class RapidDataset {
 
     // flags
     this.beta = props.beta ?? this.categories.has('preview');
+    this.enabledByDefault = props.enabled === true && !props.custom;   // (the user's own are in their saved lists)
     this.filtered = props.filtered ?? false;
     this.featured = props.featured ?? this.categories.has('featured');
     this.hidden = props.hidden ?? false;
@@ -474,6 +482,7 @@ export class RapidDataset {
     result.featured = this.featured;
     result.hidden = this.hidden;
     result.conflated = this.conflated;
+    if (this.enabledByDefault)  result.enabled = true;
 
     result.label = this.getLabel();
     result.description = this.getDescription();
