@@ -348,6 +348,13 @@ describe('AssetSystem', () => {
           assert.lengthOf(spyError.mock.calls, 1);
         });
 
+        it('uses the timeout and waits it\'s given, in place of the usual ones', async () => {
+          const calls = fetchAnswering(['hang', 200]);
+          const err = await _assets.loadAssetAsync('flaky', { timeout: 5, retryWaits: [] }).then(() => null, e => e);
+          assert.instanceOf(err, Rapid.FetchTimeoutError);
+          assert.lengthOf(calls, 1);
+        });
+
         it('doesn\'t try again after the server refuses the request, or it\'s cancelled', async () => {
           let calls = fetchAnswering([404, 200]);
           const err = await _assets.loadAssetAsync('flaky').then(() => null, e => e);

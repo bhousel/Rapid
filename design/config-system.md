@@ -1,7 +1,7 @@
 # Config System Design
 
-> **Status:** Proposed (Jan 2027). Nothing is built. What was settled is under [Decisions](#decisions);
-> no questions are open.
+> **Status:** Step 1 of 5 is built (Jan 2027): `ConfigSystem` itself, which nothing uses yet. What's left is under
+> [What to build](#what-to-build), and what was settled is under [Decisions](#decisions).
 
 Rapid's presets, styles, imagery and datasets come from JSON files that all have the same shape. Four
 systems each load their own list of those files, with their own copy of the code. This proposes one
@@ -174,9 +174,10 @@ config.defaultAssetIDs                   // Rapid's own files; change it before 
 config.allowLink                         // set it to false before `initAsync()` to ignore `config=`
 config.merge(input);                     // adds to the app's part, or replaces the input with the same assetID
 config.merge(input, 'builtin');          // adds to Rapid's part: Name Suggestion Index, and the services' datasets
-config.remove(assetID);                  // takes an app's input out again
+config.remove(assetID);                  // takes an app's input out again (or `remove(assetID, 'builtin')`)
 config.loadedAsync();                    // waits for the files that are wanted now
-config.items(scopeID, 'presets');        // Map of key to { props, assetID, assetVersion }
+config.scopeIDs;                         // the scopes that have any items
+config.items(scopeID, 'presets');        // Map of key to { id, props, assetID, assetVersion }
 config.on('configchange', sections => { … });   // the Set of sections that changed
 ```
 
@@ -203,7 +204,9 @@ and then swap them all in with one task and one event. A newer change cancels th
 - **The newest load wins.** Files that arrive for an older one are ignored.
 - **Nothing is emptied while files load.** The old config stays in use until they're all there, and then
   there's one `configchange`. So `isLoading`, `gfx.pause()` and the forced check of `areaGeneration` can go.
-- **One bad file doesn't stop the others.** It's logged and skipped.
+- **One bad file doesn't stop the others.** It's logged and skipped. The same data passed to `merge()` throws, and changes nothing.
+- **Nothing is merged before the first load is done.** An app can call `merge()` before that, and its data goes in with the files, so no
+  owner sees the app's presets without Rapid's.
 
 ### Startup
 
@@ -215,7 +218,8 @@ waits for `config.loadedAsync()` in its own `initAsync()`.
   0.24 s in all on a Surface tablet. Measure it. If it shows, `loadedAsync()` can take sections: we know which ones
   Rapid's own files have, and only a file from the link can have any.
 - **A link's files now load before Rapid starts.** Assets get three tries of 30 s, which is too long to wait for someone else's server.
-  Give a file from a link one try of about 10 s. Then Rapid starts without it, and says so on screen.
+  So a file from a link gets one try of 10 s (`loadAssetAsync()` takes options for that). Then Rapid starts without it. It only logs that
+  now, and has to say so on screen (step 5).
 - **Listeners run in the order they were added.** `ImagerySystem` and `RapidSystem` read other parameters on `hashchange`
   (`background`, `dataset_ids`) that need the new files. They add their listeners after `config.initAsync()`, and then wait for
   `config.loadedAsync()`.
@@ -224,7 +228,8 @@ waits for `config.loadedAsync()` in its own `initAsync()`.
 
 Each step can land by itself. Until an owner has moved, it loads its own files as it does now.
 
-1. **`ConfigSystem`,** with the list, the merge rule and `config=`, and its tests. No owner uses it yet.
+1. **`ConfigSystem`,** with the list, the merge rule and `config=`, and its tests. No owner uses it yet. **Done.** Its `defaultAssetIDs` is
+   empty: an owner's files, and registering them with `AssetSystem`, move there with the owner.
 2. **Schema, styles and formulas,** together, because they share the variables.
    - `FormulaSystem` reads `variables` and `formulas` from the config, and no longer joins those of two systems and two loads. Its rule
      that a style's variable counts over a schema's becomes the order of the files. No two of our own have the same name.
@@ -237,8 +242,9 @@ Each step can land by itself. Until an owner has moved, it loads its own files a
    imagery, so that isn't saved as the user's choice.
 4. **Datasets and tables.** They stay in the `*` scope. The services' datasets go in as an input of Rapid's part, in `*` too, so that a file can replace or
    remove them like any other. Services make `RapidDataset`s, not definitions, and those can be the items as they are, since
-   `ConfigSystem` doesn't look inside. Check that `managedBy` (who locks a dataset's settings) is right when a file replaces one.
-5. **The url:** take out the old parameters, and rewrite `API.md`. `dataset_ids=` stays as it is for now.
+   `ConfigSystem` doesn't look inside. They have to go *below* Rapid's own files, and a `'builtin'` input goes above
+   them (as the Name Suggestion Index has to), so this needs one more part, at the start of the list. Check that `managedBy` (who locks a dataset's settings) is right when a file replaces one.
+5. **The url:** take out the old parameters, say on screen when a link's file can't be loaded, and rewrite `API.md`. `dataset_ids=` stays as it is for now.
 
 **Cost:**
 - 47 test files make one of the four systems and need a `config` in their mock context, and 37 call an owner's `merge()`.

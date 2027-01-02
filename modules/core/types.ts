@@ -8,6 +8,7 @@ import type { Context } from '../Context.ts';
 
 import type { AbstractSystem } from './AbstractSystem.ts';
 import type { AssetSystem } from './AssetSystem.ts';
+import type { ConfigSystem } from './ConfigSystem.ts';
 import type { ConflationSystem } from './ConflationSystem.ts';
 import type { DatabaseSystem } from './DatabaseSystem.ts';
 import type { DragAndDropSystem } from './DragAndDropSystem.ts';
@@ -51,6 +52,7 @@ export interface Systems {
   [key: SystemID]: AbstractSystem | undefined;
 
   assets?: AssetSystem;
+  config?: ConfigSystem;
   conflation?: ConflationSystem;
   database?: DatabaseSystem;
   dragdrop?: DragAndDropSystem;

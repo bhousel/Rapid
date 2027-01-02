@@ -5,6 +5,7 @@
  */
 import { AbstractSystem } from './AbstractSystem.ts';
 import { AssetSystem } from './AssetSystem.ts';
+import { ConfigSystem } from './ConfigSystem.ts';
 import { ConflationSystem } from './ConflationSystem.ts';
 import { DatabaseSystem } from './DatabaseSystem.ts';
 import { DragAndDropSystem } from './DragAndDropSystem.ts';
@@ -36,6 +37,7 @@ import { WorkerSystem } from './WorkerSystem.ts';
 export {
   AbstractSystem,
   AssetSystem,
+  ConfigSystem,
   ConflationSystem,
   DatabaseSystem,
   DragAndDropSystem,
@@ -88,6 +90,7 @@ export const systems: SystemRegistry = {
 };
 
 systems.available.set('assets', AssetSystem);
+systems.available.set('config', ConfigSystem);
 systems.available.set('conflation', ConflationSystem);
 systems.available.set('database', DatabaseSystem);
 systems.available.set('dragdrop', DragAndDropSystem);
