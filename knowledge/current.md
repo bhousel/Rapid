@@ -2,7 +2,8 @@
 
 ## One system for config files (`ConfigSystem`)
 Branch `config-system`. Design, and the five steps: [`design/config-system.md`](../design/config-system.md). All five
-are built. How to write a config file is in [`API.md`](../API.md#config-files). Not merged yet. Not measured yet: startup on a Surface.
+are built. How to write a config file is in [`API.md`](../API.md#config-files). Not merged yet. Left: the customization demo in
+`dist/examples/` uses the old API and formats (it was already broken before this branch).
 
 ## Panoramax
 Merged (PR #20, `design/panoramax.md`). To adjust once the ticket in Azure DevOps can be read.

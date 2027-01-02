@@ -232,9 +232,9 @@ waits for `config.loadedAsync()` in its own `initAsync()`.
 
 - **Waiting for all the files costs little.** The slowest is the imagery index (5.6 MB), and `Context` already doesn't start
   any system until `ImagerySystem` has it. What moves is the merging, which could now start after the last file: about
-  0.24 s in all on a Surface tablet. Startup takes as long as before on the developer's Mac (about 0.8 s, with step 2). It hasn't been
-  measured on a Surface yet. If it shows there, `loadedAsync()` can take sections: we know which ones
-  Rapid's own files have, and only a file from the link can have any.
+  0.24 s in all on a Surface tablet. Startup takes as long as before: about 0.8 s on the developer's Mac (with step 2), and 3.5 s on a Surface Pro 4, where `main` took
+  3.6 s (Jan 2, 2027: medians of 7 loads each, in turns, production builds). If it ever shows, `loadedAsync()` can take sections: we
+  know which ones Rapid's own files have, and only a file from the link can have any.
 - **A link's files now load before Rapid starts.** Assets get three tries of 30 s, which is too long to wait for someone else's server.
   So a file from a link gets one try of 10 s (`loadAssetAsync()` takes options for that). Then Rapid starts without it, and
   the status bar says so (`UiApiStatus`, from `linkErrors`). It stays there until it's dismissed, or the link changes, since the
