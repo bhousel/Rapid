@@ -8,6 +8,7 @@ import type { CategoryProps } from '../lib/Category.ts';
 import type { Context } from '../Context.ts';
 import type { DeprecationRule } from './SchemaSystem.ts';
 import type { FieldProps } from '../lib/Field.ts';
+import type { ImagerySourceProps } from '../lib/ImagerySource.ts';
 import type { PresetProps } from '../lib/Preset.ts';
 import type { StyleProps } from '../lib/Style.ts';
 import type { StyleSelectorProps } from '../lib/StyleSelector.ts';
@@ -25,7 +26,7 @@ export interface ConfigSectionProps {
   /** A lookup table, for data mappings */
   tables: unknown;
   /** An imagery source's definition (its key ignores case) */
-  imagery: unknown;
+  imagery: Partial<ImagerySourceProps>;
   /** How something looks */
   styles: Partial<StyleProps>;
   /** Which features get which styles */
@@ -121,7 +122,7 @@ const LINK_LOAD_OPTIONS: AssetLoadOptions = { timeout: 10_000, retryWaits: [] };
  *
  * An item is replaced whole, or removed. Nothing here looks inside one.
  *
- * `ImagerySystem` and `RapidSystem` don't use this yet: they still load their own files. For the plan, and
+ * `RapidSystem` doesn't use this yet: it still loads its own files. For the plan, and
  * the words used here, see [`design/config-system.md`](../../design/config-system.md).
  *
  * Properties available:
@@ -174,8 +175,10 @@ export class ConfigSystem extends AbstractSystem {
     this.optionalDependencies = new Set<SystemID>(['assets', 'urlhash']);
 
     // The order matters: 'rapid_schema' changes some of the presets in 'id_tagging_schema'.
-    // (The files of ImagerySystem and RapidSystem move here when they start to use this system.)
-    this.defaultAssetIDs = new Set<AssetID>(['id_tagging_schema', 'rapid_config', 'rapid_schema', 'rapid_style']);
+    // (RapidSystem's file moves here when it starts to use this system.)
+    this.defaultAssetIDs = new Set<AssetID>([
+      'id_tagging_schema', 'rapid_config', 'rapid_schema', 'rapid_style', 'editor_layer_index', 'rapid_imagery'
+    ]);
     this.allowLink = true;
 
     this._linkAssetIDs = [];
@@ -430,10 +433,16 @@ export class ConfigSystem extends AbstractSystem {
       ));
     }
 
+    // The community's index of imagery
+    if (!isRegistered('editor_layer_index')) {
+      assets.registerAsset('editor_layer_index', { preferred: 'data/editor_layer_index.min.json' });
+    }
+
     // 'rapid_config' = variables and formulas about OSM tags
     // 'rapid_schema' = customizations to merge in after the id-tagging-schema
     // 'rapid_style'  = styles, and the selectors that say what gets them
-    for (const assetID of ['rapid_config', 'rapid_schema', 'rapid_style']) {
+    // 'rapid_imagery' = imagery to merge in after the editor-layer-index
+    for (const assetID of ['rapid_config', 'rapid_schema', 'rapid_style', 'rapid_imagery']) {
       if (!isRegistered(assetID)) {
         assets.registerAsset(assetID, { preferred: `data/${assetID}.min.json5` });
       }

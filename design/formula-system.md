@@ -336,6 +336,6 @@ stop working. So do the conflation rules and the data mapping rows that Rapid 3.
   screen, it's kept in `DatabaseSystem`, renaming it changes the formulas that use it, and changing it matches again only the datasets that use
   it. If users could make variables of their own, a table would be a variable with a better editor, and then `tables` could go.
 - **One file for everything a user sets up.** The files all have the same shape, so one can already hold variables, formulas, styles, datasets and
-  lookup tables (`tables`, beside `datasets`). `config=` in a link takes such a file, but imagery and datasets
-  still have parameters of their own ([`config-system.md`](config-system.md)). And only whoever hosts Rapid can add a file (`AssetSystem.registerAsset`): a user would need a way to drop one in, or
+  lookup tables (`tables`, beside `datasets`). `config=` in a link takes such a file, but datasets
+  still have a parameter of their own ([`config-system.md`](config-system.md)). And only whoever hosts Rapid can add a file (`AssetSystem.registerAsset`): a user would need a way to drop one in, or
   to give its URL.

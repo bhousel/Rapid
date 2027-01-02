@@ -2,7 +2,7 @@ import stringify from 'json-stringify-pretty-compact';
 import { stat } from 'node:fs/promises';
 import { styleText } from 'node:util';
 
-import type { ImageryInput } from '../modules/core/ImagerySystem.ts';
+import type { ConfigInput } from '../modules/core/ConfigSystem.ts';
 import type { ImagerySourceProps } from '../modules/lib/ImagerySource.ts';
 
 const localeCompare = new Intl.Collator('en').compare;
@@ -217,7 +217,7 @@ async function buildImagery() {
     imagery[sourceID] = props;
   };
 
-  const data: ImageryInput = {
+  const data: ConfigInput = {
     assetID: `editor_layer_index`,
     assetVersion: imageryDate,
     scopes: [{

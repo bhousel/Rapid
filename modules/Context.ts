@@ -346,7 +346,7 @@ export class Context extends EventEmitter {
    * Initializes all systems and services.
    * Implicitly calls `prepareAsync()` first if it hasn't been called yet.
    * After this resolves, components are initialized and can accept configuration
-   * (e.g. `merge()` calls for schema, styles, imagery), but are not yet running.
+   * (e.g. `config.merge()` for presets, styles and imagery), but are not yet running.
    * @return  Promise resolved when all components are initialized
    */
   public initAsync(): Promise<void> {

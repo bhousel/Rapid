@@ -8,15 +8,9 @@ describe('ImagerySystem', () => {
   // Setup context..
   const context = new Rapid.MockContext();
   context.systems = {
-    assets: new Rapid.AssetSystem(context),
+    config: new Rapid.ConfigSystem(context),
     network: new Rapid.NetworkSystem(context)
   };
-
-  // Setup mock asset data that ImagerySystem attempts to load at init time.
-  const assets = context.systems.assets;
-  assets._loaded.editor_layer_index = { assetID: 'editor_layer_index' };
-  assets._loaded.rapid_imagery = { assetID: 'rapid_imagery' };
-  assets._loaded.custom_imagery = { assetID: 'custom_imagery' };
 
   // Mock osm service with empty blocklists (needed for baseLayerSource)
   context.services = {
@@ -69,16 +63,24 @@ describe('ImagerySystem', () => {
           .catch(err => assert.match(err, /cannot init/i));
       });
 
-      it('inits without an AssetSystem', () => {
-        const orig = context.systems.assets;
-        delete context.systems.assets;
+      it('inits without a ConfigSystem, with only the builtin sources', () => {
+        const ctx = new Rapid.MockContext();
+        ctx.systems = { network: new Rapid.NetworkSystem(ctx) };
+        const imagery = new Rapid.ImagerySystem(ctx);
+        return imagery.initAsync()
+          .then(() => assert.sameMembers([...imagery.sources.keys()], ['none', 'custom']));
+      });
 
-        const imagery = new Rapid.ImagerySystem(context);
-        const prom = imagery.initAsync();
-        assert.instanceOf(prom, Promise);
-        return prom
-          .then(() => assert.isTrue(true))
-          .finally(() => context.systems.assets = orig);  // restore
+      it('gets the custom template from settings', () => {
+        const ctx = new Rapid.MockContext();
+        const template = 'https://custom.example.com/{z}/{x}/{y}.png';
+        const settings = new Rapid.SettingsSystem(ctx);
+        spyOn(settings, 'initAsync').mockImplementation(() => Promise.resolve());
+        spyOn(settings, 'get').mockImplementation(path => (path === 'imagery.custom[0].template' ? template : undefined));
+        ctx.systems = { network: new Rapid.NetworkSystem(ctx), settings };
+        const imagery = new Rapid.ImagerySystem(ctx);
+        return imagery.initAsync()
+          .then(() => assert.strictEqual(imagery.sources.get('custom').template, template));
       });
     });
 
@@ -121,16 +123,6 @@ describe('ImagerySystem', () => {
 
 
     describe('properties', () => {
-      it('defaultAssetIDs', () => {
-        assert.deepEqual(_imagery.defaultAssetIDs, new Set(['editor_layer_index', 'rapid_imagery']));
-      });
-
-      it('loadedAssetIDs', () => {
-        assert.instanceOf(_imagery.loadedAssetIDs, Map);
-        // Note: The actual assets loaded depend on test environment.
-        // The merge tests below verify that merge() properly adds to loadedAssetIDs.
-      });
-
       it('sources', () => {
         assert.instanceOf(_imagery.sources, Map);
         // Should have at least the builtin 'none' and 'custom' sources
@@ -167,69 +159,11 @@ describe('ImagerySystem', () => {
       });
     });
 
-    describe('requestedAssetIDs', () => {
-      it('is initially null', () => {
-        assert.isNull(_imagery.requestedAssetIDs);
-      });
-
-      it('accepts a string', () => {
-        _imagery.requestedAssetIDs = 'zero';
-        assert.deepEqual(_imagery.requestedAssetIDs, new Set(['zero']));
-      });
-
-      it('accepts an Array', () => {
-        _imagery.requestedAssetIDs = ['one', 'two'];
-        assert.deepEqual(_imagery.requestedAssetIDs, new Set(['one', 'two']));
-      });
-
-      it('accepts a Set', () => {
-        _imagery.requestedAssetIDs = new Set(['three', 'four']);
-        assert.deepEqual(_imagery.requestedAssetIDs, new Set(['three', 'four']));
-      });
-
-      it(`handles the 'default' keyword`, () => {
-        _imagery.requestedAssetIDs = new Set(['five', 'default', 'six']);
-        const expected = ['five', ..._imagery.defaultAssetIDs, 'six'];
-        assert.deepEqual(_imagery.requestedAssetIDs, new Set(expected));
-      });
-
-      it('accepts empty string', () => {
-        _imagery.requestedAssetIDs = '';
-        assert.deepEqual(_imagery.requestedAssetIDs, new Set());
-      });
-
-      it('accepts null or undefined', () => {
-        _imagery.requestedAssetIDs = null;
-        assert.isNull(_imagery.requestedAssetIDs);
-        _imagery.requestedAssetIDs = undefined;
-        assert.isNull(_imagery.requestedAssetIDs);
-      });
-    });
-
-
-    describe('merge', () => {
-      it('throws if assetID is missing', () => {
-        assert.throws(() => _imagery.merge({}), /missing assetID/i);
-      });
-
-      it('throws if assetID has already been merged', () => {
-        const schemaData = { assetID: 'test1' };
-        assert.isFalse(_imagery.loadedAssetIDs.has('test1'));
-        assert.doesNotThrow(() => _imagery.merge(schemaData));
-        assert.isTrue(_imagery.loadedAssetIDs.has('test1'));
-        assert.throws(() => _imagery.merge(schemaData), /already merged/i);
-      });
-
-
+    describe('config', () => {
       describe('merge add', () => {
         beforeAll(() => {
           spyImageryChange.mockClear();
-          _imagery.merge(sample.addImageryData);
-        });
-
-        it('adds assetID and assetVersion to loadedAssetIDs Map', () => {
-          const version = _imagery.loadedAssetIDs.get('add-imagery-data');
-          assert.strictEqual(version, '2026-01-01');
+          context.systems.config.merge(sample.addImageryData);
         });
 
         it('adds sources to the sources Map', () => {
@@ -279,12 +213,7 @@ describe('ImagerySystem', () => {
       describe('merge update', () => {
         beforeAll(() => {
           spyImageryChange.mockClear();
-          _imagery.merge(sample.updateImageryData);
-        });
-
-        it('adds assetID and assetVersion to loadedAssetIDs Map', () => {
-          const version = _imagery.loadedAssetIDs.get('update-imagery-data');
-          assert.strictEqual(version, '2026-01-02');
+          context.systems.config.merge(sample.updateImageryData);
         });
 
         it('replaces existing source with updated data', () => {
@@ -307,12 +236,7 @@ describe('ImagerySystem', () => {
       describe('merge delete', () => {
         beforeAll(() => {
           spyImageryChange.mockClear();
-          _imagery.merge(sample.deleteImageryData);
-        });
-
-        it('adds assetID and assetVersion to loadedAssetIDs Map', () => {
-          const version = _imagery.loadedAssetIDs.get('delete-imagery-data');
-          assert.strictEqual(version, '2026-01-03');
+          context.systems.config.merge(sample.deleteImageryData);
         });
 
         it('removes sources using wildcard patterns', () => {
@@ -341,7 +265,7 @@ describe('ImagerySystem', () => {
           assert.isTrue(spyImageryChange.mock.calls.length > 0);
         });
       });
-    });   // merge
+    });   // config
 
 
     describe('source', () => {
@@ -774,25 +698,18 @@ describe('ImagerySystem', () => {
       });
 
       it('returns "none" source as last resort', () => {
-        // Save and clear all scopes' sources except 'none'
-        const osmScope = _imagery.getScope('osm');
-        const commonScope = _imagery.getScope('*');
-        const osmBackup = new Map(osmScope.sources);
-        const custom = commonScope.sources.get('custom');
-        osmScope.sources.clear();
-        commonScope.sources.delete('custom');
+        // Take out all the sources except 'none'
+        const backup = new Map(_imagery.sources);
+        for (const key of backup.keys()) {
+          if (key !== 'none') _imagery.sources.delete(key);
+        }
         setViewport([0, 0], 10);
         const chosen = _imagery.chooseDefaultSource();
         assert.instanceOf(chosen, Rapid.ImagerySource);
         assert.strictEqual(chosen.props.id, 'none');
 
         // Restore sources
-        for (const [id, source] of osmBackup) {
-          osmScope.sources.set(id, source);
-        }
-        if (custom) {
-          commonScope.sources.set('custom', custom);
-        }
+        _imagery.sources = backup;
       });
     });
 
@@ -816,7 +733,7 @@ describe('ImagerySystem', () => {
 
       beforeAll(() => {
         origProps = structuredClone(context.viewport.transform.props);
-        _imagery.merge({
+        context.systems.config.merge({
           assetID: 'url-test-imagery',
           scopes: [{
             scope: 'osm',
@@ -1148,11 +1065,7 @@ describe('ImagerySystem', () => {
         spyImageryChange.mockClear();
       });
 
-      afterEach(() => {
-        _imagery.requestedAssetIDs = null;
-      });
-
-      it('does nothing when schema param is unchanged', () => {
+      it('does nothing when its params are unchanged', () => {
         _imagery._settled = true;   // the url has already set up the imagery
         const curr = new Map([['other', 'value']]);
         const prev = new Map([['other', 'value']]);
@@ -1160,175 +1073,217 @@ describe('ImagerySystem', () => {
         assert.lengthOf(spyImageryChange.mock.calls, 0);  // No imagery change should occur
       });
 
-      it('handles imagery param set to empty string', () => {
-        const curr = new Map([['imagery', '']]);
-        const prev = new Map();
-        _imagery._hashChanged(curr, prev);
-        assert.deepEqual(_imagery.requestedAssetIDs, new Set());
-        assert.isAtLeast(spyImageryChange.mock.calls.length, 1);  // imagerychange emitted by resetAll
-      });
-
-      it('handles imagery param set to null', () => {
-        const curr = new Map();
-        const prev = new Map([['imagery', 'something']]);
-        _imagery._hashChanged(curr, prev);
-        assert.isNull(_imagery.requestedAssetIDs);
-        assert.isAtLeast(spyImageryChange.mock.calls.length, 1);  // imagerychange emitted by resetAll
-      });
-
-      it('handles imagery param with asset IDs', () => {
-        const curr = new Map([['imagery', 'editor_layer_index']]);
-        const prev = new Map();
-        _imagery._hashChanged(curr, prev);
-        assert.deepEqual(_imagery.requestedAssetIDs, new Set(['editor_layer_index']));
-        assert.isAtLeast(spyImageryChange.mock.calls.length, 1);  // imagerychange emitted by resetAll
-      });
-
-      it('doesn\'t save or drop anything while a reload sets up the imagery again', async () => {
-        const saved = new Map();
-        const urlParams = new Map([['background', 'Bing'], ['imagery', 'editor_layer_index']]);
-        context.systems.settings = { get: k => saved.get(k), set: (k, v) => saved.set(k, v) };
-        context.systems.urlhash = {
-          getParam: k => urlParams.get(k),
-          setParam: (k, v) => (v === null || v === undefined ? urlParams.delete(k) : urlParams.set(k, v))
-        };
-        _imagery._settled = true;
-
-        // The reload starts with no imagery, and then Bing isn't in the reloaded index
-        _imagery._hashChanged(new Map(urlParams), new Map([['background', 'Bing']]));
-        await new Promise(resolve => { setTimeout(resolve, 0); });
-        assert.isTrue(_imagery._settled);
-        assert.strictEqual(saved.size, 0);
-        assert.strictEqual(urlParams.get('background'), 'Bing');
-
-        delete context.systems.settings;
-        delete context.systems.urlhash;
-      });
-    });
-
-
-    describe('loadImageryAssetsAsync', () => {
-      const origError = console.error;
-      const spyError = mock();
-
-      beforeAll(() => {
-        console.error = spyError;
-      });
-
-      beforeEach(() => {
-        spyError.mockClear();  // reset call count
-      });
-
-      afterAll(() => {
-        console.error = origError;
-      });
-
-      it('returns a promise', () => {
-        const prom = _imagery.loadImageryAssetsAsync();
-        assert.instanceOf(prom, Promise);
-        return prom;
-      });
-
-      it('uses requestedAssetIDs when set', () => {
-        _imagery.requestedAssetIDs = 'custom_imagery';
-        const prom = _imagery.loadImageryAssetsAsync();
-        assert.instanceOf(prom, Promise);
-        return prom
-          .then(() => {
-            assert.isTrue(_imagery.loadedAssetIDs.has('custom_imagery'));
-            assert.isFalse(_imagery.loadedAssetIDs.has('editor_layer_index'));
-            assert.isFalse(_imagery.loadedAssetIDs.has('rapid_imagery'));
-          })
-          .finally(() => _imagery.requestedAssetIDs = null);  // restore
-      });
-
-      it('uses defaultAssetIDs when requestedAssetIDs is null', () => {
-        _imagery.requestedAssetIDs = null;
-        const prom = _imagery.loadImageryAssetsAsync();
-        assert.instanceOf(prom, Promise);
-        return prom
-          .then(() => {
-            // Default assetIDs includes 'editor_layer_index' and 'rapid_imagery'
-            assert.isTrue(_imagery.loadedAssetIDs.has('editor_layer_index'));
-            assert.isTrue(_imagery.loadedAssetIDs.has('rapid_imagery'));
-          });
-      });
-
-      it('handles rejected asset loading gracefully', () => {
-        // Set requestedAssetIDs to something that will fail to load
-        _imagery.requestedAssetIDs = 'nonexistent-asset-12345';
-        const prom = _imagery.loadImageryAssetsAsync();
-        assert.instanceOf(prom, Promise);
-        return prom
-          .then(() => {
-            // promise succeeds, but error is logged
-            assert.lengthOf(spyError.mock.calls, 1);   // console.error called once
-            assert.match(spyError.mock.lastCall[0], /unknown assetID/i);
-          })
-          .finally(() => _imagery.requestedAssetIDs = null);
-      });
-    });
-
-
-    describe('resetAll', () => {
-      beforeAll(() => {
-        spyImageryChange.mockClear();
-        _imagery.resetAll();
-      });
-
-      afterEach(() => {
-        // Re-merge the test data for subsequent tests
-        return _imagery.initAsync().then(() => _imagery.startAsync());
-      });
-
-      it('clears collections', () => {
-        // After reset, should only have the initial builtin assets
-        assert.isEmpty(_imagery.loadedAssetIDs);
-        assert.isEmpty(_imagery.features);
-        assert.lengthOf(_imagery.sources, 2);
-      });
-
-      it('preserves builtin sources', () => {
-        assert.isTrue(_imagery.sources.has('none'));
-        assert.isTrue(_imagery.sources.has('custom'));
-      });
-
-      it('emits imagerychange event', () => {
-        assert.lengthOf(spyImageryChange.mock.calls, 1);
-      });
-    });
-
-
-    describe('resetAll with settings', () => {
-      let mockSettings;
-
-      beforeAll(() => {
-        // Set up mock settings with a custom template
-        mockSettings = {
-          get: (path) => {
-            if (path === 'imagery.custom[0].template') {
-              return 'https://custom.example.com/{z}/{x}/{y}.png';
-            }
-            return undefined;
-          }
-        };
-        context.systems.settings = mockSettings;
-      });
-
-      afterEach(() => {
-        // Clear settings mock
-        delete context.systems.settings;
-        // Re-merge the test data for subsequent tests
-        return _imagery.initAsync().then(() => _imagery.startAsync());
-      });
-
-      it('loads custom template from settings', () => {
-        _imagery.resetAll();
-        const custom = _imagery.sources.get('custom');
-        assert.strictEqual(custom.template, 'https://custom.example.com/{z}/{x}/{y}.png');
-      });
     });
 
   });  // methods
+
+
+  // The config's imagery can change while Rapid runs
+  describe('when the config changes', () => {
+    const LOCATOR = 'mapbox_locator_overlay';
+    const settle = () => new Promise(resolve => { setTimeout(resolve, 0); });
+    const tms = props => ({ type: 'tms', template: 'https://example.com/{zoom}/{x}/{y}.png', ...props });
+    const input = (assetID, imagery, scope = 'osm') => ({ assetID, scopes: [{ scope, imagery }] });
+
+    let _ctx, _config, _imagery, _saved, _url, spyWarn;
+
+    // Starts an ImagerySystem that has Bing (the default), another source, an overlay and the locator overlay
+    beforeEach(async () => {
+      spyWarn = spyOn(console, 'warn').mockImplementation(() => {});
+      _saved = new Map();
+      _url = new Map();
+      _ctx = new Rapid.MockContext();
+      _config = new Rapid.ConfigSystem(_ctx);
+      _imagery = new Rapid.ImagerySystem(_ctx);
+      _ctx.services = { osm: { imageryBlocklists: [] } };
+      _ctx.systems = {
+        config: _config,
+        network: new Rapid.NetworkSystem(_ctx),
+        imagery: _imagery
+      };
+      _config.merge(input('base', {
+        Bing: { type: 'bing', name: 'Bing' },
+        Other: tms({ name: 'Other' }),
+        Lines: tms({ name: 'Lines', overlay: true }),
+        [LOCATOR]: tms({ name: 'Locator', overlay: true })
+      }));
+      await _imagery.initAsync();
+      _ctx.systems.settings = { get: k => _saved.get(k), set: (k, v) => _saved.set(k, v) };
+      _ctx.systems.urlhash = {
+        getParam: k => _url.get(k),
+        setParam: (k, v) => (v === null || v === undefined ? _url.delete(k) : _url.set(k, v))
+      };
+    });
+
+    afterEach(() => spyWarn.mockRestore());
+
+    async function start(params = {}) {
+      for (const [k, v] of Object.entries(params)) _url.set(k, v);
+      _imagery._hashChanged(new Map(_url), new Map());
+      await settle();
+    }
+    const baseID = () => _imagery.baseLayerSource().id;
+    const overlayIDs = () => _imagery.overlayLayerSources().map(source => source.id);
+
+
+    it('keeps the sources that didn\'t change', async () => {
+      await start();
+      const before = new Map(_imagery.sources);
+      _imagery.offset = [3, 4];
+      _config.merge(input('city', { City: tms({ name: 'City' }) }));
+      for (const [key, source] of before) {
+        assert.strictEqual(_imagery.sources.get(key), source, key);
+      }
+      assert.strictEqual(_imagery.sources.get('city').name, 'City');
+      assert.deepEqual(_imagery.offset, [3, 4]);
+
+      _config.remove('city');
+      assert.deepEqual([..._imagery.sources], [...before]);
+    });
+
+    it('ignores a change to other sections', async () => {
+      await start();
+      const spy = mock();
+      _imagery.on('imagerychange', spy);
+      _config.merge({ assetID: 'vars', scopes: [{ scope: 'osm', variables: { foo: 1 } }] });
+      assert.lengthOf(spy.mock.calls, 0);
+    });
+
+    it('can remove all of the imagery, but not the builtin sources', async () => {
+      await start();
+      _config.merge(input('no_imagery', { '*': null }));
+      assert.sameMembers([..._imagery.sources.keys()], ['none', 'custom']);
+      assert.strictEqual(baseID(), 'none');
+      assert.isEmpty(overlayIDs());
+
+      _config.remove('no_imagery');
+      assert.strictEqual(baseID(), 'Bing');
+      assert.deepEqual(overlayIDs(), [LOCATOR]);
+      assert.strictEqual(_saved.size, 0);
+    });
+
+    it('uses a scope\'s imagery over the same one in the common scope', async () => {
+      _config.merge(input('both', { Other: tms({ name: 'Common' }), Extra: tms({ name: 'Extra' }) }, '*'));
+      assert.strictEqual(_imagery.source('Other').name, 'Other');
+      assert.strictEqual(_imagery.sources.get('other').name, 'Other');
+      assert.strictEqual(_imagery.source('Extra').name, 'Extra');
+    });
+
+    it('shows the new version of the imagery in use, at the same offset, without saving it', async () => {
+      await start({ background: 'Other', overlays: 'Lines', offset: '5,10' });
+      const offset = _imagery.offset;
+      _config.merge(input('city', { other: tms({ name: 'Newer' }), LINES: tms({ name: 'Newer Lines', overlay: true }) }));
+      assert.strictEqual(_imagery.baseLayerSource(), _imagery.source('Other'));
+      assert.strictEqual(_imagery.baseLayerSource().name, 'Newer');
+      assert.deepEqual(_imagery.offset, offset);
+      assert.deepEqual(_imagery.overlayLayerSources().map(source => source.name).sort(), ['Locator', 'Newer Lines']);
+      assert.strictEqual(_saved.size, 0);
+      assert.deepEqual(Object.fromEntries(_url), { background: 'Other', overlays: 'Lines', offset: '5,10' });
+    });
+
+    it('shows the imagery that the url names once it\'s there', async () => {
+      await start({ background: 'City', overlays: 'Trails' });
+      assert.strictEqual(baseID(), 'Bing');
+      _config.merge(input('city', { City: tms(), Trails: tms({ overlay: true }) }));
+      assert.strictEqual(baseID(), 'City');
+      assert.sameMembers(overlayIDs(), [LOCATOR, 'Trails']);
+
+      _config.remove('city');
+      assert.strictEqual(baseID(), 'Bing');
+      assert.strictEqual(_url.get('background'), 'City');
+      assert.strictEqual(_saved.size, 0);
+    });
+
+    it('goes back to the user\'s imagery when it returns', async () => {
+      const city = input('city', { City: tms(), Trails: tms({ overlay: true }) });
+      _config.merge(city);
+      await start();
+      _imagery.setSourceByID('City');
+      _imagery.toggleOverlayLayer(_imagery.source('Trails'));
+      _config.remove('city');
+      assert.strictEqual(baseID(), 'Bing');
+      assert.deepEqual(overlayIDs(), [LOCATOR]);
+      assert.deepEqual(Object.fromEntries(_saved), { 'imagery.lastUsed': 'City', 'imagery.overlays': ['Trails'] });
+
+      _config.merge(city);
+      assert.strictEqual(baseID(), 'City');
+      assert.sameMembers(overlayIDs(), [LOCATOR, 'Trails']);
+    });
+
+    it('leaves the imagery off if the user turned it off', async () => {
+      await start();
+      _imagery.setSourceByID('none');
+      _config.merge(input('city', { City: tms({ best: true }) }));
+      assert.strictEqual(baseID(), 'none');
+    });
+
+    it('leaves the locator overlay off if it was turned off', async () => {
+      await start();
+      _imagery.toggleOverlayLayer(_imagery.source(LOCATOR));
+      _config.merge(input('city', { City: tms() }));
+      assert.isEmpty(overlayIDs());
+    });
+
+    it('leaves the walkthrough\'s imagery alone', async () => {
+      await start({ background: 'City' });
+      _ctx.inIntro = true;
+      _imagery.setSourceByID('Other');
+      _config.merge(input('city', { City: tms() }));
+      assert.strictEqual(baseID(), 'Other');
+      assert.isTrue(_imagery._settled);
+    });
+
+    it('waits for the url before it chooses imagery', () => {
+      _config.merge(input('city', { City: tms({ best: true }) }));
+      assert.strictEqual(baseID(), 'none');
+    });
+
+    it('finds imagery by its feature, whatever properties that has', async () => {
+      const center = [-74.75, 40.25];
+      spyOn(_ctx.viewport, 'centerLoc').mockImplementation(() => center);
+      _config.merge(input('nj', {
+        NJ: tms({ feature: { type: 'Feature', geometry: sample.njPolygon.geometry } }),
+        CA: tms({ feature: { type: 'Feature', geometry: sample.caPolygon.geometry } })
+      }));
+      _ctx.viewport.transform.zoom = 10;
+      const ids = _imagery.visibleSources().map(source => source.id);
+      assert.include(ids, 'NJ');
+      assert.notInclude(ids, 'CA');
+      assert.deepEqual([..._imagery.features.keys()], ['nj', 'ca']);
+
+      _config.merge(input('worldwide', { CA: tms() }));
+      assert.deepEqual([..._imagery.features.keys()], ['nj']);
+    });
+
+    it('skips imagery that it can\'t use, with a warning', async () => {
+      const feature = coordinates => ({ type: 'Feature', geometry: { type: 'Polygon', coordinates } });
+      const bad = {
+        custom: tms(),
+        name: tms({ name: 5 }),
+        description: tms({ description: {} }),
+        template: tms({ template: 5 }),
+        list: [tms()],
+        encrypted: tms({ encrypted: true, template: 'not hex' }),
+        zoomExtent: tms({ zoomExtent: 5 }),
+        zooms: tms({ zoomExtent: ['a', 'b'] }),
+        feature: tms({ feature: 'everywhere' }),
+        geometry: tms({ feature: { type: 'Feature' } }),
+        point: tms({ feature: { type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] } } }),
+        coords: tms({ feature: feature(5) }),
+        ring: tms({ feature: feature([[[0, 0], null]]) }),
+        text: 'text',
+        number: 5
+      };
+      await start();
+      _config.merge(input('bad', { ...bad, Good: tms() }));
+      assert.sameMembers([..._imagery.sources.keys()], ['none', 'custom', 'bing', 'other', 'lines', LOCATOR, 'good']);
+      assert.instanceOf(_imagery.source('custom'), Rapid.ImagerySourceCustom);
+      assert.lengthOf(spyWarn.mock.calls, Object.keys(bad).length);
+      assert.match(spyWarn.mock.calls[0][0], /skipping imagery "custom"/);
+
+      _config.merge(input('more', { More: tms() }));
+      assert.lengthOf(spyWarn.mock.calls, Object.keys(bad).length, 'warns once');
+    });
+  });
 
 });

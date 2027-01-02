@@ -226,7 +226,7 @@ is what the menu shows.
 
 ## URL parameters
 
-- `datasets=`: assetIDs to load datasets from, like `imagery=`. `default` means the default assets.
+- `datasets=`: assetIDs to load datasets from. `default` means the default assets.
   AssetIDs that can't be loaded are skipped with a warning. (Before October 2026, `datasets=` meant
   what `dataset_ids=` means now, so old links land here and are skipped.)
 - `dataset_ids=`: datasetIDs to enable. If present, it takes the place of the saved lists, and

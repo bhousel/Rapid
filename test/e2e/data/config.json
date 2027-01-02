@@ -17,6 +17,14 @@
         "tags": { "highway": "residential" },
         "fields": ["name"]
       }
+    },
+    "imagery": {
+      "E2E_Aerial": {
+        "id": "E2E_Aerial",
+        "name": "E2E Aerial",
+        "type": "tms",
+        "template": "https://example.com/tiles/first/{zoom}/{x}/{y}.png"
+      }
     }
   }]
 }

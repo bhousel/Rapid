@@ -500,11 +500,12 @@ describe('ConfigSystem', () => {
   describe('Rapid\'s own files', () => {
     it('are loaded by default, and registered with the AssetSystem', async () => {
       const config = new Rapid.ConfigSystem(_context);
-      const names = ['id_tagging_schema', 'rapid_config', 'rapid_schema', 'rapid_style'];
+      const names = ['id_tagging_schema', 'rapid_config', 'rapid_schema', 'rapid_style', 'editor_layer_index', 'rapid_imagery'];
       assert.deepEqual([...config.defaultAssetIDs], names);
       await config.loadedAsync();
       assert.deepEqual(_assets.calls.map(([assetID]) => assetID), names);
       assert.deepEqual(_assets.sources.rapid_schema, { preferred: 'data/rapid_schema.min.json5' });
+      assert.deepEqual(_assets.sources.editor_layer_index, { preferred: 'data/editor_layer_index.min.json' });
       assert.hasAllKeys(_assets.bundles.id_tagging_schema, ['fields', 'presets', 'categories', 'defaults', 'deprecated', 'discarded']);
     });
 

@@ -190,17 +190,15 @@ but you can override it here.
 #### Customization
 These parameters allow you to override Rapid's default behavior.
 If any asset files were specified in the `assets=` parameter, you can refer to them here.
-Files will be applied in the order that they are listed.  In `datasets` and `imagery`, the keyword
+Files will be applied in the order that they are listed.  In `datasets`, the keyword
 `default` means to apply the default assets in that position.
 * __`config`__ - A comma-separated list of config files to load: URLs, or assetIDs from `assets=`.
-  They're applied on top of Rapid's own files, and can change the presets, styles, variables and formulas.
-  (Imagery and datasets have parameters of their own for now.)<br/>
+  They're applied on top of Rapid's own files, and can change the presets, styles, imagery, variables and formulas.
+  (Datasets have a parameter of their own for now.)<br/>
   _Example:_ `config=https://example.com/my_city.json`
 * __`datasets`__ - A comma-separated list of assetIDs to load Rapid datasets from.
   AssetIDs that can't be loaded are skipped.<br/>
   _Example:_ `datasets=default,my_datasets`
-* __`imagery`__ - A comma-separated list of assetIDs to load imagery from.<br/>
-  _Example:_ `imagery=default,my_imagery`
 
 #### Advanced
 * __`download_osc=true`__ - Set to `true` to enable the "download" button.
@@ -229,7 +227,7 @@ The startup process is split into three phases:
 2. **`initAsync()`** — Initializes all systems and services (loads default assets, sets up
    event listeners, establishes dependency graphs).  Implicitly calls `prepareAsync()` first.
    After this resolves, you can call `merge()` on systems to customize Rapid: `config` for the schema, styles,
-   variables and formulas, `imagery` for imagery, and `rapid` for datasets.
+   imagery, variables and formulas, and `rapid` for datasets.
 
 3. **`startAsync()`** — Starts all auto-start systems and services (begins network fetches,
    rendering, event dispatching).  Implicitly calls `initAsync()` first.
@@ -287,8 +285,8 @@ When you call `merge()`, you provide data grouped under scope identifiers.  The 
 creates scopes on demand, so you can introduce your own (e.g. `'my_custom_scope'`).
 Public-facing getters aggregate all scopes together into a single view.
 
-The `ConfigSystem` loads and merges the files for the `SchemaSystem`, the `StyleSystem` and the
-formulas.  The `ImagerySystem` and the `RapidSystem` (for datasets) still load files of their own, of the
+The `ConfigSystem` loads and merges the files for the `SchemaSystem`, the `StyleSystem`, the
+`ImagerySystem` and the formulas.  The `RapidSystem` (for datasets) still loads files of its own, of the
 same shape, so one file can carry imagery, styles, and datasets together.  (Datasets aren't specific to a scope yet;
 use the `'*'` scope for them.)
 
@@ -367,13 +365,14 @@ variables: { "paved*": null }   // deletes all variables starting with "paved"
 
 Rapid's background imagery is managed by the `ImagerySystem`.
 
-At init time, Rapid loads default imagery assets (`editor_layer_index` and
-`rapid_imagery`).  You can override which assets are loaded using the `imagery=`
-URL parameter, or customize them programmatically by calling
-`ImagerySystem.merge(…)` with new data.
+At init time, Rapid loads its own imagery (`editor_layer_index` and `rapid_imagery`).
+You can add to it, replace sources or remove them with a file in the `config=` URL parameter,
+or by calling `ConfigSystem.merge(…)`.  This removes all of Rapid's own imagery:
+```javascript
+imagery: { "*": null }
+```
 
-Note that the "None" and "Custom" options always appear in the imagery list
-(they live in the `'*'` common scope).
+Note that the "None" and "Custom" options always appear in the imagery list.
 
 #### Imagery data format
 
@@ -387,7 +386,7 @@ Note that the "None" and "Custom" options always appear in the imagery list
 
     // Imagery definitions appear in an `imagery` block
     imagery: {
-      "my_imagery_source": {    // add or update an imagery source
+      "my_source": {            // add or replace an imagery source (its key is the `id`)
         id: 'my_source',
         name: 'My Satellite Imagery',
         type: 'tms',
@@ -402,7 +401,7 @@ Note that the "None" and "Custom" options always appear in the imagery list
 #### Imagery source properties
 
 Required:
-* `id` — Unique identifier for this source (also used as a URL parameter)
+* `id` — Unique identifier for this source, the same as its key (also used as a URL parameter, where it ignores case)
 * `name` — Display name for the source
 * `type` — Source type: `'wms'`, `'tms'`, or `'bing'`
 * `template` — URL template with replacement tokens:
@@ -415,7 +414,7 @@ Optional:
 * `description` — Longer description, displayed in a popup in the imagery list
 * `overlay` — If `true`, rendered as a transparent overlay above base imagery (default `false`)
 * `zoomExtent` — Allowable min and max zoom levels (default `[0, 22]`)
-* `feature` — A GeoJSON `Polygon` or `MultiPolygon` within which imagery is valid.
+* `feature` — A GeoJSON Feature with a `Polygon` or `MultiPolygon` within which imagery is valid.
   If omitted, imagery is assumed valid worldwide.
 * `terms_url` — URL to link to when displaying the imagery terms
 * `terms_html` — HTML content for the imagery terms

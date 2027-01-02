@@ -88,7 +88,7 @@ All matching selectors are collected, sorted by `weight`, and their referenced s
 |------|-------------|
 | `AbstractSystem.ts` | Base class for all systems with lifecycle management |
 | `AssetSystem.ts` | Manages loading and caching of assets (images, data files), trying a lost request again |
-| `ConfigSystem.ts` | Loads the config files and merges them, in order, into one tree of items, which the schema, styles and formulas are made from (see [`design/config-system.md`](../../design/config-system.md)) |
+| `ConfigSystem.ts` | Loads the config files and merges them, in order, into one tree of items, which the schema, styles, formulas and imagery are made from (see [`design/config-system.md`](../../design/config-system.md)) |
 | `ConflationSystem.ts` | Matches Rapid dataset features against OSM and triages them (already mapped or new) |
 | `DatabaseSystem.ts` | Durable storage wrapping IndexedDB (stores for sessions, files, datasets, lookup tables and filters), with an in-memory fallback |
 | `DragAndDropSystem.ts` | Owns file drag-and-drop and routes dropped files to registered consumers |

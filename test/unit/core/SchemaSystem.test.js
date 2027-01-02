@@ -18,10 +18,9 @@ describe('SchemaSystem', () => {
 
   // Setup mock asset data that ConfigSystem attempts to load at init time.
   const assets = context.systems.assets;
-  assets._loaded.id_tagging_schema = { assetID: 'id_tagging_schema' };
-  assets._loaded.rapid_config = { assetID: 'rapid_config' };
-  assets._loaded.rapid_schema = { assetID: 'rapid_schema' };
-  assets._loaded.rapid_style = { assetID: 'rapid_style' };
+  for (const assetID of context.systems.config.defaultAssetIDs) {
+    assets._loaded[assetID] = { assetID };
+  }
 
   // Setup mock asset data that LocalizationSystem attempts to load during initAsync.
   assets._loaded.languages = { languages: { en: { nativeName: 'English' } } };

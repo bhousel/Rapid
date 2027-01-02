@@ -745,8 +745,8 @@ modeled on how VS Code documents its settings and extension points.
      (new), both in this browser only. The first url sets the imagery up, since the default choice
      depends on where the map is: the link's imagery, or else the saved imagery. The user's last
      imagery wins over the 'best' imagery, where it can be seen; saved overlays are only turned on
-     where they can be seen, so they aren't credited in changesets elsewhere. An `imagery=` reload
-     sets it up again. `background=custom:<template>` is read now (it was written but not read).
+     where they can be seen, so they aren't credited in changesets elsewhere. A change to the
+     config's imagery sets it up again. `background=custom:<template>` is read now (it was written but not read).
    - Datasets: `RapidSystem` saves the datasets added and checked one change at a time, like layers.
      A dataset that leaves the catalog isn't a change (an asset file may bring it back), and only the
      checked datasets are compared with `dataset_ids`.
@@ -756,7 +756,7 @@ modeled on how VS Code documents its settings and extension points.
 2. **Datasets as a collection.** ✅ Done. A `datasets` collection in asset files, and custom datasets
    in `DatabaseSystem`, with their conflation settings.
    - Asset files can define datasets (`datasets: {…}` in a scope, `data/schema/dataset.schema.json`),
-     loaded by the `datasets=` url parameter (assetIDs, like `imagery=`) or `RapidSystem.merge()`.
+     loaded by the `datasets=` url parameter (assetIDs) or `RapidSystem.merge()`.
      The old `datasets=` (datasetIDs to enable) is now `dataset_ids=`. Default asset: `rapid_datasets`
      (empty).
    - The user's custom datasets are records in the `DatabaseSystem` `datasets` store (schema v3),

@@ -1,7 +1,7 @@
 # Config System Design
 
-> **Status:** Steps 1 and 2 of 5 are built (Jan 2027): `ConfigSystem` itself, and the schema, styles and formulas use it. Imagery and
-> datasets still load their own files. What's left is under [What to build](#what-to-build), and what was settled is under [Decisions](#decisions).
+> **Status:** Steps 1 to 3 of 5 are built (Jan 2027): `ConfigSystem` itself, and the schema, styles, formulas and imagery use it.
+> Datasets still load their own files. What's left is under [What to build](#what-to-build), and what was settled is under [Decisions](#decisions).
 
 Rapid's presets, styles, imagery and datasets come from JSON files that all have the same shape. Four
 systems each loaded their own list of those files, with their own copy of the code. One
@@ -58,7 +58,7 @@ https://rapideditor.org/edit#config=https://example.com/my_city.json
 
 ## The problem
 
-This is how it was before step 1. It's still so for imagery and datasets.
+This is how it was before step 1. It's still so for datasets.
 
 - **One file has to be named up to four times.** A file can already hold everything, but a link needs
   `assets=my_city|https://…&schema=default,my_city&style=default,my_city&imagery=default,my_city&datasets=default,my_city`.
@@ -157,7 +157,7 @@ database could use the same tags differently. An OpenHistoricalMap scope (`ohm`)
 **`ConfigSystem` keeps scopes apart.** An item in `osm` never replaces or removes one in `*`, so a file has to use the same scope as
 the item that it changes. What an owner does with the scopes
 is up to the owner, and they differ: styles use `*` only when a scope has none of its own, imagery puts all the scopes
-together, and formulas look in `osm` and then in `*`. Before a second scope is worth adding, that has to become one rule. It isn't
+together (and uses another scope's source over one in `*`), and formulas look in `osm` and then in `*`. Before a second scope is worth adding, that has to become one rule. It isn't
 needed for this.
 
 **Datasets and tables are in `*`.** `RapidSystem` ignores scopes today, and a file could remove a dataset from either one. Once scopes are kept
@@ -197,7 +197,7 @@ sections, and then rebuilds its indexes once.
 **An item is the same object until it changes,** because it's just the one from its file. So an owner keeps the `Preset` or
 `RapidDataset` that it made from it, as `RapidSystem._rebuildCatalog()` does by `assetID` now. A small change doesn't make the 41,730 Name
 Suggestion Index presets again. It also means that **nobody may change an item's `props`**, or the values inside
-a `Preset`'s, which are the same objects (`SchemaSystem` changes some icons, on a copy of the item's top level).
+a `Preset`'s, which are the same objects (`SchemaSystem` changes some icons, on a copy of the item's top level). The same goes for an `ImagerySource`'s, whose coverage is most of the imagery index.
 
 **Each owner decides whether slicing is worth it,** since that's where the time is. Merging 43,000 presets by key takes about 2 ms (made-up presets, on the developer's
 Mac), and making `Preset`s from the 41,730 is 0.5 s on a Surface tablet. So any owner can make its new objects a slice at a time, with `utilRunSlicesAsync()`,
@@ -229,9 +229,9 @@ waits for `config.loadedAsync()` in its own `initAsync()`.
 - **A link's files now load before Rapid starts.** Assets get three tries of 30 s, which is too long to wait for someone else's server.
   So a file from a link gets one try of 10 s (`loadAssetAsync()` takes options for that). Then Rapid starts without it. It only logs that
   now, and has to say so on screen (step 5).
-- **Listeners run in the order they were added.** `ImagerySystem` and `RapidSystem` read other parameters on `hashchange`
-  (`background`, `dataset_ids`) that need the new files. They add their listeners after `config.initAsync()`, and then wait for
-  `config.loadedAsync()`.
+- **Other parameters can need the new files:** `background` may name imagery that only the link's file has. `ImagerySystem` doesn't wait for it,
+  since that could hold up a change to another imagery for 10 s. It applies what's there, and applies the url again when the imagery
+  changes. (`RapidSystem`, with `dataset_ids`, is for step 4.)
 
 ## What to build
 
@@ -248,8 +248,14 @@ Each step can land by itself. Until an owner has moved, it loads its own files a
    - A change draws every feature again (`dirtyScene()`), and no longer throws the scene away (`gfx.scene.reset()`). `test/e2e/config.test.js` checks
      that a change while Rapid runs gives the same map as starting with it, also where areas become lines.
    - `schema=` and `style=` are gone, and `config=` works for those sections.
-3. **Imagery.** After a load it turns the locator overlay on again, and sets `_settled` to `false` *before* it goes back to no
-   imagery, so that isn't saved as the user's choice.
+3. **Imagery. Done.** Rapid ends up with the same 1,349 sources as before, and picks the same ones in the seven places that were tried.
+   - It never goes back to no imagery. What's shown stays, with its offset, as the newest version of the same source. Then the url and the
+     settings are applied again, as at startup, so imagery that they name shows up when its file arrives. None of this is saved as the user's choice.
+   - If what's shown was removed, it picks imagery as it does at startup. If the user turned the imagery off, it stays off.
+   - The locator overlay is turned on when it first appears, and not again after that.
+   - A source that's replaced gets its tiles drawn again (`PixiLayerBackgroundTiles` kept them by the source's ID).
+   - During the walkthrough, only the sources change.
+   - `imagery=` is gone, and so are `ImagerySystem`'s own scopes, which nothing used.
 4. **Datasets and tables.** They stay in the `*` scope. The services' datasets go in as an input of Rapid's part, in `*` too, so that a file can replace or
    remove them like any other. Services make `RapidDataset`s, not definitions, and those can be the items as they are, since
    `ConfigSystem` doesn't look inside. They have to go *below* Rapid's own files, and a `'builtin'` input goes above
@@ -259,7 +265,7 @@ Each step can land by itself. Until an owner has moved, it loads its own files a
 **Cost:**
 - 47 test files make one of the four systems and need a `config` in their mock context, and 37 call an owner's `merge()`.
 - `ConfigSystem` keeps its inputs, so the raw Name Suggestion Index presets stay in memory. That was 20 MB more, on a heap of 204 MB. So a `Preset`
-  shares the values inside the item's `props`, in place of a deep copy, and it's 1.5 MB.
+  shares the values inside the item's `props`, in place of a deep copy, and it's 1.5 MB. An `ImagerySource` does the same since step 3, which saves 8.5 MB.
 
 **Tests:** overlapping loads; the order of the list, with an input that arrives late; `config=` changing, with an app's input still there; merging
 the same `assetID` again; replacing, `null` and wildcards, in each section; two scopes with the same key; a bad or slow file among good ones; an

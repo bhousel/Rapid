@@ -34,6 +34,7 @@ async function setLink(page, param) {
   await page.evaluate(param => {
     const params = new URLSearchParams(location.hash.slice(1));
     params.delete('config');
+    if (/background=/.test(param)) params.delete('background');
     location.hash = `#${params}${param ? `&${param}` : ''}`;
   }, param);
 }
@@ -70,5 +71,46 @@ test('a config file in the link changes the presets and styles, at startup or la
   await setLink(page, '');
   await waitForStreet(page, before.street);
   expect(await readState(page)).toEqual(before);
+  expect(consoleErrors).toEqual([]);
+});
+
+
+test('a config file in the link adds imagery that the link can show', async ({ page, consoleErrors }) => {
+  const tiles = { first: 0, second: 0 };
+  page.on('request', request => {
+    const which = request.url().match(/example\.com\/tiles\/(\w+)\//)?.[1];
+    if (which) tiles[which]++;
+  });
+  const shown = () => page.evaluate(() => rapidContext.systems.imagery.baseLayerSource().id);
+  const saved = () => page.evaluate(() => rapidContext.systems.settings.get('imagery.lastUsed') ?? null);
+
+  // Change the link while Rapid runs: the imagery isn't there until the file is
+  await startRapid(page, TEST_MAP);
+  expect(await shown()).toBe('none');
+  await setLink(page, `background=E2E_Aerial&${CONFIG}`);
+  await expect.poll(shown).toBe('E2E_Aerial');
+  await expect.poll(() => tiles.first).toBeGreaterThan(0);
+
+  // Start with that link
+  tiles.first = 0;
+  await page.reload();
+  await page.waitForFunction(() => globalThis.rapidContext?.systems?.imagery?.baseLayerSource()?.id === 'E2E_Aerial');
+  await expect.poll(() => tiles.first).toBeGreaterThan(0);
+
+  // An app has imagery with the same ID. The link's counts over it, until it's taken out: then the app's tiles are drawn.
+  await page.evaluate(() => {
+    const config = rapidContext.systems.config;
+    const props = config.items('osm', 'imagery').get('e2e_aerial').props;
+    config.merge({
+      assetID: 'e2e_app',
+      scopes: [{ scope: 'osm', imagery: { E2E_Aerial: { ...props, template: props.template.replace('first', 'second') } } }]
+    });
+  });
+  await waitForIdle(page);
+  expect(tiles.second).toBe(0);
+  await setLink(page, '');
+  await expect.poll(() => tiles.second).toBeGreaterThan(0);
+  expect(await shown()).toBe('E2E_Aerial');
+  expect(await saved()).toBe(null);
   expect(consoleErrors).toEqual([]);
 });

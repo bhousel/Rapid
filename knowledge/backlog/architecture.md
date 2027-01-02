@@ -63,11 +63,6 @@ The name suggestions' setup and the location sets are much quicker since Jan 1 2
   - *`buildIDPresets` itself* could be about 40% quicker with no change to its API (in name-suggestion-index, tried on copies, with the same presets made). Listing the source
     presets once, not once for each category, is one line, and about 25% quicker by itself. The rest: group them by key, and remember each set of tag keys' sorted order, which keys hold names,
     and each preset's `moreFields`.
-- **The other systems' merges, and rebuilding once for a load** (the Surface, dev build): `imagery.merge` 77 ms for the editor-layer-index and 39 for Rapid's own, the core
-  `schema.merge` 84, 13 and 9, `style.merge` 6, and `RapidSystem` 8. Slicing these would gain little, and the UI waits for them, so idle slices could make it start later.
-  But imagery, schema and style rebuild their indexes after each file (imagery's spatial index took 87 ms in all). `RapidSystem` has the better shape: `_mergeInput()` for each
-  file, then one rebuild. If the others' loads did the same, they'd save about 50 ms (imagery), 15 (schema) and 2 (style), and all four would work alike. The schema's
-  `_mergeInput()` is ready for it. Check what listens to the change event of each file.
 
 **The long tasks left** (reloads of the dev build on the M4):
 - The core schema merge, 0.2 to 0.3 s, and the NSI files arriving from the worker (structured clone
